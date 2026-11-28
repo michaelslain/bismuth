@@ -5,7 +5,6 @@ import {
     existsSync,
     lstatSync,
     mkdirSync,
-    mkdtempSync,
     readdirSync,
     readlinkSync,
     rmSync,
@@ -21,6 +20,7 @@ import {
     gooseWindowMessage,
     pickGooseProfile,
 } from '../../src/chatProviders/acp/gooseBudget'
+import { tempDir } from '../tempDirs'
 import { CHAT_GROWTH_TOKENS } from '../../src/chatProviders/opencode/opencodeBudget'
 
 // Opening sizes measured on a machine with 194 Claude agents and 49 skills (goose 1.59.1).
@@ -70,7 +70,7 @@ test('the too-small message names the window and the opening size', () => {
 describe('the lean profile home', () => {
     const made: string[] = []
     const temp = () => {
-        const d = mkdtempSync(join(tmpdir(), 'goose-lean-home-'))
+        const d = tempDir('goose-lean-home-')
         made.push(d)
         return d
     }
