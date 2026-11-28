@@ -18,6 +18,8 @@ export type GraphStatusLineProps = {
     zoom: number
     /** Appends `// N fps` in the traffic-light colour while set. */
     fps?: number | null
+    /** Appends `// laying out` while the graph shows a rough layout the backend is still settling. */
+    settling?: boolean
     class?: string
 }
 
@@ -72,6 +74,7 @@ const GraphStatusLine: Component<GraphStatusLineProps> = props => {
                         plural(props.edges, 'edge'),
                         props.mode,
                         `${props.zoom}%`,
+                        ...(props.settling ? ['laying out'] : []),
                         ...(props.fps != null
                             ? [
                                   <Text

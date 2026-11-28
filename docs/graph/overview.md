@@ -38,6 +38,10 @@ The `3rd` and `both` modes exist only while the daemon is enabled (`daemon.enabl
 
 The `2d`/`3d` choice and the `clusters` toggle are remembered per browser, not written to `.settings`, so flipping them never rewrites your settings file.
 
+### The first open of a vault
+
+A vault's first graph appears at a rough placement within a second, and the status line under it ends in `laying out`. The final layout takes seconds on a large vault; when it is ready the graph glides from the rough placement into it and `laying out` goes away. Later opens draw the final layout at once from the cache. A change that moves many notes at a time, such as a large import, shows the same rough placement while it re-settles.
+
 ## The three brains
 
 The graph draws up to two sources, called brains. The 2nd brain is your vault: notes, tags and the links between them. The 3rd brain is the daemon's memory graph at `<vault>/.daemon/memory`. The `both` mode draws the union, joined by `about` edges from a memory to the vault note it links.
@@ -246,6 +250,8 @@ On a cache miss, `diffPlan(seed, graph)` (`core/src/layoutDiff.ts`) compares aga
 | No seed | Full settle from PivotMDS |
 
 A pinned settle fixes every other node and runs `REFINE_TICKS_INCREMENTAL` (60) ticks. A full settle runs `REFINE_TICKS` (240).
+
+A caller that passes `onSettled` to `attachLayout` (the server's graph cache does) never waits on a full settle. `attachLayout` returns at once with a rough layout and `layoutPending: true` on the graph: PivotMDS with no force ticks, queued on the layout worker ahead of the settle, or for a full warm settle the prior positions with each new node at the mean of its placed neighbours (`roughLayoutFrom()` in `layoutDiff.ts`). When the settle ends and is cached, `onSettled` fires; the server invalidates the graph and publishes a graph-dirty SSE event, and the refetch hits the cache. A graph read while a vault's settle runs is shown rough from that settle's layout and waits on the same settle, so a burst of edits during a first settle starts no second one. The app renders a `layoutPending` graph as rough (`GraphRenderer.render(g, rough)` keys it apart from the settled graph of the same structure, and `AsciiGraphRenderer` glides every node and LOD mass from its rough position to its settled one over `MODE_MORPH_MS` with the mode morph's ease), shows `laying out` in `GraphStatusLine`, and never writes it to the boot cache. The view warm-up skips a rough graph.
 
 Cancellation is selective. Only a build that is cheap to redo (pinned or zero-compute) stops when its caller aborts, and a full settle always runs to completion because its seed makes every later build small. A build that predates a rename never writes a seed, guarded by a per-vault rename epoch.
 

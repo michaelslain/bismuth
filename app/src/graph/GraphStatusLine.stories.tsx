@@ -89,6 +89,22 @@ export const BareLabel: Story = {
     ),
 }
 
+/** A first run: the graph shows a rough layout while the backend settles it, and the readout says
+ *  so until the settled graph arrives. */
+export const LayingOut: Story = {
+    render: () => (
+        <Field width="900px">
+            <GraphStatusLine {...readout} settling />
+        </Field>
+    ),
+    play: async ({ canvasElement }) => {
+        const out = canvasElement.querySelector('[data-testid="graph-status-readout"]')!
+        expect(out.textContent).toBe(
+            '2262 nodes // 5274 edges // both brains // 100% // laying out',
+        )
+    },
+}
+
 /** fps on, one row per traffic-light band: smooth, usable, janky. */
 export const WithFps: Story = {
     render: () => (

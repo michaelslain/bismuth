@@ -266,7 +266,10 @@ export interface GraphRenderer {
         onHover?: (n: HoverNode | null) => void,
     ): void
     destroy(): void
-    render(g: GraphData): void
+    /** `rough`: the positions are a rough first placement while the backend settles the layout
+     *  (`GraphData.layoutPending`). The settled graph that follows has the same structure, so it is
+     *  rebuilt rather than skipped as a position-only refetch. */
+    render(g: GraphData, rough?: boolean): void
     setConfig(cfg: GraphConfig): void
     setVisible(visible: boolean): void
     setActiveFile(id: string | null): void

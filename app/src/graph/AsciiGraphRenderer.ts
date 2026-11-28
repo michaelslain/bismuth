@@ -977,6 +977,23 @@ export class AsciiGraphRenderer implements GraphRenderer {
     // tick() while a transition is in flight, and settled instantly (in setConfig) whenever there is
     // no prior view to animate from. Read by every projection pass via cameraFrame().
     private morphFlatten = 0
+    // The glide from a rough layout to the settled one (render()'s `rough` flag, a first run's graph while
+    // the backend settles it): every node and LOD mass starts at its rough position and eases to its
+    // settled one over MODE_MORPH_MS with the mode morph's ease, written into `p2`/`p3`/`wx`/`wy` each
+    // frame. Cleared by build(), since a new structure brings new views.
+    private layoutGlide: {
+        startT: number | null
+        nodes: { nv: NodeView; f2: Vec3; f3: Vec3; t2: Vec3; t3: Vec3 }[]
+        ents: {
+            ev: EntityView
+            f: [number, number]
+            f3: Vec3
+            t: [number, number]
+            t3: Vec3
+        }[]
+    } | null = null
+    // Whether the graph on screen is a rough layout — the settled one that follows glides from it.
+    private shownRough = false
 
     // interaction
     private pressed = false
@@ -1225,21 +1242,88 @@ export class AsciiGraphRenderer implements GraphRenderer {
 
     // ---- data ----------------------------------------------------------------
 
-    render(g: GraphData) {
+    render(g: GraphData, rough = false) {
         if (!this.host) return
         // Same stability guarantee as the old renderer: key on STRUCTURE only, so a benign re-fetch
         // (identical nodes/edges, nudged coordinates) never re-shapes the field or snaps the camera.
-        const struct = structuralGraphSig(g)
+        // A rough layout keys apart from the settled one, so the settled graph replaces it.
+        const struct = structuralGraphSig(g) + (rough ? '|rough' : '')
         if (struct === this.sig && this.nodes.length) {
             this.dirty = true
             return
         }
         const resetCamera = shouldResetView(new Set(this.byId.keys()), g.nodes)
+        const from = this.shownRough && !rough ? this.roughPositions() : null
         this.sig = struct
         this.build(g, resetCamera)
+        this.shownRough = rough
+        if (from) this.startLayoutGlide(from)
+    }
+
+    /** Where every node and LOD mass sits on the rough layout now on screen, for the glide to start from. */
+    private roughPositions() {
+        const nodes = new Map<string, { p2: Vec3; p3: Vec3 }>()
+        for (const nv of this.nodes)
+            nodes.set(nv.node.id, { p2: [...nv.p2], p3: [...nv.p3] })
+        const ents = new Map<string, { w: [number, number]; p3: Vec3 }>()
+        for (const ev of this.entityFlat)
+            ents.set(`${ev.level}:${ev.community}`, {
+                w: [ev.wx, ev.wy],
+                p3: [...ev.p3],
+            })
+        return { nodes, ents }
+    }
+
+    /** Put every node and mass back at its rough position and start the glide to the settled one. */
+    private startLayoutGlide(from: ReturnType<AsciiGraphRenderer['roughPositions']>) {
+        const nodes: NonNullable<typeof this.layoutGlide>['nodes'] = []
+        for (const nv of this.nodes) {
+            const f = from.nodes.get(nv.node.id)
+            if (!f) continue
+            nodes.push({ nv, f2: f.p2, f3: f.p3, t2: [...nv.p2], t3: [...nv.p3] })
+            nv.p2 = [...f.p2]
+            nv.p3 = [...f.p3]
+        }
+        const ents: NonNullable<typeof this.layoutGlide>['ents'] = []
+        for (const ev of this.entityFlat) {
+            const f = from.ents.get(`${ev.level}:${ev.community}`)
+            if (!f) continue
+            ents.push({ ev, f: f.w, f3: f.p3, t: [ev.wx, ev.wy], t3: [...ev.p3] })
+            ev.wx = f.w[0]
+            ev.wy = f.w[1]
+            ev.p3 = [...f.p3]
+        }
+        this.layoutGlide = { startT: null, nodes, ents }
+        this.dirty = true
+    }
+
+    /** Advance the rough → settled glide to `t` (a rAF timestamp). */
+    private stepLayoutGlide(t: number) {
+        const g = this.layoutGlide
+        if (!g) return
+        if (g.startT === null) g.startT = t
+        const elapsed = t - g.startT
+        const k = morphProgress(elapsed, MODE_MORPH_MS)
+        const mix = (a: Vec3, b: Vec3, out: Vec3) => {
+            out[0] = lerp(a[0], b[0], k)
+            out[1] = lerp(a[1], b[1], k)
+            out[2] = lerp(a[2], b[2], k)
+        }
+        for (const n of g.nodes) {
+            mix(n.f2, n.t2, n.nv.p2)
+            mix(n.f3, n.t3, n.nv.p3)
+        }
+        for (const e of g.ents) {
+            e.ev.wx = lerp(e.f[0], e.t[0], k)
+            e.ev.wy = lerp(e.f[1], e.t[1], k)
+            mix(e.f3, e.t3, e.ev.p3)
+        }
+        this.dirty = true
+        if (elapsed >= MODE_MORPH_MS) this.layoutGlide = null
     }
 
     private build(g: GraphData, resetCamera: boolean) {
+        this.layoutGlide = null
         // A different graph has a different density scale, so the carried reference peak from the old
         // one means nothing — keeping it would paint the new graph relative to a vanished one.
         this.bloomPeakRef = 0
@@ -2278,6 +2362,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
             this.dirty = true
             if (elapsed >= MODE_MORPH_MS) this.modeMorph = null
         }
+        this.stepLayoutGlide(t)
         // KNOWN, ACCEPTED GAP (documented, not fixed): spin is effectively suppressed for the whole
         // duration of an entering-3D transition. This block runs AFTER the modeMorph block above, so on
         // the frame it fires, `this.ry` is `lerp(...) + spinSpeed` for that one paint — but the NEXT
@@ -2342,6 +2427,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         }
         return (
             this.modeMorph !== null ||
+            this.layoutGlide !== null ||
             this.res !== this.goalRes ||
             this.targetMoving() ||
             this.spinning(is2d) ||

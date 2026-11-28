@@ -34,6 +34,7 @@ import {
     edgeKeysOf,
     idRenamer,
     remapSeed,
+    roughLayoutFrom,
     sortedEdgeKeys,
     type DiffPlan,
     type Layout,
@@ -510,6 +511,14 @@ export type LayoutRequest = {
      * synchronous step. computeViewLayouts on a graph attachLayout returned defaults to that call's epoch.
      */
     epoch?: number
+    /**
+     * Asks attachLayout not to wait for a full settle (no seed, or a change too large for a pinned diff):
+     * it returns at once with a rough layout marked `layoutPending`, and calls this once the settle has
+     * finished and been cached, so the caller rebuilds and gets the settled graph. A graph read while a
+     * vault's settle runs is laid out from that settle's rough layout and waits on the same settle, so a
+     * burst of edits during a first settle starts no second one. Without it, attachLayout waits.
+     */
+    onSettled?: () => void
 }
 
 /** What layoutFor resolved, and whether this caller's build accepted cancellation — a caller that held a
@@ -721,6 +730,80 @@ function toViewLayout(layout: Layout): ViewLayout {
     return { pos3d: layout.pos3d, pos2d }
 }
 
+// The full settle running for a vault on behalf of an `onSettled` caller: the graph it settles, the rough
+// layout shown meanwhile, and every caller to tell when it ends. One per vault, so a graph read while it
+// runs is shown rough and rebuilt from its seed as a pinned diff, instead of queueing a second settle.
+type PendingSettle = {
+    sig: string
+    rough: Promise<Layout>
+    listeners: Set<() => void>
+}
+const pendingSettles = new Map<string, PendingSettle>()
+
+/** The rough layout to show now for a graph whose layout is a full settle away, or null when the normal
+ *  path is quick (a cache hit, or a pinned diff against the seed). Starts the settle when none runs for
+ *  the vault, and registers `onSettled` on the one that does. */
+function roughFor(
+    graph: GraphData,
+    vaultKey: string,
+    seed: Layout | undefined,
+    epoch: number,
+    onSettled: () => void,
+): Promise<Layout> | null {
+    const sig = memoSig(graph, vaultKey)
+    if (memCache.has(sig)) return null
+    const onDisk = readDisk(sig)
+    if (onDisk) {
+        // Kept in memory, so the normal path this hands back to does not read the file again.
+        rememberLayout(sig, onDisk)
+        return null
+    }
+    const running = pendingSettles.get(vaultKey)
+    if (running) {
+        running.listeners.add(onSettled)
+        return running.sig === sig
+            ? running.rough
+            : running.rough.then(r => roughLayoutFrom(r, graph))
+    }
+    if (seed && diffPlan(seed, graph)) return null
+    // Queued on the layout worker BEFORE the settle, which the worker runs after it: PivotMDS with no
+    // force ticks, about 0.1 s for 3000 nodes, against seconds for the settle itself.
+    const rough = seed
+        ? Promise.resolve(roughLayoutFrom(seed, graph))
+        : runLayoutJob({
+              input: {
+                  nodes: graph.nodes,
+                  edges: graph.edges.map(e => ({ from: e.from, to: e.to })),
+              },
+              refineTicks: 0,
+          })
+    const entry: PendingSettle = {
+        sig,
+        rough,
+        listeners: new Set([onSettled]),
+    }
+    pendingSettles.set(vaultKey, entry)
+    const end = () => {
+        if (pendingSettles.get(vaultKey) === entry) pendingSettles.delete(vaultKey)
+    }
+    layoutFor(graph, vaultKey, seed, {}).then(
+        ({ layout }) => {
+            if (epochOf(vaultKey) === epoch) {
+                const nextSeed = seedOf(layout, graph)
+                lastFullLayout.set(vaultKey, nextSeed)
+                void writeSeed(vaultKey, nextSeed)
+            }
+            end()
+            for (const listener of entry.listeners) listener()
+        },
+        err => {
+            end()
+            console.warn(`[layout] full settle failed: ${String(err)}`)
+        },
+    )
+    return rough
+}
+
 /** Attach the full-graph layout (and the brain-view layouts when already cached) to `graph`. Aborting
  *  `opts.signal` rejects with its reason and never writes the seed — unless the build is a full settle,
  *  which ignores the signal, runs to completion and resolves (see the rule in layoutFor). No seed is
@@ -740,6 +823,10 @@ export async function attachLayout(
     // seed for the next rebuild. The seed falls back to the on-disk copy so the warm-start survives a
     // process restart.
     const seed = lastFullLayout.get(vaultKey) ?? readSeed(vaultKey) ?? undefined
+    const rough = opts?.onSettled
+        ? roughFor(graph, vaultKey, seed, epoch, opts.onSettled)
+        : null
+    if (rough) return withPositions(graph, await rough, undefined, true)
     const { layout, cancellable } = await layoutFor(graph, vaultKey, seed, {
         signal,
     })
@@ -765,9 +852,22 @@ export async function attachLayout(
             ? { second: toViewLayout(second), third: toViewLayout(third) }
             : undefined
 
-    const attached: GraphData = {
+    const attached = withPositions(graph, layout, views, false)
+    attachedEpoch.set(attached, epoch)
+    return attached
+}
+
+/** `graph` with `layout`'s positions on its nodes; `pending` marks a rough layout (see `onSettled`). */
+function withPositions(
+    graph: GraphData,
+    layout: Layout,
+    views: GraphData['views'],
+    pending: boolean,
+): GraphData {
+    return {
         edges: graph.edges,
         views,
+        ...(pending ? { layoutPending: true } : {}),
         nodes: graph.nodes.map(n => {
             const p3 = layout.pos3d[n.id]
             const p2 = layout.pos2d[n.id]
@@ -778,6 +878,4 @@ export async function attachLayout(
             return { ...n, ...updates }
         }),
     }
-    attachedEpoch.set(attached, epoch)
-    return attached
 }

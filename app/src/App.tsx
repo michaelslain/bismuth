@@ -1037,6 +1037,8 @@ export default function App() {
                 ? { ...g, views: prev.views }
                 : g
         setGraph(next)
+        // A rough layout is shown, never cached: the next boot paints the settled one.
+        if (g.layoutPending) return
         writeCache(scopedKey(GRAPH_CACHE_KEY, cacheScope()), {
             nodes: g.nodes,
             edges: g.edges,
@@ -3749,6 +3751,7 @@ export default function App() {
                             mini={floaterDocked()}
                             visible={!floaterParked() && !(floaterDocked() && !sidebarVisible())}
                             graph={displayGraph()}
+                            layoutPending={graph().layoutPending}
                             communitySource={graph()}
                             onOpen={id => {
                                 openFile(id + '.md')

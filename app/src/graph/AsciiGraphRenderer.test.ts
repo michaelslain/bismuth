@@ -631,6 +631,43 @@ describe('AsciiGraphRenderer — the field rasterizes into characters', () => {
         r.destroy()
     })
 
+    it('glides a rough layout into the settled one of the same structure, and keeps a position-only refetch out', () => {
+        const host = document.createElement('div')
+        document.body.appendChild(host)
+        const r = newRenderer()
+        r.mount(host, () => {})
+        r.setConfig({ ...CONFIG })
+        const moved = () => {
+            const g = sampleGraph()
+            for (const n of g.nodes) {
+                n.position = [n.position[1], n.position[0], n.position[2]]
+                n.position2d = [n.position2d[1], n.position2d[0]]
+            }
+            return g
+        }
+        const p2 = () =>
+            [...(r as unknown as { nodes: { p2: number[] }[] }).nodes[1].p2]
+        r.render(sampleGraph(), true) // a rough first layout…
+        const rough = p2()
+        r.render(moved()) // …is replaced by the settled one of the same structure, gliding from it
+        expect(p2()).toEqual(rough)
+        frame(1000) // the glide's first frame
+        frame(1250) // half of MODE_MORPH_MS in
+        const mid = p2()
+        expect(mid).not.toEqual(rough)
+        settle()
+        const settled = p2()
+        expect(settled).not.toEqual(mid)
+        expect(Math.hypot(mid[0] - rough[0], mid[1] - rough[1])).toBeLessThan(
+            Math.hypot(settled[0] - rough[0], settled[1] - rough[1]),
+        )
+        settle() // at rest: nothing moves further
+        expect(p2()).toEqual(settled)
+        r.render(sampleGraph()) // a position-only refetch keeps the shape on screen
+        expect(p2()).toEqual(settled)
+        r.destroy()
+    })
+
     it('reports the node count it painted (the boot splash correlates these)', () => {
         const host = document.createElement('div')
         document.body.appendChild(host)

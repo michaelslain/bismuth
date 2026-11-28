@@ -115,6 +115,10 @@ export interface GraphData {
     /** Per-view layouts for the brain subsets, so 2nd/3rd render their own layout instead of a
      *  stranded slice of the full ("both") layout. Absent on subgraph responses (agents, etc.). */
     views?: { second?: ViewLayout; third?: ViewLayout }
+    /** Set while the positions are a rough first placement and the full layout settle is still
+     *  running (layout-cache.ts attachLayout's `onSettled`). The settled graph follows on a graph-dirty
+     *  SSE event; a client renders this one now and never caches it. */
+    layoutPending?: boolean
 }
 
 /** Subgraph containing only nodes of the given kinds and the edges between them (pure). */

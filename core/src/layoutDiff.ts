@@ -186,3 +186,45 @@ export function remapSeed(
     }
     return out
 }
+
+/**
+ * A rough layout for `graph` taken from `prior` with no compute: every node `prior` placed keeps that
+ * position, and every other node sits at the mean of its already-placed neighbours (the origin, the
+ * layout's centre, when it has none). It is what a client shows while a full settle runs (layout-cache.ts
+ * attachLayout's `onSettled`), never a seed. O(nodes + edges).
+ */
+export function roughLayoutFrom(prior: Layout, graph: GraphData): Layout {
+    const pos3d: Positions = {}
+    const pos2d: Positions = {}
+    const sums = new Map<string, { s3: number[]; s2: number[]; n: number }>()
+    const add = (to: string, from: string) => {
+        const p3 = prior.pos3d[from]
+        if (!p3 || prior.pos3d[to]) return
+        const p2 = prior.pos2d[from] ?? [p3[0], p3[1], 0]
+        const s = sums.get(to) ?? { s3: [0, 0, 0], s2: [0, 0, 0], n: 0 }
+        for (let i = 0; i < 3; i++) {
+            s.s3[i] += p3[i]
+            s.s2[i] += p2[i]
+        }
+        s.n++
+        sums.set(to, s)
+    }
+    for (const e of graph.edges) {
+        add(e.from, e.to)
+        add(e.to, e.from)
+    }
+    for (const n of graph.nodes) {
+        const p3 = prior.pos3d[n.id]
+        if (p3) {
+            pos3d[n.id] = p3
+            pos2d[n.id] = prior.pos2d[n.id] ?? [p3[0], p3[1], 0]
+            continue
+        }
+        const s = sums.get(n.id)
+        const mean = (v: number[]): [number, number, number] =>
+            s ? [v[0] / s.n, v[1] / s.n, v[2] / s.n] : [0, 0, 0]
+        pos3d[n.id] = mean(s?.s3 ?? [0, 0, 0])
+        pos2d[n.id] = mean(s?.s2 ?? [0, 0, 0])
+    }
+    return { pos3d, pos2d }
+}

@@ -385,9 +385,22 @@ export function createServer(cfg: CoreConfig) {
         return attachLayout(
             await buildGraph(cfg.vault, effectiveMemoryDir()),
             cfg.vault,
-            { signal, epoch },
+            { signal, epoch, onSettled: publishSettledGraph },
         )
     })
+    // A graph that needed a full layout settle (a first run, a large import) is served at once with a rough
+    // layout marked `layoutPending`; when the settle ends this rebuilds it from the cache and tells clients
+    // to refetch, so the graph pane shows nodes in a fraction of a second instead of after the settle.
+    const publishSettledGraph = () => {
+        if (stopped) return
+        graphCache.invalidate()
+        version++
+        sse.publish({
+            version,
+            paths: [],
+            dirty: { graph: true, tree: false },
+        })
+    }
     const graphCache: AsyncCache<GraphData> = {
         ...graphLayoutCache,
         invalidate() {
@@ -1164,7 +1177,9 @@ export function createServer(cfg: CoreConfig) {
             const invalidated = new Promise<void>(r => (wakeViewWarmup = r))
             const g = await graphCache.get().catch(() => null)
             if (stopped) return
-            if (g) {
+            // A rough graph's settle is still on the layout worker; its end invalidates the graph and
+            // wakes this loop for the settled one.
+            if (g && !g.layoutPending) {
                 const warmup = new AbortController()
                 viewWarmup = warmup
                 try {

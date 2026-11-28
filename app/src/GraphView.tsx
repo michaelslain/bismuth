@@ -92,6 +92,9 @@ const MODE_ICON: Record<GraphMode, string> = {
 
 export function GraphView(props: {
     graph: GraphData
+    /** The graph's positions are a rough first placement while the backend settles its layout
+     *  (`GraphData.layoutPending` on the owner's graph). */
+    layoutPending?: boolean
     onOpen: (id: string) => void
     mode: GraphMode
     setMode: (m: GraphMode) => void
@@ -263,7 +266,7 @@ export function GraphView(props: {
     /** Render `g` on the renderer and refresh the search/legend UI data from its new node set.
      *  Shared by the graph-render effect below and mountRenderer. */
     const renderGraphNow = (g: GraphData) => {
-        renderer.render(g)
+        renderer.render(g, props.layoutPending === true && !localOn())
         refreshUiData()
     }
 
@@ -753,6 +756,7 @@ export function GraphView(props: {
                         mode={modeLabel()}
                         zoom={zoomPct()}
                         fps={settings.graph.showFps ? fps() : null}
+                        settling={props.layoutPending}
                     />
                 </Show>
             </div>
