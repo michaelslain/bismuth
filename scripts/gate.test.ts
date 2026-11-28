@@ -133,16 +133,21 @@ test('sanitizeGitEnv drops every repo-location var and keeps everything else', (
 
 // Behavioural, not structural: this asserts on what git ACTUALLY writes. The first half proves the
 // hazard is real (so the second half isn't guarding a phantom); the second proves the fix stops it.
+// Every git call here starts from a SANITIZED copy of this process's env: run inside a hook (or
+// under anything that set GIT_INDEX_FILE / GIT_DIR), the inherited vars would point these calls at
+// the caller's real index, so `add`/`reset` on the throwaway repo would rewrite the real staging list.
 test("a leaked GIT_DIR makes a nested `git -C <other>` write THIS repo's index â€” sanitizing stops it", () => {
+    const base = sanitizeGitEnv(process.env)
     const git = (
         args: string[],
         cwd: string,
-        env: Record<string, string | undefined>,
+        env: Record<string, string | undefined> = base,
     ) =>
         spawnSync('git', args, {
             cwd,
             encoding: 'utf8',
             env: env as NodeJS.ProcessEnv,
+            timeout: 30_000,
         })
 
     // A stand-in for the real repo, with one committed file.
@@ -153,10 +158,10 @@ test("a leaked GIT_DIR makes a nested `git -C <other>` write THIS repo's index â
         ['add', '-A'],
         ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'],
     ]) {
-        git(a, victim, process.env)
+        git(a, victim)
     }
     const victimIndex = () =>
-        git(['ls-files'], victim, process.env)
+        git(['ls-files'], victim)
             .stdout.trim()
             .split('\n')
             .filter(Boolean)
@@ -167,9 +172,10 @@ test("a leaked GIT_DIR makes a nested `git -C <other>` write THIS repo's index â
     writeFileSync(join(vault, 'ONLY-IN-VAULT.md'), 'note\n')
 
     const leaked = {
-        ...process.env,
+        ...base,
         GIT_DIR: join(victim, '.git'),
         GIT_WORK_TREE: vault,
+        GIT_INDEX_FILE: join(victim, '.git', 'index'),
     }
 
     // 1. The hazard is real: with the vars leaked, adding in `vault` stages into VICTIM's index.
@@ -177,7 +183,7 @@ test("a leaked GIT_DIR makes a nested `git -C <other>` write THIS repo's index â
     expect(victimIndex()).toContain('ONLY-IN-VAULT.md')
 
     // Reset victim's index back to its committed state before testing the fix.
-    git(['reset', '-q'], victim, process.env)
+    git(['reset', '-q'], victim)
     expect(victimIndex()).toEqual(['tracked.txt'])
 
     // 2. The fix: same call, environment sanitized â€” victim's index is untouched.
