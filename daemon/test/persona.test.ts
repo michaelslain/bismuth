@@ -102,3 +102,10 @@ test('a brain that throws or returns null leaves the persona exactly as before',
         }
     })
 })
+
+test('persona tells the daemon a note opens without a heading repeating its title', async () => {
+    await withIdentity('Be terse.\n', async ctx => {
+        const out = await buildDaemonPersona(ctx, [])
+        expect(out).toContain('does not open with a `#` heading repeating that title')
+    })
+})
