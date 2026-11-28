@@ -189,6 +189,74 @@ export function closeLeaf(root: PaneNode, leafId: string): PaneNode | null {
     return walk(root)
 }
 
+// Where a leaf sits in its tab, read just before it closes, so "Reopen closed tab" can put it back:
+// the split that held it (`dir`, `ratio`), which side it was on, and the id of the sibling subtree
+// that takes the split's place once it closes (closeLeaf keeps that subtree's node id). Null for a
+// leaf that is the whole tree (closing it closes the tab) or is not in the tree.
+export type LeafPlace = {
+    siblingId: string
+    dir: 'row' | 'col'
+    ratio: number
+    side: 'a' | 'b'
+}
+
+export function leafPlace(root: PaneNode, leafId: string): LeafPlace | null {
+    if (root.kind === 'leaf') return null
+    for (const side of ['a', 'b'] as const) {
+        const child = root[side]
+        if (child.kind === 'leaf' && child.id === leafId) {
+            const sibling = side === 'a' ? root.b : root.a
+            return { siblingId: sibling.id, dir: root.dir, ratio: root.ratio, side }
+        }
+    }
+    return leafPlace(root.a, leafId) ?? leafPlace(root.b, leafId)
+}
+
+// Put `leaf` back beside the node `place.siblingId`: that node becomes one side of a new split with
+// the closed leaf on its old side, at its old direction and ratio. Null when the sibling node is no
+// longer in the tree (the layout changed since), so the caller falls back to another spot.
+export function reinsertLeaf(
+    root: PaneNode,
+    leaf: Leaf,
+    place: LeafPlace,
+): PaneNode | null {
+    let found = false
+    const walk = (node: PaneNode): PaneNode => {
+        if (node.id === place.siblingId) {
+            found = true
+            return {
+                kind: 'split',
+                id: newId(),
+                dir: place.dir,
+                ratio: place.ratio,
+                a: place.side === 'a' ? leaf : node,
+                b: place.side === 'a' ? node : leaf,
+            }
+        }
+        if (node.kind === 'leaf') return node
+        const a = walk(node.a)
+        const b = walk(node.b)
+        return a === node.a && b === node.b ? node : { ...node, a, b }
+    }
+    const next = walk(root)
+    return found ? next : null
+}
+
+// Old node id → new node id for two trees of the same shape (a tab before and after the
+// id-reviving round-trip of deserializeTabs with nothing pruned). Ids map pairwise in walk order.
+export function mapNodeIds(
+    before: PaneNode,
+    after: PaneNode,
+    into = new Map<string, string>(),
+): Map<string, string> {
+    into.set(before.id, after.id)
+    if (before.kind === 'split' && after.kind === 'split') {
+        mapNodeIds(before.a, after.a, into)
+        mapNodeIds(before.b, after.b, into)
+    }
+    return into
+}
+
 export function leaves(root: PaneNode): Leaf[] {
     return root.kind === 'leaf'
         ? [root]

@@ -34,7 +34,7 @@ import type { MemoryCandidate } from '../../../core/src/memoryRef'
 export type ChatViewProps = {
     /** The bare chat id (no `::chat:` prefix) — the registry key of this tab's session. */
     chatId: string
-    /** The owning tab's user-set name, if any — keeps the pane header in sync with the tab chip. */
+    /** The chat's own name (`/rename`), else the name of a tab it fills alone; never a split tab's name. */
     tabName?: () => string | undefined
     noteNames: () => NoteCandidate[]
     memoryNames: () => MemoryCandidate[]
@@ -57,8 +57,8 @@ export function ChatView(props: ChatViewProps): JSX.Element {
     )
 
     const persona = () => session()?.persona() ?? chatPersonaName() ?? 'Claude'
-    // Same precedence the TAB uses: the user-set tab name, else the session's backend title, else
-    // the daemon persona / "Chat".
+    // The chat's name (or its solo tab's name), else the session's backend title, else the daemon
+    // persona / "Chat".
     const title = () =>
         resolveChatHeaderTitle(
             props.tabName?.(),

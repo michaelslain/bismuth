@@ -59,6 +59,7 @@ import {
 import { buildEditorContextText } from './chatEditorContext'
 import { chatPersonaName } from '../daemon/daemonIdentityLogic'
 import { chatTitle, publishChatTitle } from './chatTitles'
+import { chatName, setChatName } from './chatNames'
 import {
     rememberChatSession,
     recallChatSession,
@@ -785,7 +786,7 @@ export function createChatSession(
                 // Keyed by the durable tab id so reopening the tab resumes THIS conversation — unless
                 // it is private, since it will be erased when it ends.
                 lastSessionId = frame.sessionId
-                if (!isPrivate()) rememberChatSession(chatId, frame.sessionId)
+                rememberSession()
                 publishChatOrigin(chatId, frame.origin)
                 break
             case 'context':
@@ -1162,6 +1163,8 @@ export function createChatSession(
      *  streams. Shared by `send` (draft + attachments) and `sendText` (a bare string). False = the
      *  socket is down; the caller keeps whatever it was sending. */
     const deliver = (text: string, atts: ChatAttachment[]): boolean => {
+        hasTurn = true
+        rememberSession()
         // Editor context rides the WIRE only; skipped for slash commands (a preamble breaks them).
         const preamble = text.startsWith('/')
             ? ''
@@ -1422,11 +1425,19 @@ export function createChatSession(
     // will be able to resume.
     const [isPrivate, setIsPrivate] = createSignal(false)
     let lastSessionId: string | null = null
+    // True once this conversation has a turn (one sent here, or a resumed history). A backend can
+    // name its session before any turn (Claude's eager start), when nothing is on disk to resume
+    // yet: remembering that id makes a reopened, never-used chat fail with "No conversation found".
+    let hasTurn = false
+    const rememberSession = () => {
+        if (hasTurn && lastSessionId && !isPrivate())
+            rememberChatSession(chatId, lastSessionId)
+    }
     const setPrivate = (on: boolean) => {
         setIsPrivate(on)
         sendJson({ type: 'set_private', private: on })
         if (on) forgetChatSession(chatId)
-        else if (lastSessionId) rememberChatSession(chatId, lastSessionId)
+        else rememberSession()
     }
 
     // ── New chat / resume / provider switch ───────────────────────────────────────────────────
@@ -1450,6 +1461,7 @@ export function createChatSession(
         // A new conversation starts public; the one just left already carries its own flag.
         setIsPrivate(false)
         lastSessionId = null
+        hasTurn = false
     }
 
     /** Detach a socket's handlers, then close it — its async close must not schedule a reconnect. */
@@ -1614,6 +1626,7 @@ export function createChatSession(
         }
         setHistoryOpen(false)
         resetTranscript()
+        hasTurn = true // a resumed conversation already has turns on disk
         emitFocusRequest()
         reconnectOn(activeChatId())
         pendingResume = sessionId // set AFTER reconnectOn — the new socket's onopen flushes it
@@ -1752,16 +1765,18 @@ export function createChatSession(
         const title = chatTitle(from)
         const origin = chatOrigin(from)
         const color = chatColor(from)
+        const name = chatName(from)
         clearChatActivity(from)
         publishChatTitle(from, '')
         publishChatOrigin(from, null)
         if (color) setChatColor(from, null)
+        if (name) setChatName(from, '')
         clearChatReferences(from)
         moveConversationPrefs(
             from,
             to,
             provider(),
-            isPrivate() ? null : lastSessionId,
+            isPrivate() || !hasTurn ? null : lastSessionId,
             storage,
         )
         chatId = to
@@ -1769,6 +1784,7 @@ export function createChatSession(
         if (title) publishChatTitle(to, title)
         if (origin) publishChatOrigin(to, origin)
         if (color) setChatColor(to, color)
+        if (name) setChatName(to, name)
         publishChatBusy(to, streaming())
         publishChatComposing(to, draft().trim().length > 0)
         publishChatSpeaking(to, isSpeaking(transcript, streaming()))

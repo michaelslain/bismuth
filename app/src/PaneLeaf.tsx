@@ -50,9 +50,10 @@ export type PaneTreeProps = {
 }
 
 export function PaneLeaf(props: PaneTreeProps & { node: Leaf }) {
-    // A chat-reference drop (Row 74): the pointer-drag payload is a referenceable file/folder and this
-    // pane shows a chat — dropping inserts a `[[mention]]` into the composer, NOT a pane split. So we
-    // suppress the four-quadrant split highlight and show a single "drop to reference" cue instead.
+    // A chat-reference drop (Row 74): the pointer-drag payload is a referenceable file/folder, this
+    // pane shows a chat and the pointer is in the middle — dropping inserts a `[[mention]]` into the
+    // composer, NOT a pane split, so the split highlight gives way to a "drop to reference" cue. The
+    // outer band splits the chat pane like any other.
     // isChatReferenceDrop is the SAME predicate App's drop handler uses, so the cue can't disagree with
     // what the drop actually does.
     const chatRefDrop = (): boolean => {
@@ -61,7 +62,7 @@ export function PaneLeaf(props: PaneTreeProps & { node: Leaf }) {
             d.active &&
             d.target?.kind === 'pane' &&
             d.target.leafId === props.node.id &&
-            isChatReferenceDrop(props.node.content, d.descriptor)
+            isChatReferenceDrop(props.node.content, d.descriptor, d.target.zone)
         )
     }
 

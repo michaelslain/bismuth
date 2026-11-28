@@ -19,7 +19,7 @@ The matrix lists every draggable against the three surfaces that accept all of t
 | Sidebar note (`.md`) | `[[wikilink]]` at the drop point | `[[mention]]` + chat reference | `[[mention]]` + chat reference |
 | Sidebar image or PDF | `![[embed]]` at the drop point | `[[mention]]` + chat reference | `[[mention]]` + chat reference |
 | Sidebar other file or folder | opens beside the note (split) | `[[mention]]` + chat reference | `[[mention]]` + chat reference |
-| Tab or pane | links or splits (see below) | `[[mention]]` when it shows a vault file, else split | same as chat tab |
+| Tab or pane | links or splits (see below) | `[[mention]]` in the middle when it shows a vault file; the outer band, or a tab with no file, splits | same as chat tab |
 
 The `attachments.onDrop` setting (`copy` by default, or `reference`) chooses whether a file from outside the vault is copied into the attachment folder or referenced in place; holding Option while dropping always references. See [settings reference](../settings/reference.md).
 
@@ -30,6 +30,10 @@ A file copied in Finder and pasted into a chat tab, the daemon page or the quick
 ### Dropping a tab or pane on a note
 
 A tab or pane that shows a note, image or PDF does the same thing as the sidebar row for that file. Dropping in the middle of the note pane (everything except the outer 10% band) inserts a `[[wikilink]]` for a note or an `![[embed]]` for an image or PDF. Dropping on the outer band splits the pane. Anything else, and a pane dropped on itself, rearranges: split, graft or replace.
+
+### Dropping on a chat pane
+
+A chat pane takes a drop the way a note pane does. Dropping a sidebar row, a tab or a pane that carries a file in the middle of the chat pane (everything except the outer 10% band) puts a `[[mention]]` in the chat's message and adds the file to the chat's context. Dropping on the outer band splits the chat pane and opens the dropped item beside it. A folder never opens in a pane, so it mentions from anywhere on the chat, and a tab with no file behind it (a terminal, another chat) always splits. The daemon page's chat behaves the same.
 
 ### The two origins behave the same
 

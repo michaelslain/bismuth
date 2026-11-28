@@ -190,3 +190,54 @@ export const WithReferenceCueFromPaneHeader: Story = {
         </Wrap>
     ),
 }
+
+// A chat pane: a drag over its middle mentions the file in the chat; over its outer band it
+// splits, the same as on a note (dnd/noteRef.ts `isChatReferenceDrop`).
+const chatLeafNode: Leaf = { kind: 'leaf', id: 'leaf-1', content: '::chat:story-chat' }
+const betaFromTab = {
+    kind: 'tab' as const,
+    tabId: 'tab-2',
+    label: 'Beta',
+    width: 10,
+    path: 'Beta.md',
+}
+
+/** A tab carrying a note, dragged over the middle of a chat pane: the reference cue, since the
+ *  drop adds a `[[mention]]` to the chat's message. */
+export const ChatMiddleMentions: Story = {
+    render: () => (
+        <Wrap>
+            <PaneLeaf
+                {...baseProps}
+                node={chatLeafNode}
+                showHeader={true}
+                dragState={() => ({
+                    ...idleDrag,
+                    active: true,
+                    descriptor: betaFromTab,
+                    target: { kind: 'pane', leafId: 'leaf-1', zone: 'center', editor: false },
+                })}
+            />
+        </Wrap>
+    ),
+}
+
+/** The same tab over the chat pane's bottom band: the split preview, since the drop puts the note
+ *  below the chat. */
+export const ChatEdgeSplits: Story = {
+    render: () => (
+        <Wrap>
+            <PaneLeaf
+                {...baseProps}
+                node={chatLeafNode}
+                showHeader={true}
+                dragState={() => ({
+                    ...idleDrag,
+                    active: true,
+                    descriptor: betaFromTab,
+                    target: { kind: 'pane', leafId: 'leaf-1', zone: 'down', editor: false },
+                })}
+            />
+        </Wrap>
+    ),
+}

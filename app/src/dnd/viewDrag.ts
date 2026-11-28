@@ -181,8 +181,9 @@ export function createViewDrag(
                 const content = pane.getAttribute('data-pane-content') ?? undefined
                 // Any drag with a referenceable payload — a sidebar row, a tab or a pane header
                 // (drop-to-[[wikilink]], Row 74c) — over a pane hosting a live editor WHOSE CONTENT IS
-                // A MARKDOWN NOTE uses the much larger reference zone instead of the split-replace
-                // box: almost anywhere on the pane inserts a link, and only the outer edges split.
+                // A MARKDOWN NOTE, or over a chat pane, uses the much larger reference zone instead of
+                // the split-replace box: almost anywhere on the pane inserts a link or mention, and
+                // only the outer edges split.
                 // usesReferenceGeometry is the SAME predicate
                 // (editorReferencePath, in noteRef.ts) that isEditorReferenceDrop uses to decide the
                 // actual drop behaviour, so the band and the drop can never disagree. Self-drop

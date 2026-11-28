@@ -103,7 +103,7 @@ export const KEYBINDING_CATALOG = [
         id: 'reopen-tab',
         label: 'Reopen closed tab',
         default: 'Mod+Shift+T',
-        doc: 'Reopen the most recently closed tab.',
+        doc: 'Reopen what closed last: a tab with its layout, or a pane back into its split.',
     },
     {
         id: 'new-window',

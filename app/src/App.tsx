@@ -133,6 +133,13 @@ import {
 import { tabRailVisible } from './tabRailVisibility'
 import { daemonName, refreshDaemonIdentity } from './daemon/daemonIdentityLogic'
 import { chatTitle } from './chat/chatTitles'
+import { chatName, setChatName } from './chat/chatNames'
+import {
+    pushClosed,
+    remapClosed,
+    reopenPane,
+    type ClosedEntry,
+} from './closedStack'
 import { chatOrigin, chatOriginIcon } from './chat/chatOrigin'
 import { isExportable } from './export/formats'
 import { createBootGate } from './bootGate'
@@ -182,6 +189,7 @@ import {
     movePane,
     reorderTabs,
     splitLeafWithNode,
+    leafPlace,
     replaceLeafWithNode,
     replacePaneWithPane,
     detachLeafToTab,
@@ -250,6 +258,7 @@ import {
     chatIdForContent,
     isLinkablePath,
     isEditorReferenceDrop,
+    isChatReferenceDrop,
     wikilinkFor,
     embedFor,
 } from './dnd/noteRef'
@@ -427,6 +436,7 @@ export default function App() {
     // the daemon identity whenever the flag flips on.
     setChatLabelProvider(
         content =>
+            chatName(content.slice(CHAT_PREFIX.length)) ??
             chatTitle(content.slice(CHAT_PREFIX.length)) ??
             (settings.daemon.enabled ? daemonName() : null),
     )
@@ -1820,11 +1830,11 @@ export default function App() {
         writeRaw(TABS_STORAGE_KEY, serializeTabs(tabs(), activeTabId()))
         uiControl?.heartbeat(listTabsSnapshot())
     })
-    // Stack of recently-closed tabs for "Reopen closed tab" (Cmd+Shift+T). Whole-tab closes
-    // (the tab X, the Close-tab command, or closing a single-pane tab's last pane) push here;
-    // closing one pane of a split does NOT (that's a pane close, not a tab close). Session-only.
-    const CLOSED_TABS_CAP = 25
-    const closedTabs: Tab[] = []
+    // Stack of what closed in this window's session, for "Reopen closed tab" (Cmd+Shift+T):
+    // whole tabs (the tab X, the Close-tab command, a tab's last pane) with their split layout and
+    // rail index, and single panes closed out of a split (Cmd+W), which go back beside their old
+    // sibling (closedStack.ts). Session-only.
+    let closedStack: ClosedEntry[] = []
     const closedWithDaemonChat = new WeakSet<Tab>()
     // Close one tab by id (its whole pane tree goes with it), recording it for reopen.
     const closeTabById = (id: string) => {
@@ -1837,8 +1847,11 @@ export default function App() {
                 leaves(closing.root).some(l => l.content === DAEMON_TAB)
             )
                 closedWithDaemonChat.add(closing)
-            closedTabs.push(closing)
-            if (closedTabs.length > CLOSED_TABS_CAP) closedTabs.shift()
+            closedStack = pushClosed(closedStack, {
+                kind: 'tab',
+                tab: closing,
+                index: tabs().indexOf(closing),
+            })
         }
         setTabs(ts => {
             const i = ts.findIndex(t => t.id === id)
@@ -1861,7 +1874,18 @@ export default function App() {
     // Reopen the most recently closed tab, revived with fresh ids (via the persistence
     // round-trip so no id collides with a live pane), and focus it.
     const reopenClosedTab = (e?: Event) => {
-        const last = closedTabs.pop()
+        const entry = closedStack[closedStack.length - 1]
+        if (entry) closedStack = closedStack.slice(0, -1)
+        if (entry?.kind === 'pane') {
+            const out = reopenPane(tabs(), entry)
+            batch(() => {
+                setTabs(sortPinned(out.tabs))
+                setActiveTabId(out.tabId)
+            })
+            if (!histories.has(out.leafId)) recordNav(out.leafId, entry.leaf.content)
+            return
+        }
+        const last = entry?.tab
         if (last) {
             const { tabs: revived } = deserializeTabs(
                 serializeTabs([last], last.id),
@@ -1869,8 +1893,10 @@ export default function App() {
             )
             const tab = revived[0]
             if (!tab) return
-            // A reopened tab keeps its pinned flag, so re-normalize the partition after appending.
-            setTabs(ts => sortPinned([...ts, tab]))
+            // Panes closed out of this tab before it closed now point at its fresh ids.
+            closedStack = remapClosed(closedStack, last, tab)
+            // Back at its old place in the rail; insertTabAt keeps pins first.
+            setTabs(ts => insertTabAt(ts, tab, entry.index))
             setActiveTabId(tab.id)
             // After setTabs, so the daemon page is already open when the resume mark lands.
             if (closedWithDaemonChat.has(last)) resumeDaemonChat(e)
@@ -2063,6 +2089,16 @@ export default function App() {
             closeTabById(at.id)
             return
         }
+        // A pane closed out of a split is reopenable into the same spot (closedStack.ts).
+        const leaf = leaves(at.root).find(l => l.id === leafId)
+        const place = leafPlace(at.root, leafId)
+        if (leaf && place)
+            closedStack = pushClosed(closedStack, {
+                kind: 'pane',
+                tabId: at.id,
+                leaf,
+                place,
+            })
         const focusId = resolveFocus(nextRoot, at.focusId)
         updateActiveTab(t => ({ ...t, root: nextRoot, focusId }))
     }
@@ -2290,6 +2326,8 @@ export default function App() {
         if (!content) return false
         const chatId = chatIdForContent(content)
         if (chatId) {
+            // The outer band of a chat pane splits it, like a note's; only the middle mentions.
+            if (!isChatReferenceDrop(content, descriptor, zone)) return false
             const refPath = descriptorChatRefPath(descriptor)
             if (!refPath) return false
             // The daemon page's chat exists only once armed; this pointerup-ended drop IS the gesture.
@@ -2652,15 +2690,15 @@ export default function App() {
             const d = (e as CustomEvent<{ chatId?: string; name?: string }>)
                 .detail
             if (!d?.chatId) return
+            // The name belongs to the chat (chatNames.ts), so it follows the chat into a split, onto
+            // another tab and through a reopen. A chat that is its tab's only pane drops a stale
+            // tab-level name, which would otherwise outrank the one just given.
+            setChatName(d.chatId, d.name ?? '')
             const contentId = CHAT_PREFIX + d.chatId
-            const tab = tabs().find(t =>
-                leaves(t.root).some(l => l.content === contentId),
+            const solo = tabs().find(
+                t => t.root.kind === 'leaf' && t.root.content === contentId,
             )
-            if (tab)
-                updateTab(tab.id, t => ({
-                    ...t,
-                    name: (d.name ?? '').trim() || undefined,
-                }))
+            if (solo?.name) updateTab(solo.id, t => ({ ...t, name: undefined }))
         }
         // Chat auth popover's "Open terminal" (RE-FIX #90): ChatView can't reach the tab tree, so it
         // asks App to open a terminal tab (where the CLI-interactive `opencode auth login` runs).
@@ -3150,16 +3188,16 @@ export default function App() {
         return chatColor(content.slice(CHAT_PREFIX.length))
     }
 
-    /** The user-set Tab.name for the tab that currently owns `content`, preferring the active tab.
-     *  Handed down to each chat pane so its ChatView header stays in sync with its tab chip. */
+    /** The chat's name for its header: the name given with `/rename` (chatNames.ts), else the
+     *  user-set Tab.name of a tab the chat fills on its own. A tab name never reaches a chat that
+     *  shares its tab with other panes: it names the whole tab, not this chat. */
     function tabNameForContent(content: string): string | undefined {
-        const active = activeTab()
-        if (active && leaves(active.root).some(l => l.content === content))
-            return active.name
-        for (const t of tabs()) {
-            if (leaves(t.root).some(l => l.content === content)) return t.name
-        }
-        return undefined
+        const named = chatName(content.slice(CHAT_PREFIX.length))
+        if (named) return named
+        const solo = tabs().find(
+            t => t.root.kind === 'leaf' && t.root.content === content,
+        )
+        return solo?.name
     }
 
     /** One configurable toolbar button (shared by the sidebar header bar + the tab bar).

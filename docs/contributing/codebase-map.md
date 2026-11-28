@@ -186,7 +186,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Area | Files |
 |---|---|
 | Boot | `index.tsx` mounts `App` or, on first run, `intro/VaultIntro`; `fonts.ts`; `global.css` |
-| Panes and tabs | `panes.ts` (the pure Leaf/Split tree), `PaneTree.tsx`, `PaneLeaf.tsx`, `PaneHeader.tsx`, `PaneContent.tsx` (routes a leaf to the file or page it shows), `tabIds.ts` (the ids of pages, such as `::graph`) |
+| Panes and tabs | `panes.ts` (the pure Leaf/Split tree), `closedStack.ts` (what Reopen closed tab brings back: whole tabs and panes closed out of a split), `PaneTree.tsx`, `PaneLeaf.tsx`, `PaneHeader.tsx`, `PaneContent.tsx` (routes a leaf to the file or page it shows), `tabIds.ts` (the ids of pages, such as `::graph`) |
 | Files a pane shows | `Editor.tsx` (notes), `FileView.tsx` (routes a `.md` file to a base, an inbox page or the editor), `InboxPageView.tsx`, `PreviewView.tsx` (images, PDFs, code files), `SheetView.tsx` |
 | Pages a pane shows | `GraphView.tsx`, `Terminal.tsx`, `ExportView.tsx` |
 | File tree | `FileTree.tsx`, `fileTree*.ts`, `treeStore.ts`, `dropIntake.ts`, `fileIntake.ts` |

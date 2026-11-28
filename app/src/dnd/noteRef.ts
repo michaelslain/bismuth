@@ -84,19 +84,33 @@ export function embedFor(path: string, filePaths: Iterable<string>): string {
     return `![[${linkTargetFor(path, filePaths)}]]`
 }
 
-/** True when dropping `descriptor` onto a pane showing `content` should insert a CHAT REFERENCE
- *  (a `[[mention]]` in that chat's composer — a chat tab or the daemon page) rather than split/graft the pane: the pane is a chat and
- *  the payload carries a referenceable path. This is the SHARED predicate the drop HANDLER (App) and
- *  the drop-AFFORDANCE highlight (PaneTree) both call — so the split-quadrant overlay is suppressed
- *  EXACTLY when the drop won't split (Row 74: no more confusing four-quadrant highlight over a chat). */
+/** True when dropping `descriptor` onto a pane showing `content`, in `zone`, should insert a CHAT
+ *  REFERENCE (a `[[mention]]` in that chat's composer — a chat tab or the daemon page) rather than
+ *  split/graft the pane: the pane is a chat, the payload carries a referenceable path, and the drop
+ *  is in the middle of the pane. The outer band splits, the same as on a note (`chatReferencePath`
+ *  puts a chat pane on the reference geometry). A folder never opens in a pane, so it mentions from
+ *  anywhere. This is the SHARED predicate the drop HANDLER (App) and the drop-AFFORDANCE cue
+ *  (PaneLeaf) both call, so the cue shown can never disagree with what the drop does. */
 export function isChatReferenceDrop(
     content: string | undefined,
     descriptor: DragDescriptor | null,
+    zone: Zone,
 ): boolean {
     return (
-        chatIdForContent(content) !== null &&
-        descriptorChatRefPath(descriptor) !== null
+        chatReferencePath(content, descriptor) !== null &&
+        (zone === 'center' || descriptor?.kind === 'folder')
     )
+}
+
+/** The path a drop of `descriptor` onto a chat pane showing `content` would mention, or null when
+ *  `content` is not a chat or the payload names no path. */
+export function chatReferencePath(
+    content: string | undefined,
+    descriptor: DragDescriptor | null,
+): string | null {
+    return chatIdForContent(content) !== null
+        ? descriptorChatRefPath(descriptor)
+        : null
 }
 
 /** The chat a pane's content hosts: a chat tab's own id, or the daemon page's inline chat
@@ -161,5 +175,8 @@ export function usesReferenceGeometry(
     hasEditor: boolean,
     content: string | undefined,
 ): boolean {
-    return editorReferencePath(content, descriptor, hasEditor) !== null
+    return (
+        editorReferencePath(content, descriptor, hasEditor) !== null ||
+        chatReferencePath(content, descriptor) !== null
+    )
 }

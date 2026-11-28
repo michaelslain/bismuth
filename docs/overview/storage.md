@@ -107,7 +107,7 @@ The app caches view state in `localStorage` so the next launch paints instantly.
 | `bismuth-folds:<note path>` | Fold blocks locked open in one note |
 | `bismuth-preview-view::<api base>` | Where each PDF and image was left: zoom, scroll position and the bookmarks panel, scoped to one backend |
 | `bismuth:table-size:<note path>` | Resized table column widths and row heights |
-| `bismuth.chat.*`, `bismuth-chat-sessions-v1`, `bismuth-chat-colors-v1` | Last chat provider, model, effort and permission mode, and each chat tab's session id and tint |
+| `bismuth.chat.*`, `bismuth-chat-sessions-v1`, `bismuth-chat-colors-v1`, `bismuth-chat-names-v1` | Last chat provider, model, effort and permission mode, and each chat's session id, tint and `/rename` name |
 | `bismuth.export.destFolder`, `bismuth.export.calSpan` | The export pane's last folder and calendar span |
 | `three-brains.harper` | The spell checker's personal dictionary and ignored lints |
 | `bismuth-first-run-powerups`, `bismuth-first-run-agent` | The intro's choices, read and removed once after the first vault opens |

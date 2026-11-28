@@ -206,22 +206,35 @@ describe('embedFor', () => {
 // Row 74: the shared predicate driving BOTH the drop handler and the split-highlight suppression.
 describe('isChatReferenceDrop', () => {
     const chat = CHAT_PREFIX + 'abc'
-    it('true for a chat pane + a referenceable payload (note, non-md file, folder, path-backed tab)', () => {
-        expect(isChatReferenceDrop(chat, note('Beta.md'))).toBe(true)
-        expect(isChatReferenceDrop(chat, note('assets/pic.png'))).toBe(true)
-        expect(isChatReferenceDrop(chat, folder('Archive'))).toBe(true)
-        expect(isChatReferenceDrop(chat, tab('Beta.md'))).toBe(true)
+    it('true in the middle of a chat pane for a referenceable payload (note, non-md file, folder, path-backed tab)', () => {
+        expect(isChatReferenceDrop(chat, note('Beta.md'), 'center')).toBe(true)
+        expect(isChatReferenceDrop(chat, note('assets/pic.png'), 'center')).toBe(true)
+        expect(isChatReferenceDrop(chat, folder('Archive'), 'center')).toBe(true)
+        expect(isChatReferenceDrop(chat, tab('Beta.md'), 'center')).toBe(true)
+    })
+    it('false on the outer band, which splits the chat pane like a note pane', () => {
+        expect(isChatReferenceDrop(chat, note('Beta.md'), 'left')).toBe(false)
+        expect(isChatReferenceDrop(chat, tab('Beta.md'), 'down')).toBe(false)
+        expect(isChatReferenceDrop(chat, pane('Beta.md'), 'right')).toBe(false)
+    })
+    it('a folder mentions from anywhere, since it never opens in a pane', () => {
+        expect(isChatReferenceDrop(chat, folder('Archive'), 'left')).toBe(true)
     })
     it("false when the pane isn't a chat (a note/base pane still splits)", () => {
-        expect(isChatReferenceDrop('Notes.md', note('Beta.md'))).toBe(false)
-        expect(isChatReferenceDrop('::graph', note('Beta.md'))).toBe(false)
+        expect(isChatReferenceDrop('Notes.md', note('Beta.md'), 'center')).toBe(false)
+        expect(isChatReferenceDrop('::graph', note('Beta.md'), 'center')).toBe(false)
     })
     it('false when the payload carries no vault path (a chat/terminal tab dragged onto a chat)', () => {
-        expect(isChatReferenceDrop(chat, tab(undefined))).toBe(false)
-        expect(isChatReferenceDrop(chat, null)).toBe(false)
+        expect(isChatReferenceDrop(chat, tab(undefined), 'center')).toBe(false)
+        expect(isChatReferenceDrop(chat, null, 'center')).toBe(false)
     })
     it('false for an undefined pane content', () => {
-        expect(isChatReferenceDrop(undefined, note('Beta.md'))).toBe(false)
+        expect(isChatReferenceDrop(undefined, note('Beta.md'), 'center')).toBe(false)
+    })
+    it('a chat pane takes the reference geometry (middle mentions, outer band splits) for a path payload', () => {
+        expect(usesReferenceGeometry(note('Beta.md'), false, chat)).toBe(true)
+        expect(usesReferenceGeometry(tab('Beta.md'), false, chat)).toBe(true)
+        expect(usesReferenceGeometry(tab(undefined), false, chat)).toBe(false)
     })
 })
 
@@ -375,7 +388,11 @@ describe('chatIdForContent', () => {
     })
     it('isChatReferenceDrop accepts the daemon page', () => {
         expect(
-            isChatReferenceDrop('::daemon', { kind: 'note', path: 'a.md', label: 'a', width: 1 }),
+            isChatReferenceDrop(
+                '::daemon',
+                { kind: 'note', path: 'a.md', label: 'a', width: 1 },
+                'center',
+            ),
         ).toBe(true)
     })
 })

@@ -83,7 +83,7 @@ Every open item lives in a tab, and each tab holds one or more panes. A pane sho
 1. Press `Mod+T` for a new tab. A window holds one new tab at a time, so with one already open, `Mod+T` goes to it.
 2. With a note open, press `Mod+D` to split the pane to the right, or `Mod+Shift+D` to split downward.
 3. Open different notes in the two panes. Move between them with `Mod+Alt+Left` and `Mod+Alt+Right`.
-4. Press `Mod+W` to close the focused pane. Closing the last pane closes the tab, and `Mod+Shift+T` reopens it.
+4. Press `Mod+W` to close the focused pane. Closing the last pane closes the tab. `Mod+Shift+T` reopens whatever closed last: a pane goes back into its split on the same side and at the same size, and a tab comes back with its whole layout at its old place in the tab rail.
 
 Opening anything from a split tab never replaces one of its panes. A note, a new chat, a terminal, the graph, the daemon page or the settings file opens in a tab of its own, and one already open in a pane or tab is focused there instead.
 
