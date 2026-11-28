@@ -1036,6 +1036,19 @@ const toggleDrawKey = (target: HTMLElement): boolean =>
         }),
     )
 
+/** The `highlight-text` default (Mod+Shift+H) on `target`; `false` once PreviewView took it. */
+const highlightKey = (target: HTMLElement): boolean =>
+    target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+            key: 'H',
+            code: 'KeyH',
+            metaKey: true,
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+        }),
+    )
+
 /** Mod+Z / Mod+Shift+Z on the preview root — PreviewView's capture-phase `onKey`, the OUTSIDE-
  *  draw-mode half of undo/redo (PageInk's own `onHostKey` binds the same keys while draw mode is
  *  ON). `dispatchEvent`'s return is `false` once `preventDefault()` runs, same convention as
@@ -1858,7 +1871,7 @@ export const PdfDarkModePhotosOff: Story = {
  *  `appearance.pdfDarkMode` default stays off, and the PDF still opens dark. Every page raster
  *  renders through `invert(1) hue-rotate(180deg)`, the highlight screens its colour so it reads as
  *  a tint behind white text, and the scratch strip keeps its own raised ground. Pressing the moon
- *  writes `dark: false` into this PDF's sidecar and puts the pages back. */
+ *  writes `dark: false` into this PDF's sidecar at once and puts the pages back. */
 export const PdfDarkMode: Story = {
     render: () => {
         sidecarPuts = []
@@ -1901,9 +1914,10 @@ export const PdfDarkMode: Story = {
         await waitFor(() => expect((moon as HTMLButtonElement).disabled).toBe(false))
         await fireEvent.click(moon)
         await waitFor(() => expect(pressedOf(moon)).toBe('false'))
-        // The choice is this file's: it lands in the PDF's own sidecar, not in `.settings`.
+        // The choice is this file's: it lands in the PDF's own sidecar, not in `.settings` — and
+        // at once, well inside the store's 600ms debounce, so quitting right after keeps it.
         await waitFor(() => expect(sidecarPuts.at(-1)?.dark).toBe(false), {
-            timeout: 5000,
+            timeout: 300,
         })
         for (const c of pageCanvases()) {
             await expect(getComputedStyle(c).filter).toBe('none')
@@ -2133,6 +2147,69 @@ export const PdfHighlightOneShot: Story = {
         ) as HTMLElement
         await expect(toggleDrawKey(root)).toBe(false)
         await waitFor(() => expect(pressedOf(drawBtn)).toBe('true'))
+    },
+}
+
+/** The `highlight-text` key (Mod+Shift+H) is the HIGHLIGHT button pressed from the keyboard: with
+ *  text selected it highlights that text and the button stays off; with nothing selected it arms
+ *  the button, and pressed again it cancels. The button's tooltip names the key. Try it: select a
+ *  line on the page and press Cmd+Shift+H. */
+export const PdfHighlightKey: Story = {
+    render: () => {
+        sidecarPuts = []
+        setTransport(recordingTransport({}))
+        return (
+            <div style={{ height: '100vh', width: '900px' }}>
+                <PreviewView
+                    path={ANNOT_PDF_PATH}
+                    tagNames={NO_TAGS}
+                    pdfLoad={annotatedLoad}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(
+            () => {
+                const spans = canvasElement.querySelectorAll<HTMLElement>(
+                    '[data-pdf-page="0"] span',
+                )
+                expect(spans.length).toBeGreaterThanOrEqual(1)
+                expect(spans[0]!.getBoundingClientRect().width).toBeGreaterThan(0)
+            },
+            { timeout: 5000 },
+        )
+        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        await waitFor(() => expect(hlBtn.disabled).toBe(false))
+        await expect(hlBtn.getAttribute('data-tooltip-keybinding')).toBe('highlight-text')
+        const root = canvasElement.querySelector(
+            `.${styles['preview-app']}`,
+        ) as HTMLElement
+        const rects = () =>
+            canvasElement.querySelectorAll('[data-testid="highlight-rect"]').length
+
+        // Nothing selected: the key arms the button, and again cancels it.
+        window.getSelection()?.removeAllRanges()
+        await expect(highlightKey(root)).toBe(false)
+        await expect(pressedOf(hlBtn)).toBe('true')
+        await expect(highlightKey(root)).toBe(false)
+        await expect(pressedOf(hlBtn)).toBe('false')
+        await expect(rects()).toBe(0)
+
+        // A selection on the page: the key highlights it at once and the button stays off.
+        const first = canvasElement.querySelector<HTMLElement>('[data-pdf-page="0"] span')!
+        selectSpan(first)
+        await expect(highlightKey(root)).toBe(false)
+        await waitFor(() => expect(rects()).toBe(1))
+        await expect(pressedOf(hlBtn)).toBe('false')
+        await waitFor(
+            () =>
+                expect(sidecarPuts.at(-1)?.pages[0]?.highlights?.[0]?.text).toBe(
+                    first.textContent,
+                ),
+            { timeout: 3000 },
+        )
     },
 }
 

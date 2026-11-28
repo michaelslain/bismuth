@@ -3119,6 +3119,13 @@
     "max": null,
     "required": false
   },
+  "keybindings.highlight-text": {
+    "type": "keybind",
+    "default": "Mod+Shift+H",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings.history-back": {
     "type": "keybind",
     "default": "Mod+[",

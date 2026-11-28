@@ -166,6 +166,7 @@ export default function PreviewBar(props: PreviewBarProps): JSX.Element {
                             <IconButton
                                 icon="Highlighter"
                                 label="Highlight text"
+                                keybinding="highlight-text"
                                 tint={highlightTint(props.highlightColor?.() ?? 'hl')}
                                 title={
                                     props.highlightArmed?.()

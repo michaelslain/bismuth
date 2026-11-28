@@ -633,6 +633,13 @@ export default function createAnnotationStore(
             // it — this writer has no EditorView, so it takes no part in the CodeMirror-only
             // flushers otherwise (chunk-1 review).
             const unregister = registerSidecarFlush(binary(), flush)
+            // The app closing or reloading runs no Solid cleanup, so an edit still inside the
+            // debounce would be lost: send it as the page goes away, as the note editor does.
+            if (typeof window !== 'undefined') {
+                const onHide = () => void flush()
+                window.addEventListener('pagehide', onHide)
+                onCleanup(() => window.removeEventListener('pagehide', onHide))
+            }
             // Runs before the next sidecar loads (and on this store's own cleanup): land the
             // old file's edits against the old path while `loadedPath` and `doc` still describe
             // it. Unregister AFTER the flush settles (not before), so a flush FileTree triggers

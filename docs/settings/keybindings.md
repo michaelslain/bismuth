@@ -92,6 +92,7 @@ Nothing reports a bad combo; it just never fires.
 - While a key is held. Auto-repeat is ignored, so holding a combo fires it once.
 - In a text field, for three actions. `insert-template`, `toggle-sidebar` and `toggle-tab-rail` do nothing while focus is in a plain text input or text area, such as the palette search. They do work from a focused note.
 - `toggle-draw-mode` is local to the note editor. It fires only when a note is focused, not globally, so that Escape-to-exit stays within that pane.
+- `highlight-text` is local to a PDF's preview. It fires only while that preview is focused, and does what its **Highlight text** button does.
 
 ## The full `KEYBINDING_CATALOG`
 
@@ -148,6 +149,7 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 | `exit-draw-mode` | `Escape` | Exit draw mode |
 | `ink-undo` | `Mod+Z` | Undo ink stroke |
 | `ink-redo` | `Mod+Shift+Z` | Redo ink stroke |
+| `highlight-text` | `Mod+Shift+H` | Highlight text |
 
 ### Chat
 

@@ -489,9 +489,17 @@ export function PreviewView(props: {
     )
     // PDF dark mode is remembered PER FILE, in the sidecar's `dark` flag beside `margin`;
     // `appearance.pdfDarkMode` is only the default for a PDF that holds no flag yet. The moon
-    // writes the flag through the same store as scratch paper, so it saves and undoes the same way.
+    // writes the flag through the same store as scratch paper, so it undoes the same way — but it
+    // saves at once rather than after the store's debounce: a reader often flips it and then quits,
+    // and a quit inside the debounce would forget the choice.
     const pdfDark = () => darkOf(store()?.doc() ?? null, settings.appearance.pdfDarkMode)
-    const togglePdfDark = () => store()?.edit(d => setDark(d, !pdfDark()))
+    const setPdfDark = (on: boolean) => {
+        const s = store()
+        if (!s) return
+        s.edit(d => setDark(d, on))
+        void s.flush()
+    }
+    const togglePdfDark = () => setPdfDark(!pdfDark())
 
     const toggleMargin = () =>
         store()?.edit(d =>
@@ -945,6 +953,19 @@ export function PreviewView(props: {
             toggleDraw()
             return
         }
+        // `highlight-text` is the bar's HIGHLIGHT button as a key: the same press, under the same
+        // gate as the button (a PDF whose sidecar has loaded). The selection it highlights stays
+        // put, since a keydown never moves it.
+        if (
+            kind() === 'pdf' &&
+            annotReady() &&
+            matchesKeybinding(e, settings.keybindings['highlight-text'])
+        ) {
+            e.preventDefault()
+            e.stopPropagation()
+            pressHighlight()
+            return
+        }
         // Undo/redo for highlights, bookmarks and the margin toggle — the one-click edits that
         // have no OTHER way back (chunk-1 + final review). PageInk's own host `onHostKey` binds
         // `ink-undo`/`ink-redo` the same way while draw mode is ON; this is the
@@ -1167,7 +1188,7 @@ export function PreviewView(props: {
                         onReadFlow={pickReadFlow}
                         onLayout={pickBookLayout}
                         dark={pdfDark}
-                        onDark={on => store()?.edit(d => setDark(d, on))}
+                        onDark={setPdfDark}
                         transcription={transcription}
                         start={bookStart()}
                         onPosition={at => {

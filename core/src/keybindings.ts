@@ -70,6 +70,12 @@ export const KEYBINDING_CATALOG = [
         doc: 'Toggle ink/draw mode in the focused note editor — draw freehand over the note (Escape also exits). Mnemonic: Ink. On Linux/Windows Ctrl+Shift+I collides with browser devtools — rebind if needed.',
     },
     {
+        id: 'highlight-text',
+        label: 'Highlight text',
+        default: 'Mod+Shift+H',
+        doc: "In an open PDF, press the bar's highlight button: highlight the selected text, or with nothing selected wait for the next selection; pressed again while waiting, cancel.",
+    },
+    {
         id: 'split-right',
         label: 'Split pane right',
         default: 'Mod+D',
