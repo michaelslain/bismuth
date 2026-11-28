@@ -1,5 +1,7 @@
 import { test, expect } from 'bun:test'
 import { createServer } from '../src/server'
+import { buildGraph } from '../src/engine'
+import { attachLayout } from '../src/layout-cache'
 import { reconcileSettings } from '../src/settings'
 import { makeVault, tempDir, waitForFsQuiet } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
@@ -36,9 +38,14 @@ process.env.BISMUTH_GCAL_DIR = tempDir('bismuth-bootcfg-gcal-')
  *  attaches it would be taken for an external `.settings` change and bump the version all the same. */
 async function startTestServer(opts: {
     files: Record<string, string>
+    /** Lay the boot graph out before the server starts, so its first /graph is a cache hit. Without it a
+     *  vault with notes boots like a first run: a rough layout first, and a version bump when the full
+     *  settle lands (layout-cache.ts attachLayout's `onSettled`). */
+    warmLayout?: boolean
 }): Promise<{ url: string; stop: () => void }> {
     const vault = makeVault(opts.files, 'bismuth-bootcfg-vault-')
     await reconcileSettings(vault)
+    if (opts.warmLayout) await attachLayout(await buildGraph(vault), vault)
     await waitForFsQuiet(vault)
     process.env.BISMUTH_NO_TASK_MIGRATE = '1'
     let server: ReturnType<typeof createServer>
@@ -58,12 +65,38 @@ t(
     async () => {
         const { url, stop } = await startTestServer({
             files: { 'a.md': '# a\n[[b]]', 'b.md': '# b' },
+            warmLayout: true,
         })
         try {
             await fetch(`${url}/tree`)
             await Bun.sleep(500) // the async loadAppConfig of a 2-file vault settles in well under this
             const { version } = await (await fetch(`${url}/version`)).json()
             expect(version).toBe(0)
+        } finally {
+            stop()
+        }
+    },
+    TEST_MS,
+)
+
+t(
+    'a first boot serves the graph rough, then bumps the version once when its layout settles',
+    async () => {
+        const { url, stop } = await startTestServer({
+            files: { 'a.md': '# a\n[[b]]', 'b.md': '# b' },
+        })
+        try {
+            const first = await (await fetch(`${url}/graph`)).json()
+            expect(first.layoutPending).toBe(true)
+            let settled = first
+            for (let i = 0; i < 100 && settled.layoutPending; i++) {
+                await Bun.sleep(100)
+                settled = await (await fetch(`${url}/graph`)).json()
+            }
+            expect(settled.layoutPending).toBeUndefined()
+            await Bun.sleep(500)
+            const { version } = await (await fetch(`${url}/version`)).json()
+            expect(version).toBe(1)
         } finally {
             stop()
         }
