@@ -21,6 +21,8 @@ import {
     spriteVar,
     whenAsciiGlyphTilesInstalled,
 } from '../ascii/asciiGlyphTiles'
+import { cssUrl } from './cssUrl'
+import { loadImage } from './loadImage'
 import { typeTable } from './typeTable'
 
 /** Type every table in `html`; `ink`, when given, replaces the app's grid ink (a light "paper"
@@ -68,9 +70,16 @@ async function spriteCss(host: HTMLElement, ink: string): Promise<string> {
     for (const key of EDGE_KEYS) {
         const selector = `[data-table-edges] > ${edgeSelector(key)}`
         if (!host.querySelector(selector)) continue
-        const src = urlOf(root.getPropertyValue(spriteVar(key)))
+        const src = cssUrl(root.getPropertyValue(spriteVar(key)))
         if (!src) continue
-        const img = await loadImage(src, document)
+        // one sprite that fails to load costs that edge its glyphs, not the export
+        let img: HTMLImageElement
+        try {
+            img = await loadImage(src, document, `table edge ${key}`)
+        } catch (err) {
+            console.warn('export: table edge sprite skipped', err)
+            continue
+        }
         const canvas = document.createElement('canvas')
         canvas.width = img.naturalWidth
         canvas.height = img.naturalHeight
@@ -87,8 +96,6 @@ async function spriteCss(host: HTMLElement, ink: string): Promise<string> {
     return '\n' + rules.join('\n')
 }
 
-const urlOf = (value: string) => /url\(["']?(.*?)["']?\)/.exec(value)?.[1]
-
 /** The live rules that paint a typed table, and the custom properties they read. */
 function tableCss(edgesClass: string | undefined): string {
     const rules: string[] = []
@@ -99,9 +106,13 @@ function tableCss(edgesClass: string | undefined): string {
         for (const rule of Array.from(list)) {
             if (rule instanceof CSSStyleRule) {
                 if (wanted(rule.selectorText)) rules.push(rule.cssText)
-            } else if (
-                rule instanceof CSSLayerBlockRule ||
-                rule instanceof CSSSupportsRule
+            } else if (rule instanceof CSSLayerBlockRule) walk(rule.cssRules)
+            // only the branch this engine takes: AsciiCellEdges' `@supports not (-webkit-mask-box-
+            // image-source: none)` tile layers are Firefox's, and copied into a WebKit document
+            // their unmasked pseudo-boxes paint a solid block over every cell
+            else if (
+                rule instanceof CSSSupportsRule &&
+                CSS.supports(rule.conditionText)
             )
                 walk(rule.cssRules)
         }
@@ -125,14 +136,6 @@ function tableCss(edgesClass: string | undefined): string {
     }
     return `:root{${vars.join(';')}}\n${rules.join('\n')}`
 }
-
-const loadImage = (src: string, doc: Document) =>
-    new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = doc.createElement('img')
-        img.onload = () => resolve(img)
-        img.onerror = reject
-        img.src = src
-    })
 
 /** Draw `img` as a nine-slice over a `w` x `h` box: corners 1:1 at `cornerW` x `tileH`, edge
  *  slices repeated with CSS `round` (a whole number of tiles, stretched to fit) — what the
@@ -217,7 +220,7 @@ export async function bakeTableEdges(doc: Document, scale: number) {
     const sprites = new Map<string, Promise<HTMLImageElement>>()
     const baked = new Map<string, string>()
     for (const el of overlays) {
-        const src = urlOf(
+        const src = cssUrl(
             win.getComputedStyle(el).getPropertyValue('border-image-source'),
         )
         const w = el.offsetWidth
@@ -234,7 +237,14 @@ export async function bakeTableEdges(doc: Document, scale: number) {
         let url = baked.get(key)
         if (!url) {
             if (!sprites.has(src)) sprites.set(src, loadImage(src, doc))
-            const img = await sprites.get(src)!
+            let img: HTMLImageElement
+            try {
+                img = await sprites.get(src)!
+            } catch (err) {
+                // that overlay stays unbaked; the rest of the table still bakes
+                console.warn('export: table edge left unbaked', err)
+                continue
+            }
             const canvas = doc.createElement('canvas')
             canvas.width = Math.ceil(w * scale)
             canvas.height = Math.ceil(h * scale)

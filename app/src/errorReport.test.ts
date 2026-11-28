@@ -4,6 +4,7 @@ import {
     errorKey,
     installErrorReporter,
     MAX_DISTINCT,
+    reportFromCaught,
     reportFromErrorEvent,
     reportFromRejection,
     toastText,
@@ -142,5 +143,42 @@ describe('installErrorReporter', () => {
             'Error: lost promise',
         ])
         expect(got.map(r => r?.kind)).toEqual(['error', 'rejection'])
+    })
+})
+
+describe('caught errors carrying a cause', () => {
+    test("Solid's Unknown error wrapping a DOM event describes the event", () => {
+        const r = reportFromCaught(
+            'export preview',
+            new Error('Unknown error', { cause: new Event('error') }),
+        )!
+        expect(r.where).toBe('export preview')
+        expect(r.message).not.toContain('Unknown error')
+        expect(r.message).toContain('"error"')
+    })
+
+    test('a plain object cause is described instead of Unknown error', () => {
+        const r = reportFromCaught(
+            'export preview',
+            new Error('Unknown error', { cause: { type: 'error' } }),
+        )!
+        expect(r.message).not.toContain('Unknown error')
+        expect(r.message).toContain('"type":"error"')
+    })
+
+    test('an ordinary Error keeps its message and stack', () => {
+        const err = new TypeError('x is undefined')
+        const r = reportFromCaught('export preview', err)!
+        expect(r.message).toBe('TypeError: x is undefined')
+        expect(r.stack).toBe(err.stack!)
+    })
+
+    test("an Error's own cause is named beside its message, with the cause's stack", () => {
+        const cause = new Error('image failed to load: table edge 1111')
+        const r = reportFromCaught('export preview', new Error('typing failed', { cause }))!
+        expect(r.message).toBe(
+            'Error: typing failed (cause: Error: image failed to load: table edge 1111)',
+        )
+        expect(r.stack).toBe(cause.stack!)
     })
 })

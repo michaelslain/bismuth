@@ -9,6 +9,8 @@ import {
     Show,
 } from 'solid-js'
 import { api } from './api'
+import { reportFromCaught } from './errorReport'
+import { recordError } from './recordError'
 import { settings } from './settings'
 import ChipToggle from './ui/ChipToggle'
 import ViewBar, { Crumb } from './ui/ViewBar'
@@ -328,6 +330,22 @@ export function ExportView(props: {
             renderPreview(path, fmt, deps(), thm, buildOptions()),
     )
 
+    // A failed preview is caught by the resource and only drawn, so it never reaches the window's
+    // error listeners (index.tsx): record each new failure to the app error log (`bismuth errors`)
+    // here, and show its description, which names a non-Error rejection's cause instead of Solid's
+    // bare "Unknown error".
+    const previewFailure = createMemo(() =>
+        result.error ? reportFromCaught('export preview', result.error) : null,
+    )
+    createEffect(
+        on(
+            () => result.error,
+            err => {
+                if (err) recordError('export preview', err)
+            },
+        ),
+    )
+
     // PdfPages reports its page count once it has rendered the real bytes (onPageCount below);
     // reset to 0 while a new preview is loading so a stale "N pages" readout never lingers.
     // The preview on screen: the LAST finished render, kept up while the next one is in flight.
@@ -621,7 +639,7 @@ export function ExportView(props: {
                                 class={styles['export-empty']}
                             >
                                 Preview failed:{' '}
-                                {(result.error as Error)?.message}
+                                {previewFailure()?.message}
                             </Text>
                         }
                     >

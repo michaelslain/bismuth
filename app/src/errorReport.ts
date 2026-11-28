@@ -39,8 +39,21 @@ function describe(value: unknown): { message: string; stack?: string } {
         const message = value.message
             ? `${value.name}: ${value.message}`
             : value.name || 'Error'
+        // an Error carrying a cause names it: Solid's "Unknown error" wrapper (a resource that
+        // rejected with something other than an Error) is replaced by its cause outright
+        if (value.cause !== undefined && value.cause !== null) {
+            const cause = describe(value.cause)
+            return {
+                message:
+                    value.message === SOLID_WRAPPER
+                        ? cause.message
+                        : `${message} (cause: ${cause.message})`,
+                stack: cause.stack ?? (value.stack || undefined),
+            }
+        }
         return { message, stack: value.stack || undefined }
     }
+    if (isDomEvent(value)) return { message: eventText(value) }
     if (typeof value === 'string') return { message: value }
     if (value === undefined) return { message: 'undefined' }
     try {
@@ -49,6 +62,25 @@ function describe(value: unknown): { message: string; stack?: string } {
     } catch {}
     return { message: String(value) }
 }
+
+// A DOM event (an <img>'s `error`, say) stringifies to `{"isTrusted":false}`, which names nothing;
+// its type and what fired it do.
+function isDomEvent(value: unknown): value is Event {
+    return typeof Event !== 'undefined' && value instanceof Event
+}
+
+function eventText(ev: Event): string {
+    const target = ev.target as { tagName?: string; src?: string } | null
+    const on = target?.tagName ? ` on <${target.tagName.toLowerCase()}>` : ''
+    const src = typeof target?.src === 'string' && target.src
+        ? ` ${target.src.length > 40 ? target.src.slice(0, 40) + '…' : target.src}`
+        : ''
+    return `${ev.constructor?.name || 'Event'} "${ev.type}"${on}${src}`
+}
+
+/** Solid's message for a resource that rejected with something other than an Error, which it
+ *  wraps as `new Error('Unknown error', { cause })`. */
+const SOLID_WRAPPER = 'Unknown error'
 
 function ignored(message: string): boolean {
     return IGNORED.some(re => re.test(message))

@@ -21,10 +21,17 @@ import { ExportView } from './ExportView'
 import PaneSuspense from './PaneSuspense'
 import { SHEET_PAPER, contrastRatio } from './export/sheetInk'
 import { setTransport } from './api'
+import { setErrorSink } from './recordError'
+import type { AppErrorReport } from './errorReport'
 import { fakeTransport } from './ui/_fakeTransport'
 import { SAMPLE_ROWS } from './ui/_baseFixtures'
 import { buildLetterPdf, inkedPct } from './ui/_pdfStoryFixtures'
 import type { ExportFormat, ExportTheme } from './export/types'
+import {
+    EDGE_KEYS,
+    spriteVar,
+    whenAsciiGlyphTilesInstalled,
+} from './ui/ascii/asciiGlyphTiles'
 
 const meta = {
     title: 'App/ExportView',
@@ -251,6 +258,147 @@ export const NoteTableHtml: Story = {
         const days = doc.querySelector('table tbody td:last-child')!
         expect(win.getComputedStyle(days).textAlign).toBe('right')
         expect(doc.querySelector('.callout table.bismuth-table')).not.toBeNull()
+        // only the @supports branch this engine takes is carried: in an engine with the WebKit mask,
+        // AsciiCellEdges' Firefox tile layers (unmasked ::before/::after) would paint a solid block
+        // over every cell in a WebKit print
+        if (CSS.supports('-webkit-mask-box-image-source: none')) {
+            const css = Array.from(doc.querySelectorAll('style'))
+                .map(s => s.textContent)
+                .join('\n')
+            expect(css).not.toMatch(/\[data-edges\][^{]*::before|_edges_[\w-]+::before/)
+        }
+    },
+}
+
+/** Every table-edge glyph sprite fails to load (each `--ascii-edges-*` points at a broken image):
+ *  the preview still renders, its tables still typed, and the failed sprites cost only their
+ *  edges' glyphs (no `border-image-source` rule), never the whole preview. The sprites are put
+ *  back after the story. */
+export const NoteTableBrokenSprites: Story = {
+    beforeEach: async () => {
+        await whenAsciiGlyphTilesInstalled()
+        const root = document.documentElement.style
+        const saved = EDGE_KEYS.map(k => [k, root.getPropertyValue(spriteVar(k))])
+        for (const k of EDGE_KEYS)
+            root.setProperty(spriteVar(k), 'url(data:image/png;base64,broken)')
+        return () => {
+            for (const [k, v] of saved) root.setProperty(spriteVar(k), v)
+        }
+    },
+    render: () => {
+        fresh({ format: 'html' })
+        setTransport(fakeTransport({ files: { [TABLE_PATH]: TABLE_BODY } }))
+        return (
+            <Pane>
+                <ExportView path={TABLE_PATH} htmlToPdf={twoPagePdf} />
+            </Pane>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(
+                frameDoc(canvasElement)?.querySelectorAll('table.bismuth-table')
+                    .length,
+            ).toBe(2),
+        )
+        expect(canvasElement.textContent).not.toContain('Preview failed')
+        const doc = frameDoc(canvasElement)!
+        const win = doc.defaultView!
+        const overlay = doc.querySelector('th [data-edges]') as HTMLElement
+        expect(overlay).not.toBeNull()
+        expect(
+            win.getComputedStyle(overlay).getPropertyValue('border-image-source'),
+        ).not.toContain('url(')
+        expect(doc.querySelector('table tbody td')!.textContent).toBe(
+            'write the notes',
+        )
+    },
+}
+
+/** The desktop app's engine (WebKit) reads each `--ascii-edges-*` sprite back from computed style
+ *  CSS-escaped, `url(data\:image\/png\;base64\,…)`. Here every sprite is set in that escaped form,
+ *  so any engine sees what WebKit sees: the export still loads each sprite and paints every cell's
+ *  overlay as a `border-image`, as NoteTableHtml does. The sprites are put back after the story. */
+export const NoteTableEscapedSprites: Story = {
+    beforeEach: async () => {
+        await whenAsciiGlyphTilesInstalled()
+        const root = document.documentElement.style
+        const saved = EDGE_KEYS.map(k => [k, root.getPropertyValue(spriteVar(k))])
+        for (const [k, v] of saved)
+            root.setProperty(
+                spriteVar(k!),
+                v!.replace(/data:image\/png;base64,/, 'data\\:image\\/png\\;base64\\,'),
+            )
+        return () => {
+            for (const [k, v] of saved) root.setProperty(spriteVar(k!), v!)
+        }
+    },
+    render: () => {
+        fresh({ format: 'html' })
+        setTransport(fakeTransport({ files: { [TABLE_PATH]: TABLE_BODY } }))
+        return (
+            <Pane>
+                <ExportView path={TABLE_PATH} htmlToPdf={twoPagePdf} />
+            </Pane>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(
+                frameDoc(canvasElement)?.querySelectorAll('table.bismuth-table')
+                    .length,
+            ).toBe(2),
+        )
+        expect(canvasElement.textContent).not.toContain('Preview failed')
+        const doc = frameDoc(canvasElement)!
+        const win = doc.defaultView!
+        for (const cell of Array.from(doc.querySelectorAll('th, td'))) {
+            const overlay = cell.querySelector('[data-edges]') as HTMLElement
+            expect(
+                win
+                    .getComputedStyle(overlay)
+                    .getPropertyValue('border-image-source'),
+            ).toContain('url(')
+        }
+    },
+}
+
+/** A preview that rejects with something other than an Error (here the file read rejects with a
+ *  plain object, the shape a DOM `error` event takes) reads as what failed, never Solid's bare
+ *  "Unknown error", and reaches the app error log (`bismuth errors`) exactly once. The transport
+ *  records each `/app-errors` post the pane sends. */
+const FAILING_PATH = 'projects/broken.md'
+export const PreviewFailed: Story = {
+    render: () => {
+        fresh({ format: 'html' })
+        const base = fakeTransport({ files: { [FAILING_PATH]: '# Broken' } })
+        const sent: AppErrorReport[] = []
+        ;(globalThis as { __exportErrorsSent?: AppErrorReport[] }).__exportErrorsSent = sent
+        // index.tsx installs the real sink (POST /app-errors) at boot; a story records instead
+        setErrorSink(r => sent.push(r))
+        setTransport({
+            ...base,
+            getText: (path: string) =>
+                path.startsWith('/file?')
+                    ? Promise.reject({ type: 'error' })
+                    : base.getText(path),
+        })
+        return (
+            <Pane>
+                <ExportView path={FAILING_PATH} htmlToPdf={twoPagePdf} />
+            </Pane>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const line = await canvas.findByText(/^Preview failed:/)
+        expect(line.textContent).toContain('{"type":"error"}')
+        expect(line.textContent).not.toContain('Unknown error')
+        const sent = (globalThis as { __exportErrorsSent?: AppErrorReport[] })
+            .__exportErrorsSent!
+        await waitFor(() => expect(sent.length).toBe(1))
+        expect(sent[0]!.where).toBe('export preview')
+        expect(sent[0]!.message).toBe('{"type":"error"}')
     },
 }
 

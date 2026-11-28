@@ -847,6 +847,29 @@ describe('typed tables', () => {
         expect(r.previewHtml).toContain('<table class="bismuth-table">')
     })
 
+    for (const [label, reason] of [
+        ['a DOM event', () => new Event('error')],
+        ['a plain object', () => ({ type: 'error' })],
+    ] as const) {
+        test(`a typer that rejects with ${label} still previews and exports the untyped table`, async () => {
+            const warn = console.warn
+            console.warn = () => {}
+            try {
+                const failing: ExportDeps['typeTables'] = () =>
+                    Promise.reject(reason())
+                const d = deps({ read: async () => TABLE_NOTE, typeTables: failing })
+                const p = await renderPreview('a/note.md', 'html', d)
+                expect(p.previewHtml).toContain('<table>')
+                const r = await renderExport('a/note.md', 'html', d)
+                const text = enc.decode(r.bytes)
+                expect(text).toContain('<table>')
+                expect(text).toContain('table:not(.bismuth-table) th')
+            } finally {
+                console.warn = warn
+            }
+        })
+    }
+
     test('with no typer (the cli) a table keeps the bordered fallback', async () => {
         const r = await renderExport(
             'a/note.md',

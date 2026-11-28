@@ -111,13 +111,20 @@ async function bodyHtml(
 // A note's markdown tables become the typed Bismuth table the app shows (the `+ - | =` grid, the
 // shared cell rules, column alignment), with the CSS that paints them for the document's head. The
 // typing mounts the app's own table component, so it is a dep the app supplies; a headless caller
-// (the cli) leaves it out and its tables keep the bordered fallback in htmlTemplate.ts.
+// (the cli) leaves it out and its tables keep the bordered fallback in htmlTemplate.ts. A typer
+// that fails falls back the same way, so a table costs its typing, never the export.
 async function typedTables(
     html: string,
     deps: ExportDeps,
     palette: ThemePalette,
 ): Promise<{ html: string; css: string }> {
-    return deps.typeTables ? deps.typeTables(html, palette) : { html, css: '' }
+    if (!deps.typeTables) return { html, css: '' }
+    try {
+        return await deps.typeTables(html, palette)
+    } catch (err) {
+        console.warn('export: table typing failed, tables keep the bordered fallback', err)
+        return { html, css: '' }
+    }
 }
 
 // Render a file's HTML body, guaranteeing math is actually rendered (not blank). The
