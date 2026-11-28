@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from '../test/tempDirs'
 import { ownerWatchdogScript, startOwnerWatchdog, watchParent } from './ownerWatch'
 
 const alive = (pid: number) => {
@@ -125,7 +125,7 @@ describe('startOwnerWatchdog', () => {
 
 describe('embed worker', () => {
     test('exits when core is gone even though its stdin is still held open', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'owner-watch-'))
+        const dir = tempDir('owner-watch-')
         dirs.push(dir)
         const fixture = join(dir, 'worker.ts')
         const pidFile = join(dir, 'pid')
