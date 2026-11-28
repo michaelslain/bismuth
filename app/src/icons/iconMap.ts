@@ -151,6 +151,7 @@ export const ICON_MAP: Record<string, PhosphorEntry> = {
     Settings2: { kind: 'slug', slug: 'sliders' },
     Share: { kind: 'slug', slug: 'share' },
     Share2: { kind: 'slug', slug: 'share-network' },
+    Shuffle: { kind: 'slug', slug: 'shuffle' },
     Sigma: { kind: 'slug', slug: 'sigma' },
     Smile: { kind: 'slug', slug: 'smiley' },
     Sparkles: { kind: 'slug', slug: 'sparkle' },

@@ -7,6 +7,7 @@
 // whole point of that tier. See docs/vault/visibility.md.
 
 import { EXPORT_PANE_LABEL } from './paneContextLabel'
+import type { FlashcardSnapshot } from './chatContext'
 
 export interface EditorContextInput {
     activeFile: string | null
@@ -27,6 +28,9 @@ export interface EditorContextInput {
     /** One line of guidance for the agent (quick ask sets it) — emitted as the FIRST line of the
      *  block, newlines collapsed to spaces. Not a path, so the visibility filter does not apply. */
     instruction?: string | null
+    /** The flashcard the active deck is showing. Listed only while its deck is the visible
+     *  active file and neither the deck nor the card's source note is hidden. */
+    flashcard?: FlashcardSnapshot | null
 }
 
 /** Build the `<editor-context>` preamble text, or "" when there's nothing visible worth
@@ -64,8 +68,16 @@ export function buildEditorContextText(input: EditorContextInput): string {
             ? input.activePane
             : null
     const instruction = (input.instruction ?? '').replace(/\s*\n\s*/g, ' ').trim()
+    const card =
+        input.flashcard &&
+        activeFile &&
+        input.flashcard.deck === activeFile &&
+        !input.hiddenPaths.has(input.flashcard.source)
+            ? input.flashcard
+            : null
     if (
         !instruction &&
+        !card &&
         !activeFile &&
         !activePane &&
         !selection &&
@@ -82,6 +94,7 @@ export function buildEditorContextText(input: EditorContextInput): string {
         lines.push(`Referenced files: ${referencedFiles.join(', ')}`)
     if (referencedFolders.length)
         lines.push(`Referenced folders: ${referencedFolders.join(', ')}`)
+    if (card) lines.push(...flashcardLines(card))
     if (selection) {
         lines.push(
             `Current selection${input.selectionPath ? ` (from ${input.selectionPath})` : ''}:`,
@@ -90,4 +103,20 @@ export function buildEditorContextText(input: EditorContextInput): string {
     }
     lines.push('</editor-context>')
     return lines.join('\n')
+}
+
+/** The `<editor-context>` lines naming the flashcard on screen. */
+function flashcardLines(card: FlashcardSnapshot): string[] {
+    const state = [
+        `card ${card.position} of ${card.total}`,
+        card.cram ? 'cram' : null,
+        card.shuffled ? 'shuffled' : null,
+        `asking the ${card.asked}`,
+        card.revealed ? 'answer shown' : 'answer not shown yet',
+    ].filter(Boolean)
+    const lines = [`Current flashcard (${state.join(', ')}):`]
+    if (card.source !== card.deck) lines.push(`Source note: ${card.source}`)
+    lines.push('Front:', '```', card.front, '```')
+    lines.push('Back:', '```', card.back, '```')
+    return lines
 }

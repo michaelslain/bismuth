@@ -600,6 +600,29 @@ export const FlashcardsCramOnTight: Story = {
     },
 }
 
+/** SHUFFLE, WIDE: the `[⤨ shuffle]` twin sits beside `[⚡ cram]` in the config region. Clicking it
+ *  turns it on (pressed, brackets lit), adds `// shuffled` to the count, and deals the due cards in
+ *  a random order; clicking it again goes back to deck order. Try it: click shuffle, then grade a
+ *  few cards. */
+export const FlashcardsShuffle: Story = {
+    render: () => <FlashcardsPane w="1100px" path="decks/vocab-shuffle.md" />,
+    play: async ({ canvasElement }) => {
+        await expectOneBar(canvasElement)
+        const canvas = within(canvasElement)
+        const shuffle = await canvas.findByTestId('fc-shuffle')
+        expect(isLaidOut(shuffle)).toBe(true)
+        expect(shuffle.getAttribute('data-state')).toBe('unselected')
+        await userEvent.click(shuffle)
+        await waitFor(() =>
+            expect(shuffle.getAttribute('data-state')).toBe('selected'),
+        )
+        expect(canvas.getByTestId('fc-count').textContent).toContain('shuffled')
+        // Still one of the three due cards, never the future-dated one.
+        const front = canvasElement.querySelector('[data-face="front"]')
+        expect(front?.textContent).toMatch(/France|Japan|Kenya/)
+    },
+}
+
 /** 320px pane = 296px content box: too narrow for the tally beside the rest of the bar, so ViewBar
  *  hides it and [≡] reaches it. Its REGION goes with it — `.vb-trail` gaps every region, so one left
  *  standing over a hidden only child would still charge the bar 12px for a control that is not there.

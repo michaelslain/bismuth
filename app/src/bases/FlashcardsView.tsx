@@ -44,12 +44,15 @@ import { todayISO } from '../../../core/src/dates'
 import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
 import type { KeybindingId } from '../../../core/src/keybindings'
+import { publishFlashcard } from '../chat/chatContext'
 
 // Pure review-queue logic lives in its own module so it can be unit-tested headlessly
 // without importing this component (Solid client-only code, Solid client-only code). Import
 // for local use, and re-export to preserve the existing `./FlashcardsView` public surface.
 import {
     buildQueue,
+    shuffleQueue,
+    newShuffleSeed,
     nextPosAfterGrade,
     withoutPending,
     livePending,
@@ -99,6 +102,7 @@ export type FlashcardsBarState = {
     /** 'front → back' / 'back → front' on a bidirectional deck; undefined otherwise. */
     direction: () => string | undefined
     cram: () => boolean
+    shuffled: () => boolean
     hard: () => number
     good: () => number
     easy: () => number
@@ -108,6 +112,7 @@ export type FlashcardsBarState = {
     canEditCards: () => boolean
     onCards: () => void
     onToggleCram: () => void
+    onToggleShuffle: () => void
 }
 
 /**
@@ -161,6 +166,7 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
                               ]
                             : []),
                         ...(state.cram() ? ['cram'] : []),
+                        ...(state.shuffled() ? ['shuffled'] : []),
                     ]}
                 />
             </div>
@@ -226,6 +232,15 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
                     active={state.cram()}
                     onClick={() => state.onToggleCram()}
                 />
+                <BarTwin
+                    drop="late"
+                    icon="Shuffle"
+                    label="shuffle"
+                    title="Shuffle: review the cards in a random order"
+                    active={state.shuffled()}
+                    onClick={() => state.onToggleShuffle()}
+                    data-testid="fc-shuffle"
+                />
             </>
         ),
         actions: (
@@ -288,13 +303,29 @@ export function FlashcardsView(props: {
     // with no base path (embedded query) simply starts fresh every mount.
     const restored = loadSession(props.basePath)
     const [cram, setCram] = createSignal(restored.cram)
+    // The shuffle seed while shuffle is on, null for deck order (flashcardsQueue.ts's shuffleQueue).
+    const [shuffleSeed, setShuffleSeed] = createSignal<number | null>(
+        restored.shuffle ?? null,
+    )
+    const ordered = (q: QueueItem[]) => {
+        const seed = shuffleSeed()
+        return seed === null ? q : shuffleQueue(q, seed)
+    }
 
     // The review queue: due cards normally; ALL cards in cram mode (order preserved).
     // Bidirectional decks emit a forward + reverse entry per row (see flashcardsQueue).
     // `today` is derived inside the memo via todayISO() so it's the LOCAL date and is
     // re-evaluated on every recompute (not captured once at mount, in UTC).
     const dueQueue = createMemo(() =>
-        buildQueue(props.rows, dueField(), todayISO(), cram(), bidirectional()),
+        ordered(
+            buildQueue(
+                props.rows,
+                dueField(),
+                todayISO(),
+                cram(),
+                bidirectional(),
+            ),
+        ),
     )
     // Persisted grades whose new due has not reached `props.rows` yet — hidden from the queue so
     // one grade advances on its own, without waiting on the host's refetch (flashcardsQueue.ts's
@@ -350,6 +381,7 @@ export function FlashcardsView(props: {
             hard: hardCount(),
             easy: easyCount(),
             retired: [...retired()],
+            shuffle: shuffleSeed(),
         })
     })
 
@@ -489,13 +521,32 @@ export function FlashcardsView(props: {
     }
 
     const restart = () => {
+        reshuffle()
         resetTally()
         if (!cram()) props.onReviewed()
     }
 
     const toggleCram = () => {
         setCram(!cram())
+        reshuffle()
         resetTally()
+    }
+
+    // A fresh deal while shuffle is on, so a restart or a mode switch does not replay the order.
+    const reshuffle = () => {
+        if (shuffleSeed() !== null) setShuffleSeed(newShuffleSeed())
+    }
+
+    // Shuffle keeps the tally and the cram pool (both are keyed by card, not by position) and
+    // starts from the front of the new order.
+    const toggleShuffle = () => {
+        setRevealed(false)
+        // Outside a batch on purpose: the cram position below reads the queue in its new order.
+        setShuffleSeed(shuffleSeed() === null ? newShuffleSeed() : null)
+        if (cram()) {
+            const np = nextCramPos(queue(), -1, retired())
+            setPos(np === -1 ? queue().length : np)
+        } else setPos(0)
     }
 
     // ── Deck-wide "Cards" modal (browse / add / edit / delete every card) ──
@@ -588,12 +639,14 @@ export function FlashcardsView(props: {
                 )
                 // buildQueue is pure, so the cram queue after the row is removed can be
                 // computed now (cram ignores due dates, so this matches the coming refetch).
-                const newQueue = buildQueue(
-                    props.rows.filter((_, i) => i !== c.index),
-                    dueField(),
-                    todayISO(),
-                    true,
-                    bidirectional(),
+                const newQueue = ordered(
+                    buildQueue(
+                        props.rows.filter((_, i) => i !== c.index),
+                        dueField(),
+                        todayISO(),
+                        true,
+                        bidirectional(),
+                    ),
                 )
                 setRetired(newRetired)
                 // Reposition onto the next still-unmastered card in the shrunk deck (or the
@@ -706,6 +759,7 @@ export function FlashcardsView(props: {
                             : 'back → front'
                         : undefined,
                 cram,
+                shuffled: () => shuffleSeed() !== null,
                 hard: hardCount,
                 good: goodCount,
                 easy: easyCount,
@@ -714,10 +768,38 @@ export function FlashcardsView(props: {
                 canEditCards: () => !!props.basePath,
                 onCards: () => setEditing(true),
                 onToggleCram: toggleCram,
+                onToggleShuffle: toggleShuffle,
             }),
         ),
     )
     onCleanup(() => props.onBarSlots?.(undefined))
+
+    // Tell chat which card is on screen (chat/chatContext.ts), so a question sent while this deck
+    // is the active file is about the card the user is looking at.
+    createEffect(() => {
+        const deck = props.basePath
+        const c = current()
+        publishFlashcard(
+            deck,
+            c && deck
+                ? {
+                      deck,
+                      source: c.r.file.path,
+                      position: cram()
+                          ? Math.min(mastered() + 1, total())
+                          : Math.min(graded() + 1, total()),
+                      total: total(),
+                      front: String(c.r.note[frontField()] ?? '').trim(),
+                      back: String(c.r.note[backField()] ?? '').trim(),
+                      asked: c.dir === 'fwd' ? 'front' : 'back',
+                      revealed: revealed(),
+                      cram: cram(),
+                      shuffled: shuffleSeed() !== null,
+                  }
+                : null,
+        )
+        onCleanup(() => publishFlashcard(deck, null))
+    })
 
     return (
         <div class={styles['flashcards-host']}>

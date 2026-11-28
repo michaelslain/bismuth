@@ -256,3 +256,78 @@ describe('buildEditorContextText — referenced folders', () => {
         expect(text).toBe('')
     })
 })
+
+describe('buildEditorContextText: the flashcard on screen', () => {
+    const card = {
+        deck: 'decks/Supplies.base.jsonl',
+        source: 'decks/Supplies.base.jsonl',
+        position: 2,
+        total: 5,
+        front: 'what holds the tent poles',
+        back: 'the sleeves',
+        asked: 'front' as const,
+        revealed: false,
+        cram: false,
+        shuffled: true,
+    }
+    const base = {
+        activeFile: 'decks/Supplies.base.jsonl',
+        openFiles: [],
+        selection: '',
+        hiddenPaths: new Set<string>(),
+    }
+
+    test('names the card, both sides and whether the answer shows', () => {
+        const text = buildEditorContextText({ ...base, flashcard: card })
+        expect(text).toContain(
+            'Current flashcard (card 2 of 5, shuffled, asking the front, answer not shown yet):',
+        )
+        expect(text).toContain('what holds the tent poles')
+        expect(text).toContain('the sleeves')
+        expect(text).not.toContain('Source note:')
+    })
+
+    test('a reversed, revealed, note-backed card says so', () => {
+        const text = buildEditorContextText({
+            ...base,
+            flashcard: {
+                ...card,
+                source: 'notes/tents.md',
+                asked: 'back',
+                revealed: true,
+                cram: true,
+                shuffled: false,
+            },
+        })
+        expect(text).toContain(
+            '(card 2 of 5, cram, asking the back, answer shown)',
+        )
+        expect(text).toContain('Source note: notes/tents.md')
+    })
+
+    test('only while its deck is the active file', () => {
+        const text = buildEditorContextText({
+            ...base,
+            activeFile: 'other.md',
+            flashcard: card,
+        })
+        expect(text).not.toContain('Current flashcard')
+    })
+
+    test('a hidden deck or hidden source note sends no card', () => {
+        expect(
+            buildEditorContextText({
+                ...base,
+                hiddenPaths: new Set([card.deck]),
+                flashcard: card,
+            }),
+        ).toBe('')
+        expect(
+            buildEditorContextText({
+                ...base,
+                hiddenPaths: new Set(['notes/tents.md']),
+                flashcard: { ...card, source: 'notes/tents.md' },
+            }),
+        ).not.toContain('Current flashcard')
+    })
+})

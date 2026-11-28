@@ -11,7 +11,7 @@ import { toasts, ToastHost } from '../ui/ToastHost'
 import { dismissToast } from '../ui/toastStore'
 import type { BaseConfig, Row } from '../../../core/src/bases/types'
 import { FlashcardsView } from './FlashcardsView'
-import { saveSession } from './flashcardsQueue'
+import { buildQueue, saveSession, shuffleQueue } from './flashcardsQueue'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
 import { settings, setSettings } from '../settings'
 
@@ -1056,5 +1056,46 @@ export const DeleteWithUndo: Story = {
         expect(spy.named('rowReorder')).toHaveLength(1)
         expect(spy.named('rowCreate')[0].args[1]).toMatchObject({ front: before })
         expect(spy.named('rowReorder')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 3, 0])
+    },
+}
+
+/** A session shuffled with a fixed seed: the card on screen is the first card of THAT deal, not the
+ *  deck's first due card — the deterministic half of the shuffle proof (BaseView's
+ *  FlashcardsShuffle story clicks the real toggle). */
+const SHUFFLE_SEED = 7
+const SHUFFLED_PATH = 'decks/shuffled.base.jsonl'
+export const Shuffled: Story = {
+    beforeEach: () => {
+        saveSession(SHUFFLED_PATH, {
+            cram: true,
+            pos: 0,
+            good: 0,
+            hard: 0,
+            easy: 0,
+            retired: [],
+            shuffle: SHUFFLE_SEED,
+        })
+    },
+    render: () => (
+        <Pane w="760px">
+            <FlashcardsView
+                rows={DECK}
+                config={config}
+                basePath={SHUFFLED_PATH}
+                onReviewed={() => {}}
+            />
+        </Pane>
+    ),
+    play: async ({ canvasElement }) => {
+        const deal = shuffleQueue(
+            buildQueue(DECK, 'due', todayISO(), true),
+            SHUFFLE_SEED,
+        )
+        const expected = String(deal[0].r.note.front)
+        await waitFor(() =>
+            expect(
+                canvasElement.querySelector('[data-face="front"]')?.textContent,
+            ).toContain(expected),
+        )
     },
 }

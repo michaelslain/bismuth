@@ -1,6 +1,7 @@
 import { test, expect } from 'bun:test'
 import {
     buildQueue,
+    shuffleQueue,
     backField,
     itemKey,
     nextCramPos,
@@ -126,6 +127,7 @@ test('emptySession is a fresh zeroed session', () => {
         hard: 0,
         easy: 0,
         retired: [],
+        shuffle: null,
     })
 })
 
@@ -615,4 +617,67 @@ test('reindexPendingAfterDelete drops the deleted row and shifts higher entries 
 test('reindexPendingAfterDelete returns the same map when nothing is pending', () => {
     const empty = new Map<string, unknown>()
     expect(reindexPendingAfterDelete(empty, 0)).toBe(empty)
+})
+
+const deck = (n: number) =>
+    buildQueue(
+        Array.from({ length: n }, (_, i) => row({ front: `q${i}` })),
+        'due',
+        '2026-05-30',
+        true,
+    )
+
+test('shuffleQueue keeps every card exactly once', () => {
+    const q = deck(40)
+    const s = shuffleQueue(q, 12345)
+    expect(s.length).toBe(40)
+    expect(new Set(s.map(itemKey))).toEqual(new Set(q.map(itemKey)))
+})
+
+test('shuffleQueue actually reorders, and differently per seed', () => {
+    const q = deck(40)
+    const a = shuffleQueue(q, 1).map(it => it.index)
+    const b = shuffleQueue(q, 2).map(it => it.index)
+    expect(a).not.toEqual(q.map(it => it.index))
+    expect(a).not.toEqual(b)
+})
+
+test('shuffleQueue is stable for one seed: a tab switch deals the same order', () => {
+    const q = deck(20)
+    expect(shuffleQueue(q, 99).map(itemKey)).toEqual(
+        shuffleQueue(q, 99).map(itemKey),
+    )
+})
+
+test('shuffleQueue: a card leaving the queue keeps the rest in their order', () => {
+    const q = deck(20)
+    const full = shuffleQueue(q, 7).map(itemKey)
+    const graded = full[0]
+    const after = shuffleQueue(
+        q.filter(it => itemKey(it) !== graded),
+        7,
+    ).map(itemKey)
+    expect(after).toEqual(full.slice(1))
+})
+
+test('shuffleQueue spreads the first card across the deck over many seeds', () => {
+    const q = deck(10)
+    const firsts = new Set<number>()
+    for (let seed = 0; seed < 200; seed++)
+        firsts.add(shuffleQueue(q, seed)[0].index)
+    expect(firsts.size).toBe(10)
+})
+
+test('loadSession: a saved session without a shuffle field reads as deck order', () => {
+    saveSession('deck-no-shuffle.base.jsonl', {
+        cram: false,
+        pos: 0,
+        good: 0,
+        hard: 0,
+        easy: 0,
+        retired: [],
+    })
+    expect(loadSession('deck-no-shuffle.base.jsonl').shuffle ?? null).toBeNull()
+    saveSession('deck-shuffled.base.jsonl', { ...emptySession(), shuffle: 42 })
+    expect(loadSession('deck-shuffled.base.jsonl').shuffle).toBe(42)
 })

@@ -64,6 +64,40 @@ export function buildQueue(
 }
 
 /**
+ * The queue in a shuffled order: each item sorted by a hash of `seed` and its `itemKey`. A hash
+ * rather than a Fisher-Yates pass over the array, so the order is a property of each CARD, not of
+ * the array it sits in: when a graded card leaves a persisted review's due queue, the cards left
+ * keep their relative order instead of being re-dealt, and the same seed after a tab switch deals
+ * the same order. A new seed (shuffle turned on, a restart, a cram toggle) deals a fresh one.
+ */
+export function shuffleQueue(queue: QueueItem[], seed: number): QueueItem[] {
+    const keyed = queue.map(it => ({ it, h: hashKey(seed, itemKey(it)) }))
+    keyed.sort((a, b) => a.h - b.h || a.it.index - b.it.index)
+    return keyed.map(k => k.it)
+}
+
+/** A fresh shuffle seed: a 32-bit unsigned integer. */
+export function newShuffleSeed(): number {
+    return Math.floor(Math.random() * 0x100000000)
+}
+
+// FNV-1a over the seed and key, finished with a murmur-style mix so neighbouring keys ("3:fwd",
+// "4:fwd") land far apart.
+function hashKey(seed: number, key: string): number {
+    let h = (0x811c9dc5 ^ seed) >>> 0
+    for (let i = 0; i < key.length; i++) {
+        h ^= key.charCodeAt(i)
+        h = Math.imul(h, 0x01000193)
+    }
+    h ^= h >>> 16
+    h = Math.imul(h, 0x85ebca6b)
+    h ^= h >>> 13
+    h = Math.imul(h, 0xc2b2ae35)
+    h ^= h >>> 16
+    return h >>> 0
+}
+
+/**
  * The session's fixed progress denominator — the number the header shows the
  * graded count OUT OF. Captured ONCE at session start (see FlashcardsView) and
  * then frozen, so nothing that happens DURING review can move it. This is the fix
@@ -297,11 +331,21 @@ export interface SessionState {
     hard: number
     easy: number
     retired: string[]
+    /** The shuffle seed while shuffle is on (see `shuffleQueue`); null or absent = deck order. */
+    shuffle?: number | null
 }
 
 /** A fresh, zeroed session (first open of a deck, or one with no saved state). */
 export function emptySession(): SessionState {
-    return { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] }
+    return {
+        cram: false,
+        pos: 0,
+        good: 0,
+        hard: 0,
+        easy: 0,
+        retired: [],
+        shuffle: null,
+    }
 }
 
 // Session store, keyed by the deck's base path. Module scope so it survives a

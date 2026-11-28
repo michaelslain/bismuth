@@ -56,7 +56,7 @@ The grade keys work only after the card is flipped. All four are rebindable keyb
 
 A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **hard**, **good** and **easy** tally. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
 
-Your place in a deck (position, tally, cram state) survives switching tabs, but not reloading the app.
+Your place in a deck (position, tally, cram and shuffle state) survives switching tabs, but not reloading the app.
 
 ## Cram a deck
 
@@ -66,6 +66,19 @@ Click **cram** in the toolbar to review every card regardless of due date. Cram 
 - The progress meter and the position count show cards mastered so far.
 - When every card is easy, the stage shows **Cram complete**. An empty deck shows **No cards in this deck**.
 - Turning cram on or off restarts the session at the first card with an empty tally.
+
+## Shuffle a deck
+
+Click **shuffle** in the toolbar to review the cards in a random order. The toolbar count reads `n / total // shuffled` while it is on, and clicking **shuffle** again goes back to deck order.
+
+- Turning shuffle on or off keeps the tally and starts again at the front of the new order, on the card's front face.
+- Grading a card never re-deals: the rest keep their order. The same order comes back after switching tabs.
+- Restarting a finished deck, or turning cram on or off, deals a fresh order.
+- Shuffle works in normal review and in cram, and writes nothing to the deck.
+
+## Ask the ai about the card in front of you
+
+While a deck is the file you are on, every chat message carries the card on screen: its front, its back, its position, and whether the answer is showing. Ask "explain this one" or "give me a mnemonic" without pasting the card. A chat split beside the deck counts, since the deck stays the file you are on. What the block holds and how it is filtered is in [Chat](../../chat/overview.md).
 
 ## Edit, reset and delete the current card
 
@@ -104,16 +117,20 @@ The modal saves each edit as you make it and refreshes the review queue when it 
 - The layout ignores the base's `filters`, `sort` and `limit`; every row is a card.
 - In an embedded ` ```query ` block nothing is written: grades are not saved, and the edit, reset and delete buttons and **cards** are hidden.
 - Cram never saves a schedule. A deck reviewed only in cram is still due afterwards.
+- A deck in an embedded ` ```query ` block sends no card to chat, and its shuffle starts over each time the block mounts.
+- A deck whose file is hidden from the ai sends no card to chat (see [Visibility](../../vault/visibility.md)).
 - The `flashcards` tag plays no part here. It only selects notes for markdown cards, described in [Flashcards and spaced repetition](../../flashcards/srs.md).
 
 ## How it works
 
 `BaseView` renders flashcards full-pane: it hands `FlashcardsView` the base's resolved rows (`data().rows`) and skips `runView`, which is why filters, sort and limit do not apply. Field names come from the `ViewConfig` that `parse.ts`'s `normalizeView` builds.
 
-The queue is pure and unit-tested in `flashcardsQueue.ts`: `buildQueue` (due filter, cram, bidirectional), `backField` (the `Back` suffix), `nextPosAfterGrade`, `nextCramPos` and `itemKey` (`<rowIndex>:<dir>`, the cram retire key), the pending-grade overlay (`withoutPending`, `livePending`) that hides a graded card until the refetch brings its new due date, and the per-base-path session store (`loadSession`, `saveSession`). `flashcardsActions.ts` holds `scheduleColumns`, `resetKeys` and `stripSchedule`.
+The queue is pure and unit-tested in `flashcardsQueue.ts`: `buildQueue` (due filter, cram, bidirectional), `backField` (the `Back` suffix), `nextPosAfterGrade`, `nextCramPos` and `itemKey` (`<rowIndex>:<dir>`, the cram retire key), the pending-grade overlay (`withoutPending`, `livePending`) that hides a graded card until the refetch brings its new due date, `shuffleQueue`, which orders the queue by a hash of the session's seed and each card's `itemKey`, so a card leaving the queue leaves the rest in place, and the per-base-path session store (`loadSession`, `saveSession`), which keeps the seed as `shuffle` (null for deck order). `flashcardsActions.ts` holds `scheduleColumns`, `resetKeys` and `stripSchedule`.
 
 Writes go to the base file by row index: a grade is `POST /cards/review` with `file` and `index` (`api.reviewCardRow`, which runs `applyReviewToRow` in `core/src/srs/reviewRow.ts`); edits and resets are `api.rowUpdate`, reset all is `api.rowUpdateMany`, adds are `api.rowCreate`, deletes `api.rowDelete`, reorders `api.rowReorder`. The bulk parser is `parseBulk` in `cardsEdit.ts`. `CardsListEditor` drags the `#` handle with pointer events, which the desktop app's WKWebView delivers where HTML5 drag-and-drop does not, sharing its slot and edge-scroll geometry with the book's page sorter in `pageSortDrag.ts`.
 
 After an edit, reset or delete the layout awaits `onReviewed`, which BaseView wires to `revalidateAfterWrite`: it marks this base's document and rows entries stale (`RowCache.markStale`) before refetching, because the write's SSE version bump can arrive after the write's own response and both caches still count as fresh at the old version until it does. The view's write lock (`writing`) holds edit, reset, delete and grade until that refetch resolves. A delete also shifts the pending-grade overlay with `reindexPendingAfterDelete`, so an in-flight grade keeps hiding the card it graded rather than the row that slid into its index.
 
-Source: `app/src/bases/FlashcardsView.tsx`, `app/src/bases/flashcardsQueue.ts`, `app/src/bases/flashcardsActions.ts`, `app/src/bases/EditCardsModal.tsx`, `app/src/bases/CardsListEditor.tsx`, `app/src/bases/pageSortDrag.ts`, `app/src/bases/cardsEdit.ts`, `app/src/bases/BaseView.tsx`, `core/src/routes/bases.ts`, `core/src/srs/reviewRow.ts`
+`FlashcardsView` publishes the card on screen to `publishFlashcard` in `app/src/chat/chatContext.ts`, keyed by the deck's base path, and clears it when no card shows or the view unmounts; `chatSession.ts` reads it with `getFlashcard(activeFile)` at send time.
+
+Source: `app/src/bases/FlashcardsView.tsx`, `app/src/chat/chatContext.ts`, `app/src/bases/flashcardsQueue.ts`, `app/src/bases/flashcardsActions.ts`, `app/src/bases/EditCardsModal.tsx`, `app/src/bases/CardsListEditor.tsx`, `app/src/bases/pageSortDrag.ts`, `app/src/bases/cardsEdit.ts`, `app/src/bases/BaseView.tsx`, `core/src/routes/bases.ts`, `core/src/srs/reviewRow.ts`

@@ -74,3 +74,43 @@ export function setChatInstruction(chatId: string, text: string | null): void {
 export function getChatInstruction(chatId: string): string | null {
     return instructions.get(chatId) ?? null
 }
+
+// ── The flashcard on screen ──────────────────────────────────────────────────────────────────
+// A reviewing deck (bases/FlashcardsView) publishes the card it is showing, keyed by the deck's
+// base path, so a chat sent while that deck is the active file can name the card the user is on.
+// Cleared when the deck shows no card (finished, empty) or unmounts. Plain module state, read at
+// send time like the editor-tabs snapshot.
+
+export interface FlashcardSnapshot {
+    /** The deck's base path, matched against the active file. */
+    deck: string
+    /** The path of the note the card came from (the deck itself for a stored row). */
+    source: string
+    /** 1-indexed position in this session, and the session's card count. */
+    position: number
+    total: number
+    front: string
+    back: string
+    /** Which side is the question: 'front' on a forward card, 'back' on a reversed one. */
+    asked: 'front' | 'back'
+    revealed: boolean
+    cram: boolean
+    shuffled: boolean
+}
+
+const flashcards = new Map<string, FlashcardSnapshot>()
+
+/** A deck publishes its current card; null clears the deck's entry. No-op without a deck path. */
+export function publishFlashcard(
+    deck: string | undefined,
+    card: FlashcardSnapshot | null,
+): void {
+    if (!deck) return
+    if (card) flashcards.set(deck, card)
+    else flashcards.delete(deck)
+}
+
+/** The card the deck at `deck` is showing, or null. */
+export function getFlashcard(deck: string | null): FlashcardSnapshot | null {
+    return (deck && flashcards.get(deck)) || null
+}

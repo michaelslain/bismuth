@@ -51,6 +51,7 @@ import { getAppSelection } from './appSelection'
 import { retryLabel } from './chatRetry'
 import {
     getEditorTabs,
+    getFlashcard,
     addChatReference,
     getChatInstruction,
     getChatReferences,
@@ -335,6 +336,7 @@ function buildEditorContext(
         hiddenPaths,
         referencedFiles,
         instruction,
+        flashcard: getFlashcard(activeFile),
     })
 }
 
