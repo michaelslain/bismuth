@@ -1,8 +1,13 @@
 import { test, expect } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
-import { docsIndexWantedSync, readEmbeddingsEnabledSync } from '../src/embeddingsSetting'
+import {
+    docsIndexWantedSync,
+    readDescribeImagesSync,
+    readEmbeddingsEnabledSync,
+    settingsParseStats,
+} from '../src/embeddingsSetting'
 
 async function vaultWith(settings: string | null): Promise<string> {
     const vault = await tempDir('bismuth-embeddings-')
@@ -54,4 +59,29 @@ test('the docs index is wanted only when recall can inject docs, not for search 
     expect(
         docsIndexWantedSync(await vaultWith('embeddings:\n  enabled: false\ndaemon:\n  recall:\n    enabled: true\n'), true),
     ).toBe(false)
+})
+
+test('an unchanged .settings is parsed once however many switches read it', async () => {
+    const vault = await vaultWith('embeddings:\n  enabled: true\n  describeImages: true\n')
+    const before = settingsParseStats.parses
+    for (let i = 0; i < 20; i++) {
+        expect(readEmbeddingsEnabledSync(vault)).toBe(true)
+        expect(readDescribeImagesSync(vault)).toBe(true)
+    }
+    expect(settingsParseStats.parses - before).toBe(1)
+})
+
+test('a rewrite is seen by the next call, including a same-size one with a new mtime', async () => {
+    const vault = await vaultWith('embeddings:\n  enabled: true\n')
+    const file = join(vault, '.settings')
+    expect(readEmbeddingsEnabledSync(vault)).toBe(true)
+    writeFileSync(file, 'embeddings:\n  enabled: false\n')
+    utimesSync(file, new Date(), new Date(Date.now() + 5000))
+    expect(readEmbeddingsEnabledSync(vault)).toBe(false)
+    writeFileSync(file, 'embeddings:\n  enabled: true \n')
+    utimesSync(file, new Date(), new Date(Date.now() + 9000))
+    expect(readEmbeddingsEnabledSync(vault)).toBe(true)
+    writeFileSync(file, 'embeddings: [unclosed\n  : :\n')
+    utimesSync(file, new Date(), new Date(Date.now() + 12000))
+    expect(readEmbeddingsEnabledSync(vault)).toBe(false)
 })

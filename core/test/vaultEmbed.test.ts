@@ -4,7 +4,9 @@ import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createSemanticChannel, QUERY_PREFIX } from '../src/memoryEmbed'
 import type { LiveEmbedder } from '../src/memoryEmbed'
+import * as pdfText from '../src/pdfText'
 import {
+    clearPdfEntryCache,
     configureVaultEmbed,
     isSemanticUnavailable,
     syncVaultEmbeddings,
@@ -485,4 +487,30 @@ test('a PDF companion with tags only still finds a multi-entry PDF, and deleting
     await sleep(500)
     const vec = Float32Array.from(vecOf('gamma'))
     expect(await vaultSourceHits(f.vault, { vec, k: 10, channel: 'chat' })).toEqual([])
+}, 20_000)
+
+test('a PDF read once is not read again by a fresh process, and a touched file is', async () => {
+    const extract = spyOn(pdfText, 'extractPdfPageTexts')
+    try {
+        const f = fixture()
+        f.put('x.pdf', makePdf(['alpha one']))
+        expect((await sources(f, 'alpha'))[0]).toMatchObject({ id: 'x.pdf' })
+        expect(extract).toHaveBeenCalledTimes(1)
+
+        // a new process: no in-memory entries, no vault state, the page texts only on disk
+        configureVaultEmbed({ channel: f.channel, vectorsDir: f.vectors, syncDebounceMs: 10, storeDebounceMs: 10 })
+        clearPdfEntryCache()
+        expect((await sources(f, 'alpha'))[0]).toMatchObject({ id: 'x.pdf' })
+        expect(extract).toHaveBeenCalledTimes(1)
+
+        // the file changes (same bytes, newer mtime): the cache entry no longer matches
+        const later = new Date(Date.now() + 60_000)
+        utimesSync(join(f.vault, 'x.pdf'), later, later)
+        clearPdfEntryCache()
+        syncVaultEmbeddings(f.vault, ['x.pdf'])
+        for (let i = 0; i < 60 && extract.mock.calls.length < 2; i++) await sleep(100)
+        expect(extract).toHaveBeenCalledTimes(2)
+    } finally {
+        extract.mockRestore()
+    }
 }, 20_000)

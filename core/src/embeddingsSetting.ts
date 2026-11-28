@@ -1,37 +1,47 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { SETTINGS_FILE } from './settings'
+
+type SettingsDoc = {
+    embeddings?: { enabled?: unknown; describeImages?: unknown }
+    daemon?: { recall?: { enabled?: unknown; files?: unknown; chats?: unknown; docs?: unknown } }
+} | null
+
+/** Parse count, for tests: the cache below must parse an unchanged `.settings` once. */
+export const settingsParseStats = { parses: 0 }
+
+// One parsed doc per `.settings` path, valid while its mtime, size and inode are unchanged: the
+// boot's image drain asks for these switches once per image.
+const docCache = new Map<string, { key: string; doc: SettingsDoc }>()
+
+function readSettingsDoc(vault: string): SettingsDoc {
+    const full = join(vault, SETTINGS_FILE)
+    try {
+        const st = statSync(full)
+        const key = `${st.mtimeMs}:${st.size}:${st.ino}`
+        const hit = docCache.get(full)
+        if (hit?.key === key) return hit.doc
+        let doc: SettingsDoc = null
+        try {
+            settingsParseStats.parses++
+            doc = parse(readFileSync(full, 'utf8')) as SettingsDoc
+        } catch {
+            doc = null
+        }
+        docCache.set(full, { key, doc })
+        return doc
+    } catch {
+        docCache.delete(full)
+        return null
+    }
+}
 
 /** `embeddings.enabled` from the vault's `.settings`: the one switch for memory recall's semantic
  *  channel and vault-note semantic search. Sync + tolerant: a missing, corrupt or partial file
  *  reads as `false`, and it never throws. */
 export function readEmbeddingsEnabledSync(vault: string): boolean {
-    try {
-        const full = join(vault, SETTINGS_FILE)
-        if (!existsSync(full)) return false
-        const parsed = parse(readFileSync(full, 'utf8')) as {
-            embeddings?: { enabled?: unknown }
-        } | null
-        return parsed?.embeddings?.enabled === true
-    } catch {
-        return false
-    }
-}
-
-type SettingsDoc = {
-    embeddings?: { describeImages?: unknown }
-    daemon?: { recall?: { enabled?: unknown; files?: unknown; chats?: unknown; docs?: unknown } }
-} | null
-
-function readSettingsDoc(vault: string): SettingsDoc {
-    try {
-        const full = join(vault, SETTINGS_FILE)
-        if (!existsSync(full)) return null
-        return parse(readFileSync(full, 'utf8')) as SettingsDoc
-    } catch {
-        return null
-    }
+    return readSettingsDoc(vault)?.embeddings?.enabled === true
 }
 
 /** `embeddings.describeImages`: `true` only when set to `true`; anything else reads as `false`. */

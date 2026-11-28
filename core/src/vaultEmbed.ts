@@ -1,4 +1,3 @@
-/// <reference path="./pdfjs-worker.d.ts" />
 import type { MemoryNote } from '@bismuth/memory'
 import { bismuthHome } from './bismuthHome'
 import { getFileAccess } from './fileAccess'
@@ -17,6 +16,8 @@ import {
 } from './memoryEmbed'
 import type { SemanticChannel, VectorStore } from './memoryEmbed'
 import { mapWithConcurrency } from './concurrency'
+import { extractPdfPageTexts, MAX_PDF_PAGES } from './pdfText'
+import { dropCachedPageTexts, prunePageTexts, readCachedPageTexts, writeCachedPageTexts } from './pdfTextCache'
 import { readTranscript, stripTranscriptMarkers } from './transcript'
 import { stripMarks } from './bookMarks'
 import { binaryForCompanion, companionPathFor, isImagePath, isPdfPath } from './fileKinds'
@@ -124,7 +125,6 @@ function entryPath(p: string): string | null {
 
 /** PDFs larger than this are not read for text; their companion still indexes. */
 const MAX_PDF_BYTES = 40 * 1024 * 1024
-const MAX_PDF_PAGES = 500
 
 const titleOf = (path: string, body: string): string => {
     for (const m of body.matchAll(/^#{1,6}\s+(.+?)\s*$/gm))
@@ -186,59 +186,6 @@ type PdfStart = { page: number; start: number }
 /** Where each page's text starts inside a PDF entry's content. */
 const pdfStarts = new WeakMap<MemoryNote, PdfStart[]>()
 
-type PdfDoc = {
-    numPages: number
-    getPage(n: number): Promise<{
-        getTextContent(): Promise<{ items: ({ str: string; hasEOL?: boolean } | { type: string })[] }>
-        cleanup(): void
-    }>
-}
-
-/** Every page's text (1-based page numbers), '' for a page without a text layer; [] when pdf.js
- *  cannot open the file. pdf.js loads here, on first use, never at import. */
-async function pdfPageTexts(bytes: Uint8Array): Promise<string[]> {
-    let task: { destroy(): Promise<void> } | null = null
-    try {
-        const g = globalThis as Record<string, unknown>
-        const canvas = await import('@napi-rs/canvas')
-        g.DOMMatrix ??= canvas.DOMMatrix
-        g.Path2D ??= canvas.Path2D
-        g.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
-        const warn = console.warn
-        console.warn = (...a: unknown[]) => {
-            if (!String(a[0]).includes('Cannot load "@napi-rs/canvas"')) warn(...a)
-        }
-        let pdfjs: typeof import('pdfjs-dist/legacy/build/pdf.mjs')
-        try {
-            pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
-        } finally {
-            console.warn = warn
-        }
-        const loading = pdfjs.getDocument({
-            data: new Uint8Array(bytes),
-            useWorkerFetch: false,
-            disableFontFace: true,
-            verbosity: 0,
-        })
-        task = loading
-        const doc = (await loading.promise) as unknown as PdfDoc
-        const out: string[] = []
-        for (let i = 1; i <= Math.min(doc.numPages, MAX_PDF_PAGES); i++) {
-            const page = await doc.getPage(i)
-            const tc = await page.getTextContent()
-            let text = ''
-            for (const it of tc.items) if ('str' in it) text += it.str + (it.hasEOL ? '\n' : '')
-            out.push(text.replace(/\s+/g, ' ').trim())
-            page.cleanup()
-        }
-        return out
-    } catch {
-        return []
-    } finally {
-        await task?.destroy().catch(() => {})
-    }
-}
-
 type Companion = { data: Readonly<Record<string, unknown>>; body: string; tags: readonly string[] }
 
 async function companionOf(vault: string, binary: string): Promise<{ parsed: ParsedNote; c: Companion } | null> {
@@ -266,6 +213,10 @@ function binaryNote(path: string, description: string, content: string, tags: re
 
 type PdfCached = { sig: string; companion: ParsedNote | null; notes: MemoryNote[] }
 const pdfCache = new Map<string, PdfCached>()
+/** Forget every PDF's in-memory entries, as a fresh process would hold none (tests; the disk cache stays). */
+export function clearPdfEntryCache(): void {
+    pdfCache.clear()
+}
 const imageNotes = new WeakMap<ParsedNote, MemoryNote>()
 
 /** A store key is `x.pdf` for a PDF's first entry and `x.pdf#p<page>` (`#p<page>.<n>` for a long page's later segments) for each later one. No
@@ -312,6 +263,16 @@ function pdfEntries(path: string, description: string, tags: readonly string[], 
     return out.length ? out : [binaryNote(path, description, '', tags)]
 }
 
+/** A PDF's own page texts: the disk cache when it holds this file's `sig`, else read off-thread and cached
+ *  (an empty read, a file pdf.js could not open, is not cached, so a later boot tries again). */
+async function pdfLayer(fa: Awaited<ReturnType<typeof getFileAccess>>, vault: string, path: string, sig: string): Promise<string[]> {
+    const cached = await readCachedPageTexts(vault, path, sig)
+    if (cached) return cached
+    const pages = await extractPdfPageTexts(await fa.readBinary(vault, path))
+    if (pages.length) await writeCachedPageTexts(vault, path, sig, pages)
+    return pages
+}
+
 /** A PDF as its entries (see `pdfEntries`), null when the file is gone. */
 async function toPdfNotes(vault: string, path: string): Promise<MemoryNote[] | null> {
     const fa = await getFileAccess()
@@ -319,13 +280,14 @@ async function toPdfNotes(vault: string, path: string): Promise<MemoryNote[] | n
     const key = `${vault}\0${path}`
     if (!stat) {
         pdfCache.delete(key)
+        await dropCachedPageTexts(vault, path)
         return null
     }
     const comp = await companionOf(vault, path).catch(() => null)
     const sig = `${stat.size}:${stat.mtimeMs}`
     const hit = pdfCache.get(key)
     if (hit && hit.sig === sig && hit.companion === (comp?.parsed ?? null)) return hit.notes
-    const layer = stat.size > MAX_PDF_BYTES ? [] : await pdfPageTexts(await fa.readBinary(vault, path))
+    const layer = stat.size > MAX_PDF_BYTES ? [] : await pdfLayer(fa, vault, path, sig)
     // A page's transcript (the companion's marked block, transcribe.ts) is the deliberate reading of
     // it: a scan or a handwritten notebook has no text layer, or a garbled one from OCR. It wins over
     // the PDF's own text for its page, with highlight marks taken out.
@@ -370,10 +332,19 @@ async function noteAt(vault: string, p: string): Promise<MemoryNote | null> {
 
 /** Replace every entry of `p` (a PDF has several) with `fresh`. */
 function setEntries(notes: Map<string, MemoryNote>, p: string, fresh: MemoryNote[]) {
-    if (kindOf(p) === 'pdf') for (const key of [...notes.keys()]) if (baseOf(key) === p) notes.delete(key)
+    // A PDF's keys are remembered per map, so replacing one never walks every key of the vault.
+    let keys = pdfKeys.get(notes)
+    if (kindOf(p) === 'pdf') {
+        if (!keys) pdfKeys.set(notes, (keys = new Map()))
+        for (const key of keys.get(p) ?? []) notes.delete(key)
+        if (fresh.length) keys.set(p, fresh.map(n => n.name))
+        else keys.delete(p)
+    }
     notes.delete(p)
     for (const n of fresh) notes.set(n.name, n)
 }
+/** The store keys each PDF currently holds in a notes map (see `setEntries`). */
+const pdfKeys = new WeakMap<Map<string, MemoryNote>, Map<string, string[]>>()
 
 async function readInto(vault: string, notes: Map<string, MemoryNote>, paths: string[]) {
     await mapWithConcurrency(paths, READ_CONCURRENCY, async p => {
@@ -402,6 +373,7 @@ async function scan(vault: string, st: VaultState): Promise<void> {
     const fresh = new Map<string, MemoryNote>()
     await readInto(vault, fresh, paths)
     st.notes = fresh
+    await prunePageTexts(vault, paths.filter(isPdfPath))
 }
 
 /** Every entry the index embeds for a vault, read fresh, each with the vault file it belongs to (a

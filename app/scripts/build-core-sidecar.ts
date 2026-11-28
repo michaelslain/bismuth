@@ -42,6 +42,8 @@ const serverEntry = join(repoRoot, 'core', 'src', 'server.ts')
 // the sidecar still works, but layoutRunner logs `[layout] worker unavailable` and every settle runs
 // on the request thread again.
 const layoutWorkerEntry = join(repoRoot, 'core', 'src', 'layoutWorker.ts')
+// Likewise core/src/pdfTextWorker.ts, which runs pdf.js text extraction off the request thread (core/src/pdfText.ts).
+const pdfTextWorkerEntry = join(repoRoot, 'core', 'src', 'pdfTextWorker.ts')
 const outDir = join(appDir, 'src-tauri', 'binaries')
 // onnxruntime's native binding + its shared library, staged as a Tauri resource (tauri.conf.json
 // `resources`). The compiled binary cannot carry them: an embedded `.node` is extracted without its
@@ -184,7 +186,7 @@ stageOrt()
 // bun writes its compile scratch file next to the CWD (see compileCwd), so build from there.
 process.chdir(compileCwd(repoRoot))
 const build = await Bun.build({
-    entrypoints: [serverEntry, layoutWorkerEntry],
+    entrypoints: [serverEntry, layoutWorkerEntry, pdfTextWorkerEntry],
     compile: { outfile: outFile },
     plugins: [semanticPatches],
 })

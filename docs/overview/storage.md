@@ -73,6 +73,7 @@ The exclusion rules live in `.git/info/exclude` and are kept current on every sn
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding and relevance models and the memory vectors for recall | Yes; they download or recompute |
+| `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |
 | `agents/bin/` | The free agent's binary | Yes; set it up again from the chat setup |
 | `agent-env.sh` | The shell snippet Claude Code sources before every Bash command in a session Bismuth starts (the chat, daemon sessions, `claude` in a terminal tab): it puts `~/.bismuth/bin` on `PATH` and then sources your own `CLAUDE_ENV_FILE`. Core rewrites it whenever it differs | Yes; the next session writes it again |
 | `notifier` | The path of the notification helper inside the installed app | Yes; the app rewrites it on launch |
