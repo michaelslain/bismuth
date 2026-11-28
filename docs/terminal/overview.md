@@ -61,6 +61,10 @@ A full-screen program (one on the terminal's alternate screen: opencode, vim, ht
 Colors follow the active theme: the terminal reads `--term-bg` and `--term-fg` (falling back to `--bg` and `--fg`) and builds the 16-color ANSI palette from the theme's accent palette.
 The text cursor is the app-wide cursor ([`appearance`](../settings/reference.md#appearance) `cursorWidth`, `cursorGlideMs`, `cursorBlinkSeconds`). The font stack starts with Monaspace Xenon, then common Nerd Font faces, then the system monospace.
 
+## What happens when I click a link?
+
+A web address in the terminal opens in your default browser when you click it. That covers both a bare `https://…` address in the output and a link a program prints as text (an OSC 8 hyperlink, where the visible words differ from the address). Hovering a link shows the pointer cursor; the click opens it with no prompt. Only `http` and `https` addresses open.
+
 ## Why does `claude` not load the plugin in my shell?
 
 - zsh. The app points `ZDOTDIR` at a Bismuth init directory that sources your own `.zshenv`, `.zprofile` and `.zshrc` and then defines a `claude` function. Because the function is defined after your `.zshrc`, it wins even if your `.zshrc` re-prepends `PATH`.
@@ -206,6 +210,7 @@ It waits for the primary font with `document.fonts.load` before constructing xte
 - Cursor. The native xterm cursor is invisible and an `.xterm-custom-cursor` overlay, positioned by transform on render and cursor-move events, draws the app cursor: an accent bar on the cell's left edge, gliding and blinking from the `appearance.cursor*` settings.
   It hides in the scrollback and while the terminal is unfocused.
 - Click to position. A single click (not a drag) on the prompt row sends `\x1b[C` or `\x1b[D` to move the cursor. It is off on the alternate screen buffer, so clicks inside vim, `less` or a full-screen TUI send no stray arrow keys.
+- Links. xterm's `linkHandler` option handles OSC 8 hyperlinks and the `@xterm/addon-web-links` addon finds bare URLs; both hand the address to `openExternalUrl` (`app/src/appWindow.ts`) through `app/src/terminalLinks.ts`, which opens it through the opener plugin in the desktop app and `window.open` in a browser. xterm's default OSC 8 handler would call `confirm()` first, which the desktop app's dialog permissions do not grant.
 - Scroll following. The viewport stays pinned to new output, even while the tab is hidden, until you scroll up into the scrollback.
 - Resize. A `ResizeObserver` on the container, debounced to one animation frame, ignores zero-size containers.
 - Reconnect. The client passes its `termId`. An abnormal close prints `[reconnecting…]` and retries with exponential backoff (`500ms * 2^attempt`, capped at 8 s). A clean close closes the tab, or prints `[process exited]` when the shell lived under 750 ms.
@@ -217,4 +222,4 @@ It waits for the primary font with `document.fonts.load` before constructing xte
 - Subagents cannot spawn subagents, so the tree is two levels deep: session, then subagents.
 - A `claude` session outside an app terminal never loads the plugin, and its hooks would no-op without `CLAUDE_TERMINAL_ID` anyway.
 
-Source: `core/src/terminal.ts`, `app/src/terminalMetrics.ts`, `core/src/relay.ts`, `core/src/routes/relay.ts`, `core/src/claudeWhich.ts`, `app/src/Terminal.tsx`, `relay/hooks/hooks.json`, `relay/bin/`, `relay/lib/report.ts`, `relay/lib/recall.ts`, `relay/shim/claude`, `relay/shim/agent-shim`, `relay/shim/zdotdir/`, `core/src/agentBackends/catalog.ts`, `cli/src/commands/relay.ts`, `core/test/terminal.test.ts`, `core/test/relay.test.ts`, `relay/test/wrap.test.ts`
+Source: `core/src/terminal.ts`, `app/src/terminalMetrics.ts`, `core/src/relay.ts`, `core/src/routes/relay.ts`, `core/src/claudeWhich.ts`, `app/src/Terminal.tsx`, `app/src/terminalLinks.ts`, `relay/hooks/hooks.json`, `relay/bin/`, `relay/lib/report.ts`, `relay/lib/recall.ts`, `relay/shim/claude`, `relay/shim/agent-shim`, `relay/shim/zdotdir/`, `core/src/agentBackends/catalog.ts`, `cli/src/commands/relay.ts`, `core/test/terminal.test.ts`, `core/test/relay.test.ts`, `relay/test/wrap.test.ts`

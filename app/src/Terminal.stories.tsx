@@ -543,3 +543,90 @@ export const FullScreenProgram: Story = {
         })
     },
 }
+
+// A link a program prints (an OSC 8 hyperlink) and a bare URL in the text both open on a click,
+// straight to the default browser: never through xterm's own confirm() prompt, which the desktop
+// app's dialog permissions refuse (see terminalLinks.ts). In Storybook the opener is the browser
+// path of openExternalUrl, `window.open`, so the play stubs it and `confirm`, clicks each link at
+// its rendered text, and checks what opened.
+const OSC8_URL = 'https://example.com/osc8-link'
+const BARE_URL = 'https://example.com/bare-link'
+
+/** The viewport point at the middle of `text` as the DOM renderer drew it (which writes each
+ *  space as a no-break space). */
+function pointOfText(root: HTMLElement, text: string): { x: number; y: number } | null {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const i = n.textContent?.replace(/\u00a0/g, ' ').indexOf(text) ?? -1
+        if (i < 0) continue
+        const range = document.createRange()
+        range.setStart(n, i)
+        range.setEnd(n, i + text.length)
+        const r = range.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    }
+    return null
+}
+
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** A click the way a hand makes one: arrive from beside the link, rest on it while xterm finds
+ *  the link under the pointer, then press and release. A press in the same tick as the move
+ *  lands before xterm has the link and activates nothing. */
+async function clickAt(p: { x: number; y: number }): Promise<void> {
+    const fire = (type: string, x: number) => {
+        const target = document.elementFromPoint(x, p.y) ?? document.body
+        target.dispatchEvent(
+            new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: p.y, button: 0 }),
+        )
+    }
+    fire('mousemove', p.x - 30)
+    await pause(50)
+    fire('mousemove', p.x)
+    await pause(150)
+    fire('mousedown', p.x)
+    await pause(50)
+    fire('mouseup', p.x)
+    fire('click', p.x)
+}
+
+export const Links: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketTerminal
+                id="story-terminal-links"
+                frames={[
+                    `${PROMPT}open-links\r\n`,
+                    `docs: \x1b]8;;${OSC8_URL}\x07read the guide\x1b]8;;\x07\r\n`,
+                    `site: ${BARE_URL}\r\n`,
+                    PROMPT,
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const opened: string[] = []
+        let confirms = 0
+        const realOpen = window.open
+        const realConfirm = window.confirm
+        window.open = ((url?: string | URL) => {
+            opened.push(String(url))
+            return null
+        }) as typeof window.open
+        window.confirm = () => (confirms++, true)
+        try {
+            const host = canvasElement.querySelector('.term-host') as HTMLElement
+            await waitFor(() => {
+                expect(pointOfText(host, 'read the guide')).not.toBeNull()
+                expect(pointOfText(host, BARE_URL)).not.toBeNull()
+            }, { timeout: 10000 })
+            await clickAt(pointOfText(host, 'read the guide')!)
+            await clickAt(pointOfText(host, BARE_URL)!)
+            expect(opened).toEqual([OSC8_URL, BARE_URL])
+            expect(confirms).toBe(0)
+        } finally {
+            window.open = realOpen
+            window.confirm = realConfirm
+        }
+    },
+}

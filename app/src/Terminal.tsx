@@ -4,6 +4,7 @@ import { onMount, onCleanup, createEffect, createSignal } from 'solid-js'
 import { Terminal as Xterm, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { settings } from './settings'
 import { resolveAppearance } from './themes'
@@ -12,6 +13,8 @@ import { api, wsBase } from './api'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
 import { ensureContrast } from './terminalAnsi'
 import { terminalLineHeight } from './terminalMetrics'
+import { terminalLinkHandler, terminalWebLinkActivate } from './terminalLinks'
+import { openExternalUrl } from './appWindow'
 
 // --- ANSI palette, DERIVED from the live theme tokens (never hand-authored) -------------
 // xterm.js wants 16 named colors. Rather than author 64 hex values across the four ASCII
@@ -698,10 +701,14 @@ export function TerminalTab(props: {
             fontSize: parseFloat(getComputedStyle(container).fontSize) || 13,
             lineHeight: 1,
             theme: buildTerminalTheme(),
+            // A clicked link opens in the default browser, never through xterm's confirm() prompt:
+            // see terminalLinks.ts.
+            linkHandler: terminalLinkHandler(openExternalUrl),
         })
 
         fit = new FitAddon()
         term.loadAddon(fit)
+        term.loadAddon(new WebLinksAddon(terminalWebLinkActivate(openExternalUrl)))
         term.open(container)
         applyTextMetrics()
         // Entering or leaving the alternate screen swaps the renderer and the row height; the resize
