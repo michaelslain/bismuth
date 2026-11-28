@@ -13,6 +13,9 @@ import {
 import { createServer } from '../../src/server'
 import { readSettings } from '../../src/settings'
 import { makeSampleVault } from '../helpers'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 type Fake = {
     all?: { id: string; name: string; env?: string[] }[]

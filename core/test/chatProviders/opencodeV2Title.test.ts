@@ -11,6 +11,9 @@ import { ensureOpencodeServer } from '../../src/chatProviders/opencode/opencodeS
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { pidAlive } from '../support/acpFakeAgentProcess'
 import { tempDir } from '../tempDirs'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const FAKE = join(import.meta.dir, '../support/fakeOpencodeV2.ts')
 let binDir = ''
@@ -33,7 +36,7 @@ async function journal(profile: 'default' | 'compact'): Promise<LogEntry[]> {
 
 async function open() {
     const id = `title-${++chat}`
-    const c = makeChatFrameCollector(10_000)
+    const c = makeChatFrameCollector()
     oc.openSession(id, vault, c.sink)
     await c.waitFor(f => f.type === 'auth')
     const sessionId = (

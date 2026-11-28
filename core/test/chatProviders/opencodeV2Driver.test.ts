@@ -11,6 +11,9 @@ import { listProviders } from '../../src/chatProviders/opencode/opencodeProvider
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { pidAlive } from '../support/acpFakeAgentProcess'
 import { tempDir } from '../tempDirs'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const FAKE = join(import.meta.dir, '../support/fakeOpencodeV2.ts')
 let binDir = ''
@@ -31,7 +34,7 @@ async function journal(): Promise<LogEntry[]> {
 /** Open a chat on the fake and wait for its header frames. */
 async function open(model?: string) {
     const id = `v2-${++chat}`
-    const c = makeChatFrameCollector(10_000)
+    const c = makeChatFrameCollector()
     oc.openSession(id, vault, c.sink)
     await c.waitFor(f => f.type === 'models')
     await c.waitFor(f => f.type === 'auth')

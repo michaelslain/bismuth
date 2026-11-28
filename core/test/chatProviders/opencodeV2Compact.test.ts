@@ -14,6 +14,9 @@ import { contextOverflowMessage } from '../../src/chatProviders/opencode/opencod
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { pidAlive } from '../support/acpFakeAgentProcess'
 import { tempDir } from '../tempDirs'
+import { SPAWN_TIMEOUT_MS, useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const FAKE = join(import.meta.dir, '../support/fakeOpencodeV2.ts')
 const QWEN = 'lmstudio/qwen/qwen3.5-9b'
@@ -88,7 +91,7 @@ const prompts = (log: LogEntry[]) =>
 
 async function open(model?: string, cwd = vault, memoryDir?: string) {
     const id = `v2c-${++chat}`
-    const c = makeChatFrameCollector(10_000)
+    const c = makeChatFrameCollector()
     oc.openSession(id, cwd, c.sink, memoryDir)
     await c.waitFor(f => f.type === 'models')
     await c.waitFor(f => f.type === 'auth')
@@ -397,7 +400,7 @@ describe('opencode 2 driver: windows, compact, agents', () => {
                 e.path === `/api/session/${c.sessionId}/agent`,
         )
         expect(posts.map(p => p.body)).toEqual([{ agent: 'plan' }])
-        const r = makeChatFrameCollector(10_000)
+        const r = makeChatFrameCollector()
         oc.resumeSession('v2c-resume', c.sessionId, vault, r.sink)
         const agents = (await r.waitFor(f => f.type === 'agents')) as Extract<
             ChatFrame,
@@ -486,7 +489,7 @@ describe('opencode 2 driver: windows, compact, agents', () => {
         const before = spawns()
         const mk = () => {
             const id = `v2c-${++chat}`
-            const c = makeChatFrameCollector(10_000)
+            const c = makeChatFrameCollector()
             oc.openSession(id, vault, c.sink)
             return { id, c }
         }
@@ -535,7 +538,7 @@ describe('opencode 2 driver: windows, compact, agents', () => {
             `localModel:\n  enabled: true\n  url: http://127.0.0.1:${lm.port}\n  model: qwen/qwen3.5-9b\n`,
         )
         const id = `v2c-${++chat}`
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession(id, vault, c.sink)
         const models = (await c.waitFor(f => f.type === 'models')) as Extract<
             ChatFrame,
@@ -562,7 +565,7 @@ type SessionFrame = Extract<ChatFrame, { type: 'session' }>
 
 /** Resume `sessionId` as chat `id` and wait for its header. */
 async function resume(id: string, sessionId: string) {
-    const r = makeChatFrameCollector(10_000)
+    const r = makeChatFrameCollector()
     oc.resumeSession(id, sessionId, vault, r.sink)
     await r.waitFor(f => f.type === 'agents')
     return r
@@ -714,5 +717,5 @@ describe('opencode 2 driver: resume, permission modes, a waiting permission', ()
         } finally {
             delete process.env.BISMUTH_OPENCODE_NO_PROGRESS_MS
         }
-    }, 15_000)
+    }, SPAWN_TIMEOUT_MS)
 })

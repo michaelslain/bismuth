@@ -9,6 +9,9 @@ import * as oc from '../../src/chatProviders/opencode/opencode'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { pidAlive } from '../support/acpFakeAgentProcess'
 import { tempDir } from '../tempDirs'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const FAKE = join(import.meta.dir, '../support/fakeOpencodeV2.ts')
 let binDir = ''
@@ -77,7 +80,7 @@ afterAll(async () => {
 
 describe('opencode 2 agents frame with the local model on', () => {
     test('a server that answers its first agent reads empty still sends the agents, before the models', async () => {
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession('agents-1', vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         const agents = c.frames.find(f => f.type === 'agents')
@@ -101,7 +104,7 @@ describe('opencode 2 agents frame with the local model on', () => {
     })
 
     test('a second chat on the same server gets the agents frame from the cache', async () => {
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession('agents-2', vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         const types = c.frames.map(f => f.type)
@@ -113,7 +116,7 @@ describe('opencode 2 agents frame with the local model on', () => {
 
 describe('opencode 2 model pick during a refresh', () => {
     test('a pick made while refreshOpencodeFrames refetches waits for the new list', async () => {
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession('refresh-1', vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         const from = c.frames.length
@@ -132,7 +135,7 @@ describe('opencode 2 model pick during a refresh', () => {
 
 describe('opencode 2 model pick with the local model on', () => {
     test('a cloud id is refused with model-refused naming the local model the chat keeps', async () => {
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession('pin-1', vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         oc.setModel('pin-1', 'opencode/big-pickle')

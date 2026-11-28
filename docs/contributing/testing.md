@@ -223,9 +223,11 @@ test('GET /my-route returns the right shape', async () => {
 
 A test file whose tests start a process (the CLI, a shell, a fake agent binary, `git`) or a worker
 calls `useSpawnBudget()` once after its imports. Process start-up slows down when the machine is
-busy, and `bun run test:fast` runs most files four at a time beside whatever other checkouts are testing,
-so Bun's 5-second default fails such a test on the clock while the behaviour it checks is fine. The
-budget raises that file's default to 30 seconds; a test that really hangs still fails.
+busy, and `bun run test:fast` runs most files in parallel (one worker per two cores) beside whatever
+other checkouts are testing, so Bun's 5-second default fails such a test on the clock while the
+behaviour it checks is fine. The budget raises that file's default to 30 seconds; a test that really
+hangs still fails. A chat test waiting on a backend's frames keeps the frame collector's 30-second
+default wait, since its first frame waits on the same process start.
 
 A test never binds a fixed port. Pass `port: 0` to `Bun.serve` or `createServer` and read
 `server.port`; use `freePort()` for a port handed to a subprocess (`core/src/server.ts --port`) or
@@ -276,6 +278,7 @@ Export a `start(deps?)` function that performs the side effects and returns a di
 
 `core/test/spawnBudget.ts` exports `useSpawnBudget()` and `core/test/ports.ts` exports `freePort()`,
 for tests that start processes or servers ([A test that starts a process or a server](#a-test-that-starts-a-process-or-a-server)).
+`core/test/spawnBudgetCoverage.test.ts` fails if a core test file that starts a fake binary from `core/test/support/` skips `useSpawnBudget()`, unless it is a slow suite gated by `core/test/slowGate.ts`.
 
 Allocate every temporary directory with `tempDir(prefix)` from `core/test/tempDirs.ts`, never a raw `mkdtempSync`.
 `tempDir` records the path, and the root `bunfig.toml` preloads `core/test/setup.ts`, which removes every recorded directory after the run.

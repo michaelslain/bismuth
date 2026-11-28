@@ -6,6 +6,9 @@ import { join } from 'node:path'
 import * as oc from '../../src/chatProviders/opencode/opencode'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { tempDir } from '../tempDirs'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const FAKE = join(import.meta.dir, '../support/fakeOpencodeV2.ts')
 let binDir = ''
@@ -56,7 +59,7 @@ afterAll(() => {
 describe('opencode run mode', () => {
     test('the picked agent reaches argv as --agent', async () => {
         const id = `run-${++chat}`
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession(id, vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         oc.setAgent(id, 'plan')
@@ -71,7 +74,7 @@ describe('opencode run mode', () => {
 
     test('a context overflow respawns once with the compact config and shows no error', async () => {
         const id = `run-${++chat}`
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession(id, vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         const before = runs().length
@@ -89,7 +92,7 @@ describe('opencode run mode', () => {
 
     test('the compact retry of a first turn starts a new session, announced, and deletes the failed one', async () => {
         const id = `run-${++chat}`
-        const c = makeChatFrameCollector(10_000)
+        const c = makeChatFrameCollector()
         oc.openSession(id, vault, c.sink)
         await c.waitFor(f => f.type === 'auth')
         // A model of its own: the test above already moved the default model to the compact profile.

@@ -10,6 +10,9 @@ import {
     opencodeServerEventSessionId,
     stopAllOpencodeServers,
 } from '../../src/chatProviders/opencode/opencodeServer'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const SID = 'ses_05009a939ffetx8dxiZyL3yO6d'
 

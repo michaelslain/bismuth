@@ -10,6 +10,9 @@ import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
 import { buildMcpServers } from '../../src/chatProviders/acp/driver'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { tempDir } from '../helpers'
+import { useSpawnBudget } from '../spawnBudget'
+
+useSpawnBudget()
 
 const SCRIPT = join(import.meta.dir, '..', 'support', 'fakeConfigAcp.ts')
 
