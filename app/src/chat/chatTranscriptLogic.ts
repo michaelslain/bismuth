@@ -92,6 +92,9 @@ export interface UserItem {
     /** Already sent to a backend that reads messages mid-turn, which has not taken it up yet. Shown
      *  as queued with no cancel: it cannot be called back. A `delivered` frame clears it. */
     deliveryId?: string
+    /** Epoch ms this client put the turn on screen as it was sent; absent on a turn read back from
+     *  history. A fresh turn's leading skill plays its sent ripple once. */
+    sentAt?: number
 }
 export interface AssistantItem {
     role: 'assistant'

@@ -1,0 +1,40 @@
+/* ChatSkillWave.module.css — ChatSkillWave.tsx is the ONLY importer. The layer fills its host and
+   clips the wave to it. The wave is a circle (radius 50%, The Square Corner Rule's one other value)
+   that grows from a ring hugging the skill (--wave-start, set per wave) to the host's farthest corner on --dur-emanate, easing out of
+   the token so the eye catches it leaving the text, then fast to the edge (--ease-std): an accent ring around an --accent-soft wash that hold
+   their ink for most of the trip and clear over the last part. Nothing is clickable: the layer
+   never takes a pointer. --motion-scale 0 collapses the duration, so the wave ends at once. */
+
+.layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.wave {
+    position: absolute;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    background: var(--accent-soft);
+    transform: scale(var(--wave-start, 0));
+    animation: skill-wave var(--dur-emanate) var(--ease-std) both;
+}
+
+@keyframes skill-wave {
+    from {
+        transform: scale(var(--wave-start, 0));
+        border-color: var(--accent);
+        background-color: var(--accent-soft);
+    }
+    60% {
+        border-color: var(--accent);
+        background-color: var(--accent-soft);
+    }
+    to {
+        transform: scale(1);
+        border-color: transparent;
+        background-color: transparent;
+    }
+}

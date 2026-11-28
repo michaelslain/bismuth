@@ -1,0 +1,28 @@
+/* ChatSkillToken.module.css — ChatSkillToken.tsx is the ONLY importer. A skill reads as the accent
+   voice, with no fill of its own. The sent wave is ChatSkillWave's; `.kick` is the token's own part
+   of it, a quick swell in paper ink that marks the text as the wave's source. */
+
+.skill {
+    display: inline-block;
+    color: var(--accent);
+    white-space: nowrap;
+}
+
+.kick {
+    animation: skill-kick var(--dur-emanate) var(--ease) both;
+}
+
+@keyframes skill-kick {
+    from {
+        transform: scale(1);
+        color: var(--accent);
+    }
+    25% {
+        transform: scale(1.12);
+        color: var(--fg);
+    }
+    to {
+        transform: scale(1);
+        color: var(--accent);
+    }
+}

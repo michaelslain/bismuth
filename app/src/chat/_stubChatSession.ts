@@ -54,6 +54,8 @@ export type StubChatSessionInit = Partial<{
      *  commandHints). */
     slashCommandDetails: Record<string, string>
     slashCommandHints: Record<string, string>
+    /** Lately-used weight per command name (the real session reads the machine's use store). */
+    slashCommandUses: Record<string, number>
     historyEntries: string[]
     persona: string
     historySessions: ChatSessionInfo[]
@@ -250,6 +252,8 @@ export function makeStubChatSession(
         slashCommands,
         slashCommandDetail: (name: string) => init.slashCommandDetails?.[name],
         slashCommandHint: (name: string) => init.slashCommandHints?.[name],
+        slashCommandUse: () => (name: string) =>
+            init.slashCommandUses?.[name] ?? 0,
         historyEntries,
         persona,
         send: () => log('send')(),

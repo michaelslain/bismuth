@@ -3,7 +3,9 @@
 // ChatTranscript.stories.tsx composes from — one user turn, isolated.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fn, userEvent, within } from 'storybook/test'
+import { createSignal, For } from 'solid-js'
 import ChatUserTurn from './ChatUserTurn'
+import TextButton from '../ui/TextButton'
 import { noteProseReady } from '../ui/_noteProseReady'
 import type { UserItem } from './chatTranscriptLogic'
 import { IMAGE_TURN_ITEMS, QUEUED_ITEMS } from './_transcriptFixtures'
@@ -111,5 +113,70 @@ export const Images: Story = {
         await noteProseReady(canvasElement)
         const canvas = within(canvasElement)
         await expect(canvas.getByAltText('attachment')).toBeInTheDocument()
+    },
+}
+
+/** A message that leads with a skill, read back from history: the skill sits on its own row as the
+ *  accent token above the rest of the message, and stays still. */
+export const Skill: Story = {
+    render: () => (
+        <div style={{ width: '600px' }}>
+            <ChatUserTurn
+                item={{ role: 'user', text: '/bust fix the kanban card spacing' }}
+                {...noop}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        const canvas = within(canvasElement)
+        const skill = canvasElement.querySelector('[data-chat-skill="bust"]')
+        await expect(skill?.textContent).toBe('/bust')
+        await expect(canvasElement.querySelector('[data-skill-emanate]')).toBeNull()
+        await expect(
+            canvas.getByText('fix the kanban card spacing'),
+        ).toBeInTheDocument()
+    },
+}
+
+/** The message just sent: one accent wave spreads from its skill across the whole chat page (the
+ *  bordered box stands in for the chat's pane) and clears. `send again` puts a fresh copy on
+ *  screen, the way pressing enter in the composer does. */
+export const SkillJustSent: Story = {
+    render: () => {
+        const [sentAt, setSentAt] = createSignal(Date.now())
+        return (
+            <div
+                data-chat-surface
+                style={{
+                    position: 'relative',
+                    width: '640px',
+                    height: '420px',
+                    border: '1px solid var(--border)',
+                    padding: '16px',
+                }}
+            >
+                <TextButton onClick={() => setSentAt(Date.now())}>
+                    send again
+                </TextButton>
+                <For each={[sentAt()]}>
+                    {at => (
+                        <ChatUserTurn
+                            item={{
+                                role: 'user',
+                                text: '/code-review high',
+                                sentAt: at,
+                            }}
+                            {...noop}
+                        />
+                    )}
+                </For>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await expect(
+            canvasElement.querySelector('[data-skill-wave]'),
+        ).not.toBeNull()
     },
 }

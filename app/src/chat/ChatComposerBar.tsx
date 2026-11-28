@@ -125,7 +125,13 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                       .filter(
                           c => !CLIENT_SLASH_COMMANDS.some(cc => cc.name === c),
                       )
-        return matchSlashCommands(commands, token.query)
+        // Commands sent often and lately rank first inside each relevance group.
+        return matchSlashCommands(
+            commands,
+            token.query,
+            50,
+            session.slashCommandUse(),
+        )
     })
     const slashRows = createMemo<PopoverRow[]>(() =>
         slashMatches().map(c => ({
@@ -349,6 +355,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                         <ChatComposer
                             value={draftValue}
                             argHint={argHint}
+                            commands={() => props.session?.slashCommands() ?? []}
                             onCaret={setCaret}
                             onInput={onComposerInput}
                             onKeyDown={onComposerKey}

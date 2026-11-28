@@ -7,6 +7,8 @@ import {
     matchSlashCommands,
     slashArgHint,
     slashTokenAt,
+    leadingSlashCommand,
+    splitLeadingSkill,
 } from './chatSlashCommands'
 
 describe('parseChatSlashCommand', () => {
@@ -60,6 +62,18 @@ describe('parseChatSlashCommand', () => {
         expect(parseChatSlashCommand('/compact')).toBeNull()
         expect(parseChatSlashCommand('/mcp')).toBeNull()
     })
+    it('parses `/new` and `/clear` as a new chat, keeping any text after them', () => {
+        expect(parseChatSlashCommand('/new')).toEqual({ kind: 'new', rest: '' })
+        expect(parseChatSlashCommand('  /CLEAR  ')).toEqual({
+            kind: 'new',
+            rest: '',
+        })
+        expect(parseChatSlashCommand('/new plan the week')).toEqual({
+            kind: 'new',
+            rest: 'plan the week',
+        })
+        expect(parseChatSlashCommand('/newsletter')).toBeNull()
+    })
     it('returns null for plain prose', () => {
         expect(parseChatSlashCommand('rename this chat please')).toBeNull()
         expect(parseChatSlashCommand('')).toBeNull()
@@ -72,31 +86,42 @@ describe('parseChatSlashCommand', () => {
 // tests cover the list ChatView splices in (withClientSlashCommands) rather than the DOM popover
 // itself.
 describe('CLIENT_SLASH_COMMANDS / withClientSlashCommands (BUG #87 autocomplete fix)', () => {
-    it('lists rename and color with a non-empty detail and argument hint each', () => {
+    it('lists new, clear, rename and color, each with a detail; only argument takers carry a hint', () => {
         const names = CLIENT_SLASH_COMMANDS.map(c => c.name)
-        expect(names).toEqual(['rename', 'color'])
-        for (const c of CLIENT_SLASH_COMMANDS) {
+        expect(names).toEqual(['new', 'clear', 'rename', 'color'])
+        for (const c of CLIENT_SLASH_COMMANDS)
             expect(c.detail.length).toBeGreaterThan(0)
-            expect(c.hint.length).toBeGreaterThan(0)
-        }
+        const hinted = CLIENT_SLASH_COMMANDS.filter(c => c.hint).map(
+            c => c.name,
+        )
+        expect(hinted).toEqual(['rename', 'color'])
     })
 
     it('appends the client commands to an empty (pre-manifest) list', () => {
-        expect(withClientSlashCommands([])).toEqual(['rename', 'color'])
+        expect(withClientSlashCommands([])).toEqual([
+            'new',
+            'clear',
+            'rename',
+            'color',
+        ])
     })
 
     it("appends after the backend's own commands, preserving their order", () => {
         expect(withClientSlashCommands(['compact', 'mcp'])).toEqual([
             'compact',
             'mcp',
+            'new',
+            'clear',
             'rename',
             'color',
         ])
     })
 
     it("dedupes: a backend command sharing a client command's name isn't duplicated", () => {
-        expect(withClientSlashCommands(['color'])).toEqual([
+        expect(withClientSlashCommands(['clear', 'color'])).toEqual([
+            'clear',
             'color',
+            'new',
             'rename',
         ])
     })
@@ -143,8 +168,29 @@ describe('matchSlashCommands', () => {
         ])
     })
     it('offers a name listed twice once', () => {
-        expect(matchSlashCommands(['code-review', 'clear', 'code-review'], 'co')).toEqual([
+        expect(
+            matchSlashCommands(['code-review', 'clear', 'code-review'], 'co'),
+        ).toEqual(['code-review'])
+    })
+    it('orders by use inside each relevance group, never across groups', () => {
+        const use: Record<string, number> = { cobrain: 9, 'code-review': 3 }
+        expect(matchSlashCommands(cmds, 'c', 50, n => use[n] ?? 0)).toEqual([
+            'cobrain',
             'code-review',
+            'compact',
+            'clear',
+        ])
+        // `cobrain` is used most but only contains `brain`, so the prefix-part match stays first.
+        expect(matchSlashCommands(cmds, 'brain', 50, n => use[n] ?? 0)).toEqual(
+            ['superpowers:brainstorming', 'cobrain'],
+        )
+    })
+    it('orders an empty query by use alone, list order between equal uses', () => {
+        const use: Record<string, number> = { bust: 5, review: 1 }
+        expect(matchSlashCommands(cmds, '', 3, n => use[n] ?? 0)).toEqual([
+            'bust',
+            'review',
+            'compact',
         ])
     })
     it('returns nothing when no name contains the query', () => {
@@ -169,7 +215,9 @@ describe('slashArgHint', () => {
         expect(slashArgHint('hello ', hintFor)).toBeUndefined()
     })
     it('shows mid-message, at the caret, when nothing follows on the line', () => {
-        expect(slashArgHint('then run /bust ', hintFor)).toBe('[deep] [K] <goal>')
+        expect(slashArgHint('then run /bust ', hintFor)).toBe(
+            '[deep] [K] <goal>',
+        )
         expect(slashArgHint('then /bust ', hintFor, '\nmore')).toBe(
             '[deep] [K] <goal>',
         )
@@ -196,5 +244,39 @@ describe('slashTokenAt', () => {
         expect(slashTokenAt('see http://x')).toBeNull()
         expect(slashTokenAt('/bust ')).toBeNull()
         expect(slashTokenAt('hello')).toBeNull()
+    })
+})
+
+describe('leadingSlashCommand', () => {
+    it('names the command a draft leads with', () => {
+        expect(leadingSlashCommand('/bust deep x')).toBe('bust')
+        expect(leadingSlashCommand('  /superpowers:brainstorming')).toBe(
+            'superpowers:brainstorming',
+        )
+    })
+    it('is null for prose and a mid-message slash', () => {
+        expect(leadingSlashCommand('run /bust')).toBeNull()
+        expect(leadingSlashCommand('')).toBeNull()
+    })
+})
+
+describe('splitLeadingSkill', () => {
+    it('splits the leading skill from the text after it', () => {
+        expect(splitLeadingSkill('/bust fix the menu')).toEqual({
+            skill: 'bust',
+            rest: 'fix the menu',
+        })
+        expect(splitLeadingSkill('/superpowers:brainstorming')).toEqual({
+            skill: 'superpowers:brainstorming',
+            rest: '',
+        })
+        expect(splitLeadingSkill('/attach next\nsecond line')).toEqual({
+            skill: 'attach',
+            rest: 'next\nsecond line',
+        })
+    })
+    it('leaves prose, a mid-message command and a pasted path alone', () => {
+        for (const text of ['run /bust', '/Users/me/notes.md', 'plain', '/ x'])
+            expect(splitLeadingSkill(text)).toEqual({ skill: null, rest: text })
     })
 })

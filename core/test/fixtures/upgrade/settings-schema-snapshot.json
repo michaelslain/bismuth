@@ -503,6 +503,16 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.dur-emanate": {
+    "type": {
+      "kind": "token",
+      "token": "dur-emanate"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.dur-fast": {
     "type": {
       "kind": "token",

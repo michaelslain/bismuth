@@ -106,7 +106,7 @@ const composerTheme = EditorView.theme({
     },
     // A flex line gives the hint exactly the width the typed command leaves (flex-basis 0, never
     // shrinking the command itself). The row's own line-height keeps it on the typed text's baseline.
-    '.cm-line:has(.cm-arg-hint)': { display: 'flex' },
+    '.cm-line:has(.cm-arg-hint)': { display: 'flex', alignItems: 'baseline' },
     '.cm-arg-hint': {
         color: 'var(--text-muted)',
         pointerEvents: 'none',
@@ -116,6 +116,16 @@ const composerTheme = EditorView.theme({
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
         lineHeight: 'var(--prose-row)',
+    },
+    // A known slash command in the draft reads as a skill: the accent voice in the draft's own font,
+    // the same ink a sent message gives it (ChatSkillToken).
+    '.cm-skill': { color: 'var(--accent)' },
+    // On the flex hint line a mark is its own flex item: baseline alignment keeps it from stretching
+    // to the row's height, and since flex drops the spaces between items, the mark carries its own
+    // gap on each side that has a neighbour.
+    '.cm-line:has(.cm-arg-hint) .cm-skill': { marginRight: '0.5ch' },
+    '.cm-line:has(.cm-arg-hint) .cm-skill:not(:first-child)': {
+        marginLeft: '0.5ch',
     },
     '.cm-selectionBackground, .cm-content ::selection': {
         backgroundColor: 'var(--selection)',
@@ -171,6 +181,34 @@ const argHintDecorations = EditorView.decorations.compute(
     },
 )
 
+// Every known slash command the draft names, at the start or after whitespace (`/bust`, `fix this
+// /code-review`), marked as a skill. The parent hands in the command names; an unknown `/word` or a
+// pasted `/Users/me/x` path stays plain text.
+const setSkillNames = StateEffect.define<readonly string[]>()
+const skillNamesField = StateField.define<ReadonlySet<string>>({
+    create: () => new Set(),
+    update(value, tr) {
+        for (const e of tr.effects) if (e.is(setSkillNames)) value = new Set(e.value)
+        return value
+    },
+})
+const skillMark = Decoration.mark({ class: 'cm-skill', attributes: { 'data-skill': '' } })
+const skillDecorations = EditorView.decorations.compute(
+    ['doc', skillNamesField],
+    state => {
+        const names = state.field(skillNamesField)
+        if (!names.size) return Decoration.none
+        const text = state.doc.toString()
+        const marks = []
+        for (const m of text.matchAll(/(^|\s)\/(\S+)/g)) {
+            if (!names.has(m[2])) continue
+            const from = m.index + m[1].length
+            marks.push(skillMark.range(from, from + 1 + m[2].length))
+        }
+        return Decoration.set(marks)
+    },
+)
+
 export interface ChatComposerProps {
     /** Reactive draft (the ChatView `draft()` signal) — the raw markdown SOURCE. */
     value: () => string
@@ -179,6 +217,8 @@ export interface ChatComposerProps {
     placeholder: () => string
     /** A slash command's argument hint to draw greyed at the caret, or undefined for none. */
     argHint?: () => string | undefined
+    /** The slash commands this chat knows; each one the draft names is drawn as a skill. */
+    commands?: () => readonly string[]
     /** Called with the caret offset whenever the document or the selection changes. */
     onCaret?: (pos: number) => void
     getNotes: () => NoteCandidate[]
@@ -337,6 +377,8 @@ export function ChatComposer(props: ChatComposerProps) {
                     composerTheme,
                     argHintField,
                     argHintDecorations,
+                    skillNamesField,
+                    skillDecorations,
                     placeholderComp.of(cmPlaceholder(props.placeholder())),
                     // Doc → signal. The external-sync effect below no-ops when value already equals the doc,
                     // so this can't loop.
@@ -385,6 +427,12 @@ export function ChatComposer(props: ChatComposerProps) {
         const hint = props.argHint?.()
         if (view && view.state.field(argHintField) !== hint)
             view.dispatch({ effects: setArgHint.of(hint) })
+    })
+
+    // The known commands follow the session's list (it fills in once the backend's manifest lands).
+    createEffect(() => {
+        const names = props.commands?.() ?? []
+        if (view) view.dispatch({ effects: setSkillNames.of(names) })
     })
 
     // Reactive placeholder (persona name can change when the daemon toggles).

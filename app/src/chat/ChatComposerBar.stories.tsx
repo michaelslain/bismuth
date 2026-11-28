@@ -809,3 +809,78 @@ export const ShiftTabWithoutAgentsPasses: Story = {
         expect(ev.defaultPrevented).toBe(false)
     },
 }
+
+/** A known command anywhere in the draft reads as a skill (accent ink on the accent wash); an
+ *  unknown `/word` and a pasted path stay plain text. */
+export const SkillsInTheDraft: Story = {
+    render: () => {
+        const session = makeStubChatSession({
+            ...COMMANDS,
+            draft: '/bust fix this, then /code-review it. notes in /Users/me/x and /nope',
+        })
+        return (
+            <ChatComposerBar
+                session={session}
+                placeholder="Message Claude"
+                noteNames={noNames}
+                memoryNames={noNames}
+                tagNames={noNames}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(
+                Array.from(canvasElement.querySelectorAll('[data-skill]')).map(
+                    el => el.textContent,
+                ),
+            ).toEqual(['/bust', '/code-review']),
+        )
+    },
+}
+
+/** The `/` popover puts the commands you send most, and most lately, first inside each match
+ *  group. Here `/code-review` has been used more than `/chrome`, and the story types `/c`. */
+export const SlashRanksByUse: Story = {
+    decorators: [
+        Story => (
+            <div style={{ 'padding-top': '90px' }}>
+                <Story />
+            </div>
+        ),
+    ],
+    render: () => {
+        const session = makeStubChatSession({
+            ...COMMANDS,
+            slashCommandUses: { 'code-review': 2, chrome: 1 },
+        })
+        return (
+            <ChatComposerBar
+                session={session}
+                placeholder="Message Claude"
+                noteNames={noNames}
+                memoryNames={noNames}
+                tagNames={noNames}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await userEvent.click(cmContent(canvasElement))
+        await userEvent.keyboard('/c')
+        await waitFor(
+            () =>
+                expect(
+                    canvasElement.querySelector(`.${styles['slash-popover']}`),
+                ).not.toBeNull(),
+            { timeout: 5000 },
+        )
+        await waitFor(() =>
+            expect(labels(canvasElement)).toEqual([
+                '/code-review [low|medium|high|xhigh|max] [target]',
+                '/chrome',
+                '/compact <optional custom summarization instructions>',
+                '/clear',
+            ]),
+        )
+    },
+}

@@ -12,6 +12,12 @@ import styles from './ChatUserTurn.module.css'
 import CloseButton from '../ui/CloseButton'
 import Collapsible from '../ui/Collapsible'
 import { chatTurnPreview } from './chatTurnPreview'
+import ChatSkillToken from './ChatSkillToken'
+import { splitLeadingSkill } from './chatSlashCommands'
+
+// A turn sent this recently, when it mounts, is the one the person just submitted: its skill ripples.
+// Anything older is history being shown again (a reload, a tab switch) and stays still.
+const FRESH_MS = 1500
 
 export type ChatUserTurnProps = {
     item: UserItem
@@ -23,6 +29,9 @@ export type ChatUserTurnProps = {
 
 const ChatUserTurn: Component<ChatUserTurnProps> = props => {
     const [open, setOpen] = createSignal(true)
+    const split = () => splitLeadingSkill(props.item.text)
+    const emanate =
+        !!props.item.sentAt && Date.now() - props.item.sentAt < FRESH_MS
     return (
         <ChatTurnColumn class={`${styles['chat-msg']} ${props.class ?? ''}`}>
             <ChatTurnLabel
@@ -54,7 +63,19 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
             />
             <Collapsible open={open()} gutter>
                 <ChatTextBubble
-                    text={props.item.text}
+                    text={split().rest}
+                    copyText={props.item.text}
+                    lead={
+                        <Show when={split().skill}>
+                            {skill => (
+                                <ChatSkillToken
+                                    name={skill()}
+                                    emanate={emanate}
+                                    class={styles['chat-skill']}
+                                />
+                            )}
+                        </Show>
+                    }
                     role="user"
                     muted={!!props.item.queued}
                     onContextMenu={e =>

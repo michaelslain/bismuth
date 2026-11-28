@@ -7,6 +7,7 @@
 // KEYING — one shared store, namespaced by surface-kind so kinds never collide:
 //   files    → `file:<vault-path>`   (fileKey)
 //   commands → `cmd:<command-id>`     (commandKey)
+//   chat `/` commands → `slash:<name>` (slashKey), ranked in the chat composer's `/` popover
 // Files share ONE namespace across every row kind of the switcher on purpose: opening a
 // file from a content-match or AI result also boosts it in the fuzzy file list — a single
 // "recently used file" notion regardless of which row opened it. Commands live in their own
@@ -54,6 +55,11 @@ export function fileKey(path: string): string {
 /** Namespaced key for a command id. */
 export function commandKey(id: string): string {
     return `cmd:${id}`
+}
+
+/** Namespaced key for a chat slash command (`bust`, `superpowers:brainstorming`), no leading `/`. */
+export function slashKey(name: string): string {
+    return `slash:${name}`
 }
 
 /**

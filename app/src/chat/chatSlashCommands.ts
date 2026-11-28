@@ -9,12 +9,16 @@ export type ChatSlashCommand =
     // `arg` is the RAW color token as typed; the caller resolves it via resolveChatColorArg (so an
     // unknown token can be reported rather than silently ignored).
     | { kind: 'color'; arg: string }
+    // `/new` and `/clear` both start a fresh conversation in this tab; `rest` is any text typed after
+    // the command, kept in the new chat's composer.
+    | { kind: 'new'; rest: string }
 
 /** Parse a composer draft as a client-side chat command, or null when it isn't one — then the draft
- *  flows on normally (a real Claude slash command, or plain prose). Only a LEADING
- *  `/rename`/`/color` (case-insensitive) is intercepted; the rest of the line is the argument
- *  (trimmed). An empty `/rename` arg is kept (the caller reverts the tab to its auto label, like
- *  clearing an inline rename); an empty `/color` arg means "clear the tint". */
+ *  flows on normally (a backend slash command, or plain prose). Only a LEADING
+ *  `/rename`/`/color`/`/new`/`/clear` (case-insensitive) is intercepted; the rest of the line is the
+ *  argument (trimmed). An empty `/rename` arg is kept (the caller reverts the tab to its auto label,
+ *  like clearing an inline rename); an empty `/color` arg means "clear the tint". `/clear` is the
+ *  same command as `/new` on every backend, so a backend's own `/clear` never runs. */
 export function parseChatSlashCommand(input: string): ChatSlashCommand | null {
     const trimmed = input.trim()
     if (!trimmed.startsWith('/')) return null
@@ -25,6 +29,7 @@ export function parseChatSlashCommand(input: string): ChatSlashCommand | null {
     const arg = sp === -1 ? '' : trimmed.slice(sp + 1).trim()
     if (cmd === 'rename') return { kind: 'rename', name: arg }
     if (cmd === 'color' || cmd === 'colour') return { kind: 'color', arg }
+    if (cmd === 'new' || cmd === 'clear') return { kind: 'new', rest: arg }
     return null
 }
 
@@ -41,6 +46,8 @@ export const CLIENT_SLASH_COMMANDS: {
     detail: string
     hint: string
 }[] = [
+    { name: 'new', detail: 'Start a new chat', hint: '' },
+    { name: 'clear', detail: 'Start a new chat', hint: '' },
     { name: 'rename', detail: 'Rename this chat tab', hint: '<name>' },
     {
         name: 'color',
@@ -62,18 +69,25 @@ export function withClientSlashCommands(commands: string[]): string[] {
 }
 
 /** The commands the "/" popover offers for `query` (the draft after its `/`, lowercased), best
- *  first: a name that starts with it, then a name whose later part does (`brain` finds
- *  `superpowers:brainstorming`, `review` finds `code-review`), then a name that contains it. List
- *  order is kept within each group, and a name listed twice is offered once. An empty query offers
- *  every command. Pure. */
+ *  first. Relevance leads: a name that starts with it, then a name whose later part does (`brain`
+ *  finds `superpowers:brainstorming`, `review` finds `code-review`), then a name that contains it.
+ *  Use breaks ties inside each group: `useOf(name)` is how much the command has been used lately
+ *  (higher first; 0 when never), and list order is kept between equal uses. An empty query offers
+ *  every command, ordered by use alone. A name listed twice is offered once. Pure. */
 export function matchSlashCommands(
     commands: string[],
     query: string,
     limit = 50,
+    useOf: (name: string) => number = () => 0,
 ): string[] {
     const q = query.toLowerCase()
     const unique = [...new Set(commands)]
-    if (!q) return unique.slice(0, limit)
+    const byUse = (list: string[]) =>
+        list
+            .map((c, i) => ({ c, i, use: useOf(c) }))
+            .sort((a, b) => b.use - a.use || a.i - b.i)
+            .map(x => x.c)
+    if (!q) return byUse(unique).slice(0, limit)
     const groups: string[][] = [[], [], []]
     for (const c of unique) {
         const name = c.toLowerCase()
@@ -82,7 +96,14 @@ export function matchSlashCommands(
             groups[1].push(c)
         else if (name.includes(q)) groups[2].push(c)
     }
-    return groups.flat().slice(0, limit)
+    return groups.flatMap(byUse).slice(0, limit)
+}
+
+/** The command name a sent draft leads with (`/bust deep x` → `bust`), or null for prose. Used to
+ *  count a command's use when the message is sent. Pure. */
+export function leadingSlashCommand(text: string): string | null {
+    const m = /^\s*\/(\S+)/.exec(text)
+    return m ? m[1] : null
 }
 
 /** The `/command` token the caret sits in, or null: a `/` at the start of the draft or after
@@ -111,4 +132,17 @@ export function slashArgHint(
     const m = /(?:^|\s)\/(\S+)[ \t]+$/.exec(textBefore)
     if (!m) return undefined
     return hintFor(m[1]) || undefined
+}
+
+/** A sent message split into the skill it leads with and the text after it, for the user turn's
+ *  bubble (`/bust fix the menu` → `{ skill: 'bust', rest: 'fix the menu' }`), or a null skill when it
+ *  leads with no command. A name holding another `/` is a path someone pasted (`/Users/me/x`), not a
+ *  command, and stays prose. Pure. */
+export function splitLeadingSkill(text: string): {
+    skill: string | null
+    rest: string
+} {
+    const m = /^\s*\/([A-Za-z0-9][\w:.-]*)(?=\s|$)/.exec(text)
+    if (!m) return { skill: null, rest: text }
+    return { skill: m[1], rest: text.slice(m[0].length).replace(/^[ \t]+/, '') }
 }

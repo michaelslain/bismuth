@@ -76,10 +76,12 @@ import {
 import { chatColor, setChatColor, resolveChatColorArg } from './chatColors'
 import { moveConversationPrefs } from './chatHandoff'
 import {
+    leadingSlashCommand,
     parseChatSlashCommand,
     CLIENT_SLASH_COMMANDS,
     withClientSlashCommands,
 } from './chatSlashCommands'
+import { loadFrecency, recordUse, scoreOf, slashKey } from '../frecency'
 import {
     resolveInitialModel,
     reconcileManifestModel,
@@ -254,6 +256,9 @@ export type ChatSession = {
     /** The command's argument hint (`[deep] [K] <goal>`), from the backend's manifest or the
      *  client command's own. */
     slashCommandHint: (name: string) => string | undefined
+    /** How much each command has been used lately, for ranking the `/` popover: one read of the
+     *  machine's use store, returned as a scorer (0 for a command never sent). */
+    slashCommandUse: () => (name: string) => number
     historyEntries: Accessor<string[]>
     persona: Accessor<string>
     send: () => void
@@ -1116,6 +1121,11 @@ export function createChatSession(
         cmd: ReturnType<typeof parseChatSlashCommand>,
     ): boolean => {
         if (!cmd) return false
+        if (cmd.kind === 'new') {
+            startNewChat()
+            setDraft(cmd.rest)
+            return true
+        }
         if (cmd.kind === 'rename') {
             window.dispatchEvent(
                 new CustomEvent('bismuth-chat-rename', {
@@ -1146,7 +1156,10 @@ export function createChatSession(
         if (text.startsWith('/')) {
             const cmd = parseChatSlashCommand(text)
             if (cmd) {
-                if (applyLocalCommand(cmd)) setDraft('')
+                if (applyLocalCommand(cmd)) {
+                    countCommandUse(text)
+                    if (cmd.kind !== 'new') setDraft('')
+                }
                 return
             }
         }
@@ -1165,9 +1178,17 @@ export function createChatSession(
             return
         }
         if (deliver(text, atts)) {
+            countCommandUse(text)
             setDraft('')
             setAttachments([])
         }
+    }
+
+    /** A sent message that leads with a known command counts one use of it, which ranks the `/`
+     *  popover (a pasted `/Users/…` path is not a command and counts nothing). */
+    const countCommandUse = (text: string) => {
+        const name = leadingSlashCommand(text)
+        if (name && slashCommands().includes(name)) recordUse(slashKey(name))
     }
 
     /** Put `text` on the wire as a user message — editor context preamble, queued while a reply
@@ -1217,6 +1238,7 @@ export function createChatSession(
                         void m.push({
                             role: 'user',
                             text,
+                            sentAt: Date.now(),
                             images: bubbleImages.length
                                 ? bubbleImages
                                 : undefined,
@@ -1239,6 +1261,7 @@ export function createChatSession(
                         void m.push({
                             role: 'user',
                             text,
+                            sentAt: Date.now(),
                             images: bubbleImages.length
                                 ? bubbleImages
                                 : undefined,
@@ -1276,6 +1299,7 @@ export function createChatSession(
                     void m.push({
                         role: 'user',
                         text,
+                        sentAt: Date.now(),
                         images: bubbleImages.length ? bubbleImages : undefined,
                     }),
             ),
@@ -1752,10 +1776,23 @@ export function createChatSession(
     const slashCommands = createMemo(() =>
         withClientSlashCommands(manifest()?.slashCommands ?? []),
     )
+    // A client command's own words win over a same-named backend command's (`/clear` is answered here).
+    const isClient = (name: string) =>
+        CLIENT_SLASH_COMMANDS.some(c => c.name === name)
     const slashCommandDetail = (name: string) =>
-        manifest()?.commandDetails?.[name] ?? SLASH_COMMAND_DETAILS[name]
+        isClient(name)
+            ? SLASH_COMMAND_DETAILS[name]
+            : (manifest()?.commandDetails?.[name] ?? SLASH_COMMAND_DETAILS[name])
     const slashCommandHint = (name: string) =>
-        manifest()?.commandHints?.[name] ?? SLASH_COMMAND_HINTS[name]
+        isClient(name)
+            ? SLASH_COMMAND_HINTS[name] || undefined
+            : (manifest()?.commandHints?.[name] ?? SLASH_COMMAND_HINTS[name])
+
+    const slashCommandUse = () => {
+        const store = loadFrecency()
+        const now = Date.now()
+        return (name: string) => scoreOf(store[slashKey(name)], now)
+    }
 
     const dispose = () => {
         if (disposed) return
@@ -1865,6 +1902,7 @@ export function createChatSession(
         slashCommands,
         slashCommandDetail,
         slashCommandHint,
+        slashCommandUse,
         historyEntries,
         persona,
         send,
