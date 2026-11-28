@@ -756,3 +756,131 @@ export const CommentedFences: Story = {
         await waitFor(() => expect(codeLines()).toEqual(all))
     },
 }
+
+// A reply streaming a python block in, one line per step. The story opens mid-block, where the
+// closing fence has not arrived yet.
+const streamSteps = [
+    'Here is the cleanup step:\n\n```python\n',
+    '# load the rows\n',
+    'rows = read_rows("hw07.csv")\n',
+    '# keep the ones that parsed\n',
+    'good = [r for r in rows if r.ok]\n',
+    '```\n',
+    '\nThat leaves only the rows that parsed.',
+]
+const STREAM_OPEN_AT = 4
+
+/** A reply typing a code block in: until its closing fence arrives, the block is still code, so a
+ *  `# comment` line reads as a code line, not as a heading. `stream` adds the next line; after the
+ *  last one it starts the reply over. */
+export const StreamingCodeBlock: Story = {
+    render: () => {
+        const [step, setStep] = createSignal(STREAM_OPEN_AT)
+        const text = () => streamSteps.slice(0, step()).join('')
+        const done = () => step() >= streamSteps.length
+        return (
+            <div style={{ width: '420px', 'padding-left': '40px' }}>
+                <ChatTextBubble text={text()} role="assistant" />
+                <TextButton onClick={() => setStep(done() ? 1 : step() + 1)}>
+                    {done() ? 'restart' : 'stream'}
+                </TextButton>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await noteProseReady(canvasElement)
+        const headings = () =>
+            canvasElement.querySelectorAll(
+                '.cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5, .cm-h6',
+            ).length
+        // The reply so far ends in a newline, so its last (empty) line is in the block too.
+        const codeLines = () =>
+            [...canvasElement.querySelectorAll('.cm-codeblock')]
+                .map(l => l.textContent)
+                .filter(t => t)
+        // Mid-block, closing fence not here yet: both comments are code lines, no heading.
+        await expect(headings()).toBe(0)
+        await expect(codeLines()).toEqual([
+            '# load the rows',
+            'rows = read_rows("hw07.csv")',
+            '# keep the ones that parsed',
+        ])
+        await expect(foldArrows(canvasElement).size).toBe(0)
+        // Stream the rest: the block closes and the prose after it is prose again.
+        const stream = canvas.getByRole('button', { name: /stream/ })
+        for (let i = STREAM_OPEN_AT; i < streamSteps.length; i++)
+            await userEvent.click(stream)
+        await expect(
+            await canvas.findByText(/leaves only the rows/),
+        ).toBeInTheDocument()
+        await expect(headings()).toBe(0)
+        await expect(codeLines()).toHaveLength(4)
+        // Back to mid-block for the story's resting look.
+        await userEvent.click(canvas.getByRole('button', { name: /restart/ }))
+        for (let i = 1; i < STREAM_OPEN_AT; i++)
+            await userEvent.click(canvas.getByRole('button', { name: /stream/ }))
+        await waitFor(() => expect(codeLines()).toHaveLength(3))
+    },
+}
+
+const wideMathText = [
+    'The partial sums telescope:',
+    '',
+    '$$\\sum_{k=1}^{n} \\left( \\frac{1}{k} - \\frac{1}{k+1} \\right) = \\left(1 - \\frac{1}{2}\\right) + \\left(\\frac{1}{2} - \\frac{1}{3}\\right) + \\cdots + \\left(\\frac{1}{n} - \\frac{1}{n+1}\\right) = 1 - \\frac{1}{n+1}$$',
+    '',
+    'and over a block:',
+    '',
+    '$$',
+    'P(X = k) = \\binom{n}{k} p^k (1-p)^{n-k} = \\frac{n!}{k!\\,(n-k)!}\\, p^k (1-p)^{n-k}, \\quad k = 0, 1, \\ldots, n',
+    '$$',
+    '',
+    'Inline math wraps with the sentence: $a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} = 55$ when every $a_k = k$.',
+].join('\n')
+
+/** Math too wide for the column, as homework answers carry it. A display equation (a one-line
+ *  `$$…$$` or a `$$` block) keeps its whole width and scrolls sideways inside its own box; inline
+ *  math wraps with the sentence. Nothing is cut off at the column's edge. */
+export const WideMath: Story = {
+    render: () => (
+        <div style={{ width: '360px' }}>
+            <ChatTextBubble text={wideMathText} role="assistant" />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        await waitFor(() => {
+            if (canvasElement.querySelectorAll('.katex').length < 4)
+                throw new Error('math not rendered yet')
+        })
+        const bubble = canvasElement
+            .querySelector('[data-chat-bubble]')!
+            .getBoundingClientRect()
+        const boxes = [
+            ...canvasElement.querySelectorAll<HTMLElement>(
+                '.cm-math-display, .cm-math-block',
+            ),
+        ]
+        await expect(boxes).toHaveLength(2)
+        for (const box of boxes) {
+            // The box stays inside the column, and the equation scrolls within it.
+            await expect(box.getBoundingClientRect().right).toBeLessThanOrEqual(
+                bubble.right + 0.5,
+            )
+            await expect(box.scrollWidth).toBeGreaterThan(box.clientWidth)
+            await expect(getComputedStyle(box).overflowX).toBe('auto')
+            // Nothing is clipped top or bottom: the box is as tall as the equation.
+            await expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight)
+        }
+        // The inline sum wraps inside the column.
+        const inline = [...canvasElement.querySelectorAll('.cm-math')].find(
+            m => !m.classList.contains('cm-math-display') && /55/.test(m.textContent ?? ''),
+        )!
+        await expect(inline.getBoundingClientRect().right).toBeLessThanOrEqual(
+            bubble.right + 0.5,
+        )
+        await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
+            canvasElement.clientWidth,
+        )
+    },
+}

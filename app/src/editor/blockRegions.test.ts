@@ -21,7 +21,7 @@
 // output here IS pinning down which lines get the card's top/mid/bottom classes.
 import { test, expect, describe } from 'bun:test'
 import { Text } from '@codemirror/state'
-import { computeBlockRegions, calloutBlocksInRange, quoteRunText } from './blockRegions'
+import { computeBlockRegions, calloutBlocksInRange, fencedLines, quoteRunText } from './blockRegions'
 
 const doc = (s: string) => Text.of(s.split('\n'))
 
@@ -330,5 +330,43 @@ describe("a quote's copy text", () => {
 
     test('stops at the first line that is not a quote line', () => {
         expect(quoteRunText(d, 7)).toBe('next quote')
+    })
+})
+
+describe('an unclosed fence (a reply still streaming a code block in)', () => {
+    const t = doc(['Run:', '```sh', '# install the workspaces', 'bun install', '# then the hooks'].join('\n'))
+
+    test('runs to the end of the document as code, so no `#` line reads as a heading', () => {
+        const r = computeBlockRegions(t)
+        const block = r.codeBlockByLine.get(2)!
+        expect(block.open).toBe(2)
+        // past the last line: no real line is drawn as a closing fence
+        expect(block.close).toBe(6)
+        expect(block.lang).toBe('sh')
+        expect(block.body).toBe('# install the workspaces\nbun install\n# then the hooks')
+        for (const n of [3, 4, 5]) expect(r.codeBlockByLine.get(n)).toBe(block)
+        expect([...r.codeLines].sort()).toEqual([3, 4, 5])
+        expect([...r.fenceLines]).toEqual([2])
+        expect(r.codeBlockByLine.has(1)).toBe(false)
+    })
+
+    test('closing it later gives the ordinary closed block', () => {
+        const closed = doc([...t.toJSON(), '```', 'after'].join('\n'))
+        const r = computeBlockRegions(closed)
+        expect(r.codeBlockByLine.get(3)!.close).toBe(6)
+        expect(r.codeBlockByLine.has(7)).toBe(false)
+    })
+
+    test('an unclosed query fence reads as code until it closes', () => {
+        const q = doc(['```query', '# not a heading'].join('\n'))
+        expect(computeBlockRegions(q).codeBlockByLine.get(2)!.lang).toBe('query')
+        const closed = doc(['```query', 'source: notes', '```'].join('\n'))
+        expect(computeBlockRegions(closed).codeBlockByLine.has(2)).toBe(false)
+    })
+
+    test('fencedLines maps every line to the end, with close the last line', () => {
+        const lines = fencedLines(t)
+        expect(lines.has(1)).toBe(false)
+        for (const n of [2, 3, 4, 5]) expect(lines.get(n)).toEqual({ open: 2, close: 5 })
     })
 })

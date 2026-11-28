@@ -576,6 +576,85 @@ export const LineRhythm: Story = {
     },
 }
 
+const WIDE_MATH_TEXT = [
+    '# Homework 7',
+    '',
+    'The partial sums telescope:',
+    '',
+    '$$\\sum_{k=1}^{n} \\left( \\frac{1}{k} - \\frac{1}{k+1} \\right) = \\left(1 - \\frac{1}{2}\\right) + \\left(\\frac{1}{2} - \\frac{1}{3}\\right) + \\cdots + \\left(\\frac{1}{n} - \\frac{1}{n+1}\\right) = 1 - \\frac{1}{n+1}$$',
+    '',
+    'and over a block:',
+    '',
+    '$$',
+    'P(X = k) = \\binom{n}{k} p^k (1-p)^{n-k} = \\frac{n!}{k!\\,(n-k)!}\\, p^k (1-p)^{n-k}, \\quad k = 0, 1, \\ldots, n',
+    '$$',
+    '',
+    '- $x^2 + y^2 = r^2$ opens this bullet',
+    '- the sum $a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} = 55$ wraps with its sentence',
+    '',
+].join('\n')
+
+/** A narrow note holding math too wide for it. A display equation keeps its width and scrolls
+ *  sideways in its own box instead of running past the note's edge, and nothing is clipped top or
+ *  bottom; inline math wraps with the sentence, and math that opens a bullet sits after its
+ *  marker. */
+export const WideMathInNotes: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Wide.md': WIDE_MATH_TEXT } }))
+        return (
+            <div style={{ height: STORY_H, width: '420px' }}>
+                <Editor
+                    path="Wide.md"
+                    initialText={WIDE_MATH_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            if (canvasElement.querySelectorAll('.katex').length < 4)
+                throw new Error('math not rendered yet')
+            return true
+        })
+        await document.fonts.ready
+        const content = canvasElement
+            .querySelector('.cm-content')!
+            .getBoundingClientRect()
+        const boxes = [
+            ...canvasElement.querySelectorAll<HTMLElement>(
+                '.cm-math-display, .cm-math-block',
+            ),
+        ]
+        await expect(boxes).toHaveLength(2)
+        for (const box of boxes) {
+            await expect(box.getBoundingClientRect().right).toBeLessThanOrEqual(
+                content.right + 0.5,
+            )
+            await expect(box.scrollWidth).toBeGreaterThan(box.clientWidth)
+            await expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight)
+        }
+        // The note itself never scrolls sideways.
+        const scroller = canvasElement.querySelector('.cm-scroller')!
+        await expect(scroller.scrollWidth).toBeLessThanOrEqual(
+            scroller.clientWidth,
+        )
+        // Math opening a bullet starts after its marker.
+        const bullet = [
+            ...canvasElement.querySelectorAll<HTMLElement>('.cm-line'),
+        ].find(l => /opens this bullet/.test(l.textContent ?? ''))!
+        const marker = bullet.querySelector('.cm-list-marker')
+        const math = bullet.querySelector('.cm-math .katex')!
+        if (marker)
+            await expect(math.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+                marker.getBoundingClientRect().right - 0.5,
+            )
+    },
+}
+
 const MATH_TEXT = [
     '# Limits of $f(x)$',
     '',

@@ -508,10 +508,23 @@ export const mathField = StateField.define<{
 // Built once: a theme made per call is a new style module for every view, and CodeMirror
 // compares every mounted module on each mount (quadratic across many views, e.g. a chat).
 const mathTheme = EditorView.theme({
+    // An equation wider than the column keeps its width and scrolls sideways inside its own box
+    // (KaTeX never breaks display math), in a note and in a chat message alike. Vertical is
+    // `hidden` (a lone `overflow-x: auto` makes y `auto` too), and `overscroll-behavior-y: auto`
+    // undoes global.css's app-wide `none`, which would stop the wheel here instead of scrolling
+    // the note. The left padding is CodeMirror's line inset, which a block widget sits outside
+    // of, so the equation starts where the prose does.
     '.cm-math-block': {
         display: 'block',
         'text-align': 'left',
-        margin: '0.4em 0',
+        margin: '0.25em 0',
+        'max-width': '100%',
+        'box-sizing': 'border-box',
+        // 0.15em above and below holds KaTeX's tallest glyphs inside the clipped height.
+        padding: '0.15em 0 0.15em 6px',
+        'overflow-x': 'auto',
+        'overflow-y': 'hidden',
+        'overscroll-behavior-y': 'auto',
     },
     '.cm-math-block .katex-display': {
         'text-align': 'left',

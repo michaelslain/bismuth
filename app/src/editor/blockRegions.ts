@@ -26,7 +26,10 @@ import {
 
 export interface CodeBlock {
     open: number // line number of the opening ``` fence
-    close: number // line number of the closing ``` fence
+    // line number of the closing ``` fence. A fence with no closer yet (a reply still streaming
+    // in, a fence being typed) runs to the end of the document, as markdown reads it, and its
+    // `close` is the line past the last one, so no real line is drawn as a closing fence.
+    close: number
     lang: string // info string after the opening fence
     body: string // the code lines joined with "\n" (for the copy button)
 }
@@ -51,7 +54,8 @@ export interface BlockRegions {
     // as the editable <table> widget unless it is the "active" (raw-source) block.
     tableBlocks: TableBlock[]
     tableBlockByLine: Map<number, TableBlock>
-    // Every line that belongs to a (closed) fenced code block → its block.
+    // Every line that belongs to a fenced code block → its block. An unclosed fence's block runs
+    // to the last line.
     codeBlockByLine: Map<number, CodeBlock>
     // Line numbers covered by a blank-line-delimited HTML block. The block itself
     // is rendered by htmlBlockField (a StateField widget); the per-line pass skips
@@ -76,10 +80,10 @@ export interface BlockRegions {
 export const FENCE_OPEN_RE = /^\s*```(.*)$/
 export const FENCE_RE = /^\s*```/
 
-/** Every line (1-based) of each CLOSED fenced block, both fences included, mapped to that block's
- *  opening and closing line: the lines live preview draws as code (whatever the fence's language),
- *  which are never markdown structure. An unclosed opener stays an ordinary line, as
- *  computeBlockRegions() treats it. */
+/** Every line (1-based) of each fenced block, both fences included, mapped to that block's
+ *  opening and last line: the lines live preview draws as code (whatever the fence's language),
+ *  which are never markdown structure. A fence with no closer runs to the end of the document, as
+ *  computeBlockRegions() treats it; its `close` is then the document's last line. */
 export function fencedLines(
     doc: Text,
 ): Map<number, { open: number; close: number }> {
@@ -89,7 +93,7 @@ export function fencedLines(
         if (!FENCE_OPEN_RE.test(doc.line(i).text)) continue
         let j = i + 1
         while (j <= doc.lines && !FENCE_RE.test(doc.line(j).text)) j++
-        if (j > doc.lines) continue
+        if (j > doc.lines) j = doc.lines
         const block = { open: i, close: j }
         for (let k = i; k <= j; k++) lines.set(k, block)
         i = j
@@ -184,38 +188,40 @@ export function computeBlockRegions(doc: Text): BlockRegions {
                     bodyLines.push(doc.line(j).text)
                     j++
                 }
-                if (j <= doc.lines) {
-                    // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts, ```button by buttonBlock.ts, and ```draw
-                    // by drawBlock.ts — each replaces its whole fence with the rendered view. Skip
-                    // them here so livePreview doesn't ALSO render them as code blocks (which would
-                    // collide with that block replace and leak the raw source).
-                    // Still advance past their lines so the body isn't re-processed as markdown.
-                    const lang = m[1].trim()
-                    if (
-                        lang === 'query' ||
+                // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts, ```button by buttonBlock.ts, and ```draw
+                // by drawBlock.ts — each replaces its whole fence with the rendered view. Skip
+                // them here so livePreview doesn't ALSO render them as code blocks (which would
+                // collide with that block replace and leak the raw source).
+                // Still advance past their lines so the body isn't re-processed as markdown.
+                // Unclosed, none of them renders yet, so the fence reads as code until it closes.
+                const lang = m[1].trim()
+                if (
+                    j <= doc.lines &&
+                    (lang === 'query' ||
                         lang === 'graph' ||
                         lang === BUTTON_FENCE_LANG ||
-                        drawFenceKind(lang) !== null
-                    ) {
-                        i = j + 1
-                        continue
-                    }
-                    // closed block: record it and mark all its lines
-                    const block: CodeBlock = {
-                        open,
-                        close: j,
-                        lang: m[1].trim(),
-                        body: bodyLines.join('\n'),
-                    }
-                    fenceLines.add(open)
-                    fenceLines.add(j)
-                    for (let k = open + 1; k < j; k++) codeLines.add(k)
-                    for (let k = open; k <= j; k++)
-                        codeBlockByLine.set(k, block)
+                        drawFenceKind(lang) !== null)
+                ) {
                     i = j + 1
                     continue
                 }
-                // unclosed fence: treat the opener as an ordinary line
+                // Record the block and mark all its lines. With no closing fence (j is past
+                // the last line) the block runs to the end: markdown reads it so, and a
+                // reply streaming a code block in would otherwise show its `# comments` as
+                // headings until the closer arrives.
+                const block: CodeBlock = {
+                    open,
+                    close: j,
+                    lang: m[1].trim(),
+                    body: bodyLines.join('\n'),
+                }
+                fenceLines.add(open)
+                if (j <= doc.lines) fenceLines.add(j)
+                for (let k = open + 1; k < j; k++) codeLines.add(k)
+                for (let k = open; k <= Math.min(j, doc.lines); k++)
+                    codeBlockByLine.set(k, block)
+                i = j + 1
+                continue
             }
             i++
         }

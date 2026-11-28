@@ -110,7 +110,7 @@ A message is shown the way a [note](../editor/markdown.md) shows markdown, so it
 
 To fold a whole message, hover its `you` or agent-name line and click the triangle beside it: the message folds down to that line plus its first line of text, muted and cut to fit. Click again to open it. A message fold lasts while the chat stays open.
 
-A section folded while a reply streams stays folded as the reply grows.
+A section folded while a reply streams stays folded as the reply grows. A code block streaming in reads as code from its first line, before its closing fence arrives ([code blocks](../editor/markdown.md#code-blocks)).
 
 ## How does math show in a reply?
 

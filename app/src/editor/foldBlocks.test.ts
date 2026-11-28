@@ -201,8 +201,16 @@ describe('scanFoldables — fenced code is code, not structure', () => {
         expect(endLine(t, step.regionTo)).toBe(4)
     })
 
-    test('an unclosed fence stays ordinary lines', () => {
-        const t = doc(['```', '# A', 'body'].join('\n'))
-        expect(scanFoldables(t).map(b => b.id)).toEqual(['h|1|A|0'])
+    test('an unclosed fence is code to the end: its `#` lines fold nothing', () => {
+        // A reply streaming a code block in has no closing fence yet.
+        const t = doc(['```sh', '# A', 'body'].join('\n'))
+        expect(scanFoldables(t)).toEqual([])
+    })
+
+    test('a heading above an unclosed fence folds through to the end', () => {
+        const t = doc(['# Setup', 'run:', '```sh', '# install', 'bun install'].join('\n'))
+        const blocks = scanFoldables(t)
+        expect(blocks.map(b => b.id)).toEqual(['h|1|Setup|0'])
+        expect(endLine(t, blocks[0].regionTo)).toBe(5)
     })
 })
