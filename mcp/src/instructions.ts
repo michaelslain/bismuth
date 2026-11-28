@@ -11,11 +11,13 @@ export const SERVER_INSTRUCTIONS =
     'Bismuth is driven by its `bismuth` CLI, which owns every feature. With a shell, run ' +
     '`bismuth <command>` (also at $BISMUTH_CLI); without one, call bismuth_cli with the same ' +
     'arguments. Inside a vault no --vault is needed. `bismuth --help` lists commands, `bismuth ' +
-    '<group> --help` one group, `bismuth docs search <words>` and `bismuth docs read <page>` the ' +
+    '<group> --help` one group or command, `bismuth docs search <words>` and `bismuth docs read <page>` the ' +
     'docs. Never run anything inside Bismuth.app: that binary is the app and opens a second window. ' +
     'EVERY time you create, edit or debug a Bismuth base (a `.base.jsonl` file, a `type: base` note, or a ```query ' +
     'block), first run `bismuth docs read bases/authoring.md`, then bases/authoring/<layout>.md ' +
-    'for the layout you are writing. Converting a vault from Obsidian: run ' +
+    'for the layout you are writing. Reading or changing calendar events: `bismuth calendar day`, ' +
+    '`range`, `search`, `add` and `move` do it (calendar/overview.md), never grep or edit the file. ' +
+    'Converting a vault from Obsidian: run ' +
     '`bismuth import obsidian <folder>`, then read guides/converting-obsidian-to-bismuth.md to ' +
     'handle its report. Converting a vault to Obsidian: first read ' +
     'guides/converting-bismuth-to-obsidian.md. ' +

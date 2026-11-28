@@ -29,6 +29,7 @@ import {
     emptyCalendarFile,
     isCalendarBase,
     categoriesOf,
+    checkEventFields,
     eventsForDay,
     eventsForRange,
     eventsInWindow,
@@ -104,6 +105,7 @@ function eventFieldsFromArgs(args: string[]): Record<string, unknown> {
     set('category', 'category')
     const rec = optRecurrence(args)
     if (rec) fields.recurrence = rec
+    checkEventFields(fields)
     return fields
 }
 

@@ -47,7 +47,7 @@ The visibility gate for agents checks the same root when no `--vault`, `--dir` o
 | `BISMUTH_DOCS_DIR` | `docs` | Directory of doc pages to read. Falls back to the repo's `docs/`, then `~/.bismuth/docs`. |
 | `BISMUTH_INSTALL_SRC` | `install` | Source directory when `--src` is absent. |
 
-`bismuth`, `bismuth --help` and `bismuth help` print every command with its summary, then the hint `most commands need a vault: run inside one, pass --vault <dir> or set BISMUTH_VAULT.`. `bismuth help <word>` and `bismuth <word> --help` print only the commands that start with that word, such as `bismuth task --help`. An unknown command prints `unknown command: …` plus the full list and exits `1`.
+`bismuth`, `bismuth --help` and `bismuth help` print every command with its summary, then the hint `most commands need a vault: run inside one, pass --vault <dir> or set BISMUTH_VAULT.`. `--help` or `-h` after a command prints that command's summary, usage and flags and runs nothing, such as `bismuth memory remember --help`. After words that only start commands, it prints the commands they start, at any depth: `bismuth task --help`, `bismuth daemon process --help`. `bismuth help <words>` prints the same as `bismuth <words> --help`. An unknown command prints `unknown command: …` plus the full list and exits `1`.
 
 ## Which commands need a running server
 

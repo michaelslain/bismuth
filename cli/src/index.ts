@@ -33,9 +33,9 @@ function printHelp(): void {
     )
 }
 
-/** Every registered key that IS `group` (a bare one-word command) or that starts with
- *  `group ` (a multi-word phrase whose first word is `group`) — sorted, so `task` resolves
- *  to `task list`, `task toggle`, etc. Empty when `group` prefixes nothing. */
+/** Every registered key that IS `group` or that starts with `group ` — sorted, so `task`
+ *  resolves to `task list`, `task toggle`, etc., and `daemon process` to its three-word commands.
+ *  Empty when `group` prefixes nothing. */
 function groupKeys(group: string): string[] {
     return ALL_KEYS.filter(k => k === group || k.startsWith(`${group} `))
 }
@@ -48,6 +48,44 @@ function printGroupHelp(group: string, keys: string[]): void {
     )
 }
 
+/** One command's help: its summary, usage, declared flags, then any longer commands it prefixes. */
+function printCommandHelp(key: string): void {
+    const c = registry[key]!
+    console.log(`bismuth ${key} — ${c.summary}\n`)
+    console.log(`usage: bismuth ${key}${c.usage ? ` ${c.usage}` : ''}`)
+    const flags = Object.keys(c.args?.flags ?? {})
+    if (flags.length) console.log(`flags: ${flags.map(f => `--${f}`).join(' ')}`)
+    const more = groupKeys(key).filter(k => k !== key)
+    if (more.length) {
+        console.log(`\ncommands under ${key}:`)
+        printCommandList(more)
+    }
+    console.log(
+        '\nmost commands need a vault: run inside one, pass --vault <dir> or set BISMUTH_VAULT.',
+    )
+}
+
+/** Help for the longest run of leading words (at most three, stopping at the first flag) that is
+ *  a command or prefixes one. False when no prefix names anything. */
+function printHelpFor(words: string[]): boolean {
+    const lead = words.slice(0, 3)
+    const flagAt = lead.findIndex(w => w.startsWith('-'))
+    if (flagAt >= 0) lead.length = flagAt
+    for (let n = lead.length; n > 0; n--) {
+        const prefix = lead.slice(0, n).join(' ')
+        if (registry[prefix]) {
+            printCommandHelp(prefix)
+            return true
+        }
+        const keys = groupKeys(prefix)
+        if (keys.length > 0) {
+            printGroupHelp(prefix, keys)
+            return true
+        }
+    }
+    return false
+}
+
 const argv = Bun.argv.slice(2)
 
 if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h') {
@@ -55,14 +93,19 @@ if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h') {
     process.exit(0)
 }
 
-// `help <group>` scopes the listing the same way `<group> --help` does below; `help` alone (or
-// `help <word>` naming nothing) falls back to the full listing.
+// `help <words>` prints the same help as `<words> --help` below; `help` alone (or `help <word>`
+// naming nothing) falls back to the full listing.
 if (argv[0] === 'help') {
-    const group = argv[1]
-    const keys = group ? groupKeys(group) : []
-    if (keys.length > 0) printGroupHelp(group!, keys)
-    else printHelp()
+    if (!printHelpFor(argv.slice(1))) printHelp()
     process.exit(0)
+}
+
+// `--help`/`-h` anywhere after the command words prints help instead of running anything: one
+// command's own help (`bismuth memory remember --help`), or a group's listing at any depth
+// (`bismuth task --help`, `bismuth daemon process --help`). Checked before dispatch, so a command
+// never runs with `--help` as an argument and fails on a missing flag or vault.
+if (argv.includes('--help') || argv.includes('-h')) {
+    if (printHelpFor(argv)) process.exit(0)
 }
 
 // Longest-match dispatch: prefer a three-word phrase, then two-word, then a single word.
@@ -70,18 +113,6 @@ const cmdKey = resolveCommand(argv)
 const rest = cmdKey ? argv.slice(cmdKey.split(' ').length) : []
 
 if (!cmdKey) {
-    // The first word didn't match any registered command exactly — but if it's asking for
-    // help on a GROUP (`bismuth task --help`/`-h`), and that word prefixes one or more
-    // registered two/three-word commands, scope the listing to those instead of dumping
-    // the entire registry. A word that prefixes nothing still falls through to the
-    // unknown-command error below.
-    if (argv[1] === '--help' || argv[1] === '-h') {
-        const keys = groupKeys(argv[0])
-        if (keys.length > 0) {
-            printGroupHelp(argv[0], keys)
-            process.exit(0)
-        }
-    }
     console.error(`unknown command: ${argv.slice(0, 3).join(' ')}\n`)
     printHelp()
     process.exit(1)

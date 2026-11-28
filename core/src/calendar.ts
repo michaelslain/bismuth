@@ -381,6 +381,42 @@ function stamp(
     return { ...e, id: e.id ?? newId(), localUpdated: now() }
 }
 
+const TEXT_FIELDS = [
+    'id',
+    'title',
+    'date',
+    'startTime',
+    'endTime',
+    'location',
+    'link',
+    'description',
+    'category',
+] as const
+
+/**
+ * Refuse event fields of the wrong shape before they are written. A `categories` given as one
+ * string (`"Work"`, or `'["Work"]'` quoted a second time) would otherwise be stored as a single
+ * category whose name carries the quotes, which matches no category and draws uncoloured.
+ * Throws EINVAL naming the field and the shape it takes.
+ */
+export function checkEventFields(fields: Record<string, unknown>): void {
+    const bad = (msg: string) => {
+        throw createError('EINVAL', msg)
+    }
+    for (const key of TEXT_FIELDS) {
+        const v = fields[key]
+        if (v !== undefined && v !== null && typeof v !== 'string')
+            bad(`${key} must be a string, got ${JSON.stringify(v)}`)
+    }
+    const cats = fields.categories
+    if (cats === undefined || cats === null) return
+    if (!Array.isArray(cats) || cats.some(c => typeof c !== 'string'))
+        bad(
+            `categories must be an array of category names, like ["Work","Health"], got ${JSON.stringify(cats)}; ` +
+                'use category for one name',
+        )
+}
+
 export function addEvent(
     events: CalendarEvent[],
     event: Omit<CalendarEvent, 'id' | 'localUpdated'> & { id?: string },

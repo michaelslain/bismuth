@@ -29,9 +29,16 @@ import { server } from '../src/server'
 // the image files instead.
 // Raised 480 → 500 for the Obsidian import pointer: `bismuth import obsidian <folder>` does the
 // conversion, and an agent that only reads the guide converts by hand what the command already does.
+// Raised 500 → 530 for the calendar pointer: chats read and edited calendar files with grep and
+// awk, and wrote categories the CLI then stored wrong, instead of using `bismuth calendar`.
 test('SERVER_INSTRUCTIONS stays terse', () => {
     const words = SERVER_INSTRUCTIONS.trim().split(/\s+/).length
-    expect(words).toBeLessThan(500)
+    expect(words).toBeLessThan(530)
+})
+
+test('SERVER_INSTRUCTIONS sends calendar reads and edits to bismuth calendar and its docs', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('bismuth calendar day')
+    expect(SERVER_INSTRUCTIONS).toContain('calendar/overview.md')
 })
 
 test('SERVER_INSTRUCTIONS leads with the CLI as the way in, and bismuth_cli for a host with no shell', () => {
