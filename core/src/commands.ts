@@ -136,6 +136,13 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'zoom-in', label: 'Zoom In', icon: 'ZoomIn' },
     { id: 'zoom-out', label: 'Zoom Out', icon: 'ZoomOut' },
     { id: 'zoom-reset', label: 'Reset Zoom', icon: 'RotateCcw' },
+    // Opens a comment card on the focused note's selection (or caret); a person writes the comment.
+    {
+        id: 'add-comment',
+        label: 'Add comment',
+        icon: 'MessageSquare',
+        interactive: true,
+    },
     {
         id: 'quick-ask',
         label: 'Ask the daemon…',

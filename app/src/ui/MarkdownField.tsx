@@ -4,7 +4,8 @@ import {
     keymap,
     placeholder,
 } from '@codemirror/view'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Prec } from '@codemirror/state'
+import { completionStatus } from '@codemirror/autocomplete'
 import {
     defaultKeymap,
     history,
@@ -21,6 +22,7 @@ import { settings } from '../settings'
 import { api } from '../api'
 import { cursor } from '../editor/cursorTheme'
 import FormControl from './FormControl'
+import { isConfirmKey, isDismissKey } from './widgetKeys'
 import styles from './MarkdownField.module.css'
 
 // Theme: transparent, gutterless, prose-flow — so the field reads as rendered-yet-editable
@@ -66,6 +68,20 @@ export type MarkdownFieldProps = {
      *  on a surface it does not own (ScratchBlock's note pinned on a page). Default false: the
      *  field draws its own FormControl underline box. */
     bare?: boolean
+    /** One row at rest instead of three, growing as the text does: a reply line that sits in a
+     *  run of text rows (a comment thread), not a notes box. */
+    oneRow?: boolean
+    /** The confirm key (Enter by default) calls this instead of breaking the line, for a one-line
+     *  field that sends what it holds (a comment reply). An open completion popup still takes it. */
+    onEnter?: () => void
+    /** The dismiss key (Escape by default) calls this (a field that cancels: a new comment left
+     *  empty). */
+    onEscape?: () => void
+    onBlur?: () => void
+    /** Hands the caller a function that focuses the field and puts the caret at its end. */
+    focusRef?: (focus: () => void) => void
+    /** The field's accessible name. */
+    'aria-label'?: string
     /** Vault notes for `[[wikilink]]` completion — the SAME `NoteCandidate[]` shape
      *  (`{ label, path, folder? }`, `app/src/editor/wikilink.ts`) that `App.tsx`'s
      *  `noteCandidates` memo already produces for the note editor. Absent = no note candidates. */
@@ -125,6 +141,27 @@ function MarkdownField(props: MarkdownFieldProps) {
                     EditorState.tabSize.of(2),
                     // See fieldKeymap above. The rest is the standard editing + history keymap.
                     fieldKeymap.extension,
+                    // The confirm and dismiss keys (ui-confirm / ui-dismiss, rebindable) reach a
+                    // caller's onEnter / onEscape before the shared stack's Enter list
+                    // continuation; an open completion popup still takes them.
+                    Prec.highest(
+                        EditorView.domEventHandlers({
+                            keydown: (e, v) => {
+                                if (completionStatus(v.state) === 'active') return false
+                                if (props.onEnter && isConfirmKey(e)) {
+                                    e.preventDefault()
+                                    props.onEnter()
+                                    return true
+                                }
+                                if (props.onEscape && isDismissKey(e)) {
+                                    e.preventDefault()
+                                    props.onEscape()
+                                    return true
+                                }
+                                return false
+                            },
+                        }),
+                    ),
                     keymap.of([...defaultKeymap, ...historyKeymap]),
                     // livePreview (inside the shared stack) reads this facet for table/embed path
                     // resolution; props.notePath is the note this field's text belongs to, "" = none.
@@ -155,10 +192,24 @@ function MarkdownField(props: MarkdownFieldProps) {
                         if (u.docChanged && !syncing)
                             props.onInput(u.state.doc.toString())
                     }),
+                    EditorView.domEventHandlers({
+                        blur: () => {
+                            props.onBlur?.()
+                            return false
+                        },
+                    }),
+                    ...(props['aria-label']
+                        ? [EditorView.contentAttributes.of({ 'aria-label': props['aria-label'] })]
+                        : []),
                 ],
             }),
         })
         fieldKeymap.attach(view)
+        props.focusRef?.(() => {
+            if (!view) return
+            view.focus()
+            view.dispatch({ selection: { anchor: view.state.doc.length } })
+        })
         if (props.autofocus) view.focus()
     })
 
@@ -190,7 +241,7 @@ function MarkdownField(props: MarkdownFieldProps) {
             <FormControl
                 as="div"
                 ref={host}
-                class={`${styles.field} ${props.class ?? ''}`.trim()}
+                class={`${styles.field} ${props.oneRow ? styles.oneRow : ''} ${props.class ?? ''}`.trim()}
             />
         </Show>
     )

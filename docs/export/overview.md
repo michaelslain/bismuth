@@ -85,6 +85,10 @@ A line containing only `<!-- pagebreak -->` marks a page boundary. Insert one fr
 
 A marker inside a code fence or inline code stays literal. A section left blank by a marker at the very start or end, or two markers in a row, is dropped. For a page-broken PNG export the export page's toolbar reads `N pages // N files` and its last line names the first and last file (`writes note-1.png … note-3.png`), and its HTML preview draws one `page N of M` page for each section. The PDF preview is the real PDF.
 
+## Leave comments out of an export
+
+A note's `%%…%%` [comments](../editor/comments.md) are left out of `html`, `pdf` and `png` output. The `md` export writes the source unchanged, so its comments stay in the file.
+
 ## Export a note's tables
 
 A note's markdown tables, a table inside a callout among them, export from the app as the same typed table the app shows: a `+ - | =` grid (a doubled `=` under the header), columns sized to their content, and a `:--` or `--:` column aligned left or right. A centered column (`:-:`) prints left-aligned, as it shows in the editor. The grid prints in `html`, `pdf` and `png`, in the grid ink of the chosen theme. An exported table does not squeeze to the page width: a table too wide in whole words runs past the right margin.

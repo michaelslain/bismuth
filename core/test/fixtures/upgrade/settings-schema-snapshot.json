@@ -2910,6 +2910,13 @@
     "max": null,
     "required": false
   },
+  "keybindings.add-comment": {
+    "type": "keybind",
+    "default": "Mod+Alt+M",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings.book-next-page": {
     "type": "keybind",
     "default": "ArrowRight",

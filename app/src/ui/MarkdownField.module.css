@@ -28,3 +28,10 @@
   min-height: calc(var(--h-control) * 3);
   box-sizing: border-box;
 }
+
+/* oneRow: rests at one prose row, its underline included, and grows with its text, so it sits on
+   the line grid of the prose around it. */
+.oneRow :global(.cm-content) {
+  padding: 0;
+  min-height: calc(var(--prose-row) - 1px);
+}

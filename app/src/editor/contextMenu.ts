@@ -13,6 +13,7 @@ import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 import { requestRelint } from './relint'
 import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
+import { addCommentCommand, commentsField } from './comments'
 
 export type EditorMenuItem = {
     label: string
@@ -152,6 +153,19 @@ export function editorContextMenu(): Extension {
                         })
                 },
             })
+
+            // 3) Comment on the selection, or at the click when nothing is selected (a note buffer
+            //    only: the comments extension is not in config buffers).
+            if (view.state.field(commentsField, false))
+                items.push({
+                    label: 'Add comment',
+                    icon: 'MessageSquare',
+                    separatorBefore: true,
+                    onSelect: () => {
+                        view.focus()
+                        addCommentCommand(view)
+                    },
+                })
 
             window.dispatchEvent(
                 new CustomEvent<EditorMenuEvent>('bismuth-context-menu', {

@@ -150,6 +150,7 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 | `ink-undo` | `Mod+Z` | Undo ink stroke |
 | `ink-redo` | `Mod+Shift+Z` | Redo ink stroke |
 | `highlight-text` | `Mod+Shift+H` | Highlight text |
+| `add-comment` | `Mod+Alt+M` | Add a [comment](../editor/comments.md): open a comment card on the selection, or at the caret |
 
 ### Chat
 

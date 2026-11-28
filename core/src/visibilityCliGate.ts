@@ -284,6 +284,9 @@ const FILTERED_COMMANDS = new Set([
     'daily',
     'map',
     'brain',
+    // `comment list` with no path walks the vault and filters through `agentDenyEntries`; the
+    // others take one path, which the argv scan and the command's own check both refuse when hidden.
+    'comment',
 ])
 
 /**

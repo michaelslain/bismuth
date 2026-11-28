@@ -38,6 +38,18 @@ describe('sendText', () => {
     test('delivery leaves draft and attachments to the caller', () => {
         expect(body('deliver')).not.toMatch(/setDraft|setAttachments/)
     })
+    test('send clears only what it sent, so input added during the comment read survives', () => {
+        const b = body('send')
+        expect(b).toContain("if (d.trim() === text) setDraft('')")
+        // text appended during the read keeps only what followed the sent text
+        expect(b).toContain('else if (d.trimStart().startsWith(text))')
+        expect(b).toContain('setDraft(d.trimStart().slice(text.length).trimStart())')
+        expect(b).toContain('setAttachments(a => a.filter(x => !atts.includes(x)))')
+        expect(b).not.toContain('setAttachments([])')
+        // the clear runs after the awaited comment read, inside the deliver success branch
+        expect(b.indexOf('await loadCommentSources()')).toBeLessThan(b.indexOf('if (deliver(text, atts))'))
+        expect(b.indexOf('if (deliver(text, atts))')).toBeLessThan(b.indexOf('setDraft(\'\')', b.indexOf('if (deliver(text, atts))')))
+    })
     test('ChatSession exposes sendText', () => {
         expect(src).toContain('sendText: (text: string) => void')
         expect(src).toMatch(/\n {8}send,\n {8}sendText,/)

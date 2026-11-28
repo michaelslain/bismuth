@@ -14,6 +14,7 @@ import { BISMUTH_SCAN_RE, iridescentBismuthWith } from '../editor/bismuthWord'
 import { renderCellListHtml } from '../editor/cellList'
 import { specForWikiEmbed } from '../editor/embedSpec'
 import { api } from '../api'
+import { stripComments } from '../../../core/src/noteComments'
 import {
     BUTTON_FENCE_LANG,
     parseButtonBlock,
@@ -289,7 +290,9 @@ function imagesOutsideCode(src: string): string {
 export function renderMarkdown(src: string): string {
     return sanitizeHtml(
         marked.parse(
-            iridescentBismuth(imagesOutsideCode(pageBreaksToDivs(src ?? ''))),
+            iridescentBismuth(
+                imagesOutsideCode(pageBreaksToDivs(stripComments(src ?? ''))),
+            ),
             { async: false },
         ) as string,
     )
@@ -432,7 +435,9 @@ function linkifyOutsideCode(src: string): string {
  *  Obsidian `[[wikilinks]]` into clickable anchors and styles `#tags`. Use for any surface
  *  that renders a vault note's own body (cards, transclusion) rather than arbitrary markdown. */
 export function renderNoteBody(src: string): string {
-    return renderMarkdown(linkifyOutsideCode(src ?? ''))
+    // Stripped here first (renderMarkdown strips again, a no-op): the wikilink/tag passes below would
+    // otherwise rewrite text inside a comment before it is recognised.
+    return renderMarkdown(linkifyOutsideCode(stripComments(src ?? '')))
 }
 
 /** Render a single cell/line of markdown to sanitized INLINE HTML — emphasis, code, inline
@@ -450,7 +455,7 @@ export function renderInline(src: string): string {
             iridescentBismuth(
                 tagsToSpans(
                     memoryRefsToAnchors(
-                        wikilinksToAnchors(imagesOutsideCode(src ?? '')),
+                        wikilinksToAnchors(imagesOutsideCode(stripComments(src ?? ''))),
                     ),
                 ),
             ),

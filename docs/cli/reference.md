@@ -660,6 +660,22 @@ Both fail with `ENOENT` when the binary itself does not exist, so a typo cannot 
 `prop check` lists notes, so for an agent it runs in the filtered tier and leaves out notes the agent may not read.
 See [frontmatter](../vault/frontmatter.md) and its [named schemas](../vault/frontmatter.md#hold-notes-to-a-named-schema).
 
+## comment
+
+Reads and writes comments inside a note. A comment is plain text in the note: `%%why this order?%%` sits at a spot, and `==the anchor words==%%why this order?%%` attaches to words. A reply starts with an author tag, `%%why? [ai] because lemma 2 comes first [user] ok%%`. Comments are numbered from 1 in document order, and code, math and frontmatter never hold one.
+
+| Command | Arguments and flags | What it does | Server |
+|---|---|---|---|
+| `comment list` | `[<path>] [--json]` | Lists the comments of one note, or of every visible note that holds any. | no |
+| `comment add` | `<path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai\|user]` | Adds a comment at the end of the note, at the end of line `n`, or attached to the first occurrence of the words. | no |
+| `comment reply` | `<path> <n> "<text>" [--as ai\|user]` | Appends a reply to comment `n`. | no |
+| `comment resolve` | `<path> <n>` | Removes comment `n` and its `==` marks, keeping the attached words. | no |
+
+`--as` defaults to `ai` when the CLI runs as an agent and to `user` otherwise.
+`--on` fails when the words do not occur outside code, math and existing comments.
+Adding a comment never starts an agent; an agent answers only when asked, through `comment reply`.
+`comment list` reads many notes, so for an agent it runs in the filtered tier and leaves out notes the agent may not read, and an explicit hidden path is refused.
+
 ## relay
 
 Reads the in-process registry of Claude Code sessions and subagents running in this vault's terminal tabs.

@@ -1,0 +1,269 @@
+// Note-comment command group for the `bismuth` CLI. A comment is plain text inside the note
+// (`%%why?%%`, or `==words==%%why?%%` attached to words); the syntax lives in
+// core/src/noteComments.ts, and every command here reads the note, asks that module for one text
+// change, applies it and writes the note back. Adding a comment never triggers an agent.
+//
+// `list` with no path walks the vault, so the visibility gate classifies `comment` as filtered
+// (core/src/visibilityCliGate.ts) and `list` drops restricted notes through `agentDenyEntries`;
+// a path argument is also checked against the same entries so an agent cannot read a hidden note.
+import type { CommandMap } from '../types'
+import {
+    out,
+    fail,
+    flag,
+    positionals as basePositionals,
+    requireVault,
+    BOOLEAN_FLAGS,
+} from '../args'
+import { readNote, writeNote, listMarkdown } from '../../../core/src/files'
+import { AppError, createError } from '../../../core/src/error'
+import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
+import {
+    agentDenyEntries,
+    filterByPath,
+} from '../../../core/src/visibilityFilter'
+import {
+    parseComments,
+    addCommentChange,
+    replyChange,
+    resolveChange,
+    applyChange,
+    formatCommentsForAgent,
+    type CommentAuthor,
+    type NoteComment,
+    type TextChange,
+} from '../../../core/src/noteComments'
+
+const positionals = (args: string[]) =>
+    basePositionals(args, [...BOOLEAN_FLAGS, 'json'])
+
+type Range = { from: number; to: number }
+
+/** The first occurrence of `words` inside `within` that noteComments accepts as an anchor: the
+ *  change must not throw and the result must parse with exactly one more comment whose anchor text
+ *  is the words. Occurrences in code, math or an existing comment fail that test and are skipped. */
+function findWords(
+    md: string,
+    words: string,
+    within: Range,
+    text: string,
+    author: CommentAuthor,
+): { at: Range; change: TextChange } | null {
+    const before = parseComments(md).length
+    for (
+        let i = md.indexOf(words, within.from);
+        i !== -1 && i + words.length <= within.to;
+        i = md.indexOf(words, i + 1)
+    ) {
+        const at = { from: i, to: i + words.length }
+        try {
+            const change = addCommentChange(md, at, text, author)
+            const after = parseComments(applyChange(md, change))
+            if (
+                after.length === before + 1 &&
+                after.some(c => c.from === i && c.anchor?.text === words)
+            )
+                return { at, change }
+        } catch (err) {
+            if (!(err instanceof AppError)) throw err
+        }
+    }
+    return null
+}
+
+/** Start and end offsets of 1-based line `n`, without its line break. */
+function lineRange(md: string, n: number): Range {
+    let from = 0
+    for (let i = 1; i < n; i++) {
+        const nl = md.indexOf('\n', from)
+        if (nl === -1) {
+            throw createError(
+                'EINVAL',
+                `comment add: the note has no line ${n}`,
+            )
+        }
+        from = nl + 1
+    }
+    let to = md.indexOf('\n', from)
+    if (to === -1) to = md.length
+    if (to > from && md[to - 1] === '\r') to--
+    return { from, to }
+}
+
+function authorFlag(args: string[]): CommentAuthor {
+    const raw = flag(args, 'as')
+    if (raw === undefined) return cliIsAgentHand() ? 'ai' : 'user'
+    if (raw !== 'ai' && raw !== 'user')
+        throw createError('EINVAL', `--as must be ai or user, not "${raw}"`)
+    return raw
+}
+
+/** Refuse a note the agent may not read, with the same wording as a missing note. */
+async function requireVisible(vault: string, path: string): Promise<void> {
+    const entries = await agentDenyEntries(vault)
+    if (filterByPath([path], entries, p => p).length === 0)
+        throw createError('ENOENT', `no such note: ${path}`)
+}
+
+async function readOne(vault: string, path: string): Promise<string> {
+    await requireVisible(vault, path)
+    try {
+        return await readNote(vault, path)
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT')
+            throw createError('ENOENT', `no such note: ${path}`)
+        throw err
+    }
+}
+
+function parseN(raw: string | undefined, usage: string): number {
+    const n = Number(raw)
+    if (!raw || !Number.isInteger(n) || n < 1) fail(`usage: ${usage}`)
+    return n
+}
+
+const json = (c: NoteComment) => ({
+    n: c.n,
+    line: c.line,
+    anchor: c.anchor?.text ?? null,
+    entries: c.entries,
+})
+
+export const commands: CommandMap = {
+    'comment list': {
+        summary:
+            'List the comments in a note, or in every visible note that holds any (numbers are 1-based document order); `--json` for data',
+        usage: '[<path>] [--json]',
+        run: async args => {
+            const vault = requireVault(args)
+            const [path] = positionals(args)
+            const asJson = args.includes('--json')
+            if (path) {
+                const comments = parseComments(await readOne(vault, path))
+                if (asJson) return out({ path, comments: comments.map(json) }, args)
+                out(
+                    comments.length
+                        ? formatCommentsForAgent(path, comments)
+                        : `no comments in ${path}`,
+                    args,
+                )
+                return
+            }
+            const deny = await agentDenyEntries(vault)
+            const notes = filterByPath(await listMarkdown(vault), deny, p => p)
+            const found: { path: string; comments: NoteComment[] }[] = []
+            for (const p of notes) {
+                let md: string
+                try {
+                    md = await readNote(vault, p)
+                } catch {
+                    continue
+                }
+                if (!md.includes('%%')) continue
+                const comments = parseComments(md)
+                if (comments.length) found.push({ path: p, comments })
+            }
+            if (asJson)
+                return out(
+                    found.map(f => ({
+                        path: f.path,
+                        comments: f.comments.map(json),
+                    })),
+                    args,
+                )
+            out(
+                found.length
+                    ? found
+                          .map(f => formatCommentsForAgent(f.path, f.comments))
+                          .join('\n\n')
+                    : 'no comments in this vault',
+                args,
+            )
+        },
+    },
+    'comment add': {
+        summary:
+            'Add a comment: at the end of the note, at the end of `--line <n>`, or attached to the first occurrence of `--on "<words>"`; `--as ai|user` (default ai for an agent, else user)',
+        usage: '<path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai|user]',
+        run: async args => {
+            const vault = requireVault(args)
+            const [path, text] = positionals(args)
+            if (!path || text === undefined)
+                fail(
+                    'usage: comment add <path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai|user]',
+                )
+            const author = authorFlag(args)
+            const md = await readOne(vault, path)
+            const on = flag(args, 'on')
+            const lineRaw = flag(args, 'line')
+            const line =
+                lineRaw === undefined
+                    ? undefined
+                    : parseN(lineRaw, 'comment add --line <n> (a positive integer)')
+            let at: Range
+            let change: TextChange
+            if (on !== undefined) {
+                if (on === '')
+                    throw createError('EINVAL', '--on needs the words to attach to')
+                const within =
+                    line === undefined
+                        ? { from: 0, to: md.length }
+                        : lineRange(md, line)
+                const hit = findWords(md, on, within, text, author)
+                if (!hit)
+                    throw createError(
+                        'EINVAL',
+                        `comment add: "${on}" not found${line ? ` on line ${line}` : ''} outside code, math and comments`,
+                    )
+                ;({ at, change } = hit)
+            } else {
+                const end =
+                    line === undefined
+                        ? { from: 0, to: md.replace(/\s+$/, '').length }
+                        : lineRange(md, line)
+                const pos = end.to
+                at = { from: pos, to: pos }
+                change = addCommentChange(md, at, text, author)
+            }
+            await writeNote(vault, path, applyChange(md, change))
+            const n = parseComments(applyChange(md, change)).find(
+                c => c.from >= change.from && c.from < change.from + change.insert.length,
+            )?.n
+            out({ ok: true, path, n, author }, args)
+        },
+    },
+    'comment reply': {
+        summary:
+            'Reply to comment <n> in a note; `--as ai|user` (default ai for an agent, else user)',
+        usage: '<path> <n> "<text>" [--as ai|user]',
+        run: async args => {
+            const vault = requireVault(args)
+            const [path, nRaw, text] = positionals(args)
+            const usage = 'comment reply <path> <n> "<text>" [--as ai|user]'
+            if (!path || text === undefined) fail(`usage: ${usage}`)
+            const n = parseN(nRaw, usage)
+            const author = authorFlag(args)
+            const md = await readOne(vault, path)
+            await writeNote(
+                vault,
+                path,
+                applyChange(md, replyChange(md, n, text, author)),
+            )
+            out({ ok: true, path, n, author }, args)
+        },
+    },
+    'comment resolve': {
+        summary:
+            'Resolve comment <n>: remove it and its highlight marks, keeping the attached words',
+        usage: '<path> <n>',
+        run: async args => {
+            const vault = requireVault(args)
+            const [path, nRaw] = positionals(args)
+            const n = parseN(nRaw, 'comment resolve <path> <n>')
+            if (!path) fail('usage: comment resolve <path> <n>')
+            const md = await readOne(vault, path)
+            await writeNote(vault, path, applyChange(md, resolveChange(md, n)))
+            out({ ok: true, path, n }, args)
+        },
+    },
+}

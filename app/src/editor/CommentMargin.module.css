@@ -1,0 +1,24 @@
+/* app/src/editor/CommentMargin.module.css — the margin layer inside the editor's scroller. The
+   layer is a zero-size box at the scroller's origin; cards are placed in its coordinates, so they
+   scroll with the note. */
+.layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    z-index: var(--z-local);
+}
+
+/* A thread's first row is one note row, so its top is its line's top: no offset. */
+.slot {
+    position: absolute;
+}
+
+/* An invisible stand-in at the glyph (or caret) the popover card hangs from. */
+.anchor {
+    position: absolute;
+    width: 1px;
+    pointer-events: none;
+}
+

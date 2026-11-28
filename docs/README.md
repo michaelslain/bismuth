@@ -65,6 +65,7 @@ bun run build:app
 - [Note ink](editor/ink.md) — draw over any note in draw mode; strokes live in ` ```draw ` fences
 - [Buttons](editor/buttons.md) — a ` ```button ` fence: chips that run a daemon job, send a message or run a command
 - [The graph block](editor/graph-block.md) — a ` ```graph ` fence that renders an editable graph inside a note
+- [Comments in notes](editor/comments.md) — `%%text%%` remarks in a note, marked `[n]` with threads as sidenotes in the margin; the AI replies through `bismuth comment`
 - [Template tokens and daily notes](templates/syntax.md) — `{{date}}`-style tokens, templates, and the daily note
 
 **Bases: queries and layouts**

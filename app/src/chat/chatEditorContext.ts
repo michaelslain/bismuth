@@ -6,6 +6,10 @@
 // the user can see it fine in their own editor. "chat-only" files stay IN; that's the
 // whole point of that tier. See docs/vault/visibility.md.
 
+import {
+    formatCommentsForAgent,
+    parseComments,
+} from '../../../core/src/noteComments'
 import { EXPORT_PANE_LABEL } from './paneContextLabel'
 import type { FlashcardSnapshot } from './chatContext'
 
@@ -28,6 +32,9 @@ export interface EditorContextInput {
     /** One line of guidance for the agent (quick ask sets it) — emitted as the FIRST line of the
      *  block, newlines collapsed to spaces. Not a path, so the visibility filter does not apply. */
     instruction?: string | null
+    /** Current text of notes whose comments the agent should see (the active file and the selection's
+     *  file). Hidden paths are dropped; a note with no comments adds nothing. */
+    commentSources?: { path: string; markdown: string }[]
     /** The flashcard the active deck is showing. Listed only while its deck is the visible
      *  active file and neither the deck nor the card's source note is hidden. */
     flashcard?: FlashcardSnapshot | null
@@ -68,6 +75,10 @@ export function buildEditorContextText(input: EditorContextInput): string {
             ? input.activePane
             : null
     const instruction = (input.instruction ?? '').replace(/\s*\n\s*/g, ' ').trim()
+    const commentBlocks = (input.commentSources ?? [])
+        .filter(c => !input.hiddenPaths.has(c.path))
+        .map(c => formatCommentsForAgent(c.path, parseComments(c.markdown)))
+        .filter(b => b !== '')
     const card =
         input.flashcard &&
         activeFile &&
@@ -77,6 +88,7 @@ export function buildEditorContextText(input: EditorContextInput): string {
             : null
     if (
         !instruction &&
+        commentBlocks.length === 0 &&
         !card &&
         !activeFile &&
         !activePane &&
@@ -101,6 +113,7 @@ export function buildEditorContextText(input: EditorContextInput): string {
         )
         lines.push('```', selection, '```')
     }
+    for (const b of commentBlocks) lines.push(b)
     lines.push('</editor-context>')
     return lines.join('\n')
 }

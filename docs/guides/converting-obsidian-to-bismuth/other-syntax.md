@@ -21,7 +21,8 @@ The table orients you; where a linked live page disagrees, follow the live page 
 | daily notes | plugin settings | `dailyNotes:` list | maps them ([vault-and-settings.md](vault-and-settings.md)) |
 | ` ```dataview `, ` ```dataviewjs `, inline `` `= x` `` | plugin | no handler; an ordinary code block | lists each one |
 | ` ```mermaid ` | rendered | no handler; an ordinary code block | lists each one under Left as is |
-| `%%comment%%`, footnotes `[^1]`, `==highlight==` outside cards | built-in | unverified: not documented in `docs/editor/markdown.md` | none; rendering is unverified |
+| `%%comment%%` | built-in | a [comment](../../editor/comments.md): hidden in the reading view and in html, pdf and png exports, drawn as a numbered `[n]` marker in the editor; `==words==%%comment%%` attaches it to the words | none; the text stays as written |
+| footnotes `[^1]`, `==highlight==` outside cards | built-in | unverified: not documented in `docs/editor/markdown.md` | none; rendering is unverified |
 | `<!-- pagebreak -->` | invisible HTML comment | the PDF/PNG/HTML export slices a page at it | none |
 | `.yaml`, `.yml` files | not shown | listed in the tree | none |
 | ` ```graph `, ` ```query ` blocks | none | Bismuth-only | none |

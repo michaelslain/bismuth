@@ -5,6 +5,7 @@
 // it does. App passes its handlers in once.
 import { COMMAND_CATALOG } from '../../core/src/commands'
 import type { DailyNoteConfig } from '../../core/src/dailyNote'
+import { addCommentInLastEditor } from './editor/comments'
 
 /** Graph view mode, which brain the graph shows: 2nd=vault notes, 3rd=memory, both=vault+memory.
  *  The daemon's cron/process supervision view is its own page (`::daemon`). LOCAL is not a mode: it
@@ -203,6 +204,8 @@ export function bindCommands(
         'zoom-in': h.zoomIn,
         'zoom-out': h.zoomOut,
         'zoom-reset': h.zoomReset,
+        // Acts on the last focused note editor itself (editor/comments.ts), so App passes nothing.
+        'add-comment': addCommentInLastEditor,
     }
     const map = new Map<string, BoundCommand>()
     for (const spec of COMMAND_CATALOG) {

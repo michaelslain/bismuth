@@ -257,6 +257,55 @@ describe('buildEditorContextText — referenced folders', () => {
     })
 })
 
+describe('buildEditorContextText — comments', () => {
+    const base = {
+        activeFile: 'a.md',
+        openFiles: [{ path: 'a.md', label: 'a' }],
+        selection: '',
+        hiddenPaths: new Set<string>(),
+    }
+    const md = 'one ==two==%%why%% three\n'
+    test('a note with comments adds its block inside editor-context', () => {
+        const text = buildEditorContextText({
+            ...base,
+            commentSources: [{ path: 'a.md', markdown: md }],
+        })
+        expect(text).toContain('Comments in a.md')
+        expect(text).toContain('why')
+        expect(text.endsWith('</editor-context>')).toBe(true)
+        expect(text.indexOf('Comments in a.md')).toBeLessThan(
+            text.indexOf('</editor-context>'),
+        )
+    })
+    test('a hidden path comments never appear', () => {
+        const text = buildEditorContextText({
+            ...base,
+            hiddenPaths: new Set(['a.md']),
+            commentSources: [{ path: 'a.md', markdown: md }],
+        })
+        expect(text).toBe('')
+    })
+    test('no comments adds no extra lines', () => {
+        const without = buildEditorContextText(base)
+        const text = buildEditorContextText({
+            ...base,
+            commentSources: [{ path: 'a.md', markdown: 'plain note\n' }],
+        })
+        expect(text).toBe(without)
+    })
+    test('comments alone still emit the block', () => {
+        const text = buildEditorContextText({
+            activeFile: null,
+            openFiles: [],
+            selection: '',
+            hiddenPaths: new Set(),
+            commentSources: [{ path: 'a.md', markdown: md }],
+        })
+        expect(text).toContain('<editor-context>')
+        expect(text).toContain('Comments in a.md')
+    })
+})
+
 describe('buildEditorContextText: the flashcard on screen', () => {
     const card = {
         deck: 'decks/Supplies.base.jsonl',

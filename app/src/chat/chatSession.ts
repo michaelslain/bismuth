@@ -41,6 +41,7 @@ import type { ChatFrame } from '../../../core/src/chat'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 import { settleSubagents, upsertSubagent } from './chatSubagents'
 import { api, wsBase } from '../api'
+import { flushEditorByPath } from '../editorRegistry'
 import {
     applyChatFrame,
     type PermissionPart,
@@ -329,6 +330,7 @@ function buildEditorContext(
     hiddenPaths: ReadonlySet<string>,
     referencedFiles: string[],
     instruction: string | null,
+    commentSources: { path: string; markdown: string }[],
 ): string {
     const sel = getAppSelection()
     const { openFiles, activeFile, activePane } = getEditorTabs()
@@ -341,8 +343,40 @@ function buildEditorContext(
         hiddenPaths,
         referencedFiles,
         instruction,
+        commentSources,
         flashcard: getFlashcard(activeFile),
     })
+}
+
+// A slow read must not hold the turn back: comments are a bonus on the wire message.
+const COMMENT_READ_MS = 800
+
+/** Current text of the active note and the selection's note (`.md` only), flushed from their open
+ *  editors first so unsaved typing counts. A slow or failed read yields no sources, never a block. */
+async function loadCommentSources(): Promise<
+    { path: string; markdown: string }[]
+> {
+    const paths = new Set<string>()
+    const active = getEditorTabs().activeFile
+    if (active) paths.add(active)
+    const selPath = getAppSelection()?.path
+    if (selPath) paths.add(selPath)
+    const md = [...paths].filter(p => p.endsWith('.md'))
+    if (md.length === 0) return []
+    const read = Promise.all(
+        md.map(async path => {
+            try {
+                await flushEditorByPath(path)
+                return { path, markdown: await api.read(path) }
+            } catch {
+                return null
+            }
+        }),
+    ).then(r => r.filter((x): x is { path: string; markdown: string } => !!x))
+    const timeout = new Promise<[]>(res =>
+        setTimeout(() => res([]), COMMENT_READ_MS),
+    )
+    return Promise.race([read, timeout]).catch(() => [])
 }
 
 type QueuedTurn = {
@@ -1148,6 +1182,16 @@ export function createChatSession(
     }
 
     // ── Sending ───────────────────────────────────────────────────────────────────────────────
+    // Set while a send waits on its comment read, so a second Enter cannot send the draft twice.
+    let sending = false
+    // Comment text read just before a deliver call, which takes it synchronously (deliver itself
+    // cannot wait on a read, and its callers pin its signature).
+    let pendingComments: { path: string; markdown: string }[] = []
+    const takeCommentSources = () => {
+        const cs = pendingComments
+        pendingComments = []
+        return cs
+    }
     const send = () => {
         const text = draft().trim()
         const atts = attachments()
@@ -1177,11 +1221,30 @@ export function createChatSession(
             )
             return
         }
-        if (deliver(text, atts)) {
-            countCommandUse(text)
-            setDraft('')
-            setAttachments([])
-        }
+        if (sending) return
+        sending = true
+        void (async () => {
+            try {
+                const cs = text.startsWith('/') ? [] : await loadCommentSources()
+                pendingComments = cs
+                try {
+                    if (deliver(text, atts)) {
+                        countCommandUse(text)
+                        // The comment read awaits: clear only what was sent, so text typed or an
+                        // image pasted meanwhile survives.
+                        const d = draft()
+                        if (d.trim() === text) setDraft('')
+                        else if (d.trimStart().startsWith(text))
+                            setDraft(d.trimStart().slice(text.length).trimStart())
+                        setAttachments(a => a.filter(x => !atts.includes(x)))
+                    }
+                } finally {
+                    pendingComments = []
+                }
+            } finally {
+                sending = false
+            }
+        })()
     }
 
     /** A sent message that leads with a known command counts one use of it, which ranks the `/`
@@ -1204,6 +1267,7 @@ export function createChatSession(
                   hiddenPaths(),
                   getChatReferences(chatId),
                   getChatInstruction(chatId),
+                  takeCommentSources(),
               )
         const wire = preamble ? `${preamble}\n\n${text}` : text
         const bubbleImages = atts.map(
@@ -1315,7 +1379,14 @@ export function createChatSession(
     const sendText = (text: string) => {
         const t = text.trim()
         if (!t || setupError() || gateRefusal()) return
-        deliver(t, [])
+        void loadCommentSources().then(cs => {
+            pendingComments = cs
+            try {
+                deliver(t, [])
+            } finally {
+                pendingComments = []
+            }
+        })
     }
 
     const stop = () => {

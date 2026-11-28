@@ -1,0 +1,39 @@
+/* app/src/editor/CommentWords.module.css — CommentWords.tsx is the ONLY importer. */
+
+/* The words run on the note's own row (--prose-row), a size step down from the note. */
+.words {
+    position: relative;
+    min-width: 0;
+    line-height: var(--prose-row);
+    --prose-font-size: var(--fs-body-lg);
+}
+
+/* NoteProse inks from --fg: a quiet thread reads one ink step down. */
+.muted {
+    --fg: var(--text-muted);
+}
+
+/* The author's mark sits at the start of the first line, one note row tall. */
+.mark {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: var(--prose-row);
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+
+.prompt {
+    font-family: var(--ui-font-stack);
+}
+
+.prose {
+    min-width: 0;
+}
+
+/* CodeMirror owns the lines (third-party DOM): only the first line starts past the mark, one cell
+   after it; every wrapped line runs back to the edge, under the mark. */
+.prose :global(.cm-line:first-child) {
+    text-indent: calc(var(--comment-mark-w, 0px) + 1ch);
+}

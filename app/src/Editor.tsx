@@ -64,6 +64,9 @@ import { datePropertyPicker } from './editor/datePickerExtension'
 import { completionIconNames } from './icons/iconLibrary'
 import { settingsCompletion, type VaultPath } from './editor/settingsComplete'
 import { editorContextMenu } from './editor/contextMenu'
+import { addCommentCommand, noteComments } from './editor/comments'
+import CommentMargin from './editor/CommentMargin'
+import { render } from 'solid-js/web'
 import { harperSpellcheck } from './editor/harper'
 import { yamlSchema, isInFrontmatter } from './editor/yamlSchema'
 import { frontmatterBodyRange } from './editor/frontmatterUtils'
@@ -732,6 +735,8 @@ const EDITOR_KEYBINDINGS: SettingsBinding[] = [
     { id: 'accept-completion', run: acceptCompletion },
     { id: 'indent', run: indentMore },
     { id: 'outdent', run: indentLess },
+    // Config buffers carry no comments extension; the command returns false there.
+    { id: 'add-comment', run: addCommentCommand },
 ]
 
 export function Editor(props: {
@@ -1673,6 +1678,11 @@ export function Editor(props: {
                       livePreview: ed.livePreview,
                   }),
                   queryBlock(() => path),
+                  // Comments (`%%…%%`, `==words==%%…%%`): glyphs, underlines and their cards.
+                  noteComments({
+                      mountLayer: (host, controller) =>
+                          render(() => <CommentMargin {...{ controller }} />, host),
+                  }),
                   // Remembers each block widget's measured height so an external write that
                   // re-creates blocks off-screen keeps the scroller's extent right (blockHeights.ts).
                   blockHeightRecorder,

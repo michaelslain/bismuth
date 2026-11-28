@@ -1,0 +1,109 @@
+/* app/src/editor/CommentCard.module.css — CommentCard.tsx is the ONLY importer.
+   One thread as a sidenote: no box, every row one note row (--prose-row) tall, so each margin line
+   lands on a line of the prose beside it. Chrome (gutter, tree, marks) is the mono face at --fs-ui,
+   so a `ch` here is one mono cell. */
+.thread {
+    display: grid;
+    /* Nine cells of gutter: the open thread's `- - - [n]` exactly; `[n]` alone sits at its right. */
+    grid-template-columns: 9ch minmax(0, 1fr);
+    column-gap: 1ch;
+    align-items: start;
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+    line-height: var(--prose-row);
+    box-sizing: border-box;
+    width: 100%;
+}
+
+/* A folded thread opens on a click anywhere in it. */
+.thread:not(.open) {
+    cursor: pointer;
+}
+
+/* The narrow-pane popover wears the menu surface; its content keeps the same rows. It has no
+   leader, so the gutter shrinks to the `[n]` it holds. */
+.popover {
+    grid-template-columns: max-content minmax(0, 1fr);
+    padding: var(--sp-3) var(--sp-5);
+    background: var(--menu-bg);
+}
+
+.gutter {
+    height: var(--prose-row);
+    text-align: right;
+    white-space: pre;
+}
+
+/* The opening comment's row: its words, then the fold count or the controls, all one row. */
+.head {
+    display: flex;
+    align-items: flex-start;
+    gap: 1ch;
+    min-width: 0;
+}
+
+.entry,
+.body {
+    flex: 1;
+    min-width: 0;
+}
+
+.count {
+    flex: none;
+}
+
+/* Reply and resolve trail the opening comment's row, centred on it. */
+.controls {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    height: var(--prose-row);
+    margin-left: auto;
+}
+
+/* A reply hangs one tree step under the opener: the branch, then its words. */
+.reply {
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.tree {
+    flex: none;
+    width: 4ch;
+    white-space: pre;
+}
+
+/* A field row: your `>` one cell ahead of the field, the field to the row's end. */
+.fieldRow {
+    flex: 1;
+    display: flex;
+    align-items: flex-start;
+    gap: 1ch;
+    min-width: 0;
+}
+
+.prompt {
+    flex: none;
+}
+
+.field {
+    flex: 1;
+    min-width: 0;
+    /* One note row, its underline included, so the field's row lands on the grid. */
+    min-height: var(--prose-row);
+    --prose-font-size: var(--fs-body-lg);
+}
+
+/* The thread lives inside the note editor's scroller, and a CodeMirror theme is scoped by a class
+   on its editor plus descendant selectors, so the note's own scroller and content padding (its
+   side inset and scroll-past-end space) reach every editor nested here: the words (NoteProse) and
+   the fields (MarkdownField). One class more specific than the note's rules takes them back. */
+.thread :global(.cm-editor .cm-scroller) {
+    padding: 0;
+}
+.thread :global(.cm-editor .cm-content) {
+    padding-top: 0;
+    padding-bottom: 0;
+}

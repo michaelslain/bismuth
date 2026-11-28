@@ -370,6 +370,12 @@ export const KEYBINDING_CATALOG = [
         doc: 'Exit ink/draw mode and return to normal editing or reading.',
     },
     {
+        id: 'add-comment',
+        label: 'Add comment',
+        default: 'Mod+Alt+M',
+        doc: 'In the focused note editor, open a comment card on the selection (attached to those words) or at the caret (an inline comment).',
+    },
+    {
         id: 'ui-dismiss',
         label: 'Dismiss panel',
         default: 'Escape',
