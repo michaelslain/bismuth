@@ -1,5 +1,6 @@
 import { writeSync } from 'node:fs'
 import { EMBED_SPEC } from './embedModel'
+import { watchParent } from './ownerWatch'
 
 /** The child process that holds the embedding model. The model lives out here, not in core, because
  *  freeing it in-process does not return the memory (ort's arenas and the mapped dylib stay resident
@@ -9,7 +10,8 @@ import { EMBED_SPEC } from './embedModel'
  *    parent → child  {id, texts}
  *    child → parent  {id, dims, data}  data = base64 of the row-major Float32 tensor
  *                    {id, error}
- *  stdin closing (parent exit, crash, or dispose) ends the process. THIS FILE MUST NOT STATICALLY
+ *  stdin closing (parent exit, crash, or dispose) ends the process, and so does the parent changing
+ *  (core gone while another process still holds the pipe). THIS FILE MUST NOT STATICALLY
  *  IMPORT THE MODEL PACKAGES: it is reachable from core boot via `embedWorkerBoot`. */
 
 export type WorkerExtractor = {
@@ -50,6 +52,9 @@ export async function runEmbedWorker(load: WorkerLoader = loadTransformers): Pro
     // fd 1 is the protocol channel: anything a library logs must not corrupt it.
     const send = (m: object) => writeSync(1, JSON.stringify(m) + '\n')
     console.log = console.info = console.warn = (...a: unknown[]) => console.error(...a)
+    // stdin closing is the normal end, but a process that inherited core's end of the pipe keeps it
+    // open after core is gone; a changed parent ends the worker either way.
+    watchParent(() => process.exit(0))
 
     let extractor: WorkerExtractor
     try {

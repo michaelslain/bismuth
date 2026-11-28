@@ -152,6 +152,7 @@ import { default as systemRoutes } from './routes/system'
 import { default as tasksRoutes, tasksMutatingRoutes } from './routes/tasks'
 import { default as vaultRoutes, vaultMutatingRoutes } from './routes/vault'
 import { gcalConnectionArgs, legacyGcalConfig } from './routes/gcal'
+import { startOwnerWatchdog } from './ownerWatch'
 
 export interface CoreConfig {
     vault: string
@@ -1943,7 +1944,9 @@ if (import.meta.main && !isEmbedWorker) {
     // then) or after the window owning an open-folder sibling backend closes. The Tauri shell
     // passes BISMUTH_APP_PID; open-folder siblings inherit it via Bun.spawn's env. Absent in dev
     // (`bun run dev:browser`) → no-op. signal 0 only probes liveness; the timer is unref'd so it never
-    // keeps the process alive on its own.
+    // keeps the process alive on its own. This timer runs on the JS thread, so a stuck thread never
+    // runs it: the out-of-process watchdog (ownerWatch.ts) SIGKILLs core if it is still alive 20 s
+    // after the app is gone.
     const ownerPid = Number(process.env.BISMUTH_APP_PID)
     if (Number.isInteger(ownerPid) && ownerPid > 0) {
         setInterval(() => {
@@ -1954,6 +1957,7 @@ if (import.meta.main && !isEmbedWorker) {
                 process.exit(0)
             }
         }, 5000).unref()
+        startOwnerWatchdog(ownerPid)
     }
 
     // Bundled app: ensure the machine-wide bismuth CLI + MCP are installed/current from the
