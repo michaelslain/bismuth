@@ -18,7 +18,7 @@ import SettingsField from '../ui/SettingsField'
 import Text from '../ui/Text'
 import { TextButton } from '../ui/TextButton'
 import { api } from '../api'
-import { pushToast } from '../ui/ToastHost'
+import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import type { InstallStatus, SetupResult } from '../../../core/src/daemonInstall'
 import type { Owner } from '../../../core/src/daemon'
 
@@ -51,7 +51,7 @@ export function DaemonSetupModal(props: { onClose: () => void }) {
         try {
             await refresh()
         } catch (e) {
-            pushToast(`Couldn't load daemon status: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't load daemon status: ${(e as Error).message}`, e)
         } finally {
             setLoading(false)
         }
@@ -66,7 +66,7 @@ export function DaemonSetupModal(props: { onClose: () => void }) {
             pushToast(describeSetup(result))
             await refresh() // reflect the post-setup status in the panel
         } catch (e) {
-            pushToast(`Daemon setup failed: ${(e as Error).message}`)
+            pushFailureToast(`Daemon setup failed: ${(e as Error).message}`, e)
         } finally {
             setRunning(false)
             setBusy('')
@@ -82,7 +82,7 @@ export function DaemonSetupModal(props: { onClose: () => void }) {
             pushToast(describeSetup(result))
             await refresh()
         } catch (e) {
-            pushToast(`Daemon update failed: ${(e as Error).message}`)
+            pushFailureToast(`Daemon update failed: ${(e as Error).message}`, e)
         } finally {
             setRunning(false)
             setBusy('')

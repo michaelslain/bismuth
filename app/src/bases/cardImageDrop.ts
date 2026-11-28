@@ -17,10 +17,11 @@
 // Mirrors Editor.tsx exactly — the same dual-path shape notes already use for image drops.
 import { api } from '../api'
 import { settings } from '../settings'
-import { pushToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/ToastHost'
 import { attachmentTarget } from '../attachmentPath'
 import { basename, isImageFile } from '../fileIntake'
 import { imageEmbed, isImagePath } from './kanbanImageDrop'
+import { recordError } from '../recordError'
 
 /** One image's bytes, ready to upload, keyed by the basename it should take in the vault. */
 export type ImageUpload = { name: string; bytes: ArrayBuffer }
@@ -40,8 +41,9 @@ export async function uploadsFromFiles(
         try {
             out.push({ name: f.name, bytes: await f.arrayBuffer() })
         } catch (e) {
-            pushToast(`Couldn't read ${f.name}`)
+            pushFailureToast(`Couldn't read ${f.name}`)
             console.error('file read failed', e)
+            recordError('file read failed', e)
         }
     }
     return out
@@ -58,8 +60,9 @@ export async function uploadsFromNativePaths(
     try {
         ;({ readFile } = await import('@tauri-apps/plugin-fs'))
     } catch (e) {
-        pushToast("Couldn't read dropped image — see console")
+        pushFailureToast("Couldn't read dropped image — see console", e)
         console.error('fs plugin import failed', e)
+        recordError('fs plugin import failed', e)
         return []
     }
     const out: ImageUpload[] = []
@@ -71,8 +74,9 @@ export async function uploadsFromNativePaths(
                 bytes: await new Blob([bytes as BlobPart]).arrayBuffer(),
             })
         } catch (e) {
-            pushToast(`Couldn't read ${basename(p)}`)
+            pushFailureToast(`Couldn't read ${basename(p)}`)
             console.error('native drop read failed', e)
+            recordError('native drop read failed', e)
         }
     }
     return out
@@ -95,7 +99,7 @@ export async function uploadImageEmbeds(
             )
             embeds.push(imageEmbed(basename(finalPath)))
         } catch (e) {
-            pushToast(`Couldn't save image: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't save image: ${(e as Error).message}`, e)
         }
     }
     return embeds

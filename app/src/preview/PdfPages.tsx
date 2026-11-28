@@ -27,6 +27,7 @@
 // literal, so it follows the token rather than a copy of it. `errorAction` is an optional extra
 // control (e.g. PreviewView's "open in default app") rendered under the load-failure message.
 import { api } from '../api'
+import { recordError } from '../recordError'
 import {
     batch,
     children,
@@ -459,8 +460,11 @@ function PdfPages(props: PdfPagesProps) {
             setStatus('ready')
             reportHighlights(token, highlights)
             if (props.initialPosition) setPendingJump({ restore: true })
-        } catch {
-            if (token === loadToken) setStatus('error')
+        } catch (e) {
+            if (token === loadToken) {
+                setStatus('error')
+                recordError(`preview: pdf ${props.cacheKey ?? props.url ?? ''}`.trim(), e)
+            }
         }
     }
     onCleanup(() => {

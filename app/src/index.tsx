@@ -5,7 +5,13 @@ import { lazy } from 'solid-js'
 // so it no longer ships in the entry bundle.
 import './fonts'
 import { isTauri } from './platform'
-import { createErrorReporter, installErrorReporter } from './errorReport'
+import {
+    createErrorReporter,
+    installErrorReporter,
+    MAX_DISTINCT_CAUGHT,
+    type AppErrorReport,
+} from './errorReport'
+import { recordError, setErrorSink } from './recordError'
 
 // First-run takeover: when the bundled app launches with no vault yet, lib.rs injects
 // `window.__BISMUTH_FIRST_RUN__` and does NOT start a backend — so we render the intro instead
@@ -31,17 +37,27 @@ const Root = lazy(() =>
 // Uncaught errors and unhandled rejections go to core's error log (`bismuth errors`) and raise one
 // toast each. Installed before anything else boots so a throw during boot is caught too; api and
 // the toast store load on the first error, so the entry chunk stays small. First run has no backend.
+// Errors the app catches itself (a failed preview, a failure toast) go to the same log as `caught`
+// entries through recordError.ts, with no toast of their own: the surface already showed them.
 if (!firstRun) {
+    const send = (r: AppErrorReport) =>
+        import('./api').then(({ api }) => api.reportAppError(r))
     installErrorReporter(
         window,
         createErrorReporter({
-            send: r => import('./api').then(({ api }) => api.reportAppError(r)),
+            send,
             notify: text =>
                 void import('./ui/toastStore').then(({ pushToast }) =>
                     pushToast(text, { tone: 'danger', ttl: 10_000 }),
                 ),
         }),
     )
+    const caught = createErrorReporter({
+        send,
+        notify: () => {},
+        maxDistinct: MAX_DISTINCT_CAUGHT,
+    })
+    setErrorSink(r => void caught.report(r))
 }
 
 if (!firstRun) {
@@ -55,6 +71,7 @@ if (!firstRun) {
                 '[boot] failed to start serverVersion (SSE + poll) — live updates disabled',
                 e,
             )
+            recordError('boot: live updates disabled', e)
         })
 }
 

@@ -69,7 +69,7 @@ import { smoothStrokePoints } from '../../../core/src/drawing/smooth'
 import { widthFor, isRealPressure } from '../drawing/input'
 import { Toolbar } from '../drawing/Toolbar'
 import type { ToolState } from '../drawing/DrawingCanvas'
-import { pushToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/ToastHost'
 import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
 import createAnnotationStore from './createAnnotationStore'
@@ -454,7 +454,7 @@ function PageInk(props: PageInkProps) {
     const onDown = (e: PointerEvent, i: number) => {
         if (!canDraw()) {
             if (untrack(store.loadState) === 'failed') {
-                pushToast("Couldn't read this file's ink, so drawing is off")
+                pushFailureToast("Couldn't read this file's ink, so drawing is off")
             }
             return
         }

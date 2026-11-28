@@ -29,6 +29,7 @@ import {
     shouldRun,
     snapCell,
 } from './glyphPaint'
+import { recordError } from '../../recordError'
 
 type SpacedContext = CanvasRenderingContext2D & { letterSpacing?: string }
 
@@ -363,6 +364,7 @@ export default class GlyphCanvas {
             if (!this.frameErrorLogged) {
                 this.frameErrorLogged = true
                 console.error('GlyphCanvas frame failed', e)
+                recordError('GlyphCanvas frame failed', e)
             }
             return
         }

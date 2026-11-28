@@ -2,7 +2,7 @@ import { recurrenceAction, events, useCalendarNav } from '../state'
 import { EventStore } from '../EventStore'
 import { refreshEvents } from '../refresh'
 import { deleteEventWithUndo, type RecurrenceScope } from '../eventActions'
-import { pushToast } from '../../ui/toastStore'
+import { pushFailureToast } from '../../ui/toastStore'
 import { prettyDate } from '../dates'
 import { Show, For } from 'solid-js'
 import FormModal from '../../ui/FormModal'
@@ -34,7 +34,7 @@ export function RecurrenceDialog(props: { store: EventStore }) {
                         scope,
                     )
             } catch (e) {
-                pushToast(`Could not delete: ${(e as Error).message}`)
+                pushFailureToast(`Could not delete: ${(e as Error).message}`, e)
             } finally {
                 recurrenceAction.value = null
             }
@@ -69,7 +69,7 @@ export function RecurrenceDialog(props: { store: EventStore }) {
             await props.store.load()
             await refreshEvents(props.store, nav)
         } catch (e) {
-            pushToast(`Could not save: ${(e as Error).message}`)
+            pushFailureToast(`Could not save: ${(e as Error).message}`, e)
         } finally {
             recurrenceAction.value = null
         }

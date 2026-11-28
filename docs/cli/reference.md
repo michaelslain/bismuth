@@ -373,7 +373,7 @@ An agent always runs with safe repairs only, and the `vault` section is dropped 
 
 ## errors
 
-Reads the log of errors the app window threw and nothing handled. Headless: it reads the log file, so no running app is needed. What is recorded is in [troubleshooting](../overview/troubleshooting.md#read-the-errors-the-app-window-threw).
+Reads the log of every error the app hit: uncaught errors, errors it caught, and backend `5xx` answers. Headless: it reads the log file, so no running app is needed. What is recorded is in [troubleshooting](../overview/troubleshooting.md#read-the-errors-the-app-hit).
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|

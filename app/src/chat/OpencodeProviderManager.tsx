@@ -22,8 +22,9 @@ import RemoveRowButton from '../ui/RemoveRowButton'
 import { filterAvailable } from './opencodeProviderFilter'
 import { api, type OpencodeProviderList } from '../api'
 import { OPENCODE_LOGIN_COMMAND } from './chatProvider'
-import { pushToast } from '../ui/toastStore'
+import { pushToast, pushFailureToast } from '../ui/toastStore'
 import { copyText } from '../ui/copyText'
+import { recordError } from '../recordError'
 
 export type OpencodeProviderManagerProps = {
     /** Called when "open terminal" hands off to a terminal tab, so the hosting panel can close. */
@@ -50,6 +51,7 @@ const OpencodeProviderManager: Component<
             setList(next)
         } catch (e) {
             if (mine !== loadId) return
+            recordError('opencode: load providers', e)
             setLoadError(e instanceof Error ? e.message : String(e))
         }
     }
@@ -65,7 +67,7 @@ const OpencodeProviderManager: Component<
         try {
             setList(await api.opencodeRemoveServer(id))
         } catch (e) {
-            pushToast(e instanceof Error ? e.message : String(e))
+            pushFailureToast(e instanceof Error ? e.message : String(e), e)
         }
     }
     const filtered = () => filterAvailable(list()?.available ?? [], query())

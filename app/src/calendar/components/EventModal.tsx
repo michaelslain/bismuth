@@ -17,7 +17,7 @@ import {
     initialEventForm,
     type EventFormState,
 } from '../eventForm'
-import { pushToast } from '../../ui/toastStore'
+import { pushFailureToast } from '../../ui/toastStore'
 import FormModal from '../../ui/FormModal'
 import ModalBody from '../../ui/ModalBody'
 import ToggleRow from '../../ui/ToggleRow'
@@ -63,7 +63,7 @@ export function EventModal(props: { store: EventStore }) {
         try {
             await fn()
         } catch (e) {
-            pushToast(`${failure}: ${(e as Error).message}`)
+            pushFailureToast(`${failure}: ${(e as Error).message}`, e)
         } finally {
             setBusy(false)
         }

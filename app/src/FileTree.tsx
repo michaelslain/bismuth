@@ -14,7 +14,7 @@ import { lastChange } from './serverVersion'
 import { refreshVaultTree } from './treeStore'
 import { ContextMenu, type MenuItem } from './ui/ContextMenu'
 import { plural } from './plural'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
 import {
     renameEntries,
     removeEntries,
@@ -97,6 +97,7 @@ function sortedChildren(node: TreeNode): TreeNode[] {
 // for local use, and re-export to preserve the existing `./FileTree` public surface.
 import { decideTreeRefresh } from './fileTreeRefresh'
 import holdScrollDuringDrag, { scrollParent } from './holdScrollDuringDrag'
+import { recordError } from './recordError'
 export { decideTreeRefresh }
 
 /** Resolve the OS-drag / native-drop target folder at a viewport point: the nearest ancestor
@@ -374,7 +375,7 @@ export function FileTree(props: {
             })
         } catch (e) {
             await refetch()
-            pushToast(`Delete failed: ${(e as Error).message}`)
+            pushFailureToast(`Delete failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -400,7 +401,7 @@ export function FileTree(props: {
             else await api.setProperty(node.path, 'icon', icon)
             await refresh()
         } catch (e) {
-            pushToast(`Set icon failed: ${(e as Error).message}`)
+            pushFailureToast(`Set icon failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -421,7 +422,7 @@ export function FileTree(props: {
             else await api.setProperty(node.path, 'visibility', visibility)
             await refresh()
         } catch (e) {
-            pushToast(`Set visibility failed: ${(e as Error).message}`)
+            pushFailureToast(`Set visibility failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -489,7 +490,7 @@ export function FileTree(props: {
             await refetch()
             pushToast(`Restored ${entry.name}`)
         } catch (e) {
-            pushToast(`Restore failed: ${(e as Error).message}`)
+            pushFailureToast(`Restore failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -573,7 +574,7 @@ export function FileTree(props: {
             })
         } catch (e) {
             await refetch()
-            pushToast(`Delete failed: ${(e as Error).message}`)
+            pushFailureToast(`Delete failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -626,7 +627,7 @@ export function FileTree(props: {
             } catch (e) {
                 optimisticRemove(path)
                 await refetch()
-                pushToast(`Create failed: ${(e as Error).message}`)
+                pushFailureToast(`Create failed: ${(e as Error).message}`, e)
             }
             return
         }
@@ -657,7 +658,7 @@ export function FileTree(props: {
             if (editing() === path) setEditing(null)
             renameSettle.cancel(path) // nothing to template — the note never made it to disk
             await refetch()
-            pushToast(`Create failed: ${(e as Error).message}`)
+            pushFailureToast(`Create failed: ${(e as Error).message}`, e)
             return
         } finally {
             pendingCreate.delete(token)
@@ -685,7 +686,7 @@ export function FileTree(props: {
             })
         } catch (e) {
             // The note exists and is usable (just empty); only the template body failed to land.
-            pushToast(`Template failed: ${(e as Error).message}`)
+            pushFailureToast(`Template failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -965,7 +966,7 @@ export function FileTree(props: {
                 }),
             )
             await refetch()
-            pushToast(`Move failed: ${(e as Error).message}`)
+            pushFailureToast(`Move failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -1128,6 +1129,7 @@ export function FileTree(props: {
                 createdPaths.push(await api.uploadAsset(a.target, bytes))
             } catch (e) {
                 console.error('tree drop upload failed', a.name, e)
+                recordError(`tree drop upload failed ${a.name}`, e)
                 failed.push(a.name)
             }
         }
@@ -1163,8 +1165,9 @@ export function FileTree(props: {
         try {
             ;({ readFile } = await import('@tauri-apps/plugin-fs'))
         } catch (e) {
-            pushToast("Couldn't read dropped files — see console")
+            pushFailureToast("Couldn't read dropped files — see console", e)
             console.error('fs plugin import failed', e)
+            recordError('fs plugin import failed', e)
             return
         }
         await uploadDroppedEntries(

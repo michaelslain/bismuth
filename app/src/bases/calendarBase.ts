@@ -4,7 +4,7 @@
 // and each write is a three-way merge with the file as it is on disk NOW, so an event the CLI
 // or a sync added meanwhile survives an unrelated in-app edit.
 import { api } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import type { CalendarStorage } from '../calendar/EventStore'
 import { isBasePath, type BaseFormat } from '../../../core/src/bases/baseFile'
 import type { CalendarEvent, Category } from '../calendar/types'
@@ -146,7 +146,7 @@ export class BaseBackend implements CalendarStorage {
     private refuse(err: Error): void {
         this.parseError = err
         if (err.message !== this.refusedMsg)
-            pushToast(`Calendar not saved: ${err.message}`, { tone: 'danger' })
+            pushFailureToast(`Calendar not saved: ${err.message}`, undefined, { tone: 'danger' })
         this.refusedMsg = err.message
     }
 

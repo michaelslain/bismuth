@@ -9,7 +9,7 @@
 // headless test drives the whole lifecycle. updateCheck.ts wires the real instance.
 import { createSignal, type Accessor } from 'solid-js'
 import type { UpdatePhase, UpdateProgress } from '../../core/src/selfUpdate'
-import { dismissToast, pushToast, toasts, updateToast } from './ui/toastStore'
+import { dismissToast, pushToast, toasts, updateToast, pushFailureToast } from './ui/toastStore'
 import { updatePhaseText, type UpdateOutcome } from './updateFailure'
 
 export type UpdateRunView = {
@@ -183,7 +183,7 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
             show(await deps.cancel())
         } catch (e) {
             cancelling = false
-            pushToast(`Couldn't cancel the update: ${(e as Error).message}`, {
+            pushFailureToast(`Couldn't cancel the update: ${(e as Error).message}`, e, {
                 tone: 'danger',
             })
             show(view.progress)

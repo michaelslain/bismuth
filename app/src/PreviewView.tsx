@@ -114,7 +114,8 @@ import { IconTextButton } from './ui/IconTextButton'
 import { Loading } from './ui/EmptyState'
 import { isTauri } from './platform'
 import { openPathInDefaultApp, revealPath } from './appWindow'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
+import { recordError } from './recordError'
 import { settings, setSettings } from './settings'
 import { matchesKeybinding } from './keybindings'
 import styles from './PreviewView.module.css'
@@ -356,7 +357,11 @@ export function PreviewView(props: {
     // Fetch the text body only for code/text kinds (GET /file returns "" for a missing file).
     const [code] = createResource(
         () => (kind() === 'code' ? path() : undefined),
-        p => api.read(p).catch(() => ''),
+        p =>
+            api.read(p).catch(e => {
+                recordError(`preview: read ${p}`, e)
+                return ''
+            }),
     )
 
     // --- Find state (code/text bar + pdf note) ---------------------------------------------
@@ -1025,9 +1030,9 @@ export function PreviewView(props: {
             const ok = await (reveal
                 ? revealPath(absPath)
                 : openPathInDefaultApp(absPath))
-            if (!ok) pushToast("Couldn't open — see console")
+            if (!ok) pushFailureToast("Couldn't open — see console")
         } catch (e) {
-            pushToast(`Couldn't open: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't open: ${(e as Error).message}`, e)
         }
     }
 
@@ -1285,6 +1290,10 @@ export function PreviewView(props: {
                                 }}
                                 scratchEdge={scratchEditable() ? scratchEdge(0) : undefined}
                                 onError={() => {
+                                    recordError(
+                                        `preview: image ${path()}`,
+                                        `"${name()}" could not be displayed`,
+                                    )
                                     setImgFailed(true)
                                     setImageSize(undefined)
                                     setImagePages([])

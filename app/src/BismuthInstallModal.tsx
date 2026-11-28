@@ -15,7 +15,7 @@ import Text from './ui/Text'
 import { TextButton } from './ui/TextButton'
 import InlineCode from './ui/InlineCode'
 import { api } from './api'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
 import type { BismuthStatus } from '../../core/src/bismuthInstall'
 
 function describeAction(action: string): string {
@@ -47,7 +47,7 @@ export function BismuthInstallModal(props: { onClose: () => void }) {
         try {
             await refresh()
         } catch (e) {
-            pushToast(`Couldn't load install status: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't load install status: ${(e as Error).message}`, e)
         } finally {
             setLoading(false)
         }
@@ -62,7 +62,7 @@ export function BismuthInstallModal(props: { onClose: () => void }) {
             setStatus(result.status)
             setWarnings(result.warnings)
         } catch (e) {
-            pushToast(`Install failed: ${(e as Error).message}`)
+            pushFailureToast(`Install failed: ${(e as Error).message}`, e)
         } finally {
             setRunning(false)
         }

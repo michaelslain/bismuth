@@ -27,7 +27,7 @@ import { storedTitleColumn, writableKey } from './kanbanMeta'
 import { parentOf, joinPath } from '../fileTreeOps'
 import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
 import { api } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
 
 export type RowWriteCtx = {
@@ -84,7 +84,7 @@ export async function commitRename(
             onChanged?.()
             return row.file.path
         } catch (e) {
-            pushToast(`Rename failed: ${(e as Error).message}`)
+            pushFailureToast(`Rename failed: ${(e as Error).message}`, e)
             return undefined
         }
     }
@@ -97,7 +97,7 @@ export async function commitRename(
         onChanged?.()
         return desired
     } catch (e) {
-        pushToast(`Rename failed: ${(e as Error).message}`)
+        pushFailureToast(`Rename failed: ${(e as Error).message}`, e)
         return undefined
     }
 }
@@ -150,7 +150,7 @@ export async function commitMeta(
         }
         onChanged?.()
     } catch (e) {
-        pushToast(`Save failed: ${(e as Error).message}`)
+        pushFailureToast(`Save failed: ${(e as Error).message}`, e)
     }
 }
 
@@ -166,7 +166,7 @@ export async function commitDelete(
 ): Promise<() => Promise<void>> {
     const path = row.file.path
     const fail = (e: unknown): (() => Promise<void>) => {
-        pushToast(`Delete failed: ${(e as Error).message}`)
+        pushFailureToast(`Delete failed: ${(e as Error).message}`, e)
         return async () => {}
     }
     let undo: () => Promise<void>

@@ -45,7 +45,7 @@ import { createChatDropTarget } from '../chat/createChatDropTarget'
 import DropCue from '../ui/DropCue'
 import styles from './DaemonPageHost.module.css'
 import { pushUndoToast } from '../undoToast'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import { copyText } from '../ui/copyText'
 import DaemonChat from './DaemonChat'
 import DaemonOverview, {
@@ -154,7 +154,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                     },
                 )
         } catch (err) {
-            pushToast((err as Error).message || "couldn't delete the log entry")
+            pushFailureToast((err as Error).message || "couldn't delete the log entry", err)
         }
         await fetchLogs()
     }
@@ -251,7 +251,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
             await api.runCron(name)
             await fetchSnapshot()
         } catch (e) {
-            pushToast((e as Error).message || "couldn't run the cron")
+            pushFailureToast((e as Error).message || "couldn't run the cron", e)
         }
     }
     const onToggleCron = async (name: string, on: boolean) => {
@@ -259,7 +259,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
             await api.setCronEnabled(name, on)
             await fetchSnapshot()
         } catch (e) {
-            pushToast((e as Error).message || "couldn't update the cron")
+            pushFailureToast((e as Error).message || "couldn't update the cron", e)
         }
     }
     const onDeleteCron = async (name: string): Promise<void> => {
@@ -267,7 +267,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
             await api.deleteCron(name)
             await fetchSnapshot()
         } catch (e) {
-            pushToast((e as Error).message || "couldn't delete the cron")
+            pushFailureToast((e as Error).message || "couldn't delete the cron", e)
         }
     }
     const onToggleProcess = async (name: string, on: boolean) => {
@@ -275,7 +275,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
             await api.setProcessEnabled(name, on)
             await fetchSnapshot()
         } catch (e) {
-            pushToast((e as Error).message || "couldn't update the service")
+            pushFailureToast((e as Error).message || "couldn't update the service", e)
         }
     }
     const onDeleteProcess = async (name: string): Promise<void> => {
@@ -283,7 +283,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
             await api.deleteProcess(name)
             await fetchSnapshot()
         } catch (e) {
-            pushToast((e as Error).message || "couldn't delete the service")
+            pushFailureToast((e as Error).message || "couldn't delete the service", e)
         }
     }
     const onEditIdentity = () => props.onOpen('.daemon/identity.md')

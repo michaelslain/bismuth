@@ -44,7 +44,7 @@ import { isRowHidden, pruneDeleted, type DeletedMap } from './kanbanDelete'
 import { type NativeDragDetail } from '../nativeDrop'
 import { claimNativeDrop } from '../nativeDropRouting'
 import { GROUP_PALETTE, autoGroupColor, claimedSlots } from './groupHue'
-import { pushToast } from '../ui/ToastHost'
+import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import Callout from '../ui/Callout'
 import QueryEmpty from './QueryEmpty'
 import InlineCode from '../ui/InlineCode'
@@ -551,7 +551,7 @@ export function KanbanView(props: {
                 `Added ${landed === 1 ? 'image' : `${landed} images`} to "${label}"`,
             )
         } catch (e) {
-            pushToast(`Couldn't add image: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't add image: ${(e as Error).message}`, e)
         }
     }
 

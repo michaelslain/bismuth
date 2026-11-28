@@ -5,7 +5,7 @@ import { deleteEventWithUndo, duplicateEvent } from '../eventActions'
 import { openableHref } from '../openableUrl'
 import CalendarChip from './CalendarChip'
 import { useOverflowHide } from './useOverflowHide'
-import { pushToast } from '../../ui/toastStore'
+import { pushFailureToast } from '../../ui/toastStore'
 import { formatTime } from '../dates'
 import { eventCategoryColors, categoryBands, categoryOverflow, MAX_BANDS } from '../categoryColor'
 import { EventStore } from '../EventStore'
@@ -78,7 +78,7 @@ export function EventChip(props: Props) {
             try {
                 await deleteEventWithUndo(props.store, nav, props.event)
             } catch (e) {
-                pushToast(`Could not delete: ${(e as Error).message}`)
+                pushFailureToast(`Could not delete: ${(e as Error).message}`, e)
             }
         }
     }

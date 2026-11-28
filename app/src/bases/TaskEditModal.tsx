@@ -11,7 +11,7 @@
 import { createSignal, onMount, Show, type Component } from 'solid-js'
 import type { Row } from '../../../core/src/bases/types'
 import { api } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
 import { isConfirmKey } from '../ui/widgetKeys'
 import { openNote as openNoteEvent } from '../ui/openNote'
@@ -120,9 +120,7 @@ const TaskEditModal: Component<TaskEditModalProps> = props => {
             props.onChanged?.()
             props.onClose()
         } catch (err) {
-            pushToast(
-                `Could not save the task: ${err instanceof Error ? err.message : String(err)}`,
-            )
+            pushFailureToast(`Could not save the task: ${err instanceof Error ? err.message : String(err)}`, err)
         } finally {
             setBusy(false)
         }
@@ -142,9 +140,7 @@ const TaskEditModal: Component<TaskEditModalProps> = props => {
             props.onChanged?.()
             props.onClose()
         } catch (err) {
-            pushToast(
-                `Could not delete the task: ${err instanceof Error ? err.message : String(err)}`,
-            )
+            pushFailureToast(`Could not delete the task: ${err instanceof Error ? err.message : String(err)}`, err)
             setBusy(false)
         }
     }

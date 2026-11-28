@@ -8,6 +8,7 @@
 // items (Quit, Copy/Paste/Undo, Minimize…) as PredefinedMenuItems — otherwise the
 // native Cmd+C/V/Z and Quit would disappear.
 import { isTauri } from './platform'
+import { recordError } from './recordError'
 
 export interface AppMenuActions {
     openFolder: () => void
@@ -114,5 +115,6 @@ export async function installAppMenu(
         await menu.setAsAppMenu()
     } catch (e) {
         console.error('app menu install failed', e)
+        recordError('app menu install failed', e)
     }
 }

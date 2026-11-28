@@ -19,9 +19,10 @@ import { IconTextButton } from '../ui/IconTextButton'
 import EmptyState, { Loading } from '../ui/EmptyState'
 import { TextButton } from '../ui/TextButton'
 import FilePicker from '../ui/FilePicker'
-import { pushToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/ToastHost'
 import { isImageFile } from '../fileIntake'
 import styles from './DrawingPage.module.css'
+import { recordError } from '../recordError'
 
 // --- Image intake (import button / paste / drag-drop) ---------------------------------
 // A placed image is stored as a self-contained `data:` URL inside the `.draw` so the file
@@ -87,6 +88,7 @@ async function loadDrawing(path: string): Promise<LoadResult> {
     try {
         text = await api.read(path)
     } catch (e) {
+        recordError(`drawing: read ${path}`, e)
         return { path, error: (e as Error).message || 'read failed' }
     }
     // GET /file answers a path that does not exist yet with an empty body, so a blank file is a
@@ -96,6 +98,7 @@ async function loadDrawing(path: string): Promise<LoadResult> {
     try {
         return { path, doc: parseDoc(text) }
     } catch (e) {
+        recordError(`drawing: open ${path}`, e)
         return {
             path,
             error: (e as Error).message || 'unreadable drawing file',
@@ -152,7 +155,7 @@ function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
                 await imageElFromSrc(await blobToDataUrl(file), 1),
             )
         } catch (e) {
-            pushToast(`Couldn't import image: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't import image: ${(e as Error).message}`, e)
         }
     }
     const importFiles = (files: File[], pageIndex: number) => {

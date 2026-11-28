@@ -6,7 +6,7 @@ import type { BaseConfig, ViewConfig } from '../../../core/src/bases/types'
 import { newTaskVisible } from './taskScope'
 import { openRowEditor } from './openRowEditor'
 import { createRow } from './rowWrites'
-import { pushToast } from '../ui/toastStore'
+import { pushToast, pushFailureToast } from '../ui/toastStore'
 import IconButton from '../ui/IconButton'
 
 export type AddRowActionProps = {
@@ -36,7 +36,7 @@ async function addOwnedRow(props: AddRowActionProps): Promise<void> {
             )
         else pushToast('Row added — click it to fill in its properties')
     } catch (e) {
-        pushToast(`Add row failed: ${(e as Error).message}`)
+        pushFailureToast(`Add row failed: ${(e as Error).message}`, e)
     }
 }
 
@@ -57,7 +57,7 @@ async function addNoteRow(props: AddRowActionProps): Promise<void> {
             onChanged: props.onAdded,
         })
     } catch (e) {
-        pushToast(`Add row failed: ${(e as Error).message}`)
+        pushFailureToast(`Add row failed: ${(e as Error).message}`, e)
     }
 }
 

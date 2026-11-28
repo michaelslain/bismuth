@@ -20,6 +20,7 @@
 import { isTauri } from './platform'
 import { isWindowsPlatform } from './platform'
 import { nativeDragScale, nativeDragUnits } from './nativeDropRouting'
+import { recordError } from './recordError'
 
 /** A forwarded native drag event. `x`/`y` are page CSS px (already scaled by the bridge), so
  *  `elementFromPoint` / `getBoundingClientRect` containment tests work directly. `paths` is
@@ -156,6 +157,7 @@ export async function installNativeDrop(): Promise<void> {
         installed = false
         unlistenResize?.()
         console.error('native drag-drop wiring failed', e)
+        recordError('native drag-drop wiring failed', e)
     }
 }
 

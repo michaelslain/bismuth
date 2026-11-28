@@ -14,6 +14,7 @@ import { resolveAppearance } from './themes'
 import { settings } from './settings'
 import ErrorText from './ui/ErrorText'
 import styles from './SheetView.module.css'
+import { recordError } from './recordError'
 
 export function SheetView(props: { path: string; onSaved?: () => void }) {
     let container!: HTMLDivElement
@@ -101,12 +102,14 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
         try {
             raw = await api.read(props.path)
         } catch (e) {
+            recordError(`sheet: read ${props.path}`, e)
             setError(String(e))
             return
         }
         try {
             await mount(parseSnapshot(raw))
         } catch (e) {
+            recordError(`sheet: open ${props.path}`, e)
             setError(e instanceof SheetParseError ? e.message : String(e))
         }
     })

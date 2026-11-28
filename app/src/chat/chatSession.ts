@@ -23,7 +23,7 @@ import type {
     ChatScope,
     ChatVisibility,
 } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import type { TurnItem } from './chatTranscriptLogic'
 import { isSpeaking } from './chatSpeaking'
 import type { ChatProviderChoice } from './chatProvider'
@@ -143,6 +143,7 @@ import {
     rememberModel as persistModel,
     rememberProvider as persistProvider,
 } from './chatSessionPrefs'
+import { recordError } from '../recordError'
 
 export type ChatAttachment = { name: string; mediaType: string; data: string }
 
@@ -811,6 +812,10 @@ export function createChatSession(
                         message: frame.message,
                     })
                 else {
+                    recordError(
+                        `chat: ${provider()} turn`,
+                        frame.message || 'Something went wrong.',
+                    )
                     setTurnError(frame.message || 'Something went wrong.')
                     // The session ended — a queued follow-up still gets dispatched on a fresh one.
                     dispatchQueued()
@@ -993,6 +998,7 @@ export function createChatSession(
             })
         } catch (e) {
             console.error('heic conversion failed', e)
+            recordError('heic conversion failed', e)
             return null
         }
     }
@@ -1008,6 +1014,7 @@ export function createChatSession(
                 ;({ readFile } = await import('@tauri-apps/plugin-fs'))
             } catch (e) {
                 console.error('fs plugin import failed', e)
+                recordError('fs plugin import failed', e)
             }
         }
         for (const p of paths) {
@@ -1021,6 +1028,7 @@ export function createChatSession(
                 bytes = await readFile(p)
             } catch (e) {
                 console.error('native drop read failed', e)
+                recordError('native drop read failed', e)
                 refs.push(p) // unreadable HERE, but the agent may still be able to open it
                 continue
             }
@@ -1090,6 +1098,7 @@ export function createChatSession(
                     `Couldn't stage "${f.name || 'pasted file'}" — see console.`,
                 )
                 console.error('tmp staging failed', e)
+                recordError('tmp staging failed', e)
             }
         }
         appendPathsToDraft(refs)
@@ -1585,7 +1594,7 @@ export function createChatSession(
         try {
             await write()
         } catch (e) {
-            pushToast(`Chat change failed: ${(e as Error).message}`)
+            pushFailureToast(`Chat change failed: ${(e as Error).message}`, e)
         }
         await loadSessions(true)
         setSearchTick(n => n + 1)

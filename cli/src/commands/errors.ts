@@ -1,6 +1,7 @@
-// The `errors` command group: read the log of errors the app window threw and nothing caught
-// (core/src/appErrors.ts). The window reports them to its core, which appends them to
-// ~/.bismuth/logs/app-errors.jsonl; this reads that file directly, so no running app is needed.
+// The `errors` command group: read the log of every error the app hit (core/src/appErrors.ts):
+// uncaught errors and errors the window caught, which it reports to its core, and the 5xx answers
+// core gave. All land in ~/.bismuth/logs/app-errors.jsonl; this reads that file directly, so no
+// running app is needed.
 import { resolve } from 'node:path'
 import type { CommandMap } from '../types'
 import { bool, fail, flag, optionalVault, out } from '../args'
@@ -15,7 +16,7 @@ function vaultFilter(args: string[]): string | undefined {
 export const commands: CommandMap = {
     errors: {
         summary:
-            "List errors the app window threw and nothing caught, oldest first (this vault's, or every vault's with --all)",
+            "List every error the app hit (uncaught, caught, and backend 5xx), oldest first (this vault's, or every vault's with --all)",
         usage: '[--since <iso>] [--limit <n>] [--all] [--vault <dir>] [--pretty]',
         args: {
             flags: {

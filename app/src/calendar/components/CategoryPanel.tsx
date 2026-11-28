@@ -13,7 +13,7 @@ import { TextButton } from '../../ui/TextButton'
 import ModalHeader from '../../ui/ModalHeader'
 import ModalFooter from '../../ui/ModalFooter'
 import SettingsHint from '../../ui/SettingsHint'
-import { pushToast } from '../../ui/toastStore'
+import { pushFailureToast } from '../../ui/toastStore'
 import CategoryList from './CategoryList'
 import NewCategoryForm from './NewCategoryForm'
 
@@ -36,18 +36,14 @@ export function CategoryPanel(props: { store: EventStore }) {
                             try {
                                 await renameCategory(props.store, name, next)
                             } catch (e) {
-                                pushToast(
-                                    `Could not rename: ${(e as Error).message}`,
-                                )
+                                pushFailureToast(`Could not rename: ${(e as Error).message}`, e)
                             }
                         }}
                         onRecolor={async (name, color) => {
                             try {
                                 await recolorCategory(props.store, name, color)
                             } catch (e) {
-                                pushToast(
-                                    `Could not recolor: ${(e as Error).message}`,
-                                )
+                                pushFailureToast(`Could not recolor: ${(e as Error).message}`, e)
                             }
                         }}
                         onDelete={async name => {
@@ -57,9 +53,7 @@ export function CategoryPanel(props: { store: EventStore }) {
                                     name,
                                 )
                             } catch (e) {
-                                pushToast(
-                                    `Could not delete: ${(e as Error).message}`,
-                                )
+                                pushFailureToast(`Could not delete: ${(e as Error).message}`, e)
                             }
                         }}
                         composer={

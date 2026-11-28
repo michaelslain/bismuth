@@ -61,7 +61,7 @@ import type {
     PdfHighlightEdits,
     PdfPageGeom,
 } from '../../../core/src/drawing/pdfHighlights'
-import { pushToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/ToastHost'
 import { registerSidecarFlush } from '../editorRegistry'
 import { cancelSelfWrite, expectSelfWrite, pdfReplaced } from './pdfDocCache'
 import {
@@ -264,7 +264,7 @@ export default function createAnnotationStore(
         ).then(
             () => {},
             (e: unknown) => {
-                pushToast(`Couldn't save ink: ${(e as Error).message}`)
+                pushFailureToast(`Couldn't save ink: ${(e as Error).message}`, e)
             },
         )
 
@@ -343,7 +343,7 @@ export default function createAnnotationStore(
                     return saveSidecar(sess, d)
                 }
                 // One toast per streak of failures, not one per retry.
-                if (!failStreak) pushToast(`Couldn't save highlights: ${(e as Error).message}`)
+                if (!failStreak) pushFailureToast(`Couldn't save highlights: ${(e as Error).message}`, e)
                 failStreak = true
                 // Neither store has the edit yet: keep it pending and retry with backoff.
                 if (sess === session) {

@@ -4,14 +4,14 @@
 // context). Shared by every copy control: CodeHeader (a code block in a note or a chat message),
 // ChatCopyButton, the transcript's "Copy" menu item, and the copy-command/copy-path actions (which
 // pass their own wording).
-import { pushToast } from './toastStore'
+import { pushToast, pushFailureToast } from './toastStore'
 
 export function copyText(
     text: string,
     messages: { ok?: string; fail?: string } = {},
 ): void {
     if (!navigator.clipboard) {
-        pushToast(messages.fail ?? "Couldn't copy")
+        pushFailureToast(messages.fail ?? "Couldn't copy")
         return
     }
     // The clipboard refuses a write from an unfocused document. A copy button cancels its mousedown
@@ -22,5 +22,5 @@ export function copyText(
     navigator.clipboard
         .writeText(text)
         .then(() => pushToast(messages.ok ?? 'Copied'))
-        .catch(() => pushToast(messages.fail ?? "Couldn't copy"))
+        .catch(() => pushFailureToast(messages.fail ?? "Couldn't copy"))
 }

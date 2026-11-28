@@ -10,7 +10,7 @@ import {
     For,
 } from 'solid-js'
 import { api } from '../api'
-import { pushToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/ToastHost'
 import { pushUndoToast } from '../undoToast'
 import { restoreRowAt } from './restoreRow'
 import { storedNote } from './taskWrite'
@@ -526,7 +526,7 @@ export function FlashcardsView(props: {
                     [backField()]: back,
                 })
             } catch (e) {
-                pushToast(`Could not save the card: ${(e as Error).message}`)
+                pushFailureToast(`Could not save the card: ${(e as Error).message}`, e)
                 return
             }
             setEditingCard(false)
@@ -576,7 +576,7 @@ export function FlashcardsView(props: {
             try {
                 await api.rowDelete(basePath, c.index)
             } catch (e) {
-                pushToast(`Could not delete the card: ${(e as Error).message}`)
+                pushFailureToast(`Could not delete the card: ${(e as Error).message}`, e)
                 return
             }
             setRevealed(false)

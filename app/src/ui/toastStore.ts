@@ -7,6 +7,7 @@
 // gate invokes it — breaks if a *.test.ts's import graph reaches a real .tsx file, and
 // serverVersion.ts gained runtime test coverage in task 2 (seam B, github issues #3/#8).
 import { createSignal } from 'solid-js'
+import { recordError } from '../recordError'
 
 export type ToastAction = { label: string; onClick: () => void }
 
@@ -73,6 +74,19 @@ export function pushToast(
     ])
     if (timed(ttl)) timers.set(id, setTimeout(() => dismissToast(id), ttl))
     return id
+}
+
+/** A toast that says something failed, and saves the failure to the error log (`bismuth errors`)
+ *  as a caught error: `message` is the toast's text, `error` what was caught (its stack is kept),
+ *  or nothing when the toast is the whole story. Every failure toast goes through here, so an
+ *  error a person only saw for five seconds is still on record. Same options as `pushToast`. */
+export function pushFailureToast(
+    message: string,
+    error?: unknown,
+    opts?: PushToastOptions,
+): number {
+    recordError(message, error === undefined ? message : error)
+    return pushToast(message, opts)
 }
 
 /** Replace a live toast's message in place (e.g. progress updates). No-op if it's gone.

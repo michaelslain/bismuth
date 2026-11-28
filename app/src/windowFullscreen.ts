@@ -5,6 +5,8 @@
 // Entering and leaving fullscreen both resize the window, so every resize re-reads the state.
 // Pure (the window is passed in) so it is unit-testable without Tauri.
 
+import { recordError } from './recordError'
+
 export type FullscreenWindow = {
     isFullscreen(): Promise<boolean>
     onResized(handler: () => void): Promise<() => void>
@@ -16,7 +18,10 @@ export async function trackFullscreen(
     set: (fullscreen: boolean) => void,
 ): Promise<() => void> {
     const read = () =>
-        win.isFullscreen().then(set, e => console.error('isFullscreen failed', e))
+        win.isFullscreen().then(set, e => {
+            console.error('isFullscreen failed', e)
+            recordError('isFullscreen failed', e)
+        })
     const unlisten = await win.onResized(() => void read())
     await read()
     return unlisten

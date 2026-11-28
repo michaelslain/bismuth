@@ -27,9 +27,10 @@ import {
     planDrop,
     type DragPasteboard,
 } from '../dropIntake'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import { deliverChatDrop } from './chatSessions'
 import { chatActionsFromPlan, type ChatDropAction } from './chatDrop'
+import { recordError } from '../recordError'
 
 const ACCEPTED_TYPES = ['Files', 'text/uri-list', 'text/plain', 'text/html']
 
@@ -47,7 +48,7 @@ export function createChatDropTarget(
 
     const deliver = (actions: ChatDropAction[]) => {
         if (!actions.length) {
-            pushToast("Couldn't read that drop")
+            pushFailureToast("Couldn't read that drop")
             return
         }
         opts.beforeDrop?.()
@@ -98,8 +99,9 @@ export function createChatDropTarget(
                 const { invoke } = await import('@tauri-apps/api/core')
                 pb = await invoke<DragPasteboard>('read_drag_pasteboard')
             } catch (err) {
-                pushToast("Couldn't read that drop")
+                pushFailureToast("Couldn't read that drop")
                 console.error('read_drag_pasteboard failed', err)
+                recordError('read_drag_pasteboard failed', err)
                 return
             }
             deliver(chatActionsFromPlan(planDrop(pb)))

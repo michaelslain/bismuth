@@ -18,9 +18,15 @@
 // them. Once a page has a raster, a size change only stretches it (CSS, free) and the sharp
 // re-render runs `RESIZE_SETTLE_MS` after the size stops moving.
 import { createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js'
+import { recordError } from '../recordError'
 import type { PageBox } from './pageLayout'
 import { paintPhotos } from './pdfDarkImages'
 import styles from './PdfPageCanvas.module.css'
+
+/** pdf.js rejects a render or text layer it cancelled with this; it is not a failure. */
+const cancelled = (e: unknown) =>
+    (e as { name?: string } | null)?.name === 'RenderingCancelledException' ||
+    (e as { name?: string } | null)?.name === 'AbortException'
 
 type PdfjsModule = typeof import('pdfjs-dist')
 type PDFPageProxy = import('pdfjs-dist').PDFPageProxy
@@ -121,8 +127,9 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
             textRef.style.width = `${w}px`
             textRef.style.height = `${h}px`
             await layer.render()
-        } catch {
-            /* selection is a nice-to-have; the rendered page stands on its own without it */
+        } catch (e) {
+            // selection is a nice-to-have; the rendered page stands on its own without it
+            if (!cancelled(e)) recordError(`preview: pdf page ${props.index + 1} text layer`, e)
         }
     }
 
@@ -249,8 +256,9 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
 
         try {
             await props.hideHighlights?.(page)
-        } catch {
-            /* unreadable annotations: render without hiding rather than not at all */
+        } catch (e) {
+            // unreadable annotations: render without hiding rather than not at all
+            recordError(`preview: pdf page ${props.index + 1} highlights`, e)
         }
         if (disposed || mine !== generation) return
         // ENABLE_STORAGE: every annotation kind still paints, minus those `noView` in the
@@ -269,10 +277,11 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         renderTask = task
         try {
             await task.promise
-        } catch {
+        } catch (e) {
             // A cancelled render (page scrolled away mid-paint, or superseded by a newer size) is
-            // expected, not a failure. Any other per-page render error is likewise just skipped —
+            // expected, not a failure. Any other per-page render error is recorded and skipped —
             // leave this one page's canvas as it was rather than taking down the whole stack.
+            if (!cancelled(e)) recordError(`preview: pdf page ${props.index + 1}`, e)
             return
         } finally {
             if (renderTask === task) renderTask = undefined

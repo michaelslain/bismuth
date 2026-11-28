@@ -32,7 +32,7 @@ import {
 } from '../../../core/src/scratchNotes'
 import type { ScratchBlock } from '../../../core/src/scratchTypes'
 import type { AnnotationLoadState, CompanionStore } from './annotationTypes'
-import { pushToast } from '../ui/ToastHost'
+import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import { settings } from '../settings'
 import { registerSidecarFlush } from '../editorRegistry'
 import { onServerChange } from '../serverVersion'
@@ -168,7 +168,7 @@ export default function createCompanionStore(
                 (e: unknown) => {
                     if (token === loadToken) {
                         dirty = true // the edit is still live in memory — retry on next debounce
-                        pushToast(`Couldn't save notes: ${(e as Error).message}`)
+                        pushFailureToast(`Couldn't save notes: ${(e as Error).message}`, e)
                     }
                     return baseText
                 },

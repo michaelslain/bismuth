@@ -70,6 +70,7 @@ import ViewBar, { Crumb, type ViewBarSlots } from '../ui/ViewBar'
 import Badge from '../ui/Badge'
 import EmptyState from '../ui/EmptyState'
 import styles from './BaseView.module.css'
+import { recordError } from '../recordError'
 
 /** A minimal FileMeta for the host note, exposed to an embedded base as `this.file`
  *  so filters like `file.hasLink(this.file)` (match notes linking back to the host)
@@ -489,6 +490,7 @@ export function BaseView(props: {
         if (data()) return undefined
         const err = fetchedDoc.error ?? fetchedRows.error
         if (!err) return undefined
+        recordError(`base: load ${props.path}`, err)
         return err instanceof Error ? err.message : String(err)
     })
 

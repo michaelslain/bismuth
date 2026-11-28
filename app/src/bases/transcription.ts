@@ -7,6 +7,7 @@ import { createSignal } from 'solid-js'
 import type { api } from '../api'
 import type { TranscribeEngine } from '../../../core/src/transcript'
 import type { TranscribeJobState, TranscribePageState } from '../../../core/src/transcribeJobTypes'
+import { recordError } from '../recordError'
 
 export type TranscribeJobClient = Pick<
     typeof api,
@@ -111,6 +112,11 @@ export function createTranscription(opts: TranscriptionOptions): TranscriptionCo
         if (!prev || doneCount(state) > doneCount(prev)) {
             if (doneCount(state) > (prev ? doneCount(prev) : 0)) wrote.forEach(fn => fn(state.file))
         }
+        if (prev?.state === 'running' && state.state === 'failed')
+            recordError(
+                `transcribe: ${state.file}`,
+                state.error ?? `transcribing ${fileName(state.file)} failed`,
+            )
         if (prev?.state === 'running' && state.state === 'failed' && explicit.has(state.file))
             opts.toast(state.error ?? `transcribing ${fileName(state.file)} failed`)
         if (state.state !== 'running') explicit.delete(state.file)

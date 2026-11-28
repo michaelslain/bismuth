@@ -1,10 +1,12 @@
 /**
- * core/src/appErrors.ts — the log of errors the app window threw and nothing caught.
+ * core/src/appErrors.ts — the log of every error the app hit.
  *
- * The window reports every uncaught error and unhandled promise rejection (app/src/errorReport.ts)
- * to `POST /app-errors`, which appends one JSON line to `~/.bismuth/logs/app-errors.jsonl`. The
- * log is machine-wide, so each entry names the vault its window had open. `bismuth errors` reads
- * it, which is how a person or an agent finds out what broke.
+ * The window reports every uncaught error and unhandled promise rejection, and every error it
+ * caught and showed or swallowed (a failed preview, a failure toast), to `POST /app-errors`
+ * (app/src/errorReport.ts, app/src/recordError.ts). Core adds every request it answered with a
+ * 5xx (`server.ts`). Each lands as one JSON line in `~/.bismuth/logs/app-errors.jsonl`. The log is
+ * machine-wide, so each entry names the vault its window had open. `bismuth errors` reads it,
+ * which is how a person or an agent finds out what broke.
  *
  * Appending a whole line per entry keeps concurrent windows from corrupting each other. Once the
  * file passes `MAX_BYTES` it is rewritten with its newest `KEEP_ENTRIES` lines, so a window that
@@ -21,7 +23,12 @@ import {
 import { dirname } from 'node:path'
 import { bismuthHome } from './bismuthHome'
 
-export type AppErrorKind = 'error' | 'rejection'
+/** `error` / `rejection`: thrown and nothing caught. `caught`: the app caught it and showed or
+ *  swallowed it. `server`: core answered a request with a 5xx. */
+export type AppErrorKind = 'error' | 'rejection' | 'caught' | 'server'
+
+/** The kinds a window may report; `server` is core's own. */
+const REPORTABLE: AppErrorKind[] = ['error', 'rejection', 'caught']
 
 export type AppErrorEntry = {
     ts: string
@@ -30,6 +37,8 @@ export type AppErrorEntry = {
     stack?: string
     /** `file:line:col` of the throw, when the browser reported one. */
     source?: string
+    /** What was happening, for a caught or server error: `preview: image`, `POST /file`. */
+    where?: string
     /** The vault the reporting window had open. */
     vault?: string
 }
@@ -37,6 +46,7 @@ export type AppErrorEntry = {
 const MAX_MESSAGE = 2_000
 const MAX_STACK = 8_000
 const MAX_SOURCE = 500
+const MAX_WHERE = 200
 export const MAX_BYTES = 512 * 1024
 export const KEEP_ENTRIES = 500
 
@@ -52,16 +62,18 @@ export function parseAppErrorReport(
 ): Omit<AppErrorEntry, 'ts' | 'vault'> | null {
     if (typeof body !== 'object' || body === null) return null
     const b = body as Record<string, unknown>
-    if (b.kind !== 'error' && b.kind !== 'rejection') return null
+    if (!REPORTABLE.includes(b.kind as AppErrorKind)) return null
     if (typeof b.message !== 'string' || !b.message.trim()) return null
     const out: Omit<AppErrorEntry, 'ts' | 'vault'> = {
-        kind: b.kind,
+        kind: b.kind as AppErrorKind,
         message: clip(b.message, MAX_MESSAGE),
     }
     if (typeof b.stack === 'string' && b.stack.trim())
         out.stack = clip(b.stack, MAX_STACK)
     if (typeof b.source === 'string' && b.source.trim())
         out.source = clip(b.source, MAX_SOURCE)
+    if (typeof b.where === 'string' && b.where.trim())
+        out.where = clip(b.where, MAX_WHERE)
     return out
 }
 
@@ -87,6 +99,26 @@ export function recordAppError(
         writeFileSync(file, lines.slice(-KEEP_ENTRIES).join('\n') + '\n')
     }
     return entry
+}
+
+/** Record a request core answered with a 5xx. Never throws: logging a failure must not turn
+ *  into a second one. `file` is injectable for tests. */
+export function recordServerError(
+    where: string,
+    message: string,
+    opts: { stack?: string; vault?: string } = {},
+    file: string = appErrorsPath(),
+): void {
+    try {
+        const report: Omit<AppErrorEntry, 'ts'> = {
+            kind: 'server',
+            message: clip(message.trim() || 'server error', MAX_MESSAGE),
+            where: clip(where, MAX_WHERE),
+        }
+        if (opts.stack) report.stack = clip(opts.stack, MAX_STACK)
+        if (opts.vault) report.vault = opts.vault
+        recordAppError(report, new Date(), file)
+    } catch {}
 }
 
 /** Every entry, oldest first. `since` (an ISO instant) keeps only later entries; `vault` keeps

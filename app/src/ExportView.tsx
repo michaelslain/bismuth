@@ -23,7 +23,7 @@ import { Loading } from './ui/EmptyState'
 import { IconTextButton } from './ui/IconTextButton'
 import DateFieldEditor from './bases/DateFieldEditor'
 import PathField from './ui/PathField'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
 import { isTauri } from './platform'
 import { pickFile, pickFolder } from './appWindow'
 import {
@@ -442,7 +442,7 @@ export function ExportView(props: {
         }
         const picked = await pickFolder()
         if (picked.status === 'error') {
-            pushToast(`Couldn't open the folder picker: ${picked.message}`)
+            pushFailureToast(`Couldn't open the folder picker: ${picked.message}`)
             return
         }
         if (picked.status !== 'picked') return
@@ -535,7 +535,7 @@ export function ExportView(props: {
                 }
             }
         } catch (e) {
-            pushToast(`Export failed: ${(e as Error).message}`)
+            pushFailureToast(`Export failed: ${(e as Error).message}`, e)
         } finally {
             setBusy(false)
         }

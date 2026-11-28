@@ -2,7 +2,7 @@
 import { onCleanup } from 'solid-js'
 import InlineTextInput from './InlineTextInput'
 import { api } from '../api'
-import { pushToast } from './toastStore'
+import { pushFailureToast } from './toastStore'
 import { NOTE_EXT_RE } from '../../../core/src/pathUtils'
 import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
 import type { TreeNode } from '../fileTreeModel'
@@ -96,7 +96,7 @@ export function EditableLabel(props: {
                 }),
             )
             props.refresh()
-            pushToast(`Rename failed: ${(e as Error).message}`)
+            pushFailureToast(`Rename failed: ${(e as Error).message}`, e)
             settle(from) // the move never landed — the note is still at the path it was created at
         }
     }

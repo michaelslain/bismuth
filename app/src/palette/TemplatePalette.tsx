@@ -7,7 +7,7 @@ import { PaletteModal, type PaletteItem } from './PaletteModal'
 import { api } from '../api'
 import { expandTemplate } from '../../../core/src/templates'
 import { insertIntoFocusedEditor } from '../editorRegistry'
-import { pushToast } from '../ui/ToastHost'
+import { pushToast, pushFailureToast } from '../ui/ToastHost'
 
 type Props = { onClose: () => void; title: string }
 
@@ -23,7 +23,7 @@ export function TemplatePalette(props: Props) {
             const ok = insertIntoFocusedEditor(text, cursorOffset)
             if (!ok) pushToast('Open a note to insert a template')
         } catch (e) {
-            pushToast(`Template insert failed: ${(e as Error).message}`)
+            pushFailureToast(`Template insert failed: ${(e as Error).message}`, e)
         } finally {
             props.onClose()
         }

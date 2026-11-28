@@ -11,7 +11,7 @@
 // it — the title text is the only thing the user can edit.
 import { createMemo, createSignal, createEffect } from 'solid-js'
 import { api } from './api'
-import { pushToast } from './ui/ToastHost'
+import { pushFailureToast } from './ui/ToastHost'
 import { deriveTitle, renamedPath } from './noteTitleOps'
 import { flushEditorByPath } from './editorRegistry'
 import { isDismissKey, isConfirmKey } from './ui/widgetKeys'
@@ -139,7 +139,7 @@ export function NoteTitle(props: {
                 }),
             )
             revert()
-            pushToast(`Rename failed: ${(e as Error).message}`)
+            pushFailureToast(`Rename failed: ${(e as Error).message}`, e)
         }
     }
 

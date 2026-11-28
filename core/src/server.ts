@@ -17,6 +17,7 @@ import {
     type MigrationReport,
 } from './taskMigrateRun'
 import { AppError } from './error'
+import { recordServerError } from './appErrors'
 import { buildVaultRows, patchVaultRows } from './basesData'
 import { buildTaskRows, patchTaskRows } from './bases/tasksData'
 import type { GraphData, TreeEntry } from './graph'
@@ -1362,8 +1363,19 @@ export function createServer(cfg: CoreConfig) {
                 return withCors(error('not found', 404))
             }
 
+            // Every 5xx core answers lands in the error log (`bismuth errors`), whether the handler
+            // threw or returned it, so a failure a window only showed as a toast is still on record.
             try {
                 const res = await handler(req, url, cfg)
+                if (res.status >= 500) {
+                    const body = await res
+                        .clone()
+                        .text()
+                        .catch(() => '')
+                    recordServerError(route, body || `HTTP ${res.status}`, {
+                        vault: cfg.vault,
+                    })
+                }
                 return withCors(res)
             } catch (e) {
                 const err =
@@ -1374,6 +1386,11 @@ export function createServer(cfg: CoreConfig) {
                               (e as Error).message,
                               500,
                           )
+                if (err.statusCode >= 500)
+                    recordServerError(route, err.message, {
+                        stack: (e as Error)?.stack,
+                        vault: cfg.vault,
+                    })
                 return withCors(error(err.message, err.statusCode))
             }
         },

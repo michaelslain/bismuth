@@ -14,7 +14,7 @@ import { titleOf } from './kanbanMeta'
 import { canWriteStoredRow, storedNote } from './taskWrite'
 import { settings } from '../settings'
 import { api } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushToast, pushFailureToast } from '../ui/toastStore'
 import Text from '../ui/Text'
 import InlineCode from '../ui/InlineCode'
 import QueryEmpty from './QueryEmpty'
@@ -271,9 +271,7 @@ export function MapView(props: {
             }
             props.onChange?.()
         } catch (err) {
-            pushToast(
-                `Could not place pin: ${err instanceof Error ? err.message : String(err)}`,
-            )
+            pushFailureToast(`Could not place pin: ${err instanceof Error ? err.message : String(err)}`, err)
         }
     }
 
@@ -291,9 +289,7 @@ export function MapView(props: {
             }
             props.onChange?.()
         } catch (err) {
-            pushToast(
-                `Could not remove pin: ${err instanceof Error ? err.message : String(err)}`,
-            )
+            pushFailureToast(`Could not remove pin: ${err instanceof Error ? err.message : String(err)}`, err)
         }
     }
 
@@ -388,9 +384,7 @@ export function MapView(props: {
             }
             editRow(row ?? created)
         } catch (err) {
-            pushToast(
-                `Could not add pin: ${err instanceof Error ? err.message : String(err)}`,
-            )
+            pushFailureToast(`Could not add pin: ${err instanceof Error ? err.message : String(err)}`, err)
         }
     }
 

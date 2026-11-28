@@ -8,6 +8,7 @@ import {
     parseAppErrorReport,
     readAppErrors,
     recordAppError,
+    recordServerError,
 } from '../src/appErrors'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
@@ -39,6 +40,20 @@ describe('parseAppErrorReport', () => {
             { kind: 'error', message: 3 },
         ])
             expect(parseAppErrorReport(bad)).toBeNull()
+    })
+    test('keeps a caught report and where it happened; a window cannot claim a server error', () => {
+        expect(
+            parseAppErrorReport({
+                kind: 'caught',
+                message: 'image failed to load',
+                where: 'preview: image',
+            }),
+        ).toEqual({
+            kind: 'caught',
+            message: 'image failed to load',
+            where: 'preview: image',
+        })
+        expect(parseAppErrorReport({ kind: 'server', message: 'x' })).toBeNull()
     })
     test('clips an oversized message', () => {
         const r = parseAppErrorReport({ kind: 'error', message: 'x'.repeat(5000) })
@@ -93,6 +108,24 @@ describe('the log', () => {
             'not json\n{"ts":"2026-11-01T00:00:00.000Z","kind":"error","message":"ok"}\n{"ts":1}\n',
         )
         expect(readAppErrors({}, file).map(e => e.message)).toEqual(['ok'])
+    })
+
+    test('recordServerError writes a server entry and never throws', () => {
+        const file = join(tempDir('app-errors-server-'), 'app-errors.jsonl')
+        recordServerError('PUT /file', 'boom', { stack: 'at f', vault: '/v' }, file)
+        expect(readAppErrors({}, file)).toEqual([
+            expect.objectContaining({
+                kind: 'server',
+                message: 'boom',
+                where: 'PUT /file',
+                stack: 'at f',
+                vault: '/v',
+            }),
+        ])
+        // a path under a file cannot be created: the failure is swallowed, not thrown
+        expect(() =>
+            recordServerError('GET /x', 'y', {}, join(file, 'nested', 'log.jsonl')),
+        ).not.toThrow()
     })
 
     test('the size cap docs/overview/storage.md states', () => {
@@ -165,6 +198,37 @@ describe('POST /app-errors', () => {
                 source: 'App.tsx:3:4',
                 vault,
             })
+        } finally {
+            server.stop(true)
+        }
+    })
+
+    test('a request core answers with a 5xx is recorded with its route; a 4xx is not', async () => {
+        const vault = makeVault({ 'a.md': '# a\n' })
+        const server = createServer({ vault, port: 0 })
+        const base = `http://localhost:${server.port}`
+        const headers = {
+            'Content-Type': 'application/json',
+            'X-Bismuth-Token': TOKEN,
+        }
+        try {
+            const bad = await fetch(`${base}/delete`, {
+                method: 'POST',
+                body: '{not json',
+                headers,
+            })
+            expect(bad.status).toBe(500)
+            const missing = await fetch(`${base}/no-such-route`, { headers })
+            expect(missing.status).toBe(404)
+            const entries = readAppErrors()
+            expect(entries).toHaveLength(1)
+            expect(entries[0]).toMatchObject({
+                kind: 'server',
+                where: 'POST /delete',
+                vault,
+            })
+            expect(entries[0].message).toContain('JSON')
+            expect(entries[0].stack).toBeTruthy()
         } finally {
             server.stop(true)
         }

@@ -8,7 +8,7 @@
 import { createEffect, createResource, createSignal, on, Show } from 'solid-js'
 import { Editor } from './Editor'
 import { api } from './api'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
 import ViewBar, { Crumb } from './ui/ViewBar'
 import Readout from './ui/Readout'
 import InboxActionBar from './InboxActionBar'
@@ -65,7 +65,7 @@ export function InboxPageView(props: {
             if (res.alreadyResolved) pushToast('Already resolved')
             await refreshDaemonPages()
         } catch (e) {
-            pushToast(`Couldn't resolve: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't resolve: ${(e as Error).message}`, e)
         } finally {
             setPressingId(null)
         }
@@ -78,7 +78,7 @@ export function InboxPageView(props: {
             if (res.alreadyResolved) pushToast('Already resolved')
             await refreshDaemonPages()
         } catch (e) {
-            pushToast(`Couldn't send the reply: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't send the reply: ${(e as Error).message}`, e)
         } finally {
             setPressingId(null)
         }
@@ -103,7 +103,7 @@ export function InboxPageView(props: {
         } catch (e) {
             // The escape hatch itself needs an escape hatch: with the backend unreachable a silent
             // no-op looks like the button is broken. Say what happened.
-            pushToast(`Couldn't mark failed: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't mark failed: ${(e as Error).message}`, e)
         }
     }
 

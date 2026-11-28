@@ -8,7 +8,10 @@ import {
 } from 'bun:test'
 
 // ui/ToastHost.tsx is Solid JSX, which the bun runner can't load; the toast is not under test.
-mock.module('../ui/ToastHost', () => ({ pushToast: () => {} }))
+mock.module('../ui/ToastHost', () => ({
+    pushToast: () => {},
+    pushFailureToast: () => {},
+}))
 const { api } = await import('../api')
 const { embedUploadsIntoValue } = await import('./imageEmbedWrite')
 

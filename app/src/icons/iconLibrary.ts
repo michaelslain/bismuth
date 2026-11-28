@@ -18,6 +18,7 @@ import {
     installIconLibrary,
     type IconLibraryJson,
 } from './registry'
+import { recordError } from '../recordError'
 
 export type IconLibraryState = 'idle' | 'loading' | 'loaded' | 'failed'
 
@@ -46,6 +47,7 @@ export function loadIconLibrary(): Promise<void> {
         })
         .catch(err => {
             console.error('[icons] could not load the icon library', err)
+            recordError('[icons] could not load the icon library', err)
             setState('failed')
             inflight = null
         })

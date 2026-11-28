@@ -45,6 +45,7 @@ import ErrorText from '../ui/ErrorText'
 import TextButton from '../ui/TextButton'
 import styles from './CardEditor.module.css'
 import { cursor } from '../editor/cursorTheme'
+import { recordError } from '../recordError'
 
 /**
  * A seamless, always-live inline editor for a card. A click places the cursor, a drag selects, and
@@ -107,7 +108,8 @@ export function CardEditor(props: {
             await api.write(props.path, full)
             primeNoteCache(props.path, full) // keep the body cache warm for sibling cards / reopen
             setSaveFailed(false)
-        } catch {
+        } catch (e) {
+            recordError(`card editor: save ${props.path}`, e)
             setSaveFailed(true)
             return // write failed — leave pendingSave set so the next edit / flush retries
         }
@@ -222,8 +224,9 @@ export function CardEditor(props: {
             try {
                 const r = readNoteCached(props.path)
                 raw = typeof r === 'string' ? r : await r
-            } catch {
+            } catch (e) {
                 // read failed — say so (onServerChange also retries via reconcile())
+                recordError(`card editor: read ${props.path}`, e)
                 if (!disposed && !view) setLoadFailed(true)
                 return
             }
@@ -246,8 +249,11 @@ export function CardEditor(props: {
         let onDisk: string
         try {
             onDisk = await api.read(props.path)
-        } catch {
-            if (!disposed && !view) setLoadFailed(true)
+        } catch (e) {
+            if (!disposed && !view) {
+                recordError(`card editor: read ${props.path}`, e)
+                setLoadFailed(true)
+            }
             return // file may have been deleted; tab cleanup handles that elsewhere
         }
         if (disposed) return // unmounted while reading — view is destroyed, do not dispatch

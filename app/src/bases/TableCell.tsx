@@ -22,7 +22,7 @@ import { propertyEditKind, type PropertyEditKind } from './propertyEdit'
 import { nextCheckboxValue } from './checkboxCycle'
 import { PropertyValueEditor } from './PropertyValueEditor'
 import PlainButton from '../ui/PlainButton'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 import styles from './TableCell.module.css'
 
 export type TableCellProps = {
@@ -83,7 +83,7 @@ const TableCell: Component<TableCellProps> = props => {
         if (!e || !props.storedCount) return
         if (props.storedCount() !== e.storedCount) {
             setEditing(null)
-            pushToast('The rows changed while you were editing — that edit was not saved.')
+            pushFailureToast('The rows changed while you were editing — that edit was not saved.')
         }
     })
     const commit = (v: unknown) => {

@@ -2,17 +2,22 @@
 // Catches the errors the window throws and nothing handles — `error` events and unhandled promise
 // rejections — and reports each to core (`POST /app-errors`, core/src/appErrors.ts), which appends
 // it to the log `bismuth errors` reads. Each distinct error also raises one toast, so a thrown
-// update reads as something that broke instead of nothing happening.
+// update reads as something that broke instead of nothing happening. Errors the app catches itself
+// are reported as `caught` through recordError.ts, with no toast of their own.
 //
 // Pure: no framework imports. The sender and the toast are injected (index.tsx wires them), which
 // keeps this importable from a headless test and keeps api.ts out of the entry chunk.
 
 export type AppErrorReport = {
-    kind: 'error' | 'rejection'
+    /** `error` / `rejection`: nothing caught it. `caught`: the app caught it and showed or
+     *  swallowed it. */
+    kind: 'error' | 'rejection' | 'caught'
     message: string
     stack?: string
     /** `file:line:col` of the throw, when the browser reported one. */
     source?: string
+    /** What was happening when a caught error hit: `preview: image`, a failure toast's text. */
+    where?: string
 }
 
 /** Browser noise that arrives as an `error` event but is not a fault: ResizeObserver's loop
@@ -22,6 +27,10 @@ const IGNORED: RegExp[] = [/^ResizeObserver loop/]
 /** How many distinct errors one launch reports before it stops: a window failing in many
  *  different ways at once has said enough, and the log and the screen stay readable. */
 export const MAX_DISTINCT = 20
+
+/** The same cap for errors the app caught (recordError.ts). Higher, since they raise no toast and
+ *  a long session meets many ordinary failures; still bounded, so a loop cannot flood the log. */
+export const MAX_DISTINCT_CAUGHT = 200
 
 const TOAST_MESSAGE_CHARS = 120
 
@@ -75,6 +84,16 @@ export function reportFromRejection(reason: unknown): AppErrorReport | null {
     return report
 }
 
+/** The report for an error the app caught. `where` says what was happening; `error` is what was
+ *  caught, or a sentence when there is no error object (an `<img>`'s load failure). */
+export function reportFromCaught(where: string, error: unknown): AppErrorReport | null {
+    const d = describe(error)
+    if (ignored(d.message)) return null
+    const report: AppErrorReport = { kind: 'caught', message: d.message, where }
+    if (d.stack) report.stack = d.stack
+    return report
+}
+
 /** Identity of an error for de-duplication: the same throw from the same place is one error. */
 export function errorKey(r: AppErrorReport): string {
     const frame =
@@ -84,7 +103,7 @@ export function errorKey(r: AppErrorReport): string {
             .find(l => l.startsWith('at ') || l.includes('@')) ??
         r.source ??
         ''
-    return `${r.kind}\n${r.message}\n${frame}`
+    return `${r.kind}\n${r.where ?? ''}\n${r.message}\n${frame}`
 }
 
 /** The toast line for a reported error. `recorded` is false when the report did not reach the

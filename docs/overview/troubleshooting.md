@@ -34,17 +34,26 @@ A healthy machine prints `bismuth doctor // all clear`. Otherwise each line name
 |---|---|---|
 | `connection lost — polling` in the status bar, or a `Connection lost. Retrying...` toast | The window has no current confirmation that the backend answers. Your notes are safe on disk. | Wait, or click **Retry now**. If it lasts over a minute, relaunch Bismuth. Details in [status messages](status-messages.md#the-connection-is-lost). |
 
-## Read the errors the app window threw
+## Read the errors the app hit
 
-Every error the app window throws and nothing handles, and every unhandled promise rejection, is recorded in an error log, and the window shows a toast that reads `error // <message> // recorded, see bismuth errors`. Read the log with:
+Every error the app hits is recorded in an error log, read with `bismuth errors`:
 
 ```bash
 bismuth errors --pretty
 ```
 
-Each entry has the time (`ts`), `kind` (`error` or `rejection`), the `message`, the `stack` and the `source` (`file:line:col`) when the browser gave them, and the `vault` the window had open. Inside a vault the command lists that vault's errors; `--all` lists every vault's, `--since <iso>` keeps later entries and `--limit <n>` the newest `n`. `bismuth errors clear` empties the log. Include the entry in a bug report.
+The log holds four kinds of entry, named by each entry's `kind`:
 
-A window reports each distinct error once per launch, and stops after twenty distinct errors, so an error that repeats in a loop leaves one entry and one toast. ResizeObserver's `loop completed with undelivered notifications` warning is browser noise and is not recorded. On the iPad and iOS in-process backend there is no log: the toast reads `error // <message>` alone.
+| `kind` | What it is | Toast |
+|---|---|---|
+| `error` | An error the app window threw and nothing handled | `error // <message> // recorded, see bismuth errors` |
+| `rejection` | A promise rejection nothing handled | the same |
+| `caught` | An error the app caught and showed or worked around: a preview that would not load, a PDF page that would not render, a failure toast such as `Delete failed: …`, a base, sheet, drawing or card that would not open, a chat turn that ended in an error, a transcription that failed, a failure the app otherwise wrote only to its console (a file picker, a drop it could not read, a window that would not open) | the surface's own message, unchanged |
+| `server` | A request the backend answered with a `5xx` | whatever the window that asked showed |
+
+Each entry has the time (`ts`), `kind`, the `message`, the `stack` when there was one, `source` (`file:line:col`) when the browser gave it, `where` (what was happening: `preview: image <path>`, a failure toast's text, or the backend route such as `POST /delete`), and the `vault` the window had open. Inside a vault the command lists that vault's errors; `--all` lists every vault's, `--since <iso>` keeps later entries and `--limit <n>` the newest `n`. `bismuth errors clear` empties the log. Include the entry in a bug report.
+
+A window records each distinct error once per launch, so an error that repeats in a loop leaves one entry. It stops after twenty distinct uncaught errors and two hundred distinct caught ones. ResizeObserver's `loop completed with undelivered notifications` warning is browser noise and is not recorded, and a PDF page render the viewer cancelled (the page scrolled away mid-paint) is not an error. Mistakes in your own content (a stat formula that does not parse, a malformed ` ```button ` block, a status bar command that fails) show where they are and are not recorded. On the iPad and iOS in-process backend there is no log: the toast reads `error // <message>` alone.
 
 ## The CLI or MCP server is missing after an update
 

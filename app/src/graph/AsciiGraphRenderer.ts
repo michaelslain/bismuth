@@ -206,6 +206,7 @@ import {
     snapZoomPercent,
     type GridMetrics,
 } from './asciiGrid'
+import { recordError } from '../recordError'
 
 const FOV_DEG = 60 // same camera as the old renderer, so framing carries over
 // The projection's two clip planes, as fractions of the camera's distance to the TARGET (`P - dolly`
@@ -2189,6 +2190,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
                     '[graph] frame failed; the render loop continues',
                     err,
                 )
+                recordError('graph: frame failed', err)
             }
         } finally {
             // Reschedule only while something is still moving (or a frame failed, so it can recover).

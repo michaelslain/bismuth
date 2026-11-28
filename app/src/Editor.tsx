@@ -103,7 +103,7 @@ import {
     type SettingsBinding,
 } from './editor/settingsKeymap'
 import { wrapSelection } from './editor/wrapSelection'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
 import {
     registerEditor,
     trackEditor,
@@ -138,6 +138,7 @@ import { keepaliveSaveInit } from './editor/keepaliveSave'
 import { noteLinkClicks } from './editor/linkClicks'
 import { fitContentTheme, noteProseTheme } from './editor/noteProseTheme'
 import { cursor } from './editor/cursorTheme'
+import { recordError } from './recordError'
 
 // ExternalReload + externalReconcileSpec live in editor/reconcileDispatch.ts (shared,
 // unit-tested): the annotation lets the autosave listener skip disk-pulled reloads, and
@@ -458,10 +459,9 @@ async function uploadEmbed(
                 bytes = await api.convertHeic(bytes)
                 name = jpegNameFor(name)
             } catch (e) {
-                pushToast(
-                    `Couldn't convert ${basename(fileName)} to JPEG — saved as-is`,
-                )
+                pushFailureToast(`Couldn't convert ${basename(fileName)} to JPEG — saved as-is`)
                 console.error('heic conversion failed', e)
+                recordError('heic conversion failed', e)
             }
         }
         const finalPath = await api.uploadAsset(
@@ -474,7 +474,7 @@ async function uploadEmbed(
         )
         return markupFor(finalPath)
     } catch (e) {
-        pushToast(`Couldn't save attachment: ${(e as Error).message}`)
+        pushFailureToast(`Couldn't save attachment: ${(e as Error).message}`, e)
         return null
     }
 }
@@ -551,8 +551,9 @@ async function embedNativePathsIntoCell(
         try {
             ;({ readFile } = await import('@tauri-apps/plugin-fs'))
         } catch (e) {
-            pushToast("Couldn't read dropped file — see console")
+            pushFailureToast("Couldn't read dropped file — see console", e)
             console.error('fs plugin import failed', e)
+            recordError('fs plugin import failed', e)
             return
         }
         for (const p of paths) {
@@ -566,8 +567,9 @@ async function embedNativePathsIntoCell(
                 )
                 if (embed) embeds.push(embed)
             } catch (e) {
-                pushToast(`Couldn't read ${p.split('/').pop() ?? p}`)
+                pushFailureToast(`Couldn't read ${p.split('/').pop() ?? p}`)
                 console.error('native drop read failed', e)
+                recordError('native drop read failed', e)
             }
         }
     }
@@ -593,8 +595,9 @@ async function embedNativePaths(
     try {
         ;({ readFile } = await import('@tauri-apps/plugin-fs'))
     } catch (e) {
-        pushToast("Couldn't read dropped file — see console")
+        pushFailureToast("Couldn't read dropped file — see console", e)
         console.error('fs plugin import failed', e)
+        recordError('fs plugin import failed', e)
         return
     }
     for (const p of paths) {
@@ -608,8 +611,9 @@ async function embedNativePaths(
                 notePath,
             )
         } catch (e) {
-            pushToast(`Couldn't read ${p.split('/').pop() ?? p}`)
+            pushFailureToast(`Couldn't read ${p.split('/').pop() ?? p}`)
             console.error('native drop read failed', e)
+            recordError('native drop read failed', e)
         }
     }
 }
@@ -634,7 +638,7 @@ async function runDropActions(
     notePath: string | null,
 ): Promise<void> {
     if (actions.length === 0) {
-        pushToast("Couldn't read that drop")
+        pushFailureToast("Couldn't read that drop")
         return
     }
     for (const action of actions) {
@@ -662,8 +666,9 @@ async function runDropActions(
                     )
                     insertEmbedStandalone(view, markupFor(finalPath))
                 } catch (e) {
-                    pushToast(`Couldn't download ${action.name}`)
+                    pushFailureToast(`Couldn't download ${action.name}`)
                     console.error('asset fetch failed', e)
+                    recordError('asset fetch failed', e)
                 }
                 break
             case 'link':
@@ -1188,8 +1193,9 @@ export function Editor(props: {
                     const { invoke } = await import('@tauri-apps/api/core')
                     pb = await invoke<DragPasteboard>('read_drag_pasteboard')
                 } catch (e) {
-                    pushToast("Couldn't read that drop")
+                    pushFailureToast("Couldn't read that drop")
                     console.error('read_drag_pasteboard failed', e)
+                    recordError('read_drag_pasteboard failed', e)
                     return
                 }
                 await runDropActions(v, planDrop(pb), activePath)
@@ -1864,9 +1870,7 @@ export function Editor(props: {
                                 // no-op'ing.
                                 if (filePathsFromTransfer(dt).length > 0) {
                                     e.preventDefault()
-                                    pushToast(
-                                        "Couldn't read that drop — drag the file itself",
-                                    )
+                                    pushFailureToast("Couldn't read that drop — drag the file itself")
                                     return true
                                 }
                                 // Paths-less case (a browser image, a link, plain text). If this is a plain

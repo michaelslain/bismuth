@@ -11,7 +11,7 @@
 import type { BaseConfig, Row, ViewConfig } from '../../../core/src/bases/types'
 import { isStoredPlaceholder } from './taskWrite'
 import { propertyNoteFor } from '../../../core/src/fileKinds'
-import { pushToast } from '../ui/toastStore'
+import { pushFailureToast } from '../ui/toastStore'
 
 export type RowEditorProps = {
     config: () => BaseConfig
@@ -63,7 +63,7 @@ export function useRowEditor(props: RowEditorProps): RowEditor {
             void import('./openRowEditor')
                 .then(m => m.openRowEditor(opts))
                 .catch(e =>
-                    pushToast(`Couldn't open editor: ${(e as Error).message}`),
+                    pushFailureToast(`Couldn't open editor: ${(e as Error).message}`, e),
                 )
         },
     }

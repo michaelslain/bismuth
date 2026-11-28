@@ -24,7 +24,7 @@ import Text from './ui/Text'
 import TextInput from './ui/TextInput'
 import { TextButton } from './ui/TextButton'
 import { api, summarizeSync } from './api'
-import { pushToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast } from './ui/ToastHost'
 import { openExternalUrl } from './appWindow'
 import type { GcalStatus } from '../../core/src/gcal'
 
@@ -48,9 +48,7 @@ export function GcalConnectModal(props: {
         try {
             await refresh()
         } catch (e) {
-            pushToast(
-                `Couldn't load Google Calendar status: ${(e as Error).message}`,
-            )
+            pushFailureToast(`Couldn't load Google Calendar status: ${(e as Error).message}`, e)
         } finally {
             setLoading(false)
         }
@@ -109,7 +107,7 @@ export function GcalConnectModal(props: {
             pushToast('Approve access in your browser, then return here…')
             await pollUntilConnected()
         } catch (e) {
-            pushToast(`Connect failed: ${(e as Error).message}`)
+            pushFailureToast(`Connect failed: ${(e as Error).message}`, e)
         } finally {
             setBusy(false)
         }
@@ -123,7 +121,7 @@ export function GcalConnectModal(props: {
             await refresh()
             pushToast('Disconnected from Google Calendar')
         } catch (e) {
-            pushToast(`Disconnect failed: ${(e as Error).message}`)
+            pushFailureToast(`Disconnect failed: ${(e as Error).message}`, e)
         } finally {
             setBusy(false)
         }
@@ -135,7 +133,7 @@ export function GcalConnectModal(props: {
         try {
             pushToast(summarizeSync(await api.gcalSync(props.basePath)))
         } catch (e) {
-            pushToast(`sync failed: ${(e as Error).message}`)
+            pushFailureToast(`sync failed: ${(e as Error).message}`, e)
         } finally {
             setBusy(false)
         }

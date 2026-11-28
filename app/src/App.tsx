@@ -61,7 +61,7 @@ import {
 import { serverErrorText } from './serverError'
 import { debounce } from './debounce'
 import TooltipHost from './ui/TooltipHost'
-import { ToastHost, pushToast, dismissToast, updateToast } from './ui/ToastHost'
+import { ToastHost, pushToast, dismissToast, updateToast, pushFailureToast } from './ui/ToastHost'
 import { copyText } from './ui/copyText'
 import {
     applyUpdateAndRelaunch,
@@ -277,6 +277,7 @@ import {
     runFirstRunHandoff,
 } from './intro/firstRunHandoff'
 import { detectAiActive as detectAi } from './ai/detectAiActive'
+import { recordError } from './recordError'
 
 // Tabs persist per-window. localStorage is shared across all same-origin windows (browser
 // windows and the desktop app's WebviewWindows alike), so a single global key made every
@@ -413,6 +414,7 @@ export default function App() {
         if (!isTauri() || !IS_MAC_PLATFORM) return
         const unlisten = watchFullscreen(setWindowFullscreen).catch(e => {
             console.error('fullscreen watch failed', e)
+            recordError('fullscreen watch failed', e)
             return () => {}
         })
         onCleanup(() => void unlisten.then(f => f()))
@@ -1332,7 +1334,7 @@ export default function App() {
         url.search = ''
         url.searchParams.set('api', apiBase())
         if (!(await openAppWindow(url.pathname + url.search)))
-            pushToast("Couldn't open a new window")
+            pushFailureToast("Couldn't open a new window")
     }
     // Open folder: a chosen folder becomes its own brain in a new window. The backend
     // spawns a sibling server pointed at the folder (process-per-vault); we open a window
@@ -1348,7 +1350,7 @@ export default function App() {
             // A cancel is silent; a FAILED picker must say so. Treating the two alike is what made
             // this command a silent no-op in a packaged build (github issue #6).
             if (picked.status === 'error') {
-                pushToast(`Couldn't open the folder picker: ${picked.message}`)
+                pushFailureToast(`Couldn't open the folder picker: ${picked.message}`)
                 return
             }
             if (picked.status === 'picked') await doOpenFolder(picked.path)
@@ -1363,14 +1365,14 @@ export default function App() {
             win.search = '' // drop any inherited ?api= before pinning the new backend
             win.searchParams.set('api', url)
             if (!(await openAppWindow(win.pathname + win.search))) {
-                pushToast("Folder server started, but the window couldn't open")
+                pushFailureToast("Folder server started, but the window couldn't open")
                 return // keep the modal open for a retry
             }
             // Remember this as the last-opened vault so the next cold launch reopens it.
             void rememberLastVault(folder)
             closeModal('folder')
         } catch (e) {
-            pushToast(`Open folder failed: ${(e as Error).message}`)
+            pushFailureToast(`Open folder failed: ${(e as Error).message}`, e)
         }
     }
     // Daemon owner picker. A small modal that lists heartbeating devices and
@@ -1458,7 +1460,7 @@ export default function App() {
         api.trustStatusCommand(command)
             .then(() => statusFeed.refresh())
             .catch(e =>
-                pushToast(`couldn't approve command: ${serverErrorText(e)}`),
+                pushFailureToast(`couldn't approve command: ${serverErrorText(e)}`, e),
             )
     }
     const gcalConnectOpen = () => modal() === 'gcal-connect'
@@ -1478,7 +1480,7 @@ export default function App() {
             await api.gcalDisconnect()
             pushToast('Disconnected from Google Calendar')
         } catch (e) {
-            pushToast(`Disconnect failed: ${(e as Error).message}`)
+            pushFailureToast(`Disconnect failed: ${(e as Error).message}`, e)
         }
     }
     // Create a blank document (.draw / .sheet) and open it. Falls back to a unique name on collision.
@@ -1633,13 +1635,13 @@ export default function App() {
             const { path } = await api.dailyNote(id)
             openFile(path)
         } catch (e) {
-            pushToast(`Daily note failed: ${(e as Error).message}`)
+            pushFailureToast(`Daily note failed: ${(e as Error).message}`, e)
         }
     }
     // Archive (permanently delete) completed/cancelled tasks. "archiveTasks" targets the
     // active note; "archiveAllTasks" sweeps the whole vault. Git retains the history.
     const archiveError = (e: unknown) =>
-        pushToast(`Archive failed: ${(e as Error).message}`)
+        pushFailureToast(`Archive failed: ${(e as Error).message}`, e)
     const archiveTasks = async () => {
         const at = activeTab()
         const fallback = at && at.root.kind === 'leaf' ? at.root.content : null
@@ -3020,9 +3022,7 @@ export default function App() {
             console.warn(
                 `task migration: blocked — a vault snapshot could not be taken: ${report.snapshotError ?? 'unknown error'}`,
             )
-            pushToast(
-                'Task syntax could not be converted — a vault snapshot failed, so nothing was changed',
-            )
+            pushFailureToast('Task syntax could not be converted — a vault snapshot failed, so nothing was changed')
             return
         }
         if (report.ran)
@@ -3038,9 +3038,7 @@ export default function App() {
                 console.warn(
                     `task migration: could not convert ${f.file}:${f.line + 1} — ${f.text}`,
                 )
-            pushToast(
-                `${plural(report.flagged.length, 'line', 'lines')} could not be converted — see the console`,
-            )
+            pushFailureToast(`${plural(report.flagged.length, 'line', 'lines')} could not be converted — see the console`)
         }
         for (const s of report.skipped)
             console.warn(

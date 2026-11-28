@@ -48,7 +48,7 @@ import {
 import { statusFromChar } from '../../../core/src/taskReorder'
 import { todayISO } from '../../../core/src/dates'
 import { api } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushToast, pushFailureToast } from '../ui/toastStore'
 import type { ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
 import { openTaskEditor } from './openTaskEditor'
 
@@ -175,9 +175,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             try {
                 await api.rowCreate(props.basePath, note)
             } catch (err) {
-                pushToast(
-                    `Could not create the task: ${err instanceof Error ? err.message : String(err)}`,
-                )
+                pushFailureToast(`Could not create the task: ${err instanceof Error ? err.message : String(err)}`, err)
                 return
             }
             let hidden = false
@@ -215,9 +213,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             // resolves an exact path exactly, same as a `[[Note]]` ref.
             dest = await appendTaskLine(targetId, body)
         } catch (err) {
-            pushToast(
-                `Could not create the task: ${err instanceof Error ? err.message : String(err)}`,
-            )
+            pushFailureToast(`Could not create the task: ${err instanceof Error ? err.message : String(err)}`, err)
             return
         }
         // Feed the scope check the path the write RETURNED, not a client-side guess.
@@ -299,9 +295,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
                 write.next ? api.rowCreate(path, write.next) : undefined,
             )
             .catch(err =>
-                pushToast(
-                    `Could not save the task: ${err instanceof Error ? err.message : String(err)}`,
-                ),
+                pushFailureToast(`Could not save the task: ${err instanceof Error ? err.message : String(err)}`, err),
             )
             .finally(() => props.onChange?.())
 

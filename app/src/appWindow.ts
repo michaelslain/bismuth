@@ -4,7 +4,7 @@
 // Both "New window" and "Open folder" go through here (the URL already carries the
 // ?api= that pins the new window to its backend).
 import { isTauri } from './platform'
-import { pushToast } from './ui/ToastHost'
+import { pushFailureToast } from './ui/ToastHost'
 import { isMacPlatform } from './platform'
 import { withWindowId } from './windowId'
 
@@ -20,6 +20,7 @@ import { withWindowId } from './windowId'
 import { classifyPickResult, type PickResult } from './pickResult'
 export { classifyPickResult, type PickResult }
 import { windowChromeOptions } from './windowChrome'
+import { recordError } from './recordError'
 export { windowChromeOptions }
 
 /**
@@ -40,6 +41,7 @@ export async function pickFolder(): Promise<PickResult> {
         return classifyPickResult({ value: res })
     } catch (e) {
         console.error('folder picker failed', e)
+        recordError('folder picker failed', e)
         return classifyPickResult({ thrown: e })
     }
 }
@@ -68,6 +70,7 @@ export async function pickFile(opts?: {
         return typeof res === 'string' ? res : null
     } catch (e) {
         console.error('file picker failed', e)
+        recordError('file picker failed', e)
         return null
     }
 }
@@ -84,6 +87,7 @@ export async function rememberLastVault(vault: string): Promise<void> {
         await invoke('set_last_vault', { vault })
     } catch (e) {
         console.error('set_last_vault failed', e)
+        recordError('set_last_vault failed', e)
     }
 }
 
@@ -100,7 +104,8 @@ export async function openExternalUrl(url: string): Promise<void> {
             return
         } catch (e) {
             console.error('openUrl failed', e)
-            pushToast("Couldn't open link — see console")
+            recordError('openUrl failed', e)
+            pushFailureToast("Couldn't open link — see console", e)
             return
         }
     }
@@ -123,6 +128,7 @@ export async function openPathInDefaultApp(absPath: string): Promise<boolean> {
         return true
     } catch (e) {
         console.error('open_path failed', e)
+        recordError('open_path failed', e)
         return false
     }
 }
@@ -139,6 +145,7 @@ export async function revealPath(absPath: string): Promise<boolean> {
         return true
     } catch (e) {
         console.error('reveal path failed', e)
+        recordError('reveal path failed', e)
         return false
     }
 }
@@ -173,13 +180,13 @@ export async function openAppWindow(
             // rather than a throw — surface it instead of failing silently.
             w.once('tauri://error', e => {
                 console.error('WebviewWindow error', e)
-                pushToast(
-                    `Couldn't open window: ${typeof e?.payload === 'string' ? e.payload : 'see console'}`,
-                )
+                recordError('WebviewWindow error', e)
+                pushFailureToast(`Couldn't open window: ${typeof e?.payload === 'string' ? e.payload : 'see console'}`, e?.payload ?? e)
             })
             return true
         } catch (e) {
             console.error('WebviewWindow failed', e)
+            recordError('WebviewWindow failed', e)
             return false
         }
     }

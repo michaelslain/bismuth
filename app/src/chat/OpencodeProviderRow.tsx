@@ -19,6 +19,7 @@ import { TextButton } from '../ui/TextButton'
 import { isConfirmKey } from '../ui/widgetKeys'
 import { api, type OpencodeAuthMethod } from '../api'
 import { openExternalUrl } from '../appWindow'
+import { recordError } from '../recordError'
 
 export type OpencodeRowState =
     | { kind: 'idle' }
@@ -60,6 +61,7 @@ const OpencodeProviderRow: Component<OpencodeProviderRowProps> = props => {
     })
 
     const fail = (e: unknown, back: OpencodeRowState) => {
+        recordError('opencode: provider', e)
         setError(e instanceof Error ? e.message : String(e))
         setState(back)
     }

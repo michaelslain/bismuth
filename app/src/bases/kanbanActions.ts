@@ -22,7 +22,7 @@ import {
     propertyType,
 } from '../../../core/src/bases/properties'
 import { api } from '../api'
-import { pushToast } from '../ui/toastStore'
+import { pushToast, pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
 import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { joinPath, parentOf } from '../fileTreeOps'
@@ -428,7 +428,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                     ? new Set(prev).add(trimmedName)
                     : prev,
             )
-            pushToast(`Add column failed: ${(e as Error).message}`)
+            pushFailureToast(`Add column failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -562,11 +562,9 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
             o.setPending(prev => rollbackPending(prev, writtenPending))
             if (columnsLanded) {
                 deps.onChange()
-                pushToast(
-                    `Rename column partially applied: ${(e as Error).message}`,
-                )
+                pushFailureToast(`Rename column partially applied: ${(e as Error).message}`, e)
             } else {
-                pushToast(`Rename column failed: ${(e as Error).message}`)
+                pushFailureToast(`Rename column failed: ${(e as Error).message}`, e)
             }
         }
     }
@@ -666,12 +664,10 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                 o.setPending(prev => rollbackPending(prev, writtenPending))
             if (columnsLanded) {
                 deps.onChange()
-                pushToast(
-                    `Delete column partially applied: ${(e as Error).message}`,
-                )
+                pushFailureToast(`Delete column partially applied: ${(e as Error).message}`, e)
                 return
             }
-            pushToast(`Delete column failed: ${(e as Error).message}`)
+            pushFailureToast(`Delete column failed: ${(e as Error).message}`, e)
         }
     }
 
@@ -902,7 +898,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                 o.setPendingAdds(prev =>
                     prev.filter(a => a.row.index !== optimistic.index),
                 )
-                pushToast(`Add card failed: ${(e as Error).message}`)
+                pushFailureToast(`Add card failed: ${(e as Error).message}`, e)
             }
             return
         }

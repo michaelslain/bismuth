@@ -13,7 +13,7 @@ import {
     type Component,
 } from 'solid-js'
 import { api } from '../api'
-import { dismissToast, pushToast } from '../ui/toastStore'
+import { dismissToast, pushToast, pushFailureToast } from '../ui/toastStore'
 import { matchesKeybinding } from '../keybindings'
 import { claimNativeDrop } from '../nativeDropRouting'
 import { pointInDropRect, type NativeDragDetail } from '../nativeDrop'
@@ -898,7 +898,7 @@ const BookView: Component<BookViewProps> = props => {
         saveCount++
         savesInFlight.set(file, (savesInFlight.get(file) ?? 0) + 1)
         api.setTranscriptPage(file, page, text)
-            .catch(e => pushToast(`couldn't save the text: ${(e as Error).message}`))
+            .catch(e => pushFailureToast(`couldn't save the text: ${(e as Error).message}`, e))
             .finally(() => {
                 const left = (savesInFlight.get(file) ?? 1) - 1
                 if (left > 0) return void savesInFlight.set(file, left)
@@ -921,7 +921,7 @@ const BookView: Component<BookViewProps> = props => {
             })
             return new Map(m).set(l.ref.file, { ...t, pages })
         })
-        api.approveTranscriptCheck(l.ref.file, page, line).catch(e => pushToast(`couldn't approve the line: ${(e as Error).message}`))
+        api.approveTranscriptCheck(l.ref.file, page, line).catch(e => pushFailureToast(`couldn't approve the line: ${(e as Error).message}`, e))
     }
     /** The scan strip a flagged line was read from, found through the page's on-device line boxes. */
     const cropOf = (key: string, line: string) => {
@@ -1376,7 +1376,7 @@ const BookView: Component<BookViewProps> = props => {
     const addStagedPaths = (at: number, paths: string[]) =>
         void Promise.all(paths.map(async p => new File([await readNativeBytes(p)], basename(p)))).then(
             files => addStaged(at, files),
-            () => pushToast("couldn't read the dropped files"),
+            () => pushFailureToast("couldn't read the dropped files"),
         )
     /** The sorter as it was before the merge: `undo merge` puts it back. */
     let beforeMerge: Staged[] = []
@@ -1415,7 +1415,7 @@ const BookView: Component<BookViewProps> = props => {
                 ),
             )
         } catch (e) {
-            pushToast((e as Error).message)
+            pushFailureToast((e as Error).message, e)
         } finally {
             setComparing(null)
         }
@@ -1516,7 +1516,7 @@ const BookView: Component<BookViewProps> = props => {
             setLeaf(0)
             closePageEditor()
         } catch (e) {
-            pushToast(`couldn't save the pages: ${(e as Error).message}`)
+            pushFailureToast(`couldn't save the pages: ${(e as Error).message}`, e)
         } finally {
             setSavingPages(false)
         }

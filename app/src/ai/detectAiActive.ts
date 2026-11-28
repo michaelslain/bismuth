@@ -1,3 +1,5 @@
+import { recordError } from '../recordError'
+
 export type DetectAiActiveDeps = {
     /** The active note's path, or null when there is no note to check. */
     path: string | null
@@ -42,10 +44,12 @@ export async function detectAiActive(deps: DetectAiActiveDeps): Promise<void> {
         pushToast(`AI-likelihood ≈ ${pct}%${detail}`)
     } catch (e) {
         dismissToast(progress)
-        pushToast(
-            (e as Error)?.name === 'TooShortError'
-                ? 'Not enough text on this page to analyze'
-                : `AI detection failed: ${(e as Error).message}`,
-        )
+        if ((e as Error)?.name === 'TooShortError')
+            pushToast('Not enough text on this page to analyze')
+        else {
+            const message = `AI detection failed: ${(e as Error).message}`
+            recordError(message, e)
+            pushToast(message)
+        }
     }
 }

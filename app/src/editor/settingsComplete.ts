@@ -38,6 +38,7 @@ import {
 import { tokenDef } from '../../../core/src/theme/designTokens'
 import { MONO_FONTS, PROSE_FONTS } from '../../../core/src/theme/fontFamilies'
 import { setGalleryOpen } from '../ui/gallery/galleryState'
+import { recordError } from '../recordError'
 
 /**
  * Completions for a value inside the `properties:` registry — the full type vocabulary
@@ -442,6 +443,7 @@ function launchGallery(view: EditorView, from: number, source: 'icons'): void {
         .catch(err => {
             setGalleryOpen(false)
             console.error('Failed to open icon gallery', err)
+            recordError('Failed to open icon gallery', err)
         })
     void source // single source today; param keeps call sites self-documenting
 }

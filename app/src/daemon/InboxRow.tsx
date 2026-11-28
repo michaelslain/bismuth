@@ -8,7 +8,7 @@ import { createSignal, Show } from 'solid-js'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 import { STATUS_COLOR, STATUS_WORD } from './daemonInboxLogic'
 import { api } from '../api'
-import { pushToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/ToastHost'
 import { relTimeISO } from '../relTime'
 import { TextButton } from '../ui/TextButton'
 import PlainButton from '../ui/PlainButton'
@@ -52,7 +52,7 @@ function InboxRow(props: InboxRowProps) {
             await api.archiveDaemonPage(props.page.path)
             props.onChanged()
         } catch (e) {
-            pushToast(`Couldn't archive: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't archive: ${(e as Error).message}`, e)
         } finally {
             setArchiving(false)
         }

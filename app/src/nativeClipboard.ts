@@ -4,6 +4,7 @@
 // Tauri command (src-tauri/src/lib.rs) reads `public.file-url` off the general pasteboard. Outside
 // Tauri (the browser build) there is no native pasteboard to ask, and the list is empty.
 import { isTauri } from './platform'
+import { recordError } from './recordError'
 
 /** Absolute paths of the files on the OS clipboard; empty outside Tauri or on any failure. */
 export async function readClipboardPaths(): Promise<string[]> {
@@ -14,6 +15,7 @@ export async function readClipboardPaths(): Promise<string[]> {
         return Array.isArray(paths) ? paths : []
     } catch (e) {
         console.error('read_clipboard_paths failed', e)
+        recordError('read_clipboard_paths failed', e)
         return []
     }
 }

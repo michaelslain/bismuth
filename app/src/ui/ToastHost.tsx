@@ -11,6 +11,7 @@ import {
     toasts,
     dismissToast,
     pushToast,
+    pushFailureToast,
     updateToast,
     type Toast,
     type ToastTone,
@@ -19,7 +20,7 @@ import {
 import CloseButton from './CloseButton'
 
 export type { Toast, ToastTone, PushToastOptions }
-export { pushToast, updateToast, dismissToast, toasts }
+export { pushToast, pushFailureToast, updateToast, dismissToast, toasts }
 
 /** Fixed top-center stack of toasts, the first one inside the top strip. Mount once near the app root.
  *

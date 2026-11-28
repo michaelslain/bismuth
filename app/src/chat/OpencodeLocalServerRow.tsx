@@ -17,6 +17,7 @@ import {
     type OpencodeAddServerResult,
     type OpencodeProviderList,
 } from '../api'
+import { recordError } from '../recordError'
 
 export type OpencodeLocalServerRowProps = {
     /** The provider list after a server was saved, for the manager to show. */
@@ -57,6 +58,7 @@ const OpencodeLocalServerRow: Component<OpencodeLocalServerRowProps> = props => 
                 setNote(`already connected as ${res.name.toLowerCase()}`)
             }
         } catch (e) {
+            recordError('opencode: local server', e)
             setError(e instanceof Error ? e.message : String(e))
         } finally {
             setBusy(false)

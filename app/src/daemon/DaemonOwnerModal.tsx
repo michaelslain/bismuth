@@ -14,7 +14,7 @@ import Text from '../ui/Text'
 import Select from '../ui/Select'
 import { TextButton } from '../ui/TextButton'
 import { api } from '../api'
-import { pushToast } from '../ui/ToastHost'
+import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import type { DeviceEntry } from '../../../core/src/daemon'
 import { relTimeISO } from '../relTime'
 
@@ -32,7 +32,7 @@ export function DaemonOwnerModal(props: { onClose: () => void }) {
             const me = devices.find(d => d.isThis)?.deviceId
             setSelected(ownerDeviceId ?? me ?? devices[0]?.deviceId ?? '')
         } catch (e) {
-            pushToast(`Couldn't load devices: ${(e as Error).message}`)
+            pushFailureToast(`Couldn't load devices: ${(e as Error).message}`, e)
         } finally {
             setLoading(false)
         }
@@ -63,7 +63,7 @@ export function DaemonOwnerModal(props: { onClose: () => void }) {
             )
             props.onClose()
         } catch (e) {
-            pushToast(`Set owner failed: ${(e as Error).message}`)
+            pushFailureToast(`Set owner failed: ${(e as Error).message}`, e)
         } finally {
             setSaving(false)
         }
