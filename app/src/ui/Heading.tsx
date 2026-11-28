@@ -23,7 +23,7 @@ export type HeadingProps = {
     level?: HeadingLevel
     /** Display step overriding the level's size: 'hero' = --fs-hero (40px), 'hero-xl' =
      *  --fs-hero-xl (48px, steps down to --fs-hero below 980px). Both: --fw-regular, line-height
-     *  1.02, letter-spacing 0, text-wrap: balance. Omit for the level's own ramp step. */
+     *  1.02, text-wrap: balance. Omit for the level's own ramp step. */
     size?: HeadingSize
     /** 'chrome' (default) emits nothing; 'prose' adds font-family: var(--prose-font). Mirrors
      *  Text. */

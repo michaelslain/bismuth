@@ -31,7 +31,6 @@ typography:
     fontSize: "24px"
     fontWeight: 600
     lineHeight: 1.4
-    letterSpacing: "-.01em"
   title:
     fontFamily: "Monaspace Xenon, ui-monospace, monospace"
     fontSize: "19px"
@@ -57,7 +56,6 @@ typography:
     fontSize: "10.5px"
     fontWeight: 500
     lineHeight: 1.4
-    letterSpacing: ".14em"
   nano:
     fontFamily: "Monaspace Xenon, ui-monospace, monospace"
     fontSize: "9.5px"
@@ -321,7 +319,7 @@ Plex, drawn beside a mono — for the part a person actually wrote. The two neve
 - **Body** (13px `--fs-body`): prose inside panels.
 - **UI** (11.5px `--fs-ui`, line-height 1.7): the workhorse. Rail, tabs, tables, menus, popovers,
   and every `[text button]`.
-- **Label / Micro** (10.5px `--fs-micro`, lowercase as written, tracked by `--ls-eyebrow`, `.14em`): eyebrows,
+- **Label / Micro** (10.5px `--fs-micro`, lowercase as written): eyebrows,
   status bar, legends. The floor: nothing in the app is set smaller, bar the one exception below.
 - **Nano** (9.5px `--fs-nano`) — **avoid.** The single sanctioned exception to the 10.5px floor:
   a calendar event chip's location line, trailing the title inside a time-grid block too dense
@@ -361,8 +359,8 @@ Text is set in exactly one of three registers, each with one size:
 
 ### The content heading ramp
 Markdown headings in every surface read `--fs-h1` … `--fs-h6`. h1/h2 are never smaller than prose,
-h3/h4 sit *at* prose size and separate by weight, h5/h6 drop into label register (caps + tracking for h5, muted for h6 — rendered note content,
-pinned by `app/src/headingRamp.test.ts`; the caps are what license dropping below body size). The ramp is relative to the user's editor size, so it holds at every setting.
+h3/h4 sit *at* prose size and separate by weight, h5/h6 drop into label register (muted ink, lowercase, untracked — rendered note content,
+pinned by `app/src/headingRamp.test.ts`; the muted ink is what licenses dropping below body size). The ramp is relative to the user's editor size, so it holds at every setting.
 
 ### Named Rules
 **The Heading-Never-Shrinks Rule.** A heading is never smaller than the prose it heads. Consume
@@ -377,9 +375,9 @@ run of written text (a card title) in the prose face; the default `chrome` stays
 characters but are one row style: same size, padding, height and dim fence tone; the code fence's
 language label is fence text in that tone. YAML keys read muted in both blocks.
 
-**The Untracked Body Rule.** Labels are widely tracked; body text is never tracked.
+**The Untracked Text Rule.** No text is tracked: labels, headings, numbers and body all sit at the font's own letter spacing. The wordmark's lettering is the one exception. (User ruling, 2026-11-27.)
 
-**The No All Caps Rule.** UI text is never uppercased: no `text-transform: uppercase`, and no text typed in capitals to get the effect. A label's case is the case it is written in. The rule governs UI **chrome**. Rendered note content is outside it: the editor's `.cm-h5`/`.cm-h6` label register (`editor/livePreview.ts`, pinned by `app/src/headingRamp.test.ts`) carries no caps either: it is **tracking (`--ls-label`) plus muted ink (`--text-muted`), in lowercase**, at the sub-body size (`--fs-h5`/`--fs-h6`, unchanged), and that register is what licenses those two sitting below body size. `--ls-eyebrow` supplies tracking alone; it never implies a case change. (User ruling, 2026-10-06.)
+**The No All Caps Rule.** UI text is never uppercased: no `text-transform: uppercase`, and no text typed in capitals to get the effect. A label's case is the case it is written in. The rule governs UI **chrome**. Rendered note content is outside it: the editor's `.cm-h5`/`.cm-h6` label register (`editor/livePreview.ts`, pinned by `app/src/headingRamp.test.ts`) carries no caps either: it is **muted ink (`--text-muted`), in lowercase and untracked**, at the sub-body size (`--fs-h5`/`--fs-h6`), and that register is what licenses those two sitting below body size.
 
 ## Layout
 

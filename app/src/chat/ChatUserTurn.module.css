@@ -1,7 +1,6 @@
 /* ChatUserTurn.module.css — ChatUserTurn.tsx is the ONLY importer. Moved verbatim from
    ChatTranscript.module.css. A QUEUED turn is not dimmed (no state is shown by opacity): its text
-   goes --text-muted through ChatTextBubble's `muted`, and its "queued" label is the eyebrow
-   register. The --chat-column reading column itself lives in ChatTurnColumn
+   goes --text-muted through ChatTextBubble's `muted`, and its "queued" label is micro muted Text. The --chat-column reading column itself lives in ChatTurnColumn
    (composed in the .tsx) — this rule only adds the turn's own flex layout on top of it. */
 .chat-msg {
     display: flex;

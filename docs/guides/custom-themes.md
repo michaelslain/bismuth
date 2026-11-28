@@ -86,7 +86,7 @@ The result is the paper palette with a violet accent, square card corners and `c
 
 ## Find the token to change
 
-Run `bismuth theme tokens --group <group>`, or read [the tokens reference](../settings/tokens.md). The groups are `surface`, `text`, `accent`, `graph`, `category`, `semantic`, `state`, `effect`, `callout`, `font`, `type-scale`, `weight`, `line-height`, `tracking`, `spacing`, `size`, `radius`, `rule`, `motion`, `popover` and `cursor`.
+Run `bismuth theme tokens --group <group>`, or read [the tokens reference](../settings/tokens.md). The groups are `surface`, `text`, `accent`, `graph`, `category`, `semantic`, `state`, `effect`, `callout`, `font`, `type-scale`, `weight`, `line-height`, `spacing`, `size`, `radius`, `rule`, `motion`, `popover` and `cursor`.
 
 Tokens that most themes touch:
 

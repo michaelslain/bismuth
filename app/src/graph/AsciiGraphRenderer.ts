@@ -51,7 +51,6 @@ import {
     clusterLabelText,
     clusterLevelAlphas,
     computeAlwaysOnSet,
-    eyebrowWidthCells,
     FILE_LABEL_FADE_SPAN,
     fileLabelAlpha,
     fileLabelBudget,
@@ -322,7 +321,6 @@ const GROUP_EDGE_ALPHA_MIN = 0.55
  *  the same "one path per alpha tier" discipline strokeEdges() uses for member edges. */
 const GROUP_ALPHA_STEPS = 24
 const HIT_RADIUS_CELLS = 2 // cells searched outward from the cursor for a node
-const CLUSTER_LABEL_TRACKING_EM = 0.14 // tokens/typography.css --ls-eyebrow, applied via ctx.letterSpacing
 
 // VECTOR EDGE STROKING (see strokeEdges()) — the pre-redesign CanvasGraphRenderer's edge appearance,
 // ported onto this field's camera/culling instead of drawn as grid characters.
@@ -612,10 +610,9 @@ interface LabelDraw {
     color: string
     accent: boolean
     alpha: number // crossfade multiplier — forced file labels and cluster names ignore this differently (see paint())
-    eyebrow?: boolean // cluster name: uppercase + tracked, drawn at full brightness × alpha
-    // Real drawn width in cells (eyebrowWidthCells for a tracked cluster name, plain text.length for a
-    // file label) — the SAME span the occupancy reservation used, so debug/QA instrumentation
-    // (window.__asciiGraphStats) can check for overlaps without recomputing tracking math.
+    eyebrow?: boolean // cluster name, drawn at full brightness × alpha
+    // Drawn width in cells (the text length) — the SAME span the occupancy reservation used, so
+    // debug/QA instrumentation (window.__asciiGraphStats) can check for overlaps.
     widthCells: number
 }
 
@@ -4075,17 +4072,9 @@ export class AsciiGraphRenderer implements GraphRenderer {
                 ),
             )
             const len = text.length
-            // The tracked (ctx.letterSpacing) draw is wider on screen than `len` cells — reserve the REAL
-            // drawn width (eyebrowWidthCells), not `len`, so a neighbouring label can never be painted
-            // over by the extra sub-cell tracking gap (the "soup" bug). Reservation range and the
-            // free-space check below share the exact same [col-1, col+wCells] bounds — that identity is
-            // what makes overlap impossible, not just unlikely.
-            const wCells = eyebrowWidthCells(
-                len,
-                CLUSTER_LABEL_TRACKING_EM,
-                this.fontPx,
-                this.cellW,
-            )
+            // Reservation range and the free-space check below share the exact same [col-1, col+wCells]
+            // bounds — that identity is what makes overlap impossible, not just unlikely.
+            const wCells = len
             // A label wider than the ENTIRE grid can never fit, on-grid anchor or not — the clamp below
             // only relocates an on-grid label within the grid, it doesn't shrink one, so feeding it a label
             // wider than `m.cols` just parks it at column 0 and lets it spill out the right edge anyway (a
@@ -4171,14 +4160,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
             let row = ev.row + ev.drawnRowR + 1
             if (row >= m.rows) row = ev.row - ev.drawnRowR - 1
             if (row < 0 || row >= m.rows) continue
-            // Reserve the REAL drawn width (tracking included), not the raw char count — see
-            // layoutClusterNames' comment. Reservation and the free-space check share identical bounds.
-            const wCells = eyebrowWidthCells(
-                len,
-                CLUSTER_LABEL_TRACKING_EM,
-                this.fontPx,
-                this.cellW,
-            )
+            // Reservation and the free-space check share identical bounds — see layoutClusterNames.
+            const wCells = len
             // Same guard as layoutClusterNames above: a label wider than the whole grid can't be shrunk by
             // the on-grid clamp below, only relocated within it — fed one anyway it parks at column 0 and
             // spills past the right edge (a small/split pane's field swallowed by one oversized name).
@@ -4459,10 +4442,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
             flush()
         }
 
-        // Labels last, each on a per-GLYPH ground halo — never an opaque plate. Cluster (eyebrow) names
-        // borrow the pinned cell letterSpacing for real `--ls-eyebrow` tracking, then hand it back so the
-        // next frame's field glyphs (drawn at the top of THIS function, before labels) still land exactly
-        // on their cells.
+        // Labels last, each on a per-GLYPH ground halo — never an opaque plate. Every label keeps the
+        // pinned cell letterSpacing, so it lands on the same cells the field glyphs do.
         //
         // WHY A HALO AND NOT A RECT ("it splits"). This used to be
         //
@@ -4497,7 +4478,6 @@ export class AsciiGraphRenderer implements GraphRenderer {
         const ctxLS = ctx as CanvasRenderingContext2D & {
             letterSpacing?: string
         }
-        const eyebrowLS = `${(this.fontPx * CLUSTER_LABEL_TRACKING_EM).toFixed(2)}px`
         const prevJoin = ctx.lineJoin,
             prevCap = ctx.lineCap,
             prevW = ctx.lineWidth
@@ -4510,10 +4490,6 @@ export class AsciiGraphRenderer implements GraphRenderer {
             const x = m.padX + l.col * m.cellW
             const y = m.padY + l.row * m.cellH
             ctx.globalAlpha = (l.eyebrow ? 1 : l.accent ? 1 : 0.9) * l.alpha
-            if (this.letterSpacingSupported)
-                ctxLS.letterSpacing = l.eyebrow
-                    ? eyebrowLS
-                    : this.pinnedLetterSpacing
             ctx.strokeStyle = this.groundColor
             ctx.strokeText(l.text, x, y + m.cellH / 2)
             ctx.fillStyle = l.color // already a resolved CSS colour string — see LabelDraw's doc

@@ -320,8 +320,7 @@ function calendarCss(t: ThemePalette): string {
   /* month — minmax(0,1fr) (not bare 1fr) so a long nowrap event chip can't force a
      column wider than 1/7 and overflow/clip the grid; cells shrink + ellipsize instead. */
   .exp-cal-names { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .exp-cal-dayname { padding: 0.35rem 0.5rem; font-size: 0.72rem; text-transform: uppercase;
-    letter-spacing: 0.04em; color: ${t.muted}; border-bottom: 1px solid ${t.border}; min-width: 0; }
+  .exp-cal-dayname { padding: 0.35rem 0.5rem; font-size: 0.72rem; color: ${t.muted}; border-bottom: 1px solid ${t.border}; min-width: 0; }
   .exp-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .exp-cal-cell { min-height: 92px; min-width: 0; overflow: hidden; border-right: 1px solid ${t.border};
     border-bottom: 1px solid ${t.border}; padding: 3px 4px 5px; background: ${t.cell}; }

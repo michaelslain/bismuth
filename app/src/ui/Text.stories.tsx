@@ -7,8 +7,8 @@
 // Props: as ('p' default | 'span' | 'div'), size ('micro' | 'ui' | 'body' default | 'body-lg' |
 // 'lead' | 'title' — global.css's `ui/ui.css` section's fixed --fs-* scale), tone ('default' | 'muted' |
 // 'faint' | 'danger' | 'accent' | 'warning'), weight
-// ('regular' default | 'medium' | 'bold'), truncate (one line + ellipsis), eyebrow (the tracked
-// section-label register), class, children.
+// ('regular' default | 'medium' | 'bold'), truncate (one line + ellipsis), class,
+// children.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import type { JSX } from 'solid-js'
 import { expect } from 'storybook/test'
@@ -34,7 +34,6 @@ const meta = {
             control: 'inline-radio',
             options: ['regular', 'medium', 'bold'],
         },
-        eyebrow: { control: 'boolean' },
         children: { control: 'text' },
     },
     args: {
@@ -42,7 +41,6 @@ const meta = {
         size: 'body',
         tone: 'default',
         weight: 'regular',
-        eyebrow: false,
         truncate: false,
         children:
             'The quick brown fox jumps over the lazy dog — note prose in a panel.',
@@ -183,23 +181,6 @@ export const Italic: Story = {
     ),
 }
 
-/** The tracked "section label" register — the pattern already hand-rolled as
- *  DaemonList.module.css's .daemon-section-head (micro + faint + regular). eyebrow adds ONLY the
- *  letter-spacing — never uppercase, never bold (nothing in the system's eyebrow is bold); tone
- *  and size stay explicit props. */
-export const Eyebrow: Story = {
-    render: () => (
-        <Stack>
-            <Text eyebrow size="micro" tone="faint">
-                Section label
-            </Text>
-            <Text eyebrow size="ui" tone="muted">
-                Panel title, at ui size
-            </Text>
-        </Stack>
-    ),
-}
-
 /** `register` — 'chrome' (default) leaves the ambient --ui-font-stack, 'prose' switches ONLY
  *  the font-family to --prose-font (Libron by default); size/tone/weight stay independent props. See
  *  DESIGN.md's register rule: prose is what a person WROTE, mechanism/data stays mono. */
@@ -319,11 +300,6 @@ export const AllVariants: Story = {
                 <Text weight="regular">regular</Text>
                 <Text weight="medium">medium</Text>
                 <Text weight="bold">bold</Text>
-            </Row>
-            <Row label="eyebrow">
-                <Text eyebrow size="micro" tone="faint">
-                    eyebrow
-                </Text>
             </Row>
         </Stack>
     ),

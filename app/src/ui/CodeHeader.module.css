@@ -13,5 +13,4 @@
 /* The same tone as a frontmatter `---`: the label IS the fence. */
 .lang {
     color: var(--fence-ink);
-    letter-spacing: 0.04em;
 }

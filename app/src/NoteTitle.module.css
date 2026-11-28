@@ -55,7 +55,7 @@
   display: none;
 }
 
-/* Editable title text — mono prose font, --fs-display / weight 600 / --ls-display tracking.
+/* Editable title text — mono prose font, --fs-display / weight 600.
    Borderless until focused so it reads as a heading. A <textarea> (not <input>)
    so long titles wrap onto multiple lines instead of being clipped; its height
    is auto-grown to fit the content in JS (see NoteTitle.tsx). */
@@ -70,7 +70,6 @@
   font-size: var(--fs-display);
   font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
-  letter-spacing: var(--ls-display);
   /* Floor the height at one line (one --lh-tight line box) so the JS autosize can never
      collapse the title to a clipped sliver if it measures scrollHeight before layout/font are
      ready — e.g. when CodeMirror virtualizes this block widget back into view on a long note

@@ -450,8 +450,8 @@ describe('exported headings follow the app scale (editor/livePreview.ts + tokens
     }
 
     test('h5 and h6 change REGISTER rather than just shrinking', () => {
-        // The app's own comment: drop the tracking + muted ink and h5 becomes small body text.
-        // THE REGISTER IS LABEL TRACKING PLUS MUTED INK, IN LOWERCASE — the same register
+        // The app's own comment: drop the muted ink and h5 becomes small body text.
+        // THE REGISTER IS MUTED INK, IN LOWERCASE, WITH NO TRACKING — the same register
         // `.cm-h5`/`.cm-h6` carry in editor/livePreview.ts, so an export reads like the editor it
         // came from. This used to pin `text-transform: uppercase`, which put the ramp invariant
         // and the no-all-caps rule in direct contradiction: the caps are now asserted NEGATIVELY
@@ -462,7 +462,7 @@ describe('exported headings follow the app scale (editor/livePreview.ts + tokens
         for (const tag of ['h5', 'h6']) {
             const rule = new RegExp(`\\b${tag} \\{[^}]*\\}`).exec(css)?.[0] ?? ''
             expect(rule, `${tag} emitted no rule to grade`).toContain('font-size')
-            expect(rule).toMatch(/letter-spacing:\s*[\d.]+em/)
+            expect(rule).not.toContain('letter-spacing')
             expect(rule).toContain(`color: ${DEFAULT_PALETTE.dark.muted}`)
             expect(rule).not.toContain('text-transform')
         }
@@ -493,13 +493,8 @@ describe('exported headings follow the app scale (editor/livePreview.ts + tokens
         expect(checked).toBe(576)
     })
 
-    test('tracking stays in em, so it scales with each heading rather than freezing', () => {
-        // Resolving an em against a probe element resolves it against the PROBE's font size, not
-        // the heading's. That shipped once as letter-spacing: 6px on h5/h6, ~7x the app's real
-        // tracking and identical at every font size.
-        const css = emit(10, 1.25)
-        expect(/h1 \{[^}]*letter-spacing:\s*-?[\d.]+em/.test(css)).toBe(true)
-        expect(/h5 \{[^}]*letter-spacing:\s*[\d.]+em/.test(css)).toBe(true)
+    test('no heading carries letter spacing', () => {
+        expect(emit(10, 1.25)).not.toContain('letter-spacing')
     })
 })
 

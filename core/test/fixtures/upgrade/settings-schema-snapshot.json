@@ -1253,36 +1253,6 @@
     "max": null,
     "required": false
   },
-  "appearance.tokens.ls-display": {
-    "type": {
-      "kind": "token",
-      "token": "ls-display"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
-  "appearance.tokens.ls-eyebrow": {
-    "type": {
-      "kind": "token",
-      "token": "ls-eyebrow"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
-  "appearance.tokens.ls-label": {
-    "type": {
-      "kind": "token",
-      "token": "ls-label"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
   "appearance.tokens.map-coast": {
     "type": {
       "kind": "token",

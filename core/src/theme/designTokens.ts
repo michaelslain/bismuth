@@ -42,7 +42,6 @@ export type TokenGroup =
     | 'type-scale'
     | 'weight'
     | 'line-height'
-    | 'tracking'
     | 'spacing'
     | 'size'
     | 'radius'
@@ -77,7 +76,6 @@ export const TOKEN_GROUPS: readonly TokenGroup[] = [
     'type-scale',
     'weight',
     'line-height',
-    'tracking',
     'spacing',
     'size',
     'radius',
@@ -288,13 +286,6 @@ const LINE_HEIGHT: TokenDef[] = [
     lineHeight('prose-line-height', 'number', '1.25', 'Note prose line height, 0.8 to 1.8. Also set by editor.lineHeight.', { setting: 'editor.lineHeight' }),
 ]
 
-const tracking = grp('tracking')
-const TRACKING: TokenDef[] = [
-    tracking('ls-eyebrow', 'length', '.14em', 'Letter spacing of eyebrow labels.'),
-    tracking('ls-label', 'length', '.06em', 'Letter spacing of small labels.'),
-    tracking('ls-display', 'length', '-.01em', 'Letter spacing of display text.'),
-]
-
 const spacing = grp('spacing')
 const SPACING: TokenDef[] = [
     spacing('sp-1', 'length', '2px', 'Spacing step 1.'),
@@ -403,7 +394,6 @@ export const DESIGN_TOKENS: readonly TokenDef[] = [
     ...TYPE_SCALE,
     ...WEIGHT,
     ...LINE_HEIGHT,
-    ...TRACKING,
     ...SPACING,
     ...SIZE,
     ...RADIUS,

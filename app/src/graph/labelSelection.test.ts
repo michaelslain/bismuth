@@ -10,7 +10,6 @@ import {
     CLUSTER_LABEL_MAX_CHARS,
     CLUSTER_LABEL_MIN_BUDGET,
     CLUSTER_LABEL_ROWS_PER_LABEL,
-    eyebrowWidthCells,
     clusterLevelAlphas,
     levelBoundaries,
     FILE_LABEL_REVEAL_T,
@@ -199,16 +198,16 @@ describe('fileLabelAlpha / clusterLabelAlpha', () => {
 })
 
 describe('clusterLabelText', () => {
-    it('upper-cases the community name', () => {
-        expect(clusterLabelText('reading list')).toBe('READING LIST')
+    it('keeps the case the community name is written in', () => {
+        expect(clusterLabelText('reading list')).toBe('reading list')
     })
 
-    it('is a no-op on an already-uppercase name', () => {
+    it('leaves an upper-case name as written', () => {
         expect(clusterLabelText('PROJECTS')).toBe('PROJECTS')
     })
 
-    it('leaves a name at/under the cap unchanged besides casing', () => {
-        expect(clusterLabelText('reading')).toBe('READING')
+    it('leaves a name at/under the cap unchanged', () => {
+        expect(clusterLabelText('reading')).toBe('reading')
         const exact = 'A'.repeat(CLUSTER_LABEL_MAX_CHARS)
         expect(clusterLabelText(exact)).toBe(exact)
     })
@@ -217,11 +216,11 @@ describe('clusterLabelText', () => {
         const long = 'A Very Long Cluster Name About Reading'
         const capped = clusterLabelText(long)
         expect(capped.length).toBeLessThanOrEqual(CLUSTER_LABEL_MAX_CHARS)
-        expect(capped).toBe('A VERY LONG CLUSTER')
+        expect(capped).toBe('A Very Long Cluster')
         expect(capped.endsWith('..')).toBe(false)
         // Every dropped trailing word is dropped WHOLE — the cut never lands inside a word.
         expect(
-            'A VERY LONG CLUSTER NAME ABOUT READING'.startsWith(capped),
+            long.startsWith(capped),
         ).toBe(true)
     })
 
@@ -235,7 +234,7 @@ describe('clusterLabelText', () => {
 
     it('renders a single word whole when it alone exceeds the cap (rare)', () => {
         const capped = clusterLabelText('Supercalifragilisticexpialidocious')
-        expect(capped).toBe('SUPERCALIFRAGILISTICEXPIALIDOCIOUS')
+        expect(capped).toBe('Supercalifragilisticexpialidocious')
         expect(capped.length).toBeGreaterThan(CLUSTER_LABEL_MAX_CHARS)
     })
 
@@ -247,37 +246,8 @@ describe('clusterLabelText', () => {
     it('respects a custom maxChars, still cutting at a word boundary with no ellipsis', () => {
         const capped = clusterLabelText('Reading List Projects', 10)
         expect(capped.length).toBeLessThanOrEqual(10)
-        expect(capped).toBe('READING')
+        expect(capped).toBe('Reading')
         expect(capped.endsWith('..')).toBe(false)
-    })
-})
-
-describe('eyebrowWidthCells', () => {
-    it("matches the design's reference numbers: 20 chars at 0.14em/11.5px/6.3px cell -> 26", () => {
-        expect(eyebrowWidthCells(20, 0.14, 11.5, 6.3)).toBe(26)
-    })
-
-    it('is monotone (non-decreasing) in len', () => {
-        let prev = 0
-        for (let len = 1; len <= 30; len++) {
-            const w = eyebrowWidthCells(len, 0.14, 11.5, 6.3)
-            expect(w).toBeGreaterThanOrEqual(prev)
-            prev = w
-        }
-    })
-
-    it('is always >= len (tracking only ever widens, never narrows)', () => {
-        expect(eyebrowWidthCells(10, 0, 11.5, 6.3)).toBeGreaterThanOrEqual(10)
-        expect(eyebrowWidthCells(10, 0.14, 11.5, 6.3)).toBeGreaterThanOrEqual(
-            10,
-        )
-        expect(eyebrowWidthCells(0, 0.14, 11.5, 6.3)).toBeGreaterThanOrEqual(0)
-    })
-
-    it('falls back to len for a degenerate cellW', () => {
-        expect(eyebrowWidthCells(20, 0.14, 11.5, 0)).toBe(20)
-        expect(eyebrowWidthCells(20, 0.14, 11.5, -1)).toBe(20)
-        expect(eyebrowWidthCells(20, 0.14, 11.5, NaN)).toBe(20)
     })
 })
 

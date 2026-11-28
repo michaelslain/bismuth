@@ -1,6 +1,6 @@
 /* app/src/ui/Text.module.css — the body/prose text primitive (see Text.tsx). Sizes, weights
    and line-heights read the FIXED type scale already defined once in global.css's `ui/ui.css`
-   section's :root block (--fs-*, --fw-*, --lh-*, --ls-eyebrow — transcribed from
+   section's :root block (--fs-*, --fw-*, --lh-* — transcribed from
    bismuth-design/ascii/design-system/tokens/typography.css) — nothing here is a new number.
 
    No font-family here on purpose: the app sets the interface font once, at the shell root
@@ -55,24 +55,6 @@
 
 /* ── italic — replaces a bare <em>; weight stays its own prop ── */
 .text--italic { font-style: italic; }
-
-/* ── eyebrow — the uppercase, tracked "section label" register already hand-rolled per call
-   site as DaemonList.module.css's .daemon-section-head and GraphView.module.css's
-   .graph-card-h. Structural only: it does not imply a tone or weight, because the two existing
-   uses disagree (the daemon/graph heads are faint + regular; ui.css's own
-   .ui-empty-block h2 eyebrow is --fg + bold) — pass tone/weight explicitly alongside it. The
-   daemon list's own comment states the more common invariant: "nothing in the system's eyebrow
-   is bold" — size="micro" tone="faint" (the default weight) is that usual combination. */
-.text--eyebrow {
-  /* TRACKING ONLY — deliberately NOT `text-transform: uppercase`, even though "eyebrow" implies it
-     in most design systems and this file's own prose said so before. NO call site in this app was
-     ever uppercase: .daemon-section-head set font-size, letter-spacing, weight and colour and no
-     transform, and .graph-card-h is margin-only. Adding it here rendered the daemon sidebar's
-     "Crons"/"Processes" heads as "CRONS"/"PROCESSES" — a visible restyle nobody asked for, produced
-     by trusting a comment over the rules it described. A primitive extracted from existing code must
-     describe what that code DOES; a call site wanting uppercase can pass it itself. */
-  letter-spacing: var(--ls-eyebrow);
-}
 
 /* ── register — what a person WROTE (DESIGN.md's register rule) vs mechanism/data, which
    stays --ui-font-stack by default. ONLY the family changes; size/tone/weight are untouched

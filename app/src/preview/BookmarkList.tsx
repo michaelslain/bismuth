@@ -24,7 +24,7 @@ export type BookmarkListProps = {
 const BookmarkList: Component<BookmarkListProps> = props => (
     <section class={[styles.section, props.class].filter(Boolean).join(' ')} aria-label="Bookmarks">
         <div class={styles.head}>
-            <Text as="span" size="micro" tone="muted" eyebrow>
+            <Text as="span" size="micro" tone="muted">
                 bookmarks
             </Text>
             <IconButton icon="Plus" label="Bookmark this page" size="sm" disabled={!props.ready} onClick={() => props.onAdd()} />

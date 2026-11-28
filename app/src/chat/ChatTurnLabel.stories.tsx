@@ -1,7 +1,7 @@
 // Visual spec for <ChatTurnLabel> — the quiet speaker label above a turn. Covers Acceptance
 // ("Turn labels are lowercase … in the same head style as the daemon panels") and the regression
 // it caught: a capitalized persona name (the default "Claude") reaching the DOM as-is because
-// Text's `eyebrow` register deliberately never applies a CSS case transform.
+// Text never applies a CSS case transform.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
 import ChatTurnLabel from './ChatTurnLabel'

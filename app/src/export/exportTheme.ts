@@ -63,8 +63,6 @@ export const DEFAULT_TYPE_SCALE: TypeScale = {
     stepBodyPx: 13,
     headingWeight: [600, 600, 600, 500, 500, 500],
     lhTight: 1.4,
-    lsDisplay: '-0.01em',
-    lsLabel: '0.06em',
 }
 
 function paletteFromScope(theme: ExportTheme): ThemePalette {

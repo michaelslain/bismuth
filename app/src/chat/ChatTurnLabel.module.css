@@ -1,5 +1,5 @@
 /* ChatTurnLabel.module.css — ChatTurnLabel.tsx is the ONLY importer. Layout only; the typography
-   (size/tracking/color) is Text's `eyebrow` register (ui/Text.module.css), the same one
+   (size/color) comes from Text's `size`/`tone` props (ui/Text.module.css), the same ones
    DaemonPanel's title uses — this file never sets font-size/weight/letter-spacing/color itself. */
 .chat-turn-label {
     position: relative;

@@ -1864,8 +1864,7 @@ export const livePreview = [
         // use: on the CURSOR line a list item's literal leading indent is hidden with this same
         // mark (see the `hide.range(line.from, …)` calls above), so a drag anchored on a nested
         // bullet puts the selection's endpoint exactly inside one.
-        // `font-size: 0` keeps the run in layout (measurable positions) at zero width — every
-        // letter-spacing token in this theme is em-relative, so it collapses to 0 too, and line
+        // `font-size: 0` keeps the run in layout (measurable positions) at zero width — and line
         // heights, tops and text x-positions are byte-identical to display:none.
         // `visibility: hidden` states the actual intent — present in layout, never painted — and
         // is what keeps a deliberately zero-advance run classified as hidden rather than as
@@ -1956,12 +1955,11 @@ export const livePreview = [
             color: 'var(--fg)',
         },
         // Headings sit off the fixed type scale (ASCII redesign), not em-multipliers off the
-        // note title's serif-era size — a modest ramp, weight 500/600, no tracking below h1.
+        // note title's serif-era size — a modest ramp, weight 500/600, no tracking.
         '.cm-h1': {
             'font-size': 'var(--fs-h1)',
             'font-weight': 'var(--fw-h1)',
             'line-height': 'var(--lh-tight)',
-            'letter-spacing': 'var(--ls-display)',
         },
         '.cm-h2': {
             'font-size': 'var(--fs-h2)',
@@ -1980,14 +1978,9 @@ export const livePreview = [
             'font-size': 'var(--fs-h5)',
             'font-weight': 'var(--fw-h5)',
             // h5/h6 are the only levels that sit BELOW body size, and they earn it by changing
-            // register rather than just shrinking — a label, not a stunted heading. The register
-            // is TRACKING + MUTED INK, in lowercase: the no-all-caps rule applies to real UI text
-            // and a heading is real UI text, so `text-transform: uppercase` is gone from both
-            // levels. Neither --fs-h5 nor --fs-h6 moved, so the ramp is unchanged and
-            // `headingRamp.test.ts` now pins the register it actually carries (--ls-label plus a
-            // muted colour) instead of the case. Drop these two declarations and h5 becomes
-            // unjustified small body text.
-            'letter-spacing': 'var(--ls-label)',
+            // register rather than just shrinking: muted ink, in lowercase, so they read as a label
+            // rather than a stunted heading. `headingRamp.test.ts` pins the muted colour; drop it and
+            // h5 becomes unjustified small body text.
             color: 'var(--text-muted)',
         },
         '.cm-h6': {
@@ -1996,7 +1989,6 @@ export const livePreview = [
             // Same label register as h5 above. The muted ink replaces the old `opacity: 0.85`,
             // which was a second dimming on top of a colour that already says "label"
             // (DESIGN.md:426-428 wants ink, not opacity).
-            'letter-spacing': 'var(--ls-label)',
             color: 'var(--text-muted)',
         },
         // `position: relative` + the right padding hold the quote's copy button (QuoteCopyWidget):

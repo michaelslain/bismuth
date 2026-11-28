@@ -101,10 +101,6 @@ export interface TypeScale {
     headingWeight: [number, number, number, number, number, number]
     /** --lh-tight: the ratio h1/h2 use instead of the prose leading. */
     lhTight: number
-    /** --ls-display, applied to h1. Kept in its authored unit (em), never resolved to px. */
-    lsDisplay: string
-    /** --ls-label, the tracking that puts h5/h6 in a label register alongside uppercase. */
-    lsLabel: string
 }
 
 /** The app's ramp, applied to whatever body size a document is actually set in. Mirrors

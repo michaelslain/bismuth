@@ -92,7 +92,7 @@ const ChatSessionProbe: Component<ChatSessionProbeProps> = props => {
             class={[styles.probe, props.class].filter(Boolean).join(' ')}
             data-testid="chat-session-probe"
         >
-            <Text size="micro" tone="muted" eyebrow>
+            <Text size="micro" tone="muted">
                 <Show when={props.session} fallback="session not retained">
                     {session => `session ${session().chatId}`}
                 </Show>

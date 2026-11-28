@@ -37,7 +37,6 @@
     color: var(--fg);
     font-size: var(--fs-ui);
     font-weight: var(--fw-bold);
-    letter-spacing: 0;
     text-transform: lowercase;
 }
 .range-text {

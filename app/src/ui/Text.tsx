@@ -37,12 +37,6 @@ export type TextProps = {
     /** Shorthand for size, tone and weight all 'inherit': the Text only swaps the tag in and
      *  takes its whole look from the parent rule. An explicit size/tone/weight still wins. */
     inherit?: boolean
-    /** The uppercase, tracked "section label" register (--ls-eyebrow) already hand-rolled
-     *  per call site as DaemonList.module.css's .daemon-section-head and
-     *  GraphView.module.css's .graph-card-h. Structural only — pass `size="micro"` and a
-     *  `tone` alongside it; see Text.module.css for why eyebrow itself stays silent on
-     *  tone/weight. */
-    eyebrow?: boolean
     /** One line, cut off with an ellipsis: `white-space: nowrap; overflow: hidden;
      *  text-overflow: ellipsis; min-width: 0`. The `min-width: 0` is what makes it work in a
      *  flex row — a bare text child there is an anonymous flex item whose automatic min-width
@@ -69,7 +63,6 @@ function textClass(props: TextProps): string {
         size !== 'inherit' ? styles[`text--${size}`] : '',
         tone !== 'inherit' ? styles[`text--${tone}`] : '',
         weight !== 'inherit' ? styles[`text--${weight}`] : '',
-        props.eyebrow ? styles['text--eyebrow'] : '',
         props.italic ? styles['text--italic'] : '',
         props.truncate ? styles['text--truncate'] : '',
         props.register === 'prose' ? styles['text--prose'] : '',
@@ -81,8 +74,8 @@ function textClass(props: TextProps): string {
 
 /**
  * The body/prose text primitive. Pages should never write a raw `<p>`, `<span>`, or a `<div>`
- * standing in for one — this is what those become. Variants are props (size/tone/weight/
- * eyebrow), not separate components; see Text.module.css for where each token comes from.
+ * standing in for one — this is what those become. Variants are props (size/tone/weight),
+ * not separate components; see Text.module.css for where each token comes from.
  * Every other HTML attribute (title, style, classList, onClick, aria-*, data-*, id, role) and
  * `ref` pass through untouched onto the rendered element.
  */
@@ -93,7 +86,6 @@ const Text: Component<TextProps> = props => {
         'tone',
         'weight',
         'inherit',
-        'eyebrow',
         'italic',
         'truncate',
         'register',

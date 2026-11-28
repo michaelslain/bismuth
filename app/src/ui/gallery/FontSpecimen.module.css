@@ -43,8 +43,6 @@
 .label {
     margin: 0;
     font-size: var(--fs-micro, 10.5px);
-    letter-spacing: var(--ls-eyebrow, 0.14em);
-    text-transform: uppercase;
     color: var(--faint);
     font-weight: var(--fw-bold, 600);
 }
@@ -95,8 +93,6 @@
 
 .compareTag {
     font-size: var(--fs-micro, 10.5px);
-    letter-spacing: var(--ls-label, 0.06em);
-    text-transform: uppercase;
     color: var(--accent);
 }
 

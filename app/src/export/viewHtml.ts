@@ -169,7 +169,7 @@ function fieldCss(t: ThemePalette): string {
   .exp-flabel { color: ${t.muted}; min-width: 6.5em; flex: 0 0 auto; }
   .exp-fval { color: ${t.fg}; }
   .exp-fval a { color: ${t.accent}; }
-  .exp-group { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  .exp-group { font-size: 0.78rem; font-weight: 600;
     margin: 1.2rem 0 0.5rem; }
   .exp-cardfields { display: flex; flex-direction: column; gap: 1px; }
   .exp-empty { color: ${t.muted}; font-size: 0.9rem; font-style: italic; }`

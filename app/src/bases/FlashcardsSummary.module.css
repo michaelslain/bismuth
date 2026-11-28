@@ -10,9 +10,8 @@
    EmptyState). Doubled (`.fc-empty-title.fc-empty-title` etc.): EmptyState.module.css's remaining
    `:global(.ui-empty-block) h2`/`:global(.ui-empty)` bridge rules (kept for DaemonPanel) are a
    DESCENDANT selector off a foreign root class — (0,1,1)/(0,1,0) — which otherwise silently wins the
-   italic/color/weight fight over a plain single-class prop rule. `.fc-empty-title` deliberately does
-   NOT set `text-transform`/`letter-spacing` — those fall through from the bridge's own
-   `uppercase`/`var(--ls-eyebrow)` (the pre-existing eyebrow-style heading look). */
+   italic/color/weight fight over a plain single-class prop rule. `.fc-empty-title` sets no
+   `text-transform`: nothing in EmptyState uppercases, so the title reads as written. */
 
 .done { display: flex; flex-direction: column; align-items: center; gap: var(--sp-6); text-align: center; margin: auto; }
 .good-text { color: var(--success); } /* a status ("done well"), so the status token, not a category hue */

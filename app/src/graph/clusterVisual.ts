@@ -346,7 +346,8 @@ const DANGLING_WORDS = new Set([
 
 /**
  * Drop trailing dangling words, repeatedly ("THE LOSS IN THE" loses both "IN" and the second "THE").
- * Never returns empty: a name made only of such words keeps its first word. Ported verbatim from
+ * Matches in any case, since a label keeps the case its name is written in. Never returns empty: a
+ * name made only of such words keeps its first word. Adapted from
  * `trimDanglingWord` (CanvasGraphRenderer.ts:313-317).
  *
  * Note: the brief that commissioned this module suggested a `(text, maxWidth, measure)` signature.
@@ -358,7 +359,7 @@ const DANGLING_WORDS = new Set([
  */
 export function trimDanglingWord(text: string): string {
     const words = text.split(/\s+/).filter(Boolean)
-    while (words.length > 1 && DANGLING_WORDS.has(words[words.length - 1]))
+    while (words.length > 1 && DANGLING_WORDS.has(words[words.length - 1]!.toUpperCase()))
         words.pop()
     return words.join(' ')
 }

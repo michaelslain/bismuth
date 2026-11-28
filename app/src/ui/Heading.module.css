@@ -1,7 +1,7 @@
 /* app/src/ui/Heading.module.css — section-title primitive (see Heading.tsx). The h1..h6 ramp
    below is not invented here: it is the app's one canonical heading scale, already applied by
    editor/livePreview.ts's .cm-h1..h6 (CodeMirror), keyed off the same fixed tokens (global.css's
-   `ui/ui.css` section: --fs-*, --fw-*, --lh-*, --ls-display, --ls-label). <Heading level={3}> now
+   `ui/ui.css` section: --fs-*, --fw-*, --lh-*). <Heading level={3}> now
    renders that same
    third ramp step, so a UI section title matches what `###` looks like in the editor instead of
    drifting off on its own numbers.
@@ -19,7 +19,6 @@
 .heading--h1 {
   font-size: var(--fs-title);
   font-weight: var(--fw-bold);
-  letter-spacing: var(--ls-display);
 }
 .heading--h2 {
   font-size: var(--fs-lead);
@@ -38,13 +37,11 @@
   font-weight: var(--fw-medium);
 }
 /* h5 vs h6, settled: neither is uppercase (DESIGN.md — UI text is never shouted). h5 is the
-   plain small heading (--fs-ui, full ink); h6 is the quieter step below it — micro, muted, with
-   label tracking — so the two still read as two levels. */
+   plain small heading (--fs-ui, full ink); h6 is the quieter step below it — micro and muted — so the two still read as two levels. */
 .heading--h6 {
   font-size: var(--fs-micro);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
-  letter-spacing: var(--ls-label);
 }
 
 /* ── size — a display step that REPLACES the level's own ramp step. These are declared AFTER the
@@ -54,7 +51,6 @@
 .heading--hero-xl {
   font-weight: var(--fw-regular);
   line-height: var(--lh-display);
-  letter-spacing: 0;
   text-wrap: balance;
 }
 .heading--hero { font-size: var(--fs-hero); }

@@ -60,7 +60,7 @@ function BookmarksPanel(props: BookmarksPanelProps) {
             />
             <section class={styles['bookmarks-section']} aria-label="Outline">
                 <div class={styles['bookmarks-head']}>
-                    <Text as="span" size="micro" tone="muted" eyebrow>
+                    <Text as="span" size="micro" tone="muted">
                         outline
                     </Text>
                 </div>

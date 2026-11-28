@@ -772,9 +772,9 @@ describe('AsciiGraphRenderer — the field rasterizes into characters', () => {
 describe('semantic zoom — cluster names own the field zoomed out, file names crossfade in on zoom-in', () => {
     it('shows cluster names and NO file names at fit (100% zoom)', () => {
         const { r } = mountRenderer('2d')
-        // sampleGraph() gives every node communityLabel `Cluster ${0|1|2}`; the eyebrow register
-        // upper-cases it.
-        expect(ctx.fills.some(f => f.text.includes('CLUSTER 0'))).toBe(true)
+        // sampleGraph() gives every node communityLabel `Cluster ${0|1|2}`, drawn as
+        // written.
+        expect(ctx.fills.some(f => f.text.includes('Cluster 0'))).toBe(true)
         expect(ctx.fills.some(f => f.text.includes('[[note '))).toBe(false)
         r.destroy()
     })
@@ -912,7 +912,7 @@ describe('semantic zoom in 3D — the same ladder on the pass that has no LOD ma
         return { nodes, edges }
     }
 
-    const REAL_NAMES = ['REAL CLUSTER 0', 'REAL CLUSTER 1', 'REAL CLUSTER 2']
+    const REAL_NAMES = ['Real Cluster 0', 'Real Cluster 1', 'Real Cluster 2']
     const eyebrowNames = (r: AsciiGraphRenderer) =>
         (
             r as unknown as { labels: { text: string; eyebrow?: boolean }[] }
@@ -928,7 +928,7 @@ describe('semantic zoom in 3D — the same ladder on the pass that has no LOD ma
         expect(eyebrowNames(r)).toEqual([...REAL_NAMES].sort())
         // Said again the other way round, because the failure output matters: a note title must never
         // reach the field dressed as a cluster name.
-        expect(eyebrowNames(r).filter(t => t.startsWith('STRAY'))).toEqual([])
+        expect(eyebrowNames(r).filter(t => t.startsWith('Stray'))).toEqual([])
         // ...and the file-label ladder is still shut at fit, exactly as in 2D. Asserted on BOTH sides of
         // the alpha: nothing PAINTED (the 2D twin's assertion), and nothing LAID OUT either. At fit
         // `fileLabelAlpha` is 0, so a file label that got past the budget is placed with alpha 0 and
@@ -1038,9 +1038,9 @@ describe('N-level semantic labels — the zoom ladder walks communityPath, coars
     it("shows only the COARSEST level's names at fit (100%)", () => {
         const { r } = mountTwoLevel()
         expect(
-            ctx.fills.some(f => f.text === 'TOP 0' || f.text === 'TOP 1'),
+            ctx.fills.some(f => f.text === 'Top 0' || f.text === 'Top 1'),
         ).toBe(true)
-        expect(ctx.fills.some(f => f.text.startsWith('SUB '))).toBe(false)
+        expect(ctx.fills.some(f => f.text.startsWith('Sub '))).toBe(false)
         r.destroy()
     })
 
@@ -1071,9 +1071,9 @@ describe('N-level semantic labels — the zoom ladder walks communityPath, coars
         ctx.strokes.length = 0
         r.setSearchMatches(new Set())
         frame()
-        expect(ctx.fills.some(f => f.text.startsWith('SUB '))).toBe(true)
+        expect(ctx.fills.some(f => f.text.startsWith('Sub '))).toBe(true)
         expect(
-            ctx.fills.some(f => f.text === 'TOP 0' || f.text === 'TOP 1'),
+            ctx.fills.some(f => f.text === 'Top 0' || f.text === 'Top 1'),
         ).toBe(false)
         expect(ctx.fills.some(f => f.text.includes('[[note '))).toBe(false) // still well before the file reveal
         r.destroy()
@@ -1661,8 +1661,8 @@ describe('Task 9 — trimDanglingWord wired into the live cluster-name pass', ()
         }
         const label = priv.labels.find(l => l.eyebrow)
         expect(label).toBeDefined()
-        expect(label!.text).toBe('LUDWIG FEUERBACH')
-        expect(label!.text.endsWith('AND')).toBe(false)
+        expect(label!.text).toBe('Ludwig Feuerbach')
+        expect(label!.text.endsWith('and')).toBe(false)
         r.destroy()
     })
 
@@ -1681,8 +1681,8 @@ describe('Task 9 — trimDanglingWord wired into the live cluster-name pass', ()
         }
         const names = priv.labels.filter(l => l.eyebrow).map(l => l.text)
         expect(names.length).toBeGreaterThan(0) // guard: no mass names drawn => nothing was tested
-        expect(names).toContain('LUDWIG FEUERBACH')
-        expect(names.some(t => t.endsWith('AND'))).toBe(false)
+        expect(names).toContain('Ludwig Feuerbach')
+        expect(names.some(t => t.endsWith('and'))).toBe(false)
         r.destroy()
     })
 })
@@ -2952,8 +2952,8 @@ describe('LEVEL OF DETAIL (opt-in, GraphConfig.showLodMasses) — coarse stops r
         expect(left.col).toBeLessThan(p.m.cols / 2)
         expect(right.col).toBeGreaterThan(p.m.cols / 2)
         // The auto names ride along in eyebrow register.
-        expect(ctx.fills.some(f => f.text === 'TOP 0')).toBe(true)
-        expect(ctx.fills.some(f => f.text === 'TOP 1')).toBe(true)
+        expect(ctx.fills.some(f => f.text === 'Top 0')).toBe(true)
+        expect(ctx.fills.some(f => f.text === 'Top 1')).toBe(true)
         r.destroy()
     })
 
@@ -3506,7 +3506,7 @@ describe('THE THREE-BAND LADDER — far = masses, mid = glyphs + hub-to-hub back
         settle(300)
         parkAtT(r, MID_T)
         const name = () =>
-            priv.labels.find(l => l.eyebrow && l.text.startsWith('LTWO '))!
+            priv.labels.find(l => l.eyebrow && l.text.startsWith('Ltwo '))!
         const ref = () => priv.nodes.find(n => n.node.id === 'g5n0')!.col
         expect(name()).toBeDefined() // a level-2 name really is on the field at this stop...
         expect([...priv.cellEntity].every(v => v < 0)).toBe(true) // ...with no mass under it
@@ -3890,8 +3890,8 @@ describe('THE THREE-BAND LADDER — far = masses, mid = glyphs + hub-to-hub back
             // ...but the child grouping is still revealed: individual members on the field, and the
             // FINEST level's names in place of the level-2 ones. That is the honest contract.
             expect([...p.cellNode].some(v => v >= 0)).toBe(true)
-            expect(ctx.fills.some(f => f.text.startsWith('LTHREE '))).toBe(true)
-            expect(ctx.fills.some(f => f.text.startsWith('LTWO '))).toBe(false)
+            expect(ctx.fills.some(f => f.text.startsWith('Lthree '))).toBe(true)
+            expect(ctx.fills.some(f => f.text.startsWith('Ltwo '))).toBe(false)
             expect(priv.memberEdgeAlpha).toBe(0) // still the mid band, not the near one
             r.destroy()
         }
@@ -5881,13 +5881,13 @@ describe('LOD mass names — the CONDITIONAL edge clamp (the parked-label defect
     }
 
     it('BOUNDARY CONTINUITY (right edge) — a mass name is never parked at the edge column while its mass keeps panning', () => {
-        assertMassNameClampIsConditional(2, 90, 1, 'REGION B')
+        assertMassNameClampIsConditional(2, 90, 1, 'Region B')
     })
 
     it('BOUNDARY CONTINUITY (left edge) — same, in the other direction (the left clamp is a separate branch)', () => {
         // MIRRORED fixture, exactly as the hub-anchored pair does it: negating x makes community 1 the
         // one that leads off the LEFT edge, so the `col < 0` branch is the one under test.
-        assertMassNameClampIsConditional(-2, 90, 1, 'REGION B')
+        assertMassNameClampIsConditional(-2, 90, 1, 'Region B')
     })
 })
 
@@ -6113,7 +6113,7 @@ describe('interaction', () => {
         // separates "one level in" from "straight to the leaves" is the LABEL ladder — file names do
         // not begin crossfading in until FILE_LABEL_REVEAL_T (0.75), well past this boundary.
         expect(ctx.fills.some(f => f.text.includes('[[note '))).toBe(false)
-        expect(ctx.fills.some(f => f.text.startsWith('BLOB '))).toBe(true)
+        expect(ctx.fills.some(f => f.text.startsWith('Blob '))).toBe(true)
         r.destroy()
     })
 

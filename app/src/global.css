@@ -200,7 +200,7 @@
 
      THE RULE THIS ENCODES: a heading is never smaller than the prose it heads. h3 and h4 sit AT
      body size and separate themselves by weight, not by size; h5 and h6 drop below only by taking
-     on a label register (caps + tracking, muted) so they read as labels rather than as shrunken
+     on a label register (smaller and muted) so they read as labels rather than as shrunken
      headings.
 
      WHY TOKENS RATHER THAN A SHARED CLASS. The consumers are not all CSS: editor/livePreview.ts
@@ -223,7 +223,7 @@
   --fs-h2: max(var(--fs-title), var(--editor-font-size));     /* >= 19, never below prose */
   --fs-h3: var(--editor-font-size);    /* AT prose size, bold */
   --fs-h4: var(--editor-font-size);    /* AT prose size, medium */
-  --fs-h5: min(var(--fs-body), var(--editor-font-size));      /* label register: caps + tracking */
+  --fs-h5: min(var(--fs-body), var(--editor-font-size));      /* label register: smaller */
   --fs-h6: min(var(--fs-body), var(--editor-font-size));      /* label register: muted */
   --fw-h1: var(--fw-bold);
   --fw-h2: var(--fw-bold);
@@ -281,9 +281,6 @@
 
   /* ── Letter spacing — unchanged, moved verbatim from ui.css:46-48. Eyebrows/labels are
      UPPERCASE and widely tracked; body text is never tracked. */
-  --ls-eyebrow: .14em;
-  --ls-label: .06em;
-  --ls-display: -.01em;
 
   /* ── Radius — the 4 EXISTING steps moved verbatim from ui.css:52-55, values unchanged (their
      consumers — .btn--text, .asc-modal/.asc-popover, .asc-card, etc. — still read these same
@@ -1521,8 +1518,8 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    already match there:
      - .cm-wikilink / .cm-link → color var(--accent); text-decoration none;
        border-bottom 1px solid var(--accent-soft)  (soft underline)
-     - .cm-h1 → inherits var(--prose-font) (the prose serif) + var(--fg); weight 600; tight tracking
-     - .cm-h2 → inherits var(--prose-font); weight 600; letter-spacing -0.01em
+     - .cm-h1 → inherits var(--prose-font) (the prose serif) + var(--fg); weight 600
+     - .cm-h2 → inherits var(--prose-font); weight 600
    The H1 *note title* (the editable `# <title>` row) is styled in NoteTitle.module.css.
    Body `#tags` have NO decoration class in live-preview (only headings consume `#`),
    so there is no hook to tint gold without adding new parsing — intentionally left alone. */
@@ -2423,7 +2420,6 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   border-radius: var(--r-0) !important;
   font-weight: 400 !important;
   font-size: var(--fs-micro) !important; /* tiny lowercase, matching .btn--text.btn--sm */
-  letter-spacing: 0.04em !important;
   padding: 2px 8px !important;
   color: var(--text-muted) !important;
 }

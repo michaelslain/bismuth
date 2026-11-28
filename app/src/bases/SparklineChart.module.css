@@ -5,7 +5,6 @@
 .glyphs {
     font-size: var(--fs-ui);
     font-family: var(--ui-font-stack);
-    letter-spacing: 0.05em;
 }
 
 .glyph {

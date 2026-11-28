@@ -567,11 +567,10 @@ const embedTheme = EditorView.theme({
         background: 'var(--surface-2)',
     },
     // Lowercase: the title is the embedded note's own name, and the no-all-caps rule applies to
-    // real UI text. The label register is the mono face, the smaller size and the tracking.
+    // real UI text. The label register is the mono face and the smaller size.
     '.cm-embed-note-title': {
         'font-family': MONO_FONT,
         'font-size': '0.72em',
-        'letter-spacing': '0.04em',
         color: 'color-mix(in srgb, var(--fg) 45%, transparent)',
         margin: '0.4em 0 0',
     },

@@ -18,7 +18,6 @@
   font-family: var(--ui-font-stack);
   font-size: var(--fs-ui);
   line-height: var(--row-h);
-  letter-spacing: normal;
   text-transform: none;
   white-space: nowrap;
   pointer-events: none;

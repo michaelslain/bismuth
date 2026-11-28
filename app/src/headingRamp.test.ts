@@ -107,22 +107,22 @@ test('the ramp is monotonic — h1 >= h2 >= h3 >= h4 >= h5 >= h6', () => {
 
 test('h5 and h6 sit below body size ONLY while they carry the label register', () => {
     // These two are the sanctioned exception: they drop below body size and earn it by changing
-    // register — TRACKING plus MUTED INK, in lowercase — so they read as labels, not as stunted
-    // headings. If a surface drops the tracking or the muted ink, the exception is no longer
+    // register — MUTED INK, in lowercase — so they read as labels, not as stunted
+    // headings. If a surface drops the muted ink, the exception is no longer
     // justified.
     //
     // This used to pin `text-transform: uppercase` as the register, which made the no-all-caps
-    // rule and the ramp invariant contradict each other. Tracking + ink carries the same register
+    // rule and the ramp invariant contradict each other. Muted ink carries the same register
     // without shouting, and without moving --fs-h5/--fs-h6. Asserted NEGATIVELY as well, so a
     // future reintroduction of the caps fails here rather than only in a visual review.
     const live = read('editor/livePreview.ts')
     const h5 = live.slice(live.indexOf("'.cm-h5'"), live.indexOf("'.cm-h6'"))
-    expect(h5).toContain('--ls-label')
+    expect(h5).not.toContain('letter-spacing')
     expect(h5).toContain('--text-muted')
     expect(h5).not.toContain("'text-transform': 'uppercase'")
 
     const h6 = live.slice(live.indexOf("'.cm-h6'"), live.indexOf("'.cm-quote'"))
-    expect(h6).toContain('--ls-label')
+    expect(h6).not.toContain('letter-spacing')
     expect(h6).toContain('--text-muted')
     expect(h6).not.toContain("'text-transform': 'uppercase'")
     // The old `opacity: 0.85` was a second dimming on an already-muted label (DESIGN.md:426-428).

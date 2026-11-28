@@ -108,15 +108,6 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             const v = parseFloat(getComputedStyle(probe).fontWeight)
             return v > 0 ? v : dflt
         }
-        // TRACKING IS READ AS TEXT, NOT RESOLVED. --ls-label is `.06em`, and an em resolves
-        // against the element's OWN font size — so putting it on the probe resolves it against
-        // whatever size the probe happens to be at, not the size the heading will render at. The
-        // first version of this did exactly that and emitted `letter-spacing: 6px` on h5/h6 (the
-        // probe was still pinned at the 100px the lh-tight read left behind), roughly 7x the app's
-        // real tracking and frozen regardless of font size. Passing the em through keeps it
-        // relative to each heading, which is what the app does.
-        const text = (name: string, dflt: string): string =>
-            rootCs.getPropertyValue(name).trim() || dflt
         const dt = dp.type
         const type: TypeScale = {
             stepDisplayPx: px('var(--fs-display)', dt.stepDisplayPx),
@@ -136,8 +127,6 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
                 probe.style.fontSize = before
                 return lh > 0 ? lh / 100 : dt.lhTight
             })(),
-            lsDisplay: text('--ls-display', dt.lsDisplay),
-            lsLabel: text('--ls-label', dt.lsLabel),
         }
         // Code size / prose size, read back against a known 100px through a real property for
         // the same reason the type steps are: a custom property reads back as its specified text.

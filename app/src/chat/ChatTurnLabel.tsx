@@ -1,7 +1,7 @@
 // app/src/chat/ChatTurnLabel.tsx — ChatTurnLabel.module.css is the ONLY importer of its module.
 // The quiet speaker label that marks a turn: "you" for a user turn, the persona name for an
-// assistant turn — same lowercase, letter-spaced "eyebrow" head style the daemon panels use
-// (DaemonPanel's title: `<Text eyebrow size="micro" tone="faint">`), not the old uppercase-bold
+// assistant turn — same lowercase micro head style the daemon panels use
+// (DaemonPanel's title: `<Text size="micro" tone="faint">`), not the old uppercase-bold
 // ".chat-turn-label". Restyle for baseline issue #6 / Acceptance "Turn labels are lowercase … in
 // the same head style as the daemon panels." An optional trailing slot carries a queued-turn note
 // + cancel button (ChatUserTurn) — kept generic here rather than hardcoded, so the label stays a
@@ -12,8 +12,8 @@ import FoldButton from '../ui/FoldButton'
 import styles from './ChatTurnLabel.module.css'
 
 export type ChatTurnLabelProps = {
-    /** "you", or the assistant persona's name. Lowercased here (Text's `eyebrow` register
-     *  deliberately never applies a CSS case transform — see ui/Text.module.css — so a capitalized
+    /** "you", or the assistant persona's name. Lowercased here (Text never applies a CSS case
+     *  transform, so a capitalized
      *  persona name such as the default "Claude" would otherwise reach the DOM as-is). */
     label: string
     /** Leading content before the name — the bot's face on the transcript's lowest assistant row
@@ -49,7 +49,6 @@ const ChatTurnLabel: Component<ChatTurnLabelProps> = props => {
             {avatar()}
             <Text
                 as="span"
-                eyebrow
                 size="micro"
                 tone="faint"
                 class={styles['name']}

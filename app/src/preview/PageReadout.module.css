@@ -22,7 +22,6 @@
   align-items: center;
   cursor: pointer;
   text-transform: none;
-  letter-spacing: 0;
   font-size: var(--fs-ui);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);

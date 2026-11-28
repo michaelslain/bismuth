@@ -299,14 +299,6 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `lh-grid` | number | `1` | Character-grid line height; one cell tall. |
 | `prose-line-height` | number | `1.25` | Note prose line height, 0.8 to 1.8. Also set by editor.lineHeight. |
 
-### tracking
-
-| key | kind | default | what it paints |
-|---|---|---|---|
-| `ls-eyebrow` | length | `.14em` | Letter spacing of eyebrow labels. |
-| `ls-label` | length | `.06em` | Letter spacing of small labels. |
-| `ls-display` | length | `-.01em` | Letter spacing of display text. |
-
 ### spacing
 
 | key | kind | default | what it paints |

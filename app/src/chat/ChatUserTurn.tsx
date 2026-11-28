@@ -34,7 +34,7 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
                 }}
                 trailing={
                     <Show when={props.item.queued}>
-                        <Text as="span" eyebrow size="micro" tone="muted">
+                        <Text as="span" size="micro" tone="muted">
                             queued
                         </Text>
                         {/* A held turn can be called back; one already sent mid-turn cannot. */}

@@ -295,8 +295,9 @@ describe('trimDanglingWord', () => {
         )
     })
 
-    it('only matches uppercase dangling words — the label is expected pre-cased', () => {
-        expect(trimDanglingWord('READING and')).toBe('READING and')
+    it('matches dangling words in any case — a label keeps its written case', () => {
+        expect(trimDanglingWord('Reading and')).toBe('Reading')
+        expect(trimDanglingWord('Region of the')).toBe('Region')
     })
 
     it('collapses internal whitespace runs the same way the source split does', () => {
