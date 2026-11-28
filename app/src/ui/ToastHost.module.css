@@ -1,10 +1,12 @@
 /* app/src/ui/ToastHost.module.css
-   Fixed top-center toast stack (ToastHost.tsx). Both selectors are fully static.
+   Fixed toast stack (ToastHost.tsx). Both selectors are fully static.
    Flat .asc-card register — pill-NOT: radius 3 (technical corners), a hairline border,
    --surface-1 fill, --fs-ui type. An action reads as a bracket text button, the same
    CLI-confirm register the permission/inbox row actions use.
 
-   Placement: the first toast sits centred INSIDE the top strip (shell/TopStrip, a --h-band row
+   Placement: horizontally the stack centres on the shell's main pane area — ToastHost.tsx sets
+   `left` to that column's centre, and the 50% here is the fallback with no shell. Vertically the
+   first toast sits centred INSIDE the top strip (shell/TopStrip, a --h-band row
    whose middle is empty: the wordmark is at the start, window controls at the end), so a lone toast
    covers no working UI. A toast is one --h-control row plus its 1px hairline top and bottom, so the
    offset that centres it in the strip is (band - control - 2 hairlines) / 2. Further toasts stack

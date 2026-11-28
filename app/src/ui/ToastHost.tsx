@@ -3,7 +3,7 @@
 // dismissToast/toasts) live in ./toastStore, re-exported here so a surface that already imports
 // the host gets them from the same place — see toastStore.ts's header comment for why the split
 // exists.
-import { For, Show } from 'solid-js'
+import { For, Show, createSignal, onCleanup, onMount } from 'solid-js'
 import { TextButton } from './TextButton'
 import Text from './Text'
 import styles from './ToastHost.module.css'
@@ -22,7 +22,7 @@ import CloseButton from './CloseButton'
 export type { Toast, ToastTone, PushToastOptions }
 export { pushToast, pushFailureToast, updateToast, dismissToast, toasts }
 
-/** Fixed top-center stack of toasts, the first one inside the top strip. Mount once near the app root.
+/** Fixed stack of toasts centred over the main pane area, the first one inside the top strip. Mount once near the app root.
  *
  * ── Why the live region ───────────────────────────────────────────────────────────────────────
  * The app had ZERO `aria-live` regions, and this is the surface that needed one most: toasts are
@@ -44,8 +44,35 @@ export { pushToast, pushFailureToast, updateToast, dismissToast, toasts }
  * seen, but must never cover an open menu.
  */
 export function ToastHost() {
+    // The stack centres on the shell's main column (`[data-shell-cell="main"]`, the pane area
+    // between the sidebar and the tab rail), not the window: with a sidebar on one side the
+    // window's middle sits well to one side of the pane the eye reads as "the middle". The centre is
+    // followed through sidebar resizes, hides and side swaps. No shell (a story, a bare host) →
+    // the stylesheet's own 50%.
+    const [centreX, setCentreX] = createSignal<number | undefined>()
+    onMount(() => {
+        const cell = document.querySelector('[data-shell-cell="main"]')
+        if (!cell) return
+        const measure = () => {
+            const r = cell.getBoundingClientRect()
+            setCentreX(r.left + r.width / 2)
+        }
+        const ro = new ResizeObserver(measure)
+        ro.observe(cell)
+        window.addEventListener('resize', measure)
+        measure()
+        onCleanup(() => {
+            ro.disconnect()
+            window.removeEventListener('resize', measure)
+        })
+    })
     return (
-        <div class={styles['toast-host']} aria-live="polite" aria-atomic="false">
+        <div
+            class={styles['toast-host']}
+            style={centreX() === undefined ? undefined : { left: `${centreX()}px` }}
+            aria-live="polite"
+            aria-atomic="false"
+        >
             <For each={toasts()}>
                 {t => (
                     <div class={styles['toast-pill']} data-tone={t.tone}>

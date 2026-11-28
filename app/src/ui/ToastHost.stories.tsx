@@ -8,12 +8,13 @@
 // it stays on screen for the spec, which would otherwise stack up indefinitely across repeated
 // visits in one Storybook session.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, within } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { ToastHost, pushToast, dismissToast, toasts } from './ToastHost'
 import { showUpdateFailureWith } from '../updateFailure'
 import { TopStrip } from '../shell/TopStrip'
 import { TextButton } from './TextButton'
 import Band from './Band'
+import * as AppFrameStories from '../shell/AppFrame.stories'
 
 function reset(): void {
     for (const t of toasts()) dismissToast(t.id)
@@ -150,5 +151,41 @@ export const InWindow: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await expect(canvas.getByText('Copied')).toBeInTheDocument()
+    },
+}
+
+/** Over the real shell (AppFrame's Default: sidebar on the left, tab rail on the right): the stack
+ *  centres on the pane area between them, not on the window, so it reads as the middle of the note
+ *  below it. */
+export const InShell: Story = {
+    render: () => {
+        reset()
+        pushToast('Copied', { ttl: 0 })
+        pushToast('3 reply drafts ready for review', {
+            ttl: 0,
+            action: { label: 'review', onClick: () => {} },
+        })
+        const shell = (AppFrameStories.Default.render as () => unknown)()
+        return (
+            <>
+                {shell as never}
+                <ToastHost />
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const main = canvasElement.querySelector('[data-shell-cell="main"]')!
+        const host = canvasElement.querySelector('[aria-live="polite"]')!
+        await waitFor(() => {
+            const m = main.getBoundingClientRect()
+            const mainCentre = m.left + m.width / 2
+            // The sidebar is wider than the rail, so the pane's centre is right of the window's;
+            // without that the check below would pass on a window-centred stack too.
+            expect(mainCentre - window.innerWidth / 2).toBeGreaterThan(50)
+            for (const pill of Array.from(host.children)) {
+                const r = pill.getBoundingClientRect()
+                expect(Math.abs(r.left + r.width / 2 - mainCentre)).toBeLessThan(1)
+            }
+        })
     },
 }
