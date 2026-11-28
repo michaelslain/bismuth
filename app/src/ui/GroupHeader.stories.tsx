@@ -28,6 +28,36 @@ export const WithCount: Story = {
     },
 }
 
+/** A label too long for its row ellipsizes; the ` // N` count stays one run beside it, never
+ *  wrapping under itself (a kanban lane header is this width). */
+export const LongLabelInNarrowRow: Story = {
+    args: {
+        label: 'waiting on the design team to review the final mockups',
+        count: 12,
+    },
+    render: args => (
+        <div style={{ width: '220px' }}>
+            <GroupHeader {...args} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const count = within(canvasElement).getByText('// 12')
+        const lineHeight = parseFloat(getComputedStyle(count).lineHeight)
+        expect(count.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight + 1)
+    },
+}
+
+/** `strong`: the label bold, the count regular (a kanban lane's header). */
+export const Strong: Story = {
+    args: { label: 'todo', count: 2, strong: true },
+    play: async ({ canvasElement }) => {
+        const label = within(canvasElement).getByText('todo')
+        const count = within(canvasElement).getByText('// 2')
+        expect(Number(getComputedStyle(label).fontWeight)).toBeGreaterThanOrEqual(600)
+        expect(Number(getComputedStyle(count).fontWeight)).toBeLessThan(600)
+    },
+}
+
 export const CustomColor: Story = {
     args: { label: 'ideas', count: 3, color: 'var(--violet)' },
 }

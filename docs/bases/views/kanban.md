@@ -54,7 +54,7 @@ Without `order`, a base that declares its own property list (list-form `properti
 
 ## What a card shows
 
-Each card is its own typed box, `+` at the corners, `- - -` along the top and bottom and `|` down the sides, in the ink a table's grid uses. Cards in a column sit one dash apart, and a column's name sits over a typed `=` underline. The column colour reaches only the header dot.
+Each card is its own typed box, `+` at the corners, `- - -` along the top and bottom and `|` down the sides, in the ink a table's grid uses. Cards in a column sit one dash apart. A column's header is the group header every grouped layout uses without its count, `● name`: a dot and the name exactly as written, in the column colour, over a typed `=` underline. On a board it is a step larger than in a list, with the name in bold. A name too long for the column ends in `…`.
 
 A card in `mode: normal` shows the note's title, then one line per property from `order`: the property's key, then its value. The value renders through the property's type: a `markdown` property as formatted text on its own line with no key, a boolean as `[ ]` or `[x]`, a number in its format. Tags render on their own line with no key.
 
@@ -86,7 +86,7 @@ Every edit below needs a saved base file. A kanban inside an embedded ` ```query
 | Reorder columns | Drag a column header | The full column list to `columns` |
 | Recolour a column | Click the header dot | `groupColors` |
 | Rename a column | Hover the column, click **Rename column** | `columns`, any `groupColors` entry, a declared select option, and every card's `groupBy` value |
-| Delete a column | Hover the column, click `[delete]` (Delete column) | The value removed from `columns` and `groupColors`; each card loses its `groupBy` property |
+| Delete a column | Hover the column, click `[x]` (Delete column) | The value removed from `columns` and `groupColors`; each card loses its `groupBy` property |
 | Add a column | Click **Add a column** after the last column | The new value appended to `columns` |
 | Add a card | Click **Add a card** under a column, type a title, press Enter | A new note (see below) |
 | Edit a card | Click the card | Through the edit modal (see below) |
@@ -180,4 +180,4 @@ The board is optimistic: `pending`, `pendingAdds`, `pendingColOrder` and `pendin
 
 Card faces are `KanbanCard` (`metaColumns`, `metaSource`, `metaVisible` in `kanbanMeta.ts`); the modal is `CardEditModal`, with types from `propertyEditKind` (`propertyEdit.ts`). Column colour is `autoGroupColor`/`claimedSlots` in `groupHue.ts` over `STATUS_COLOR`. Image drops use `cardImageDrop.ts` for intake (Tauri's `bismuth-native-drag` event or HTML5 files, arbitrated by `claimNativeDrop`) and `kanbanImageDrop.ts` for the embed. Task cards are `TaskRow` with `variant="card"`.
 
-Source: `app/src/bases/KanbanView.tsx`, `app/src/bases/kanbanActions.ts`, `app/src/bases/kanbanMeta.ts`, `app/src/bases/KanbanCard.tsx`, `app/src/bases/KanbanColumnHeader.tsx`, `app/src/bases/CardEditModal.tsx`, `app/src/bases/groupHue.ts`, `app/src/bases/kanbanImageDrop.ts`, `core/src/bases/parse.ts`, `core/src/bases/query.ts`
+Source: `app/src/bases/KanbanView.tsx`, `app/src/bases/kanbanActions.ts`, `app/src/bases/kanbanMeta.ts`, `app/src/bases/KanbanCard.tsx`, `app/src/bases/KanbanColumnHeader.tsx`, `app/src/ui/GroupHeader.tsx`, `app/src/bases/CardEditModal.tsx`, `app/src/bases/groupHue.ts`, `app/src/bases/kanbanImageDrop.ts`, `core/src/bases/parse.ts`, `core/src/bases/query.ts`

@@ -17,6 +17,9 @@ export type GroupHeaderProps = {
     /** The leading StatusDot. Default true. When false its 6px slot is still reserved, so a
      *  dotless header's label lines up with a dotted one's. */
     dot?: boolean
+    /** The label in bold (the count stays regular): a header that heads a column of its own,
+     *  such as a kanban lane, rather than a run of rows. */
+    strong?: boolean
     class?: string
 }
 
@@ -39,9 +42,21 @@ const GroupHeader: Component<GroupHeaderProps> = props => {
             >
                 <StatusDot color={color()} />
             </Show>
-            <Label class={styles['group-label']}>{props.label}</Label>
+            <Label
+                class={`${styles['group-label']} ${
+                    props.strong ? styles['group-label--strong'] : ''
+                }`}
+            >
+                {props.label}
+            </Label>
             <Show when={props.count !== undefined}>
-                <Text as="span" size="inherit" tone="muted" weight="inherit">
+                <Text
+                    as="span"
+                    size="inherit"
+                    tone="muted"
+                    weight="inherit"
+                    class={styles['group-count']}
+                >
                     // {props.count}
                 </Text>
             </Show>

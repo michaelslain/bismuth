@@ -1,18 +1,21 @@
-// A kanban column's header: the coloured dot (a StatusDot; on an editable board a ColorChip sits
-// over it as the picker trigger), the title or its inline rename field, and the padded count, with
-// the hover-revealed rename/delete IconBar hung off the count's left edge. Presentational — the
-// caller owns which column is renaming / which picker is open and what each action writes. The
-// whole header is the column-drag handle, so the controls inside claim their own gestures.
+// A kanban column's header: the app's shared group header (`ui/GroupHeader`, the one List, Table,
+// Cards and Bullets draw) without its count, so a lane reads as the same kind of group as theirs,
+// over the typed `=` underline that lines up with the cards' boxes. On an editable board the dot
+// is a ColorChip trigger laid over GroupHeader's reserved dot slot; while renaming, the name
+// field takes the label's place. The hover-revealed rename/delete IconBar (pencil, `[x]`) sits at the header's
+// right edge. Presentational: the caller owns which column is renaming / which picker is open and
+// what each action writes. The whole header is the column-drag handle, so the controls inside
+// claim their own gestures.
 import { Show, type Component } from 'solid-js'
 import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
 import ColorChip from '../ui/ColorChip'
+import GroupHeader from '../ui/GroupHeader'
 import IconBar from '../ui/IconBar'
 import IconButton from '../ui/IconButton'
 import StatusDot from '../ui/StatusDot'
-import TextButton from '../ui/TextButton'
+import RemoveRowButton from '../ui/RemoveRowButton'
 import Text from '../ui/Text'
 import KanbanColumnNameInput from './KanbanColumnNameInput'
-import { padCount } from './kanbanOrder'
 import styles from './KanbanColumnHeader.module.css'
 
 export type KanbanColumnHeaderProps = {
@@ -25,7 +28,6 @@ export type KanbanColumnHeaderProps = {
     hasOverride: boolean
     /** The raw palette entries the picker offers, handed back verbatim by `onPickColor`. */
     palette: readonly string[]
-    count: number
     /** The colour picker is offered (a real base file to persist into). */
     editable: boolean
     /** The rename/delete bar is offered (editable + a writable groupBy). */
@@ -47,19 +49,44 @@ export type KanbanColumnHeaderProps = {
 const KanbanColumnHeader: Component<KanbanColumnHeaderProps> = props => {
     // The picker anchors to the whole header row so it opens below the header rule.
     let headerEl: HTMLDivElement | undefined
+    const name = () => (props.columnKey === '' ? '(empty)' : props.columnKey)
     return (
         <div
             ref={headerEl}
             class={styles.header}
+            data-testid="kanban-column-header"
             onPointerDown={e => props.onPointerDown(e)}
         >
-            <Text as="span" inherit class={styles.dotSlot}>
-                <Show
-                    when={props.editable}
-                    fallback={<StatusDot color={props.color} size="md" />}
-                >
+            <Show
+                when={props.renaming}
+                fallback={
+                    <GroupHeader
+                        label={name()}
+                        color={props.color}
+                        dot={!props.editable}
+                        strong
+                        class={styles.group}
+                    />
+                }
+            >
+                <Text as="span" inherit class={styles.dotSlot}>
+                    <StatusDot color={props.color} />
+                </Text>
+                <KanbanColumnNameInput
+                    initial={props.columnKey}
+                    existing={props.existing}
+                    selectOnMount
+                    className={styles.nameField}
+                    onSubmit={props.onRename}
+                    onCancel={props.onCancelRename}
+                />
+            </Show>
+            {/* GroupHeader keeps its dot's slot when `dot` is false; the picker trigger sits in
+                exactly that slot, so an editable lane's dot is where a read-only lane's is. */}
+            <Show when={props.editable && !props.renaming}>
+                <Text as="span" inherit class={styles.chipSlot}>
                     <ColorChip
-                        trigger={<StatusDot color={props.color} size="md" />}
+                        trigger={<StatusDot color={props.color} />}
                         anchor={() => headerEl}
                         placement="below"
                         color={props.color}
@@ -73,52 +100,25 @@ const KanbanColumnHeader: Component<KanbanColumnHeaderProps> = props => {
                             onPick: () => props.onPickColor(null),
                         }}
                     />
-                </Show>
-            </Text>
-            <Show
-                when={props.renaming}
-                fallback={
-                    <Text as="span" inherit class={styles.title}>
-                        {props.columnKey === '' ? '(empty)' : props.columnKey}
-                    </Text>
-                }
-            >
-                <KanbanColumnNameInput
-                    initial={props.columnKey}
-                    existing={props.existing}
-                    selectOnMount
-                    className={styles.nameField}
-                    onSubmit={props.onRename}
-                    onCancel={props.onCancelRename}
-                />
-            </Show>
-            {/* Count flush right; the actions bar hangs off its left edge (absolute), so revealing
-                it moves nothing. */}
-            <div class={styles.trail}>
-                <Show when={props.actions && !props.renaming}>
-                    <IconBar label="Column actions" class={styles.actions}>
-                        <IconButton
-                            icon="Pencil"
-                            label="Rename column"
-                            onClick={props.onStartRename}
-                        />
-                        {/* The "(empty)" lane is where cards with no value live — it is not a
-                            column that can be deleted. */}
-                        <Show when={props.columnKey !== ''}>
-                            <TextButton
-                                danger
-                                aria-label="Delete column"
-                                onClick={props.onDelete}
-                            >
-                                delete
-                            </TextButton>
-                        </Show>
-                    </IconBar>
-                </Show>
-                <Text as="span" inherit class={styles.count}>
-                    {padCount(props.count)}
                 </Text>
-            </div>
+            </Show>
+            <Show when={props.actions && !props.renaming}>
+                <IconBar label="Column actions" class={styles.actions}>
+                    <IconButton
+                        icon="Pencil"
+                        label="Rename column"
+                        onClick={props.onStartRename}
+                    />
+                    {/* The "(empty)" lane is where cards with no value live: it is not a
+                        column that can be deleted. */}
+                    <Show when={props.columnKey !== ''}>
+                        <RemoveRowButton
+                            label="Delete column"
+                            onClick={props.onDelete}
+                        />
+                    </Show>
+                </IconBar>
+            </Show>
             <AsciiCellEdges
                 edges={['bottom']}
                 edgeWeight={{ bottom: 'heavy' }}

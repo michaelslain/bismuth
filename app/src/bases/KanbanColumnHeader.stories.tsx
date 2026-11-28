@@ -1,5 +1,5 @@
 // Visual spec for <KanbanColumnHeader> — one column's title bar: StatusDot + ColorChip trigger,
-// title or inline rename field, padded count, and the hover-revealed rename/delete bar. The
+// title or inline rename field, and the hover-revealed rename/delete bar. The
 // interaction stories hold real state (createSignal), as KanbanView does around it.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
@@ -21,7 +21,6 @@ const base: KanbanColumnHeaderProps = {
     color: 'var(--graph-2)',
     hasOverride: false,
     palette: PALETTE,
-    count: 2,
     editable: true,
     actions: true,
     renaming: false,
@@ -56,7 +55,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** An editable board's header at rest: dot, title, padded count. */
+/** An editable board's header at rest: the shared `● name // N` group header over the typed `=` underline. */
 export const Default: Story = {
     args: base,
     play: async ({ canvasElement }) => {
@@ -104,7 +103,10 @@ export const LongLaneName: Story = {
             'Waiting on the design team to review the final mockups',
         ]
         const headers = names.map(
-            n => canvas.getByText(n).closest('div') as HTMLElement,
+            n =>
+                canvas
+                    .getByText(n)
+                    .closest('[data-testid="kanban-column-header"]') as HTMLElement,
         )
         const height = headers[0].getBoundingClientRect().height
         names.forEach((n, i) => {
@@ -123,7 +125,7 @@ export const ReadOnly: Story = {
 
 /** The no-value lane: titled `(empty)`, renamable but with no delete. */
 export const EmptyLane: Story = {
-    args: { ...base, columnKey: '', count: 0 },
+    args: { ...base, columnKey: '' },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         expect(canvas.getByText('(empty)')).toBeVisible()

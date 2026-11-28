@@ -498,9 +498,10 @@ the accent. An outline appears only when it means something.
   with the `X` icon, which renders bracketless. A modal footer keeps worded `[cancel]` and
   `[done]` (both `normal`); a `[close]` footer button is a `CloseButton` in the modal's header
   instead.
-- **Remove and delete are different controls:** taking an item out of a list row is a
-  `RemoveRowButton` (`[x]`); deleting a real object (a flashcard, a kanban column) is a worded
-  `[delete]` `TextButton` with `danger`. No bare trash `IconButton` exists.
+- **Remove and delete are different controls:** taking an item out of a list row, or deleting a
+  kanban column from its header, is a `RemoveRowButton` (`[x]`); deleting a real object from its
+  own dialog (a flashcard) is a worded `[delete]` `TextButton` with `danger`. No bare trash
+  `IconButton` exists.
 - **States are colour and weight, nothing drawn:** `normal` `--fg`; `unselected` (a toggle member
   that is off) `--text-muted`; `selected` `--accent` + bold (or `accent`, if set); `primary`
   `--accent` + bold, at most one per view; `danger` `--danger`; disabled `--faint` with no hover. Disabled is `--faint` alone with **no** opacity: 0.45 over `--faint` measures 1.89:1 on `--bg`,

@@ -1,11 +1,13 @@
 /* ---- KanbanColumnHeader ---- */
 .header {
-  display: flex; align-items: center; gap: var(--sp-3); font-weight: var(--fw-medium); font-size: var(--fs-ui); color: var(--fg);
+  display: flex; align-items: center; gap: var(--sp-4);
   /* One typed row, `--ascii-tile-h` plus two dash pitches tall, so the `=` underline's run
      lands on whole pitches. It runs the lane's width less the one-tile inset (`margin-inline`) that
-     holds the glyph overhang inside the lane. Dot and title sit 2ch in, the card text's own inset.
-     The underline is AsciiCellEdges in `--table-edge` — it does not take the lane's colour; the hue
-     appears ONLY on the dot. `--kb-col-color` is set inline on the column (KanbanColumn.tsx). */
+     holds the glyph overhang inside the lane. The dot sits 1ch in, over the cards' text inset.
+     The words are `ui/GroupHeader`'s (micro size, eyebrow tracking, the lane colour on dot and
+     name, a muted `// N`), the same group header every other grouped layout draws. The underline
+     is AsciiCellEdges in `--table-edge`. `--kb-col-color` is set inline on the column
+     (KanbanColumn.tsx). */
   --ascii-edge: var(--table-edge);
   margin: 0 var(--ascii-tile-w, 1ch);
   padding: 0 var(--ascii-tile-w, 1ch);
@@ -21,36 +23,44 @@
   flex: none;
 }
 .header:active { cursor: grabbing; }
-.title { color: var(--fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* GroupHeader may shrink so a long lane name ellipsizes (its Label truncates) inside the header.
+   A lane heads a column of cards, so its header is at the chrome text size (`--fs-ui`) with the
+   name bold (GroupHeader's `strong`), a step up from the micro size a list's group header uses.
+   Two classes, so it outranks GroupHeader's own one-class font-size. */
+.header .group { min-width: 0; flex: 0 1 auto; font-size: var(--fs-ui); }
 /* The rename field (KanbanColumnNameInput's `className`) keeps the header one typed row: it may
    shrink, and its inline error (the field's only span) hangs just below the row instead of
    growing the field, so the `=` underline and the first card never move or get overdrawn. */
 .nameField { position: relative; min-width: 0; flex: 1 1 auto; }
 .nameField > span { position: absolute; top: 100%; left: 0; white-space: nowrap; z-index: 1; }
+/* While renaming, the dot keeps GroupHeader's place (the header's content-box left). */
 .dotSlot { display: inline-flex; align-items: center; flex: 0 0 auto; }
-/* The header's trailing group: the count, flush right, plus the rename/delete IconBar hung off
-   its LEFT edge. Only the count is in flow, so at rest the count sits against the header's right
-   edge with no reserved gap. */
-.trail { margin-left: auto; position: relative; display: flex; align-items: center; flex: none; }
-.count { font-size: var(--fs-ui); color: var(--text-muted); }
-/* Rename/delete `IconBar` — absolutely positioned immediately left of the count (`right: 100%` of
-   the trail), so revealing it moves neither the title nor the count. At rest it is invisible and
-   non-interactive; hovering ANYWHERE on the column (not just the thin header strip) or focusing
-   inside the header fades it in. The column carries `data-hover`, the same hover set from
-   pointerenter/leave in KanbanView.tsx, so a story's `userEvent.hover` (a synthetic event CSS
-   `:hover` never sees) reveals it too. Only opacity/pointer-events transition — layout never
+/* The picker trigger, laid over the dot slot GroupHeader reserves when `dot` is false: the
+   header's left padding in, centred on the row. Out of flow, so the label never moves. */
+.chipSlot {
+  position: absolute;
+  left: var(--ascii-tile-w, 1ch);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+}
+/* Rename/delete `IconBar` at the header's right edge (inside its padding). At rest it is
+   invisible and non-interactive; hovering ANYWHERE on the column (not just the thin header strip)
+   or focusing inside the header fades it in. The column carries `data-hover`, the same hover set
+   from pointerenter/leave in KanbanView.tsx, so a story's `userEvent.hover` (a synthetic event
+   CSS `:hover` never sees) reveals it too. Only opacity/pointer-events transition, so layout never
    moves. While THIS column is renaming, the `<Show>` around the bar drops it from the DOM. */
 .actions {
   position: absolute;
-  right: 100%;
+  right: var(--ascii-tile-w, 1ch);
   top: 0;
   bottom: 0;
-  margin-right: var(--sp-4);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur) var(--ease);
 }
-/* The delete label takes the bar's line-height (the count's), not the button's own fractional
+/* The delete label takes the bar's line-height, not the button's own fractional
    16.1px: both lines then share one box centre and Chrome rounds their baselines the same way. */
 .actions button,
 .actions button > span { line-height: inherit; }

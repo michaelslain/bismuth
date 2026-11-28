@@ -117,9 +117,9 @@ export const EditableWithPinnedColumns: Story = {
     },
 }
 
-/** Hovering a column reveals its header's `[✎]` rename and `[🗑]` delete (every column except
- *  the no-value "(empty)" lane) without moving the title or the count: the bar is hung off the
- *  count's left edge, so at rest the count sits flush against the header's right edge. The hover
+/** Hovering a column reveals its header's rename pencil and `[x]` delete (every column except
+ *  the no-value "(empty)" lane) without moving the name, and clear of it at the header's right
+ *  edge. The header carries no card count. The hover
  *  is the whole column, not just the header strip. `userEvent.hover` is synthetic (CSS `:hover`
  *  never sees it), so this exercises the `data-hover` half of the reveal; the `:hover` half was
  *  proven with real CDP pointer moves (round-2 item 9). */
@@ -167,7 +167,7 @@ export const HeaderActionsOnHover: Story = {
             expect(el).not.toBeNull()
             return el!
         })
-        // Measure after the UI font lands — a late font swap re-measures the count's digits.
+        // Measure after the UI font lands — a late font swap re-measures the name.
         await document.fonts.ready
         // Four columns, four colours: the auto-coloured Blocked steps past the swatches the named
         // Todo / Doing / Done columns own instead of repeating Doing's teal.
@@ -185,20 +185,13 @@ export const HeaderActionsOnHover: Story = {
         expect(new Set(resolved).size).toBe(4)
         const header = col.firstElementChild as HTMLElement
         const bar = within(col).getByRole('toolbar', { name: 'Column actions' })
-        const count = within(header).getByText('00')
+        const name = within(header).getByText('Blocked')
         const rect = (el: Element) => el.getBoundingClientRect()
 
-        // At rest: hidden, and the count sits flush right of the header's content box (its 2ch
-        // inset, level with the card text), no gap reserved for the bar.
+        // At rest: the bar is hidden, and the header shows no `// N` card count.
         expect(getComputedStyle(bar).opacity).toBe('0')
-        expect(
-            Math.abs(
-                rect(header).right -
-                    parseFloat(getComputedStyle(header).paddingRight) -
-                    rect(count).right,
-            ),
-        ).toBeLessThanOrEqual(1)
-        const countLeft = rect(count).left
+        expect(header.textContent).not.toContain('//')
+        const nameLeft = rect(name).left
 
         await userEvent.hover(col)
         await waitFor(() => expect(getComputedStyle(bar).opacity).toBe('1'))
@@ -210,9 +203,9 @@ export const HeaderActionsOnHover: Story = {
             expect(rect(b).width).toBeGreaterThan(0)
             expect(rect(b).height).toBeGreaterThan(0)
         }
-        // Revealing it moved nothing, and it sits left of the count, not over it.
-        expect(Math.abs(rect(count).left - countLeft)).toBeLessThan(0.5)
-        expect(rect(bar).right).toBeLessThanOrEqual(countLeft)
+        // Revealing it moved nothing, and it sits clear of the name.
+        expect(Math.abs(rect(name).left - nameLeft)).toBeLessThan(0.5)
+        expect(rect(bar).left).toBeGreaterThanOrEqual(rect(name).right)
 
         await userEvent.unhover(col)
         await waitFor(() => expect(getComputedStyle(bar).opacity).toBe('0'))
@@ -390,15 +383,13 @@ export const ColorPickerOpenThirdColumn: Story = {
     },
 }
 
-// 12 rows, all in "Todo" — the count crosses into two digits (Acceptance 3's `padCount`) and
-// the column itself grows taller than the board, so it scrolls its OWN `.kanbanCards` instead
+// 12 rows, all in "Todo" — the column itself grows taller than the board, so it scrolls its OWN `.kanbanCards` instead
 // of the header moving (see KanbanView.module.css's `.kanbanCards` comment).
 const MANY_CARDS_ROWS = Array.from({ length: 12 }, () => ({
     note: { status: 'Todo', priority: 1, tags: [] as string[] },
 }))
 
-/** A column with 12+ cards: the header count reads `12`, not `2` or `012` — `padCount` pads a
- *  single digit to two and leaves three-plus digits alone — and the column scrolls internally
+/** A column with 12+ cards: the column scrolls internally
  *  rather than growing past the board's own height. The host caps the board's height the way an
  *  editor pane does: without a cap the board grows to its tallest column and nothing ever
  *  overflows — this story's scroll assertion used to pass only on the 7px phantom overflow the
@@ -427,7 +418,7 @@ export const ManyCardsInOneColumn: Story = {
         const col = canvasElement.querySelector<HTMLElement>(
             '[data-kbcol="Todo"]',
         )!
-        expect(within(col).getByText('12')).toBeVisible()
+        expect(col.firstElementChild!.textContent).not.toContain('//')
         const cardsEl = col.querySelector<HTMLElement>(
             '[class*="kanbanCards"]',
         )!

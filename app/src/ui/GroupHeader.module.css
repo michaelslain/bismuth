@@ -9,6 +9,10 @@
   font-size: var(--fs-micro);
 }
 .group-label { flex: 0 1 auto; }
+/* `strong`: the label bold; the count keeps its own weight. */
+.group-label--strong { font-weight: var(--fw-bold); }
 /* The dot's width, reserved when `dot={false}` — StatusDot's 6px (StatusDot.module.css's
    .status-dot) — so label x is the same with or without a dot. */
 .group-dot-slot { flex: 0 0 auto; width: 6px; height: 6px; }
+/* The count never wraps or shrinks: a long label ellipsizes first, so ` // N` stays one run beside it. */
+.group-count { flex: none; white-space: nowrap; }

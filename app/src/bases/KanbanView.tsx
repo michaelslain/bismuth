@@ -666,7 +666,6 @@ export function KanbanView(props: {
                                     color={colColor(key)}
                                     hasOverride={!!groupColors()[key]}
                                     palette={PALETTE}
-                                    count={group().rows.length}
                                     editable={editable()}
                                     actions={canAdd()}
                                     renaming={renamingCol() === key}

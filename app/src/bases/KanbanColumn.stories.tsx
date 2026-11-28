@@ -28,7 +28,6 @@ const base: KanbanColumnProps = {
         'var(--graph-3)',
         'var(--graph-4)',
     ],
-    count: todo.rows.length,
     editable: true,
     actions: true,
     renaming: false,
@@ -146,7 +145,7 @@ export const Dragging: Story = {
 
 /** No cards: just the header and the add affordance. */
 export const Empty: Story = {
-    args: { ...base, ids: [], count: 0, overIndex: null },
+    args: { ...base, ids: [], overIndex: null },
 }
 
 /** Read-only board: no colour picker, no action bar, no add-card `+`. */
@@ -227,8 +226,21 @@ export const AddCard: Story = {
     },
 }
 
+/** The pointer over the lane: the header's rename pencil and delete `[x]` fade in at its right
+ *  edge, clear of the `● name // N` group header. */
+export const Hovered: Story = {
+    args: { ...base, hovered: true },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const del = canvas.getByRole('button', { name: 'Delete column' })
+        expect(del.textContent).toContain('x')
+        const bar = canvas.getByRole('toolbar', { name: 'Column actions' })
+        await waitFor(() => expect(getComputedStyle(bar).opacity).toBe('1'))
+    },
+}
+
 /** The composer left open (static args, the resting frame): `[+]` selected, the placeholder
- *  `card title (⏎ add, esc close)` on one line, and `[delete]` revealed 8px from the count. */
+ *  `card title (⏎ add, esc close)` on one line, and the pencil + `[x]` actions revealed at the header's right edge. */
 export const ComposerOpen: Story = {
     args: { ...base, composing: true, hovered: true },
     play: async ({ canvasElement }) => {
