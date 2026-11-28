@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { findVisionHelper, recognizeLines, recognizePages, renderPages, resetVisionHelperCache } from '../src/visionOcr'
 import { tempDir } from './helpers'
@@ -41,8 +41,8 @@ function twoPagePdf(box = '0 0 400 200'): string {
 }
 
 describe.skipIf(!hasSwift)('visionOcr', () => {
-    test('findVisionHelper returns an executable path', () => {
-        const helper = findVisionHelper()
+    test('findVisionHelper returns an executable path', async () => {
+        const helper = await findVisionHelper()
         expect(helper).not.toBeNull()
         expect(existsSync(helper!)).toBe(true)
     }, 60_000)
@@ -144,11 +144,40 @@ describe('visionOcr with a stand-in helper', () => {
         expect(out).toEqual([{ page: 2, path: '/o/page-2.png' }, { page: 4, path: '/o/page-4.png' }])
     })
 
+    test('a failed swiftc compile returns null, runs once for concurrent callers and leaves no build', async () => {
+        if (process.platform !== 'darwin') return
+        delete process.env.BISMUTH_VISION_PATH
+        const savedHome = process.env.BISMUTH_HOME
+        const savedApp = process.env.BISMUTH_APP_PATH
+        delete process.env.BISMUTH_APP_PATH
+        const home = tempDir('vision-home-')
+        process.env.BISMUTH_HOME = home
+        const bin = tempDir('vision-swiftc-')
+        const log = join(bin, 'calls.log')
+        writeFileSync(join(bin, 'swiftc'), `#!/bin/sh\necho run >> '${log}'\nsleep 0.3\nexit 1\n`)
+        chmodSync(join(bin, 'swiftc'), 0o755)
+        process.env.PATH = bin
+        try {
+            resetVisionHelperCache()
+            const [a, b] = await Promise.all([findVisionHelper(), findVisionHelper()])
+            if (a && !a.startsWith(home)) return // a fresh dev build exists in this checkout
+            expect(a).toBeNull()
+            expect(b).toBeNull()
+            expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['run'])
+            const cache = join(home, 'cache', 'vision')
+            expect(existsSync(cache) ? readdirSync(cache) : []).toEqual([])
+        } finally {
+            if (savedHome === undefined) delete process.env.BISMUTH_HOME
+            else process.env.BISMUTH_HOME = savedHome
+            if (savedApp !== undefined) process.env.BISMUTH_APP_PATH = savedApp
+        }
+    })
+
     test('a missing helper is VISION_UNAVAILABLE', async () => {
         delete process.env.BISMUTH_VISION_PATH
         process.env.PATH = ''
         resetVisionHelperCache()
-        if (findVisionHelper()) return // a bundled helper exists on this machine
+        if (await findVisionHelper()) return // a bundled helper exists on this machine
         resetVisionHelperCache()
         await expect(recognizePages('/x/y.png')).rejects.toMatchObject({ code: 'VISION_UNAVAILABLE' })
         await expect(renderPages('/x/y.png', '/o')).rejects.toMatchObject({ code: 'VISION_UNAVAILABLE' })

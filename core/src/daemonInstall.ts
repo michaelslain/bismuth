@@ -26,7 +26,7 @@ import {
     lstatSync,
     rmSync,
 } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 
 /** Stable installed path of the daemon binary (env override BISMUTH_DAEMON_BIN). */
 export function daemonBinPath(): string {
@@ -44,6 +44,32 @@ function daemonBinSigPath(): string {
     )
 }
 
+/** Run the daemon binary off core's JS thread; killed after timeoutMs. Never rejects: a
+ *  spawn error or a timeout kill is a non-zero status with the reason in stderr. */
+function runBin(
+    bin: string,
+    args: string[],
+    timeoutMs: number,
+    env?: NodeJS.ProcessEnv,
+): Promise<{ status: number; stdout: string; stderr: string }> {
+    return new Promise(done => {
+        execFile(
+            bin,
+            args,
+            { encoding: 'utf8', timeout: timeoutMs, env },
+            (err, stdout, stderr) => {
+                const code = (err as { code?: unknown } | null)?.code
+                const status = !err ? 0 : typeof code === 'number' ? code : 1
+                done({
+                    status,
+                    stdout: String(stdout || ''),
+                    stderr: String(stderr || '') || (err ? String(err.message) : ''),
+                })
+            },
+        )
+    })
+}
+
 export interface InstallStatus {
     installed: boolean
     running: boolean
@@ -51,15 +77,14 @@ export interface InstallStatus {
 }
 
 /** Query the installed daemon (`<bin> --status` → { installed, running }). Never throws. */
-export async function installStatus(): Promise<InstallStatus> {
+export async function installStatus(
+    timeoutMs: number = 5000,
+): Promise<InstallStatus> {
     const bin = daemonBinPath()
     if (!existsSync(bin))
         return { installed: false, running: false, binPath: bin }
     try {
-        const r = spawnSync(bin, ['--status'], {
-            encoding: 'utf8',
-            timeout: 5000,
-        })
+        const r = await runBin(bin, ['--status'], timeoutMs)
         const parsed = JSON.parse((r.stdout || '').trim() || '{}') as {
             installed?: unknown
             running?: unknown
@@ -80,8 +105,19 @@ export interface SetupResult {
     error?: string
 }
 
-/** Run the daemon's self-install (`<bin> --ensure-installed`). Idempotent. Never throws. */
-export async function runSetup(): Promise<SetupResult> {
+let setupInFlight: Promise<SetupResult> | null = null
+
+/** Run the daemon's self-install (`<bin> --ensure-installed`). Idempotent. Never throws.
+ *  Concurrent callers (the boot install, a doctor repair, the setup dialog) share one child:
+ *  two at once would each reload the service and restart the daemon twice. */
+export function runSetup(timeoutMs: number = 30000): Promise<SetupResult> {
+    setupInFlight ??= doRunSetup(timeoutMs).finally(() => {
+        setupInFlight = null
+    })
+    return setupInFlight
+}
+
+async function doRunSetup(timeoutMs: number): Promise<SetupResult> {
     const bin = daemonBinPath()
     if (!existsSync(bin))
         return {
@@ -90,14 +126,13 @@ export async function runSetup(): Promise<SetupResult> {
             error: 'daemon binary not installed (no bundle staged)',
         }
     try {
-        const r = spawnSync(bin, ['--ensure-installed'], {
-            encoding: 'utf8',
-            timeout: 30000,
-            env: { ...process.env, BISMUTH_DAEMON_BIN: bin },
+        const r = await runBin(bin, ['--ensure-installed'], timeoutMs, {
+            ...process.env,
+            BISMUTH_DAEMON_BIN: bin,
         })
         return r.status === 0
             ? { ok: true, binPath: bin }
-            : { ok: false, binPath: bin, error: (r.stderr || '').trim() }
+            : { ok: false, binPath: bin, error: r.stderr.trim() }
     } catch (e) {
         return { ok: false, binPath: bin, error: String(e) }
     }

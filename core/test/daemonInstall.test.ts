@@ -9,6 +9,7 @@ import {
     lstatSync,
     readFileSync,
     readlinkSync,
+    chmodSync,
     rmSync,
     writeFileSync,
 } from 'node:fs'
@@ -20,6 +21,7 @@ import {
     linksDaemon,
     needsPlacement,
     placeDaemonBinary,
+    runSetup,
 } from '../src/daemonInstall'
 import { tempDir } from './helpers'
 
@@ -115,3 +117,61 @@ test('placeDaemonBinary links into the bundle, replaces an old copy, and daemonP
         rmSync(dir, { recursive: true, force: true })
     }
 })
+
+function stub(dir: string, body: string): string {
+    const bin = join(dir, 'bismuth-daemon')
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`)
+    chmodSync(bin, 0o755)
+    process.env.BISMUTH_DAEMON_BIN = bin
+    return bin
+}
+
+/** Resolves true when a 50 ms timer fired before `work` settled: the event loop was not blocked. */
+async function loopStaysFree<T>(work: Promise<T>): Promise<{ free: boolean; value: T }> {
+    let fired = false
+    setTimeout(() => (fired = true), 50)
+    const value = await work
+    return { free: fired, value }
+}
+
+test('runSetup does not block the event loop while the daemon installs', async () => {
+    stub(tempDir('daemon-setup-'), 'sleep 2')
+    const { free, value } = await loopStaysFree(runSetup())
+    expect(free).toBe(true)
+    expect(value.ok).toBe(true)
+}, 20_000)
+
+test('runSetup kills a daemon that outlives the limit and reports ok false', async () => {
+    stub(tempDir('daemon-setup-slow-'), 'exec sleep 20')
+    const t0 = Date.now()
+    const r = await runSetup(300)
+    expect(r.ok).toBe(false)
+    expect(Date.now() - t0).toBeLessThan(10_000)
+}, 20_000)
+
+test('installStatus does not block the event loop while the daemon answers', async () => {
+    stub(tempDir('daemon-status-'), 'sleep 2; echo \'{"installed":true,"running":true}\'')
+    const { free, value } = await loopStaysFree(installStatus())
+    expect(free).toBe(true)
+    expect(value).toMatchObject({ installed: true, running: true })
+}, 20_000)
+
+test('installStatus falls back to not-installed when the daemon outlives the limit', async () => {
+    stub(tempDir('daemon-status-slow-'), 'exec sleep 20')
+    const t0 = Date.now()
+    const r = await installStatus(300)
+    expect(r).toMatchObject({ installed: false, running: false })
+    expect(Date.now() - t0).toBeLessThan(3_000)
+}, 20_000)
+
+test('concurrent runSetup calls share one daemon child', async () => {
+    const dir = tempDir('daemon-setup-once-')
+    const log = join(dir, 'calls.log')
+    stub(dir, `echo run >> '${log}'; sleep 1`)
+    const [a, b] = await Promise.all([runSetup(), runSetup()])
+    expect(a.ok).toBe(true)
+    expect(b.ok).toBe(true)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['run'])
+    await runSetup()
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['run', 'run'])
+}, 20_000)

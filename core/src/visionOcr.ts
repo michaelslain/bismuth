@@ -3,8 +3,7 @@
 // Vision, app/src-tauri/vision/main.swift) over an image or a pdf and returns text per page.
 // Reached only through a dynamic import() from the book route, never statically: it needs
 // node:child_process and node:fs, which the iPad's in-process core does not have.
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { bismuthHome } from './bismuthHome'
 import { AppError } from './error'
@@ -27,15 +26,46 @@ export function resetVisionHelperCache(): void {
     cached = undefined
 }
 
+const SWIFTC_TIMEOUT_MS = 120_000
+
 function triple(): string {
     return process.arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin'
+}
+
+let compiling: Promise<boolean> | null = null
+
+/** Compile main.swift to `out`, once at a time: concurrent first callers share one swiftc run.
+ *  It builds at a temp path and renames, so a killed or failed compile leaves nothing at `out`.
+ *  Resolves false when swiftc fails or runs past SWIFTC_TIMEOUT_MS. */
+function compileHelper(source: string, out: string): Promise<boolean> {
+    compiling ??= (async () => {
+        mkdirSync(dirname(out), { recursive: true })
+        const tmp = `${out}.tmp-${process.pid}`
+        const proc = Bun.spawn(['swiftc', '-O', source, '-o', tmp], { stdout: 'ignore', stderr: 'ignore' })
+        const timer = setTimeout(() => proc.kill(), SWIFTC_TIMEOUT_MS)
+        let code: number
+        try {
+            code = await proc.exited
+        } finally {
+            clearTimeout(timer)
+        }
+        if (code !== 0 || !existsSync(tmp)) {
+            rmSync(tmp, { force: true })
+            return false
+        }
+        renameSync(tmp, out)
+        return true
+    })().finally(() => {
+        compiling = null
+    })
+    return compiling
 }
 
 /** Where the helper is: BISMUTH_VISION_PATH, the app bundle's MacOS dir (BISMUTH_APP_PATH, set by
  *  the Tauri shell), the dev build in app/src-tauri/binaries when it is not older than main.swift, then (darwin with swiftc) a build of
  *  app/src-tauri/vision/main.swift cached in ~/.bismuth/cache/vision, compiled on first use. Null
  *  when none exists. The first hit is cached for the process. */
-export function findVisionHelper(): string | null {
+export async function findVisionHelper(): Promise<string | null> {
     if (cached) return cached
     const source = join(import.meta.dir, '..', '..', 'app', 'src-tauri', 'vision', 'main.swift')
     const devBuild = join(import.meta.dir, '..', '..', 'app', 'src-tauri', 'binaries', `bismuth-vision-${triple()}`)
@@ -59,11 +89,7 @@ export function findVisionHelper(): string | null {
         if (existsSync(source)) {
             const sha8 = new Bun.CryptoHasher('sha1').update(readFileSync(source)).digest('hex').slice(0, 8)
             const out = bismuthHome('cache', 'vision', `bismuth-vision-${sha8}`)
-            if (!existsSync(out)) {
-                mkdirSync(dirname(out), { recursive: true })
-                const r = spawnSync('swiftc', ['-O', source, '-o', out], { stdio: 'ignore' })
-                if (r.status !== 0) return null
-            }
+            if (!existsSync(out) && !(await compileHelper(source, out))) return null
             cached = out
             return out
         }
@@ -73,7 +99,7 @@ export function findVisionHelper(): string | null {
 
 /** Run the helper and parse its one JSON array. */
 async function runHelper(file: string, extra: string[], opts: { pages?: number[]; timeoutMs?: number }): Promise<unknown[]> {
-    const helper = findVisionHelper()
+    const helper = await findVisionHelper()
     if (!helper) {
         throw new AppError('VISION_UNAVAILABLE', 'on-device text recognition is not available here', 503)
     }

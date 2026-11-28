@@ -27,6 +27,9 @@ bun run verify --port 6312 --prefix ui-modal        # the one-shot proof for a t
 | `bun bench/probeStory.ts <story-id>` | `bench/probeStory.ts` | Read the computed styles of one story in seconds |
 | `bun run tokens:lint` | `bench/tokenLint.ts` | Fail on a new literal value in a stylesheet where a token belongs |
 | `bun bench/moduleClassCheck.ts` | `bench/moduleClassCheck.ts` | Catch a stale class-name literal after a CSS Modules change |
+| `bun bench/coreFreeze.ts --vault <dir> --core-port <n> --vite-port <n>` | `bench/coreFreeze.ts` | Boot core and the app with a headless window on a vault, report core's longest event-loop stall and how fast it exits on SIGTERM, as one JSON line |
+
+`bench/coreFreeze.ts` runs core on a throwaway `BISMUTH_HOME` it deletes on exit unless `--home` names one, and it refuses the real `~/.bismuth`. `--daemon-bundle <dir>` must point at a stand-in bundle whose `bin/bismuth-daemon` is a stub script, never the app's own bundle: core runs that binary with `--ensure-installed`, which against a real install reloads the machine's daemon.
 
 `SKIP` and `UNSAFE` results are not passes. A `SKIP` means nothing was asserted; an `UNSAFE` means the measurement was taken in a hidden tab and is not trustworthy.
 
