@@ -75,6 +75,7 @@ import {
     boundingRadius,
     boundingHalfExtents,
     fitScaleForBox,
+    finiteOr,
 } from './graphFit'
 import { structuralGraphSig, shouldResetView } from './graphStability'
 import { noiseField, DEFAULT_NOISE_SEED } from '../ui/ascii/noiseField'
@@ -1226,18 +1227,24 @@ export class AsciiGraphRenderer implements GraphRenderer {
             panPx
         )
     }
-    /** Px held back along the BOTTOM of the field's fit rect. The full-pane graph's status line
-     *  (GraphStatusLine) is an overlay across the canvas floor, so a graph fitted to the whole box ran its
-     *  lowest labels under that rule and cut them. One cell row is that strip's height plus the label's
-     *  own ascent; the fit box shrinks by it and the origin moves up by half of it, so the graph is
-     *  centred in what is left, not merely shortened. */
+    /** Px held back along the BOTTOM of the grid's fit rect, so the lowest row's glyphs and labels
+     *  stay above an overlay on the canvas floor (the full pane's status line, `GraphConfig.fitFloorPx`
+     *  tall). A node at screen y draws in the cell row `round((y - padY) / cellH)`, painted downward
+     *  from that row's top, so its glyph and label reach up to 1.5 cells below y; the reserve is the
+     *  overlay plus that reach, less the padding and leftover slack already below the grid. The fit
+     *  box shrinks by it and the origin moves up by half of it, so the graph is centred in what is
+     *  left, not merely shortened. No overlay → no reserve: the mini-graph and embedded diagrams fill
+     *  their whole box. */
     private fitBottomReserve(): number {
-        return this.fitBottomRows() * this.m.cellH
+        const floor = Math.max(0, finiteOr(this.cfg.fitFloorPx ?? 0))
+        if (floor === 0) return 0
+        const m = this.m
+        const below = Math.max(0, this.H - m.padY - m.rows * m.cellH)
+        return Math.max(0, floor + 1.5 * m.cellH - below)
     }
-    /** `GraphConfig.fitBottomRows`, defaulting to none: only the full-pane graph has a status line over its
-     *  floor (GraphView sets 1), while the sidebar mini-graph and an embedded diagram fill their whole box. */
+    /** The reserve in whole cell rows, for 3D's row-counted fit (`fitPxPerWorld`). */
     private fitBottomRows(): number {
-        return Math.max(0, this.cfg.fitBottomRows ?? 0)
+        return Math.ceil(this.fitBottomReserve() / Math.max(1e-6, this.m.cellH))
     }
 
     // ---- data ----------------------------------------------------------------

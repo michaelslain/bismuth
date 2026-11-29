@@ -8427,28 +8427,56 @@ describe('the FLAT field ([clusters] off) is quieted by rank, density and fan', 
 })
 
 
-describe('fitBottomRows — the fit rect leaves the floor clear', () => {
-    it('keeps every node row at least one cell above the grid floor when one row is reserved', () => {
-        const lowest = (rows: number) => {
+describe('fitFloorPx — the fit keeps every row above the floor overlay', () => {
+    // A node draws in the cell row round((y - padY) / cellH), painted downward from that row's top:
+    // its glyph and label occupy [padY + row*cellH, padY + (row+1)*cellH]. The lowest such cell must
+    // end above the overlay at every pane height, whatever the grid's leftover slack.
+    const lowestCellBottom = (height: number, floor: number) => {
+        const saved = BOX.height
+        BOX.height = height
+        try {
             const { r } = mountRenderer('2d', sampleGraph(), {
-                fitBottomRows: rows,
+                fitFloorPx: floor,
             })
             const p = r as unknown as {
-                m: { rows: number }
+                H: number
+                m: { padY: number; cellH: number }
                 nodes: { row: number; onGrid: boolean }[]
             }
             const low = Math.max(
                 ...p.nodes.filter(n => n.onGrid).map(n => n.row),
             )
-            const gridRows = p.m.rows
+            const out = {
+                bottom: p.m.padY + (low + 1) * p.m.cellH,
+                H: p.H,
+                cellH: p.m.cellH,
+            }
             r.destroy()
-            return { low, gridRows }
+            return out
+        } finally {
+            BOX.height = saved
         }
-        const reserved = lowest(1)
-        const whole = lowest(0)
-        expect(reserved.low).toBeLessThanOrEqual(reserved.gridRows - 2)
-        // ...and the reservation is what did it: the unreserved fit runs lower.
-        expect(whole.low).toBeGreaterThan(reserved.low)
+    }
+
+    it('ends the lowest row above a 24px status line at every pane height', () => {
+        for (let h = 240; h <= 960; h += 7) {
+            const { bottom, H } = lowestCellBottom(h, 24)
+            expect({ h, over: bottom - (H - 24) }).toEqual({
+                h,
+                over: Math.min(0, bottom - (H - 24)),
+            })
+        }
+    })
+
+    it('still uses the room: the lowest row sits within a few cells of the overlay', () => {
+        const { bottom, H, cellH } = lowestCellBottom(600, 24)
+        expect(bottom).toBeGreaterThan(H - 24 - 3 * cellH)
+    })
+
+    it('reserves nothing without an overlay, so the unreserved fit runs lower', () => {
+        expect(lowestCellBottom(600, 0).bottom).toBeGreaterThan(
+            lowestCellBottom(600, 24).bottom,
+        )
     })
 })
 

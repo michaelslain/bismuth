@@ -65,6 +65,16 @@ function hoverLabel(node: HoverNode): string {
 /** Refine ticks for the client-side LOCAL layout. A neighbourhood is tens of nodes, not thousands, so
  *  this settles in a few ms on the main thread — the backend budget (400) exists for 2000+ nodes and
  *  would be wasted here. */
+/** A length token on `:root` (a `px` value in global.css or a theme override) as a number, 0 when
+ *  unresolved. */
+function rootTokenPx(name: string): number {
+    if (typeof getComputedStyle !== 'function') return 0
+    const v = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue(name),
+    )
+    return Number.isFinite(v) ? v : 0
+}
+
 const LOCAL_REFINE_TICKS = 120
 
 const MODE_SHORT: Record<GraphMode, string> = {
@@ -294,8 +304,9 @@ export function GraphView(props: {
             ? ap.accentPalette
             : DEFAULT_ACCENT_PALETTE
         const cfg: GraphConfig = {
-            // The status line is an overlay across the full pane's floor — keep the fit clear of it.
-            fitBottomRows: props.mini ? 0 : 1,
+            // The status line is an overlay across the full pane's floor, `--h-control` tall
+            // (GraphStatusLine.module.css): keep the fit's nodes and labels clear of it.
+            fitFloorPx: props.mini ? 0 : rootTokenPx('--h-control'),
             spin: gs.spin,
             spinSpeed: gs.spinSpeed,
             palette: paletteToInts(palette),
