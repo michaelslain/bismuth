@@ -20,6 +20,7 @@ import {
     disableProcess,
     startProcesses,
     listProcesses,
+    reapOrphans,
     stopProcessesForVault,
 } from '../src/daemon/process.ts'
 import { parseFrontmatter } from '../src/lib/frontmatter.ts'
@@ -200,4 +201,95 @@ test('disableProcess stops a running child keyed by the FILE slug, never the dis
     expect(frontmatter.name).toBe('Web Search')
 
     await stopProcessesForVault(ctx2)
+})
+
+// A copied vault carries its source vault's `.pids/<file>.pid`. When the copy starts, that pid is
+// the source vault's live, supervised child: the stale-pid path must leave it alone (and still
+// clear the copy's pid file), instead of SIGTERMing the other vault's process.
+test("a vault whose pid file names another vault's supervised child does not kill that child", async () => {
+    const vaultB = mkdtempSync(join(tmpdir(), 'bismuth-process-fixture-b-'))
+    const mkCtx = (dir: string) => {
+        const logsDir = join(dir, 'logs')
+        mkdirSync(logsDir, { recursive: true })
+        return { processesDir: dir, root: dir, logsDir } as unknown as VaultContext
+    }
+    const ctxA = mkCtx(processesDir)
+    const ctxB = mkCtx(vaultB)
+    // Per-test-process duration: see the slug test above for why a fixed `sleep 100` is unsafe.
+    const def = `command: sleep\nargs: ["101.${process.pid}"]\nrestart: never\nenabled: true`
+    const body = '---\n' + def + '\n---\n\na process\n'
+    writeFileSync(join(processesDir, 'elo-score.md'), body)
+    writeFileSync(join(vaultB, 'elo-score.md'), body)
+    try {
+        await startProcesses(ctxA)
+        await new Promise(r => setTimeout(r, 200))
+        const pidA = (await listProcesses(ctxA)).processes.find(
+            p => p.name === 'elo-score',
+        )?.pid
+        expect(pidA).toBeGreaterThan(0)
+
+        // Clone A's pid file into B, as copying the vault does.
+        mkdirSync(join(vaultB, '.pids'), { recursive: true })
+        writeFileSync(
+            join(vaultB, '.pids', 'elo-score.pid'),
+            readFileSync(join(processesDir, '.pids', 'elo-score.pid'), 'utf-8'),
+        )
+
+        await startProcesses(ctxB)
+        await new Promise(r => setTimeout(r, 300))
+
+        // A's child is alive and is still A's managed pid.
+        expect(() => process.kill(pidA!, 0)).not.toThrow()
+        const afterA = (await listProcesses(ctxA)).processes.find(
+            p => p.name === 'elo-score',
+        )
+        expect(afterA?.running).toBe(true)
+        expect(afterA?.pid).toBe(pidA)
+        // B runs its own child and its pid file names it, not A's.
+        const pidB = (await listProcesses(ctxB)).processes.find(
+            p => p.name === 'elo-score',
+        )?.pid
+        expect(pidB).toBeGreaterThan(0)
+        expect(pidB).not.toBe(pidA)
+        expect(
+            readFileSync(join(vaultB, '.pids', 'elo-score.pid'), 'utf-8'),
+        ).toBe(String(pidB))
+    } finally {
+        await stopProcessesForVault(ctxB)
+        await stopProcessesForVault(ctxA)
+        rmSync(vaultB, { recursive: true, force: true })
+    }
+})
+
+// The boot-time reap reads the same copied pid file: it clears the file but leaves the other
+// vault's supervised child running.
+test("reapOrphans leaves another vault's supervised child alive and clears the copied pid file", async () => {
+    const vaultB = mkdtempSync(join(tmpdir(), 'bismuth-process-fixture-b-'))
+    const logsDir = join(processesDir, 'logs')
+    mkdirSync(logsDir, { recursive: true })
+    const ctxA = { processesDir, root: processesDir, logsDir } as unknown as VaultContext
+    const ctxB = { processesDir: vaultB, root: vaultB, logsDir: vaultB } as unknown as VaultContext
+    const body = `---\ncommand: sleep\nargs: ["102.${process.pid}"]\nrestart: never\nenabled: true\n---\n\na process\n`
+    writeFileSync(join(processesDir, 'elo-score.md'), body)
+    writeFileSync(join(vaultB, 'elo-score.md'), body)
+    try {
+        await startProcesses(ctxA)
+        await new Promise(r => setTimeout(r, 200))
+        const pidA = (await listProcesses(ctxA)).processes.find(
+            p => p.name === 'elo-score',
+        )?.pid
+        expect(pidA).toBeGreaterThan(0)
+        mkdirSync(join(vaultB, '.pids'), { recursive: true })
+        writeFileSync(join(vaultB, '.pids', 'elo-score.pid'), String(pidA))
+
+        await reapOrphans(ctxB)
+
+        expect(() => process.kill(pidA!, 0)).not.toThrow()
+        expect(() =>
+            statSync(join(vaultB, '.pids', 'elo-score.pid')),
+        ).toThrow()
+    } finally {
+        await stopProcessesForVault(ctxA)
+        rmSync(vaultB, { recursive: true, force: true })
+    }
 })

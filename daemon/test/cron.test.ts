@@ -1093,6 +1093,18 @@ test('nextLastFired: a session records its agenda key, a skip carries it, null c
     expect(nextLastFired(failed, { result: 'success', agenda: null }).agenda).toBeUndefined()
 })
 
+test('nextLastFired: an environment failure keeps the previous agenda pending; a job failure or success records the new one', () => {
+    const prev = { timestamp: '2026-11-27T00:00:00.000Z', result: 'success' as const, agenda: 'A' }
+    const env = nextLastFired(prev, { result: 'failed', cause: 'environment', agenda: 'B' })
+    expect(env.agenda).toBe('A')
+    expect(agendaPending('B', env.agenda)).toBe(true)
+    const job = nextLastFired(prev, { result: 'failed', cause: 'job', agenda: 'B' })
+    expect(job.agenda).toBe('B')
+    expect(agendaPending('B', job.agenda)).toBe(false)
+    const ok = nextLastFired(prev, { result: 'success', agenda: 'B' })
+    expect(ok.agenda).toBe('B')
+})
+
 test('notifyNewPages: one notification per NEW page, titled from frontmatter else slug; none when nothing new', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bismuth-pages-'))
     try {

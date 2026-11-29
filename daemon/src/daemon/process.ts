@@ -477,10 +477,17 @@ async function spawnProcess(mp: ManagedProcess): Promise<void> {
     // first — otherwise we'd create a duplicate.
     const stalePid = await readPidFile(ctx, def.file)
     if (stalePid && stalePid !== mp.proc?.pid && pidAlive(stalePid)) {
-        console.warn(
-            `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" — killing before spawn`,
-        )
-        await killAndConfirm(stalePid)
+        if (managedPids().has(stalePid)) {
+            // A copied vault carries its source's pid file; that pid is the source vault's live child.
+            console.warn(
+                `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" belongs to another vault's supervised child — not killing`,
+            )
+        } else {
+            console.warn(
+                `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" — killing before spawn`,
+            )
+            await killAndConfirm(stalePid)
+        }
     }
     await removePidFile(ctx, def.file)
 
@@ -635,7 +642,11 @@ export async function reapOrphans(ctx: VaultContext): Promise<void> {
 
     for (const def of defs) {
         const stalePid = await readPidFile(ctx, def.file)
-        if (stalePid && pidAlive(stalePid)) {
+        if (stalePid && pidAlive(stalePid) && managedPids().has(stalePid)) {
+            console.warn(
+                `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" belongs to another vault's supervised child — not reaping`,
+            )
+        } else if (stalePid && pidAlive(stalePid)) {
             console.warn(
                 `[process:${ctx.name}] Reaping orphan pid ${stalePid} for "${def.name}" (stale pid file)`,
             )

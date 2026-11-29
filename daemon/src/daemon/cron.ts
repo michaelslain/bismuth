@@ -587,7 +587,8 @@ export function nextLastFired(
         cause?: FailureCause
         detail?: string
         /** The agenda key this session started from; `null` clears it. Omitted → carried from
-         *  `prev` (a skip starts no session, so the last session's agenda still stands). */
+         *  `prev` (a skip starts no session, so the last session's agenda still stands). Ignored
+         *  on an `environment` failure, which carries `prev`'s key: that run did no work. */
         agenda?: string | null
     },
     now: Date = new Date(),
@@ -597,7 +598,12 @@ export function nextLastFired(
         result: outcome.result,
     }
     if (outcome.detail !== undefined) entry.detail = outcome.detail
-    const agenda = outcome.agenda === undefined ? prev?.agenda : outcome.agenda
+    // An environment failure never got to do work, so its agenda is still owed: keep the previous
+    // key so `agendaPending` sees the agenda as unworked and the next tick or retry runs it.
+    const keepPrevAgenda =
+        outcome.agenda === undefined ||
+        (outcome.result === 'failed' && outcome.cause === 'environment')
+    const agenda = keepPrevAgenda ? prev?.agenda : outcome.agenda
     if (agenda) entry.agenda = agenda
     if (outcome.result !== 'failed' && outcome.result !== 'killed') return entry
 
