@@ -300,6 +300,12 @@ The watcher takes seconds to go live on a loaded machine, then reports the write
 Give such a test the `WATCH_TEST_TIMEOUT_MS` timeout, so a missing frame fails with the frames that did arrive, and derive any deadline of its own from it rather than a fixed few seconds.
 To let a fixture's own writes drain before a server boots, call `waitForFsQuiet(dir)` from `core/test/helpers.ts`.
 
+### A test that waits on a background pass
+
+A test of work core runs in the background awaits the promise the pass returns, never a fixed sleep.
+Parallel test workers slow every file read and write, so a sleep that covers the pass alone ends before it does beside them, and the pass then runs into the next test's stubs.
+`syncImageDescriptions` returns a promise that settles once the pass holding its images has drained; production callers drop it with `void`.
+
 ## What do the upgrade tests protect?
 
 `core/test/upgrade/` answers one question: if a user updates Bismuth, do they lose anything? Every other test starts from a vault the current code just created; these start from state an older build wrote. Run them alone with `bun run test:upgrade`.
@@ -411,4 +417,4 @@ The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `c
 `.githooks/pre-push` runs `scripts/check-docs.ts --pre-push`, which checks relative `.md` links, `page.md#heading` anchors, the history-word lint, the `bun run` scripts CLAUDE.md cites, and workspace parity, then warns when source changed without docs.
 Run `bun run scripts/check-docs.ts` by hand to check a docs change.
 
-Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/test/upgrade/`
+Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`

@@ -131,27 +131,38 @@ describe('describeImage', () => {
 })
 
 describe('syncImageDescriptions', () => {
-    const settle = () => new Promise(r => setTimeout(r, 50))
     const on = '---\nembeddings:\n  enabled: true\n  describeImages: true\n---\n'
     const asSettings = (s: string) => s.replace(/^---\n|---\n$/g, '')
 
     test('is a no-op while the switch is off', async () => {
         const v = vaultWithImage({ '.settings': asSettings('embeddings:\n  enabled: true\n  describeImages: false\n---\n') })
-        syncImageDescriptions(v)
-        syncImageDescriptions(v, ['board.png'])
-        await settle()
+        await syncImageDescriptions(v)
+        await syncImageDescriptions(v, ['board.png'])
         expect(calls).toHaveLength(0)
     })
 
     test('describes changed images, and every image at boot', async () => {
         const v = vaultWithImage({ '.settings': asSettings(on), 'sub/n.md': 'x' })
         writeFileSync(join(v, 'sub', 'two.jpg'), PNG)
-        syncImageDescriptions(v, ['board.png', 'notes.md'])
-        await settle()
+        await syncImageDescriptions(v, ['board.png', 'notes.md'])
         expect(calls).toEqual(['board.png'])
-        syncImageDescriptions(v)
-        await settle()
+        await syncImageDescriptions(v)
         expect(calls.sort()).toEqual(['board.png', 'sub/two.jpg'])
+    })
+
+    test('settles only after a slow pass, including images queued while it runs', async () => {
+        const v = vaultWithImage({ '.settings': asSettings(on), 'sub/n.md': 'x' })
+        writeFileSync(join(v, 'sub', 'two.jpg'), PNG)
+        imageDescribeDeps.describe = async ({ path }) => {
+            await new Promise(r => setTimeout(r, 150))
+            calls.push(path)
+            return 'slow'
+        }
+        const first = syncImageDescriptions(v, ['board.png'])
+        const second = syncImageDescriptions(v, ['sub/two.jpg'])
+        await second
+        expect(calls).toEqual(['board.png', 'sub/two.jpg'])
+        await first
     })
 
     test('a drain pass resolves the deny plan once, not once per image', async () => {
@@ -163,8 +174,7 @@ describe('syncImageDescriptions', () => {
             walks++
             return original.denyPlan(...a)
         }
-        syncImageDescriptions(v)
-        await settle()
+        await syncImageDescriptions(v)
         expect(calls).toHaveLength(3)
         expect(walks).toBe(1)
     })

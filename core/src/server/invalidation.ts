@@ -139,7 +139,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         if (vaultTouched)
             syncVaultEmbeddings(cfg.vault, paths.length > 0 ? paths : undefined)
         if (vaultTouched)
-            syncImageDescriptions(
+            void syncImageDescriptions(
                 cfg.vault,
                 paths.length > 0 ? paths : undefined,
             )

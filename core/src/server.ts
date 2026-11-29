@@ -183,7 +183,7 @@ export function createServer(cfg: CoreConfig) {
     imageDescribeDeps.written = paths => invalidate(...paths)
     void bootReconcile.then(() => {
         syncVaultEmbeddings(cfg.vault)
-        syncImageDescriptions(cfg.vault)
+        void syncImageDescriptions(cfg.vault)
         // The docs index (Bismuth's own pages, a recall source) builds once too, persisted after,
         // only when recall can inject it: embeddings alone may be on just for search.
         if (docsIndexWantedSync(cfg.vault, readDaemonEnabledSync(cfg.vault))) syncDocsEmbeddings()

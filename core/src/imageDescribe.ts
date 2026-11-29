@@ -224,7 +224,7 @@ async function describeWith(
 }
 
 // One queue per vault, drained one image at a time in the background.
-type Queue = { pending: Set<string>; running: boolean }
+type Queue = { pending: Set<string>; running: boolean; done: Promise<void> }
 const queues = new Map<string, Queue>()
 
 async function allImages(vault: string): Promise<string[]> {
@@ -256,19 +256,21 @@ async function drain(vault: string, q: Queue): Promise<void> {
 }
 
 /** Queue images for description. A no-op unless `embeddings.describeImages` and `embeddings.enabled`
- *  are both on; with `changedPaths` absent it queues every image in the vault (boot). */
-export function syncImageDescriptions(vault: string, changedPaths?: string[]): void {
+ *  are both on; with `changedPaths` absent it queues every image in the vault (boot). Settles once the
+ *  pass that picks these images up has drained, so a caller can wait for it; the watcher does not. */
+export function syncImageDescriptions(vault: string, changedPaths?: string[]): Promise<void> {
     const q = queues.get(vault)
     if (!readDescribeImagesSync(vault) || !readEmbeddingsEnabledSync(vault)) {
         q?.pending.clear()
-        return
+        return Promise.resolve()
     }
-    const queue = q ?? { pending: new Set<string>(), running: false }
+    const queue = q ?? { pending: new Set<string>(), running: false, done: Promise.resolve() }
     queues.set(vault, queue)
-    const start = (paths: string[]) => {
+    const start = (paths: string[]): Promise<void> => {
         for (const p of paths) queue.pending.add(p)
-        if (!queue.running && queue.pending.size > 0) void drain(vault, queue)
+        if (!queue.running && queue.pending.size > 0) queue.done = drain(vault, queue)
+        return queue.done
     }
-    if (changedPaths) start(changedPaths.filter(isImagePath))
-    else void allImages(vault).then(start, () => {})
+    if (changedPaths) return start(changedPaths.filter(isImagePath))
+    return allImages(vault).then(start, () => {})
 }
