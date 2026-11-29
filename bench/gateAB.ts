@@ -30,6 +30,7 @@ import {
     type Split,
     type Tally,
 } from './gateEval'
+import { argRaw } from './args'
 
 type CaseLine = { set: EvalRow['set']; session: string; at: string; cands: { section: string }[] }
 type Judged = CandRow & { judgePrompt?: string }
@@ -79,15 +80,10 @@ export function pickShipped<T extends { variant: string }>(candidates: T[], vali
 }
 
 if (import.meta.main) {
-    const argv = process.argv.slice(2)
-    const flag = (n: string) => {
-        const i = argv.indexOf(n)
-        return i >= 0 ? argv[i + 1] : undefined
-    }
-    const from = flag('--from')
-    const judgedPath = flag('--judged')
-    const logs = flag('--logs')
-    const exchangePath = flag('--exchange')
+    const from = argRaw('--from')
+    const judgedPath = argRaw('--judged')
+    const logs = argRaw('--logs')
+    const exchangePath = argRaw('--exchange')
     if (!from || !judgedPath || !logs || !exchangePath) {
         console.error('usage: bun bench/gateAB.ts --from <replay dir> --judged <candidates-judged.jsonl> --logs <dir> --exchange <exchange-rate.json> [--out <file>] [--write <model.json>] [--draws n]')
         process.exit(2)
@@ -140,7 +136,7 @@ if (import.meta.main) {
 
     const names = ['wave1', 'prev', 'labels', 'split', 'rate']
     const tallies = Object.fromEntries(names.map(n => [n, tallyBySession(cases, injected(n), split.test)])) as Record<string, Map<string, Tally>>
-    const draws = bootstrapDraws(testSessions.length, Number(flag('--draws') ?? 2000), 20261107)
+    const draws = bootstrapDraws(testSessions.length, Number(argRaw('--draws') ?? 2000), 20261107)
     const unitsOf = (n: string) => testSessions.map(s => tallies[n]!.get(s)!)
     const objOf = (lam: number) => (sample: Tally[]) => objectiveOf(sumTallies(sample), lam)
     const results = names.map(n => {
@@ -209,10 +205,10 @@ if (import.meta.main) {
         subagent: { variant: winner.variant, label: subagent.label, caps: subagent.caps, tally: subagent.tally },
     }
     console.log(JSON.stringify(report, null, 2))
-    const out = flag('--out')
+    const out = argRaw('--out')
     if (out) writeFileSync(resolve(out), JSON.stringify(report, null, 2) + '\n')
 
-    const write = flag('--write')
+    const write = argRaw('--write')
     if (write) {
         const m = models[winner.variant]!
         const shut = winner.injected === 0

@@ -10,7 +10,7 @@ import styles from './OpencodeLocalServerRow.module.css'
 import Text from '../ui/Text'
 import TextInput from '../ui/TextInput'
 import ErrorText from '../ui/ErrorText'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { isConfirmKey } from '../ui/widgetKeys'
 import {
     api,

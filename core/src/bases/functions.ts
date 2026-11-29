@@ -1,4 +1,5 @@
 import type { EvalContext } from './types'
+import { todayISO } from '../dates'
 import { isLink, looseEquals, toNumber, truthy, type Link } from './values'
 
 export function asString(v: unknown): string {
@@ -381,7 +382,7 @@ const FORMAT_DATE_HOUR_RE = /HH/g
 const FORMAT_DATE_MINUTE_RE = /mm/g
 const FORMAT_DATE_SECOND_RE = /ss/g
 function formatDate(d: Date, fmt: string): string {
-    if (!fmt) return d.toISOString().slice(0, 10)
+    if (!fmt) return todayISO(d)
     const pad = (n: number) => String(n).padStart(2, '0')
     return fmt
         .replace(FORMAT_DATE_YEAR_RE, String(d.getFullYear()))

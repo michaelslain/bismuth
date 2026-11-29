@@ -10,7 +10,7 @@ import type { ChatScope, ChatSessionInfo } from '../api'
 import { chatHistoryFixture } from './_chatHistoryFixtures'
 import { createFakeHistoryData } from './_chatHistoryState'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'Chat/ChatHistoryModal',

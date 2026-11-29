@@ -15,11 +15,10 @@
 //
 //   bun run scripts/fastTests.ts            # the whole fast suite
 //   bun run scripts/fastTests.ts core/ cli/ # only these workspace directories
-import { spawnSync } from 'node:child_process'
 import { cpus, totalmem } from 'node:os'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { acquireTestLock } from './testLock'
+import { dirname, join } from 'node:path'
+import { acquireTestLock, gitCommonDir } from './testLock'
 
 /** Test files that wait on real fs.watch events; they run serially in phase two. */
 export const WATCHER_TESTS = [
@@ -54,13 +53,7 @@ export function testWorkers(
 
 /** Per-file durations from earlier runs, for `--timings`; shared by every worktree. */
 export function timingsFile(cwd = process.cwd()): string {
-    const r = spawnSync('git', ['rev-parse', '--git-common-dir'], {
-        cwd,
-        encoding: 'utf8',
-    })
-    const common = r.stdout.trim() || '.git'
-    const abs = isAbsolute(common) ? common : resolve(cwd, common)
-    return join(abs, 'bismuth-gate', 'timings.json')
+    return join(gitCommonDir(cwd), 'bismuth-gate', 'timings.json')
 }
 
 export function ensureTimings(file: string): void {

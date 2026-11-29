@@ -1,6 +1,6 @@
 import { type Component } from 'solid-js'
 import Select, { type SelectOption } from '../ui/Select'
-import { TextInput } from '../ui/TextInput'
+import TextInput from '../ui/TextInput'
 import SettingsGrid from '../ui/SettingsGrid'
 import SettingsField from '../ui/SettingsField'
 

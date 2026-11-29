@@ -52,4 +52,3 @@ const DisclosureChevron: Component<DisclosureChevronProps> = props => {
 }
 
 export default DisclosureChevron
-export { DisclosureChevron }

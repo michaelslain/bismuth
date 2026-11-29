@@ -299,7 +299,7 @@ The non-Claude refusal message counts notes and chats separately.
 
 `core/src/chatLogs.ts` writes the rules (`setChatVisibility`, through `setChatVisibilityEntries` in `core/src/settings.ts`), removes the transcript notes of chats hidden from the daemon (`removeAutoNotes`), deletes chats into a `.bismuth-trash/` folder beside their session files (`deleteChats`, `deleteChatsInScope`), restores them (`restoreChats`), purges the trash after `CHAT_TRASH_TTL_MS` (`purgeChatTrash`), and calls `invalidateChatVisibility()` so open chats re-gate.
 `GET /chat/sessions` and `POST /chat/search` stamp each row with `visibility` and `ownVisibility` from `chatVisibilityFields`.
-Memory capture checks the level before writing: `captureToMemory` in `core/src/chat.ts` for in-app chats and `collectTranscript` in `relay/lib/memory.ts` for terminal sessions.
+Memory capture checks the level before writing: `captureToMemory` in `core/src/chat/memoryCapture.ts` for in-app chats and `collectTranscript` in `relay/lib/memory.ts` for terminal sessions.
 
 ### The discovery walk
 
@@ -350,7 +350,7 @@ The check runs on the symlink-resolved path as well as the requested one, so a s
 
 ### Claude Code enforcement
 
-For a restricted vault, `spawnChatQuery` in `core/src/chat.ts` and `buildQueryOptions` in `daemon/src/daemon/session.ts` configure the session with all of these together.
+For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQueryOptions` in `daemon/src/daemon/session.ts` configure the session with all of these together.
 
 - `managedSettings.permissions.deny`: `Read`, `Edit`, `Write`, `NotebookEdit`, `Grep` and `Glob` rules for each restricted file in both its relative and absolute form, so the file-writing tools cannot overwrite a note the model cannot read. Claude Code's Read does not consistently match a relative path against an absolute rule, so both are emitted.
 - `sandbox.filesystem.denyRead`: the OS-level deny for the same files, `.git` and the token file. This is what stops a Bash `cat`, `python3 -c` or `bismuth read`; `managedSettings` only covers the tool-call convention.
@@ -401,4 +401,4 @@ Memory frontmatter is parsed by hand; a duplicate `visibility` key resolves to t
 Recall injects no past chats in a vault that restricts any note or folder, because a transcript may quote a restricted note; per-chat levels alone do not stop it.
 Recall drops a note hidden a moment ago at once: the server clears its cached deny plans whenever the file watcher reports a change.
 
-Source: `core/src/visibility.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `daemon/src/lib/visibility.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `daemon/src/lib/visibility.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

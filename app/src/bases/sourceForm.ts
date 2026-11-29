@@ -71,12 +71,3 @@ export function formToSource(form: SourceForm): SourceSpec | undefined {
     if (from) out.from = from
     return out
 }
-
-/** `[[Name]]` for a picker value; accepts a bare name, a path, or an existing wikilink. */
-export function toWikilink(nameOrPath: string): string {
-    const s = nameOrPath.trim()
-    if (!s) return ''
-    if (/^\[\[.*\]\]$/.test(s)) return s
-    const base = s.split('/').pop()!.replace(/\.md$/, '')
-    return `[[${base}]]`
-}

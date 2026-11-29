@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
+import { backoffDelay } from './debounce'
 import { settings } from './settings'
 import { resolveAppearance } from './themes'
 import { customThemeOverrides } from './customThemes'
@@ -908,7 +909,7 @@ export function TerminalTab(props: {
                 try {
                     term?.write('\r\n\x1b[2m[reconnecting…]\x1b[0m\r\n')
                 } catch {}
-                const delay = Math.min(500 * 2 ** reconnectAttempt, 8000)
+                const delay = backoffDelay(reconnectAttempt)
                 reconnectAttempt++
                 reconnectTimer = setTimeout(() => {
                     if (disposed) return

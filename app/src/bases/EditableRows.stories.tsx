@@ -6,8 +6,8 @@ import { expect, userEvent, within } from 'storybook/test'
 import { createSignal, Index } from 'solid-js'
 import EditableRows from './EditableRows'
 import EditableRow from './EditableRow'
-import { IconTextButton } from '../ui/IconTextButton'
-import { TextInput } from '../ui/TextInput'
+import IconTextButton from '../ui/IconTextButton'
+import TextInput from '../ui/TextInput'
 
 const meta = {
     title: 'Bases/EditableRows',

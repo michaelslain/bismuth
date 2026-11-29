@@ -1,7 +1,7 @@
 // The disconnected fallback of the calendar's Google Calendar sync section: what the sync is,
 // and the button that starts connecting. Presentational — GcalSyncPanel owns the modal.
 import type { Component } from 'solid-js'
-import { IconTextButton } from '../../ui/IconTextButton'
+import IconTextButton from '../../ui/IconTextButton'
 import SettingsHint from '../../ui/SettingsHint'
 import styles from './GcalConnectPrompt.module.css'
 

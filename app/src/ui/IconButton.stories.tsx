@@ -5,7 +5,7 @@
 // native <button> attribute (disabled, onClick, …).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor } from 'storybook/test'
-import { IconButton } from './IconButton'
+import IconButton from './IconButton'
 import IconBar from './IconBar'
 import CloseButton from './CloseButton'
 import { Row } from './_storyKit'

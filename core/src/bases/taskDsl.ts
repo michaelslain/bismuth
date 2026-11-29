@@ -113,16 +113,11 @@ export function resolveDateExpr(expr: string, today: string): string | null {
     return null
 }
 
-// The Bases `.format("YYYY-MM-DD")` call, not the no-arg `.format()`. `today()` returns a
-// Date built from LOCAL midnight (`new Date(); setHours(0,0,0,0)`), while a bare `note.*`
-// field is a plain "YYYY-MM-DD" STRING parsed from the vault. `.format()` with no argument
-// falls back to `d.toISOString().slice(0, 10)` — UTC — which for any non-UTC timezone
-// names a DIFFERENT calendar day than the one `today()` actually represents (verified: in
-// UTC-7, `today().format()` names YESTERDAY's date). `.format("YYYY-MM-DD")` instead reads
-// the Date's LOCAL year/month/day getters, which agree with `today()`'s own local
-// construction — so `note.due < (today() + "1d").format("YYYY-MM-DD")` compares two
-// LOCAL-calendar-date strings, exactly like the literal form this replaces, instead of
-// silently mixing a local day boundary with a UTC one.
+// The Bases `.format("YYYY-MM-DD")` call, spelled out rather than the no-arg `.format()`.
+// `today()` returns a Date built from LOCAL midnight, while a bare `note.*` field is a plain
+// "YYYY-MM-DD" STRING parsed from the vault. Both `.format()` forms read the Date's LOCAL
+// year/month/day, so the explicit pattern is the same day as the no-arg call; it stays so the
+// emitted expression says which calendar it compares against.
 const LIVE_FMT = '.format("YYYY-MM-DD")'
 
 /** Live-relative counterpart to `resolveDateExpr`, for `TranslateOptions.liveDates`.

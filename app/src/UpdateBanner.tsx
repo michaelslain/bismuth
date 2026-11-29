@@ -18,7 +18,7 @@ import type { UpdateRunView } from './updateRun'
 import { plural } from './plural'
 import ViewBar from './ui/ViewBar'
 import Text from './ui/Text'
-import { TextButton } from './ui/TextButton'
+import TextButton from './ui/TextButton'
 import CloseButton from './ui/CloseButton'
 
 function phaseLabel(r: UpdateRunView): string {

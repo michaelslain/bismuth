@@ -45,6 +45,7 @@ import {
     type ChatVisibilityRules,
 } from '@bismuth/memory'
 import { ok, error, type Handler, type RouteContext } from './context'
+import { ownerOnly } from './ownerOnly'
 
 /** The address two spellings of one server share: `host:port` with `localhost` read as loopback. */
 function sameServer(url: string): string {
@@ -150,8 +151,7 @@ export default function agentsRoutes(
         // way to filter it down to "the visible subset" the way a row/search-hit list can be — and
         // there's no legitimate reason for a chat/daemon AGENT (as opposed to the owner's own History
         // picker UI) to read arbitrary past session content over HTTP at all. Refuse outright.
-        'GET /chat/sessions': async (req, url) => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /chat/sessions': ownerOnly(ctx, async (_, url) => {
             // Every backend's chats (chatHistorySources.ts), each row naming the backend that
             // resumes it.
             const [sessions, rules] = await Promise.all([
@@ -167,7 +167,7 @@ export default function agentsRoutes(
                     ...chatVisibilityFields(s.sessionId, rules),
                 })),
             })
-        },
+        }),
 
         // Replay one past session as ChatFrames (in order) so the client can rehydrate the transcript
         // before binding/resuming it. Empty `id` → empty replay. `provider=opencode` replays from the
@@ -176,8 +176,7 @@ export default function agentsRoutes(
         // Owner-token gate: blanket owner-only — same reasoning as GET /chat/sessions above (a full
         // transcript replay is exactly the content this route exists to serve, so there's no partial
         // "safe" response to fall back to).
-        'GET /chat/session-messages': async (req, url) => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /chat/session-messages': ownerOnly(ctx, async (_, url) => {
             const id = url.searchParams.get('id')
             // An id replays from the backend that owns it, whichever backend the asking chat runs on.
             const provider = resolveBackendId(
@@ -193,7 +192,7 @@ export default function agentsRoutes(
                     ? await sessionHistoryFrames(id, cfg.vault, provider)
                     : [],
             })
-        },
+        }),
 
         // Search past sessions (terminal + in-app) by CONTENT — filters the SDK's own session data
         // (title + message text) and returns matches with a snippet (the SDK has no native session
@@ -205,8 +204,7 @@ export default function agentsRoutes(
         // literally the "one of the enumerated ambient content routes" from the design (a hit's
         // snippet can quote any past turn's text, hidden-note-derived or not, with no path to filter
         // against), not an oversight.
-        'POST /chat/search': async (req, __) => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /chat/search': ownerOnly(ctx, async (req, __) => {
             const { query, scope } = (await req.json()) as {
                 query?: string
                 scope?: string
@@ -221,18 +219,16 @@ export default function agentsRoutes(
                     ...chatVisibilityFields(h.sessionId, rules),
                 })),
             })
-        },
+        }),
 
         // A past chat's AI visibility (memory/src/chatVisibility.ts): GET reads the chat default;
         // POST sets one chat's own level (`{sessionId, level}`, `level: null` clears it) or the
         // default (`{default: level}`). Owner-only: the rules decide what agents may read, so an agent
         // must never rewrite them, the same reason `folder-visibility` is refused to agents.
-        'GET /chat/visibility': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /chat/visibility': ownerOnly(ctx, async () => {
             return ok({ default: (await chatRules()).default })
-        },
-        'POST /chat/visibility': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        }),
+        'POST /chat/visibility': ownerOnly(ctx, async req => {
             const body = (await req.json().catch(() => null)) as {
                 sessionId?: unknown
                 level?: unknown
@@ -265,12 +261,11 @@ export default function agentsRoutes(
                     409,
                 )
             return ok()
-        },
+        }),
 
         // Delete past chats: `{sessionIds}` or every chat in `{scope}`. They wait in the trash for
         // `POST /chat/restore` (the undo) until the purge (core/src/chatLogs.ts). Owner-only.
-        'POST /chat/delete': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /chat/delete': ownerOnly(ctx, async req => {
             const body = (await req.json().catch(() => null)) as {
                 sessionIds?: unknown
                 scope?: unknown
@@ -298,11 +293,10 @@ export default function agentsRoutes(
                 parseChatScope(body.scope),
             )
             return ok({ deleted: ids.length, sessionIds: ids })
-        },
+        }),
 
         // Put deleted chats back from the trash: the undo of `POST /chat/delete`. Owner-only.
-        'POST /chat/restore': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /chat/restore': ownerOnly(ctx, async req => {
             const body = (await req.json().catch(() => null)) as {
                 sessionIds?: unknown
             } | null
@@ -317,7 +311,7 @@ export default function agentsRoutes(
                     body.sessionIds as string[],
                 ),
             })
-        },
+        }),
 
         // opencode provider manager (docs/chat/opencode-providers.md): list what is connected /
         // connectable, store an API key, drive an OAuth sign-in — all over the running `opencode
@@ -471,13 +465,11 @@ export default function agentsRoutes(
 
         // Free agent (docs/api/http-reference.md): status of the managed opencode download + a
         // one-click install. Owner-only — it downloads and installs an executable.
-        'GET /agents/free': req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /agents/free': ownerOnly(ctx, () => {
             return ok(getFreeAgentStatus())
-        },
-        'POST /agents/free/install': req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        }),
+        'POST /agents/free/install': ownerOnly(ctx, () => {
             return ok(startFreeAgentInstall())
-        },
+        }),
     }
 }

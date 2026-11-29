@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { TEXT_STYLE, leafForTextPage, leafOnTextPages, paginateText, textPageForLeaf, textPageForWord, type TextLineBox } from './bookText'
+import { TEXT_STYLE, paginateText, type TextLineBox } from './bookText'
 
 const measure = (s: string) => s.length * 7
 const page = { w: 300, h: 400 }
@@ -67,39 +67,6 @@ describe('paginateText', () => {
         expect(l[1].y - l[0].y).toBeCloseTo(s.leading, 6)
     })
 
-    test('leaf lookups round-trip', () => {
-        const blocks = [1, 2, 3, 4].map(leaf => ({ source: src(leaf), text: `${lorem}\n\n${lorem}` }))
-        const pages = paginateText(blocks, page, measure)
-        for (let i = 0; i < pages.length; i++) expect(textPageForLeaf(pages, leafForTextPage(pages, i))).toBeLessThanOrEqual(i)
-        for (const leaf of [1, 2, 3, 4]) {
-            const i = textPageForLeaf(pages, leaf)
-            expect(pages[i].lines.some(l => l.source.leaf === leaf)).toBe(true)
-        }
-        expect(textPageForLeaf(pages, 99)).toBe(0)
-    })
-
-    test('the leaf a reader is on is the one whose text begins on the pages, not the tail of the one before', () => {
-        const blocks = [1, 2, 3, 4].map(leaf => ({ source: src(leaf), text: `${lorem}\n\n${lorem}` }))
-        const pages = paginateText(blocks, page, measure)
-        for (const leaf of [2, 3, 4]) {
-            const i = textPageForLeaf(pages, leaf)
-            // the page where `leaf` starts opens with the previous leaf's tail
-            expect(pages[i].lines[0].source.leaf).toBe(leaf - 1)
-            expect(leafForTextPage(pages, i)).toBe(leaf - 1)
-            expect(leafOnTextPages(pages, [i])).toBe(leaf)
-            // entering text at `leaf` and coming back lands on `leaf`, every time
-            expect(leafOnTextPages(pages, [textPageForLeaf(pages, leafOnTextPages(pages, [i]))])).toBe(leaf)
-        }
-    })
-
-    test('a page that starts no leaf reads as the leaf of its first line; nothing at all is the fallback', () => {
-        const long = Array.from({ length: 400 }, (_, i) => `w${i}`).join(' ')
-        const pages = paginateText([{ source: src(7), text: long }], page, measure)
-        expect(pages.length).toBeGreaterThan(2)
-        expect(leafOnTextPages(pages, [1, 2])).toBe(7)
-        expect(leafOnTextPages(pages, [undefined, 99], 5)).toBe(5)
-    })
-
     test('identical inputs give identical output', () => {
         const a = paginateText([{ source: src(1), text: `${lorem} ==x==` }], page, measure)
         const b = paginateText([{ source: src(1), text: `${lorem} ==x==` }], page, measure)
@@ -124,16 +91,6 @@ describe('paginateText', () => {
         }
     })
 
-    test('textPageForWord keeps a word on screen across a resize', () => {
-        const blocks = [1, 2, 3, 4].map(leaf => ({ source: src(leaf), text: Array.from({ length: 5 }, () => lorem).join('\n\n') }))
-        const small = paginateText(blocks, page, measure)
-        const big = paginateText(blocks, { w: 360, h: 480 }, measure)
-        const mid = small[Math.floor(small.length / 2)].lines[0]
-        const i = textPageForWord(big, mid.source.leaf, mid.start)
-        expect(big[i].lines.some(l => l.source.leaf === mid.source.leaf && l.start <= mid.start && mid.start < l.start + words(l).length)).toBe(true)
-        expect(textPageForWord(big, 99, 5)).toBe(0)
-    })
-
     test('a placeholder block is one paragraph that keeps its leaf mapping and flags its lines', () => {
         const blocks = [
             { source: src(0), text: lorem },
@@ -148,9 +105,6 @@ describe('paginateText', () => {
         expect(holder.map(lineText).join(' ')).toBe("page 2 isn't transcribed yet")
         expect(holder[holder.length - 1].last).toBe(true)
         expect(lines.filter(l => l.source.leaf !== 1).some(l => l.placeholder)).toBe(false)
-        const at = textPageForLeaf(pages, 1)
-        expect(pages[at].lines.some(l => l.source.leaf === 1)).toBe(true)
-        expect(leafForTextPage(pages, at)).toBeLessThanOrEqual(1)
     })
 
     describe('math and markdown', () => {

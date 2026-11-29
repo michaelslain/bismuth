@@ -4,7 +4,7 @@
 // format with no preview) instead of hand-composed twice in PreviewView.
 import type { Component } from 'solid-js'
 import EmptyState from '../ui/EmptyState'
-import { IconTextButton } from '../ui/IconTextButton'
+import IconTextButton from '../ui/IconTextButton'
 import { isTauri } from '../platform'
 import styles from './PreviewUnavailable.module.css'
 

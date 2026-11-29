@@ -4,7 +4,7 @@
 // llama-server from its release. Everything lands under ~/.bismuth/tools (BISMUTH_TOOLS_DIR in
 // tests), whose bin/ the engine lookup in marker.ts already searches. One install runs at a time,
 // in the background; the app polls its state.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MARKER_PDF_SPEC, findTool, runTool, stderrTail } from './marker'
@@ -164,6 +164,3 @@ export function startMarkerSetup(platform: NodeJS.Platform = process.platform): 
     })()
     return job
 }
-
-/** True when `dir` holds an install this module made (for tests and the docs' cleanup line). */
-export const hasToolsDir = (dir: string = toolsDir()): boolean => existsSync(join(dir, 'bin'))

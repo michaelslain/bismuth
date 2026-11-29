@@ -4,6 +4,7 @@
 // dir and any try/catch — this throws on failure, after removing its tmp file.
 import { writeFileSync, renameSync, unlinkSync } from 'node:fs'
 import { writeFile, rename, unlink } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 
 export type AtomicWriteOptions = {
     /** File mode, applied when the tmp file is CREATED. The rename moves that same inode onto the
@@ -13,9 +14,10 @@ export type AtomicWriteOptions = {
 
 let seq = 0
 
-/** Unique per pid + call, so concurrent writes to one file in one process never share a tmp. */
+/** Unique per pid + call, so concurrent writes to one file in one process never share a tmp. Dot-prefixed in
+ *  the destination's directory, so the vault tree walk (which skips dot-entries) never lists a tmp file. */
 function tmpPath(file: string): string {
-    return `${file}.${process.pid}.${seq++}.tmp`
+    return join(dirname(file), `.${basename(file)}.${process.pid}.${seq++}.tmp`)
 }
 
 export function writeFileAtomicSync(

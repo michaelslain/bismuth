@@ -8,6 +8,7 @@ import {
     listTree,
 } from '../../../core/src/files'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
+import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
 import { SyncLocked } from '../../../core/src/gcal/lock'
 import {
     agentChannel,
@@ -21,7 +22,7 @@ import {
 async function moveSynced(vault: string, from: string, to: string) {
     try {
         await moveEntrySynced(vault, from, to, {
-            claimLegacy: !!process.env.BISMUTH_APP_PATH,
+            claimLegacy: claimsLegacySyncKey(),
         })
     } catch (e) {
         if (e instanceof SyncLocked)

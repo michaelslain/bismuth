@@ -3,6 +3,7 @@
 // the page curl wants a picture of each page. It reads the laid-out DOM (word boxes, computed styles)
 // and paints with canvas text, which every engine allows; a drawn SVG `foreignObject` taints the
 // canvas in WebKit and WebGL then refuses it. Images are left out: the picture lasts a page turn.
+import { cssToken } from '../cssToken'
 
 const CLEAR = /^(transparent|rgba\([^)]*,\s*0\))$/
 
@@ -26,7 +27,7 @@ function paperOf(el: HTMLElement): string {
         const bg = getComputedStyle(at).backgroundColor
         if (!CLEAR.test(bg)) return bg
     }
-    return getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#000'
+    return cssToken('--bg', '#15161A')
 }
 
 function inkOf(parent: Element, page: HTMLElement, cache: Map<Element, Ink>): Ink {

@@ -36,4 +36,3 @@ const Caret: Component<CaretProps> = props => {
 }
 
 export default Caret
-export { Caret }

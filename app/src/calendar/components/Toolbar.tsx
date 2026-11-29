@@ -8,9 +8,9 @@ import {
     type CalendarNav,
 } from '../state'
 import ViewBar, { type ViewBarSlots } from '../../ui/ViewBar'
-import { SegmentedToggle } from '../../ui/SegmentedToggle'
+import SegmentedToggle from '../../ui/SegmentedToggle'
 import BarTwin from '../../ui/BarTwin'
-import { IconButton } from '../../ui/IconButton'
+import IconButton from '../../ui/IconButton'
 import BarLabel from '../../ui/BarLabel'
 import Text from '../../ui/Text'
 import DateNav from './DateNav'

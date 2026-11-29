@@ -45,4 +45,3 @@ function Card(props: CardProps) {
 }
 
 export default Card
-export { Card }

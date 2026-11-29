@@ -11,7 +11,7 @@
 // (placeBelowOrAbove) off ITS OWN measured height: one column of buttons is not a twelve-row list.
 import { For, type Component } from 'solid-js'
 import Popover from '../Popover'
-import { IconButton } from '../IconButton'
+import IconButton from '../IconButton'
 import { placeBelowOrAbove } from './placeAnchored'
 import { createBoxSize, createViewportSize } from './createBoxSize'
 import styles from './QuickActionRail.module.css'

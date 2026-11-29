@@ -97,8 +97,3 @@ export async function measureGooseOpening(
     cache.set(key, tokens)
     return tokens
 }
-
-/** Forget measured sizes (a test seam; the cache otherwise lives as long as the process). */
-export function clearGooseMeasurements(): void {
-    cache.clear()
-}

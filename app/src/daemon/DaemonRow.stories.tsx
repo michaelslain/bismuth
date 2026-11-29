@@ -6,7 +6,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor, within } from 'storybook/test'
 import { For } from 'solid-js'
 import DaemonRow, { type DaemonRowProps } from './DaemonRow'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'Daemon/DaemonRow',

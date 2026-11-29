@@ -6,7 +6,6 @@ import {
     modelEntriesFromV2Models,
     newOpencodeV2TurnState,
     opencodeV2AttemptStatus,
-    opencodeV2EventSessionId,
     opencodeV2Methods,
     opencodeV2ModelRef,
     opencodeV2RetryGiveUp,
@@ -187,13 +186,6 @@ describe('translateOpencodeV2Event', () => {
             translateOpencodeV2Event({ type: 'session.text.delta' }, st),
         ).toEqual([])
     })
-})
-
-test('opencodeV2EventSessionId reads data.sessionID', () => {
-    expect(opencodeV2EventSessionId(ev('session.text.delta', {}))).toBe(S)
-    expect(
-        opencodeV2EventSessionId({ type: 'server.connected', data: {} }),
-    ).toBeNull()
 })
 
 test('a retry gives up from the fourth attempt', () => {

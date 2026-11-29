@@ -28,28 +28,23 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { launchChrome } from './chromeSession'
+import { argRaw, has } from './args'
 
-const argv = Bun.argv.slice(2)
-const flag = (name: string): string | undefined => {
-    const i = argv.indexOf(`--${name}`)
-    return i >= 0 ? argv[i + 1] : undefined
-}
-const has = (name: string) => argv.includes(`--${name}`)
 
-const vault = flag('vault')
-const corePort = Number(flag('core-port'))
-const vitePort = Number(flag('vite-port'))
+const vault = argRaw('vault')
+const corePort = Number(argRaw('core-port'))
+const vitePort = Number(argRaw('vite-port'))
 if (!vault || !corePort || !vitePort) {
     console.error(
         'usage: bun bench/coreFreeze.ts --vault <dir> --core-port <n> --vite-port <n> [--secs <n>] [--home <dir>] [--core-bin <path>] [--daemon-bundle <dir>] [--tabs <file>] [--detach] [--hidden] [--inspect-port <n>] [--sample-dir <dir>]',
     )
     process.exit(0)
 }
-const secs = Number(flag('secs') ?? 60)
-const inspectPort = flag('inspect-port') ? Number(flag('inspect-port')) : null
-const sampleDir = flag('sample-dir') ? resolve(flag('sample-dir')!) : null
-const ownHome = flag('home') === undefined
-const home = resolve(flag('home') ?? mkdtempSync(join(tmpdir(), 'bismuth-corefreeze-home-')))
+const secs = Number(argRaw('secs') ?? 60)
+const inspectPort = argRaw('inspect-port') ? Number(argRaw('inspect-port')) : null
+const sampleDir = argRaw('sample-dir') ? resolve(argRaw('sample-dir')!) : null
+const ownHome = argRaw('home') === undefined
+const home = resolve(argRaw('home') ?? mkdtempSync(join(tmpdir(), 'bismuth-corefreeze-home-')))
 if (resolve(home) === resolve(homedir(), '.bismuth')) {
     console.error('[coreFreeze] --home must not be the real ~/.bismuth')
     process.exit(0)
@@ -64,7 +59,6 @@ const SIGTERM_GRACE_MS = 30_000
 const BOOT_LIMIT_MS = 180_000
 
 const log = (...a: unknown[]) => console.error('[coreFreeze]', ...a)
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 const token = [...crypto.getRandomValues(new Uint8Array(32))]
     .map(b => b.toString(16).padStart(2, '0'))
@@ -109,7 +103,7 @@ const t0 = Date.now()
 // --daemon-bundle <dir>: BISMUTH_DAEMON_BUNDLE for core, so boot runs installDaemonFromBundle. Point it
 // only at a stand-in bundle (<dir>/bin/bismuth-daemon a stub) with a throwaway --home: core runs
 // `<home>/bin/bismuth-daemon --ensure-installed`, which against a real install reloads the daemon.
-const coreBin = flag('core-bin') ? resolve(flag('core-bin')!) : null
+const coreBin = argRaw('core-bin') ? resolve(argRaw('core-bin')!) : null
 const appPath = coreBin?.match(/^(.*\.app)\/Contents\/MacOS\//)?.[1]
 const core = spawn(
     coreBin ?? 'bun',
@@ -135,7 +129,7 @@ const core = spawn(
             BISMUTH_GCAL_DIR: join(home, 'gcal'),
             ...(coreBin ? { BISMUTH_CORE_SIDECAR: '1' } : {}),
             ...(appPath ? { BISMUTH_APP_PATH: appPath } : {}),
-            ...(flag('daemon-bundle') ? { BISMUTH_DAEMON_BUNDLE: resolve(flag('daemon-bundle')!) } : {}),
+            ...(argRaw('daemon-bundle') ? { BISMUTH_DAEMON_BUNDLE: resolve(argRaw('daemon-bundle')!) } : {}),
         },
     },
 )
@@ -207,7 +201,7 @@ async function probeLoop() {
             if (ready && Date.now() - start >= STALL_MS) probes.push({ atMs: start - t0, ms: Date.now() - start })
         }
         inFlightSince = null
-        await sleep(Math.max(0, PROBE_EVERY_MS - (Date.now() - start)))
+        await Bun.sleep(Math.max(0, PROBE_EVERY_MS - (Date.now() - start)))
     }
 }
 
@@ -276,7 +270,7 @@ function inFlightWindowRequests(now: number) {
 
 async function diagnose() {
     while (probing && coreExited === null) {
-        await sleep(200)
+        await Bun.sleep(200)
         const now = Date.now()
         if (!ready) {
             if (now - t0 < DIAG_MS || diagnosedAt === 0) continue
@@ -310,12 +304,12 @@ if (inspectPort)
     void (async () => {
         for (let i = 0; i < 100 && !inspector; i++) {
             await connectInspector().catch(() => {})
-            if (!inspector) await sleep(100)
+            if (!inspector) await Bun.sleep(100)
         }
     })()
 void diagnose()
 const bootDeadline = Date.now() + BOOT_LIMIT_MS
-while (!ready && Date.now() < bootDeadline && coreExited === null) await sleep(100)
+while (!ready && Date.now() < bootDeadline && coreExited === null) await Bun.sleep(100)
 if (!ready) {
     // nothing to attach a window to: report the boot as the stall and stop
     log(`core never answered (exited: ${coreExited !== null})\n${coreLog.slice(-20).join('\n')}`)
@@ -330,7 +324,7 @@ while (!viteUp && Date.now() < bootDeadline) {
     try {
         viteUp = (await fetch(`http://127.0.0.1:${vitePort}/`)).ok
     } catch {
-        await sleep(200)
+        await Bun.sleep(200)
     }
 }
 log(`vite ${viteUp ? 'up' : 'never answered'} at ${Date.now() - t0}ms`)
@@ -363,9 +357,9 @@ await page('Page.navigate', { url: `http://127.0.0.1:${vitePort}/` })
 log(`window attached at ${windowAt - t0}ms`)
 // --tabs <file>: a saved tab layout (the JSON the app keeps under localStorage `bismuth-tabs-v1`). A cold
 // launch restores only pinned tabs, so the layout is written and the page RELOADED, which restores all.
-const tabsFile = flag('tabs')
+const tabsFile = argRaw('tabs')
 if (tabsFile) {
-    await sleep(3000)
+    await Bun.sleep(3000)
     const layout = await Bun.file(resolve(tabsFile)).text()
     await page('Runtime.evaluate', {
         expression: `localStorage.setItem('bismuth-tabs-v1', ${JSON.stringify(layout)})`,
@@ -374,7 +368,7 @@ if (tabsFile) {
     log(`tab layout seeded + reloaded at ${Date.now() - t0}ms`)
 }
 
-while (Date.now() - windowAt < secs * 1000 && coreExited === null) await sleep(250)
+while (Date.now() - windowAt < secs * 1000 && coreExited === null) await Bun.sleep(250)
 
 const state = await page('Runtime.evaluate', {
     expression: `JSON.stringify({ tabsKey: (localStorage.getItem('bismuth-tabs-v1') || '').length, text: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 300) })`,
@@ -389,7 +383,7 @@ log(`window: ${reqs.size} core requests over ${paths.size} routes (${[...paths].
 if (has('detach')) {
     chrome.close()
     log(`window detached at ${Date.now() - t0}ms`)
-    await sleep(2000)
+    await Bun.sleep(2000)
 }
 
 // ── SIGTERM ──
@@ -402,7 +396,7 @@ else {
     } catch {}
 }
 let killed = false
-while (coreExited === null && Date.now() - termAt < SIGTERM_GRACE_MS) await sleep(50)
+while (coreExited === null && Date.now() - termAt < SIGTERM_GRACE_MS) await Bun.sleep(50)
 const sigtermExitMs = !goneBeforeTerm && coreExited !== null ? coreExited - termAt : null
 if (coreExited === null) {
     killed = true

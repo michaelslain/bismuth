@@ -54,4 +54,3 @@ const BarLabel: Component<BarLabelProps> = props => (
 )
 
 export default BarLabel
-export { BarLabel }

@@ -11,7 +11,7 @@ import { createSignal, onMount } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import AnchoredPopover from './AnchoredPopover'
 import Button from './Button'
-import { Modal } from './Modal'
+import Modal from './Modal'
 
 const meta = {
     title: 'UI/AnchoredPopover',
@@ -42,7 +42,7 @@ function Content(props: { label: string }) {
 const PANEL_ID = 'anchored-popover-panel'
 const PANEL_ATTRS = { 'data-testid': PANEL_ID }
 /** computeAnchorRect's default gap between the anchor and the panel. */
-const GAP = 4
+const GAP = 6
 
 /** The panel sits `side` of the anchor, flush to its left edge, one gap away — and so is
  *  provably NOT at the page origin, where it used to paint before it was measured. */

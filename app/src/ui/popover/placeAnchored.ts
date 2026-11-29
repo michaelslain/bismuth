@@ -30,14 +30,24 @@ export function placeBelowOrAbove(opts: {
  *  The horizontal twin of placeBelowOrAbove: right of `x` when it fits; flipped so its RIGHT
  *  edge lands on `flipFrom` (default `x`, the cursor) when it does not; clamped inside the
  *  viewport when neither side fits — including an anchor that is itself outside the viewport (a
- *  window shrunk under an open menu). A submenu passes its parent's left edge as `flipFrom`. */
+ *  window shrunk under an open menu). A submenu passes its parent's left edge as `flipFrom`.
+ *  `align: 'end'` mirrors it: `x` is the surface's RIGHT edge (it extends left of `x`), and
+ *  `flipFrom` is the LEFT edge it flips to when that does not fit (default `x`). */
 export function placeRightOrLeft(opts: {
     x: number
     w: number
     viewportW: number
     flipFrom?: number
+    align?: 'start' | 'end'
 }): number {
-    const { x, w, viewportW, flipFrom = x } = opts
+    const { x, w, viewportW, flipFrom = x, align = 'start' } = opts
+    if (align === 'end') {
+        const left = x - w
+        if (w <= 0) return left
+        if (left >= EDGE_GAP && x <= viewportW - EDGE_GAP) return left
+        if (flipFrom >= EDGE_GAP && flipFrom + w <= viewportW - EDGE_GAP) return flipFrom
+        return Math.max(EDGE_GAP, Math.min(left, viewportW - w - EDGE_GAP))
+    }
     if (w <= 0) return x // not measured yet — first frame paints at the natural position
     if (x + w <= viewportW - EDGE_GAP) return x
     const left = flipFrom - w

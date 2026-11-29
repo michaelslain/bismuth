@@ -1,5 +1,5 @@
 import { splitProps, createEffect, type JSX } from 'solid-js'
-import { Button } from './Button'
+import Button from './Button'
 import type { ButtonState } from './buttonClass'
 import { warnLabelCase } from './devWarn'
 import styles from './TextButton.module.css'
@@ -50,4 +50,3 @@ function TextButton(props: TextButtonProps) {
 }
 
 export default TextButton
-export { TextButton }

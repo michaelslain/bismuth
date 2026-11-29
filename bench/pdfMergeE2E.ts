@@ -23,7 +23,6 @@ const OLD = arg('old', '')
 const NEW = arg('new', '')
 const COMPANION = arg('companion', '')
 const EXPECT = arg('expect', '')
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const results: { step: string; pass: boolean; note: string }[] = []
 const step = (name: string, pass: boolean, note = '') => {
     results.push({ step: name, pass, note })
@@ -67,7 +66,7 @@ async function main() {
         try {
             if ((await fetch(`http://localhost:${CORE}/tree`, { headers: { 'X-Bismuth-Token': TOKEN } })).ok && (await fetch(`http://localhost:${VITE}/`)).ok) break
         } catch {}
-        await sleep(1000)
+        await Bun.sleep(1000)
     }
 
     const chrome = await launchChrome({ label: 'pdfMergeE2E', width: 1400, height: 900 })
@@ -87,7 +86,7 @@ async function main() {
         while (Date.now() < end) {
             v = await fn().catch(() => null)
             if (v) return v
-            await sleep(300)
+            await Bun.sleep(300)
         }
         return v
     }
@@ -96,23 +95,23 @@ async function main() {
     const clickButton = async (name: string) => {
         if (await pressButton(name)) return true
         if (!(await pressButton('display'))) return false
-        await sleep(300)
+        await Bun.sleep(300)
         const pressed = await pressButton(name)
-        await sleep(300)
+        await Bun.sleep(300)
         await pressButton('display')
         return pressed
     }
     const bodyText = () => ev(`document.body.innerText`) as Promise<string>
 
     await cdp('Page.navigate', { url: `http://localhost:${VITE}/?api=http://localhost:${CORE}` })
-    await sleep(3000)
+    await Bun.sleep(3000)
     await waitFor(() => ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && /^scans$/.test(e.textContent.trim())); if (el) { el.click(); return true } return false })()`))
     const opened = await waitFor(() => ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && /^notebook(\\.pdf)?$/.test(e.textContent.trim())); if (el) { el.click(); return true } return false })()`))
     step('1 pdf opens', !!opened)
     // a lone pdf opens as pages that scroll (the viewer); flipping them is the book
     await waitFor(() => clickButton('flip'))
     step('2 pages mode shows the book', !!(await waitFor(() => ev(`!!document.querySelector('[data-book] [data-book-page="right"]')`))))
-    await sleep(1000)
+    await Bun.sleep(1000)
     step('3 edit pages opens', !!(await clickButton('edit pages')))
     const drawn = await waitFor(() => ev(`document.querySelectorAll('[data-book-edit-tile] canvas').length === ${before.pages}`))
     step('4 sorter draws every page', !!drawn)
@@ -141,7 +140,7 @@ async function main() {
     const kept = planned?.steps.flatMap((s, i) => ((s.kind === 'keep' || s.kind === 'only') && before.text.includes((s.page ?? -1) + 1) ? [i + 1] : [])) ?? []
     const text = existsSync(`${pdf}.md`) ? transcriptPages(readFileSync(`${pdf}.md`, 'utf8')) : []
     step('10 kept and old-only pages keep their text, updated and new pages have none', JSON.stringify(text) === JSON.stringify(kept), `text on ${JSON.stringify(text)}`)
-    await sleep(1500)
+    await Bun.sleep(1500)
     await shot('3-after-save')
     const again = spawnSync('bun', [join(ROOT, 'cli/src/index.ts'), 'pdf', 'merge', 'scans/notebook.pdf', newerRel, '--vault', VAULT], { encoding: 'utf8', timeout: 120_000 })
     const re = JSON.parse(again.stdout || 'null') as { kept: number; only: number; pages: number } | null

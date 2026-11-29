@@ -57,4 +57,3 @@ const Disclosure: Component<DisclosureProps> = props => {
 }
 
 export default Disclosure
-export { Disclosure }

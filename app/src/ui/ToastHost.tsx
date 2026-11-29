@@ -4,7 +4,7 @@
 // the host gets them from the same place — see toastStore.ts's header comment for why the split
 // exists.
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 import Text from './Text'
 import styles from './ToastHost.module.css'
 import {

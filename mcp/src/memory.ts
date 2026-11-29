@@ -2,9 +2,10 @@
 // server ONLY when the daemon is enabled for this vault. They delegate to the shared
 // @bismuth/memory graph, so these tools, the daemon writer, and the relay collect-hook all
 // read/write ONE note format against <vault>/.daemon/memory.
-import { dirname, join, resolve } from 'node:path'
-import { existsSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
+import { findVaultRoot } from '../../core/src/findVaultRoot'
 import {
     writeNote,
     deleteNote,
@@ -26,18 +27,6 @@ const SETTINGS_FILE = '.settings'
  *  MCP server and the `bismuth memory` CLI so both say the same thing. */
 export const MEMORY_UNAVAILABLE =
     'Memory is unavailable — the daemon is not enabled for this vault.'
-
-/** Walk up from `start` looking for a vault root, marked by a `.settings` file (the vault's
- *  single settings file — see core/src/settings.ts). Stops at the filesystem root. */
-function findVaultRoot(start: string): string | null {
-    let dir = resolve(start)
-    for (;;) {
-        if (existsSync(join(dir, SETTINGS_FILE))) return dir
-        const parent = dirname(dir)
-        if (parent === dir) return null
-        dir = parent
-    }
-}
 
 /** Read just `daemon.enabled` out of a vault's `.settings` (YAML). A literal duplicate of
  *  core/src/settings.ts's readDaemonEnabledSync — mirrored here so the memory

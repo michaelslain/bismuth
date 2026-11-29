@@ -5,8 +5,8 @@ import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import FlipCard from './FlipCard'
-import { IconButton } from '../ui/IconButton'
-import { TextButton } from '../ui/TextButton'
+import IconButton from '../ui/IconButton'
+import TextButton from '../ui/TextButton'
 import IconBar from '../ui/IconBar'
 
 const meta = {

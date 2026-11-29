@@ -293,6 +293,8 @@ export let queryScrollPinActive = false
 const preserveScrollOnTaskToggle = ViewPlugin.fromClass(
     class {
         private onDown: (e: MouseEvent) => void
+        // Ends the pin window this plugin started, if one is running (set by onDown, cleared by it).
+        private stopPin: (() => void) | null = null
         constructor(readonly view: EditorView) {
             this.onDown = (e: MouseEvent) => {
                 const target = e.target as HTMLElement | null
@@ -318,7 +320,9 @@ const preserveScrollOnTaskToggle = ViewPlugin.fromClass(
                     queryScrollPinActive = false
                     sc.removeEventListener('wheel', stop)
                     sc.removeEventListener('touchmove', stop)
+                    if (this.stopPin === stop) this.stopPin = null
                 }
+                this.stopPin = stop
                 const id = window.setInterval(() => {
                     if (Math.abs(sc.scrollTop - want) > 1) {
                         sc.scrollTop = want
@@ -335,6 +339,9 @@ const preserveScrollOnTaskToggle = ViewPlugin.fromClass(
             view.scrollDOM.addEventListener('mousedown', this.onDown, true)
         }
         destroy() {
+            // A pin window still running when the editor goes away must not keep writing to the
+            // detached scroller or leave the shared flag set for the next editor.
+            this.stopPin?.()
             this.view.scrollDOM.removeEventListener(
                 'mousedown',
                 this.onDown,

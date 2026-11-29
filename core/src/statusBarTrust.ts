@@ -1,7 +1,8 @@
 // core/src/statusBarTrust.ts — per-machine approval of `run:` commands found in a vault's
 // .settings. A cloned vault must not execute anything until the owner approves it.
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 import { dirname, resolve } from 'node:path'
 
@@ -58,8 +59,6 @@ export function trustCommand(vault: string, command: string): void {
     const file = trustFilePath()
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     // write beside the target then rename, so a crash never leaves a truncated trust file
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
-    writeFileSync(tmp, JSON.stringify(table, null, 2), { mode: 0o600 })
-    renameSync(tmp, file)
+    writeFileAtomicSync(file, JSON.stringify(table, null, 2), { mode: 0o600 })
     chmodSync(file, 0o600)
 }

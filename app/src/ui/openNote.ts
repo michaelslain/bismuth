@@ -13,10 +13,3 @@ export function revealFolder(path: string): void {
         new CustomEvent('bismuth-reveal-folder', { detail: path.replace(/\/+$/, '') }),
     )
 }
-
-/** Follow a rendered wikilink's `data-href`: a folder (`Projects/Work/`) is revealed in the file
- *  tree, anything else opens as a file. */
-export function openWikilinkHref(href: string): void {
-    if (href.endsWith('/')) revealFolder(href)
-    else openNote(href)
-}

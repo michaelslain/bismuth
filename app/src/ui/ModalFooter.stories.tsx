@@ -6,8 +6,8 @@
 // actions), class.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'
-import { ModalFooter } from './ModalFooter'
-import { TextButton } from './TextButton'
+import ModalFooter from './ModalFooter'
+import TextButton from './TextButton'
 
 const meta = {
     title: 'UI/ModalFooter',

@@ -18,14 +18,10 @@ import { passesFilter } from '../core/src/bases/filters'
 import { toContext, resolveProperty } from '../core/src/bases/query'
 import { taskToRow } from '../core/src/bases/taskRow'
 import { collectVaultTasks } from '../core/src/tasks'
+import { argRaw } from './args'
 
-const args = process.argv.slice(2)
-const flag = (name: string, def: string) => {
-    const i = args.indexOf(`--${name}`)
-    return i >= 0 && args[i + 1] ? args[i + 1] : def
-}
-const VAULT_SIZE = Number(flag('vault-size', '2000'))
-const LABEL = flag('label', 'current')
+const VAULT_SIZE = Number(argRaw('vault-size', '2000'))
+const LABEL = argRaw('label', 'current')
 
 // ── Synthetic vault ─────────────────────────────────────────────────────────
 const VAULT = join(tmpdir(), `bismuth-bench-vault-${VAULT_SIZE}`)

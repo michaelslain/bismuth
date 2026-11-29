@@ -5,7 +5,7 @@
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { chipSummary } from './chatToolIcon'
 import { summarizeInput } from './chatToolFormat'
 import ChatToolInput from './ChatToolInput'

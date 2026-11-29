@@ -26,4 +26,3 @@ const EmptyValue: Component<EmptyValueProps> = props => (
 )
 
 export default EmptyValue
-export { EmptyValue }

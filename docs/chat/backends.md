@@ -74,7 +74,7 @@ The flags are separate where the behaviors differ:
 - `sessionPicker` and `resume` are separate: an ACP backend resumes a conversation per tab but exposes no cross-session list, so it gets resume without the picker. A backend's `sessionPicker` is `true` exactly when `CHAT_HISTORY_SOURCES` (`core/src/chatProviders/chatHistorySources.ts`) lists its chats; Claude Code, opencode and Codex do.
 - Every chat backend sends the same standing instructions (`chatInstructions.ts`: the rendering note, the line-citation note, and in a vault the daemon's name and the `bismuth` CLI note), each through its own channel. `core/test/chatProviders/backendContract.test.ts` checks every backend in the catalog for those instructions, for Bismuth's MCP when it speaks MCP, for a history source matching `sessionPicker`, and for window sizing when it runs local models; a backend added to the catalog fails it until it is wired.
 - `midTurnMessages` decides where a message sent during a reply waits. Claude Code reads it into the running turn, so the client sends it at once; every other backend runs one turn per message, so the client holds it until the turn's `done`.
-- `computerUse` gates no control. `core/src/chat.ts` reads it only to pass `--chrome` when it spawns a Claude Code session.
+- `computerUse` gates no control. `core/src/chat/spawn.ts` reads it only to pass `--chrome` when it spawns a Claude Code session.
 
 ## What are the six surfaces?
 
@@ -202,7 +202,7 @@ ACP also has version skew to absorb: model selection exists as `models` with `se
 
 ### Surface 3: how a session reaches the relay registry
 
-`relayReporting` decides how a backend's terminal sessions reach the registry in `core/src/relay.ts`. `core/src/terminal.ts`'s `shimSpecsFor` reads it to decide whether the PTY shim wraps the backend's binary, and `chat.ts` consumes the registry for per-chat subagent tracking.
+`relayReporting` decides how a backend's terminal sessions reach the registry in `core/src/relay.ts`. `core/src/terminal.ts`'s `shimSpecsFor` reads it to decide whether the PTY shim wraps the backend's binary, while a chat tracks its own subagents with `core/src/chatSubagentRoster.ts`.
 Prefer the highest tier a backend supports:
 
 1. Native hooks. Full fidelity including subagent depth. Claude Code (the `relay/` plugin) and Codex (whose hook set is nearly the same, down to `SubagentStart` and `SubagentStop`) are the only backends with `relayReporting: "hooks"`.

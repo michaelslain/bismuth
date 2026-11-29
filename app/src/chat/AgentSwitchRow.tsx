@@ -3,7 +3,7 @@
 // that is here. Renders nothing for an empty list
 // (offering nothing would be a dead label). Labels are lowercased, like the rest of the setup copy.
 import { For, Show, type Component } from 'solid-js'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import styles from './AgentSwitchRow.module.css'
 
 export type AgentSwitchRowProps = {

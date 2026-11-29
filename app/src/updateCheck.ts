@@ -7,6 +7,7 @@
 import { createSignal } from 'solid-js'
 import { api } from './api'
 import { settings } from './settings'
+import { sleep } from './debounce'
 import { showUpdateFailureWith } from './updateFailure'
 export { updatePhaseText } from './updateFailure'
 import { createUpdateRun, type StartOptions } from './updateRun'
@@ -30,7 +31,7 @@ const shared = createUpdateRun({
         showUpdateFailureWith(r, {
             reapply: () => shared.start({ reset: true }),
         }),
-    wait: ms => new Promise(r => setTimeout(r, ms)),
+    wait: sleep,
 })
 
 /** The run in flight (phase, progress, cancelling), or null. The banner renders from it. */

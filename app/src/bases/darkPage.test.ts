@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { darkenPixels, darkHex, darkRgb, tintOf } from './darkPage'
+import { darkenPixels, darkHex, darkRgb } from './darkPage'
 
 describe('darkPage', () => {
     test('white paper turns black and black ink white', () => {
@@ -20,10 +20,5 @@ describe('darkPage', () => {
         const px = new Uint8ClampedArray([255, 255, 255, 128, 0, 0, 0, 255])
         darkenPixels(px)
         expect([...px]).toEqual([0, 0, 0, 128, 255, 255, 255, 255])
-    })
-    test('tintOf builds rgba, light or dark', () => {
-        expect(tintOf('#FFFFFF', 0.5)).toBe('rgba(255, 255, 255, 0.5)')
-        expect(tintOf('#FFFFFF', 0.5, true)).toBe('rgba(0, 0, 0, 0.5)')
-        expect(tintOf('red', 0.5)).toBe('red')
     })
 })

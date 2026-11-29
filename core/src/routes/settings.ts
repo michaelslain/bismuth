@@ -13,13 +13,13 @@ import {
     trustCommand,
 } from '../statusBarTrust'
 import { ok, error, type Handler, type RouteContext } from './context'
+import { ownerOnly } from './ownerOnly'
 
 export default function settingsRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
     const {
         bootReconcile,
-        requestChannel,
         rowsCache,
         statusItems,
         statusRunner,
@@ -45,8 +45,7 @@ export default function settingsRoutes(
 
         // Owner-only: a `run:` segment's output is arbitrary shell output and a query segment's count
         // is derived from the whole vault (hidden notes included), neither filterable per path.
-        'GET /status-bar': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /status-bar': ownerOnly(ctx, async () => {
             const segments = await evaluateStatusBar(await statusItems(), {
                 root: cfg.vault,
                 vaultRows: () => rowsCache.get(),
@@ -56,12 +55,11 @@ export default function settingsRoutes(
                 isTrusted: command => isCommandTrusted(cfg.vault, command),
             })
             return ok({ segments })
-        },
+        }),
 
         // Owner-only approval of a `run:` command. The command must equal a `run` in the vault's
         // CURRENT statusBar, so an owner click can only ever approve what .settings actually holds.
-        'POST /status-bar/trust': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /status-bar/trust': ownerOnly(ctx, async req => {
             const body = (await req.json().catch(() => ({}))) as {
                 command?: unknown
             }
@@ -77,7 +75,7 @@ export default function settingsRoutes(
                 )
             trustCommand(cfg.vault, command)
             return ok({ ok: true })
-        },
+        }),
 
         'GET /schema': async (_, __) => {
             // Property registry (from settings.yaml `properties:`) for note validation + autocomplete.

@@ -116,8 +116,8 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `GET /abs-path` | `?path=` required, resolved filename-first | `{path}` as an absolute machine path. `404 not found` when unresolvable. | path-gated on the resolved path; none |
 | `POST /create` | `{path, kind: "file"\|"dir"}` | `ok`. `409` when the path exists. | invalidates `path` |
 | `POST /move` | `{from, to}` | `ok`. | invalidates both paths |
-| `POST /delete` | `{path}` | `{trashPath}` under `.trash/`. | invalidates `path` |
-| `POST /restore` | `{trashPath, to}` | `ok`. | invalidates `to` |
+| `POST /delete` | `{path}` | `{trashPath}` under `.trash/`. `409` while a Google Calendar sync holds the lock and a synced base is under `path`. | invalidates `path` |
+| `POST /restore` | `{trashPath, to}` | `ok`. `409` while a Google Calendar sync holds the lock and a synced base is under `trashPath`. | invalidates `to` |
 | `POST /replace` | `{query, replacement, opts, scope}` | `{replaced, files}`. An invalid regex is `400` with the message. | invalidates `scope` for one note, full for the vault |
 | `POST /daily-note` | `{id}` | `{path, created}`. `400 unknown daily note: <id>`. | invalidates the new path only when `created` is true |
 | `POST /set-property` | `{path, key, value}` | `ok`. `404 note not found` when the note is missing. | invalidates `path` |
@@ -726,14 +726,16 @@ A clean close kills the PTY. Any other close keeps it for 30 seconds (`BISMUTH_T
 It owns the state: the graph, tree, rows and tasks caches, the file watcher, the SSE registry, the owner token, `version` and the self-write marks.
 It builds a single `RouteContext` and merges per-area route factories from `core/src/routes/`.
 Each area exports a read factory (`vault`, `graph`, `settings`, `bases`, `book`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `system`, `memory`) and, where it writes the vault, a mutating factory.
+`core/src/server/` holds the pieces `createServer` composes: `dispatch.ts` (request routing), `websocket.ts`, `watchers.ts`, `invalidation.ts`, `mutatingHandler.ts`, `denyMemo.ts` and `gcalTicker.ts`.
 
 The read table holds reads and the writes that do not touch the vault, such as daemon files and credentials.
-The mutating table wraps each handler in `mutatingHandler(run, pathOf?)`, which clones the request, marks the paths from `pathOf` as self-written before `run`, takes the marks back off on an error response, then calls `invalidate`.
-`invalidate` with no paths marks graph and tree dirty.
+A route that must refuse the agent channel wraps its handler in `ownerOnly(ctx, handler)` (`core/src/routes/ownerOnly.ts`), which answers `403 forbidden` unless the request came on the owner channel.
+The mutating table wraps each handler in `mutatingHandler(run, pathOf?)` (`core/src/server/mutatingHandler.ts`), which clones the request, marks the paths from `pathOf` as self-written before `run`, takes the marks back off on an error response, then calls `invalidate`.
+`invalidate` (`core/src/server/invalidation.ts`) with no paths marks graph and tree dirty.
 With paths it fingerprints the changed notes (wikilinks, tags, icon) to decide which are dirty, patches the search, rows and tasks caches, increments `version` and publishes the event.
 
 `PUT /file`, `POST /daily-note` and `POST /gcal/sync` sit outside this wrapper's table but invalidate by hand, for the reasons given in their rows: a no-op daily note must not bump `version`, and a save should publish one event, not two.
-The route key set is pinned by `core/src/routes/routeTable.test.ts`, so a route moved between modules cannot appear, vanish or change method unnoticed.
+The route key set is pinned by `core/test/routes/routeTable.test.ts`, so a route moved between modules cannot appear, vanish or change method unnoticed.
 The in-process backend for mobile (`core/src/localBackend.ts`) answers the same keys without HTTP and refuses the machine-level ones, including doctor, status-bar trust and the daemon cron and process routes, with `501`; see the [mobile overview](../mobile/overview.md).
 
-Source: `core/src/server.ts`, `core/src/routes/*.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`
+Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/routes/ownerOnly.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`

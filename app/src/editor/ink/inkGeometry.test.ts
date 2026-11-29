@@ -1,0 +1,67 @@
+import { describe, expect, test } from 'bun:test'
+import type { Stroke } from '../../../../core/src/drawing/model'
+import {
+    bandLimit,
+    handlePoints,
+    scaleStrokeY,
+    selectionBoxOf,
+    shownStrokes,
+    strokeHits,
+    type PaintedBlock,
+} from './inkGeometry'
+
+const stroke = (pts: number[]): Stroke => ({ t: 'pen', c: 'fg', w: 5, pts })
+const block = (over: Partial<PaintedBlock> = {}): PaintedBlock => ({
+    fromLine: 3,
+    dy: 10,
+    yScale: 1,
+    strokes: [stroke([0, 0, 255, 10, 20, 255])],
+    limit: bandLimit(0, 100),
+    growsDown: false,
+    ...over,
+})
+
+describe('inkGeometry', () => {
+    test('scaleStrokeY scales only y and caches by array identity', () => {
+        const strokes = [stroke([1, 2, 255, 3, 4, 255])]
+        const a = scaleStrokeY(strokes, 2)
+        expect(a[0].pts).toEqual([1, 4, 255, 3, 8, 255])
+        expect(scaleStrokeY(strokes, 2)).toBe(a)
+        expect(scaleStrokeY(strokes, 1)).toBe(strokes)
+    })
+
+    test('shownStrokes folds a move preview into the selected stroke only', () => {
+        const pb = block({
+            strokes: [stroke([0, 0, 255]), stroke([5, 5, 255])],
+        })
+        const out = shownStrokes(
+            pb,
+            { kind: 'move', dx: 1, dy: 2 },
+            { fromLine: 3, indices: [1] },
+        )
+        expect(out[0].pts).toEqual([0, 0, 255])
+        expect(out[1].pts).toEqual([6, 7, 255])
+    })
+
+    test('selectionBoxOf applies the block dy and returns null without a selection', () => {
+        const pb = block()
+        expect(selectionBoxOf(pb, null, null)).toBeNull()
+        const box = selectionBoxOf(pb, { fromLine: 3, indices: [0] }, null)
+        expect(box).not.toBeNull()
+        expect(box!.minY).toBeGreaterThanOrEqual(10)
+    })
+
+    test('handlePoints sits on the bottom corners', () => {
+        const hs = handlePoints({ minX: 1, minY: 2, maxX: 3, maxY: 4 })
+        expect(hs.map(h => [h.id, h.x, h.y])).toEqual([
+            ['sw', 1, 4],
+            ['se', 3, 4],
+        ])
+    })
+
+    test('strokeHits tests where the stroke is painted', () => {
+        const st = stroke([0, 0, 255])
+        expect(strokeHits(st, 10, { x: 0, y: 10 }, 1)).toBe(true)
+        expect(strokeHits(st, 10, { x: 0, y: 0 }, 1)).toBe(false)
+    })
+})

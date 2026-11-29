@@ -1,5 +1,5 @@
 import { splitProps, createEffect, type JSX } from 'solid-js'
-import { Button } from './Button'
+import Button from './Button'
 import { Icon } from '../icons/Icon'
 import { isIconName } from '../icons/registry'
 import { warnBadIcon, warnLabelCase } from './devWarn'
@@ -68,4 +68,3 @@ function IconTextButton(props: IconTextButtonProps) {
 }
 
 export default IconTextButton
-export { IconTextButton }

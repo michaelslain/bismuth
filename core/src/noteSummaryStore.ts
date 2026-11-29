@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { bismuthHome } from './bismuthHome'
+import { bismuthHome, vaultCacheKey } from './bismuthHome'
 
 export type SummaryPoint = { text: string; line: number; quote: string }
 export type NoteSummary = {
@@ -19,7 +19,7 @@ export type NoteSummary = {
 }
 
 export const summariesFile = (vault: string, home: (...p: string[]) => string = bismuthHome): string =>
-    home('cache', 'summaries', `${createHash('sha1').update(vault).digest('hex')}.jsonl`)
+    home('cache', 'summaries', `${vaultCacheKey(vault)}.jsonl`)
 
 export const contentHash = (text: string): string => createHash('sha1').update(text).digest('hex')
 

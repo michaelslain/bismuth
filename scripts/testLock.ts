@@ -31,7 +31,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const HELD_ENV = 'BISMUTH_TEST_LOCK_HELD'
 const POLL_MS = 2000
@@ -40,15 +40,23 @@ const HAND_LOCK_STALE_MS = 60 * 60_000
 /** History lines kept: trimmed back to HISTORY_KEEP once it passes twice that. */
 const HISTORY_KEEP = 500
 
-/** The lock directory for the repo containing `cwd`: under the MAIN checkout, so all worktrees share it. */
-export function lockPath(cwd = process.cwd()): string {
+/**
+ * The absolute git common dir of the repo containing `cwd`: the main checkout's `.git`, which every
+ * worktree of the repo shares. Falls back to `<cwd>/.git` when git cannot answer. The gate's lock,
+ * pass cache and timings all live under it.
+ */
+export function gitCommonDir(cwd: string): string {
     const r = spawnSync('git', ['rev-parse', '--git-common-dir'], {
         cwd,
         encoding: 'utf8',
     })
-    const common = r.status === 0 ? r.stdout.trim() : join(cwd, '.git')
-    const abs = isAbsolute(common) ? common : resolve(cwd, common)
-    return join(dirname(abs), '.claude', 'coord', 'test.lock')
+    const common = r.status === 0 && r.stdout.trim() ? r.stdout.trim() : '.git'
+    return resolve(cwd, common)
+}
+
+/** The lock directory for the repo containing `cwd`: under the MAIN checkout, so all worktrees share it. */
+export function lockPath(cwd = process.cwd()): string {
+    return join(dirname(gitCommonDir(cwd)), '.claude', 'coord', 'test.lock')
 }
 
 /** The holder's pid from an owner line, or undefined for a hand-made lock. */

@@ -6,8 +6,8 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import BarOverflow from './BarOverflow'
-import { IconButton } from './IconButton'
-import { TextButton } from './TextButton'
+import IconButton from './IconButton'
+import TextButton from './TextButton'
 
 const meta = {
     title: 'UI/BarOverflow',

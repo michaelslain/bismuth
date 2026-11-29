@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { hashOf, type Verdict } from './qualityReplayCases'
+import { argRawFrom } from './args'
 
 export type HandLabel = { pairKey: string; better: 'A' | 'B' | 'tie' }
 
@@ -181,21 +182,16 @@ export function reportText(labels: HandLabel[], pairs: Pair[]): string {
     return [`labels matched to judge verdicts: ${a.n} of ${labels.length}`, `non-tie agreement:  ${pct(a.nonTieAgreement)}`, `overall agreement:  ${pct(a.overallAgreement)}`, `order consistency:  ${pct(a.orderConsistency)}`].join('\n') + '\n'
 }
 
-function flag(argv: string[], name: string): string | undefined {
-    const i = argv.indexOf(name)
-    return i >= 0 ? argv[i + 1] : undefined
-}
-
 async function main(argv: string[]) {
-    const from = flag(argv, '--from')
-    const labelsFile = flag(argv, '--labels')
+    const from = argRawFrom(argv, '--from')
+    const labelsFile = argRawFrom(argv, '--labels')
     if (!from || !labelsFile) {
         console.error('usage: bun bench/labelPairs.ts --from <sweep out dir> --labels <file> [--n 40] [--report]')
         process.exit(2)
     }
-    const n = Number(flag(argv, '--n') ?? 40)
+    const n = Number(argRawFrom(argv, '--n') ?? 40)
     if (!Number.isInteger(n) || n < 1) {
-        console.error(`--n must be a positive whole number, got "${flag(argv, '--n')}"`)
+        console.error(`--n must be a positive whole number, got "${argRawFrom(argv, '--n')}"`)
         process.exit(2)
     }
     let pairs: Pair[]

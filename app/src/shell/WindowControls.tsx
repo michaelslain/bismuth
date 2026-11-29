@@ -6,7 +6,7 @@
 // WHAT DELIBERATELY STAYED IN App.tsx: the `<Show when={isTauri() && !IS_MAC_PLATFORM}>` gate and
 // the three dynamic `@tauri-apps/api/window` calls behind these props, so the component mounts in
 // Storybook with no Tauri runtime. macOS runs native traffic lights instead.
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import CloseButton from '../ui/CloseButton'
 import styles from './WindowControls.module.css'
 

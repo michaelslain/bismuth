@@ -36,4 +36,3 @@ const ModalFooter: Component<ModalFooterProps> = props => (
 )
 
 export default ModalFooter
-export { ModalFooter }

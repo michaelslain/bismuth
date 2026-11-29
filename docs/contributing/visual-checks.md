@@ -28,6 +28,7 @@ bun run verify --port 6312 --prefix ui-modal        # the one-shot proof for a t
 | `bun run tokens:lint` | `bench/tokenLint.ts` | Fail on a new literal value in a stylesheet where a token belongs |
 | `bun bench/moduleClassCheck.ts` | `bench/moduleClassCheck.ts` | Catch a stale class-name literal after a CSS Modules change |
 | `bun bench/coreFreeze.ts --vault <dir> --core-port <n> --vite-port <n>` | `bench/coreFreeze.ts` | Boot core and the app with a headless window on a vault, report core's longest event-loop stall and how fast it exits on SIGTERM, as one JSON line |
+| `bun bench/cspProbe.ts [--no-build]` | `bench/cspProbe.ts` | Serve the production build under the desktop app's content security policy and fail on any violation across the note, base, sheet, terminal, chat, PDF, graph and export surfaces |
 
 `bench/coreFreeze.ts` runs core on a throwaway `BISMUTH_HOME` it deletes on exit unless `--home` names one, and it refuses the real `~/.bismuth`. `--daemon-bundle <dir>` must point at a stand-in bundle whose `bin/bismuth-daemon` is a stub script, never the app's own bundle: core runs that binary with `--ensure-installed`, which against a real install reloads the machine's daemon.
 
@@ -260,6 +261,24 @@ bun bench/tokenLint.ts --bless                  # overwrite the baseline with th
 
 `--bless` ends a deliberate sweep, like `bun run test:bless-schema` for the settings schema.
 
+### `bench/cspProbe.ts`: the desktop content security policy
+
+The desktop window's policy is `app.security.csp` in `app/src-tauri/tauri.conf.json`. `bun bench/cspProbe.ts` builds `app/dist` (`--no-build` reuses it), serves it on :6337 with that policy as a `Content-Security-Policy` header, runs core on :6338 over a temporary vault and loads the app in headless Chrome. It opens a note (with a remote image, an embedded page, a video and audio), a base, a sheet, a terminal, a chat, a PDF, an image, the graph, an export and the daemon page, and prints every violation: the document's `securitypolicyviolation` events plus Chrome's "Refused to ..." log entries, which also cover workers and wasm. Any violation, or a surface that never mounts, exits 1.
+
+Tauri hashes each inline `<script>` of `index.html` into `script-src` at build time, and the probe applies the same rewrite. `dangerousDisableAssetCspModification: ["style-src"]` keeps Tauri from doing that to `style-src`, because a hash there switches `'unsafe-inline'` off for the `<style>` tags CodeMirror, xterm and Univer inject. `--csp "<policy>"` probes another policy without editing the config. `--detect-ai [--detect-ai-wait <ms>]` also runs the Detect AI command on a long note and fails unless it ends with an "AI-likelihood" toast.
+
+The sources beyond `'self'` and why each is there:
+
+- `script-src 'wasm-unsafe-eval'`: harper and onnxruntime compile wasm.
+- `script-src blob:`: onnxruntime-web turns its fetched loader module into a blob script.
+- `script-src` and `connect-src` `https://cdn.jsdelivr.net/npm/onnxruntime-web@<version>/dist/`: Detect AI loads onnxruntime's loader and wasm from there. The path is pinned to the installed version and has to follow it on an upgrade; `--detect-ai` fails when it drifts.
+- `connect-src` `https://huggingface.co`, `https://*.huggingface.co`, `https://*.hf.co`: Detect AI downloads its model from the hub and follows its redirects.
+- `connect-src http://localhost:* ws://localhost:*`: core's http, SSE and websockets on a port chosen per launch; `ipc:` and `http://ipc.localhost` are Tauri's invoke channel.
+- `img-src data:`: CSS masks and Univer icons. `img-src http: https:`: remote images in notes. `img-src http://localhost:*`: vault images from core.
+- `font-src data:`: the ASCII renderer's inline faces. `worker-src blob:`: harper's linter worker.
+- `frame-src` and `media-src` `http://localhost:*`: embedded pages, video and audio from core.
+- `style-src 'unsafe-inline'`: CodeMirror, xterm and Univer inject `<style>` tags, and note HTML carries style attributes.
+
 ### Performance and measurement tools
 
 These tools measure rather than judge. Each takes its own flags; read the header comment of the file before trusting a number.
@@ -297,4 +316,4 @@ The ceiling stays low because a CPU-starved story mounts late, and a late mount 
 `bench/clipBox.ts` holds the screenshot clip rectangle that `storyAudit` shares with its test.
 `bench/affected.ts` is tested in `bench/affected.test.ts`.
 
-Source: `bench/`, `core/src/render/chromeSession.ts`, `scripts/gate.ts`, `scripts/designSystem/`, `DESIGN.md`, `design/baseline.json`, `app/.storybook/preview.ts`, `package.json`
+Source: `bench/`, `app/src-tauri/tauri.conf.json`, `core/src/render/chromeSession.ts`, `scripts/gate.ts`, `scripts/designSystem/`, `DESIGN.md`, `design/baseline.json`, `app/.storybook/preview.ts`, `package.json`

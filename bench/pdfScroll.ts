@@ -75,7 +75,6 @@ const ID = positional[0] ?? 'preview-pdfpages--many-pages'
 const DURATION_MS = Number(arg('duration', '3000'))
 const W = 1280,
     H = 900
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 // Acceptance targets (task-5-brief.md Step 2) — checked against PASS 1 (120Δ, the "continuous
 // scroll" case the brief's numbers are stated for). PASS 2 (400Δ fling) is reported for
@@ -232,7 +231,7 @@ async function runPass(deltaY: number): Promise<Frame[]> {
             deltaY,
             pointerType: 'mouse',
         })
-        await sleep(16)
+        await Bun.sleep(16)
     }
     const res = await samplerPromise
     if (res.exceptionDetails) {
@@ -252,7 +251,7 @@ async function resetScroll(): Promise<void> {
           scroller.dispatchEvent(new Event('scroll'))
         })()`,
     })
-    await sleep(300)
+    await Bun.sleep(300)
 }
 
 type Stats = {

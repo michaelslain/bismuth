@@ -10,6 +10,7 @@ import {
 import { submitFeedback } from '../feedback'
 import { parseAppErrorReport, recordAppError } from '../appErrors'
 import { ok, error, type Handler, type RouteContext } from './context'
+import { ownerOnly } from './ownerOnly'
 
 const enc = new TextEncoder()
 
@@ -86,17 +87,15 @@ export default function systemRoutes(
         // The doctor (core/src/doctor/). Owner-only: findings carry paths and a fix deletes files,
         // so an agent channel must never reach it. GET is a dry run over this server's vault; POST
         // applies `{ only?: string[] }` (both risks), the same call the launch toast's `fix` makes.
-        'GET /doctor': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /doctor': ownerOnly(ctx, async () => {
             return ok(await doctorDryRun(cfg.vault))
-        },
+        }),
 
-        'POST /doctor/fix': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /doctor/fix': ownerOnly(ctx, async req => {
             const opts = doctorFixOptions(await req.json().catch(() => ({})))
             if (!opts) return error('only must be an array of strings', 400)
             return ok(await doctorApply(cfg.vault, opts))
-        },
+        }),
 
         // Git-based self-update (core/src/selfUpdate.ts). Auto-detects when the source build is
         // behind origin/main; apply pulls + rebuilds + relaunches. System actions (not vault
@@ -129,20 +128,18 @@ export default function systemRoutes(
         // Feedback to Bismuth's developer (core/src/feedback.ts): validated here, forwarded to the
         // hosted relay, emailed on from there. Owner-only — it sends text off the machine, so an
         // agent channel must never reach it; the app's send button is the owner's approval.
-        'POST /feedback': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /feedback': ownerOnly(ctx, async req => {
             const r = await submitFeedback(await req.json().catch(() => null))
             return r.ok ? ok({ id: r.id }) : error(r.error, r.status)
-        },
+        }),
 
         // An error the window threw and nothing caught (app/src/errorReport.ts), appended to the
         // machine-wide log `bismuth errors` reads (core/src/appErrors.ts), stamped with this vault.
         // Owner-only: only the app's own window reports, so an agent cannot write into the log.
-        'POST /app-errors': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /app-errors': ownerOnly(ctx, async req => {
             const report = parseAppErrorReport(await req.json().catch(() => null))
             if (!report) return error('not an error report', 400)
             return ok(recordAppError({ ...report, vault: cfg.vault }))
-        },
+        }),
     }
 }

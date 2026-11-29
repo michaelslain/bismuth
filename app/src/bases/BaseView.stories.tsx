@@ -28,7 +28,7 @@ import tableViewStyles from './TableView.module.css'
 import { syntheticBaseFile } from '../../../core/src/bases/types'
 import { calendarNavFor } from '../calendar/state'
 import { taskRow } from '../ui/_calendarAssertions'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { start as startServerVersion } from '../serverVersion'
 import type { Transport } from '../api'
 

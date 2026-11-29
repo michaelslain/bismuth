@@ -32,16 +32,12 @@ import { Icon } from '../icons/Icon'
 import SearchBar from '../ui/SearchBar'
 import Kbd from '../ui/ascii/Kbd'
 import PlainButton from '../ui/PlainButton'
-import { IconTextButton } from '../ui/IconTextButton'
+import IconTextButton from '../ui/IconTextButton'
 import Text from '../ui/Text'
 import Caret from '../ui/Caret'
 import EmptyState, { Loading } from '../ui/EmptyState'
 import { createMenuNav } from '../ui/popover/createMenuNav'
-import {
-    createPointerGuard,
-    resetActiveOnChange,
-    scrollSelectedIntoView,
-} from './paletteNav'
+import { createPointerGuard } from './paletteNav'
 import PaletteRow, { Highlight } from '../ui/PaletteRow'
 import { rankItems, type Match } from './rankItems'
 import { vaultFileItems } from './vaultFileItems'
@@ -275,24 +271,21 @@ export function SwitcherBar(props: Props) {
 
     // Reset the highlighted row to the top when the query changes or the AI phase flips
     // (AI results arriving / clearing restart the walk from the first row).
-    resetActiveOnChange(
-        () => {
-            query()
-            aiPhase()
-        },
-        () => nav.setActive(0),
-    )
+    createEffect(() => {
+        query()
+        aiPhase()
+        nav.setActive(0)
+    })
 
     // Keep the highlighted row scrolled into view (file rows and result cards both mark
     // themselves with a `data-selected` runtime hook — see PaletteRow.module.css's header).
-    scrollSelectedIntoView(
-        () => {
-            selected()
-            navCount()
-        },
-        () => listRef,
-        '[data-selected]',
-    )
+    createEffect(() => {
+        selected()
+        navCount()
+        listRef
+            ?.querySelector<HTMLElement>('[data-selected]')
+            ?.scrollIntoView({ block: 'nearest' })
+    })
 
     // Report the visible result set up so the backdrop graph lights up EVERY matching note:
     // file + content rows while idle, the AI's picks after a turn. Blank query → nothing (don't

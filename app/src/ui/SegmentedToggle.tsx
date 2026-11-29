@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from 'solid-js'
 import { Icon } from '../icons/Icon'
-import { Button, type ButtonSize } from './Button'
+import Button, { type ButtonSize } from './Button'
 import iconSize from './iconSize'
 import styles from './SegmentedToggle.module.css'
 
@@ -120,4 +120,3 @@ function SegmentedToggle<T>(props: SegmentedToggleProps<T>) {
 }
 
 export default SegmentedToggle
-export { SegmentedToggle }

@@ -9,7 +9,7 @@
 import { Show, type Component, type JSX } from 'solid-js'
 import styles from './ChatSetup.module.css'
 import { Icon } from '../icons/Icon'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import Heading from '../ui/Heading'
 
 export type ChatSetupProps = {

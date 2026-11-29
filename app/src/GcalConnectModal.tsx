@@ -22,10 +22,11 @@ import SettingsGrid from './ui/SettingsGrid'
 import SettingsField from './ui/SettingsField'
 import Text from './ui/Text'
 import TextInput from './ui/TextInput'
-import { TextButton } from './ui/TextButton'
+import TextButton from './ui/TextButton'
 import { api, summarizeSync } from './api'
 import { pushToast, pushFailureToast } from './ui/ToastHost'
 import { openExternalUrl } from './appWindow'
+import { sleep } from './debounce'
 import type { GcalStatus } from '../../core/src/gcal'
 
 export function GcalConnectModal(props: {
@@ -58,7 +59,7 @@ export function GcalConnectModal(props: {
     const pollUntilConnected = async () => {
         const deadline = Date.now() + 3 * 60 * 1000 // 3 minutes
         while (!cancelled && Date.now() < deadline) {
-            await new Promise(r => setTimeout(r, 1500))
+            await sleep(1500)
             if (cancelled) return
             try {
                 const s = await api.gcalStatus()

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+    appendUpdates,
     deletedLabel,
     insertAt,
     moveItem,
@@ -67,5 +68,17 @@ describe('deletedLabel', () => {
     })
     it('falls back when the front is empty', () => {
         expect(deletedLabel({ front: '' }, 'front')).toBe('card')
+    })
+})
+
+describe('appendUpdates', () => {
+    it('builds one null-index entry per card, in order', () => {
+        const a = { front: 'a', back: '1' }
+        const b = { front: 'b', back: '2' }
+        expect(appendUpdates([a, b])).toEqual([
+            { index: null, note: a },
+            { index: null, note: b },
+        ])
+        expect(appendUpdates([])).toEqual([])
     })
 })

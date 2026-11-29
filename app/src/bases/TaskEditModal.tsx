@@ -34,8 +34,8 @@ import Select, { type SelectOption } from '../ui/Select'
 import SuggestInput from '../ui/SuggestInput'
 import TextInput from '../ui/TextInput'
 import DateFieldEditor from './DateFieldEditor'
-import { TextButton } from '../ui/TextButton'
-import { IconTextButton } from '../ui/IconTextButton'
+import TextButton from '../ui/TextButton'
+import IconTextButton from '../ui/IconTextButton'
 import styles from './TaskEditModal.module.css'
 
 const PRIORITY_OPTIONS: SelectOption[] = [

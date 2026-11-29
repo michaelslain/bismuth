@@ -56,14 +56,10 @@ import {
     EXACT_PAIR_LIMIT,
     type Pt,
 } from './layoutmetrics'
+import { argRaw } from './args'
 
-const argv = process.argv.slice(2)
-const flag = (n: string, d = '') => {
-    const i = argv.indexOf(`--${n}`)
-    return i >= 0 && argv[i + 1] ? argv[i + 1] : d
-}
 
-const VAULT = flag('vault')
+const VAULT = argRaw('vault', '')
 if (!VAULT) {
     console.error('--vault <dir> is required')
     process.exit(1)
@@ -86,9 +82,9 @@ if (resolvedVault.toLowerCase().includes('library of alexandria')) {
     )
     process.exit(1)
 }
-const LABEL = flag('label', 'current')
-const OUT = flag('out')
-const EXTRA = JSON.parse(flag('opts', '{}'))
+const LABEL = argRaw('label', 'current')
+const OUT = argRaw('out', '')
+const EXTRA = JSON.parse(argRaw('opts', '{}'))
 
 // --opts may only ADD forces (e.g. a Task-4 sweep tuning a new linlog parameter); it must never be
 // able to redefine the harness's own fixed contract — production cold-path replication depends on

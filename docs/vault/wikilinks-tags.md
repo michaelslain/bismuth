@@ -134,7 +134,7 @@ The 2nd brain graph shows both note and tag nodes. Memory notes are separate; se
 `extractWikilinks` returns the distinct targets, matching `/(?<!!)\[\[([^\]]+?)\]\]/g` against the masked text and cutting each match at the first `|` and then the first `#`.
 It skips the work entirely when the note has no `[[`.
 
-`core/src/tags.ts` exports `extractTags(data, body)`. Frontmatter tags go through `parseList` and `normalizeTag` from `core/src/schema/coerce.ts`. Inline tags use `INLINE_TAG_REGEX` on the masked body. Its name pattern is `TAG_NAME_SRC`, which the editor's tag tint (`livePreview.ts`), the reader's tag spans (`app/src/bases/markdown.ts`), table cells (`inlineMarkdown.ts`) and the flashcard field editor (`milkdown/inlineNodes.ts`) also build their regexes from, so every surface agrees on what is a tag. The result is a deduplicated array without the `#`.
+`core/src/tags.ts` exports `extractTags(data, body)`. Frontmatter tags go through `parseList` and `normalizeTag` from `core/src/schema/coerce.ts`. Inline tags use `INLINE_TAG_REGEX` on the masked body. Its name pattern is `TAG_NAME_SRC`, which the editor's tag tint (`TAG_RE` in `livePreview/patterns.ts`), the reader's tag spans (`app/src/bases/markdown.ts`), table cells (`inlineMarkdown.ts`) and the flashcard field editor (`milkdown/inlineNodes.ts`) also build their regexes from, so every surface agrees on what is a tag. The result is a deduplicated array without the `#`.
 
 ### Resolution
 
@@ -148,7 +148,7 @@ The same module provides `pickByBase` and `linkTargetFor`, which the editor uses
 ### Editor helpers
 
 The pure helpers in `app/src/editor/wikilink.ts` and `app/src/editor/tag.ts` have no CodeMirror imports, so they run under `bun test`.
-`matchWikilinkPrefix` finds the rightmost unclosed `[[` on the line, `matchWikilinkHeadingPrefix` splits an open link at its first `#`, `matchTagPrefix` applies the inline-tag boundary rule, and `parseWikilink` splits `target#heading|alias` and derives `display`. `parseLineAnchor` (`app/src/editor/lineAnchor.ts`) reads an `L12` or `L12-L18` anchor; live preview draws it as a `:12` label inside the link (`LineAnchorWidget` in `livePreview.ts`), and `revealHeading` in `Editor.tsx` selects the lines instead of seeking a heading.
+`matchWikilinkPrefix` finds the rightmost unclosed `[[` on the line, `matchWikilinkHeadingPrefix` splits an open link at its first `#`, `matchTagPrefix` applies the inline-tag boundary rule, and `parseWikilink` splits `target#heading|alias` and derives `display`. `parseLineAnchor` (`app/src/editor/lineAnchor.ts`) reads an `L12` or `L12-L18` anchor; live preview draws it as a `:12` label inside the link (`LineAnchorWidget` in `livePreview/links.ts`), and `revealHeading` in `Editor.tsx` selects the lines instead of seeking a heading.
 `wikilinkVisibleRange` returns the slice live preview leaves visible.
 `buildInsert` appends `]]` only when it is not already ahead.
 `matchTagListItem` in `app/src/editor/autocomplete.ts` completes the segment after the last comma of a frontmatter `tags:` line.
@@ -158,4 +158,4 @@ The completion sources are wired in `app/src/editor/autocomplete.ts`; heading co
 
 `SECOND_BRAIN_KINDS` in `core/src/graph.ts` is `note` and `tag`. A tag node has no `folder` field.
 
-Source: `core/src/wikilinks.ts`, `core/src/tags.ts`, `core/src/vault.ts`, `core/src/graphBuilder.ts`, `core/src/linkTarget.ts`, `core/src/graph.ts`, `core/src/schema/coerce.ts`, `app/src/editor/wikilink.ts`, `app/src/editor/lineAnchor.ts`, `app/src/editor/livePreview.ts`, `app/src/editor/tag.ts`, `app/src/editor/autocomplete.ts`, `app/src/editor/wikilinkOptions.ts`, `app/src/Editor.tsx`, `app/src/FileTree.tsx`, `app/src/ui/openNote.ts`
+Source: `core/src/wikilinks.ts`, `core/src/tags.ts`, `core/src/vault.ts`, `core/src/graphBuilder.ts`, `core/src/linkTarget.ts`, `core/src/graph.ts`, `core/src/schema/coerce.ts`, `app/src/editor/wikilink.ts`, `app/src/editor/lineAnchor.ts`, `app/src/editor/livePreview/links.ts`, `app/src/editor/livePreview/patterns.ts`, `app/src/editor/tag.ts`, `app/src/editor/autocomplete.ts`, `app/src/editor/wikilinkOptions.ts`, `app/src/Editor.tsx`, `app/src/FileTree.tsx`, `app/src/ui/openNote.ts`

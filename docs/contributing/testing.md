@@ -153,7 +153,7 @@ bun run typecheck
 (cd core && bunx tsc --noEmit)     # one workspace
 ```
 
-`bun run typecheck` runs `tsc --noEmit` from inside each of `core`, `app`, `cli`, `mcp`, `relay`, `memory` and `daemon`, in that order, and stops at the first failure. The gates run the same per-workspace checks at once. Each workspace pins its own `typescript` in its `package.json`, so one compiler version never leaks into another.
+`bun run typecheck` (`scripts/typecheck.ts`) runs `tsc --noEmit` from inside each of `core`, `app`, `cli`, `mcp`, `relay`, `memory` and `daemon` at once, the same check the gates run, and prints the output of every workspace that fails. Each workspace pins its own `typescript` in its `package.json`, so one compiler version never leaks into another.
 
 Every workspace `tsconfig.json` extends `tsconfig.base.json`, which sets `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, bundler module resolution and `noEmit`.
 The `app` program also checks the `core/src/` files it imports, and it excludes `*.test.ts` so test stubs do not pollute production types.
@@ -161,12 +161,11 @@ Because `app` excludes tests, a compile-time assertion has to live in a normal `
 
 ## Where do tests live?
 
-A test sits next to the module it covers, or one directory above it. There is no `__tests__` directory.
+A frontend test sits next to the module it covers; a backend test sits under its workspace's `test/` directory, mirroring the module's path. There is no `__tests__` directory.
 
 | Location | Covers |
 |---|---|
-| `core/test/` | Backend modules in `core/src/`, with subdirectories mirroring `core/src/` (`bases/`, `srs/`, `drawing/`, `schema/`, `gcal/`, `theme/`, `chatProviders/`) |
-| `core/src/` | A few colocated tests: `routes/routeTable.test.ts`, the `statusBar*` modules, `assetFetch`, `bismuthHome` |
+| `core/test/` | Backend modules in `core/src/`, with subdirectories mirroring `core/src/` (`bases/`, `routes/`, `srs/`, `drawing/`, `schema/`, `gcal/`, `theme/`, `chatProviders/`); `core/src/` holds no tests |
 | `core/test/upgrade/` | What an update does to an existing user's data |
 | `core/test/support/` | Mock LLM server, fake ACP agent and other harness code |
 | `app/src/**` | Frontend tests colocated with their module (`panes.test.ts` beside `panes.ts`) |
@@ -357,7 +356,7 @@ Several tests exist to fail when two things that must agree drift apart. If one 
 
 | Test | Fails when |
 |---|---|
-| `core/src/routes/routeTable.test.ts` | The set of `METHOD /path` routes `createServer` serves differs from the expected list |
+| `core/test/routes/routeTable.test.ts` | The set of `METHOD /path` routes `createServer` serves differs from the expected list |
 | `app/src/settings.parity.test.ts` | A settable schema leaf has no default in the frontend store, or no `doc` string |
 | `core/test/schema/settingsSchema.test.ts` | The top-level section list, or the keybinding id set, differs from the schema |
 | `core/test/upgrade/schemaSnapshot.test.ts` | Any schema default, type, bound or enum changed without re-blessing |

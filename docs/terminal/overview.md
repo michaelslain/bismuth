@@ -185,7 +185,6 @@ interface RelaySubagent { agentId; parentSessionId; agentType; workflowId?; star
 
 A finished subagent lingers for 8 seconds (`DONE_SUBAGENT_TTL_MS`) so a brief one is still visible for a beat.
 A subagent that never reports a stop is presumed finished after 2 hours (`RUNNING_SUBAGENT_MAX_MS`): `SubagentStop` is one best-effort post that Claude Code can itself fail to deliver, and the parent's `Stop` hook is not a turn boundary for background subagents, so nothing cheaper proves one is still alive.
-`core/src/chat.ts` imports both constants to sweep a chat's own Task-tool subagents the same way.
 
 ### Relay routes
 

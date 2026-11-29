@@ -61,6 +61,15 @@ import {
     type BaseSync,
 } from './manifest'
 
+/** Whether this process may claim a legacy (pre-namespacing) bare-basePath manifest entry into a
+ *  vault's namespaced key: only the installed app (`BISMUTH_APP_PATH`, whose vault IS the real
+ *  vault), never a dev/test/agent core on a vault copy. `env` defaults to `process.env`. */
+export function claimsLegacySyncKey(
+    env: NodeJS.ProcessEnv = process.env,
+): boolean {
+    return !!env.BISMUTH_APP_PATH
+}
+
 export type ConflictPolicy = 'lastWriteWins' | 'googleWins' | 'bismuthWins'
 
 export interface SyncResult {
@@ -87,7 +96,7 @@ export interface SyncOpts {
     theme?: string // active Bismuth theme (resolves the `accent` category color)
     manifestHome?: string // overrides the manifest dir (tests); prod → ~/.bismuth
     // Whether to claim a legacy (pre-namespacing) bare-basePath manifest entry into this
-    // vault's namespaced key. Defaults to `!!process.env.BISMUTH_APP_PATH` — only the installed
+    // vault's namespaced key. Defaults to `claimsLegacySyncKey()` — only the installed
     // app (whose vault IS the real vault) claims it; a dev/test/agent core on a vault copy never
     // does, so it can never read (or later delete-on-Google) links that belong to the real vault.
     claimLegacy?: boolean
@@ -199,7 +208,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     // vault + base path so a dev/test/agent core on a COPY of the vault gets its own, empty entry
     // rather than sharing (and Phase C deleting from) the real vault's links. See manifest.ts.
     const bs: BaseSync = baseSyncFor(manifest, vault, basePath, {
-        claimLegacy: opts.claimLegacy ?? !!process.env.BISMUTH_APP_PATH,
+        claimLegacy: opts.claimLegacy ?? claimsLegacySyncKey(),
     })
 
     // If this base was pointed at a DIFFERENT Google calendar than last time, its old links +

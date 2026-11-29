@@ -7,9 +7,8 @@
 // itself lives here; queryBlock.ts re-exports it for its own callers (reveal(), buildDecorations()).
 import type { EditorState } from '@codemirror/state'
 
-// The ONE embedded block: ```query — kept in sync with queryBlock.ts's own copy of this comment.
-// See queryBlock.ts for the full rationale; this file only owns the regex + range extraction.
-const QUERY_FENCE = /^```query[ \t]*\n([\s\S]*?)\n```/gm
+// One embedded-block fence kind per `lang` (query, graph). The regex is built once per lang.
+const QUERY_FENCE = 'query'
 
 export interface QueryRange {
     from: number
@@ -18,16 +17,29 @@ export interface QueryRange {
     body: string
 }
 
-/** All ```query fences in the document, in order. */
-export function queryRanges(state: EditorState): QueryRange[] {
+const fenceRegexes = new Map<string, RegExp>()
+
+/** All ```<lang> fences in the document, in order. Allocates a FRESH array of fresh objects
+ *  on every call: never compare results across two calls by identity. */
+export function fenceRanges(state: EditorState, lang: string): QueryRange[] {
+    let re = fenceRegexes.get(lang)
+    if (!re) {
+        re = new RegExp('^```' + lang + '[ \\t]*\\n([\\s\\S]*?)\\n```', 'gm')
+        fenceRegexes.set(lang, re)
+    }
     const text = state.doc.toString()
     const out: QueryRange[] = []
-    QUERY_FENCE.lastIndex = 0
+    re.lastIndex = 0
     let m: RegExpExecArray | null
-    while ((m = QUERY_FENCE.exec(text))) {
+    while ((m = re.exec(text))) {
         const from = m.index
-        const bodyFrom = from + m[0].indexOf('\n') + 1 // first char after the ```query line
+        const bodyFrom = from + m[0].indexOf('\n') + 1 // first char after the fence line
         out.push({ from, to: from + m[0].length, bodyFrom, body: m[1] })
     }
     return out
+}
+
+/** All ```query fences in the document, in order. */
+export function queryRanges(state: EditorState): QueryRange[] {
+    return fenceRanges(state, QUERY_FENCE)
 }

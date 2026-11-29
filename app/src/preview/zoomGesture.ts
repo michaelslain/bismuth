@@ -43,7 +43,7 @@ export function easeZoom(from: number, to: number, t: number): number {
 
 /** Clamp `z` into `[min, max]`. */
 export function clampZoom(z: number, min: number, max: number): number {
-    return Math.min(max, Math.max(min, z))
+    return clamp(z, min, max)
 }
 
 /** Safari's `GestureEvent` — not in the DOM lib types. */

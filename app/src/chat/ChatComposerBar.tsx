@@ -23,7 +23,7 @@ import {
 import styles from './ChatComposerBar.module.css'
 import type { ChatSession } from './chatSession'
 import { ChatComposer, type ComposerHandle } from './ChatComposer'
-import { IconButton } from '../ui/IconButton'
+import IconButton from '../ui/IconButton'
 import PopoverList, { type PopoverRow } from '../ui/popover/PopoverList'
 import { createMenuNav } from '../ui/popover/createMenuNav'
 import { classifyComposerKey } from './chatComposerKeys'

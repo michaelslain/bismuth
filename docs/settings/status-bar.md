@@ -213,7 +213,7 @@ To clear the key, set `homePage` to `""`.
 The app polls the owner-only `GET /status-bar` every `min(shortest every, 60)` seconds, at least 1, while any `run:` or unapproved segment exists. It also refetches on each server version bump and each `statusBar` change.
 An `every: 300` command therefore polls every 60 seconds but runs once per 300; the polls are answered from the runner's cache. An approval appears on the next poll, or at once because the dialog refreshes the feed (`app/src/shell/statusBarFeed.ts`).
 
-`POST /status-bar/trust` is owner-only on the server.
+`GET /status-bar` and `POST /status-bar/trust` are owner-only on the server: `core/src/routes/settings.ts` wraps both in `ownerOnly` from `core/src/routes/ownerOnly.ts`, which answers `403 forbidden` to any other channel.
 `bismuth api` refuses it, and `doctor` routes, when `BISMUTH_AGENT_CHANNEL` is not the owner or `BISMUTH_MCP_CHANNEL` is set; the route is normalised the way the request URL is, so `./status-bar/trust` and `%2e/status-bar/trust` are caught.
 See the [HTTP reference](../api/http-reference.md#post-status-bartrust). The in-process mobile backend treats every command as trusted without running it, and `POST /status-bar/trust` there is `NOT_SUPPORTED`.
 
@@ -221,4 +221,4 @@ See the [HTTP reference](../api/http-reference.md#post-status-bartrust). The in-
 
 `homeContent` in `app/src/homePage.ts` turns `settings.homePage` into the new-tab content. The stored value never reaches the app, so `settings.homePage` is always empty and `homeContent` returns the graph.
 
-Source: `core/src/schema/settingsSchema.ts`, `core/src/settingsSerialize.ts`, `core/src/statusBarItems.ts`, `core/src/statusBarEval.ts`, `core/src/statusBarRun.ts`, `core/src/statusBarTrust.ts`, `core/src/localBackend.ts`, `app/src/shell/statusBarFeed.ts`, `app/src/App.tsx`, `app/src/homePage.ts`, `cli/src/commands/api.ts`, `cli/src/commands/settings.ts`
+Source: `core/src/schema/settingsSchema.ts`, `core/src/settingsSerialize.ts`, `core/src/statusBarItems.ts`, `core/src/statusBarEval.ts`, `core/src/statusBarRun.ts`, `core/src/statusBarTrust.ts`, `core/src/routes/settings.ts`, `core/src/routes/ownerOnly.ts`, `core/src/localBackend.ts`, `app/src/shell/statusBarFeed.ts`, `app/src/App.tsx`, `app/src/homePage.ts`, `cli/src/commands/api.ts`, `cli/src/commands/settings.ts`

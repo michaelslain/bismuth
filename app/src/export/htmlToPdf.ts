@@ -21,6 +21,7 @@
 // exporters.ts) are what make exported math render — the iframe can't see the app's fonts.
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
+import { sleep } from '../debounce'
 import { sanitizeDocColorsForRaster, normalizeCssColor } from './cssColor'
 import { RULE_PX } from './htmlTemplate'
 import { PDF_BODY_OVERRIDE } from './printCss'
@@ -49,7 +50,7 @@ import {
 // requestAnimationFrame: rAF is throttled to zero in a hidden/backgrounded tab, so an
 // export started (or left running) while the window isn't foreground would hang forever
 // waiting for a frame that never comes. A fixed delay always fires.
-const settle = (ms = 50): Promise<void> => new Promise(r => setTimeout(r, ms))
+const settle = (ms = 50): Promise<void> => sleep(ms)
 
 // The 22px baseline grid (RULE_PX, htmlTemplate.ts) that pdfSliceMetrics() relies on only
 // holds if every block is a whole multiple of RULE_PX tall — but a `<p>`/`<li>` containing

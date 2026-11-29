@@ -4,7 +4,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { FolderPrompt } from './FolderPrompt'
-import { TextButton } from './ui/TextButton'
+import TextButton from './ui/TextButton'
 
 const meta = {
     title: 'App/FolderPrompt',

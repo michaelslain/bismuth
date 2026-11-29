@@ -1,5 +1,5 @@
 import { createSignal, Show, type Component } from 'solid-js'
-import { TextInput } from '../ui/TextInput'
+import TextInput from '../ui/TextInput'
 import { isConfirmKey } from '../ui/widgetKeys'
 import { renderMarkdown } from './markdown'
 import { createTypedTables } from '../ui/table/typeTables'

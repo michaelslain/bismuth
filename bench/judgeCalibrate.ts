@@ -10,6 +10,7 @@ import { cpus, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { JUDGE_PROMPTS, balancedAccuracy, judgeJobs, type JudgeJob } from './recallJudge'
 import { judgePoolSize } from './recallReplayCases'
+import { argRaw } from './args'
 
 type CaseRow = { prompt: string; context: string; candItems: { key: string; text: string }[] }
 type Cand = { id: number; key: string; matched: boolean; verdict?: string; [k: string]: unknown }
@@ -31,22 +32,17 @@ export function sampleBy<T>(items: T[], idOf: (t: T) => string, n: number): T[] 
 }
 
 if (import.meta.main) {
-    const argv = process.argv.slice(2)
-    const flag = (n: string) => {
-        const i = argv.indexOf(n)
-        return i >= 0 ? argv[i + 1] : undefined
-    }
-    const from = flag('--from')
-    const outArg = flag('--out')
+    const from = argRaw('--from')
+    const outArg = argRaw('--out')
     if (!from || !outArg) {
         console.error('usage: bun bench/judgeCalibrate.ts --from <replay dir> --out <dir> [--prompts v1,v2] [--sample 200] [--concurrency n]')
         process.exit(2)
     }
     const out = resolve(outArg)
     mkdirSync(out, { recursive: true })
-    const prompts = (flag('--prompts') ?? Object.keys(JUDGE_PROMPTS).join(',')).split(',')
-    const sampleN = Number(flag('--sample') ?? 200)
-    const workers = flag('--concurrency') ? Math.max(1, Number(flag('--concurrency'))) : judgePoolSize(cpus().length, totalmem())
+    const prompts = (argRaw('--prompts') ?? Object.keys(JUDGE_PROMPTS).join(',')).split(',')
+    const sampleN = Number(argRaw('--sample') ?? 200)
+    const workers = argRaw('--concurrency') ? Math.max(1, Number(argRaw('--concurrency'))) : judgePoolSize(cpus().length, totalmem())
     const cases = readJsonl<CaseRow>(join(resolve(from), 'cases.jsonl'))
     const cands = readJsonl<Cand>(join(resolve(from), 'candidates.jsonl'))
     const cachePath = join(out, 'judge-cache.jsonl')

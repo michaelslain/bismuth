@@ -6,6 +6,7 @@
 // identical in Bun and the browser.
 import { parse } from 'yaml'
 import { COMMAND_IDS, UI_CONTROL_BLOCKLIST } from '../commands'
+import { isRecord } from '../isRecord'
 import type {
     ButtonAction,
     ButtonBlock,
@@ -122,10 +123,6 @@ export function scanButtonFences(
         }
     }
     return out
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-    return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
 function fail(error: string): ButtonBlock {

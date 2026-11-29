@@ -26,4 +26,3 @@ function PlainButton(props: PlainButtonProps) {
 }
 
 export default PlainButton
-export { PlainButton }

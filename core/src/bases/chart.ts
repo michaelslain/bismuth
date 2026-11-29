@@ -1,7 +1,7 @@
 import type { Row, ViewConfig } from './types'
 import { resolveProperty } from './query'
 import { toNumber } from './values'
-import { binKey, binLabel, addDaysISO, type Bin } from '../dates'
+import { binKey, binLabel, addDaysISO, todayISO, type Bin } from '../dates'
 
 export type Aggregate = 'sum' | 'avg' | 'count' | 'min' | 'max'
 export type { Bin }
@@ -32,7 +32,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}/
 
 function toISODate(v: unknown): string | null {
     if (v instanceof Date)
-        return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10)
+        return Number.isNaN(v.getTime()) ? null : todayISO(v)
     if (typeof v === 'string' && ISO_DATE.test(v)) {
         const s = v.slice(0, 10)
         return Number.isNaN(new Date(s + 'T00:00:00').getTime()) ? null : s

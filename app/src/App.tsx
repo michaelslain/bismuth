@@ -6,7 +6,6 @@ import {
     onCleanup,
     For,
     Index,
-    untrack,
     createMemo,
     createEffect,
     on,
@@ -18,7 +17,6 @@ import {
     api,
     apiBase,
     cacheScope,
-    injectedVaultPath,
     summarizeSync,
 } from './api'
 import {
@@ -49,7 +47,6 @@ import { bindCommands, resolveButtonCommands, type GraphMode } from './commands'
 import { BASE_VIEW_KINDS } from './baseViews'
 import { settings, setSettings, settingsHydrated } from './settings'
 import { customThemesLoaded } from './customThemes'
-import { showDoctorToast } from './doctorToast'
 import { settingsToCssVars, setCssVars } from './settingsCssVars'
 import { matchesKeybinding, toMenuAccelerator } from './keybindings'
 import { initZoom, zoomIn, zoomOut, zoomReset } from './zoom'
@@ -75,7 +72,6 @@ import { DaemonOwnerModal } from './daemon/DaemonOwnerModal'
 import { DaemonSetupModal } from './daemon/DaemonSetupModal'
 import { BismuthInstallModal } from './BismuthInstallModal'
 import FreeAgentSetupModal from './chat/FreeAgentSetupModal'
-import { setAgentStatus } from './chat/agentAvailability'
 import { GcalConnectModal } from './GcalConnectModal'
 import StatusTrustDialog from './shell/StatusTrustDialog'
 import { EditDictionaryModal } from './EditDictionaryModal'
@@ -88,15 +84,12 @@ import {
 import {
     daemonSnapshot,
     daemonSnapshotLoaded,
-    refreshDaemonSnapshot,
 } from './daemon/daemonSnapshotStore'
 import { daemonState } from './daemon/daemonPageModel'
 import { openAppWindow, pickFolder, rememberLastVault } from './appWindow'
 import { resolveWindowId, tabsStorageKey } from './windowId'
 import { pushClosedSession, popClosedSession } from './closedSession'
 import { chatColor, setChatColor, CHAT_COLOR_SWATCHES } from './chat/chatColors'
-import { setPendingAnchor } from './pendingAnchor'
-import { installNativeDrop, uninstallNativeDrop } from './nativeDrop'
 import { isReloadNavigation } from './navType'
 import { installAppMenu } from './nativeAppMenu'
 // Lazy: xterm.js + its CSS only load when a terminal tab first opens.
@@ -127,20 +120,15 @@ import {
     contentLabel,
     contentIcon,
     isSentinel,
-    setChatLabelProvider,
-    setChatIconProvider,
 } from './tabIds'
 import { tabRailVisible } from './tabRailVisibility'
-import { daemonName, refreshDaemonIdentity } from './daemon/daemonIdentityLogic'
-import { chatTitle } from './chat/chatTitles'
-import { chatName, setChatName } from './chat/chatNames'
+import { chatName } from './chat/chatNames'
 import {
     pushClosed,
     remapClosed,
     reopenPane,
     type ClosedEntry,
 } from './closedStack'
-import { chatOrigin, chatOriginIcon } from './chat/chatOrigin'
 import { isExportable } from './export/formats'
 import { createBootGate } from './bootGate'
 import { homeContent, retargetSeed } from './homePage'
@@ -212,7 +200,6 @@ import { PaneTree } from './PaneTree'
 import type { EmptyPaneAction } from './emptyPaneActions'
 import { WindowControls } from './shell/WindowControls'
 import { TopStrip } from './shell/TopStrip'
-import { trackFullscreen } from './windowFullscreen'
 import { StatusBar } from './shell/StatusBar'
 import { CommandButton } from './shell/CommandButton'
 import { Sidebar } from './shell/Sidebar'
@@ -231,7 +218,6 @@ import { stayArmed } from './daemon/daemonChatArming'
 import {
     retainChatSessions,
     deliverChatDrop,
-    sendChatWhenReady,
 } from './chat/chatSessions'
 import {
     feedbackInterviewChatId,
@@ -268,16 +254,23 @@ import { withPaneItems } from './paneMenuExtras'
 import { isTauri } from './platform'
 import { plural } from './plural'
 import './global.css'
+import { createWindowFullscreen } from './app/useWindowFullscreen'
+import { createVaultPath } from './app/useVaultPath'
+import { installChatTabProviders } from './app/installChatTabProviders'
+import { useBootSplash } from './app/useBootSplash'
+import { registerFileEvents } from './app/registerFileEvents'
+import { useNativeDrop } from './app/useNativeDrop'
+import { useFirstRunHandoff } from './app/useFirstRunHandoff'
+import { reportTaskMigration } from './app/reportTaskMigration'
+import { registerContextMenuEvents } from './app/registerContextMenuEvents'
+import { useWarmLazyChunks } from './app/useWarmLazyChunks'
+import { useDaemonInboxPoll } from './app/useDaemonInboxPoll'
+import { useDoctorToast } from './app/useDoctorToast'
+import { winMinimize, winToggleMaximize, winClose } from './app/windowControls'
 import ChatColorDot from './chat/ChatColorDot'
-import { migrationPollDelays } from './migrationPoll'
 import { isMacPlatform } from './platform'
 import { THEME_VARS_KEY } from './storageKeys'
-import {
-    restoreFirstRunHandoff,
-    runFirstRunHandoff,
-} from './intro/firstRunHandoff'
 import { detectAiActive as detectAi } from './ai/detectAiActive'
-import { recordError } from './recordError'
 
 // Tabs persist per-window. localStorage is shared across all same-origin windows (browser
 // windows and the desktop app's WebviewWindows alike), so a single global key made every
@@ -310,24 +303,6 @@ const GHOST_MAX_W = 200
 // (decorations(false)) and get typed `[-] [+] [x]` controls wired to the Tauri window API. A
 // static check (not a signal): the platform never changes mid-session.
 const IS_MAC_PLATFORM = isMacPlatform()
-
-async function winMinimize(): Promise<void> {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    await getCurrentWindow().minimize()
-}
-async function winToggleMaximize(): Promise<void> {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    await getCurrentWindow().toggleMaximize()
-}
-// Native fullscreen hides the macOS traffic lights, so the top strip drops their gutter (TopStrip).
-async function watchFullscreen(set: (v: boolean) => void): Promise<() => void> {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    return trackFullscreen(getCurrentWindow(), set)
-}
-async function winClose(): Promise<void> {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    await getCurrentWindow().close()
-}
 
 export default function App() {
     // Boot splash gate (see bootGate.ts): gates on the APP SHELL's first painted frame (tree/tabs,
@@ -395,64 +370,10 @@ export default function App() {
         return m
     })
 
-    // Vault path for the status bar's single location readout (issue #10 superseded issue #7's
-    // basename-only display: the whole point of this readout is the ABSOLUTE path, since the
-    // user may not remember which vault they opened, and the vault tree already shows the
-    // relative path). Fetched once from the existing GET /config (already used by the settings
-    // page to show how core was launched) — pure presentation of an existing backend signal, no
-    // new server state.
-    // SEEDED SYNCHRONOUSLY from what the Tauri shell already injected, then refreshed from
-    // GET /config. The fetch alone was not enough: it is best-effort and its failure path is
-    // silent, so any window where it did not land showed a bare relative path with no vault
-    // prefix — which reads as "the vault is the cwd" rather than "we don't know yet", and is
-    // exactly how this went unnoticed. Outside the bundled app there is no injected value and the
-    // fetch is still the only source, which is correct: dev and the browser build have no shell
-    // to inject one.
-    const injectedVault = injectedVaultPath()
-    const [windowFullscreen, setWindowFullscreen] = createSignal(false)
-    onMount(() => {
-        if (!isTauri() || !IS_MAC_PLATFORM) return
-        const unlisten = watchFullscreen(setWindowFullscreen).catch(e => {
-            console.error('fullscreen watch failed', e)
-            recordError('fullscreen watch failed', e)
-            return () => {}
-        })
-        onCleanup(() => void unlisten.then(f => f()))
-    })
-    const [vaultPath, setVaultPath] = createSignal<string>(injectedVault ?? '')
-    onMount(() => {
-        fetch(`${apiBase()}/config`)
-            .then(r => (r.ok ? r.json() : null))
-            .then((cfg: { vault?: string } | null) => {
-                const v = cfg?.vault
-                if (typeof v === 'string') setVaultPath(v)
-            })
-            .catch(() => {}) // best-effort — the status bar just shows a relative path on failure
-    })
+    const windowFullscreen = createWindowFullscreen()
+    const vaultPath = createVaultPath()
 
-    // Chat tab labels: the session's conversation title once one exists (chatTitles, published by
-    // ChatView from the backend's `title` frames), else the daemon's identity name when it's
-    // enabled — the chat presents AS the daemon. Injected into contentLabel (tabIds stays
-    // framework-free; the closure reads signals so labels stay reactive). A manual tab Rename
-    // still wins — Leaf.name overrides the auto label upstream of contentLabel. Also (re)fetch
-    // the daemon identity whenever the flag flips on.
-    setChatLabelProvider(
-        content =>
-            chatName(content.slice(CHAT_PREFIX.length)) ??
-            chatTitle(content.slice(CHAT_PREFIX.length)) ??
-            (settings.daemon.enabled ? daemonName() : null),
-    )
-    // Chat tab ICON: a distinct glyph for a tab bound to a DAEMON session (a cron chat opened from
-    // History's daemon scope) vs a chat the user started. Same seam as the label provider above —
-    // tabIds stays framework-free, and this closure reads the reactive origin store (published by
-    // ChatView from the backend's `session` frame), so the tab bar + pane header icon stay live as a
-    // tab's bound session changes.
-    setChatIconProvider(content =>
-        chatOriginIcon(chatOrigin(content.slice(CHAT_PREFIX.length))),
-    )
-    createEffect(() => {
-        if (settings.daemon.enabled) void refreshDaemonIdentity()
-    })
+    installChatTabProviders()
 
     // Restore persisted tab/pane layout at setup (before any persist effect runs, so we never
     // clobber storage with the initial empty state). The graph/vault list isn't loaded yet, so we
@@ -957,57 +878,14 @@ export default function App() {
         y: number
         items: MenuItem[]
     } | null>(null)
-    onMount(() => {
-        const onCtx = (e: Event) => {
-            const d = (
-                e as CustomEvent<{
-                    x: number
-                    y: number
-                    items: MenuItem[]
-                    quickActions?: QuickAction[]
-                }>
-            ).detail
-            setEditorMenu({
-                x: d.x,
-                y: d.y,
-                items: d.items,
-                quickActions: d.quickActions,
-            })
-        }
-        window.addEventListener('bismuth-context-menu', onCtx)
-        // The editor's emoji rail button can't reach the picker directly (it's a CodeMirror extension),
-        // so it dispatches this window event; we run the same picker the command palette does. A table
-        // cell passes its own `insert` — its nested editor isn't the focused note view (#67).
-        const onEmoji = (e: Event) => {
-            const insert = (
-                e as CustomEvent<
-                    { insert?: (char: string) => boolean } | undefined
-                >
-            ).detail?.insert
-            void runEmojiLibrary(insert)
-        }
-        window.addEventListener('bismuth-open-emoji-library', onEmoji)
-        onCleanup(() => {
-            window.removeEventListener('bismuth-context-menu', onCtx)
-            window.removeEventListener('bismuth-open-emoji-library', onEmoji)
-        })
-    })
+    onMount(() =>
+        registerContextMenuEvents({
+            setEditorMenu,
+            runEmojiLibrary: insert => runEmojiLibrary(insert),
+        }),
+    )
 
-    // Warm the lazy editor chunk (FileView → Editor → @codemirror/* + harper glue,
-    // ~117 KB gz) and the terminal chunk (Terminal → @xterm/*) during idle while the
-    // graph home tab is showing, so the FIRST note/terminal open doesn't pay the
-    // download+parse on the critical path. Fire-and-forget.
-    onMount(() => {
-        const warm = () => {
-            void import('./FileView')
-            void import('./Terminal')
-        }
-        const ric = (
-            globalThis as { requestIdleCallback?: (cb: () => void) => void }
-        ).requestIdleCallback
-        if (ric) ric(warm)
-        else setTimeout(warm, 800)
-    })
+    useWarmLazyChunks()
 
     // The graph is a single persistent element that morphs between two slots: the
     // sidebar square (when a file/settings tab is active) and the full main pane
@@ -2531,63 +2409,9 @@ export default function App() {
         config: () => JSON.stringify(settings.statusBar),
     })
 
-    onMount(() => {
-        // Dismiss the boot splash (index.html) on the app SHELL's own first painted frame — not the
-        // graph's, and not gated on the /graph+/tree fetch below. `dataReady` no longer means "the
-        // fetch settled"; it's set true right away so bootGate's real (and only) wait is for
-        // `graphPainted`, here repurposed as "the shell painted".
-        bootGate.setDataReady(true)
-        // Double rAF: the callback given to the FIRST call runs just before the browser's next paint;
-        // nesting a second rAF inside it means THAT callback only runs once that paint has actually
-        // landed — the standard "wait for a real frame" idiom. By then the tree/tabs (rendered from
-        // local/cached state, no network wait) are genuinely on screen.
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => bootGate.setGraphPainted(true))
-        })
-        // A backgrounded launch may never get a rAF callback at all — nothing is visible to strand,
-        // so let data-ready (already true) alone dismiss instead of waiting on the hard timeout below.
-        const onVisibilityChange = () =>
-            bootGate.setHidden(document.visibilityState === 'hidden')
-        onVisibilityChange()
-        document.addEventListener('visibilitychange', onVisibilityChange)
-        onCleanup(() =>
-            document.removeEventListener(
-                'visibilitychange',
-                onVisibilityChange,
-            ),
-        )
-        // Hard backstop: bootGate's `timedOut` overrides every other signal, so a stalled rAF (or any
-        // other gap) never keeps the splash up past 1.5s — the graph keeps rasterizing regardless of
-        // whether it's done by the time the splash lifts.
-        const hardTimeout = window.setTimeout(
-            () => bootGate.setTimedOut(true),
-            1500,
-        )
-        onCleanup(() => window.clearTimeout(hardTimeout))
+    useBootSplash(bootGate, refreshGraph)
 
-        // The initial graph fetch itself — unrelated to the splash now, just kicked off here as
-        // before. Caught (never throws) so a slow/backend-down fetch doesn't throw on boot; the
-        // tree fetch that used to run alongside it is gone — fileIcons now derives from
-        // treeStore.ts's own pre-warmed vaultTree(), which needs no fetch of its own here. The
-        // daemon-inbox cold-launch check also moved: the poll effect below already fires once at
-        // setup when the daemon is enabled, so a separate mount-time call would just be a second
-        // request for the same data.
-        void refreshGraph().catch(() => {})
-    })
-
-    // Doctor consent toast: ONCE per window, after GET /settings has landed (the first proof the
-    // backend answers). The latch makes the effect inert after its single firing. Safe repairs already
-    // ran at core boot; this only asks about the destructive ones, and says nothing when /doctor
-    // errors (mobile, an old core) or nothing is waiting.
-    let doctorAsked = false
-    createEffect(() => {
-        if (!settingsHydrated() || doctorAsked) return
-        doctorAsked = true
-        void showDoctorToast({
-            getDoctor: api.getDoctor,
-            fixDoctor: api.fixDoctor,
-        })
-    })
+    useDoctorToast()
 
     // Refresh the graph on every real server change. decideGraphRefresh (graphRefreshGate.ts) is
     // the pure decision: version 0 (no live change yet) and an explicit `dirty.graph === false`
@@ -2617,160 +2441,23 @@ export default function App() {
         }
     })
 
-    // Daemon inbox: unlike the graph-mode poll that used to live here, this one isn't gated on
-    // which tab is showing — the toolbar inbox badge needs to stay live regardless (plan §3, §6).
-    // 30s normally, tightened to ~5s while any page is mid-run so a just-approved action's
-    // done/failed status shows up promptly. Reading anyWorking() here (tracked) re-arms the
-    // interval whenever it flips.
-    // `fast` is a memo so the effect re-arms only when the boolean flips, never on a new snapshot
-    // object; the tick runs untracked so its own writes cannot feed back into the effect.
-    const daemonPollFast = createMemo(
-        () => anyWorking() || daemonSnapshot().crons.some(c => c.running),
+    useDaemonInboxPoll({ refreshInbox })
+    onMount(() =>
+        registerFileEvents({
+            openFile,
+            closeDeleted,
+            renamePath,
+            tabs,
+            updateTab,
+            openTerminal,
+            openChatInTab,
+            setSidebarVisible,
+        }),
     )
-    createEffect(() => {
-        if (!settings.daemon.enabled) return
-        // The snapshot rides the same timer so the status bar's daemon readout tracks the
-        // daemon page's (both read daemonSnapshotStore).
-        const fast = daemonPollFast()
-        const tick = () => {
-            void refreshInbox()
-            void refreshDaemonSnapshot()
-        }
-        untrack(tick)
-        const t = setInterval(tick, fast ? 5000 : 30000)
-        onCleanup(() => clearInterval(t))
-    })
 
-    // Also refresh right away on any structural vault change (a new/edited page under
-    // .daemon/pages/*.md bumps `tree` — see server.ts's DAEMON_PAGE_RE) instead of waiting out
-    // the poll interval above.
-    createEffect(() => {
-        const c = lastChange()
-        if (c.version === 0) return
-        if (!settings.daemon.enabled) return
-        if (c.dirty?.tree === false && c.dirty?.graph === false) return
-        void refreshInbox()
-    })
-    const registerFileEvents = () => {
-        // detail is either a path string or { path, heading } — both always open through
-        // openFile, which never replaces a pane (#56); a `[[File#Heading]]` wikilink click
-        // passes { path, heading } to scroll to that heading once the note is open.
-        const onOpen = (e: Event) => {
-            const d = (e as CustomEvent).detail as
-                string | { path: string; heading?: string }
-            if (typeof d === 'string') {
-                openFile(d)
-                return
-            }
-            if (!d || typeof d.path !== 'string') return
-            if (d.heading) {
-                // Stash for the fresh-open case (a newly-created editor view consumes it), AND fire an
-                // event for the already-open case (the view exists, so openFile early-returns and never
-                // rebuilds — the live editor scrolls in response to the event instead).
-                setPendingAnchor(d.path, d.heading)
-                openFile(d.path)
-                window.dispatchEvent(
-                    new CustomEvent('bismuth-reveal-heading', {
-                        detail: { path: d.path, heading: d.heading },
-                    }),
-                )
-                return
-            }
-            openFile(d.path)
-        }
-        const onDeleted = (e: Event) =>
-            closeDeleted((e as CustomEvent).detail as string)
-        const onMoved = (e: Event) => {
-            const { from, to } = (e as CustomEvent).detail as {
-                from: string
-                to: string
-            }
-            renamePath(from, to)
-        }
-        // Chat `/rename` slash command (Row 75): the chat session dispatches this so it renames its tab through
-        // the SAME Tab.name override the right-click Rename sets (updateTab) — persisted across reload/
-        // reopen with the rest of the tab state. Blank name reverts to the auto label (like commitRename).
-        const onChatRename = (e: Event) => {
-            const d = (e as CustomEvent<{ chatId?: string; name?: string }>)
-                .detail
-            if (!d?.chatId) return
-            // The name belongs to the chat (chatNames.ts), so it follows the chat into a split, onto
-            // another tab and through a reopen. A chat that is its tab's only pane drops a stale
-            // tab-level name, which would otherwise outrank the one just given.
-            setChatName(d.chatId, d.name ?? '')
-            const contentId = CHAT_PREFIX + d.chatId
-            const solo = tabs().find(
-                t => t.root.kind === 'leaf' && t.root.content === contentId,
-            )
-            if (solo?.name) updateTab(solo.id, t => ({ ...t, name: undefined }))
-        }
-        // Chat auth popover's "Open terminal" (RE-FIX #90): ChatView can't reach the tab tree, so it
-        // asks App to open a terminal tab (where the CLI-interactive `opencode auth login` runs).
-        const onOpenTerminal = () => openTerminal()
-        // The daemon page's `[↗]` open-in-chat icon (DaemonPageHost): it can't reach the tab tree either.
-        const onOpenChat = (e: Event) => {
-            const chatId = (e as CustomEvent<{ chatId?: string }>).detail?.chatId
-            if (chatId) openChatInTab(chatId)
-        }
-        // A clicked `[[Folder/]]` link: the file tree selects the folder, so the sidebar must show.
-        const onRevealFolder = () => setSidebarVisible(true)
-        window.addEventListener('bismuth-open', onOpen)
-        window.addEventListener('bismuth-reveal-folder', onRevealFolder)
-        window.addEventListener('bismuth-deleted', onDeleted)
-        window.addEventListener('bismuth-moved', onMoved)
-        window.addEventListener('bismuth-chat-rename', onChatRename)
-        window.addEventListener('bismuth-open-terminal', onOpenTerminal)
-        window.addEventListener('bismuth-open-chat', onOpenChat)
-        onCleanup(() => {
-            window.removeEventListener('bismuth-reveal-folder', onRevealFolder)
-            window.removeEventListener('bismuth-open', onOpen)
-            window.removeEventListener('bismuth-deleted', onDeleted)
-            window.removeEventListener('bismuth-moved', onMoved)
-            window.removeEventListener('bismuth-chat-rename', onChatRename)
-            window.removeEventListener('bismuth-open-terminal', onOpenTerminal)
-            window.removeEventListener('bismuth-open-chat', onOpenChat)
-        })
-    }
+    useNativeDrop()
 
-    onMount(registerFileEvents)
-
-    // Bridge Tauri's native OS file drag-drop into `bismuth-native-drag` events (no-op in the
-    // browser). Lets the terminal insert a dragged file's REAL path and the editor embed a real
-    // file, instead of round-tripping bytes through the vault. See nativeDrop.ts. Tear down on
-    // cleanup so an HMR/remount doesn't leave a second Tauri subscription firing each drop twice.
-    onMount(() => {
-        void installNativeDrop()
-        onCleanup(() => uninstallNativeDrop())
-    })
-
-    // First-run hand-off from the intro (agent choice + power-ups): see intro/firstRunHandoff.ts.
-    onMount(async () => {
-        // The intro's choices reach this launch from disk (Rust's `take_first_run`), since
-        // localStorage written just before the relaunch may never have been flushed.
-        if (isTauri()) {
-            try {
-                const { invoke } = await import('@tauri-apps/api/core')
-                restoreFirstRunHandoff(
-                    await invoke<string | null>('take_first_run'),
-                    localStorage,
-                )
-            } catch {
-                /* no hand-off file: a normal launch */
-            }
-        }
-        runFirstRunHandoff({
-            api,
-            storage: localStorage,
-            pushToast,
-            setAgentStatus,
-            openChatAndSend: text => {
-                const chatId = crypto.randomUUID()
-                openTool(CHAT_PREFIX + chatId)
-                deliverChatDrop(chatId, { kind: 'text', text })
-                sendChatWhenReady(chatId)
-            },
-        })
-    })
+    useFirstRunHandoff({ openTool })
     // Global keyboard shortcuts. Every combo is read from settings.keybindings
     // (defaults in core/src/keybindings.ts), matched via matchesKeybinding. Two literals
     // remain below, both deliberate: the switcher's backup Escape and the secret reset combo.
@@ -2980,83 +2667,6 @@ export default function App() {
         initZoom()
     })
 
-    // Report the boot-time task-syntax migration (core/src/taskMigrateRun.ts). It rewrites this
-    // vault's emoji task lines to bracket fields once, automatically, after taking a local git
-    // snapshot — the user chose that over a confirmation prompt, so these toasts are the ONLY
-    // thing that tells them it happened. `ran: null` is "not finished", not "nothing happened".
-    //
-    // Polls with exponential backoff (migrationPoll.ts: 2s, 4s, 8s, 16s by default, capped at a
-    // total ~60s budget) rather than a single fixed retry — the server's migration scan now
-    // starts only once its own tree build has settled (core/src/server.ts's boot warm-up chain),
-    // so on a large vault the report can still be `ran: null` well past one retry. Once the
-    // budget is exhausted with no result, this gives up silently: an old core with no migration
-    // endpoint at all would otherwise poll forever.
-    //
-    // Three outcomes are worth a toast, and only the first is good news. A BLOCKED run means the
-    // snapshot failed, so nothing was converted and nothing will be until it can be — silence
-    // there would leave a vault whose every date and priority is invisible to the app with no
-    // message anywhere. SKIPPED notes are still un-migrated for a per-file reason and have lost
-    // their fields until someone acts. Detail goes to the console, because a toast that named
-    // files would be unreadable and a console warning alone is invisible in a bundled app.
-    const reportTaskMigration = async (): Promise<void> => {
-        const poll = async (): Promise<Awaited<
-            ReturnType<typeof api.taskMigration>
-        > | null> => {
-            try {
-                return await api.taskMigration()
-            } catch {
-                return null // an older core, or the server is not up yet
-            }
-        }
-        let report = await poll()
-        if (report === null) return // nothing to report either way
-        if (report.ran === null) {
-            for (const delay of migrationPollDelays()) {
-                await new Promise<void>(resolve => setTimeout(resolve, delay))
-                const next = await poll()
-                if (next === null) return
-                report = next
-                if (report.ran !== null) break
-            }
-            if (report.ran === null) return // budget exhausted — give up silently
-        }
-        if (report.blocked) {
-            console.warn(
-                `task migration: blocked — a vault snapshot could not be taken: ${report.snapshotError ?? 'unknown error'}`,
-            )
-            pushFailureToast('Task syntax could not be converted — a vault snapshot failed, so nothing was changed')
-            return
-        }
-        if (report.ran)
-            pushToast(
-                `Converted ${plural(report.changed, 'task line', 'task lines')} in ${plural(
-                    report.files.length,
-                    'note',
-                    'notes',
-                )} to the bracket syntax${report.snapshot ? ' // snapshot taken' : ''}`,
-            )
-        if (report.flagged.length > 0) {
-            for (const f of report.flagged)
-                console.warn(
-                    `task migration: could not convert ${f.file}:${f.line + 1} — ${f.text}`,
-                )
-            pushFailureToast(`${plural(report.flagged.length, 'line', 'lines')} could not be converted — see the console`)
-        }
-        for (const s of report.skipped)
-            console.warn(
-                `task migration: left ${s.file} un-migrated (${s.reason})${s.error ? `: ${s.error}` : ''}`,
-            )
-        // Only worth a toast when this boot actually did (or tried to do) something. An
-        // `unreadable` entry is recorded before anything can know whether the file even held
-        // legacy syntax — it could not be read — so a permanently unreadable note (owned by
-        // another user in a shared vault, or evicted by iCloud "optimize storage") would
-        // otherwise toast on every single launch of an already-migrated vault, forever, which
-        // destroys exactly the signal this is for. The console loop above stays unconditional.
-        if (report.skipped.length > 0 && (report.ran || report.blocked))
-            pushToast(
-                `${plural(report.skipped.length, 'note was', 'notes were')} left un-migrated — see the console`,
-            )
-    }
     onMount(() => {
         void reportTaskMigration()
     })

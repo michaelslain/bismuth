@@ -7,8 +7,8 @@
 // stamps the data hooks those rules read, and owns the one `active ? 'selected' : offVariant`
 // choice so no caller writes it.
 import type { Component } from 'solid-js'
-import { IconTextButton } from './IconTextButton'
-import { IconButton } from './IconButton'
+import IconTextButton from './IconTextButton'
+import IconButton from './IconButton'
 import styles from './BarTwin.module.css'
 
 export type BarTwinProps = {

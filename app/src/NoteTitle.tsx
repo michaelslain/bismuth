@@ -16,7 +16,7 @@ import { deriveTitle, renamedPath } from './noteTitleOps'
 import { flushEditorByPath } from './editorRegistry'
 import { isDismissKey, isConfirmKey } from './ui/widgetKeys'
 import Text from './ui/Text'
-import { TextInput } from './ui/TextInput'
+import TextInput from './ui/TextInput'
 import styles from './NoteTitle.module.css'
 
 export function NoteTitle(props: {

@@ -10,9 +10,9 @@ import { expect, waitFor } from 'storybook/test'
 import { createSignal, Show } from 'solid-js'
 import SettingsField from './SettingsField'
 import SettingsGrid from './SettingsGrid'
-import { TextInput } from './TextInput'
+import TextInput from './TextInput'
 import Select from './Select'
-import { SegmentedToggle } from './SegmentedToggle'
+import SegmentedToggle from './SegmentedToggle'
 
 const meta = {
     title: 'UI/SettingsField',

@@ -2,27 +2,26 @@
 // One JSON file per PDF under bismuthHome('cache', 'pdf-text', sha1(vault)), named by sha1(path) and
 // holding `{ v, path, sig, pages }`; `sig` is `${size}:${mtimeMs}` of the PDF it was read from and `v` the
 // entry format, raised whenever the extraction changes what it returns, so an unchanged PDF is read again.
-// A read failure, a sig mismatch or another `v` is a miss; nothing here throws. node:fs and node:crypto
-// load dynamically: a runtime without them (no Node APIs) gets "no cache" instead of a load failure.
-import { bismuthHome } from './bismuthHome'
+// A read failure, a sig mismatch or another `v` is a miss; nothing here throws.
+import { createHash } from 'node:crypto'
+import { mkdir, readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { writeFileAtomic } from './atomicWrite'
+import { bismuthHome, vaultCacheKey } from './bismuthHome'
 
 const FORMAT = 1
 
-async function dirFor(vault: string) {
-    const { createHash } = await import('node:crypto')
-    return bismuthHome('cache', 'pdf-text', createHash('sha1').update(vault).digest('hex'))
+function dirFor(vault: string) {
+    return bismuthHome('cache', 'pdf-text', vaultCacheKey(vault))
 }
 
-async function fileFor(vault: string, path: string) {
-    const { createHash } = await import('node:crypto')
-    const { join } = await import('node:path')
-    return join(await dirFor(vault), `${createHash('sha1').update(path).digest('hex')}.json`)
+function fileFor(vault: string, path: string) {
+    return join(dirFor(vault), `${createHash('sha1').update(path).digest('hex')}.json`)
 }
 
 export async function readCachedPageTexts(vault: string, path: string, sig: string): Promise<string[] | null> {
     try {
-        const { readFile } = await import('node:fs/promises')
-        const got = JSON.parse(await readFile(await fileFor(vault, path), 'utf8')) as {
+        const got = JSON.parse(await readFile(fileFor(vault, path), 'utf8')) as {
             v?: unknown
             path?: unknown
             sig?: unknown
@@ -38,13 +37,9 @@ export async function readCachedPageTexts(vault: string, path: string, sig: stri
 
 export async function writeCachedPageTexts(vault: string, path: string, sig: string, pages: string[]): Promise<void> {
     try {
-        const { mkdir, rename, writeFile } = await import('node:fs/promises')
-        const { dirname } = await import('node:path')
-        const file = await fileFor(vault, path)
+        const file = fileFor(vault, path)
         await mkdir(dirname(file), { recursive: true })
-        const tmp = `${file}.${process.pid}.tmp`
-        await writeFile(tmp, JSON.stringify({ v: FORMAT, path, sig, pages }))
-        await rename(tmp, file)
+        await writeFileAtomic(file, JSON.stringify({ v: FORMAT, path, sig, pages }))
     } catch {}
 }
 

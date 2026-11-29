@@ -9,6 +9,7 @@ import { mutateFrontmatter, setFrontmatterKey, FRONTMATTER_REGEX } from './front
 import { getFileAccess } from './fileAccess'
 import { addMarks, markQuotesIn, markQuotesOnPage } from './bookMarks'
 import { checkKey, liveChecks } from './transcriptChecks'
+import { BASE_EXT, isBasePath } from './bases/baseFile'
 
 export { checkKey, liveChecks }
 
@@ -179,8 +180,10 @@ export function readTranscript(companion: string): PageText[] {
 }
 
 /** Add `[[book]]` to the note's `books` list unless it is already there. */
-const bookName = (b: string): string =>
-    b.replace(/^\[\[|\]\]$/g, '').split('/').pop()!.replace(/\.base\.jsonl$|\.md$/, '')
+const bookName = (b: string): string => {
+    const file = b.replace(/^\[\[|\]\]$/g, '').split('/').pop()!
+    return isBasePath(file) ? file.slice(0, -BASE_EXT.length) : file.replace(/\.md$/, '')
+}
 
 function addBook(md: string, book: string): string {
     const name = bookName(book)

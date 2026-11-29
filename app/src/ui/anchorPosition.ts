@@ -6,35 +6,64 @@
 // which Select/DateFieldEditor never needed (their lists always sit flush with the trigger's left
 // edge and are narrower than the viewport).
 
-import { clamp } from '../math'
+import { EDGE_GAP, placeBelowOrAbove, placeRightOrLeft } from './popover/placeAnchored'
 
 export type AnchorRect = { top: number; left: number; placement: 'below' | 'above' }
 
 /** Where a `panel` of the given size should sit relative to `anchor`, inside `viewport`.
  *  `placement` is the PREFERRED side; it flips only when that side has no room and the other
- *  does. When neither side fits, the preferred side wins and the result is clamped inside the
- *  viewport (a panel taller than the viewport pins to the top edge). Horizontal position always
- *  starts at the anchor's left edge (`align: 'end'`: the panel's right edge meets the anchor's right edge) and clamps inside the viewport's width. */
+ *  does. When neither side fits, the preferred side wins and the result is clamped EDGE_GAP
+ *  inside the viewport (a panel taller than the viewport pins to the top edge). Horizontal
+ *  position always starts at the anchor's left edge (`align: 'end'`: the panel's right edge meets
+ *  the anchor's right edge), is floored at EDGE_GAP on the left and top, and is clamped EDGE_GAP
+ *  inside the viewport's width on the right: it never flips to the other side of the anchor. */
 export function computeAnchorRect(
     anchor: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width'>,
     panel: { width: number; height: number },
     viewport: { width: number; height: number },
     placement: 'below' | 'above' = 'below',
-    gap = 4,
+    gap = EDGE_GAP,
     align: 'start' | 'end' = 'start',
 ): AnchorRect {
-    const fitsBelow = anchor.bottom + gap + panel.height <= viewport.height
-    const fitsAbove = anchor.top - gap - panel.height >= 0
+    const fitsBelow = anchor.bottom + gap + panel.height <= viewport.height - EDGE_GAP
+    const fitsAbove = anchor.top - gap - panel.height >= EDGE_GAP
 
     let resolved: 'below' | 'above' = placement
     if (placement === 'below' && !fitsBelow && fitsAbove) resolved = 'above'
     else if (placement === 'above' && !fitsAbove && fitsBelow) resolved = 'below'
 
-    const top = resolved === 'below' ? anchor.bottom + gap : anchor.top - gap - panel.height
+    const aboveTop = anchor.top - gap - panel.height
+    const top = Math.max(
+        EDGE_GAP,
+        resolved === 'below'
+            ? placeBelowOrAbove({
+                  y: anchor.bottom + gap,
+                  h: panel.height,
+                  viewportH: viewport.height,
+                  flipFrom: anchor.top,
+                  gap,
+              })
+            : Math.min(aboveTop, viewport.height - panel.height - EDGE_GAP),
+    )
 
-    const clampedTop = clamp(top, 0, viewport.height - panel.height)
-    const edge = align === 'end' ? anchor.right - panel.width : anchor.left
-    const left = clamp(edge, 0, viewport.width - panel.width)
+    // flipFrom is set to the no-op flip target so the panel clamps instead of flipping sides.
+    const left = Math.max(
+        EDGE_GAP,
+        align === 'end'
+            ? placeRightOrLeft({
+                  x: anchor.right,
+                  w: panel.width,
+                  viewportW: viewport.width,
+                  flipFrom: anchor.right - panel.width,
+                  align,
+              })
+            : placeRightOrLeft({
+                  x: anchor.left,
+                  w: panel.width,
+                  viewportW: viewport.width,
+                  flipFrom: anchor.left + panel.width,
+              }),
+    )
 
-    return { top: clampedTop, left, placement: resolved }
+    return { top, left, placement: resolved }
 }

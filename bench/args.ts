@@ -2,7 +2,8 @@
  * bench/args.ts — the one argv reader and story-index loader every bench tool shares.
  *
  * `arg` refuses a value that starts with `--`, so `--story --json` reads as a missing value rather
- * than swallowing the next flag.
+ * than swallowing the next flag. `argRaw` is the other reading: it takes the next token whatever it
+ * looks like, which the replay and eval tools rely on for values such as `--prompts --x`.
  */
 export const arg = (n: string, d = '') => {
     const i = process.argv.indexOf(`--${n}`)
@@ -11,6 +12,21 @@ export const arg = (n: string, d = '') => {
         : d
 }
 export const has = (n: string) => process.argv.includes(`--${n}`)
+
+/** The token after `--name` in `argv`, taken verbatim: a value that starts with `--` is returned, not
+ *  refused, and a flag with nothing after it gives `undefined`. `name` is read with or without its
+ *  leading `--`, so `'out'` and `'--out'` find the same flag. */
+export const argRawFrom = (argv: string[], name: string): string | undefined => {
+    const i = argv.indexOf(name.startsWith('--') ? name : `--${name}`)
+    return i >= 0 ? argv[i + 1] : undefined
+}
+/** `argRawFrom` over `process.argv`. With a default `d`, an empty or missing value gives `d`. */
+export function argRaw(name: string): string | undefined
+export function argRaw(name: string, d: string): string
+export function argRaw(name: string, d?: string) {
+    const v = argRawFrom(process.argv, name)
+    return d === undefined ? v : v || d
+}
 
 /** Every value of a repeatable flag, each also split on commas: `--story a --story b,c` -> a b c. */
 export const argAll = (n: string): string[] => {

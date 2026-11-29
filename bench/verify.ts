@@ -58,7 +58,6 @@ const LOG_DIR = join(OUT_DIR, 'logs')
 mkdirSync(OUT_DIR, { recursive: true })
 mkdirSync(LOG_DIR, { recursive: true })
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const safeName = (s: string) => s.replace(/[^a-z0-9-]/gi, '_')
 
 const indexReady = async (): Promise<boolean> => {
@@ -128,7 +127,7 @@ const stopStorybookIfOwned = async (force: boolean): Promise<boolean> => {
         }
         const exited = await Promise.race([
             storybookProc.exited.then(() => true),
-            sleep(5000).then(() => false),
+            Bun.sleep(5000).then(() => false),
         ])
         if (!exited) {
             try {
@@ -323,7 +322,7 @@ if (await indexReady()) {
             storybook = 'failed-to-boot'
             break
         }
-        await sleep(500)
+        await Bun.sleep(500)
     }
 }
 

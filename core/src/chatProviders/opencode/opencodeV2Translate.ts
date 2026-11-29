@@ -85,12 +85,6 @@ const obj = (v: unknown): Obj =>
     v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {}
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-/** The session id an event belongs to (`data.sessionID`), or null. Pure. */
-export function opencodeV2EventSessionId(raw: unknown): string | null {
-    const id = obj(obj(raw).data).sessionID
-    return typeof id === 'string' && id ? id : null
-}
-
 /** The message out of a v2 error object (`{type, message}`), else a generic line. Pure. */
 export function opencodeV2ErrorMessage(err: unknown): string {
     const e = obj(err)

@@ -1,5 +1,5 @@
 import { Show } from 'solid-js'
-import { IconButton } from '../ui/IconButton'
+import IconButton from '../ui/IconButton'
 import Badge from '../ui/Badge'
 import type { KeybindingId } from '../../../core/src/keybindings'
 import styles from './CommandButton.module.css'

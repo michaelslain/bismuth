@@ -44,4 +44,3 @@ const GalleryHost: Component = () => {
 }
 
 export default GalleryHost
-export { GalleryHost }

@@ -35,6 +35,7 @@ import { STOP_WORDS, buildRecallIndex, rankNotes, tokenize } from '../memory/src
 import type { RecallIndex } from '../memory/src/rank'
 import { semanticQueryText, toolQuery } from '../memory/src/queryContext'
 import { capToolCalls } from '../relay/lib/recall'
+import { argRaw } from './args'
 
 export type ToolCall = { tool_name: string; tool_input: unknown; tool_response?: unknown }
 export type EvalCase = {
@@ -889,27 +890,23 @@ function table(rows: Summary[]): string {
 
 async function main() {
     const argv = process.argv.slice(2)
-    const arg = (name: string) => {
-        const i = argv.indexOf(`--${name}`)
-        return i >= 0 ? argv[i + 1] : undefined
-    }
-    const dir = arg('dir')
-    const casesFile = arg('cases')
+    const dir = argRaw('dir')
+    const casesFile = argRaw('cases')
     if (!dir || !casesFile) {
         console.error('usage: bun bench/recallEval.ts --dir <memoryDir> --cases <file> [--semantic <module>] [--reranker <module>] [--sweep] [--json]')
         console.error('       bun bench/recallEval.ts --dir <memoryDir> --cases <file> --service [--embeddings off|on] [--sources off|on] [--vault <dir>] [--explain] [--json]')
         process.exit(2)
     }
-    if (argv.includes('--service')) return await serviceMain(argv, arg, resolve(dir), resolve(casesFile))
+    if (argv.includes('--service')) return await serviceMain(argv, argRaw, resolve(dir), resolve(casesFile))
     let embedder: Embedder | undefined
-    const semanticModule = arg('semantic')
+    const semanticModule = argRaw('semantic')
     if (semanticModule) {
         const mod = await import(resolve(semanticModule))
         const factory = mod.createEmbedder ?? mod.default
         embedder = await factory({ cacheDir: bismuthHome('models') })
     }
     let reranker: Reranker | undefined
-    const rerankerModule = arg('reranker')
+    const rerankerModule = argRaw('reranker')
     if (rerankerModule) {
         if (!embedder) {
             console.error('--reranker needs --semantic (the rerank ranker reranks the hybrid candidates)')

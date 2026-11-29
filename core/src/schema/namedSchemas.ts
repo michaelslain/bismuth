@@ -8,6 +8,7 @@ import type { Schema, SchemaEntry } from './types'
 import { BUILTIN_PROPERTIES, loadRegistry } from './registry'
 import { parseList } from './coerce'
 import { cronSchema, isCronPath } from './cronSchema'
+import { isRecord } from '../isRecord'
 
 /** Everything needed to resolve any note's schema, as parsed from `.settings`. */
 export interface PropertySchemaSet {
@@ -39,10 +40,6 @@ const EMPTY_SET: PropertySchemaSet = {
     folderSchemas: {},
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-    return !!v && typeof v === 'object' && !Array.isArray(v)
-}
-
 /** Strip slashes and a leading `./` so `Reading/Books/`, `/Reading/Books` and `./Reading/Books` all
  *  bind the same folder. */
 export function normalizeFolder(folder: string): string {
@@ -69,12 +66,12 @@ export function loadSchemaSet(
 ): PropertySchemaSet {
     if (!settings) return structuredClone(EMPTY_SET)
     const schemas: Record<string, Schema> = {}
-    if (isPlainObject(settings.schemas)) {
+    if (isRecord(settings.schemas)) {
         for (const [name, raw] of Object.entries(settings.schemas))
             schemas[name] = loadRegistry(raw)
     }
     const folderSchemas: Record<string, string[]> = {}
-    if (isPlainObject(settings.folderSchemas)) {
+    if (isRecord(settings.folderSchemas)) {
         for (const [folder, raw] of Object.entries(settings.folderSchemas)) {
             const key = normalizeFolder(folder)
             const names = schemaNames(raw)

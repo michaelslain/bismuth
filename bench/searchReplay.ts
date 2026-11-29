@@ -22,6 +22,7 @@ import { Glob } from 'bun'
 import { encodeProjectDir } from '../memory/src/sessionHistory'
 import { fileKey, parseReplaySession, rankMetrics, type ReplayCase } from './recallReplayCases'
 import { bestConfig, fitFusion, foldsBySession, rankPool, type FusionConfig, type PoolRow } from './fitSourceGate'
+import { argRaw } from './args'
 
 /** One pooled case: what `fitSourceGate`'s `PoolRow` holds, plus the prompt time and the head excerpts. */
 export type SearchPool = Omit<PoolRow, 'logit'> & { id: number; at: string; prompt: string; texts: Record<string, string> }
@@ -132,12 +133,8 @@ export function withLogits(pools: SearchPool[], logits: { id: number; logit: Rec
 // ---- the command line -----------------------------------------------------------------------------
 
 const argv = process.argv.slice(2)
-const flag = (name: string) => {
-    const i = argv.indexOf(name)
-    return i >= 0 ? argv[i + 1] : undefined
-}
 const need = (name: string) => {
-    const v = flag(name)
+    const v = argRaw(name)
     if (!v) {
         console.error(`missing ${name}`)
         process.exit(2)
@@ -149,8 +146,8 @@ async function pools() {
     const vault = resolve(need('--vault'))
     const out = resolve(need('--out'))
     // read at import by core's embedder and store: set before anything below loads them
-    if (flag('--embed')) process.env.BISMUTH_EMBED_MODEL = flag('--embed')
-    const context = flag('--context')
+    if (argRaw('--embed')) process.env.BISMUTH_EMBED_MODEL = argRaw('--embed')
+    const context = argRaw('--context')
     if (context) {
         if (!['none', 'headings', 'summaries'].includes(context)) throw new Error('--context must be none, headings or summaries')
         process.env.BISMUTH_CHUNK_CONTEXT = context
@@ -159,7 +156,7 @@ async function pools() {
         if (context === 'summaries' && !hasSummaries(vault))
             throw new Error(`no note summaries for ${vault}: run bismuth summary build --vault <vault> first`)
     }
-    const logs = flag('--logs') ?? join(homedir(), '.claude', 'projects', encodeProjectDir(vault))
+    const logs = argRaw('--logs') ?? join(homedir(), '.claude', 'projects', encodeProjectDir(vault))
     mkdirSync(out, { recursive: true })
     const files = new Set<string>()
     for (const g of ['**/*.md', '**/*.pdf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif', '**/*.webp'])
@@ -261,17 +258,17 @@ async function rerank() {
 }
 
 function score() {
-    const folds = Number(flag('--folds') ?? 5)
-    const draws = Number(flag('--draws') ?? 2000)
+    const folds = Number(argRaw('--folds') ?? 5)
+    const draws = Number(argRaw('--draws') ?? 2000)
     const load = (dir: string, reranker: string | undefined) => {
         const pools = readJsonl<SearchPool>(join(resolve(dir), 'pools.jsonl'))
         const lp = reranker ? join(resolve(dir), `logits-${reranker}.jsonl`) : null
         return withLogits(pools, lp ? readJsonl(lp) : null)
     }
-    const base = load(need('--base'), flag('--base-reranker'))
-    const variant = load(need('--variant'), flag('--reranker'))
+    const base = load(need('--base'), argRaw('--base-reranker'))
+    const variant = load(need('--variant'), argRaw('--reranker'))
     // `--fixed kw,k,rerank`: the base as it ships, not refit (e.g. docs search's equal weights: 1,60,false)
-    const fx = flag('--fixed')?.split(',')
+    const fx = argRaw('--fixed')?.split(',')
     const fixed = fx ? { keyword: Number(fx[0]), k: Number(fx[1]), rerank: fx[2] === 'true' } : undefined
     const b = heldOut(base, folds, fixed)
     const v = heldOut(variant, folds)
@@ -297,11 +294,11 @@ function fit() {
     const dir = resolve(need('--dir'))
     const key = need('--key')
     if (key !== 'fusion' && key !== 'docsFusion') throw new Error('--key is fusion or docsFusion')
-    const name = flag('--reranker')
+    const name = argRaw('--reranker')
     const rows = withLogits(readJsonl<SearchPool>(join(dir, 'pools.jsonl')), name ? readJsonl(join(dir, `logits-${name}.jsonl`)) : null)
-    const { model, report } = fitFusion(rows, Number(flag('--folds') ?? 5))
+    const { model, report } = fitFusion(rows, Number(argRaw('--folds') ?? 5))
     console.log(JSON.stringify(report, null, 2))
-    const target = flag('--write')
+    const target = argRaw('--write')
     if (target) {
         const file = JSON.parse(readFileSync(target, 'utf8')) as Record<string, unknown>
         if (key === 'docsFusion')

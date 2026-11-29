@@ -1,7 +1,7 @@
 // The connected status row of the calendar's Google Calendar sync section: a green dot, the
 // connected account, and the disconnect button. Presentational — GcalSyncPanel owns the handler.
 import type { Component } from 'solid-js'
-import { TextButton } from '../../ui/TextButton'
+import TextButton from '../../ui/TextButton'
 import Text from '../../ui/Text'
 import StatusDot from '../../ui/StatusDot'
 import styles from './GcalStatusRow.module.css'

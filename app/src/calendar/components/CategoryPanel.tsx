@@ -9,7 +9,7 @@ import {
 } from '../categoryActions'
 import FormModal from '../../ui/FormModal'
 import ModalBody from '../../ui/ModalBody'
-import { TextButton } from '../../ui/TextButton'
+import TextButton from '../../ui/TextButton'
 import ModalHeader from '../../ui/ModalHeader'
 import ModalFooter from '../../ui/ModalFooter'
 import SettingsHint from '../../ui/SettingsHint'

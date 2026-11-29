@@ -4,7 +4,8 @@
 // base-row cards). Mutating commands call core directly — the app's file watcher
 // picks up the writes live.
 import type { CommandMap } from '../types'
-import { flag, fail, out, positionals, requireVault, today } from '../args'
+import { flag, fail, out, positionals, requireVault } from '../args'
+import { todayISO } from '../../../core/src/dates'
 import {
     collectCards,
     decksFromCards,
@@ -54,7 +55,7 @@ export const commands: CommandMap = {
         run: async args => {
             // Never collectDecks: it re-collects every note, hidden ones included.
             out(
-                decksFromCards(await visibleCards(requireVault(args)), today()),
+                decksFromCards(await visibleCards(requireVault(args)), todayISO()),
                 args,
             )
         },
@@ -73,7 +74,7 @@ export const commands: CommandMap = {
         usage: '[--deck <name>] [--vault <dir>] [--pretty]',
         run: async args => {
             const deck = flag(args, 'deck')
-            const day = today()
+            const day = todayISO()
             out(
                 (await visibleCards(requireVault(args))).filter(
                     c => (deck === undefined || c.deck === deck) && isDue(c, day),
@@ -132,7 +133,7 @@ export const commands: CommandMap = {
                 const note = applyReviewToRow(
                     row.note,
                     response,
-                    today(),
+                    todayISO(),
                     srs,
                     fields,
                 )
@@ -157,7 +158,7 @@ export const commands: CommandMap = {
             const notePath = cardSep < 0 ? id : id.slice(0, cardSep)
             if (isDeniedPath(await agentDenyEntries(vault), notePath))
                 fail(`not available: ${notePath}`)
-            await applyReview(vault, id, response, today(), undefined, srs)
+            await applyReview(vault, id, response, todayISO(), undefined, srs)
             out({ ok: true }, args)
         },
     },

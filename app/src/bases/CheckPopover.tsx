@@ -7,7 +7,7 @@ import type { TranscriptCheck } from '../../../core/src/transcript'
 import AnchoredPopover from '../ui/AnchoredPopover'
 import Popover from '../ui/Popover'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import styles from './CheckPopover.module.css'
 
 export type CheckPopoverProps = {

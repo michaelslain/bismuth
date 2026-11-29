@@ -6,6 +6,7 @@ import type {
     FreeAgentStatus,
 } from '../../../core/src/freeAgent'
 import { modelStorageKeys } from './chatProvider'
+import { sleep as realSleep } from '../debounce'
 
 /** Mirror of core's ZEN_FREE_ROTATE_ID (opencodeTranslate.ts); a test pins equality. */
 export const ZEN_FREE_ROTATE_ID = 'bismuth/zen-free-rotate'
@@ -16,7 +17,6 @@ export type FreeAgentApi = {
 }
 
 const BUSY = new Set(['idle', 'downloading', 'verifying', 'installing'])
-const realSleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
 /** Start (idempotent server-side) and poll every `intervalMs` until ready|error, reporting each progress. */
 export async function runFreeAgentSetup(

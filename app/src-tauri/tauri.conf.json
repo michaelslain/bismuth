@@ -12,7 +12,30 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": [
+          "'self'",
+          "'wasm-unsafe-eval'",
+          "blob:",
+          "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/"
+        ],
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": ["'self'", "data:", "http://localhost:*", "http:", "https:"],
+        "connect-src": ["'self'", "ipc:", "http://ipc.localhost", "http://localhost:*", "ws://localhost:*",
+          "https://huggingface.co",
+          "https://*.huggingface.co",
+          "https://*.hf.co",
+          "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/"
+        ],
+        "font-src": ["'self'", "data:"],
+        "worker-src": ["'self'", "blob:"],
+        "frame-src": "http://localhost:*",
+        "media-src": "http://localhost:*",
+        "object-src": "'none'",
+        "base-uri": "'self'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
     }
   },
   "bundle": {

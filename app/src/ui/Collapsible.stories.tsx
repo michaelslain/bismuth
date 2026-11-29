@@ -7,7 +7,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import Collapsible from './Collapsible'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 import Text from './Text'
 
 const meta = {

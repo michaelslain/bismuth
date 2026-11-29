@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { AUTO_CATEGORY_TOKENS } from './categoryColor'
 import {
-    autoCategoryColor,
     taskCategoryColors,
     taskCategoryName,
     taskCategoryNames,
@@ -87,51 +86,6 @@ describe('taskCategoryNames', () => {
     })
 })
 
-describe('autoCategoryColor', () => {
-    test('is a pure function of the name alone — repeated calls agree', () => {
-        const a1 = autoCategoryColor('groceries')
-        const a2 = autoCategoryColor('groceries')
-        const a3 = autoCategoryColor('groceries')
-        expect(a1).toBe(a2)
-        expect(a2).toBe(a3)
-    })
-
-    test('is order-independent — computing other names first changes nothing', () => {
-        const before = autoCategoryColor('groceries')
-        autoCategoryColor('a')
-        autoCategoryColor('b')
-        autoCategoryColor('c')
-        const after = autoCategoryColor('groceries')
-        expect(before).toBe(after)
-    })
-
-    test('two different names CAN land on the same token (it is a hash, not a registry) but a '
-        + 'given name never moves once computed', () => {
-        // Calling it 50 times in a fresh sequence each time must never perturb the result —
-        // proof there is no counter or insertion-order state backing it.
-        const results = new Set<string>()
-        for (let i = 0; i < 50; i++) results.add(autoCategoryColor('recurring-name'))
-        expect(results.size).toBe(1)
-    })
-
-    test('a spread of distinct names covers all six auto-category tokens (never accent)', () => {
-        const names = Array.from({ length: 60 }, (_, i) => `source-note-${i}`)
-        const colors = new Set(names.map(autoCategoryColor))
-        expect(colors.size).toBe(AUTO_CATEGORY_TOKENS.length)
-    })
-
-    test('every result is one of the resolved auto-category tokens, never an invented colour '
-        + 'and never accent', () => {
-        const resolved = new Set(
-            AUTO_CATEGORY_TOKENS.map(t => `var(--${t})`),
-        )
-        expect(resolved.has('var(--accent)')).toBe(false)
-        for (let i = 0; i < 20; i++) {
-            expect(resolved.has(autoCategoryColor(`n${i}`))).toBe(true)
-        }
-    })
-})
-
 describe('taskCategoryColors', () => {
     test('a declared colour wins over the auto-assigned one', () => {
         const colors = taskCategoryColors(['work'], [{ name: 'work', color: 'rose' }])
@@ -145,14 +99,14 @@ describe('taskCategoryColors', () => {
 
     test('a name absent from declared still gets a colour', () => {
         const colors = taskCategoryColors(['home'], [{ name: 'work', color: 'rose' }])
-        expect(colors.get('home')).toBe(autoCategoryColor('home'))
+        expect(colors.get('home')).toBe('var(--gold)')
         expect(colors.has('home')).toBe(true)
     })
 
     test('undefined declared list still colours everything via auto-assignment', () => {
         const colors = taskCategoryColors(['a', 'b'], undefined)
-        expect(colors.get('a')).toBe(autoCategoryColor('a'))
-        expect(colors.get('b')).toBe(autoCategoryColor('b'))
+        expect(colors.get('a')).toBe('var(--gold)')
+        expect(colors.get('b')).toBe('var(--rose)')
     })
 
     test('every requested name is present in the map', () => {

@@ -5,6 +5,7 @@
 // Pure parse/validate lives in core (core/src/theme/customTheme.ts); only the signal is here.
 import { createEffect, createRoot, createSignal, type Accessor } from 'solid-js'
 import { api } from './api'
+import { sleep } from './debounce'
 import { customOverrideMap, customTokenMap, isThemePath } from '../../core/src/theme/customTheme'
 import type { ThemesFeed } from '../../core/src/theme/customTheme'
 import type { ColorTokens } from '../../core/src/theme/tokens'
@@ -77,7 +78,7 @@ async function refresh(): Promise<boolean> {
 
 /** Boot fetch: on failure retry at 1s, 2s, 4s, then stop (the next change event still refreshes). */
 export async function bootRefresh(
-    wait: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
+    wait: (ms: number) => Promise<void> = sleep,
     fetchFeed: () => Promise<boolean> = refresh,
 ): Promise<void> {
     try {

@@ -11,7 +11,7 @@ import ModalFooter from './ui/ModalFooter'
 import SettingsField from './ui/SettingsField'
 import Text from './ui/Text'
 import TextInput from './ui/TextInput'
-import { TextButton } from './ui/TextButton'
+import TextButton from './ui/TextButton'
 import { isConfirmKey } from './ui/widgetKeys'
 
 export function FolderPrompt(props: {

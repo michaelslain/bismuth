@@ -1,4 +1,4 @@
-import { join, dirname, resolve, sep, basename } from 'node:path'
+import { join, dirname, resolve, sep } from 'node:path'
 import {
     mkdirSync,
     renameSync,
@@ -16,7 +16,8 @@ import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
-import { isBasePath, readBaseConfigRaw } from './bases/baseFile'
+import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
+import { writeFileAtomic } from './atomicWrite'
 import {
     isTreeListedName,
     isCompanionable,
@@ -110,28 +111,36 @@ export async function walkDir<T>(
     return out
 }
 
-export async function listMarkdown(root: string): Promise<string[]> {
-    const glob = new Bun.Glob('**/*.md')
+/** The one vault scan behind every list helper: dot-dirs and dotfiles skipped, paths relative to
+ *  `root`. The scan options (dot handling, which entries count) live here and nowhere else. */
+async function scanVault(
+    root: string,
+    pattern: string,
+    opts: { onlyFiles?: boolean } = {},
+): Promise<string[]> {
     const out: string[] = []
-    for await (const rel of glob.scan({ cwd: root, dot: false })) out.push(rel)
+    for await (const rel of new Bun.Glob(pattern).scan({
+        cwd: root,
+        dot: false,
+        ...opts,
+    }))
+        out.push(rel)
     return out
 }
 
+export function listMarkdown(root: string): Promise<string[]> {
+    return scanVault(root, '**/*.md')
+}
+
 /** Every `*.base.jsonl` base under the vault (dot-dirs skipped, like listMarkdown). */
-export async function listBases(root: string): Promise<string[]> {
-    const glob = new Bun.Glob('**/*.base.jsonl')
-    const out: string[] = []
-    for await (const rel of glob.scan({ cwd: root, dot: false })) out.push(rel)
-    return out
+export function listBases(root: string): Promise<string[]> {
+    return scanVault(root, `**/*${BASE_EXT}`)
 }
 
 /** Every file under the vault whatever its extension (dot-dirs and dotfiles skipped, like
  *  listMarkdown): the raw listing a `source: files` base filters. */
-export async function listFiles(root: string): Promise<string[]> {
-    const glob = new Bun.Glob('**/*')
-    const out: string[] = []
-    for await (const rel of glob.scan({ cwd: root, dot: false, onlyFiles: true })) out.push(rel)
-    return out
+export function listFiles(root: string): Promise<string[]> {
+    return scanVault(root, '**/*', { onlyFiles: true })
 }
 
 // Per-note icon+visibility cache, keyed by absolute path → { mtime, icon, visibility }.
@@ -419,9 +428,9 @@ export async function readBinary(
     )
 }
 
-/** Write raw bytes through a sibling temp file and a rename, so a reader (or a crash) never sees
- *  a half-written file. The temp name is dot-prefixed, so the tree walk skips it. Finder tags and
- *  other xattrs on the old file are not carried over. */
+/** Write raw bytes through a sibling temp file and a rename (atomicWrite.ts), so a reader (or a
+ *  crash) never sees a half-written file. Finder tags and other xattrs on the old file are not
+ *  carried over. */
 export async function writeBinaryAtomic(
     root: string,
     rel: string,
@@ -433,18 +442,10 @@ export async function writeBinaryAtomic(
     const exists = existsSync(asked)
     if (!exists) mkdirSync(dirname(asked), { recursive: true })
     const full = exists ? realpathSync(asked) : asked
-    const tmp = join(
-        dirname(full),
-        `.${basename(full)}.${process.pid}.${Date.now()}.tmp`,
-    )
-    try {
-        await Bun.write(tmp, bytes)
-        if (exists) chmodSync(tmp, statSync(full).mode & 0o7777)
-        renameSync(tmp, full)
-    } catch (e) {
-        rmSync(tmp, { force: true })
-        throw e
-    }
+    const mode = exists ? statSync(full).mode & 0o7777 : undefined
+    await writeFileAtomic(full, bytes, mode === undefined ? {} : { mode })
+    // the create mode is masked by the umask; the exact mode of the replaced file is put back
+    if (mode !== undefined) chmodSync(full, mode)
 }
 
 /** Append bytes to an existing file, which must still be `expectedSize` long: the caller computed the
@@ -503,7 +504,7 @@ export function uniqueAssetPath(root: string, rel: string): string {
  * fileKinds.ts). Best-effort + existence-gated — entries without sidecars pay a couple of
  * existsSync calls and a failed carry never fails the primary operation. Symmetry note:
  * deleteEntry carries sidecars to the TRASH-path-derived locations, so POST /restore (which is
- * just moveEntry(trashPath, to)) carries them back automatically.
+ * just moveEntrySynced(trashPath, to)) carries them back automatically.
  */
 // A daemon approval page (`.daemon/pages/<slug>.md`) keeps its execution state in a slug-keyed
 // JSON sidecar (`.daemon/pages/.state/<slug>.json`). Kept in sync here so a rename/trash/restore
@@ -521,6 +522,11 @@ const pageStateFor = (p: string): string =>
  *  knows to look in, recoverable the same way any other deleted file is. */
 function stampedTrashPath(base: string): string {
     return `.trash/${Date.now()}-${base}`
+}
+
+/** The `.trash/` path a delete of `path` will use, so a caller can re-key state to it before the move. */
+export function trashPathFor(path: string): string {
+    return stampedTrashPath(path.split('/').pop()!)
 }
 
 function carrySidecars(
@@ -629,12 +635,14 @@ function carrySidecars(
     }
 }
 
-export function deleteEntry(root: string, path: string): { trashPath: string } {
+export function deleteEntry(
+    root: string,
+    path: string,
+    trashPath: string = trashPathFor(path),
+): { trashPath: string } {
     const fromAbs = resolveInVault(root, path)
     if (!existsSync(fromAbs))
         throw createError('ENOENT', `does not exist: ${path}`, 404)
-    const base = path.split('/').pop()!
-    const trashPath = stampedTrashPath(base)
     const trashAbs = join(root, trashPath)
     mkdirSync(dirname(trashAbs), { recursive: true })
     renameSync(fromAbs, trashAbs)

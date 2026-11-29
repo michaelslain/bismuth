@@ -4,7 +4,7 @@
 // Extracted so PaletteModal.tsx and ui/gallery/SymbolGallery.tsx compose ONE component instead
 // of both importing the former Palette.module.css directly.
 import type { JSX } from 'solid-js'
-import { Modal } from '../ui/Modal'
+import Modal from '../ui/Modal'
 import SearchBar from '../ui/SearchBar'
 import Text from '../ui/Text'
 import styles from './PaletteFrame.module.css'

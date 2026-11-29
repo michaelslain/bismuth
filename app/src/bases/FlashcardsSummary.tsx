@@ -1,5 +1,5 @@
 import { Show, type Component } from 'solid-js'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { Icon } from '../icons/Icon'
 import EmptyState from '../ui/EmptyState'
 import InlineCode from '../ui/InlineCode'

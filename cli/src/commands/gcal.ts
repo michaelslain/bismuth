@@ -48,6 +48,7 @@ import {
     normaliseBasePath,
     type BaseSync,
 } from '../../../core/src/gcal/manifest'
+import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
 import { SyncLocked } from '../../../core/src/gcal/lock'
 import { loadAppConfig } from '../../../core/src/settings'
 import {
@@ -274,7 +275,7 @@ export const commands: CommandMap = {
             }
             try {
                 const removed = await forgetBaseSync(vault, path, {
-                    claimLegacy: !!process.env.BISMUTH_APP_PATH,
+                    claimLegacy: claimsLegacySyncKey(),
                 })
                 out(
                     removed

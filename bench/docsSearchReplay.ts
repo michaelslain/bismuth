@@ -17,6 +17,7 @@ import { Glob } from 'bun'
 import { encodeProjectDir } from '../memory/src/sessionHistory'
 import { parseReplaySession } from './recallReplayCases'
 import { HEAD, readJsonl, type SearchPool } from './searchReplay'
+import { argRaw } from './args'
 
 export type DocsCase = { id: number; kind: 'real' | 'written'; group: string; query: string; pages: string[] }
 
@@ -88,14 +89,14 @@ async function haiku(text: string): Promise<string | null> {
 }
 
 async function cases() {
-    const out = resolve(flag('--out')!)
+    const out = resolve(argRaw('--out')!)
     mkdirSync(out, { recursive: true })
-    const n = Number(flag('--n') ?? 240)
+    const n = Number(argRaw('--n') ?? 240)
     const path = join(out, 'cases.jsonl')
     const have = existsSync(path) ? readJsonl<DocsCase>(path) : []
     const rows: DocsCase[] = [...have]
     if (!have.some(c => c.kind === 'real')) {
-        const vault = resolve(flag('--vault') ?? '/Users/m/Documents/library of alexandria')
+        const vault = resolve(argRaw('--vault') ?? '/Users/m/Documents/library of alexandria')
         const files = new Set<string>()
         for (const f of new Glob('**/*.md').scanSync({ cwd: vault, dot: false })) files.add(f)
         const projects = join(homedir(), '.claude', 'projects')
@@ -154,10 +155,10 @@ async function cases() {
 }
 
 async function pools() {
-    const out = resolve(flag('--out')!)
-    if (flag('--embed')) process.env.BISMUTH_EMBED_MODEL = flag('--embed')
-    if (flag('--context')) process.env.BISMUTH_CHUNK_CONTEXT = flag('--context')
-    const cs = readJsonl<DocsCase>(resolve(flag('--cases') ?? join(out, 'cases.jsonl')))
+    const out = resolve(argRaw('--out')!)
+    if (argRaw('--embed')) process.env.BISMUTH_EMBED_MODEL = argRaw('--embed')
+    if (argRaw('--context')) process.env.BISMUTH_CHUNK_CONTEXT = argRaw('--context')
+    const cs = readJsonl<DocsCase>(resolve(argRaw('--cases') ?? join(out, 'cases.jsonl')))
     const [mem, docsEmbed, { searchDocs }, { topicWords }] = await Promise.all([
         import('../core/src/memoryEmbed'),
         import('../core/src/docsEmbed'),
@@ -196,12 +197,8 @@ async function pools() {
 }
 
 const argv = process.argv.slice(2)
-function flag(name: string) {
-    const i = argv.indexOf(name)
-    return i >= 0 ? argv[i + 1] : undefined
-}
 if (import.meta.main) {
-    if (!flag('--out')) {
+    if (!argRaw('--out')) {
         console.error('usage: bun bench/docsSearchReplay.ts cases|pools --out <dir> …')
         process.exit(2)
     }

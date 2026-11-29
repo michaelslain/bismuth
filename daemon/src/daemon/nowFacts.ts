@@ -9,10 +9,13 @@ import {
     addDaysISO,
     isDigestNote,
     isMemoryNoteVisibleToDaemon,
-    loadAllNotes,
+    listNotes,
     parseDigestName,
+    parseNoteRef,
+    readNote,
     todayISO,
 } from '@bismuth/memory'
+import type { MemoryNote } from '@bismuth/memory'
 import { dueTasks, isDeniedPath } from '../lib/coreTasks.js'
 import { buildDenyPaths } from '../lib/visibility.ts'
 
@@ -99,16 +102,19 @@ export async function nowFacts(
 
     let dayLines: string[] = []
     try {
-        dayLines = (await loadAllNotes(memoryDir))
-            .filter(
-                n =>
-                    parseDigestName(n.name)?.period === 'day' &&
-                    isDigestNote(n) &&
-                    isMemoryNoteVisibleToDaemon(n),
-            )
-            .sort((a, b) => (a.name < b.name ? 1 : -1))
-            .slice(0, 3)
-            .map(n => `- [[${n.name}]] ${n.frontmatter.description ?? ''}`.trimEnd())
+        // Names first: only day-digest names can qualify, newest first, and only notes read until
+        // three pass the digest + visibility checks are parsed.
+        const refs = (await listNotes(memoryDir))
+            .filter(ref => parseDigestName(ref)?.period === 'day')
+            .sort((a, b) => (a < b ? 1 : -1))
+        const picked: MemoryNote[] = []
+        for (const ref of refs) {
+            if (picked.length === 3) break
+            const parsed = parseNoteRef(ref)
+            const n = await readNote(parsed.name, memoryDir, parsed.folder)
+            if (n && isDigestNote(n) && isMemoryNoteVisibleToDaemon(n)) picked.push(n)
+        }
+        dayLines = picked.map(n => `- [[${n.name}]] ${n.frontmatter.description ?? ''}`.trimEnd())
     } catch {}
 
     const section = (title: string, lines: string[], cap: number, whole = false): string => {

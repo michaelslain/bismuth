@@ -1,6 +1,6 @@
 import type { Component, JSX } from 'solid-js'
 import { Show, splitProps } from 'solid-js'
-import { Button } from './Button'
+import Button from './Button'
 import { Icon } from '../icons/Icon'
 import styles from './ChipToggle.module.css'
 

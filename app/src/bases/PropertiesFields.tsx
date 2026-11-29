@@ -1,5 +1,5 @@
 import { createMemo, Index, type Component } from 'solid-js'
-import { IconTextButton } from '../ui/IconTextButton'
+import IconTextButton from '../ui/IconTextButton'
 import PropertyRowEditor from './PropertyRowEditor'
 import EditableRows from './EditableRows'
 import {

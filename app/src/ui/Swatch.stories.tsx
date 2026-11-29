@@ -9,7 +9,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { For, createSignal } from 'solid-js'
 import { expect } from 'storybook/test'
-import { Swatch } from './Swatch'
+import Swatch from './Swatch'
 import Text from './Text'
 
 const meta = {

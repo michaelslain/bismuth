@@ -6,7 +6,7 @@
 // not reinvented.
 import type { Component } from 'solid-js'
 import { createSignal, Show } from 'solid-js'
-import { TextInput } from '../../ui/TextInput'
+import TextInput from '../../ui/TextInput'
 import Select from '../../ui/Select'
 import Text from '../../ui/Text'
 import TaskCheck from '../../bases/TaskCheck'

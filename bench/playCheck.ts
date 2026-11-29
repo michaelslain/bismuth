@@ -95,7 +95,7 @@
 //   bun bench/playCheck.ts --story editor-editor--mixed-typography --base http://localhost:6017
 //   bun bench/playCheck.ts --json
 import { launchChrome } from './chromeSession'
-import { poolSize } from './poolSize'
+import { poolSize, runPool } from './poolSize'
 import { arg, BASE, has, loadStoryIndex } from './args'
 
 
@@ -201,9 +201,9 @@ if (!ids.length) throw new Error(`no stories matched (--story ${ONLY})`)
 
 const session = await launchChrome({ label: 'playcheck', width: W, height: H })
 const { newPage } = session
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-const preparePage = async () => {
+type Page = Awaited<ReturnType<typeof newPage>>
+const preparePage = async (): Promise<Page> => {
     const p = await newPage()
     await p('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false })
     await p('Page.addScriptToEvaluateOnNewDocument', { source: INJECT })
@@ -211,11 +211,9 @@ const preparePage = async () => {
 }
 
 const results: Result[] = []
-let next = 0
-let done = 0
 const t0 = Date.now()
 
-const runOne = async (p: Awaited<ReturnType<typeof preparePage>>, id: string): Promise<Result> => {
+const runOne = async (p: Page, id: string): Promise<Result> => {
     await p('Page.navigate', { url: `${BASE}/iframe.html?id=${encodeURIComponent(id)}&viewMode=story` })
     const deadline = Date.now() + TIMEOUT
     for (;;) {
@@ -227,7 +225,7 @@ const runOne = async (p: Awaited<ReturnType<typeof preparePage>>, id: string): P
         if (Date.now() > deadline) {
             return { id, outcome: 'ERROR', detail: `timed out waiting for the story to finish (${TIMEOUT}ms) — never saw storyFinished` }
         }
-        await sleep(200)
+        await Bun.sleep(200)
     }
     const r: any = await p('Runtime.evaluate', {
         expression: `JSON.stringify({ events: window.__playcheck.events, hiddenSeen: window.__playcheck.hiddenSeen })`,
@@ -241,31 +239,24 @@ const runOne = async (p: Awaited<ReturnType<typeof preparePage>>, id: string): P
     return typeof c === 'string' ? { id, outcome: c } : { id, outcome: c.outcome, detail: c.detail }
 }
 
-const pool = await Promise.all(Array.from({ length: Math.max(1, Math.min(CONCURRENCY, ids.length)) }, preparePage))
-
-const worker = async (initial: Awaited<ReturnType<typeof preparePage>>) => {
-    let p = initial
-    let handled = 0
-    for (;;) {
-        const i = next++
-        if (i >= ids.length) return
-        const id = ids[i]!
-        if (handled >= RECYCLE_EVERY) {
-            try { p = await preparePage(); handled = 0 } catch { /* keep the old page */ }
-        }
-        handled++
+await runPool({
+    ids,
+    size: CONCURRENCY,
+    prepare: preparePage,
+    recycleEvery: RECYCLE_EVERY,
+    handle: async (p, id) => {
         try {
             results.push(await runOne(p, id))
         } catch (e) {
             results.push({ id, outcome: 'ERROR', detail: `navigation/probe failed: ${String(e).slice(0, 120)}` })
         }
-        done++
+    },
+    onProgress: (done, total, id) => {
         const rate = (Date.now() - t0) / done
-        const left = Math.round((rate * (ids.length - done)) / 1000)
-        process.stderr.write(`\r[${done}/${ids.length}] ~${left}s left  ${id.slice(0, 44).padEnd(46)}`)
-    }
-}
-await Promise.all(pool.map(worker))
+        const left = Math.round((rate * (total - done)) / 1000)
+        process.stderr.write(`\r[${done}/${total}] ~${left}s left  ${id.slice(0, 44).padEnd(46)}`)
+    },
+})
 process.stderr.write('\n')
 session.close()
 

@@ -4,7 +4,7 @@
 // deprecated no-ops (Task 12 deletes both).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'
-import { ModalHeader } from './ModalHeader'
+import ModalHeader from './ModalHeader'
 
 const meta = {
     title: 'UI/ModalHeader',

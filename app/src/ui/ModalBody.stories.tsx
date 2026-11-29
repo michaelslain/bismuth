@@ -12,7 +12,7 @@ import ModalBody from './ModalBody'
 import FormModal from './FormModal'
 import ModalHeader from './ModalHeader'
 import ModalFooter from './ModalFooter'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 import Text from './Text'
 
 const meta = {

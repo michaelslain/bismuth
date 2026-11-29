@@ -54,4 +54,3 @@ const NoteLink: Component<NoteLinkProps> = props => (
 )
 
 export default NoteLink
-export { NoteLink }

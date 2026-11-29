@@ -11,6 +11,7 @@ import {
     windowLimit,
     type LocalModel,
 } from '../../agentBackends/localModel'
+import { isRecord } from '../../isRecord'
 
 export { THINKING_VARIANTS, windowLimit }
 
@@ -159,22 +160,18 @@ export function mergeOpencodeConfig(
     for (const [k, v] of Object.entries(injected)) {
         const prev = out[k]
         out[k] =
-            isPlainObject(prev) && isPlainObject(v)
+            isRecord(prev) && isRecord(v)
                 ? mergeOpencodeConfig(prev, v)
                 : v
     }
     return out
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-    return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
-
 function parseConfigObject(raw: string | undefined): Record<string, unknown> | null {
     if (!raw) return null
     try {
         const v: unknown = JSON.parse(raw)
-        return isPlainObject(v) ? v : null
+        return isRecord(v) ? v : null
     } catch {
         return null
     }

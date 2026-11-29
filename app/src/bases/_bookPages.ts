@@ -5,6 +5,7 @@
 // page, so a spread reads as two halves of one book. Shared by the book stories only; the
 // typesetting is text mode's own (`bookText`, `bookTextRaster`).
 import { TEXT_FONT_FAMILY, TEXT_STYLE, paginateText, type TextPage } from './bookText'
+import { cssToken } from '../cssToken'
 import { rasterTextPage } from './bookTextRaster'
 
 /** Walden, "Where I Lived, and What I Lived For" (public domain). */
@@ -19,10 +20,6 @@ Let us spend one day as deliberately as Nature, and not be thrown off the track 
 Time is but the stream I go a-fishing in. I drink at it; but while I drink I see the sandy bottom and detect how shallow it is. Its thin current slides away, but eternity remains. I would drink deeper; fish in the sky, whose bottom is pebbly with stars. I cannot count one. I know not the first letter of the alphabet. I have always been regretting that I was not as wise as the day I was born.`
 
 const FIXTURE_SOURCE = { file: 'walden.pdf', leaf: 1 }
-
-function token(name: string, fallback: string): string {
-    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
 
 export type BookPageOptions = { w?: number; h?: number }
 
@@ -42,7 +39,7 @@ export function bookPage(n: number, opts: BookPageOptions = {}): HTMLCanvasEleme
         const blocks = Array.from({ length: cycles }, () => ({ source: FIXTURE_SOURCE, text: TEXT }))
         pages = paginateText(blocks, size, measure)
     }
-    const colors = { bg: token('--bg', '#15161A'), fg: token('--fg', '#E8E3D6'), mark: token('--highlight', '#F5D547') }
+    const colors = { bg: cssToken('--bg', '#15161A'), fg: cssToken('--fg', '#E8E3D6'), mark: cssToken('--highlight', '#F5D547') }
     return rasterTextPage(pages[n - 1], size, colors, font)
 }
 

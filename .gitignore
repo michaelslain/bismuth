@@ -15,18 +15,19 @@ superpowers/
 .env*
 !.env.example
 
-# plans / scratch (dev artifacts live outside the tree in ~/.claude/bismuth-docs/)
+# plans / scratch (agent plans and working artifacts live in .claude/plans/, ignored above with .claude/)
 PLAN.md
 PLANS/
 plans/
 *.plan.md
-.claude-communicate/
 
 # Tauri generated (Rust target/ already covered above)
 app/src-tauri/gen/schemas
 
 # Staged relay plugin resource (built by app/scripts/bundle-relay.ts) — generated, never committed
 app/src-tauri/resources/relay/
+# Staged daemon resource (built by app/scripts/build-daemon-sidecar.ts) — generated, never committed
+app/src-tauri/resources/daemon/
 # Compiled bismuth cli/mcp + docs install source (built by app/scripts/build-bismuth-tools.ts) — heavy, never committed
 app/src-tauri/resources/bismuth-tools/
 # Compiled core sidecar binary (built by app/scripts/build-core-sidecar.ts) — heavy + platform-specific, never committed

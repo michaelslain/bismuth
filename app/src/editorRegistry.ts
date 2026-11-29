@@ -129,27 +129,9 @@ export function relintAllEditors(): void {
     for (const view of liveViews) requestRelint(view)
 }
 
-/** The last-focused editor's note path + its current selection text (empty string when the
- *  caret is collapsed). Returns null when no editor is registered (the active pane isn't a note).
- *  Read by the visual chat to inject "what the user is looking at" onto the wire — never into the
- *  visible message. focusedView persists across blur (see top), so the returned `path` lets the
- *  caller attribute a still-live selection to the note it came from. */
-export function getFocusedSelection(): {
-    path: string | null
-    selection: string
-} | null {
-    const view = focusedView
-    if (!view) return null
-    const { from, to } = view.state.selection.main
-    return {
-        path: view.state.facet(notePathFacet) ?? null,
-        selection: from === to ? '' : view.state.sliceDoc(from, to),
-    }
-}
-
 /** The registered EditorView whose DOM contains `node`, with its CM selection slice + note path.
- *  Null when `node` is not inside any live editor. Unlike getFocusedSelection this is positional,
- *  not focus-driven, so a selection made in a non-focused split pane is attributed correctly. */
+ *  Null when `node` is not inside any live editor. This is positional, not focus-driven,
+ *  so a selection made in a non-focused split pane is attributed correctly. */
 export function selectionInView(
     node: Node,
 ): { path: string | null; selection: string } | null {

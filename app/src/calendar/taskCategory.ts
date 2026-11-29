@@ -79,15 +79,6 @@ function autoCategoryToken(name: string, used: ReadonlySet<string>): string {
     return tokens[start]
 }
 
-/** A deterministic palette token for a name that has no declared colour — a stable hash of the
- *  name into AUTO_CATEGORY_TOKENS, so the same source note is the same colour on every open and
- *  in every pane, with no state anywhere. Considered alone (no sibling categories), so this is
- *  the plain hash with nothing to collide against — see `taskCategoryColors` for the
- *  collision-probed version used across a real category set. */
-export function autoCategoryColor(name: string): string {
-    return resolveCategoryColor(autoCategoryToken(name, new Set()))
-}
-
 /** name → resolved CSS colour (via resolveCategoryColor), declared colours winning over auto.
  *  Names absent from `declared` still get a colour — that is the point.
  *

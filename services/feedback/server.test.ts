@@ -94,7 +94,7 @@ describe('handler', () => {
     test('429 on the 6th request from one IP, other IPs unaffected', async () => {
         let t = 0
         const h = createHandler({ env, sendEmail: fake, now: () => t })
-        const ip = { 'x-forwarded-for': '9.9.9.9, 10.0.0.1' }
+        const ip = { 'x-forwarded-for': '1.2.3.4, 9.9.9.9' }
         for (let i = 0; i < 5; i++) expect((await h(post(good, ip))).status).toBe(200)
         const res = await h(post(good, ip))
         expect(res.status).toBe(429)
@@ -102,6 +102,16 @@ describe('handler', () => {
         expect((await h(post(good, { 'x-forwarded-for': '8.8.8.8' }))).status).toBe(200)
         t += 60 * 60 * 1000 + 1
         expect((await h(post(good, ip))).status).toBe(200)
+    })
+    test('a spoofed leading x-forwarded-for entry does not change the key', async () => {
+        const h = createHandler({ env, sendEmail: fake })
+        for (let i = 0; i < 5; i++) expect((await h(post(good, { 'x-forwarded-for': `${i}.0.0.1, 7.7.7.7` }))).status).toBe(200)
+        expect((await h(post(good, { 'x-forwarded-for': 'fresh, 7.7.7.7' }))).status).toBe(429)
+    })
+    test('x-real-ip wins over x-forwarded-for', async () => {
+        const h = createHandler({ env, sendEmail: fake })
+        for (let i = 0; i < 5; i++) await h(post(good, { 'x-real-ip': '6.6.6.6', 'x-forwarded-for': `${i}.1.1.1` }))
+        expect((await h(post(good, { 'x-real-ip': '6.6.6.6', 'x-forwarded-for': 'z' }))).status).toBe(429)
     })
     test('peer ip is used without x-forwarded-for', async () => {
         const h = createHandler({ env, sendEmail: fake })

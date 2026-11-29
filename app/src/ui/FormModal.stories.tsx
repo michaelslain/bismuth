@@ -15,7 +15,7 @@ import ModalBody from './ModalBody'
 import ModalFooter from './ModalFooter'
 import SettingsField from './SettingsField'
 import TextInput from './TextInput'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 import Text from './Text'
 
 const meta = {

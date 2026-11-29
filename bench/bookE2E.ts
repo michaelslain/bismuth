@@ -19,7 +19,6 @@ const VITE = Number(arg('vite', '6227'))
 const OUT = arg('out', join(ROOT, '.claude', 'sdd', 'book-transcription', 'e2e'))
 const VAULT = join(ROOT, '.claude', 'e2e-vault')
 const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const results: { step: string; pass: boolean; note: string }[] = []
 const step = (name: string, pass: boolean, note = '') => {
     results.push({ step: name, pass, note })
@@ -68,7 +67,7 @@ async function main() {
         try {
             if ((await fetch(`http://localhost:${CORE}/tree`, { headers: { 'X-Bismuth-Token': TOKEN } })).ok && (await fetch(`http://localhost:${VITE}/`)).ok) break
         } catch {}
-        await sleep(1000)
+        await Bun.sleep(1000)
     }
 
     const chrome = await launchChrome({ label: 'bookE2E', width: 1400, height: 900 })
@@ -90,7 +89,7 @@ async function main() {
         while (Date.now() < end) {
             v = await fn().catch(() => null)
             if (v) return v
-            await sleep(300)
+            await Bun.sleep(300)
         }
         return v
     }
@@ -108,7 +107,7 @@ async function main() {
     }
     const openBase = async () => {
         await cdp('Page.navigate', { url: `http://localhost:${VITE}/?api=http://localhost:${CORE}` })
-        await sleep(3000)
+        await Bun.sleep(3000)
         // open the base from the file tree
         const o = await waitFor(() =>
             ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && /^Notebook(\\.base)?(\\.jsonl)?$/.test(e.textContent.trim())); if (el) { el.click(); return true } return false })()`),
@@ -142,7 +141,7 @@ async function main() {
     })()`)
     const r1 = await waitFor(async () => (((await readout()) ?? '').startsWith('p. 1 / 5') ? await readout() : null), 40_000)
     step('2 drop → readout p. 1 / 5', !!r1, String(r1))
-    await sleep(1500)
+    await Bun.sleep(1500)
     await shot('2-cover')
     // auto is off: the bar offers the button and nothing has been transcribed yet
     const btn = await waitFor(async () => ((await barButton()) === 'transcribe 5 pages' ? 'transcribe 5 pages' : null), 30_000)
@@ -153,7 +152,7 @@ async function main() {
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     const r2 = await waitFor(async () => ((await readout()) ?? '').startsWith('pp. 2–3 / 5') && (await readout()))
     step('3a ArrowRight → pp. 2–3 / 5', !!r2, String(r2))
-    await sleep(800)
+    await Bun.sleep(800)
     await shot('3-spread-2-3')
 
     const box = await ev(`(() => { const r = document.querySelector('[data-book] [data-book-page="right"]').getBoundingClientRect(); const b = document.querySelector('[data-book-page="left"]').getBoundingClientRect(); return { x1: b.left, x2: r.right, y: r.top + r.height / 2 } })()`)
@@ -164,13 +163,13 @@ async function main() {
     await mouse('mousePressed', sx, box.y)
     for (let i = 1; i <= 12; i++) {
         await mouse('mouseMoved', sx - ((sx - mid + 60) * i) / 12, box.y - i * 3)
-        await sleep(30)
+        await Bun.sleep(30)
     }
     await shot('3-mid-curl')
     await mouse('mouseReleased', mid - 60, box.y - 36)
     const r3 = await waitFor(async () => ((await readout()) ?? '').startsWith('pp. 4–5 / 5') && (await readout()))
     step('3b drag-turn → pp. 4–5 / 5', !!r3, String(r3))
-    await sleep(1000)
+    await Bun.sleep(1000)
     await shot('3-spread-4-5')
 
     // 4: the button transcribes and goes away
@@ -202,7 +201,7 @@ async function main() {
     const end = Date.now() + 180_000
     // the index warms, then embeds the companions the button just wrote: poll until the companion shows up
     while ((/warming/i.test(sem.stdout + sem.stderr) || !/\.(png)\.md/.test(sem.stdout)) && Date.now() < end) {
-        await sleep(5000)
+        await Bun.sleep(5000)
         sem = cli('search', phrase, '--json')
     }
     step('5b blended search returns companion', /\.(png)\.md/.test(sem.stdout), (sem.stdout + sem.stderr).slice(0, 160).replace(/\n/g, ' '))
@@ -221,7 +220,7 @@ async function main() {
         const textOn = await waitFor(() => ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'text'); return !!b && !b.disabled })()`), 20_000)
         const clicked = textOn && (await clickBtn('text'))
         const spread = await waitFor(() => ev(`!!document.querySelector('[data-text-spread] [data-text-line]')`), 15_000)
-        await sleep(800)
+        await Bun.sleep(800)
         await shot('7-text-mode')
         const ro = await readout()
         const domText: string = await ev(`document.querySelector('[data-text-spread]')?.innerText ?? ''`)
@@ -269,7 +268,7 @@ async function main() {
         await waitFor(() => ev(`!!document.querySelector('[data-book-highlights]')`), 15_000)
         await waitFor(() => ev(`document.querySelector('[data-book]')?.hasAttribute('data-book-annotations-ready')`), 20_000)
         await clickBtn('highlight')
-        await sleep(400)
+        await Bun.sleep(400)
         const mdBefore = ['attachments/one.png.md', 'attachments/two.png.md'].map(f => sidecar(f))
         const dim = spawnSync('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', fx], { encoding: 'utf8' }).stdout
         const aspect = Number(dim.match(/pixelHeight: (\d+)/)?.[1]) / Number(dim.match(/pixelWidth: (\d+)/)?.[1])
@@ -286,11 +285,11 @@ async function main() {
         await m('mousePressed', x0, y0)
         for (let i = 1; i <= 8; i++) {
             await m('mouseMoved', x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8)
-            await sleep(30)
+            await Bun.sleep(30)
         }
         await shot('9-drag-mid')
         await m('mouseReleased', x1, y1)
-        await sleep(500)
+        await Bun.sleep(500)
         await shot('9-box-drawn')
         const armedNow = await ev(`document.querySelector('[data-book-highlights]')?.hasAttribute('data-armed')`)
         const boxes = await ev(`document.querySelectorAll('[data-book-highlight-rect]').length`)
@@ -309,26 +308,26 @@ async function main() {
         // turn to the last leaf (the pdf); the right arrow is the default next-page key
         for (let i = 0; i < 14; i++) {
             await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }))`)
-            await sleep(500)
+            await Bun.sleep(500)
         }
-        await sleep(800)
+        await Bun.sleep(800)
         await clickBtn('bookmarks')
         await waitFor(() => ev(`!!document.querySelector('[data-book-bookmarks]')`), 10_000)
         await waitFor(() => ev(`(() => { const b = document.querySelector('[aria-label="Bookmark this page"]'); return !!b && !b.disabled })()`), 15_000)
         await ev(`document.querySelector('[aria-label="Bookmark this page"]').click()`)
         const listed = await waitFor(() => ev(`(() => { const t = document.querySelector('[data-book-bookmarks]')?.innerText ?? ''; return /Page \\d+/.test(t) ? t : null })()`), 15_000)
-        await sleep(800)
+        await Bun.sleep(800)
         await shot('10-bookmark-panel')
         const got = await waitFor(async () => (/"bookmarks"\s*:\s*\[\s*\{/.test(sidecar('attachments/lecture.pdf.draw')) ? 'attachments/lecture.pdf.draw' : null), 15_000)
         step('10a pdf-leaf bookmark listed as Page N + stored in the pdf sidecar', !!listed && !!got, `panel=${String(listed).replace(/\n/g, ' ').slice(0, 80)} sidecar=${got} ${got ? (sidecar(got).match(/"bookmarks".{0,120}/s)?.[0] ?? '').replace(/\n/g, ' ') : ''}`)
         // open the pdf from the tree in this same page (no URL route exists for a preview)
         await ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.textContent.trim() === 'attachments'); el?.click() })()`)
-        await sleep(800)
+        await Bun.sleep(800)
         const openedPrev = await ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.textContent.trim() === 'lecture.pdf'); if (el) { el.click(); return true } return false })()`)
-        await sleep(3000)
+        await Bun.sleep(3000)
         const before = await ev(`[...document.querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent.trim()).filter(Boolean).join('|')`)
         await clickBtn('Bookmarks')
-        await sleep(1500)
+        await Bun.sleep(1500)
         await shot('10-pdf-preview')
         const pv = await ev(`(() => { const t = document.body.innerText; return { hasPage: /Page 4\\b/.test(t), panels: document.querySelectorAll('[data-book-bookmarks]').length } })()`)
         step('10b pdf preview bookmarks panel lists the bookmark', !!openedPrev && pv.hasPage, `opened=${openedPrev} ${JSON.stringify(pv)} buttons=${String(before).slice(0, 200)}`)
@@ -338,7 +337,7 @@ async function main() {
     const firstFile = 'attachments/one.png'
     await guard('11 placeholder', async () => {
         rmSync(join(VAULT, firstFile + '.md'), { force: true })
-        await sleep(1500)
+        await Bun.sleep(1500)
         await openBase()
         await waitFor(async () => ((await barButton()) === 'transcribe 1 page' ? true : null), 30_000)
         const one = await barButton()
@@ -346,7 +345,7 @@ async function main() {
         await waitFor(() => ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'text'); return !!b && !b.disabled })()`), 20_000)
         await clickBtn('text')
         const ph = await waitFor(() => ev(`(() => { const t = document.querySelector('[data-text-spread]')?.innerText ?? ''; return /page \\d+ isn't transcribed yet/.test(t) ? t : null })()`), 15_000)
-        await sleep(500)
+        await Bun.sleep(500)
         await shot('11-placeholder')
         step('11b text mode shows the "page N isn\'t transcribed yet" placeholder', !!ph, String(ph).replace(/\n/g, ' ').slice(0, 100))
         await noClaude('placeholder text mode')
@@ -355,7 +354,7 @@ async function main() {
     // ── 12: auto on → a fresh book transcribes unprompted ──
     await guard('12 auto on', async () => {
         writeFileSync(join(VAULT, '.settings'), settingsFile(true))
-        await sleep(2000)
+        await Bun.sleep(2000)
         await openBase()
         const back = await waitFor(async () => (fm(firstFile + '.md') ? fm(firstFile + '.md') : null), 60_000)
         const noBtn = await waitFor(async () => ((await barButton()) === null ? true : null), 30_000)
@@ -379,7 +378,7 @@ async function main() {
         if (!backend) return step('13 ai redo', false, `no image-capable backend installed; installed=${JSON.stringify(installed)} capable=${JSON.stringify(capable)}`)
         await clickBtn('pages')
         await waitFor(() => ev(`!!document.querySelector('[data-book-highlights]')`), 15_000)
-        await sleep(800)
+        await Bun.sleep(800)
         // the cover leaf (page 1 = one.png) is the right half of the book box
         const pt = await ev(`(() => { const r = document.querySelector('[data-book-highlights]').getBoundingClientRect(); return { x: r.left + r.width * 0.75, y: r.top + r.height / 2 } })()`)
         await ev(`window.__cm = []; document.addEventListener('contextmenu', e => window.__cm.push({ t: e.target.tagName + ' ' + [...e.target.attributes].map(a => a.name).join(','), dp: e.defaultPrevented }))`)

@@ -5,7 +5,7 @@
 // `daemon process toggle` REQUIRE a vault (--vault / BISMUTH_VAULT) and operate on that vault's
 // .daemon dir.
 import type { CommandMap } from '../types'
-import { bool, fail, flag, out, positionals, requireVault } from '../args'
+import { bool, fail, flag, out, outFailing, positionals, requireVault } from '../args'
 import {
     daemonStatus,
     listDevices,
@@ -314,8 +314,8 @@ export const commands: CommandMap = {
         usage: '[--pretty]',
         run: async args => {
             const status = await emailStatus()
-            out(status, args)
-            if (!status.ok) process.exit(1)
+            if (status.ok) out(status, args)
+            else outFailing(status, args)
         },
     },
     'daemon email test': {

@@ -1,6 +1,6 @@
 import { Show, createMemo, type Component } from 'solid-js'
 import type { Row } from '../../../core/src/bases/types'
-import { TextInput } from '../ui/TextInput'
+import TextInput from '../ui/TextInput'
 import SettingsField from '../ui/SettingsField'
 import FiltersEditor from './FiltersEditor'
 import { formToNotes, notesToForm, type NotesFilter } from './notesFilterForm'

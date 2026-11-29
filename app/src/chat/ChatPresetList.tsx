@@ -13,7 +13,7 @@
 // rules themselves (match, save-replaces-by-name) are chatPresets.ts's.
 import { createSignal, For, Show, type Component } from 'solid-js'
 import styles from './ChatPresetList.module.css'
-import { IconTextButton } from '../ui/IconTextButton'
+import IconTextButton from '../ui/IconTextButton'
 import InlineTextInput from '../ui/InlineTextInput'
 import PickRow from '../ui/PickRow'
 import ListRow from '../ui/ListRow'

@@ -4,7 +4,7 @@ import { createSignal, Show } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor } from 'storybook/test'
 import InlineTextInput from './InlineTextInput'
-import { Modal } from './Modal'
+import Modal from './Modal'
 import Text from './Text'
 import { settings, setSettings } from '../settings'
 

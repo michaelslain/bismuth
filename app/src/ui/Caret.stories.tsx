@@ -6,7 +6,7 @@
 // animating: a wide monospace glyph on a plain background whose computed style + animation-name
 // can be asserted on directly, rather than relying on when the screenshot lands in the cycle.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { Caret } from './Caret'
+import Caret from './Caret'
 
 const meta = {
     title: 'UI/Caret',

@@ -23,6 +23,7 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
+import { isBasePath } from './bases/baseFile'
 import { readFolderVisibilityResult } from './settings'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
@@ -280,7 +281,7 @@ async function readJsonlBaseVisibility(
     headText: string,
     truncated: boolean,
 ): Promise<FileVisibility> {
-    const isBase = absPath.endsWith('.base.jsonl')
+    const isBase = isBasePath(absPath)
     const closed: FileVisibility = isBase ? 'hidden' : undefined
     let text = headText.trimStart()
     if (!text.includes('\n') && truncated) {
@@ -346,7 +347,7 @@ async function readOwnVisibility(absPath: string): Promise<FileVisibility> {
     // fence: leading whitespace past the 512-byte head must not read as "visible".
     if (
         lead.startsWith('{') ||
-        (absPath.endsWith('.base.jsonl') && !lead.startsWith('---'))
+        (isBasePath(absPath) && !lead.startsWith('---'))
     )
         return readJsonlBaseVisibility(absPath, text, head.truncated)
     if (!FRONTMATTER_OPEN_RE.test(text)) return undefined // not frontmatter-shaped — no more I/O

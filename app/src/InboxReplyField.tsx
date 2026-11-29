@@ -6,8 +6,8 @@
 // appears once there is text, for a touch screen with no Enter key. The daemon reads the reply and
 // presses the button it means, or asks a question back (core's replyToPage).
 import { createSignal, Show, type Component } from 'solid-js'
-import { TextInput } from './ui/TextInput'
-import { TextButton } from './ui/TextButton'
+import TextInput from './ui/TextInput'
+import TextButton from './ui/TextButton'
 import Text from './ui/Text'
 import { isConfirmKey } from './ui/widgetKeys'
 import styles from './InboxReplyField.module.css'

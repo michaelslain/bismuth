@@ -7,7 +7,7 @@ import { expect } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import SettingsGrid from './SettingsGrid'
 import SettingsField from './SettingsField'
-import { TextInput } from './TextInput'
+import TextInput from './TextInput'
 
 const meta = {
     title: 'UI/SettingsGrid',

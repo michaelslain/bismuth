@@ -1,5 +1,5 @@
 import type { Component } from 'solid-js'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import Kbd from '../ui/ascii/Kbd'
 import styles from './GradeButton.module.css'
 

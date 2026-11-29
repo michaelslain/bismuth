@@ -4,8 +4,8 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
 import EditableRow from './EditableRow'
-import { IconButton } from '../ui/IconButton'
-import { TextInput } from '../ui/TextInput'
+import IconButton from '../ui/IconButton'
+import TextInput from '../ui/TextInput'
 import SettingsHint from '../ui/SettingsHint'
 
 const meta = {

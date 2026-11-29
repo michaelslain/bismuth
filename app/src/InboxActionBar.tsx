@@ -18,7 +18,7 @@ import InboxReplyField from './InboxReplyField'
 import { settings } from './settings'
 import StatusDot from './ui/StatusDot'
 import Text from './ui/Text'
-import { TextButton } from './ui/TextButton'
+import TextButton from './ui/TextButton'
 import styles from './InboxActionBar.module.css'
 
 export type InboxActionBarProps = {

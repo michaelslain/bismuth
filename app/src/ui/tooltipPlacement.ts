@@ -3,6 +3,7 @@
 // anchor rect, the measured bubble size and the viewport. Reuses the popover edge rules
 // (placeAnchored.ts) rather than a second positioning model.
 import { EDGE_GAP, placeBelowOrAbove } from './popover/placeAnchored'
+import { clamp } from '../math'
 
 /** Where a holder asks its bubble to open: `below` (the default) or `right`, for a control whose
  *  row below is taken by something the bubble must not cover (a section heading). */
@@ -31,7 +32,7 @@ export function placeTooltip(opts: {
         if (left + size.w <= viewport.w - EDGE_GAP) {
             const centred = (anchor.top + anchor.bottom) / 2 - size.h / 2
             const maxTop = viewport.h - size.h - EDGE_GAP
-            const top = Math.max(EDGE_GAP, Math.min(centred, maxTop))
+            const top = clamp(centred, EDGE_GAP, maxTop)
             return { top, left, side: 'right' }
         }
     }
@@ -44,6 +45,6 @@ export function placeTooltip(opts: {
     })
     const centred = anchor.left + anchor.width / 2 - size.w / 2
     const maxLeft = viewport.w - size.w - EDGE_GAP
-    const left = Math.max(EDGE_GAP, Math.min(centred, maxLeft))
+    const left = clamp(centred, EDGE_GAP, maxLeft)
     return { top, left, side: top >= anchor.bottom ? 'below' : 'above' }
 }

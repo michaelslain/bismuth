@@ -1,6 +1,6 @@
 import { For, Show, type Component } from 'solid-js'
-import { TextInput } from '../ui/TextInput'
-import { SegmentedToggle } from '../ui/SegmentedToggle'
+import TextInput from '../ui/TextInput'
+import SegmentedToggle from '../ui/SegmentedToggle'
 import EmptyState from '../ui/EmptyState'
 import Text from '../ui/Text'
 import { renderMarkdown } from './markdown'

@@ -20,7 +20,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { DrawingPage } from './DrawingPage'
 import { setTransport, type Transport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { parseDoc, type DrawingDoc } from '../../../core/src/drawing/model'
 import canvasStyles from './DrawingCanvas.module.css'
 

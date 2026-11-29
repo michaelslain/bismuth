@@ -7,8 +7,8 @@
 // the date stays clickable too, as a secondary jump back (see its own comment below).
 import { useCalendarNav, settings } from '../state'
 import BarTwin from '../../ui/BarTwin'
-import { IconButton } from '../../ui/IconButton'
-import { PlainButton } from '../../ui/PlainButton'
+import IconButton from '../../ui/IconButton'
+import PlainButton from '../../ui/PlainButton'
 import BarLabel from '../../ui/BarLabel'
 import Text from '../../ui/Text'
 import { rangeLabel, stepDate } from '../dates'

@@ -2,6 +2,7 @@
 import { createResource, createSignal, Index, onCleanup, Show } from 'solid-js'
 import { api } from '../api'
 import { debounce } from '../debounce'
+import { clamp } from '../math'
 import {
     emptyDoc,
     parseDoc,
@@ -15,9 +16,9 @@ import { fitImage } from '../../../core/src/drawing/pageInk'
 import { createDrawingStore } from './store'
 import { DrawingCanvas, type ToolState } from './DrawingCanvas'
 import { Toolbar } from './Toolbar'
-import { IconTextButton } from '../ui/IconTextButton'
+import IconTextButton from '../ui/IconTextButton'
 import EmptyState, { Loading } from '../ui/EmptyState'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import FilePicker from '../ui/FilePicker'
 import { pushFailureToast } from '../ui/ToastHost'
 import { isImageFile } from '../fileIntake'
@@ -203,7 +204,7 @@ function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
     // so pointer mapping stays correct at any zoom without touching the canvas code.
     // ZOOM_MIN/ZOOM_MAX are module-level (shared with the Toolbar's disabled guards).
     const [zoom, setZoom] = createSignal(1)
-    const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
+    const clampZoom = (z: number) => clamp(z, ZOOM_MIN, ZOOM_MAX)
     const zoomBy = (factor: number) => setZoom(z => clampZoom(z * factor))
     // Button presses step by a fixed 5% (wheel/pinch stays smooth/multiplicative).
     const zoomStep = (delta: number) =>

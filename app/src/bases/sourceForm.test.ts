@@ -3,7 +3,6 @@ import {
     formToSource,
     patchSource,
     sourceToForm,
-    toWikilink,
 } from './sourceForm'
 import { addRow, rawRow, setConj } from './filterForm'
 
@@ -79,10 +78,4 @@ describe('sourceToForm ⇄ formToSource', () => {
         })
         expect(formToSource(f)).toEqual({ kind: 'tasks' })
     })
-})
-
-test('toWikilink', () => {
-    expect(toWikilink('reading/Books.md')).toBe('[[Books]]')
-    expect(toWikilink('[[Books]]')).toBe('[[Books]]')
-    expect(toWikilink('')).toBe('')
 })

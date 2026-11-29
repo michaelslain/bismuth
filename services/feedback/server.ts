@@ -42,14 +42,32 @@ export function resendSender(apiKey: string) {
     }
 }
 
-/** Builds the request handler; `ip` is the socket peer, used when no x-forwarded-for is sent. */
+/** Client address: Railway's documented `X-Real-IP`, else the LAST x-forwarded-for entry (the one the edge proxy appends; earlier entries are client-supplied), else the socket peer. */
+function clientIp(req: Request, peerIp?: string): string {
+    const real = req.headers.get('x-real-ip')?.trim()
+    if (real) return real
+    const last = req.headers.get('x-forwarded-for')?.split(',').pop()?.trim()
+    return last || peerIp || 'unknown'
+}
+
+/** Builds the request handler; `peerIp` is the socket peer, used when no proxy header is sent. */
 export function createHandler(deps: Deps) {
     const now = deps.now ?? Date.now
     const hits = new Map<string, number[]>()
 
     // rolling window: drop stamps older than an hour, then count
+    let swept = now()
     const limited = (ip: string): boolean => {
         const t = now()
+        // once per window, drop every client whose stamps have all expired so the map cannot grow without bound
+        if (t - swept >= RATE_WINDOW_MS) {
+            swept = t
+            for (const [k, stamps] of hits) {
+                const live = stamps.filter(s => t - s < RATE_WINDOW_MS)
+                if (live.length) hits.set(k, live)
+                else hits.delete(k)
+            }
+        }
         const recent = (hits.get(ip) ?? []).filter(s => t - s < RATE_WINDOW_MS)
         if (recent.length >= RATE_LIMIT) {
             hits.set(ip, recent)
@@ -68,7 +86,7 @@ export function createHandler(deps: Deps) {
         const { RESEND_API_KEY, FEEDBACK_TO, FEEDBACK_FROM } = deps.env
         if (!RESEND_API_KEY || !FEEDBACK_TO) return json(503, { error: 'feedback service is not configured' })
 
-        const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || peerIp || 'unknown'
+        const ip = clientIp(req, peerIp)
         if (limited(ip)) return json(429, { error: 'too many feedback submissions, try again later' })
 
         const declared = Number(req.headers.get('content-length') ?? 0)

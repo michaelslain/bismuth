@@ -16,6 +16,7 @@ import {
     restoreHighlight,
 } from '../../../core/src/drawing/pageHighlights'
 import { pushUndoToast } from '../undoToast'
+import { clamp } from '../math'
 import { isClick, setHighlightCursor, singleClick } from '../preview/highlightClick'
 import type { PageSlot } from './bookPageStores'
 import { regionInImage } from './bookRegion'
@@ -88,9 +89,9 @@ const BookHighlightLayer: Component<BookHighlightLayerProps> = props => {
             const r = s.rendered
             return pt.x >= r.left && pt.x <= r.left + r.w && pt.y >= r.top && pt.y <= r.top + r.h
         })
-    const clamp = (s: PageSlot, pt: { x: number; y: number }) => ({
-        x: Math.min(Math.max(pt.x, s.rendered.left), s.rendered.left + s.rendered.w),
-        y: Math.min(Math.max(pt.y, s.rendered.top), s.rendered.top + s.rendered.h),
+    const clampToSlot = (s: PageSlot, pt: { x: number; y: number }) => ({
+        x: clamp(pt.x, s.rendered.left, s.rendered.left + s.rendered.w),
+        y: clamp(pt.y, s.rendered.top, s.rendered.top + s.rendered.h),
     })
 
     const onPointerDown = (e: PointerEvent) => {
@@ -116,7 +117,7 @@ const BookHighlightLayer: Component<BookHighlightLayerProps> = props => {
         const d = draft()
         if (!d || e.pointerId !== d.id) return
         e.stopPropagation()
-        const p = clamp(d.slot, local(e))
+        const p = clampToSlot(d.slot, local(e))
         setDraft({ ...d, x1: p.x, y1: p.y })
     }
     const onPointerUp = (e: PointerEvent) => {

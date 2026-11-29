@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fail } from './args'
+import { todayISO } from '../../core/src/dates'
 import { validateBaseText } from './baseValidate'
 import { setFolderIcon, setSettingInFile } from '../../core/src/settings'
 import { migrateContent } from '../../core/src/taskMigrate'
@@ -120,12 +121,6 @@ function apply(files: VaultText, edits: FileEdit[]): void {
     }
 }
 
-function todayLocal(): string {
-    const d = new Date()
-    const p = (n: number) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-
 const taskCount = (files: VaultText) =>
     [...files].reduce((n, [p, t]) => n + (p.endsWith('.md') ? extractTasks(t, p).length : 0), 0)
 
@@ -197,7 +192,7 @@ export async function importObsidian(
         () => normalizeTags(files),
         () => rewriteLinks(files, ctxOf()),
         () => convertBases(files, ctxOf(), collectVaultTags(files)),
-        () => convertTasks(files, ctxOf(), opts.todayIso ?? todayLocal()),
+        () => convertTasks(files, ctxOf(), opts.todayIso ?? todayISO()),
         () => convertFlashcards(files, ctxOf()),
     ]) {
         const r = step()
@@ -250,7 +245,7 @@ export async function importObsidian(
             const m = migrateContent(text)
             if (m.changed > 0) fail1('validation', p, `${m.changed} task line(s) still migrate, the task step missed them`)
             for (const f of findQueryFences(text)) {
-                const r = migrateQueryBody(f.body, opts.todayIso ?? todayLocal())
+                const r = migrateQueryBody(f.body, opts.todayIso ?? todayISO())
                 if (r?.changed) fail1('validation', p, 'a query block still holds a legacy tasks DSL line')
             }
         }

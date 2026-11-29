@@ -1,6 +1,7 @@
 import type { HeatCell } from '../../../core/src/bases/chart'
 import { formatValue } from '../../../core/src/bases/chartText'
 import { addDaysISO } from '../../../core/src/dates'
+import { parseLocalDate } from '../calendar/dates'
 
 // Density glyph per intensity tier — a year of activity, one character per day
 // (bases-heatmap.card.html): "intensity is the glyph, never the cell size." `.` is reserved for
@@ -82,6 +83,8 @@ export function legendRanges(min: number, max: number): LegendEntry[] {
     return entries
 }
 
+// Fixed English 3-letter names: the ASCII grid's month row and gutter are sized in characters, and
+// the calendar's localized names have no month helper and vary in width by locale.
 const MONTH_NAMES = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -90,7 +93,7 @@ const DOW_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /** `Tue Jul 8`-style label for an ISO date — the hover readout's bucket label. */
 export function dayLabel(iso: string): string {
-    const d = new Date(iso.slice(0, 10) + 'T00:00:00')
+    const d = parseLocalDate(iso.slice(0, 10))
     return `${DOW_ABBR[d.getDay()]} ${MONTH_NAMES[d.getMonth()]} ${d.getDate()}`
 }
 

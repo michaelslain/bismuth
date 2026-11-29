@@ -12,7 +12,7 @@ import { expect, waitFor, within } from 'storybook/test'
 import { ToastHost, pushToast, dismissToast, toasts } from './ToastHost'
 import { showUpdateFailureWith } from '../updateFailure'
 import { TopStrip } from '../shell/TopStrip'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 import Band from './Band'
 import * as AppFrameStories from '../shell/AppFrame.stories'
 

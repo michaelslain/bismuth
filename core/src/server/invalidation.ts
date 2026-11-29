@@ -1,0 +1,374 @@
+// core/src/server/invalidation.ts
+
+import { join } from 'node:path'
+import { statSync, readdirSync } from 'node:fs'
+import { isBasePath } from '../bases/baseFile'
+import { forgetParsedNotes, getParsedNote } from '../parsedNotes'
+import { walkDir } from '../files'
+import { scheduleBackup, snapshotMessage } from '../backup'
+import { patchVaultRows } from '../basesData'
+import { patchTaskRows } from '../bases/tasksData'
+import { setPoolMemoryDir } from '../terminal'
+import { isThemePath } from '../theme/customTheme'
+import {
+    isWatchIgnored,
+    isSystemFolderPath,
+    isDaemonMemoryPath,
+} from '../watchSkip'
+import {
+    createChangeTracker,
+    createThemeFileTracker,
+    createPresenceTracker,
+    type Fingerprint,
+    type PathStat,
+    isSettingsPath,
+    flushDelayMs,
+} from '../changeClassifier'
+import { loadAppConfig, type AppConfig } from '../settings'
+import { invalidateSearchIndex, updateSearchIndex } from '../search'
+import { invalidateBrain } from '../brain'
+import { invalidateRecallDenyPlans } from '../memoryRecall'
+import { syncVaultEmbeddings } from '../vaultEmbed'
+import { syncImageDescriptions } from '../imageDescribe'
+import { migrateDaemonState } from '../daemon'
+import type { RouteContext } from '../routes/context'
+import { isDaemonRuntimeNoise } from './daemonNoise'
+import { createBaseIndex } from './baseIndex'
+
+export type InvalidationDeps = Pick<
+    RouteContext,
+    'cfg' | 'sse' | 'graphCache' | 'treeCache' | 'rowsCache' | 'tasksCache'
+> & {
+    /** When this server booted (epoch ms). */
+    startedMs: number
+    getAppConfig(): AppConfig
+    setAppConfig(next: AppConfig): void
+    effectiveMemoryDir(): string | undefined
+    /** Bumps the server's vault version and returns the new one. */
+    bumpVersion(): number
+}
+
+/** Watcher batching + change classification + cache invalidation, over the server's caches. */
+export function createInvalidation(deps: InvalidationDeps) {
+    const { cfg, sse, graphCache, treeCache, rowsCache, tasksCache } = deps
+    const bootStartedMs = deps.startedMs
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
+    // When the current pending batch received its first event (0 = no batch pending).
+    // Bounds the resetting debounce — see flushDelayMs.
+    let firstPendingAt = 0
+    let pendingVault = new Set<string>()
+    let pendingVaultUnknown = false
+    let pendingMemory = false
+
+    // Tracks each note's graph/tree-relevant fingerprint (wikilinks + tags + icon),
+    // so we can stay silent toward graph/tree consumers when a file is rewritten
+    // without changing its connections — e.g. a bot status file restamped every
+    // couple of seconds.
+    const tracker = createChangeTracker()
+    // The fingerprint a changed path currently has, read through the shared parse cache
+    // (parsedNotes.ts) so a classify costs no second parse of a note the graph or rows build has.
+    const readFingerprint = async (p: string): Promise<Fingerprint | null> =>
+        (await getParsedNote(cfg.vault, p))?.fingerprint ?? null
+    // `.themes/*.yaml` files already present at boot, so the first autosave of one is an edit.
+    const themeFileExists = (rel: string) => {
+        try {
+            return statSync(join(cfg.vault, rel)).isFile()
+        } catch {
+            return false
+        }
+    }
+    const pathStat = (rel: string): PathStat => {
+        try {
+            const st = statSync(join(cfg.vault, rel))
+            return { exists: true, bornMs: st.birthtimeMs || st.ctimeMs }
+        } catch {
+            return { exists: false, bornMs: 0 }
+        }
+    }
+    // `*.base.jsonl` files and their line-1 fingerprints: a write to an existing base changes no link,
+    // tag or icon (a base is not a graph node), so only a create/delete/rename dirties the tree + graph.
+    // Seeded by an async listing off the boot path; an event before it lands is a first sighting.
+    const bases = createBaseIndex({
+        vault: cfg.vault,
+        startedMs: bootStartedMs,
+        stat: pathStat,
+        beforeSeed: cfg.beforeBaseSeed,
+    })
+    void bases.seed()
+    // Non-markdown files and folders (pdfs, images, `.draw` sidecars): a write to an existing file
+    // changes nothing the tree or graph shows, so only a create/delete/rename is structural. The
+    // listing comes from an async walkDir (dot-entries skipped, as the watcher drops them) that runs
+    // off the boot path; createPresenceTracker treats every event before it lands as structural.
+    const otherFiles = createPresenceTracker()
+    walkDir(cfg.vault, (_d, rel) => !rel.endsWith('.md'))
+        .then(entries =>
+            otherFiles.seed(
+                entries.map(e => e.rel),
+                bootStartedMs,
+            ),
+        )
+        .catch(() => otherFiles.seed([], bootStartedMs))
+    const themeFiles = createThemeFileTracker(
+        (() => {
+            try {
+                return readdirSync(join(cfg.vault, '.themes'))
+                    .map(n => `.themes/${n}`)
+                    .filter(isThemePath)
+            } catch {
+                return []
+            }
+        })(),
+    )
+    // Clear only the caches a change touched, bump version, and tell subscribers
+    // exactly what's dirty. We always bump version (so the editor can reconcile an
+    // externally-edited open file), but graph/tree consumers skip refetching when
+    // their `dirty` flag is false.
+    async function applyDirty(
+        paths: string[],
+        dirty: { graph: boolean; tree: boolean },
+        vaultTouched = true,
+    ) {
+        if (dirty.graph) graphCache.invalidate()
+        if (dirty.tree) treeCache.invalidate()
+        // Search index, rows, and tasks are all built purely from vault notes, so a batch that
+        // touched only the memory dir (3rd brain, no vault paths) has nothing for them to react
+        // to — skip the drop/rebuild entirely so a daemon memory write doesn't force the next
+        // /search, /rows, or /tasks request to pay a full vault re-walk for no content change.
+        // The brain block's vault map is built from the notes, so any vault change drops it.
+        if (vaultTouched) invalidateBrain(cfg.vault)
+        if (vaultTouched)
+            syncVaultEmbeddings(cfg.vault, paths.length > 0 ? paths : undefined)
+        if (vaultTouched)
+            syncImageDescriptions(
+                cfg.vault,
+                paths.length > 0 ? paths : undefined,
+            )
+        if (vaultTouched) {
+            // The search index covers note bodies (and basenames/headings/tags), so even a content-only edit
+            // that's dirty to neither graph nor tree changes search results. When we know exactly which paths
+            // changed, patch just those docs in place (re-read one file, not the whole vault); otherwise (an
+            // unknown-extent change) drop the index so the next /search rebuilds from current files. The patch
+            // is fire-and-forget: a search landing in the brief window before it resolves can return results one
+            // edit stale, which self-heals on the next search; on patch failure we fall back to a full drop.
+            if (paths.length > 0)
+                void updateSearchIndex(cfg.vault, paths).catch(() =>
+                    invalidateSearchIndex(cfg.vault),
+                )
+            else invalidateSearchIndex(cfg.vault)
+            // Bases rows feed: patch just the changed notes into the cached Row[] instead of dropping it
+            // and re-parsing the whole vault on the next base render (the ~400ms "base loads slowly right
+            // after I typed" cost). Unlike the search patch this is AWAITED before the SSE publish below,
+            // because a base render persists on screen — a client that refetches /rows on the event must
+            // see the patched feed, not a one-edit-stale one. Patching reads only the changed notes (~1ms).
+            if (paths.length > 0)
+                await patchVaultRows(cfg.vault, paths, rowsCache).catch(() =>
+                    rowsCache.invalidate(),
+                )
+            else rowsCache.invalidate()
+            // Tasks feed: same patch-in-place as the rows feed above, for the same reason —
+            // a client refetching POST /rows for a tasks-source base after this event must
+            // see the patched feed, not a stale one. Awaited before the SSE publish below.
+            if (paths.length > 0)
+                await patchTaskRows(cfg.vault, paths, tasksCache).catch(() =>
+                    tasksCache.invalidate(),
+                )
+            else tasksCache.invalidate()
+        }
+        const version = deps.bumpVersion()
+        invalidateRecallDenyPlans(cfg.vault)
+        sse.publish({ version, paths, dirty })
+    }
+
+    // Re-fingerprint changed vault notes; report whether the graph and/or tree
+    // need to change. New/deleted notes are structural (both dirty); a content-only
+    // edit that touches no link, tag, or icon is dirty to neither. Non-note and
+    // unreadable (e.g. directory) paths are treated as structural to be safe;
+    // hidden paths (.git/.trash) never affect graph or tree and are dropped.
+    async function classifyVault(
+        paths: string[],
+    ): Promise<{ graph: boolean; tree: boolean }> {
+        let graph = false
+        let tree = false
+        const notePaths: string[] = []
+        const basePaths: string[] = []
+        for (const p of paths) {
+            // settings.yaml (now under .settings/) is dot-hidden, so it must be matched
+            // BEFORE the isWatchIgnored drop below.
+            if (isSettingsPath(p)) {
+                // settings.yaml drives the property registry + appearance — both graph
+                // and tree consumers should refetch; /schema reads it fresh on demand.
+                // Also refresh the backend runtime config (debounce, heartbeat, …).
+                void loadAppConfig(cfg.vault)
+                    .then(c => {
+                        deps.setAppConfig(c)
+                        // Enabling the daemon for this vault triggers the one-time copy-only migration of
+                        // any legacy ~/.claude-bot brain into <vault>/.daemon (machine-marker-gated).
+                        if (c.daemon?.enabled) migrateDaemonState(cfg.vault)
+                        // The graph/tree dirty flags below invalidate synchronously, but appConfig
+                        // reloads async — so re-invalidate the daemon-gated caches AFTER it lands and
+                        // nudge clients to refetch, so toggling daemon.enabled/name updates the sidebar
+                        // (.daemon visibility + label) and graph (3rd brain) live, without a stale frame.
+                        treeCache.invalidate()
+                        graphCache.invalidate()
+                        // Toggling daemon.enabled flips memory injection for newly-claimed tabs.
+                        setPoolMemoryDir(deps.effectiveMemoryDir())
+                        const version = deps.bumpVersion()
+                        invalidateRecallDenyPlans(cfg.vault)
+                        sse.publish({
+                            version,
+                            paths: [],
+                            dirty: { graph: true, tree: true },
+                        })
+                    })
+                    .catch(() => {})
+                graph = true
+                tree = true
+                continue
+            }
+            // .daemon/memory is the 3rd brain (feeds the graph) AND shows in the sidebar
+            // tree, so a memory-file/subfolder change must dirty both — a new/deleted
+            // sub-note or sub-folder is structural to the tree the same way an ordinary
+            // vault note is; a content-only rewrite isn't, so an .md path still goes
+            // through the tracker below rather than forcing tree=true unconditionally.
+            if (isDaemonRuntimeNoise(p)) continue // daemon logs/pids/cron-state → never refetch
+            if (isDaemonMemoryPath(p)) {
+                graph = true
+                if (p.endsWith('.md')) notePaths.push(p)
+                else tree = true
+                continue
+            }
+            // .themes/<name>.yaml is dot-hidden but meaningful: it never feeds the graph, but
+            // the tree lists `.themes` + its yaml files, so a create/delete/rename must dirty it.
+            // The path also rides the SSE `paths` and the app refetches GET /themes itself.
+            if (isThemePath(p)) {
+                // Only a create/delete is structural; an autosave of an existing file is not.
+                if (themeFiles.classify(p, themeFileExists(p))) tree = true
+                continue
+            }
+            if (isSystemFolderPath(p)) {
+                tree = true
+                continue
+            }
+            if (isWatchIgnored(p)) continue
+            if (isBasePath(p)) {
+                if (await bases.isStructural(p, readFingerprint)) {
+                    graph = true
+                    tree = true
+                    continue
+                }
+                // An edit of an existing base: only line 1's icon/visibility reach the tree.
+                basePaths.push(p)
+                continue
+            }
+            if (!p.endsWith('.md')) {
+                // A file or folder appearing or vanishing is structural. A content-only rewrite of an
+                // existing file (a pdf highlight save, a `.draw` autosave) rides the SSE `paths`, but
+                // the tree and graph are unchanged.
+                if (otherFiles.classify(p, pathStat(p))) {
+                    graph = true
+                    tree = true
+                }
+                continue
+            }
+            notePaths.push(p)
+        }
+        const d = await tracker.classify(notePaths, readFingerprint)
+        const b = await bases.classifyEdits(basePaths, readFingerprint)
+        return {
+            graph: graph || d.graph || b.graph,
+            tree: tree || d.tree || b.tree,
+        }
+    }
+
+    // Single entry point for vault content/structure changes (API mutations +
+    // file-watch). With no paths the change extent is unknown, so refresh both.
+    async function invalidate(...paths: string[]) {
+        // The write that triggered this may land inside the parse cache's racy window or keep its
+        // mtime and size, so drop the changed notes before anything below reads them.
+        forgetParsedNotes(cfg.vault, paths.length ? paths : undefined)
+        const dirty =
+            paths.length === 0
+                ? { graph: true, tree: true }
+                : await classifyVault(paths)
+        await applyDirty(paths, dirty)
+    }
+
+    /** Schedule vault changes for debounced processing. */
+    function scheduleVault(path?: string): void {
+        if (path) pendingVault.add(path)
+        else pendingVaultUnknown = true
+        arm()
+    }
+
+    /** Schedule memory changes for debounced processing. */
+    function scheduleMemory(): void {
+        pendingMemory = true
+        arm()
+    }
+
+    function arm() {
+        // Stamp when this batch started accumulating so flushDelayMs can cap how long the
+        // resetting debounce may keep deferring it (see MAX_COALESCE_INTERVALS): without the
+        // cap, anything writing faster than the debounce — an agent editing a run of files
+        // from a terminal/chat session, a bulk move — re-arms the timer forever and the
+        // sidebar/graph never update until the writer stops.
+        if (firstPendingAt === 0) firstPendingAt = Date.now()
+        if (debounceTimer !== null) clearTimeout(debounceTimer)
+        debounceTimer = setTimeout(
+            () => {
+                debounceTimer = null
+                firstPendingAt = 0
+                const vaultPaths = [...pendingVault]
+                const unknown = pendingVaultUnknown
+                const memory = pendingMemory
+                pendingVault.clear()
+                pendingVaultUnknown = false
+                pendingMemory = false
+                void (async () => {
+                    let dirty = { graph: false, tree: false }
+                    // An external delete, rename or edit may keep its mtime and size, or leave a
+                    // dead key behind; drop every flushed path (all of them when the extent is
+                    // unknown) before anything reads the notes again.
+                    if (unknown) forgetParsedNotes(cfg.vault)
+                    else if (vaultPaths.length)
+                        forgetParsedNotes(cfg.vault, vaultPaths)
+                    if (unknown) {
+                        dirty = { graph: true, tree: true }
+                    } else if (vaultPaths.length) {
+                        dirty = await classifyVault(vaultPaths)
+                    }
+                    // This dedicated memory watcher only ever feeds the graph — it has no
+                    // per-path info to classify a tree change from. In production cfg.memory
+                    // IS <vault>/.daemon/memory, so the SAME writes also land on the vault
+                    // watcher above, which does dirty the tree via classifyVault.
+                    if (memory) {
+                        dirty.graph = true
+                        invalidateBrain(cfg.vault)
+                        // Autosave the memory repo so it's revertable + gives the dream cron a commit
+                        // history to diff against (refs/bismuth/dream). Coalesced so a burst of memory writes
+                        // doesn't spam commits; best-effort, never blocks.
+                        if (cfg.memory)
+                            scheduleBackup(cfg.memory, () =>
+                                snapshotMessage(new Date(), 'memory'),
+                            )
+                    }
+                    // A pure memory-dir batch (no vault paths, extent known) never touched the
+                    // vault — skip the cache drops entirely.
+                    const vaultTouched = unknown || vaultPaths.length > 0
+                    await applyDirty(
+                        unknown ? [] : vaultPaths,
+                        dirty,
+                        vaultTouched,
+                    )
+                })()
+            },
+            flushDelayMs(
+                Date.now(),
+                firstPendingAt,
+                deps.getAppConfig().server.fileWatchDebounceMs,
+            ),
+        )
+    }
+
+    return { invalidate, scheduleVault, scheduleMemory, tracker }
+}

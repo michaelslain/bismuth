@@ -1,6 +1,6 @@
 import { Index, Show, createMemo, type Component } from 'solid-js'
-import { TextInput } from '../ui/TextInput'
-import { IconTextButton } from '../ui/IconTextButton'
+import TextInput from '../ui/TextInput'
+import IconTextButton from '../ui/IconTextButton'
 import SettingsHint from '../ui/SettingsHint'
 import EditableRows from './EditableRows'
 import EditableRow from './EditableRow'

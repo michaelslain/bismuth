@@ -7,7 +7,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, type JSX } from 'solid-js'
 import { expect } from 'storybook/test'
-import { TextInput } from './TextInput'
+import TextInput from './TextInput'
 
 const meta = {
     title: 'UI/TextInput',

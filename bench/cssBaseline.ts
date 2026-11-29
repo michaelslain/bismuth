@@ -39,7 +39,7 @@
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchChrome, type Cdp } from './chromeSession'
-import { poolSize } from './poolSize'
+import { beacon, poolSize, runPool } from './poolSize'
 import { arg, BASE, has, loadStoryIndex } from './args'
 
 const ONLY = arg('story', '')
@@ -127,7 +127,6 @@ const OUT = join(import.meta.dir, 'css-baseline.json')
 const DRIFT = join(import.meta.dir, 'css-baseline.drift.txt')
 const W = 1280,
     H = 900
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 /** QUIESCENCE, NOT A COUNTER — see the full reasoning where this used to live, just above the old
  *  browser-level `Network.enable` listener. Moved up here (was declared after PROBE) because POOLING
  *  means quiescence can no longer be read off ONE shared CDP socket: `newPage()`'s events all arrive
@@ -574,7 +573,7 @@ const captureOne = async (
     settle: number,
     wait: number,
 ) => {
-    await sleep(settle)
+    await Bun.sleep(settle)
     // `grew` escalates the stability requirement for staged mounters ONLY, so the ~250 stories that
     // render in one shot pay nothing for Univer's benefit. See the growth note at the break below.
     let last = '',
@@ -639,7 +638,7 @@ const captureOne = async (
         same = value === last && count > 0 && netQuiet ? same + 1 : 0
         last = value
         if (same >= need - 1) break
-        await sleep(wait)
+        await Bun.sleep(wait)
     }
     const parsed = JSON.parse(value)
     return {
@@ -650,86 +649,58 @@ const captureOne = async (
     }
 }
 
-const PROGRESS_FILE = '/tmp/bismuth-bench.progress'
-// Start time goes in the beacon so a reader can derive an ETA from MEASURED throughput rather than a
-// guessed per-story constant. Throughput here is not constant — a story mounting Univer costs many
-// times one rendering a status dot — so an ETA from "stories done so far / elapsed" self-corrects as
-// the run proceeds, which a fixed estimate cannot.
-const BEACON_START = Date.now()
-const beacon = (label: string, n: number, total: number) => {
-    try {
-        writeFileSync(PROGRESS_FILE, `${label} ${n} ${total} ${BEACON_START}`)
-    } catch {
-        /* a status line is a nicety; never let it break a run */
-    }
+/* One pool for every sweep (runPool, bench/poolSize.ts): CONCURRENCY prepared targets, each claiming the
+   next id until the list is exhausted. `pages` keeps every live target: `prepare` adds one and
+   `recover` swaps a dead one for its replacement in place, so the DRIFT-RETRY PASS below — which runs
+   after every worker has finished — can reuse a page that is actually still alive, rather than the
+   possibly-dead one the pool started with.
+   A genuine (non-dead-session) CDP error is fatal — "a half-finished run must not be mistaken for a
+   pass" — and runPool drains the other workers before rethrowing it once. A dead target is replaced
+   and its story retried once, not in a loop: if a FRESH target dies on the same story immediately,
+   the story itself is killing the renderer and retrying forever would hide that behind an
+   eternally-running sweep. */
+const pages: Cdp[] = []
+try {
+    await runPool({
+        ids: storyIds,
+        size: CONCURRENCY,
+        prepare: async () => {
+            const p = await preparePage()
+            pages.push(p)
+            return p
+        },
+        recover: async (dead, id, e) => {
+            if (!isDeadSession(e)) return null
+            recovered.push(id)
+            const p = await recoverPage(id)
+            pages[pages.indexOf(dead)] = p
+            return p
+        },
+        // A CDP call can reject outright — "Session with given id not found" when the renderer
+        // falls over, which happened once at story 185 of 247 under memory pressure from a
+        // second browser. Left unhandled that surfaces as a raw protocol error with a stack
+        // pointing at the RPC helper and NO indication of which story was in flight, which is
+        // the least useful possible failure. Name the story, then fail the whole sweep.
+        fail: (e, id, done) =>
+            new Error(`CDP died on "${id}" (story ${done + 1}/${storyIds.length}): ${(e as Error).message}`),
+        handle: async (p, id) => {
+            await p('Page.navigate', {
+                url: `${BASE}/iframe.html?id=${id}&viewMode=story`,
+            })
+            const got = await captureOne(p, id, SETTLE, CONVERGE_WAIT)
+            if (!got) return
+            if (!got.settled) unstable.push(id)
+            if (got.count === 0) empty.push(id)
+            captured[id] = { ref: got.ref, els: got.els }
+        },
+        onProgress: (done, total, id) => {
+            beacon(UPDATE ? 'record' : 'gate', done, total)
+            process.stderr.write(`\r[${done}/${total}] ${id.slice(0, 60).padEnd(60)}`)
+        },
+    })
+} finally {
+    process.stderr.write('\n')
 }
-
-/* Index-based pool, the same shape playCheck.ts and storyAudit.ts already use: CONCURRENCY prepared
-   targets, each pulling the next index until the list is exhausted. `pages[i]` is kept up to date by
-   its own worker (not just read once at pool-creation time) so that after a per-target recovery the
-   DRIFT-RETRY PASS below — which runs after every worker has finished — can reuse a page that is
-   actually still alive, rather than the possibly-dead one the pool started with. */
-const pages: Cdp[] = await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, storyIds.length) }, preparePage),
-)
-let next = 0
-let done = 0
-/* A genuine (non-dead-session) CDP error is fatal — "a half-finished run must not be mistaken for a
-   pass" — but with several workers in flight, throwing straight out of one would leave the others
-   running unobserved and their rejections unhandled. Instead a worker records the error and returns;
-   every worker checks it before claiming its next story, so the pool drains promptly, and it is
-   rethrown once after `Promise.all` settles. */
-let fatalError: Error | null = null
-const worker = async (idx: number) => {
-    let p = pages[idx]!
-    for (;;) {
-        if (fatalError) return
-        const i = next++
-        if (i >= storyIds.length) return
-        const id = storyIds[i]!
-        let got: Awaited<ReturnType<typeof captureOne>> = null
-        // One retry, after replacing this worker's target. Not a loop: if a FRESH target dies on the
-        // same story immediately, the story itself is killing the renderer and retrying forever would
-        // hide that behind an eternally-running sweep.
-        for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-                await p('Page.navigate', {
-                    url: `${BASE}/iframe.html?id=${id}&viewMode=story`,
-                })
-                got = await captureOne(p, id, SETTLE, CONVERGE_WAIT)
-                break
-            } catch (e) {
-                if (attempt === 0 && isDeadSession(e)) {
-                    recovered.push(id)
-                    p = await recoverPage(id)
-                    pages[idx] = p
-                    continue
-                }
-                // A CDP call can reject outright — "Session with given id not found" when the renderer
-                // falls over, which happened once at story 185 of 247 under memory pressure from a
-                // second browser. Left unhandled that surfaces as a raw protocol error with a stack
-                // pointing at the RPC helper and NO indication of which story was in flight, which is
-                // the least useful possible failure. Name the story, then fail the whole sweep.
-                fatalError = new Error(
-                    `CDP died on "${id}" (story ${done + 1}/${storyIds.length}): ${(e as Error).message}`,
-                )
-                return
-            }
-        }
-        done++
-        beacon(UPDATE ? 'record' : 'gate', done, storyIds.length)
-        process.stderr.write(
-            `\r[${done}/${storyIds.length}] ${id.slice(0, 60).padEnd(60)}`,
-        )
-        if (!got) continue
-        if (!got.settled) unstable.push(id)
-        if (got.count === 0) empty.push(id)
-        captured[id] = { ref: got.ref, els: got.els }
-    }
-}
-await Promise.all(pages.map((_, idx) => worker(idx)))
-process.stderr.write('\n')
-if (fatalError) throw fatalError
 // The browser is NOT released here. It was, until the drift-retry pass below needed to re-load a
 // story — and closing first turned every retry into a dead-session catch that silently kept the
 // first-pass verdict. close() is idempotent and registered on process exit; the explicit call now sits

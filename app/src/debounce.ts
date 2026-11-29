@@ -52,3 +52,12 @@ export function debounce<Args extends unknown[]>(
 
     return debounced
 }
+
+/** Resolve after `ms` milliseconds. The one shared sleep; injectable `sleep`/`wait` parameters default to it. */
+export const sleep = (ms: number): Promise<void> =>
+    new Promise<void>(r => setTimeout(r, ms))
+
+/** Exponential reconnect delay for the zero-based `attempt`: `base`, 2x, 4x, … capped at `cap` ms. */
+export function backoffDelay(attempt: number, base = 500, cap = 8000): number {
+    return Math.min(base * 2 ** attempt, cap)
+}

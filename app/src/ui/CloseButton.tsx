@@ -23,4 +23,3 @@ function CloseButton(props: CloseButtonProps) {
 }
 
 export default CloseButton
-export { CloseButton }

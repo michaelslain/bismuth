@@ -1,8 +1,6 @@
 // app/src/debounce.test.ts
 import { test, expect } from 'bun:test'
-import { debounce } from './debounce'
-
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+import { debounce, sleep, backoffDelay } from './debounce'
 
 test('coalesces rapid successive calls into a single invocation', async () => {
     let calls = 0
@@ -81,4 +79,18 @@ test('cancel clears a pending maxWait timer too', async () => {
     d.cancel()
     await sleep(150)
     expect(calls).toBe(0)
+})
+
+test('sleep resolves after the wait', async () => {
+    const t = Date.now()
+    await sleep(30)
+    expect(Date.now() - t).toBeGreaterThanOrEqual(25)
+})
+
+test('backoffDelay doubles from 500 and caps at 8000', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 20].map(a => backoffDelay(a))).toEqual([
+        500, 1000, 2000, 4000, 8000, 8000, 8000, 8000,
+    ])
+    expect(backoffDelay(2, 100, 1000)).toBe(400)
+    expect(backoffDelay(5, 100, 1000)).toBe(1000)
 })

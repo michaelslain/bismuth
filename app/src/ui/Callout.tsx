@@ -24,4 +24,3 @@ function Callout(props: CalloutProps) {
 }
 
 export default Callout
-export { Callout }

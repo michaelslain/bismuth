@@ -1,7 +1,7 @@
 import { createSignal, createMemo, onCleanup, Show } from 'solid-js'
-import { TextButton } from '../ui/TextButton'
-import { IconTextButton } from '../ui/IconTextButton'
-import { SegmentedToggle } from '../ui/SegmentedToggle'
+import TextButton from '../ui/TextButton'
+import IconTextButton from '../ui/IconTextButton'
+import SegmentedToggle from '../ui/SegmentedToggle'
 import { Icon } from '../icons/Icon'
 import Badge from '../ui/Badge'
 import Text from '../ui/Text'
@@ -19,6 +19,7 @@ import CardsListEditor from './CardsListEditor'
 import BulkCardsEditor from './BulkCardsEditor'
 import { resetKeys, stripSchedule } from './flashcardsActions'
 import {
+    appendUpdates,
     deletedLabel,
     insertAt,
     moveItem,
@@ -199,12 +200,11 @@ export function EditCardsModal(props: {
         const valid = validCards(parsed())
         if (!valid.length) return
         return locked(async () => {
-            const added: Note[] = []
-            for (const c of valid) {
-                const note: Note = { [ff()]: c.front, [bf()]: c.back }
-                await api.rowCreate(props.basePath, note)
-                added.push(note)
-            }
+            const added: Note[] = valid.map(c => ({
+                [ff()]: c.front,
+                [bf()]: c.back,
+            }))
+            await api.rowUpdateMany(props.basePath, appendUpdates(added))
             setCards([...cards(), ...added])
             setBulkText('')
             setMode('list')

@@ -49,4 +49,3 @@ const PickRow: Component<PickRowProps> = props => (
 )
 
 export default PickRow
-export { PickRow }

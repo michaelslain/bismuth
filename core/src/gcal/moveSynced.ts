@@ -1,4 +1,4 @@
-import { moveEntry } from '../files'
+import { deleteEntry, moveEntry, trashPathFor } from '../files'
 import { withSyncLock } from './lock'
 import {
     movedSyncPairs,
@@ -30,6 +30,33 @@ export async function moveEntrySynced(
         const r = rekeyPairsUnlocked(vault, pairs, opts)
         try {
             moveEntry(vault, f, t)
+        } catch (e) {
+            r.restore()
+            throw e
+        }
+    }, opts.home)
+}
+
+/**
+ * Delete a vault entry to the trash and carry the Google sync state of every synced base under it
+ * to its `.trash/` path, so a later restore (`moveEntrySynced(trashPath, to)`) finds the state to
+ * re-key to wherever the base ends up. Without this the delete orphans the state at the old path
+ * and the restored base syncs as a new one, duplicating its events. With nothing synced under
+ * `path` this is a plain `deleteEntry`. Throws SyncLocked while another process syncs.
+ */
+export async function deleteEntrySynced(
+    vault: string,
+    path: string,
+    opts: RekeyOpts = {},
+): Promise<{ trashPath: string }> {
+    const p = normalise(path)
+    const trashPath = trashPathFor(p)
+    const pairs = movedSyncPairs(vault, p, trashPath, opts)
+    if (pairs.length === 0) return deleteEntry(vault, p, trashPath)
+    return withSyncLock(async () => {
+        const r = rekeyPairsUnlocked(vault, pairs, opts)
+        try {
+            return deleteEntry(vault, p, trashPath)
         } catch (e) {
             r.restore()
             throw e

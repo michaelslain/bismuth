@@ -5,7 +5,7 @@
 import { createEffect, For, onCleanup, Show, type Component } from 'solid-js'
 import type { ButtonBlock, ButtonSpec, ButtonState } from '../../../core/src/buttons/buttonTypes'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { isDismissKey } from '../ui/widgetKeys'
 import { buttonRuntime } from './buttonRuntime'
 import { isStale, statusLine, trustText } from './buttonRowLogic'

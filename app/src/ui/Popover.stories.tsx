@@ -6,7 +6,7 @@
 // --surface-1): it used to be the translucent --pop-bg, which let the backdrop ghost through.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
-import { Popover } from './Popover'
+import Popover from './Popover'
 
 const meta = {
     title: 'UI/Popover',

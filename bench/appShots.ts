@@ -58,7 +58,6 @@ const SHOTS: { name: string; path: string; setup?: string }[] = [
     },
 ]
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** Per-canvas ink % and luminance, PLUS the composite of all of them.
  *
@@ -160,7 +159,7 @@ const results: any[] = []
 for (const shot of SHOTS) {
     if (ONLY && shot.name !== ONLY) continue
     await page('Page.navigate', { url: BASE + shot.path })
-    await sleep(2500)
+    await Bun.sleep(2500)
 
     // Kill idle rotation — otherwise no two frames match and diffing is worthless.
     await evalIn(
@@ -169,7 +168,7 @@ for (const shot of SHOTS) {
 
     if (shot.setup) {
         await evalIn(shot.setup)
-        await sleep(1200)
+        await Bun.sleep(1200)
     }
 
     // Readiness: poll until ink stops moving. A fixed sleep either wastes time or races the layout.
@@ -181,7 +180,7 @@ for (const shot of SHOTS) {
         const ink = probe?.inkPct ?? -1
         stable = Math.abs(ink - prev) < 0.01 ? stable + 1 : 0
         prev = ink
-        await sleep(500)
+        await Bun.sleep(500)
     }
 
     const vis = await evalIn(`document.visibilityState`)

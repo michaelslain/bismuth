@@ -8,7 +8,7 @@
 import { createUniqueId, Show, type Component } from 'solid-js'
 import Text from '../ui/Text'
 import PlainButton from '../ui/PlainButton'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import styles from './DaemonIdentity.module.css'
 
 export type DaemonIdentityProps = {

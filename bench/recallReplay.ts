@@ -38,25 +38,22 @@ import {
     type Verdict,
 } from './recallReplayCases'
 import { DEFAULT_JUDGE_PROMPT, JUDGE_PROMPTS, judgeJobs } from './recallJudge'
+import { argRaw } from './args'
 
 const argv = process.argv.slice(2)
-const flag = (name: string) => {
-    const i = argv.indexOf(name)
-    return i >= 0 ? argv[i + 1] : undefined
-}
-const vaultArg = flag('--vault')
+const vaultArg = argRaw('--vault')
 if (!vaultArg) {
     console.error('usage: bun bench/recallReplay.ts --vault <dir> [--logs <dir>] [--out <dir>] [--negatives n] [--dry]')
     process.exit(2)
 }
 const vault = resolve(vaultArg)
-const logs = flag('--logs') ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', encodeProjectDir(vault))
-const out = flag('--out') ?? mkdtempSync(join(tmpdir(), 'recall-replay-'))
-const negativesMax = Number(flag('--negatives') ?? 80)
+const logs = argRaw('--logs') ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', encodeProjectDir(vault))
+const out = argRaw('--out') ?? mkdtempSync(join(tmpdir(), 'recall-replay-'))
+const negativesMax = Number(argRaw('--negatives') ?? 80)
 const dry = argv.includes('--dry')
 const judge = argv.includes('--judge')
 const searchEval = argv.includes('--search')
-const concurrencyArg = flag('--concurrency')
+const concurrencyArg = argRaw('--concurrency')
 mkdirSync(out, { recursive: true })
 
 const files = new Set<string>()
@@ -333,7 +330,7 @@ for (const [set, cases] of sets)
 // The judge (bench/recallJudge.ts): Haiku through the user's own `claude` login. One short, strict
 // question per (prompt, item); verdicts are cached under --out so a rerun judges only what is new.
 // `--judge-prompt` picks the prompt by id (bench/judgeCalibrate.ts chooses it).
-const judgePrompt = flag('--judge-prompt') ?? DEFAULT_JUDGE_PROMPT
+const judgePrompt = argRaw('--judge-prompt') ?? DEFAULT_JUDGE_PROMPT
 if (!JUDGE_PROMPTS[judgePrompt]) {
     console.error(`unknown --judge-prompt ${judgePrompt}`)
     process.exit(2)

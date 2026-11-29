@@ -3,7 +3,6 @@ import {
     pageCountsKnown,
     PAGE_MIN_W,
     TEXT_PAGE_ASPECT,
-    readingAspect,
     clampAspect,
     fitBook,
     readoutFor,
@@ -134,14 +133,6 @@ describe('folioFor', () => {
     })
     test('a two-page spread reads its range', () => {
         expect(folioFor({ left: 15, right: 16 }, 31)).toBe('16–17 of 31')
-    })
-})
-
-describe('readingAspect', () => {
-    test('portrait scans keep their own shape; wide photos and slivers get a reading page', () => {
-        expect(readingAspect(0.77)).toBe(0.77)
-        expect(readingAspect(1.6)).toBe(TEXT_PAGE_ASPECT)
-        expect(readingAspect(0.5)).toBe(TEXT_PAGE_ASPECT)
     })
 })
 

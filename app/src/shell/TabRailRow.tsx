@@ -23,7 +23,7 @@
 import { Show } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import IconBrackets from '../ui/IconBrackets'
-import { IconButton } from '../ui/IconButton'
+import IconButton from '../ui/IconButton'
 import Label from '../ui/Label'
 import Text from '../ui/Text'
 import TextInput from '../ui/TextInput'

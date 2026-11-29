@@ -3,14 +3,10 @@
 // a fuzzy-filtered, keyboard-navigable list. Knows nothing about commands or files —
 // callers pass `items` and an `onSelect`. See CommandPalette.tsx (the in-window Cmd+O
 // switcher is SwitcherBar.tsx, which reuses the shared ranking + Highlight from PaletteRow.tsx).
-import { createSignal, createMemo, createUniqueId, For, Show, onMount } from 'solid-js'
+import { createSignal, createMemo, createEffect, createUniqueId, For, Show, onMount } from 'solid-js'
 import Kbd from '../ui/ascii/Kbd'
 import { createMenuNav } from '../ui/popover/createMenuNav'
-import {
-    createPointerGuard,
-    resetActiveOnChange,
-    scrollSelectedIntoView,
-} from './paletteNav'
+import { createPointerGuard } from './paletteNav'
 import { rankItems, type Match, type PaletteItem } from './rankItems'
 import PaletteFrame, { PaletteEmpty } from './PaletteFrame'
 import PaletteRow, { Highlight, paletteRowClass } from '../ui/PaletteRow'
@@ -70,25 +66,22 @@ export function PaletteModal(props: Props) {
     const onRowPointerMove = createPointerGuard(nav.setActive)
 
     // Reset the highlighted row to the top whenever the query changes.
-    resetActiveOnChange(
-        () => {
-            query()
-        },
-        () => nav.setActive(0),
-    )
+    createEffect(() => {
+        query()
+        nav.setActive(0)
+    })
 
     // Keep the highlighted row scrolled into view. `[data-selected]` is a `data-*` runtime hook
     // (see ui/PaletteRow.module.css's header for why it isn't a hashed class); `palette-row` still
     // needs the module lookup (via PaletteRow's exported class, so this file never imports
     // ui/PaletteRow.module.css itself).
-    scrollSelectedIntoView(
-        () => {
-            selected()
-            results()
-        },
-        () => listRef,
-        `.${paletteRowClass}[data-selected]`,
-    )
+    createEffect(() => {
+        selected()
+        results()
+        listRef
+            ?.querySelector<HTMLElement>(`.${paletteRowClass}[data-selected]`)
+            ?.scrollIntoView({ block: 'nearest' })
+    })
 
     onMount(() => inputRef?.focus())
 

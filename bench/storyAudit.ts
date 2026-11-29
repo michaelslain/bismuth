@@ -30,7 +30,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchChrome } from './chromeSession'
 import { CLIP_BOX_SRC } from './clipBox'
-import { poolSize } from './poolSize'
+import { beacon, poolSize, runPool } from './poolSize'
 import {
     STORY_LIFECYCLE_INJECT,
     STORY_READY_EXPRESSION,
@@ -74,7 +74,6 @@ const W = 1280,
 const SHOT_SCALE = 2
 const MAX_SHOT_H = 1500
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /* STORIES WHOSE EMPTINESS IS THE BEHAVIOUR UNDER TEST — a decision, not a silenced check.
    `empty-render` is a HARD flag (verifyReport.ts's HARD_AUDIT_FLAGS, pinned by verifyReport.test.ts),
@@ -292,21 +291,6 @@ const preparePage = async () => {
 }
 
 const report: any[] = []
-let done = 0
-
-const PROGRESS_FILE = '/tmp/bismuth-bench.progress'
-// Start time goes in the beacon so a reader can derive an ETA from MEASURED throughput rather than a
-// guessed per-story constant. Throughput here is not constant — a story mounting Univer costs many
-// times one rendering a status dot — so an ETA from "stories done so far / elapsed" self-corrects as
-// the run proceeds, which a fixed estimate cannot.
-const BEACON_START = Date.now()
-const beacon = (label: string, n: number, total: number) => {
-    try {
-        writeFileSync(PROGRESS_FILE, `${label} ${n} ${total} ${BEACON_START}`)
-    } catch {
-        /* a status line is a nicety; never let it break a run */
-    }
-}
 
 /**
  * Navigate to one story, wait for it to actually paint, converge on a settled frame, and shoot it.
@@ -354,10 +338,10 @@ const captureStory = async (
             readyTimedOut = true
             break
         }
-        await sleep(250)
+        await Bun.sleep(250)
     }
 
-    await sleep(SETTLE)
+    await Bun.sleep(SETTLE)
 
     // Converge on a settled frame rather than guessing a delay. Two consecutive identical probes is
     // enough here (the baseline needs three, because it is diffing exact numbers and must not record
@@ -372,7 +356,7 @@ const captureStory = async (
         })
         const v = r?.result?.value
         if (typeof v !== 'string') {
-            await sleep(WAIT)
+            await Bun.sleep(WAIT)
             continue
         }
         if (v === prev) {
@@ -380,7 +364,7 @@ const captureStory = async (
             break
         }
         prev = v
-        await sleep(WAIT)
+        await Bun.sleep(WAIT)
     }
     if (!parsed)
         parsed = prev
@@ -447,30 +431,30 @@ const runOne = async (
     return rec
 }
 
-/* Index-based pool, the same shape playCheck.ts and invariants.ts already use: N prepared targets,
-   each pulling the next index until the list is exhausted. runOne swallows its own errors into a
-   `crashed` flag, so one bad story cannot stall the sweep. */
-let next = 0
+/* One pool for every sweep (runPool, bench/poolSize.ts): N prepared targets, each claiming the next id
+   until the list is exhausted, and no recycling here. runOne swallows its own errors into a `crashed`
+   flag, so one bad story cannot stall the sweep. `pool` keeps every target opened, for the serial
+   re-check below. */
 const t0 = Date.now()
-const worker = async (p: Awaited<ReturnType<typeof preparePage>>) => {
-    for (;;) {
-        const i = next++
-        if (i >= entries.length) return
-        report.push(await runOne(p, (entries as any[])[i]))
-        done++
-        const left = Math.round(
-            (((Date.now() - t0) / done) * (entries.length - done)) / 1000,
-        )
-        beacon('audit', done, entries.length)
-        process.stderr.write(
-            `\r[${done}/${entries.length}] ~${left}s left  ${String((entries as any[])[i].id).slice(0, 44).padEnd(46)}`,
-        )
-    }
-}
-const pool = await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, entries.length) }, preparePage),
-)
-await Promise.all(pool.map(worker))
+const pool: Awaited<ReturnType<typeof preparePage>>[] = []
+const entryById = new Map((entries as any[]).map(e => [e.id as string, e]))
+await runPool({
+    ids: (entries as any[]).map(e => e.id as string),
+    size: CONCURRENCY,
+    prepare: async () => {
+        const p = await preparePage()
+        pool.push(p)
+        return p
+    },
+    handle: async (p, id) => {
+        report.push(await runOne(p, entryById.get(id)))
+    },
+    onProgress: (done, total, id) => {
+        const left = Math.round((((Date.now() - t0) / done) * (total - done)) / 1000)
+        beacon('audit', done, total)
+        process.stderr.write(`\r[${done}/${total}] ~${left}s left  ${id.slice(0, 44).padEnd(46)}`)
+    },
+})
 process.stderr.write('\r' + ' '.repeat(80) + '\r')
 
 /* Serial re-check of every empty-render, mirroring invariants.ts:333-375: a story that came back

@@ -9,11 +9,12 @@
 // vault vectors, so writing it never trips the file watcher. One JSON line per note; a note is
 // summarised again only when its content hash changes. Notes hidden from ai on either channel are
 // never sent and never stored.
-import { mkdir, mkdtemp, rename, rm, writeFile, appendFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, appendFile } from 'node:fs/promises'
 import { cpus, freemem, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { BACKENDS } from './agentBackends/catalog'
 import { resolveAiBackend } from './aiTranscribe'
+import { writeFileAtomic } from './atomicWrite'
 import { AppError } from './error'
 import { installedBackendIds } from './freeAgent'
 import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
@@ -213,9 +214,7 @@ export async function buildSummaries(
     // Compact: one line per note still in the vault, newest summary wins.
     const merged = new Map([...(await loadSummaries(o.vault, file))].filter(([p]) => keep.has(p)))
     for (const [p, s] of fresh) merged.set(p, s)
-    const tmp = `${file}.${process.pid}.tmp`
-    await writeFile(tmp, [...merged.values()].map(s => JSON.stringify(s)).join('\n') + (merged.size ? '\n' : ''))
-    await rename(tmp, file)
+    await writeFileAtomic(file, [...merged.values()].map(s => JSON.stringify(s)).join('\n') + (merged.size ? '\n' : ''))
     return { total: o.paths.length, summarised: done, unchanged, failed, removed, backend: id }
 }
 

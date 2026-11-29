@@ -8,7 +8,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import { DaemonSetupModal } from './DaemonSetupModal'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'Modals/DaemonSetupModal',

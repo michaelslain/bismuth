@@ -3,19 +3,19 @@
 // daemon is enabled for this vault). So memory is recalled into prompts + collected from
 // transcripts strictly for vault-scoped sessions — never globally, the way the old
 // ~/.claude/settings.json hooks did.
-import { dirname, join } from 'node:path'
 import {
     writeAutoNote,
     buildAutoNoteBody,
     isChatVisibleTo,
     readChatVisibility,
     resolveChatVisibility,
+    vaultRootOfMemoryDir,
+    readVaultSettingsDoc,
     type TranscriptEntry,
 } from '@bismuth/memory'
 
-// Recall (the UserPromptSubmit hook's `additionalContext`) is `@bismuth/memory`'s
-// `recallMemory`, called directly by bin/recall-hook.ts — shared with core's visual-chat
-// injector so both auto-injectors stay in lockstep.
+// Recall (the hooks' `additionalContext`) is not here: it goes through core's POST /memory/recall
+// (lib/recall.ts); ranking lives in core/src/memoryRecall.ts.
 
 // ── Transcript collection (SessionEnd) ───────────────────────────────────────
 // All transcript→note logic (turn pairing, per-message caps, turn-aware truncation, the
@@ -24,16 +24,13 @@ import {
 // and writes the note.
 
 /**
- * Whether the vault's `.settings` has `daemon.saveSessions: true`. The vault root is two levels
- * above the memory dir (`<vault>/.daemon/memory`). Absent, malformed or unreadable reads as off.
+ * Whether the vault's `.settings` has `daemon.saveSessions: true`. The vault root comes from
+ * `vaultRootOfMemoryDir`. Absent, malformed or unreadable reads as off.
  * Read at call time, so a toggle applies to the next session end without restarting the terminal.
  */
 export async function saveSessionsEnabled(dir: string): Promise<boolean> {
     try {
-        const raw = await Bun.file(
-            join(dirname(dirname(dir)), '.settings'),
-        ).text()
-        const doc = Bun.YAML.parse(raw) as {
+        const doc = (await readVaultSettingsDoc(vaultRootOfMemoryDir(dir))) as {
             daemon?: { saveSessions?: unknown }
         } | null
         return doc?.daemon?.saveSessions === true
@@ -55,7 +52,7 @@ export async function collectTranscript(
     sessionId?: string,
 ): Promise<void> {
     // A chat hidden from the daemon is never captured. The memory dir is `<vault>/.daemon/memory`.
-    const chats = await readChatVisibility(dirname(dirname(dir)))
+    const chats = await readChatVisibility(vaultRootOfMemoryDir(dir))
     if (
         !chats.ok ||
         !isChatVisibleTo(

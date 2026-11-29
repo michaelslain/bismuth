@@ -5,6 +5,7 @@
 // source of truth for which extensions count as images/PDFs, so the file tree (files.ts), the
 // mobile mirror (app/src/mobile/tauriFileAccess.ts) and the preview surface
 // (app/src/preview/previewKind.ts) never drift against each other. Pure, framework-free.
+import { isBasePath } from './bases/baseFile'
 
 /** Image extensions the tree lists + the preview surface renders inline. Lowercased, no dot. */
 export const IMAGE_EXTS: ReadonlySet<string> = new Set([
@@ -85,7 +86,7 @@ export function isTreeListedName(name: string): boolean {
         ext === 'sheet' ||
         ext === 'yaml' ||
         ext === 'yml' ||
-        name.endsWith('.base.jsonl') ||
+        isBasePath(name) ||
         isImagePath(name) ||
         isPdfPath(name)
     )

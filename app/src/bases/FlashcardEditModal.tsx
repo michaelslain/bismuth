@@ -5,8 +5,8 @@ import ModalFooter from '../ui/ModalFooter'
 import ModalHeader from '../ui/ModalHeader'
 import SettingsField from '../ui/SettingsField'
 import SettingsGrid from '../ui/SettingsGrid'
-import { TextButton } from '../ui/TextButton'
-import { TextInput } from '../ui/TextInput'
+import TextButton from '../ui/TextButton'
+import TextInput from '../ui/TextInput'
 import styles from './FlashcardEditModal.module.css'
 
 export type FlashcardEditModalProps = {

@@ -10,7 +10,7 @@
 // (destructive tone), onClick (required), class.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent } from 'storybook/test'
-import { OptionRow } from './OptionRow'
+import OptionRow from './OptionRow'
 import RowList from './RowList'
 
 const meta = {

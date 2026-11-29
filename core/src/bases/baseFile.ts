@@ -13,6 +13,7 @@ import {
 } from '../frontmatter'
 import { flattenBaseViews } from './flattenViews'
 import { createError } from '../error'
+import { isRecord } from '../isRecord'
 
 export const BASE_EXT = '.base.jsonl'
 export type BaseFormat = 'jsonl' | 'md'
@@ -56,14 +57,10 @@ export function baseFormatOf(text: string): BaseFormat {
     return 'md'
 }
 
-function isPlainObject(v: unknown): v is Raw {
-    return !!v && typeof v === 'object' && !Array.isArray(v)
-}
-
 function parseObjectLine(line: string): Raw | null {
     try {
         const v = JSON.parse(line)
-        return isPlainObject(v) ? v : null
+        return isRecord(v) ? v : null
     } catch {
         return null
     }
@@ -72,7 +69,7 @@ function parseObjectLine(line: string): Raw | null {
 function safeYamlObject(text: string): Raw | null {
     try {
         const d = parseYaml(text)
-        return isPlainObject(d) ? d : null
+        return isRecord(d) ? d : null
     } catch {
         return null
     }
@@ -162,7 +159,7 @@ export function serializeBaseJsonl(
 /** Key-order-independent identity of a row, used to find a row's original line again. */
 function stableKey(note: Record<string, unknown>): string {
     return JSON.stringify(note, (_k, v) =>
-        isPlainObject(v)
+        isRecord(v)
             ? Object.fromEntries(
                   Object.entries(v).sort(([a], [b]) =>
                       a < b ? -1 : a > b ? 1 : 0,

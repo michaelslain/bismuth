@@ -2,6 +2,7 @@
 // Pure navigation maths for the book view: how big a page is in a pane, which layout the pane can
 // hold, which leaf stays on screen when the layout changes, and what a key press means. No
 // framework imports.
+import { clamp } from '../math'
 import {
     spreadFor,
     type BookLayout,
@@ -15,11 +16,6 @@ export const PAGE_ASPECT = 3 / 4
 /** A text page's width over height when the scans are no reading shape (a wide photo). */
 export const TEXT_PAGE_ASPECT = 2 / 3
 
-/** The shape of a text page: the scans' own when that is a reading page (portrait, 0.55 to 0.85),
- *  so switching between pages and text keeps the same sheet; else TEXT_PAGE_ASPECT. */
-export function readingAspect(scans: number): number {
-    return scans >= 0.55 && scans <= 0.85 ? scans : TEXT_PAGE_ASPECT
-}
 /** One odd photo cannot make a book unreadable: a page is never narrower or wider than this. */
 export const PAGE_ASPECT_MIN = 0.5
 export const PAGE_ASPECT_MAX = 1.6
@@ -27,7 +23,7 @@ export const PAGE_ASPECT_MAX = 1.6
 /** A page aspect kept inside [PAGE_ASPECT_MIN, PAGE_ASPECT_MAX]; the default when not a number. */
 export function clampAspect(aspect: number): number {
     if (!Number.isFinite(aspect) || aspect <= 0) return PAGE_ASPECT
-    return Math.min(PAGE_ASPECT_MAX, Math.max(PAGE_ASPECT_MIN, aspect))
+    return clamp(aspect, PAGE_ASPECT_MIN, PAGE_ASPECT_MAX)
 }
 
 export type BookFit = {

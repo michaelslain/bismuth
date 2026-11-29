@@ -44,6 +44,7 @@ import {
     type SynthRow,
     type SynthVault,
 } from './syntheticVault'
+import { argRaw } from './args'
 
 export const HAIKU = 'claude-haiku-5-5'
 export const ZEN_MODELS = ['opencode/glm-5.3-flash-free', 'opencode/deepseek-v4.1-flash-free']
@@ -483,17 +484,16 @@ export function formatSummary(rows: ReturnType<typeof summarize>): string {
 
 if (import.meta.main) {
     const argv = process.argv.slice(2)
-    const flag = (n: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined)
-    const outFlag = flag('--out')
+    const outFlag = argRaw('--out')
     if (!outFlag || (!argv.includes('--generate') && !argv.includes('--run'))) {
         console.error('usage: bun bench/syntheticEval.ts --generate --out <dir> [--notes 120] [--questions 60] [--concurrency n]\n       bun bench/syntheticEval.ts --run --out <dir> [--models a,b] [--arms none,references,junk,search] [--limit n] [--concurrency n]')
         process.exit(2)
     }
     const out = resolve(outFlag)
     mkdirSync(out, { recursive: true })
-    const concurrency = flag('--concurrency') ? Math.max(1, Number(flag('--concurrency'))) : judgePoolSize(cpus().length, totalmem())
+    const concurrency = argRaw('--concurrency') ? Math.max(1, Number(argRaw('--concurrency'))) : judgePoolSize(cpus().length, totalmem())
     if (argv.includes('--generate')) {
-        const { vault, problems, short } = await generateVault({ out, notes: Number(flag('--notes') ?? 120), questions: Number(flag('--questions') ?? 60), concurrency, timeoutMs: 180_000, ask: haikuAsk() })
+        const { vault, problems, short } = await generateVault({ out, notes: Number(argRaw('--notes') ?? 120), questions: Number(argRaw('--questions') ?? 60), concurrency, timeoutMs: 180_000, ask: haikuAsk() })
         writeFileSync(join(out, 'vault.json'), JSON.stringify(vault, null, 2))
         writeVaultFiles(out, vault)
         console.log(`${vault.notes.length} notes, ${vault.questions.length} questions -> ${out}/vault.json`)
@@ -501,14 +501,14 @@ if (import.meta.main) {
         if (problems.length) console.log(`problems:\n${problems.join('\n')}`)
     }
     if (argv.includes('--run')) {
-        const models = (flag('--models') ?? DEFAULT_MODELS.join(',')).split(',').filter(Boolean)
+        const models = (argRaw('--models') ?? DEFAULT_MODELS.join(',')).split(',').filter(Boolean)
         const bad = models.filter(m => m !== HAIKU && !ZEN_MODELS.includes(m))
         if (bad.length) {
             console.error(`unsupported model(s): ${bad.join(', ')}. Only ${[HAIKU, ...ZEN_MODELS].join(', ')}.`)
             process.exit(2)
         }
-        const arms = (flag('--arms') ?? SYNTH_ARMS.join(',')).split(',') as SynthArm[]
-        const summary = await runEval({ out, models, arms, limit: flag('--limit') ? Number(flag('--limit')) : null, concurrency, timeoutMs: 300_000, grade: haikuAsk() })
+        const arms = (argRaw('--arms') ?? SYNTH_ARMS.join(',')).split(',') as SynthArm[]
+        const summary = await runEval({ out, models, arms, limit: argRaw('--limit') ? Number(argRaw('--limit')) : null, concurrency, timeoutMs: 300_000, grade: haikuAsk() })
         console.log(formatSummary(summary))
     }
 }

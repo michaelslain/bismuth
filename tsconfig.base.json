@@ -1,8 +1,14 @@
 {
-  // Shared compiler options every workspace tsconfig extends. Options that are identical
-  // across all 7 workspaces (core/app/cli/mcp/memory/daemon/relay) live here; each workspace
-  // keeps only its own divergent bits (target/module/lib/jsx/include/etc.) in its tsconfig.
+  // Shared compiler options every workspace tsconfig extends. A workspace keeps only what
+  // differs from these: app (target/module/lib), cli (jsx), daemon (module Preserve and stricter
+  // flags), plus each one's `include`.
+  //
+  // TypeScript is pinned per workspace, not here: core/cli/mcp/memory/daemon on 7.0.2, app and
+  // relay on ~5.6.2, and the root keeps 5.6.3 for the language server (7.x ships no
+  // lib/tsserver.js). Every option below must mean the same on both major versions.
   "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "types": ["bun", "node"],

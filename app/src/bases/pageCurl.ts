@@ -7,12 +7,13 @@
 // and lies flat on its back beyond that. progress 0 = flat, 0.5 = free edge at the spine,
 // 1 = fully turned.
 
+import { clamp } from '../math'
+
 export type Direction = 'forward' | 'back'
 export type PageSize = { w: number; h: number }
 export type CurlInput = { pointer: { x: number; y: number }; page: PageSize; direction: Direction }
 export type CurlState = { progress: number; angle: number; radius: number; axisX: number }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const MAX_TILT = 0.45
 
 /** Radius of the bend: tight at the very start and end, fullest mid-turn. */

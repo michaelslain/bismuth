@@ -14,9 +14,9 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
 import type { JSX } from 'solid-js'
 import ViewBar, { Crumb } from './ViewBar'
-import { IconTextButton } from './IconTextButton'
+import IconTextButton from './IconTextButton'
 import BarTwin from './BarTwin'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 import BarLabel from './BarLabel'
 
 const meta = {

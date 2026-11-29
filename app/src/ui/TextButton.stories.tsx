@@ -6,7 +6,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import type { JSX } from 'solid-js'
 import { expect, userEvent, within } from 'storybook/test'
-import { TextButton } from './TextButton'
+import TextButton from './TextButton'
 
 const meta = {
     title: 'UI/TextButton',

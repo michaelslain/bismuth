@@ -32,4 +32,4 @@ curl -s localhost:8787/feedback -H 'content-type: application/json' \
 
 ## Deploy on Railway
 
-Create a service from this repo with root directory `services/feedback` and start command `bun run server.ts`. Set `RESEND_API_KEY` and `FEEDBACK_TO` (and optionally `FEEDBACK_FROM`) as service variables. Railway supplies `PORT`. The limiter keys on the first `x-forwarded-for` entry, which Railway's proxy sets.
+Create a service from this repo with root directory `services/feedback` and start command `bun run server.ts`. Set `RESEND_API_KEY` and `FEEDBACK_TO` (and optionally `FEEDBACK_FROM`) as service variables. Railway supplies `PORT`. The limiter keys on `X-Real-IP`, which Railway documents as the client's remote IP; without it, on the last `x-forwarded-for` entry (the one the proxy appends), then on the socket peer.

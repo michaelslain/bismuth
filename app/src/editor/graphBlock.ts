@@ -28,10 +28,11 @@ import {
 import { mountSolid, disposeSolid } from './solidWidget'
 import { EmbeddedGraph } from '../graph/EmbeddedGraph'
 import { numberedLine, codeLineNumberTheme } from './codeLineNumbers'
+import { fenceRanges } from './queryRanges'
 import { locateBlockIndex } from './blockLocate'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 
-const GRAPH_FENCE = /^```graph[ \t]*\n([\s\S]*?)\n```/gm
+const GRAPH_FENCE = 'graph'
 
 interface GraphRange {
     from: number
@@ -50,16 +51,7 @@ interface GraphLocation {
 /** All ```graph fences in the document, in order. Allocates a FRESH array of fresh
  *  objects on every call — never compare results across two calls by identity. */
 function graphRanges(state: EditorState): GraphRange[] {
-    const text = state.doc.toString()
-    const out: GraphRange[] = []
-    GRAPH_FENCE.lastIndex = 0
-    let m: RegExpExecArray | null
-    while ((m = GRAPH_FENCE.exec(text))) {
-        const from = m.index
-        const bodyFrom = from + m[0].indexOf('\n') + 1 // first char after the ```graph line
-        out.push({ from, to: from + m[0].length, bodyFrom, body: m[1] })
-    }
-    return out
+    return fenceRanges(state, GRAPH_FENCE)
 }
 
 // Toggle a graph block (by document-order index) between rendered and raw-editable.

@@ -3,7 +3,7 @@
 // current progress. Idle and error show buttons; every other phase shows one progress line.
 import { Show, type Component } from 'solid-js'
 import type { FreeAgentProgress } from '../../../core/src/freeAgent'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import Text from '../ui/Text'
 import ErrorText from '../ui/ErrorText'
 import { freeAgentLine } from './freeAgentClient'

@@ -10,7 +10,8 @@
 // still fall back to DEFAULT_PALETTE, since there is no DOM here to resolve the live theme from.
 import { writeFileSync } from 'node:fs'
 import type { CommandMap } from '../types'
-import { flag, bool, positionals, requireVault, fail, today, out } from '../args'
+import { flag, bool, positionals, requireVault, fail, out } from '../args'
+import { todayISO } from '../../../core/src/dates'
 import { readNote } from '../../../core/src/files'
 import { resolveSource } from '../../../core/src/bases/source'
 import { parseDocOrEmpty } from '../../../core/src/drawing/model'
@@ -162,7 +163,7 @@ async function run(args: string[]): Promise<void> {
     const deps: ExportDeps = {
         read: p => readNote(vault, p),
         resolveRows: spec =>
-            resolveSource(spec, { root: vault, today: today() }),
+            resolveSource(spec, { root: vault, today: todayISO() }),
         // Headless: drives real Chrome over CDP (core/src/render/htmlRaster.ts) against the
         // exact HTML the browser exporter itself produces — no running Bismuth, no fidelity
         // gap against the app's own export.

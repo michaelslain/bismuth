@@ -25,7 +25,7 @@ import {
     validatePropertyValue,
     declaredFormulas,
 } from '../../core/src/bases/properties'
-import { today } from './args'
+import { todayISO } from '../../core/src/dates'
 
 /** Recursively collect bases-expression parse failures out of a FilterNode (a bare
  *  string expr, or an and/or/not tree of them) — the same expressions `passesFilter`
@@ -313,7 +313,7 @@ export async function validateBaseText(
             const scoped = filterByPath(
                 await resolveBaseRows(
                     await resolveRefPath(vault, spec.from),
-                    { root: vault, today: today() },
+                    { root: vault, today: todayISO() },
                 ),
                 entries,
                 r => r.file.path,

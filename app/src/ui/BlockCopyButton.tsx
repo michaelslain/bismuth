@@ -6,7 +6,7 @@
 // It never moves the editor selection or reveals raw markup: the mousedown is cancelled and the
 // click stops at the button.
 import type { Component } from 'solid-js'
-import { IconButton } from './IconButton'
+import IconButton from './IconButton'
 import { copyText } from './copyText'
 import styles from './BlockCopyButton.module.css'
 

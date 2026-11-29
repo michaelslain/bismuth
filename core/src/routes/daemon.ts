@@ -31,11 +31,12 @@ import { installStatus, runSetup } from '../daemonInstall'
 import { pressButton, readButtonStates } from '../buttons/buttonState'
 import type { PressRequest } from '../buttons/buttonTypes'
 import { ok, error, type Handler, type RouteContext } from './context'
+import { ownerOnly } from './ownerOnly'
 
 export default function daemonRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { requestChannel, cfg } = ctx
+    const { cfg } = ctx
     return {
         // Daemon supervision. These read the shared machine-identity state files under the
         // daemon machine dir (BISMUTH_DAEMON_DIR, default ~/.bismuth/daemon) that the daemon
@@ -53,8 +54,7 @@ export default function daemonRoutes(
         // the daemon has not seeded it yet (the first-run intro names the daemon before its first
         // brain-start). A daemon file, not a vault note, so a READ route like the toggles below, and
         // owner-gated like them.
-        'POST /daemon/name': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/name': ownerOnly(ctx, async req => {
             const { name } = (await req.json()) as { name?: unknown }
             if (typeof name !== 'string' || !name.trim())
                 return error('name must be a non-empty string', 400)
@@ -64,7 +64,7 @@ export default function daemonRoutes(
                     name,
                 ),
             })
-        },
+        }),
 
         'GET /daemon/devices': async (_, __) => {
             return ok(listDevices())
@@ -132,8 +132,7 @@ export default function daemonRoutes(
         // `bismuth daemon cron|process create` CLI (core's createCron/createProcess). The
         // daemon itself never calls these routes — it acts on its own files directly and,
         // for anything vault-facing, through the headless CLI — so gating loses it nothing.
-        'POST /daemon/cron/toggle': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/cron/toggle': ownerOnly(ctx, async req => {
             const { name, enabled } = (await req.json()) as {
                 name?: string
                 enabled?: boolean
@@ -146,18 +145,16 @@ export default function daemonRoutes(
                 return error('missing name/enabled', 400)
             setCronEnabled(name, enabled, vaultDaemonDir(cfg.vault))
             return ok({ ok: true })
-        },
+        }),
 
-        'POST /daemon/cron/run': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/cron/run': ownerOnly(ctx, async req => {
             const { name } = (await req.json()) as { name?: string }
             if (!name) return error('missing name', 400)
             runCron(name, vaultDaemonDir(cfg.vault))
             return ok({ ok: true })
-        },
+        }),
 
-        'POST /daemon/process/toggle': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/process/toggle': ownerOnly(ctx, async req => {
             const { name, enabled } = (await req.json()) as {
                 name?: string
                 enabled?: boolean
@@ -170,24 +167,22 @@ export default function daemonRoutes(
                 return error('missing name/enabled', 400)
             setProcessEnabled(name, enabled, vaultDaemonDir(cfg.vault))
             return ok({ ok: true })
-        },
+        }),
 
         // Delete a cron/process definition. Response `{ ok: true }`. Unknown name → 404; a
         // running cron → 409 (EBUSY) via the dispatch catch, same as the routes above.
-        'POST /daemon/cron/delete': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/cron/delete': ownerOnly(ctx, async req => {
             const { name } = (await req.json()) as { name?: string }
             if (typeof name !== 'string' || !name)
                 return error('missing name', 400)
             deleteCron(name, vaultDaemonDir(cfg.vault))
             return ok({ ok: true })
-        },
+        }),
 
         // One event out of the activity log (the daemon page's `[x]` on a log row). The body names
         // the event's day file and its identifying fields; the reply carries the removed `line` for
         // the undo. 404 when no line matches.
-        'POST /daemon/logs/delete': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/logs/delete': ownerOnly(ctx, async req => {
             const b = (await req.json()) as Record<string, unknown>
             const str = (k: string) =>
                 typeof b[k] === 'string' ? (b[k] as string) : ''
@@ -204,28 +199,26 @@ export default function daemonRoutes(
             return removed === null
                 ? error('no such log entry', 404)
                 : ok({ ok: true, line: removed })
-        },
+        }),
 
         // The undo of `POST /daemon/logs/delete`: the removed `line` goes back into its day `file`
         // in time order. 400 when the line is not an event or the file name is not a day file.
-        'POST /daemon/logs/restore': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/logs/restore': ownerOnly(ctx, async req => {
             const b = (await req.json()) as { file?: unknown; line?: unknown }
             if (typeof b.file !== 'string' || typeof b.line !== 'string')
                 return error('missing file or line', 400)
             return restoreActivityEntry(vaultDaemonDir(cfg.vault), b.file, b.line)
                 ? ok({ ok: true })
                 : error('not a log entry', 400)
-        },
+        }),
 
-        'POST /daemon/process/delete': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/process/delete': ownerOnly(ctx, async req => {
             const { name } = (await req.json()) as { name?: string }
             if (typeof name !== 'string' || !name)
                 return error('missing name', 400)
             deleteProcess(name, vaultDaemonDir(cfg.vault))
             return ok({ ok: true })
-        },
+        }),
 
         // The daemon "inbox": pages the daemon authored under .daemon/pages/*.md asking the user to
         // approve/dismiss an action (see core/src/daemonPages.ts). Read-only despite the GC side
@@ -274,8 +267,7 @@ export default function daemonRoutes(
         // (core/src/buttons/buttonState.ts). Refusals are a 200 `{ ok: false, reason }`. Owner-gated:
         // CORS is `*`, and a press runs a daemon prompt. Like /daemon/pages/resolve it writes only
         // under .daemon, so it rides the READ table.
-        'POST /buttons/press': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /buttons/press': ownerOnly(ctx, async req => {
             const b = (await req.json()) as Partial<PressRequest> | null
             const host = b?.host
             const validHost =
@@ -299,12 +291,11 @@ export default function daemonRoutes(
                     index: b.index!,
                 }),
             )
-        },
+        }),
 
         // The stored states of buttons by key (`{ [key]: ButtonState }`; idle keys are absent).
         // A read, polled by the button rows. Owner-gated: it returns prompts and daemon results.
-        'POST /buttons/states': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /buttons/states': ownerOnly(ctx, async req => {
             const { keys } = (await req.json()) as { keys?: unknown }
             if (
                 !Array.isArray(keys) ||
@@ -312,7 +303,7 @@ export default function daemonRoutes(
             )
                 return error('missing keys', 400)
             return ok(readButtonStates(cfg.vault, keys as string[]))
-        },
+        }),
 
         // Belt-and-suspenders client escape hatch (plan §5): force the sidecar to "failed" with no
         // daemon involvement, for a page stuck "working" implausibly long (the daemon process died
@@ -328,14 +319,13 @@ export default function daemonRoutes(
         // (archivePage). Structural, but the watcher already bumps `tree` for a .daemon/pages
         // change (DAEMON_PAGE_RE) and the frontend re-polls, so it rides the READ table like the
         // routes above. Owner-gated: CORS is `*`, so any local page could otherwise delete it.
-        'POST /daemon/pages/archive': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /daemon/pages/archive': ownerOnly(ctx, async req => {
             const { path } = (await req.json()) as { path?: string }
             if (typeof path !== 'string' || !path)
                 return error('missing path', 400)
             archivePage(cfg.vault, path)
             return ok({ ok: true })
-        },
+        }),
     }
 }
 

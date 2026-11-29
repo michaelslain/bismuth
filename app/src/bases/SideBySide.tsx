@@ -3,6 +3,7 @@
 // loader nor the transcript: a row brings its own image and text through render functions.
 import { For, Show, createEffect, createSignal, on, onCleanup, type Component, type JSX } from 'solid-js'
 import styles from './SideBySide.module.css'
+import { clamp01 } from '../math'
 
 export type SideBySideRow = {
     key: string
@@ -44,7 +45,7 @@ const SideBySide: Component<SideBySideProps> = props => {
         cur ??= els[els.length - 1]
         if (!cur) return
         const r = cur.getBoundingClientRect()
-        const frac = r.height > 0 ? Math.min(1, Math.max(0, (top - r.top) / r.height)) : 0
+        const frac = r.height > 0 ? clamp01((top - r.top) / r.height) : 0
         props.onAt?.({ key: cur.dataset.rowKey!, frac })
     }
 

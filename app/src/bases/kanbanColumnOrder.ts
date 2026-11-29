@@ -4,6 +4,8 @@
 // index drives both the between-columns placeholder shown during the drag AND the persisted order
 // on drop — so what the user sees is exactly where the column goes.
 
+import { clamp } from '../math'
+
 /** The insertion index the dragged column (`from`) lands at, expressed among the OTHER columns
  *  (i.e. `keys` with `from` removed). `over` is the hovered column's key; `after` drops it into the
  *  slot to the RIGHT of `over`. Returns a value in `[0, others.length]`.
@@ -21,7 +23,7 @@ export function columnDropIndex(
 ): number {
     const others = keys.filter(k => k !== from)
     if (over === null || over === from) {
-        return Math.min(others.length, Math.max(0, keys.indexOf(from)))
+        return clamp(keys.indexOf(from), 0, others.length)
     }
     let ti = others.indexOf(over)
     if (ti < 0) return others.length

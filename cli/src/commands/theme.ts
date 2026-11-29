@@ -3,6 +3,7 @@
 import type { CommandMap } from '../types'
 import {
     out,
+    outFailing,
     flag,
     bool,
     fail,
@@ -256,13 +257,13 @@ export const commands: CommandMap = {
             const ok = !parsed.some(p =>
                 p.diagnostics.some(d => d.severity === 'error'),
             )
-            out({ ok, results }, args)
+            if (ok) out({ ok, results }, args)
+            else outFailing({ ok, results }, args)
             if (!ok) {
                 for (const p of parsed)
                     for (const d of p.diagnostics)
                         if (d.severity === 'error')
                             console.error(`${p.name}: ${d.message}`)
-                process.exit(1)
             }
         },
     },

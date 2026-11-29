@@ -15,8 +15,8 @@ import {
     parseJsonFlag,
     positionals,
     requireVault,
-    today,
 } from '../args'
+import { todayISO } from '../../../core/src/dates'
 import {
     createEntry,
     deleteEntry,
@@ -54,6 +54,7 @@ import {
     manifestKey,
     rekeyBaseSyncUnlocked,
 } from '../../../core/src/gcal/manifest'
+import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
 import { withSyncLock } from '../../../core/src/gcal/lock'
 import { resolveBasePath, normalizeVaultPath } from '../baseResolve'
 import {
@@ -262,7 +263,7 @@ export const commands: CommandMap = {
                 : filterByPath(
                       await resolveBaseRows(path, {
                           root: vault,
-                          today: today(),
+                          today: todayISO(),
                       }),
                       entries,
                       r => r.file.path,
@@ -286,7 +287,7 @@ export const commands: CommandMap = {
                     payload.metrics = metricResults(
                         flatRows,
                         result.view,
-                        today(),
+                        todayISO(),
                     )
                 out(payload, args)
                 return
@@ -333,7 +334,7 @@ export const commands: CommandMap = {
             const resolved = filterByPath(
                 await resolveSource(spec, {
                     root: vault,
-                    today: today(),
+                    today: todayISO(),
                 }),
                 entries,
                 r => r.file.path,
@@ -524,7 +525,7 @@ export const commands: CommandMap = {
                     // next sync starts with no links and duplicates every event on Google. The
                     // bare legacy key is claimed only by the installed app, exactly as core's
                     // sync does.
-                    const claimLegacy = !!process.env.BISMUTH_APP_PATH
+                    const claimLegacy = claimsLegacySyncKey()
                     const oldKey = manifestKey(vault, from)
                     const peek = readManifest()
                     const linked = !!(
@@ -620,7 +621,7 @@ export const commands: CommandMap = {
             }> = []
             const skipped: Array<{ file: string; error: string }> = []
             let changed = 0
-            const todayIso = today()
+            const todayIso = todayISO()
             // Each file's read/migrate/write is its own try/catch, exactly like `task
             // migrate` — one unreadable file cannot abort the run and leave the vault
             // half migrated.

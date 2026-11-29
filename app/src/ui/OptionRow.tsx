@@ -53,4 +53,3 @@ const OptionRow: Component<OptionRowProps> = props => (
 )
 
 export default OptionRow
-export { OptionRow }

@@ -6,7 +6,7 @@ import { Show, type Component } from 'solid-js'
 import type { TranscribePageState } from '../../../core/src/transcribeJobTypes'
 import type { TranscriptEngine } from '../../../core/src/transcript'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import styles from './PageStatus.module.css'
 
 export type PageStatusProps = {

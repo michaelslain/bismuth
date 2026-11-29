@@ -15,7 +15,8 @@
 // does not count.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { gitCommonDir } from './testLock'
 
 /** `fast`: typecheck + the fast tests (BISMUTH_FAST_TESTS=1). `full`: typecheck + every test.
  *  A full pass counts as a fast pass. */
@@ -38,13 +39,7 @@ function git(args: string[]): { ok: boolean; out: string } {
 }
 
 export function cacheFile(cwd = process.cwd()): string {
-    const r = spawnSync('git', ['rev-parse', '--git-common-dir'], {
-        cwd,
-        encoding: 'utf8',
-    })
-    const common = r.stdout.trim() || '.git'
-    const abs = isAbsolute(common) ? common : resolve(cwd, common)
-    return join(abs, 'bismuth-gate', 'passes.jsonl')
+    return join(gitCommonDir(cwd), 'bismuth-gate', 'passes.jsonl')
 }
 
 export function readPasses(file = cacheFile()): PassRecord[] {

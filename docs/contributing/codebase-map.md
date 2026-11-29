@@ -52,7 +52,7 @@ Find the change in the table, then follow its steps in the section below. A test
 
 1. Add a `'GET /path'` handler to the default factory in `core/src/routes/<area>.ts`. A write goes in that file's `<area>MutatingRoutes` factory, wrapped in `ctx.mutatingHandler(run, pathOf)`, where `pathOf` returns the written path so the watcher drops its own echo.
 2. For a new area, create the file with a default `(ctx: RouteContext) => Record<string, Handler>` factory and spread it into `routes` (and any `xMutatingRoutes` into `mutatingRoutes`) in `core/src/server.ts`.
-3. Add the route key to `EXPECTED` in `core/src/routes/routeTable.test.ts`.
+3. Add the route key to `EXPECTED` in `core/test/routes/routeTable.test.ts`.
 4. Call it from `app/src/api.ts`, and document it in `docs/api/http-reference.md`.
 5. To make it work on iPad and iOS, handle it in `dispatch` in `core/src/localBackend.ts`. A route that function does not handle answers 501 on mobile.
 
@@ -138,7 +138,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 
 | Area | Modules |
 |---|---|
-| HTTP server and change feed | `server.ts` (the only Bun server), `sse.ts`, `asyncCache.ts`, `changeClassifier.ts`, `selfWriteMarks.ts`, `watchSkip.ts`, `liveWatch.ts`, `error.ts` |
+| HTTP server and change feed | `server.ts` (the only Bun server; `server/` holds its parts, below), `sse.ts`, `asyncCache.ts`, `changeClassifier.ts`, `selfWriteMarks.ts`, `watchSkip.ts`, `liveWatch.ts`, `error.ts` |
 | Graph and layout | `graph.ts` (types), `engine.ts`, `vault.ts`, `memory.ts`, `graphBuilder.ts`, `graphBlock.ts`, `community.ts`, `layout.ts`, `layout-cache.ts`, `layoutRunner.ts`, `layoutWorker.ts`, `layoutCompute.ts`, `brainCompose.ts`, `linkTarget.ts` |
 | Files and notes | `files.ts` (I/O and path-traversal rejection), `fileAccess.ts`, `fileKinds.ts`, `pathUtils.ts`, `frontmatter.ts`, `wikilinks.ts`, `tags.ts`, `templates.ts`, `dailyNote.ts`, `search.ts`, `replace.ts`, `backup.ts`, `scratchNotes.ts` |
 | Settings and UI contracts | `settings.ts`, `settingsSerialize.ts`, `commands.ts`, `keybindings.ts`, `statusBar*.ts`, `shellLayout.ts` |
@@ -148,13 +148,15 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Daemon read window | `daemon.ts`, `daemonGraph.ts`, `daemonState.ts`, `daemonViz.ts`, `daemonInstall.ts`, `daemonActivity.ts`, `daemonPages.ts`, `serviceUnit.ts` |
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
-| Chat, agents and terminal | `chat.ts`, `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
+| Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
 | Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `selfUpdate.ts`, `openFolder.ts`, `runRegistry.ts`, `ownerToken.ts` |
 | Mobile | `localBackend.ts`, the in-process backend used where no HTTP server can run |
 
 | Subdirectory | Holds | Open first |
 |---|---|---|
-| `core/src/routes/` | One route factory per area: `vault`, `graph`, `settings`, `bases`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `memory`, `system`, plus `context.ts` | `context.ts` |
+| `core/src/server/` | The parts of `createServer`: WebSocket handling, route dispatch, change invalidation (`classifyVault`, `bumpVersion`), the vault watchers, the deny-list memo, `mutatingHandler`, the Google sync ticker, daemon-noise filtering and the base index the watcher classifies against | `dispatch.ts`, `invalidation.ts` |
+| `core/src/routes/` | One route factory per area: `vault`, `graph`, `settings`, `bases`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `memory`, `system`, plus `context.ts` and `ownerOnly.ts`, the one wrapper that refuses a route to a request off the owner channel | `context.ts` |
+| `core/src/chat/` | A Claude chat's parts: frames, the session registry, SDK-to-frame translation, history, `spawnChatQuery`, `captureToMemory` and the system prompt | `spawn.ts` |
 | `core/src/bases/` | The Bases engine: lexer, parser, evaluator, filters, functions, sources, query, chart data, task rows, and the base file format (`baseFile.ts`: `.base.jsonl` and markdown read and write) | `query.ts`, `baseFile.ts` |
 | `core/src/obsidianImport/` | The Obsidian importer behind `bismuth import obsidian`: one pure step per area (settings, tags, links, bases, tasks, flashcards, scan) over the vault's text, plus the report; `cli/src/obsidianImport.ts` does the copy, writes and validation | `types.ts`, `bases.ts` |
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
@@ -167,7 +169,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/doctor/` | `bismuth doctor`: sections, runner and the fix routes | `run.ts` |
 | `core/src/render/` | Headless Chrome launcher and HTML rasterising, shared with `bench/` and export | `chromeSession.ts` |
 
-`core/test/` mirrors `core/src/`; its subdirectories are `bases/`, `srs/`, `drawing/`, `schema/`, `gcal/`, `theme/`, `chatProviders/`, `agentBackends/`, `doctor/`, `render/`, `upgrade/`, `support/` and `fixtures/`. See [Testing](testing.md#where-do-tests-live).
+`core/test/` mirrors `core/src/`, with no tests left in `core/src/`; its subdirectories are `bases/`, `routes/`, `srs/`, `drawing/`, `schema/`, `gcal/`, `theme/`, `chatProviders/`, `agentBackends/`, `doctor/`, `render/`, `upgrade/`, `support/` and `fixtures/`. See [Testing](testing.md#where-do-tests-live).
 
 ## What is in `app/`?
 
@@ -200,9 +202,10 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 |---|---|---|
 | `shell/` | The slot-driven app chrome: frame, top strip, tab rail, sidebar, status bar | `AppFrame.tsx` |
 | `ui/` | The primitives (`Text`, `Heading`, `Button` family, `Modal`, `Field`, `ViewBar` (a pane's toolbar) …), `ascii/`, `popover/`, `gallery/`, and the `_*` story fixtures | `Text.tsx` |
-| `editor/` | The CodeMirror extension set for notes: live preview, tables, tasks, query blocks, ink, completion | `livePreview.ts` |
+| `app/` | Boot logic that `App.tsx` calls: the vault path, fullscreen watch, chat tab providers, task-migration report, file and context-menu event registration, native drop, window controls. The window's `keydown` handler stays in `App.tsx` | `useVaultPath.ts` |
+| `editor/` | The CodeMirror extension set for notes: live preview, tables, tasks, query blocks, ink, completion. `livePreview/` holds one builder per markdown construct plus the theme slices, `tableWidget/` the table's selection, geometry, reorder and resize, `ink/` the ink overlay's geometry, blocks, session and paint | `livePreview.ts` |
 | `milkdown/` | The Milkdown WYSIWYG bridge used by `ui/MilkdownField.tsx` | `milkdownEditor.ts` |
-| `bases/` | The Bases layout renderers, editors and `BaseView.tsx`, which owns the pane's single toolbar (`ViewBar`) | `BaseView.tsx`, `ViewRenderer.tsx` |
+| `bases/` | The Bases layout renderers, editors and `BaseView.tsx`, which owns the pane's single toolbar (`ViewBar`); `book/` holds the book layout's page-sorter save, text scale and leaf navigation | `BaseView.tsx`, `ViewRenderer.tsx` |
 | `calendar/` | Calendar state, `EventStore`, and the calendar and task-calendar components | `state.ts` |
 | `graph/` | The ASCII graph renderer, camera, layers and label selection | `graphRenderer.ts` |
 | `chat/` | The chat UI and `chatSessions.ts`, the registry that keeps each chat's socket and transcript alive | `chatSessions.ts` |
@@ -230,7 +233,7 @@ Component files are PascalCase with a colocated `.module.css` and `.stories.tsx`
 | `cli/src/` | The dispatcher (`index.ts`, longest-match over the registry), argument helpers (`args.ts`), the loopback HTTP helper (`http.ts`), `semantic.ts` (CLI semantic queries: `search` asks the vault's running core over `POST /search/hybrid` and `map --around` over `POST /search/semantic`, else queries in process) | `index.ts` |
 | `mcp/src/` | `server.ts` (tool list and dispatch), `docs.ts` (index, search and read of `docs/`), `cli.ts` (the CLI bridge), `memory.ts` and `daemon.ts` (daemon-gated tools), `instructions.ts` (the server instructions), `cliTwins.ts` | `server.ts` |
 | `memory/src/` | `graph.ts` (note CRUD, frontmatter, backlinks), `search.ts` and `rank.ts` (BM25), `recall.ts` and `pack.ts` (prompt to injected block), `query.ts`, `transcript.ts` | `index.ts` |
-| `daemon/src/daemon/` | The runtime: `cron.ts`, `process.ts`, `fileWatch.ts`, `pages.ts`, `session.ts`, `codexSession.ts`, `seeds.ts`, `persona.ts`, `defaultCrons.ts` | `index.ts` |
+| `daemon/src/daemon/` | The runtime: `cron.ts` (with `cronPrompt.ts` building a cron's prompt and `triggers.ts` draining its triggers), `process.ts`, `fileWatch.ts`, `pages.ts`, `session.ts`, `codexSession.ts`, `seeds.ts`, `persona.ts`, `defaultCrons.ts` | `index.ts` |
 | `daemon/src/lib/` | Machine plumbing: `config.ts`, `registry.ts` (which vaults run), `owner.ts` and `device.ts` (multi-device ownership), `activityLog.ts`, `writeQueue.ts`, `vaultSettings.ts` | `config.ts` |
 | `relay/bin/` | One script per Claude Code hook (`session-start-hook.ts`, `recall-hook.ts`, `tool-batch-hook.ts`, `subagent-*-hook.ts`, `session-end-hook.ts`) and `wrap.ts` for backends without hooks | `hooks/hooks.json` |
 | `relay/shim/` | Shell shims that make a bare `claude` load the plugin inside app terminals | `shim/zdotdir/.zshrc` |
@@ -241,4 +244,4 @@ The guides an agent reads before a task are plain pages in `docs/`: `docs/bases/
 The trigger to read one is `SERVER_INSTRUCTIONS` in `mcp/src/instructions.ts`, which every MCP client receives before its first tool call; a new guide is a docs page plus one line there.
 `core/test/guides.test.ts` and `cli/test/guideCommands.test.ts` keep the guides honest, as [Testing](testing.md#which-guard-tests-fail-when-a-change-is-incomplete) lists.
 
-Source: `package.json`, `core/src/server.ts`, `core/src/routes/context.ts`, `core/src/graph.ts`, `core/src/bases/types.ts`, `core/src/schema/settingsSchema.ts`, `app/src/PaneContent.tsx`, `cli/src/registry.ts`, `mcp/src/server.ts`
+Source: `package.json`, `core/src/server.ts`, `core/src/server/`, `core/src/chat/`, `app/src/app/`, `core/src/routes/context.ts`, `core/src/graph.ts`, `core/src/bases/types.ts`, `core/src/schema/settingsSchema.ts`, `app/src/PaneContent.tsx`, `cli/src/registry.ts`, `mcp/src/server.ts`

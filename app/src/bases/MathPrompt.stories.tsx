@@ -4,7 +4,7 @@ import { createSignal, Show } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import MathPrompt, { estimate } from './MathPrompt'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'Bases/MathPrompt',

@@ -78,6 +78,10 @@ Images and PDFs take ink with the same toggle key and toolbar, but the strokes l
 | Piece | File |
 |---|---|
 | Overlay component, mounted by `Editor.tsx` for `.md` buffers (not `.settings`) | `app/src/editor/InkOverlay.tsx` |
+| Op and selection types, stroke hit-testing, handle geometry | `app/src/editor/ink/inkGeometry.ts` |
+| Painted fence blocks and the seam table read from the editor view | `app/src/editor/ink/inkBlocks.ts` |
+| Op log to document text, and pending erases carried across a foreign change | `app/src/editor/ink/inkSession.ts` |
+| Lasso and selection chrome painted on the canvas | `app/src/editor/ink/inkPaint.ts` |
 | Fence scan, read and write; free of CodeMirror and DOM imports | `core/src/drawing/drawBlocks.ts` |
 | Stroke payload codec (version byte, deflate, base64) | `core/src/drawing/inkCodec.ts` |
 | Stroke-to-markdown commit planner (cut at seams, choose the owning fence) | `app/src/editor/inkCommit.ts` |
@@ -106,7 +110,7 @@ Strokes are captured by the same state machine as a `.draw` page: pressure or ve
 
 A stroke is not a document transaction. Strokes and erases accumulate in a session op log and land as one transaction, debounced by `COMMIT_DELAY` (500 ms) and flushed on draw-mode exit, note switch, window blur and unmount. Every ink transaction carries `Transaction.addToHistory.of(false)`, so editor undo never touches ink. The ink undo stack lives inside `InkOverlay.tsx`; it does not use the `.draw` store, whose snapshots could restore a state from before your typing. It is cleared on draw-mode exit and on any document change the overlay did not make.
 
-A pending op must survive edits made during the debounce window by the daemon, the CLI, a second window or the autosave normalizer. An erase therefore carries a `StrokeRef`: a line number remapped through every document change (`inkRemap.ts`, called from the update listener) plus the stroke itself, from which the index is re-derived at flush. `planCommit`, `planErase`, `planStrokeEdit` and `planReorder` return a `Plan`, either `{ ok: true, text }` or `{ ok: false, reason }`. `flushNow` applies the ops against the live document before emptying the log, and an op that cannot be resolved against the document is dropped with a console warning, never applied to a guess.
+A pending op must survive edits made during the debounce window by the daemon, the CLI, a second window or the autosave normalizer. An erase therefore carries a `StrokeRef`: a line number remapped through every document change (`inkRemap.ts`, applied to the op log by `remapOps` in `ink/inkSession.ts` from the update listener) plus the stroke itself, from which the index is re-derived at flush. `planCommit`, `planErase`, `planStrokeEdit` and `planReorder` return a `Plan`, either `{ ok: true, text }` or `{ ok: false, reason }`. `flushNow` applies the ops against the live document before emptying the log, and an op that cannot be resolved against the document is dropped with a console warning, never applied to a guess.
 
 ### Coordinates
 
@@ -133,4 +137,4 @@ Regression coverage: `inkCommit.test.ts` (pure text-to-text plans, including the
 
 `kindForTarget` in `app/src/editor/embedSpec.ts` returns `null` for the `.draw` extension, so `![[Sketch.draw]]` is not an embed and stays as plain text. A stroke commit is an ordinary note write, classified, cached and indexed like typing, and a note's ink needs no handling on rename, move or delete beyond the note itself.
 
-Source: `core/src/drawing/drawBlocks.ts`, `core/src/drawing/inkCodec.ts`, `core/src/drawing/model.ts`, `core/src/drawing/render2d.ts`, `core/src/keybindings.ts`, `app/src/editor/InkOverlay.tsx`, `app/src/editor/inkCommit.ts`, `app/src/editor/inkRemap.ts`, `app/src/editor/drawBlock.ts`, `app/src/editor/drawBlockGeometry.ts`, `app/src/editor/drawScrollSpace.ts`, `app/src/editor/embedSpec.ts`, `app/src/export/inkHtml.ts`, `app/src/Editor.tsx`
+Source: `core/src/drawing/drawBlocks.ts`, `core/src/drawing/inkCodec.ts`, `core/src/drawing/model.ts`, `core/src/drawing/render2d.ts`, `core/src/keybindings.ts`, `app/src/editor/InkOverlay.tsx`, `app/src/editor/ink/inkGeometry.ts`, `app/src/editor/ink/inkBlocks.ts`, `app/src/editor/ink/inkSession.ts`, `app/src/editor/ink/inkPaint.ts`, `app/src/editor/inkCommit.ts`, `app/src/editor/inkRemap.ts`, `app/src/editor/drawBlock.ts`, `app/src/editor/drawBlockGeometry.ts`, `app/src/editor/drawScrollSpace.ts`, `app/src/editor/embedSpec.ts`, `app/src/export/inkHtml.ts`, `app/src/Editor.tsx`

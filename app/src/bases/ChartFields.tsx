@@ -1,6 +1,6 @@
 import { Show, type Component } from 'solid-js'
 import Select from '../ui/Select'
-import { TextInput } from '../ui/TextInput'
+import TextInput from '../ui/TextInput'
 import SettingsGrid from '../ui/SettingsGrid'
 import SettingsField from '../ui/SettingsField'
 import type { ViewType } from '../../../core/src/bases/types'

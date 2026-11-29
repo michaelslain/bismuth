@@ -91,7 +91,7 @@ describe('oneButtonGuard pure detectors', () => {
     })
 
     it("importsButtonBase matches an import of '../ui/Button'", () => {
-        expect(importsButtonBase("import { Button } from '../ui/Button'")).toBe(true)
+        expect(importsButtonBase("import Button from '../ui/Button'")).toBe(true)
     })
 
     it("importsButtonBase matches an import of './Button.tsx'", () => {

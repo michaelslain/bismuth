@@ -39,23 +39,24 @@ import {
     appendToCell,
     moveRow,
     moveColumn,
-    reorderDropIndex,
-    reorderFinalIndex,
     moveInArray,
     type MergeRegion,
     normalizeMergeRegions,
     coveredCells,
     mergeContaining,
-    rectFromCells,
     addMergeRegion,
     removeMergeAt,
 } from './tableModel'
+import { frozenColumnsWidth } from './tableResizeDrag'
+import { clamp } from '../math'
+import { createTableSelection } from './tableWidget/selection'
+import { createTableBoundaries } from './tableWidget/geometry'
+import { createColumnResize } from './tableWidget/resize'
 import {
-    createResizeDrag,
-    autoScrollDelta,
-    frozenColumnsWidth,
-    type ResizeDrag,
-} from './tableResizeDrag'
+    buildReorderGrips,
+    createReorder,
+    installGripReveal,
+} from './tableWidget/reorder'
 // CodeMirror's document `Text` — aliased so it never shadows the DOM `Text` node type used by
 // the find-highlight text-node walk below.
 import type { Text as CMText } from '@codemirror/state'
@@ -280,21 +281,6 @@ type TableMenuItem = {
     disabled?: boolean
     separatorBefore?: boolean
 }
-
-// The standard 2×3-dot drag-grip glyph (Lucide `grip-horizontal` / `grip-vertical`), inlined as
-// static SVG markup rather than imported from the icon registry (#69): the registry's icon element
-// is a Solid `.tsx` module that bun's headless test transform can't compile, and this widget's own
-// unit tests import this file directly — so an inline string keeps the module test-safe. `stroke:
-// currentColor` lets the grip take its color from CSS. A COLUMN grip (a horizontal tab above the
-// header) uses the horizontal glyph; a ROW grip (a vertical tab at the row's left) the vertical one.
-const GRIP_SVG_ATTRS =
-    'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
-const GRIP_HORIZONTAL_SVG =
-    `<svg ${GRIP_SVG_ATTRS}><circle cx="5" cy="9" r="1"/><circle cx="12" cy="9" r="1"/><circle cx="19" cy="9" r="1"/>` +
-    `<circle cx="5" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="19" cy="15" r="1"/></svg>`
-const GRIP_VERTICAL_SVG =
-    `<svg ${GRIP_SVG_ATTRS}><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/>` +
-    `<circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>`
 
 /** Build a `+` edge bar (add row / add column). Fires `onTrigger` on mousedown without
  *  moving the editor selection or losing cell focus. */
@@ -1087,12 +1073,8 @@ export class TableWidget extends WidgetType {
         // A grid of the cell elements (by [r][c]) so merge application, drag-reorder, and selection can
         // reach any cell without a DOM query per lookup.
         const cellEls: HTMLElement[][] = []
-        // Shift-click multi-select state (the rectangle a merge acts on). `selAnchor` is the last
-        // plainly-clicked cell; `selFocus` the shift-clicked corner. Transient to this widget instance.
-        let selAnchor: { r: number; c: number } | null = null
-        let selFocus: { r: number; c: number } | null = null
-        const cellAt = (r: number, c: number): HTMLElement | undefined =>
-            cellEls[r]?.[c]
+        // Shift-click multi-select (the rectangle a merge acts on); see tableWidget/selection.ts.
+        const selection = createTableSelection(cellEls, () => refreshGrips())
 
         // A <col> per column carries explicit drag-resize widths without touching the
         // contenteditable cells (which rewrite their own content on focus and would drop a
@@ -1189,9 +1171,7 @@ export class TableWidget extends WidgetType {
                     if (me.button === 0 && me.shiftKey) {
                         e.preventDefault()
                         e.stopPropagation()
-                        if (!selAnchor) selAnchor = { r, c }
-                        selFocus = { r, c }
-                        paintSelection()
+                        selection.extendTo(r, c)
                         return
                     }
                     // Already editing → let the nested editor handle its own clicks (drag-select, caret).
@@ -1228,12 +1208,7 @@ export class TableWidget extends WidgetType {
                     }
                     // A plain click clears any shift-selection and records this cell as the anchor for a
                     // subsequent shift+click.
-                    if (selAnchor || selFocus) {
-                        selAnchor = null
-                        selFocus = null
-                        paintSelection()
-                    }
-                    selAnchor = { r, c }
+                    selection.anchorAt(r, c)
                     // Enter edit mode from the display face: stop CM moving its own selection to the (atomic)
                     // widget boundary, and mount the nested editor with the caret at the click point. The
                     // editor focuses with preventScroll so this never yanks the viewport (#50).
@@ -1290,22 +1265,9 @@ export class TableWidget extends WidgetType {
         }
         applyMerges(merges)
 
-        // Paint the current shift-selection rectangle (a `.cm-td-selected` class per selected cell).
         // Reveal the reorder grip of any hovered OR selected column/row (#69); assigned its real body
-        // once the grips + boundary helpers exist (below), forward-declared so paintSelection can call it.
+        // once the grips + boundary helpers exist (below), forward-declared so the selection can call it.
         let refreshGrips: () => void = () => {}
-        const paintSelection = (): void => {
-            for (const rowArr of cellEls)
-                for (const el of rowArr) el?.classList.remove('cm-td-selected')
-            if (selAnchor && selFocus) {
-                const rect = rectFromCells(selAnchor, selFocus)
-                for (let r = rect.r; r < rect.r + rect.rowSpan; r++) {
-                    for (let c = rect.c; c < rect.c + rect.colSpan; c++)
-                        cellAt(r, c)?.classList.add('cm-td-selected')
-                }
-            }
-            refreshGrips()
-        }
 
         // ── Compact / infinity toggles (#62) ───────────────────────────────────────────────────────
         // A hover toolbar at the table's top-right with two persisted toggles: `∞` extends the table
@@ -1448,10 +1410,7 @@ export class TableWidget extends WidgetType {
         const mergeMenuItems = (r: number, c: number): TableMenuItem[] => {
             const out: TableMenuItem[] = []
             const cur = (root as WrapWithMerges)._merges ?? merges
-            const sel =
-                selAnchor && selFocus
-                    ? rectFromCells(selAnchor, selFocus)
-                    : null
+            const sel = selection.rect()
             const canMerge =
                 !!sel && (sel.rowSpan > 1 || sel.colSpan > 1) && sel.r >= 1
             // Merge / unmerge dispatch a no-doc-change transaction carrying the region delta so the
@@ -1476,9 +1435,7 @@ export class TableWidget extends WidgetType {
                     separatorBefore: true,
                     onSelect: () => {
                         dispatchMerge(addMergeRegion(cur, sel, rowCount, cols))
-                        selAnchor = null
-                        selFocus = null
-                        paintSelection()
+                        selection.clear()
                     },
                 })
             }
@@ -1552,8 +1509,6 @@ export class TableWidget extends WidgetType {
         // both a widget rebuild and a full reload. ROW HEIGHT IS NOT RESIZABLE (#52): a row's height is
         // always automatic from its content — only column width is user-adjustable. (Any `rows` heights
         // in older persisted data are ignored; height stays auto.)
-        const MIN_COL = 40
-
         const stored = visual
         if (stored && stored.cols.some(w => w != null)) {
             table.style.tableLayout = 'fixed'
@@ -1588,557 +1543,86 @@ export class TableWidget extends WidgetType {
             })
         }
 
-        // Column x-boundaries (wrap-relative VISUAL coordinates, ascending, length cols+1). Header
-        // cells are never merged (#62 merges are body-only), so the header row's cell edges give the
-        // true column borders. Measured via `getBoundingClientRect()` relative to the wrap's own rect —
-        // NOT `offsetLeft` + a manual `scrollLeft` subtraction (the prior #70a approach, which regressed:
-        // `getBoundingClientRect` already reflects the ∞-mode horizontal scroll AND any WebKit
-        // offsetParent divergence, so handles/grips track the visible border in EVERY engine, scrolled
-        // or not — the same reason the native-drop hit-test switched off `elementFromPoint`). Reads live
-        // geometry each call so a mid-drag / mid-scroll relayout stays exact.
-        const colBoundaries = (): number[] => {
-            const wrapRect = root.getBoundingClientRect()
-            const headerCells = rowEls[0]
-                ? (Array.from(rowEls[0].children) as HTMLElement[])
-                : []
-            if (headerCells.length === 0)
-                return [table.getBoundingClientRect().left - wrapRect.left]
-            const b: number[] = [
-                headerCells[0].getBoundingClientRect().left - wrapRect.left,
-            ]
-            for (const cell of headerCells)
-                b.push(cell.getBoundingClientRect().right - wrapRect.left)
-            return b
-        }
-        // Row y-boundaries (wrap-relative VISUAL coordinates, ascending, length rowCount+1). Same
-        // rect-based measurement as the columns; no vertical scroll, but rect coords keep it uniform.
-        const rowBoundaries = (): number[] => {
-            const wrapRect = root.getBoundingClientRect()
-            if (rowEls.length === 0)
-                return [table.getBoundingClientRect().top - wrapRect.top]
-            const b: number[] = [
-                rowEls[0].getBoundingClientRect().top - wrapRect.top,
-            ]
-            for (const tr of rowEls)
-                b.push(tr.getBoundingClientRect().bottom - wrapRect.top)
-            return b
-        }
+        const { colBoundaries, rowBoundaries } = createTableBoundaries(
+            root,
+            table,
+            rowEls,
+        )
+        // Column resize handles + the layout of handles and grips (tableWidget/resize.ts).
+        const resize = createColumnResize({
+            root,
+            table,
+            scroll,
+            overlay,
+            rowEls,
+            colEls,
+            colHandles,
+            colGrips,
+            rowGrips,
+            colBoundaries,
+            rowBoundaries,
+            isInfinity: () => infinity,
+            syncInfinityTableWidth,
+            persist,
+        })
+        const layout = resize.layout
 
-        // The handle whose column-resize drag is LIVE right now (null when idle). layout() must never
-        // hide or un-clamp THIS handle mid-drag (#92): in ∞ mode an auto-scrolling drag can widen the
-        // column past the whole viewport (its left border scrolls off-screen), which used to fail the
-        // straddle test and `display:none` the very handle being dragged — losing the visual affordance
-        // AND (WebKit) risking an implicit pointer-capture cancel on the hidden element, which ended
-        // the drag while the button was still held.
-        let activeResizeHandle: HTMLElement | null = null
-
-        // Re-place every COLUMN resize handle on its border + the drag grips. Called after attach, on
-        // table resize, on horizontal SCROLL (∞ mode), and live mid-drag. Handles/grips whose border
-        // has scrolled OUT of the visible scroller are hidden so a scrolled ∞ table never leaves a
-        // resize strip floating over the wrong column (#70a).
-        const layout = (): void => {
-            const wrapRect = root.getBoundingClientRect()
-            const tableRect = table.getBoundingClientRect()
-            const scrollRect = scroll.getBoundingClientRect()
-            const th = tableRect.height
-            const oy = tableRect.top - wrapRect.top
-            const xs = colBoundaries()
-            const ys = rowBoundaries()
-            // Visible x-window of the scroller (wrap-relative VISUAL coords); a column border scrolled
-            // past either edge in ∞ mode is hidden so a resize strip never floats over the wrong column.
-            const viewL = scrollRect.left - wrapRect.left
-            const viewR = viewL + scroll.clientWidth
-            const inView = (px: number): boolean =>
-                px >= viewL - 0.5 && px <= viewR + 0.5
-            const base = xs[0] ?? 0
-            // Resize handles sit on the RIGHT border of each column. In ∞ mode the table can be wider than
-            // the scroller, so a column that STRADDLES the right edge (its left border is left of the
-            // visible right edge but its right border scrolled past) would have its handle hidden — you
-            // couldn't resize the widest / last visible column without first scrolling (#92). Keep such a
-            // handle GRABBABLE by clamping it just inside the visible right edge; dragging it auto-scrolls
-            // the table to follow (startColDrag). The straddle deliberately does NOT require the column's
-            // left border to be in view: a column wider than the whole viewport (easy to create while
-            // auto-scroll-widening) must keep its handle reachable too. Handles for fully off-screen
-            // columns stay hidden — except the one being DRAGGED, which is always kept visible and clamped
-            // into the viewport (see activeResizeHandle above).
-            for (let c = 0; c < colHandles.length; c++) {
-                const h = colHandles[c]
-                if (!h) continue
-                const edge = xs[c + 1] ?? base
-                const leftEdge = xs[c] ?? base
-                const straddlesRight = edge > viewR && leftEdge < viewR
-                const dragged = h === activeResizeHandle
-                const left = straddlesRight ? viewR - 1 : edge
-                h.style.left = `${dragged ? Math.min(Math.max(left, viewL), viewR - 1) : left}px`
-                h.style.top = `${oy}px`
-                h.style.height = `${th}px`
-                h.style.display =
-                    inView(edge) || straddlesRight || dragged ? '' : 'none'
-            }
-            // Column drag grips: a tab centered over each column's header, just above the table.
-            for (let c = 0; c < colGrips.length; c++) {
-                const g = colGrips[c]
-                if (!g || xs[c + 1] == null) continue
-                const mid = (xs[c] + xs[c + 1]) / 2
-                g.style.left = `${mid}px`
-                g.style.top = `${oy}px`
-                g.style.display = inView(mid) ? '' : 'none'
-            }
-            // Row drag grips: a tab at each BODY row's left edge, pinned to the visible left so a scrolled
-            // ∞ table keeps its row grips reachable instead of scrolling them off-screen.
-            for (let r = 1; r < rowEls.length; r++) {
-                const g = rowGrips[r]
-                if (!g || ys[r + 1] == null) continue
-                g.style.left = `${Math.max(base, viewL)}px`
-                g.style.top = `${(ys[r] + ys[r + 1]) / 2}px`
-            }
-        }
-
-        // ── Drag-to-reorder a column / row (#62) ──────────────────────────────────────────────────
-        // Grab a column grip (or body-row grip) and drop it into a new slot; the drop line tracks the
-        // insertion point and the underlying markdown is rewritten via moveColumn / moveRow. Focus
-        // follows the moved column/row so the reshape rebuild never leaves a big caret (see commit).
-        // Add / remove the "this track is being dragged" tint on every cell of a column or body row, so
-        // the drag reads as a real object picking up and moving into a slot (#69 smoothness) rather than
-        // just a thin line appearing. Pure DOM class toggle, cheap.
-        const markDragged = (
-            axis: 'col' | 'row',
-            idx: number,
-            on: boolean,
-        ): void => {
-            const cls = axis === 'col' ? 'cm-td-drag-col' : 'cm-td-drag-row'
-            for (let r = 0; r < cellEls.length; r++) {
-                for (let c = 0; c < (cellEls[r]?.length ?? 0); c++) {
-                    if ((axis === 'col' ? c : r) === idx)
-                        cellEls[r]?.[c]?.classList.toggle(cls, on)
-                }
-            }
-        }
-        // Same re-entrancy guard as the resize drag's `resizeActive`: one physical grab can fire both
-        // pointerdown and its compat mousedown — never start two reorder drags for it.
-        let reorderActive = false
-        const startReorder = (
-            axis: 'col' | 'row',
-            from: number,
-            e: PointerEvent | MouseEvent,
-        ): void => {
-            e.preventDefault()
-            e.stopPropagation()
-            if (reorderActive) return
-            reorderActive = true
-            root.classList.add('cm-table-reordering')
-            document.body.style.cursor = 'grabbing'
-            document.body.style.userSelect = 'none'
-            markDragged(axis, from, true)
-            // Capture the pointer on the grip so a release ANYWHERE (even outside the window — WKWebView
-            // never delivers a window mouseup for that) still reaches onUp. Same guard rationale as the
-            // column-resize drag (#92): a compat MouseEvent has no pointerId; capture may be unavailable.
-            const grip = e.currentTarget as HTMLElement | null
-            const pointerId =
-                typeof (e as Partial<PointerEvent>).pointerId === 'number'
-                    ? (e as PointerEvent).pointerId
-                    : null
-            if (
-                grip &&
-                pointerId != null &&
-                typeof grip.setPointerCapture === 'function'
-            ) {
-                try {
-                    grip.setPointerCapture(pointerId)
-                } catch {
-                    /* not capturable — window listeners cover it */
-                }
-            }
-            let slot = from
-            // Coalesce pointer moves into ONE per animation frame: the raw mousemove stream fires far
-            // faster than the display refreshes, and each handler reads live layout (getBoundingClientRect)
-            // + writes the drop-line style — doing that every event thrashed layout and made the drag feel
-            // laggy/steppy. rAF-throttling gives one smooth reposition per painted frame (#69).
-            let raf = 0
-            let pending: MouseEvent | null = null
-            const apply = (me: MouseEvent): void => {
-                const wrapRect = root.getBoundingClientRect()
+        // ── Drag-to-reorder a column / row (#62), see tableWidget/reorder.ts ───────────────────────
+        const startReorder = createReorder({
+            root,
+            table,
+            dropLine,
+            cellEls,
+            colBoundaries,
+            rowBoundaries,
+            onMoved: (axis, from, to) => {
                 if (axis === 'col') {
-                    const xs = colBoundaries()
-                    const pos = me.clientX - wrapRect.left // wrap-relative VISUAL x, same space as `xs`
-                    slot = reorderDropIndex(xs, pos)
-                    dropLine.style.display = 'block'
-                    dropLine.style.left = `${xs[slot] ?? xs[0] ?? 0}px`
-                    dropLine.style.top = `${rowBoundaries()[0] ?? 0}px`
-                    dropLine.style.width = '2px'
-                    dropLine.style.height = `${table.getBoundingClientRect().height}px`
+                    // Carry this column's persisted WIDTH with it (#69): permute the stored per-column
+                    // width array with the SAME move BEFORE the commit, under the CURRENT header key — so
+                    // when the reshaping commit migrates the visual state onto the new header key
+                    // (reshapeVisual, same column count → widths kept), the widths already sit in their new
+                    // positions. Without this the moved column adopts its new neighbour's width (a reorder
+                    // looked like a shuffle, not a visual swap).
+                    const key = sizeKey(this.cells)
+                    const cur = loadVisual(this.notePath, key)
+                    if (cur && cur.cols.some(w => w != null)) {
+                        const colCount =
+                            this.cells[0]?.length ?? cur.cols.length
+                        const padded = cur.cols.slice()
+                        while (padded.length < colCount) padded.push(null)
+                        updateVisual(this.notePath, key, {
+                            cols: moveInArray(padded, from, to),
+                        })
+                    }
+                    pendingCellFocus = { r: 0, c: to }
+                    this.commit(view, root, g => moveColumn(g, from, to))
                 } else {
-                    const ys = rowBoundaries()
-                    const pos = me.clientY - wrapRect.top // wrap-relative VISUAL y
-                    slot = Math.max(reorderDropIndex(ys, pos), 1) // body rows only — never above the header
-                    const xs = colBoundaries()
-                    dropLine.style.display = 'block'
-                    dropLine.style.left = `${xs[0] ?? 0}px`
-                    dropLine.style.top = `${ys[slot] ?? ys[0] ?? 0}px`
-                    dropLine.style.height = '2px'
-                    dropLine.style.width = `${table.getBoundingClientRect().width}px`
+                    pendingCellFocus = { r: to, c: 0 }
+                    this.commit(view, root, g => moveRow(g, from, to))
                 }
-            }
-            const onMove = (me: MouseEvent): void => {
-                pending = me
-                if (raf) return
-                raf = requestAnimationFrame(() => {
-                    raf = 0
-                    if (pending) apply(pending)
-                })
-            }
-            // IDEMPOTENT end, wired to EVERY plausible end event below (pointerup / pointercancel /
-            // mouseup / window blur) — the same "always releases" hardening the column-resize drag got:
-            // a button released outside the window, an alt-tab, or a cancelled pointer used to leave the
-            // reorder stuck forever (grabbing cursor, dead text selection, leaked move listener).
-            let ended = false
-            const onUp = (): void => {
-                if (ended) return
-                ended = true
-                reorderActive = false
-                window.removeEventListener('mousemove', onMove)
-                window.removeEventListener('mouseup', onUp)
-                window.removeEventListener('pointermove', onMove)
-                window.removeEventListener('pointerup', onUp)
-                window.removeEventListener('pointercancel', onUp)
-                window.removeEventListener('blur', onUp)
-                if (
-                    grip &&
-                    pointerId != null &&
-                    typeof grip.releasePointerCapture === 'function'
-                ) {
-                    try {
-                        grip.releasePointerCapture(pointerId)
-                    } catch {
-                        /* already released */
-                    }
-                }
-                if (raf) {
-                    cancelAnimationFrame(raf)
-                    raf = 0
-                }
-                // Flush the final pointer position synchronously: a fast drag (or a background tab, where
-                // rAF is throttled) can release the button before any throttled frame ran, which would leave
-                // `slot` at its initial `from` and silently drop the reorder. Recompute from the last move.
-                if (pending) apply(pending)
-                document.body.style.cursor = ''
-                document.body.style.userSelect = ''
-                root.classList.remove('cm-table-reordering')
-                markDragged(axis, from, false)
-                dropLine.style.display = 'none'
-                const to = reorderFinalIndex(from, slot)
-                if (to !== from) {
-                    if (axis === 'col') {
-                        // Carry this column's persisted WIDTH with it (#69): permute the stored per-column
-                        // width array with the SAME move BEFORE the commit, under the CURRENT header key — so
-                        // when the reshaping commit migrates the visual state onto the new header key
-                        // (reshapeVisual, same column count → widths kept), the widths already sit in their new
-                        // positions. Without this the moved column adopts its new neighbour's width (a reorder
-                        // looked like a shuffle, not a visual swap).
-                        const key = sizeKey(this.cells)
-                        const cur = loadVisual(this.notePath, key)
-                        if (cur && cur.cols.some(w => w != null)) {
-                            const colCount =
-                                this.cells[0]?.length ?? cur.cols.length
-                            const padded = cur.cols.slice()
-                            while (padded.length < colCount) padded.push(null)
-                            updateVisual(this.notePath, key, {
-                                cols: moveInArray(padded, from, to),
-                            })
-                        }
-                        pendingCellFocus = { r: 0, c: to }
-                        this.commit(view, root, g => moveColumn(g, from, to))
-                    } else {
-                        pendingCellFocus = { r: to, c: 0 }
-                        this.commit(view, root, g => moveRow(g, from, to))
-                    }
-                }
-            }
-            // Both streams + cancel + blur, mirroring the resize drag: whichever end event the engine
-            // delivers first runs the one idempotent cleanup, the rest no-op (PointerEvent extends
-            // MouseEvent, so onMove serves both move streams).
-            window.addEventListener('mousemove', onMove)
-            window.addEventListener('mouseup', onUp)
-            window.addEventListener('pointermove', onMove)
-            window.addEventListener('pointerup', onUp)
-            window.addEventListener('pointercancel', onUp)
-            window.addEventListener('blur', onUp)
-        }
-
-        for (let c = 0; c < cols; c++) {
-            const grip = document.createElement('div')
-            grip.className = 'cm-col-drag'
-            grip.title = 'Drag to reorder column'
-            grip.innerHTML = GRIP_HORIZONTAL_SVG
-            grip.addEventListener('mousedown', e =>
-                startReorder('col', c, e as MouseEvent),
-            )
-            grip.addEventListener('pointerdown', e =>
-                startReorder('col', c, e as PointerEvent),
-            )
-            overlay.appendChild(grip)
-            colGrips.push(grip)
-        }
-        for (let r = 1; r < rowCount; r++) {
-            const grip = document.createElement('div')
-            grip.className = 'cm-row-drag'
-            grip.title = 'Drag to reorder row'
-            grip.innerHTML = GRIP_VERTICAL_SVG
-            grip.addEventListener('mousedown', e =>
-                startReorder('row', r, e as MouseEvent),
-            )
-            grip.addEventListener('pointerdown', e =>
-                startReorder('row', r, e as PointerEvent),
-            )
-            overlay.appendChild(grip)
-            rowGrips[r] = grip
-        }
-
-        // ── Per-column / per-row grip reveal (#69) ──────────────────────────────────────────────────
-        // Grips are invisible by default and fade in ONLY for the column/row the pointer is over (or
-        // that a shift-selection covers), instead of every grip showing on any table hover. `refreshGrips`
-        // (forward-declared above so paintSelection can reach it) recomputes which grips carry the
-        // `--show` class from the current hover + selection; a wrap-level pointermove tracks the hovered
-        // column/row from the same boundary geometry the handles use.
-        let hoverCol = -1
-        let hoverRow = -1
-        refreshGrips = (): void => {
-            const sel =
-                selAnchor && selFocus
-                    ? rectFromCells(selAnchor, selFocus)
-                    : null
-            for (let c = 0; c < colGrips.length; c++) {
-                const selHit = !!sel && c >= sel.c && c < sel.c + sel.colSpan
-                colGrips[c]?.classList.toggle(
-                    'cm-col-drag--show',
-                    c === hoverCol || selHit,
-                )
-            }
-            for (let r = 1; r < rowGrips.length; r++) {
-                const selHit = !!sel && r >= sel.r && r < sel.r + sel.rowSpan
-                rowGrips[r]?.classList.toggle(
-                    'cm-row-drag--show',
-                    r === hoverRow || selHit,
-                )
-            }
-        }
-        root.addEventListener('pointermove', e => {
-            const wr = root.getBoundingClientRect()
-            const px = e.clientX - wr.left
-            const py = e.clientY - wr.top
-            const xs = colBoundaries()
-            const ys = rowBoundaries()
-            let hc = -1
-            for (let c = 0; c < xs.length - 1; c++) {
-                if (px >= xs[c] && px < xs[c + 1]) {
-                    hc = c
-                    break
-                }
-            }
-            let hr = -1
-            for (let r = 0; r < ys.length - 1; r++) {
-                if (py >= ys[r] && py < ys[r + 1]) {
-                    hr = r
-                    break
-                }
-            }
-            if (hr === 0) hr = -1 // the header row has no reorder grip
-            if (hc !== hoverCol || hr !== hoverRow) {
-                hoverCol = hc
-                hoverRow = hr
-                refreshGrips()
-            }
+            },
         })
-        root.addEventListener('pointerleave', () => {
-            if (hoverCol !== -1 || hoverRow !== -1) {
-                hoverCol = -1
-                hoverRow = -1
-                refreshGrips()
-            }
+        buildReorderGrips(
+            overlay,
+            cols,
+            rowCount,
+            startReorder,
+            colGrips,
+            rowGrips,
+        )
+
+        // Grip reveal (#69): `refreshGrips` is forward-declared above so selection repaints can reach it.
+        refreshGrips = installGripReveal({
+            root,
+            colGrips,
+            rowGrips,
+            colBoundaries,
+            rowBoundaries,
+            selectionRect: selection.rect,
         })
 
-        // Column-drag plumbing: freeze the start width, follow the pointer along X, then persist +
-        // restore the cursor on release. Row-height drag was removed for #52 (height is auto).
-        //
-        // "Resize always releases" (the stuck-cursor fix): the drag is ended by a pure, IDEMPOTENT
-        // controller (tableResizeDrag.ts) wired to EVERY plausible end — pointerup / pointercancel /
-        // mouseup / window blur — plus POINTER CAPTURE on the handle, so a button released OUTSIDE the
-        // window (WebKit drops that window `mouseup`), an alt-tab / OS focus-steal, or a cancelled
-        // pointer still runs the one cleanup that resets `document.body.style.cursor`, drops the
-        // `cm-col-resize--dragging` class, removes the listeners, and persists. `resizeActive` blocks a
-        // re-entrant start: one physical grab fires BOTH pointerdown and its compat mousedown, and we
-        // must not begin two drags for it.
-        let resizeActive = false
-        const startColDrag = (
-            getStart: () => number,
-            applyWidth: (width: number) => void,
-            e: PointerEvent | MouseEvent,
-        ): void => {
-            e.preventDefault()
-            e.stopPropagation()
-            if (resizeActive) return // ignore the trailing compat event (pointerdown → mousedown, or vice-versa)
-            resizeActive = true
-            const start = getStart()
-            // Freezing may have just switched the table to fixed layout — give an ∞ table its definite
-            // inline width immediately so the very first move already lays out unambiguously (#92).
-            syncInfinityTableWidth()
-            const origin = e.clientX
-            const handle = e.currentTarget as HTMLElement | null
-            activeResizeHandle = handle
-            handle?.classList.add('cm-col-resize--dragging')
-            document.body.style.cursor = 'col-resize'
-            document.body.style.userSelect = 'none'
-            // Capture the pointer so a release ANYWHERE (even outside the window) still delivers
-            // pointerup/pointercancel to the handle — the primary guarantee the drag ends. Guarded: a
-            // compat MouseEvent has no pointerId, and setPointerCapture may be unavailable (headless).
-            const pointerId =
-                typeof (e as Partial<PointerEvent>).pointerId === 'number'
-                    ? (e as PointerEvent).pointerId
-                    : null
-            if (
-                handle &&
-                pointerId != null &&
-                typeof handle.setPointerCapture === 'function'
-            ) {
-                try {
-                    handle.setPointerCapture(pointerId)
-                } catch {
-                    /* not capturable — window listeners cover it */
-                }
-            }
-            let drag: ResizeDrag
-            // Follow-scroll an ∞ table while resizing so the dragged border never sails off-screen and the
-            // handle stays under the cursor (#92). When the cursor nears a scroller edge, nudge scrollLeft;
-            // each nudge that ACTUALLY scrolled is accumulated into `scrollAdj`, and the width tracks
-            // screen x + scrollAdj — so the column keeps growing while the pointer sits pinned at the
-            // edge. Deliberately NOT raw `clientX + scroll.scrollLeft`: while SHRINKING, the narrowing
-            // table lowers the max scroll and the browser clamps scrollLeft on its own — feeding that
-            // clamped value back into the width math shrank the column by the clamp on every move, a
-            // runaway feedback loop that collapsed the column to MIN long before the pointer got there.
-            // Only OUR realized auto-scroll enters the math, so browser-imposed clamps are inert.
-            // No-op in normal mode (autoScrollDelta is only consulted when ∞ is on).
-            const EDGE = 28
-            let scrollAdj = 0
-            const autoScroll = (clientX: number): void => {
-                if (!infinity) return
-                // Nothing to scroll (table fits the scroller; zero-size headless geometry) → no nudge.
-                const maxScroll = scroll.scrollWidth - scroll.clientWidth
-                if (maxScroll <= 0) return
-                const s = scroll.getBoundingClientRect()
-                // A scroller narrower than its two edge zones has no stable interior — EVERY pointer x
-                // would trigger a scroll (degenerate tiny pane). Skip.
-                if (s.right - s.left <= EDGE * 2) return
-                const d = autoScrollDelta(clientX, s.left, s.right, EDGE)
-                if (d === 0) return
-                const before = scroll.scrollLeft
-                // Clamp the target OURSELVES rather than trusting the element to (headless DOMs store
-                // scrollLeft unclamped) — the realized-delta measurement below must never bank a phantom
-                // scroll that didn't visually happen.
-                scroll.scrollLeft = Math.min(Math.max(before + d, 0), maxScroll)
-                scrollAdj += scroll.scrollLeft - before // realized part only
-            }
-            // One handler for BOTH the mouse and pointer streams (PointerEvent extends MouseEvent) so the
-            // drag tracks regardless of which the engine delivers; real engines cancel the compat mouse
-            // stream when pointerdown is preventDefault'ed, so this never double-applies.
-            const onDragMove = (me: MouseEvent): void => {
-                autoScroll(me.clientX)
-                drag.move(me.clientX + scrollAdj)
-            }
-            const onEnd = (): void => drag.end()
-            drag = createResizeDrag({
-                originX: origin,
-                startWidth: start,
-                min: MIN_COL,
-                onWidth: w => {
-                    applyWidth(w)
-                    syncInfinityTableWidth()
-                    layout()
-                },
-                onEnd: () => {
-                    window.removeEventListener('mousemove', onDragMove)
-                    window.removeEventListener('mouseup', onEnd)
-                    window.removeEventListener('pointermove', onDragMove)
-                    window.removeEventListener('pointerup', onEnd)
-                    window.removeEventListener('pointercancel', onEnd)
-                    window.removeEventListener('blur', onEnd)
-                    if (
-                        handle &&
-                        pointerId != null &&
-                        typeof handle.releasePointerCapture === 'function'
-                    ) {
-                        try {
-                            handle.releasePointerCapture(pointerId)
-                        } catch {
-                            /* already released */
-                        }
-                    }
-                    document.body.style.cursor = ''
-                    document.body.style.userSelect = ''
-                    handle?.classList.remove('cm-col-resize--dragging')
-                    activeResizeHandle = null
-                    resizeActive = false
-                    persist()
-                    layout()
-                },
-            })
-            // Listen on BOTH the mouse and pointer streams so the drag tracks + releases regardless of
-            // which the engine delivers; `blur` releases if the pointer comes up while the window is
-            // inactive (alt-tab / OS focus steal), where no up event arrives at all. `end()` is
-            // idempotent, so whichever fires first wins and the rest no-op.
-            window.addEventListener('mousemove', onDragMove)
-            window.addEventListener('mouseup', onEnd)
-            window.addEventListener('pointermove', onDragMove)
-            window.addEventListener('pointerup', onEnd)
-            window.addEventListener('pointercancel', onEnd)
-            window.addEventListener('blur', onEnd)
-        }
-
-        for (let c = 0; c < cols; c++) {
-            const handle = document.createElement('div')
-            handle.className = 'cm-col-resize'
-            handle.setAttribute('role', 'separator')
-            handle.setAttribute('aria-label', 'Resize column')
-            handle.setAttribute('aria-orientation', 'vertical')
-            // Visible grip inside the wide hit strip — the strip itself is transparent, the grip is the
-            // discoverable affordance. A separate child lets us widen the hit target without making the
-            // visual line overly heavy, and it gives WebKit a concrete box to hit-test.
-            const grip = document.createElement('div')
-            grip.className = 'cm-col-resize-grip'
-            handle.appendChild(grip)
-            const startDrag = (e: PointerEvent | MouseEvent): void => {
-                startColDrag(
-                    () => {
-                        // First drag freezes the content-derived widths and switches to fixed layout
-                        // so every later drag stays stable.
-                        const headerCells = rowEls[0]
-                            ? (Array.from(rowEls[0].children) as HTMLElement[])
-                            : []
-                        if (table.style.tableLayout !== 'fixed') {
-                            headerCells.forEach((cell, i) => {
-                                if (colEls[i])
-                                    colEls[i].style.width =
-                                        `${cell.offsetWidth}px`
-                            })
-                            table.style.tableLayout = 'fixed'
-                            table.dataset.fixedColumns = ''
-                        }
-                        return (
-                            parseFloat(colEls[c].style.width) ||
-                            headerCells[c]?.offsetWidth ||
-                            MIN_COL
-                        )
-                    },
-                    width => {
-                        colEls[c].style.width = `${width}px`
-                    },
-                    e,
-                )
-            }
-            handle.addEventListener('mousedown', startDrag)
-            handle.addEventListener('pointerdown', startDrag)
-            overlay.appendChild(handle)
-            colHandles.push(handle)
-        }
+        // Column resize handles; the drag controller lives in tableWidget/resize.ts.
+        resize.buildHandles()
 
         root.appendChild(overlay)
 
@@ -2192,8 +1676,8 @@ export class TableWidget extends WidgetType {
                 const colCount = this.cells[0]?.length ?? 0
                 if (rows === 0 || colCount === 0) return
                 focusCell(
-                    Math.min(Math.max(want.r, 0), rows - 1),
-                    Math.min(Math.max(want.c, 0), colCount - 1),
+                    clamp(want.r, 0, rows - 1),
+                    clamp(want.c, 0, colCount - 1),
                 )
             }
             if (typeof requestAnimationFrame !== 'undefined')

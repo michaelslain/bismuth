@@ -7,7 +7,7 @@
 // preview twin of the note find bar's `.bismuth-find-answer` (editor/findPanel.ts).
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
-import { IconButton } from '../ui/IconButton'
+import IconButton from '../ui/IconButton'
 import SearchBar from '../ui/SearchBar'
 import Text from '../ui/Text'
 import { isConfirmBackKey, isConfirmKey, isDismissKey } from '../ui/widgetKeys'

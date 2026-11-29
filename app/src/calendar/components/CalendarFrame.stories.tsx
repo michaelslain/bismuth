@@ -7,7 +7,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'
 import CalendarFrame from './CalendarFrame'
-import { IconTextButton } from '../../ui/IconTextButton'
+import IconTextButton from '../../ui/IconTextButton'
 
 const meta = {
     title: 'Calendar/Components/CalendarFrame',

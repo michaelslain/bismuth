@@ -77,7 +77,6 @@ const JSON_OUT = opts.has('json')
 const SHOW_HTML = opts.has('html')
 const W = 1280,
     H = 900
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** The properties this repo's rules actually control — a subset of bench/cssBaseline.ts's list, kept
  *  short so one story's output stays readable. Override wholesale with --props. */
@@ -269,7 +268,7 @@ const probe = (
 await page('Page.navigate', {
     url: `${BASE}/iframe.html?id=${encodeURIComponent(ID)}&viewMode=story`,
 })
-await sleep(SETTLE)
+await Bun.sleep(SETTLE)
 
 // Converge instead of guessing at a sleep: a dynamic import can hold one stable state and then swap.
 let last = '',
@@ -294,7 +293,7 @@ for (let t = 0; t < MAX_TRIES; t++) {
         same = 0
         last = shot
     }
-    await sleep(300)
+    await Bun.sleep(300)
 }
 const parsed = JSON.parse(shot || '{}')
 if (parsed.error) {

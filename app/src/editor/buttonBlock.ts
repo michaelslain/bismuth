@@ -94,11 +94,6 @@ const revealedField = StateField.define<Set<number>>({
     },
 })
 
-/** Document-order indices of the revealed button blocks (read-only, for tests and stories). */
-export function revealedButtonBlocks(state: EditorState): ReadonlySet<number> {
-    return state.field(revealedField)
-}
-
 class ButtonBlockWidget extends WidgetType {
     private view?: EditorView
     private dom?: HTMLElement

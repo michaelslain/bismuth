@@ -6,7 +6,7 @@ import { getFileAccess } from './fileAccess'
 import { fileBasename } from './pathUtils'
 import { INLINE_TAG_REGEX } from './tags'
 import { stripCode } from './wikilinks'
-import { mapWithConcurrency } from './concurrency'
+import { readAllNotes } from './readAllNotes'
 
 export interface SearchOpts {
     caseSensitive: boolean
@@ -285,32 +285,25 @@ export async function updateSearchIndex(
     }
 }
 
-// Cap on concurrent file reads during a cold index build. Reading every note serially made the cold
-// build's wall time the SUM of all per-file read latencies; reading them concurrently collapses that to
-// roughly one round-trip. Bounded so a huge vault can't exhaust file descriptors / spike memory.
-const BUILD_READ_CONCURRENCY = 32
-
 async function buildSearchIndex(root: string): Promise<SearchIndex> {
-    const { listMarkdown, readNote } = await getFileAccess()
-    const paths = await listMarkdown(root)
+    const { listMarkdown } = await getFileAccess()
+    const listed = await listMarkdown(root)
+    // A note that vanished between the listing and the read is skipped, not fatal.
+    const notes = await readAllNotes(root, listed)
+    const paths = notes.map(n => n.rel)
     const bodies = new Map<string, string>()
     const lowerBodies = new Map<string, string>()
-    const docs = await mapWithConcurrency(
-        paths,
-        BUILD_READ_CONCURRENCY,
-        async p => {
-            const body = await readNote(root, p)
-            bodies.set(p, body)
-            lowerBodies.set(p, body.toLowerCase())
-            return {
-                id: p,
-                basename: fileBasename(p),
-                headings: extractHeadings(body),
-                tags: extractBodyTags(body),
-                body,
-            }
-        },
-    )
+    const docs: IndexDoc[] = notes.map(({ rel: p, content: body }) => {
+        bodies.set(p, body)
+        lowerBodies.set(p, body.toLowerCase())
+        return {
+            id: p,
+            basename: fileBasename(p),
+            headings: extractHeadings(body),
+            tags: extractBodyTags(body),
+            body,
+        }
+    })
     const mini = new MiniSearch<IndexDoc>({
         fields: ['basename', 'headings', 'tags', 'body'],
         storeFields: ['id'],

@@ -2,7 +2,8 @@
 // does, then reads the page column. `bismuth transcribe` (commands/transcribe.ts) reads the pages.
 import type { CommandMap } from '../types'
 import { readNote } from '../../../core/src/files'
-import { BOOLEAN_FLAGS, bool, fail, out, positionals, requireVault, today } from '../args'
+import { BOOLEAN_FLAGS, bool, fail, out, positionals, requireVault } from '../args'
+import { todayISO } from '../../../core/src/dates'
 import { createError } from '../../../core/src/error'
 import { bookPageRefs } from '../../../core/src/bases/bookPages'
 import { parseBaseFile } from '../../../core/src/bases/parse'
@@ -40,7 +41,7 @@ export const commands: CommandMap = {
             // A visible base whose source reads a hidden base yields no rows, as `base rows` does.
             const rows = (await readsDeniedBase(vault, config.source, entries))
                 ? []
-                : await resolveBaseRows(path, { root: vault, today: today() })
+                : await resolveBaseRows(path, { root: vault, today: todayISO() })
             const visibleRows = filterByPath(rows, entries, r => r.file.path)
             // The app lays pages out in the view's sorted order.
             const ordered = runView(config, visibleRows).groups.flatMap(g => g.rows)

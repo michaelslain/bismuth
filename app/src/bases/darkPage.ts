@@ -38,14 +38,6 @@ export function darkHex(hex: string): string {
     return c ? toHex(darkRgb(...c)) : hex
 }
 
-/** An `rgba(r, g, b, a)` tint built from `#RRGGBB`, optionally through the dark transform. */
-export function tintOf(hex: string, alpha: number, dark = false): string {
-    const c = parseHex(hex)
-    if (!c) return hex
-    const [r, g, b] = dark ? darkRgb(...c) : c
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`
-}
-
 /** RGBA pixels through the dark transform, in place; alpha is kept. */
 export function darkenPixels(data: Uint8ClampedArray): void {
     for (let i = 0; i < data.length; i += 4) {

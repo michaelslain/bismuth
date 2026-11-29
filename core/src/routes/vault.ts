@@ -5,8 +5,6 @@ import {
     listTemplates,
     readNote,
     writeNote,
-    moveEntry,
-    deleteEntry,
     createEntry,
     resolveAsset,
     resolveInVault,
@@ -16,7 +14,8 @@ import {
 import { commitVault, scheduleBackup, snapshotMessage } from '../backup'
 import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
-import { moveEntrySynced } from '../gcal/moveSynced'
+import { ownerOnly } from './ownerOnly'
+import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
 import { setBaseConfigKey, deleteBaseConfigKey } from '../bases/baseFile'
@@ -387,8 +386,7 @@ export default function vaultRoutes(
         // path — the frontend has bytes in neither case, only a URL, so this fetches them first.
         // Same target-safety + size-cap reasoning as `POST /asset`; NOT a mutation for the same
         // reason (attachments are invisible to the graph/tree/search caches).
-        'POST /asset/fetch': async req => {
-            if (requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /asset/fetch': ownerOnly({ requestChannel }, async req => {
             const { url, path: target } = (await req.json()) as {
                 url?: string
                 path?: string
@@ -414,7 +412,7 @@ export default function vaultRoutes(
             const finalRel = uniqueAssetPath(cfg.vault, desiredPath)
             await writeBinary(cfg.vault, finalRel, bytes)
             return ok({ path: finalRel })
-        },
+        }),
 
         // Transcode HEIC/HEIF bytes to JPEG (heic.ts). A photo dragged out of Finder is almost
         // always HEIC, which no model — and no Chromium build — can read; the frontend posts the
@@ -743,7 +741,19 @@ export function vaultMutatingRoutes(
         'POST /delete': mutatingHandler(
             async req => {
                 const { path } = (await req.json()) as { path: string }
-                return ok(deleteEntry(cfg.vault, path))
+                // The Google sync state of a synced base rides into the trash with it (and back out
+                // on restore), so the restored base keeps its events instead of duplicating them.
+                try {
+                    return ok(
+                        await deleteEntrySynced(cfg.vault, path, {
+                            claimLegacy: !!process.env.BISMUTH_APP_PATH,
+                        }),
+                    )
+                } catch (e) {
+                    if (e instanceof SyncLocked)
+                        throw new AppError('EBUSY', e.message, 409)
+                    throw e
+                }
             },
             b => b.path,
         ),
@@ -754,7 +764,15 @@ export function vaultMutatingRoutes(
                     trashPath: string
                     to: string
                 }
-                moveEntry(cfg.vault, trashPath, to)
+                try {
+                    await moveEntrySynced(cfg.vault, trashPath, to, {
+                        claimLegacy: !!process.env.BISMUTH_APP_PATH,
+                    })
+                } catch (e) {
+                    if (e instanceof SyncLocked)
+                        throw new AppError('EBUSY', e.message, 409)
+                    throw e
+                }
                 return ok()
             },
             b => b.to,

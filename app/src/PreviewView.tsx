@@ -110,7 +110,7 @@ import {
 } from '../../core/src/drawing/pageMargin'
 import { darkOf, setDark } from '../../core/src/drawing/pageDark'
 import { inkSidecarFor } from '../../core/src/fileKinds'
-import { IconTextButton } from './ui/IconTextButton'
+import IconTextButton from './ui/IconTextButton'
 import { Loading } from './ui/EmptyState'
 import { isTauri } from './platform'
 import { openPathInDefaultApp, revealPath } from './appWindow'

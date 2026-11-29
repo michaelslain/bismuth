@@ -2,7 +2,7 @@ import { Show, type Component } from 'solid-js'
 import type { ViewType } from '../../../core/src/bases/types'
 import Select from '../ui/Select'
 import { VIEW_KIND_OPTIONS } from './selectOptions'
-import { SegmentedToggle } from '../ui/SegmentedToggle'
+import SegmentedToggle from '../ui/SegmentedToggle'
 import SettingsGrid from '../ui/SettingsGrid'
 import SettingsField from '../ui/SettingsField'
 

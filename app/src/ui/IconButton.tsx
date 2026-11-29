@@ -1,6 +1,6 @@
 import { Show, splitProps, type JSX } from 'solid-js'
 import Text from './Text'
-import { Button } from './Button'
+import Button from './Button'
 import { Icon } from '../icons/Icon'
 import { isIconName } from '../icons/registry'
 import { warnBadIcon } from './devWarn'
@@ -108,4 +108,3 @@ function IconButton(props: IconButtonProps) {
 }
 
 export default IconButton
-export { IconButton }

@@ -55,14 +55,17 @@ import { drawPhotos, photosIn } from '../preview/pdfDarkImages'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
 import { isFileDrag } from './cardImageDrop'
 import { intakeFiles, readNativeBytes } from './bookIntake'
-import { planDeletes, planMoves } from './bookRowPlan'
+import { saveBookRows, type Staged } from './book/saveBookRows'
+import createTextScale from './book/createTextScale'
+import { createLeaf, createLeafNav } from './book/createLeafNav'
+import { clamp } from '../math'
 import { pushUndoToast } from '../undoToast'
 import { basename } from '../fileIntake'
 import MathPrompt from './MathPrompt'
 import BookBookmarksPanel from './BookBookmarksPanel'
 import BookHighlightLayer from './BookHighlightLayer'
 import { createEditHistory, createPageStores, pageSlots, readSidecars } from './bookPageStores'
-import { clampAspect, fitBook, folioFor, PAGE_ASPECT, PAGE_MIN_W, pageCountsKnown, pageReadout, readoutFor, retargetLeaf, stepFromKey, transcriptChanged } from './bookNav'
+import { clampAspect, fitBook, folioFor, PAGE_ASPECT, PAGE_MIN_W, pageCountsKnown, pageReadout, readoutFor, stepFromKey, transcriptChanged } from './bookNav'
 import BookSpread from './BookSpread'
 import BookScroll from './BookScroll'
 import TextPageTurn from './TextPageTurn'
@@ -149,9 +152,6 @@ const whenIdle = (fn: () => void) => {
     if (w.requestIdleCallback) w.requestIdleCallback(fn, { timeout: 300 })
     else setTimeout(fn, 16)
 }
-
-/** The leaf each book was last on, for the session. */
-const leafMemory = new Map<string, number>()
 
 const PAD = 32
 /** Turns that may wait behind the one running; presses past it are dropped. */
@@ -331,7 +331,7 @@ const BookView: Component<BookViewProps> = props => {
     )
     /** The book's key in the page memory: its base, or the file opened on its own. */
     const memoryKey = () => props.basePath ?? (props.files ? `file:${props.files.join('|')}` : undefined)
-    const [leaf, setLeaf] = createSignal(props.start ? props.start.leaf : (leafMemory.get(memoryKey() ?? '') ?? 0))
+    const [leaf, setLeaf] = createLeaf(props, memoryKey)
     const [pane, setPane] = createSignal({ w: 0, h: 0 })
     // Every page's shape, as its face loads (width over height, keyed by file and PDF page).
     const [shapes, setShapes] = createSignal<ReadonlyMap<string, number>>(new Map())
@@ -355,7 +355,7 @@ const BookView: Component<BookViewProps> = props => {
         const ls = leaves()
         if (ls.length === 0) return pageAspect()
         const lay: BookLayout = requested() === 'spread' && pane().w - PAD >= PAGE_MIN_W * 2 ? 'spread' : 'single'
-        const s = spreadFor(Math.max(0, Math.min(leaf(), ls.length - 1)), ls.length, lay)
+        const s = spreadFor(clamp(leaf(), 0, ls.length - 1), ls.length, lay)
         const on = [s.left, s.right].flatMap(i => (i === undefined ? [] : [shapes().get(shapeKey(ls[i])) ?? pageAspect()]))
         return clampAspect(Math.max(...on))
     }
@@ -384,17 +384,7 @@ const BookView: Component<BookViewProps> = props => {
     /** The lines of a page flagged for review (an empty `line` flags the page as read empty). */
     const pageChecksOf = (l: { ref: { file: string }; pdfPage?: number }) =>
         transcripts().get(l.ref.file)?.pages.find(p => p.page === (l.pdfPage ?? 1))?.checks
-    /** Text mode's type size: `reader.textScale`, kept on the steps `A-` and `A+` move between. */
-    const textScale = () => {
-        const v = settings.reader?.textScale
-        return typeof v === 'number' && Number.isFinite(v) ? Math.min(1.75, Math.max(0.8, v)) : 1
-    }
-    const stepText = (dir: 1 | -1) => {
-        const now = textScale()
-        const at = TEXT_SCALES.reduce((best, s, i) => (Math.abs(s - now) < Math.abs(TEXT_SCALES[best] - now) ? i : best), 0)
-        const next = TEXT_SCALES[Math.min(TEXT_SCALES.length - 1, Math.max(0, at + dir))]
-        if (next !== now) setSettings('reader', 'textScale', next)
-    }
+    const { textScale, stepText } = createTextScale()
     /** Text mode's face: the prose font the notes are set in (`appearance.proseFont`). */
     const family = () => FONT_STACKS[settings.appearance.proseFont] ?? FONT_STACKS['Libron'] ?? TEXT_FONT_FAMILY
 
@@ -409,20 +399,7 @@ const BookView: Component<BookViewProps> = props => {
     }
 
     // ── where we are ──
-    const cur = () => Math.max(0, Math.min(leaf(), count() - 1))
-    createEffect(() => {
-        const key = memoryKey()
-        if (key && counted()) leafMemory.set(key, cur())
-    })
-
-    let prevLayout = layout()
-    createComputed(() => {
-        const l = layout()
-        if (!measured() || !counted() || l === prevLayout) return
-        setLeaf(retargetLeaf(untrack(cur), untrack(count), prevLayout, l))
-        prevLayout = l
-    })
-    const spread = createMemo(() => spreadFor(cur(), count(), layout()))
+    const { cur, spread } = createLeafNav({ leaf, setLeaf, count, counted, layout, measured, memoryKey })
 
     // ── the place: shared by every mode, so a switch keeps the page ──
     const keyOfLeaf = (l: { ref: { file: string }; pdfPage?: number }) => `${l.ref.file}#${l.pdfPage ?? 0}`
@@ -447,7 +424,7 @@ const BookView: Component<BookViewProps> = props => {
     }
     /** Text and side by side: on to the page before or after the one in view. */
     const stepDoc = (dir: 1 | -1, animate = true) => {
-        const next = Math.max(0, Math.min(count() - 1, cur() + dir))
+        const next = clamp(cur() + dir, 0, count() - 1)
         if (next === cur()) return
         batch(() => {
             if (flipping()) {
@@ -1282,13 +1259,6 @@ const BookView: Component<BookViewProps> = props => {
     // ── edit pages: a sorter over the pages, saved at once on `save` ──
     // A PDF opened on its own edits the PDF itself, one page per tile; a book base edits its rows,
     // one tile per row (a PDF row is all of its pages), and never the files.
-    type Staged =
-        | { key: string; kind: 'page'; at: number }
-        | { key: string; kind: 'file'; file: File }
-        | { key: string; kind: 'blank' }
-        // page `from` (0-based) of the newer version being merged in; `marksOf` = the page it replaces,
-        // `textOf` = the same page, whose text it keeps (nothing new was written on it)
-        | { key: string; kind: 'with'; from: number; marksOf?: number; textOf?: number }
     const [staged, setStaged] = createSignal<Staged[] | null>(null)
     const [stagedDirty, setStagedDirty] = createSignal(false)
     const [savingPages, setSavingPages] = createSignal(false)
@@ -1455,33 +1425,17 @@ const BookView: Component<BookViewProps> = props => {
         void loadTranscript(file)
         setSidecarsRev(n => n + 1)
     }
-    const saveRows = async (list: Staged[]) => {
-        const base = props.basePath!
-        // the base file's rows by their stored position; a page row is known by its ref
-        const all = props.rows.map(r => r.index).filter((i): i is number => i !== undefined).sort((a, b) => a - b)
-        const ids: (number | string)[] = [...all]
-        const kept = new Set(list.flatMap(st => (st.kind === 'page' ? [st.at] : [])))
-        const removed = new Set(
-            refs().flatMap((r, at) => (kept.has(at) ? [] : [props.rows[r.rowIndex]?.index].filter((x): x is number => x !== undefined))),
+    const saveRows = (list: Staged[]) =>
+        saveBookRows(
+            props.basePath!,
+            list,
+            { rows: () => props.rows, refs },
+            {
+                rowDelete: (base, index) => api.rowDelete(base, index),
+                rowReorder: (base, from, to) => api.rowReorder(base, from, to),
+                intake: (file, base) => intakeFiles({ files: [file] }, base),
+            },
         )
-        const del = planDeletes(ids, removed)
-        for (const o of del.ops) if (o.op === 'delete') await api.rowDelete(base, o.index)
-        const rows = del.rows
-        const order: (number | string)[] = []
-        for (const st of list) {
-            if (st.kind === 'page') {
-                const idx = props.rows[refs()[st.at]?.rowIndex ?? -1]?.index
-                if (idx !== undefined) order.push(idx)
-            } else if (st.kind === 'file') {
-                const landed = await intakeFiles({ files: [st.file] }, base)
-                if (landed.length) {
-                    rows.push(st.key)
-                    order.push(st.key)
-                }
-            }
-        }
-        for (const o of planMoves(rows, order)) if (o.op === 'move') await api.rowReorder(base, o.from, o.to)
-    }
     const savePages = async () => {
         const list = staged()
         if (!list || savingPages()) return

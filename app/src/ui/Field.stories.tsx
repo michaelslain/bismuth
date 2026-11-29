@@ -7,9 +7,9 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect } from 'storybook/test'
 import Field from './Field'
-import { TextInput } from './TextInput'
+import TextInput from './TextInput'
 import Select, { type SelectOption } from './Select'
-import { SegmentedToggle } from './SegmentedToggle'
+import SegmentedToggle from './SegmentedToggle'
 
 const meta = {
     title: 'UI/Field',

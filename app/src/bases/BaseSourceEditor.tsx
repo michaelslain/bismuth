@@ -1,6 +1,6 @@
 import { createMemo, createSignal, Index, onMount, Show, type Component } from 'solid-js'
 import { api } from '../api'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { Loading } from '../ui/EmptyState'
 import Text from '../ui/Text'
 import TextInput from '../ui/TextInput'

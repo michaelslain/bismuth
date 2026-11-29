@@ -1,5 +1,5 @@
 import { Show, type Component } from 'solid-js'
-import { IconButton } from '../ui/IconButton'
+import IconButton from '../ui/IconButton'
 
 /** The four bar actions BaseView used to hand-roll as separate inline components. They differ
  *  only by icon, label and whether they toggle, so they are ONE component with an `action`. */

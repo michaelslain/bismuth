@@ -46,4 +46,3 @@ const FilePicker: Component<FilePickerProps> = props => {
 }
 
 export default FilePicker
-export { FilePicker }

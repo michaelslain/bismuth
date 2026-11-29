@@ -15,7 +15,7 @@ import type {
 } from '../api'
 import { createFakeHistoryData, inScope } from './_chatHistoryState'
 import Text from '../ui/Text'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import { ToastHost, toasts, dismissToast } from '../ui/ToastHost'
 
 const meta = {

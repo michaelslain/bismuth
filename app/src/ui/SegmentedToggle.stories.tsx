@@ -7,7 +7,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent } from 'storybook/test'
 import { createSignal, For } from 'solid-js'
-import { SegmentedToggle } from './SegmentedToggle'
+import SegmentedToggle from './SegmentedToggle'
 import { Icon } from '../icons/Icon'
 
 const meta = {

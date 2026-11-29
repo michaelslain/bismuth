@@ -1,10 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-    readOpencodeServers,
-    resolveOpencodeServers,
-} from '../../src/chatProviders/opencode/opencodeLocalServers'
+import { readOpencodeServers } from '../../src/chatProviders/opencode/opencodeLocalServers'
 import { tempDir } from '../tempDirs'
 import {
     COMPACT_AGENT_SYSTEM,
@@ -208,33 +205,19 @@ describe('parseOpencodeServers', () => {
 })
 
 describe('saved servers from .settings', () => {
-    test('read, probed, embeddings dropped, silent servers left out', async () => {
-        const srv = Bun.serve({
-            port: 0,
-            fetch(req) {
-                return new URL(req.url).pathname === '/v1/models'
-                    ? Response.json({
-                          data: [{ id: 'chat-model' }, { id: 'text-embedding-x' }],
-                      })
-                    : new Response('no', { status: 404 })
-            },
-        })
+    test('read from .settings; missing vault gives none', async () => {
         const dir = tempDir('bismuth-oc-servers-')
         try {
             await writeFile(
                 join(dir, '.settings'),
-                `chat:\n  opencodeServers:\n    - name: Up\n      url: http://localhost:${srv.port}\n    - name: Down\n      url: http://127.0.0.1:9\n`,
+                `chat:\n  opencodeServers:\n    - name: Up\n      url: http://localhost:1\n    - name: Down\n      url: http://127.0.0.1:9\n`,
             )
             expect((await readOpencodeServers(dir)).map(s => s.id)).toEqual([
                 'local-up',
                 'local-down',
             ])
-            const resolved = await resolveOpencodeServers(dir)
-            expect(resolved.map(s => s.id)).toEqual(['local-up'])
-            expect(resolved[0].models).toEqual([{ id: 'chat-model', window: null }])
             expect(await readOpencodeServers(join(dir, 'missing'))).toEqual([])
         } finally {
-            srv.stop(true)
             await rm(dir, { recursive: true, force: true })
         }
     })

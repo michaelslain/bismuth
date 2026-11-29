@@ -80,4 +80,3 @@ const Collapsible: Component<CollapsibleProps> = props => {
 }
 
 export default Collapsible
-export { Collapsible }

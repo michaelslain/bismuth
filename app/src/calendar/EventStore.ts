@@ -1,6 +1,4 @@
 import { CalendarEvent, Category, EventsFile } from './types'
-import { addDays } from './dates'
-import { todayISO } from '../../../core/src/dates'
 import {
     expandRecurrence,
     daysBetween,
@@ -9,10 +7,6 @@ import {
 import { addDaysISO } from '../../../core/src/dates'
 
 export const uuid = () => crypto.randomUUID()
-
-function dayBefore(isoDate: string): string {
-    return todayISO(addDays(new Date(isoDate + 'T00:00:00'), -1))
-}
 
 export interface CalendarStorage {
     load(): EventsFile | null
@@ -158,10 +152,16 @@ export class EventStore {
         master: CalendarEvent,
         occurrenceDate: string,
     ): Promise<void> {
+        // A cut at or before the FIRST occurrence leaves no head segment to keep, so drop the
+        // master entirely rather than leaving a zombie with endDate < startDate.
+        if (occurrenceDate <= master.recurrence!.startDate) {
+            await this.deleteEvent(master.id)
+            return
+        }
         await this.updateEvent(master.id, {
             recurrence: {
                 ...master.recurrence!,
-                endDate: dayBefore(occurrenceDate),
+                endDate: addDaysISO(occurrenceDate, -1),
             },
         })
     }
@@ -179,23 +179,14 @@ export class EventStore {
         occurrenceDate: string,
     ): Promise<void> {
         const { seriesId, endDate: originalEndDate } = master.recurrence!
-        const dayAfterDate = todayISO(
-            addDays(new Date(occurrenceDate + 'T00:00:00'), 1),
-        )
-        // The FIRST occurrence has no head segment to keep, so drop the master entirely rather than
-        // leaving a zombie with endDate < startDate.
-        if (occurrenceDate === master.recurrence!.startDate) {
-            await this.deleteEvent(master.id)
-        } else {
-            await this.truncateSeriesBefore(master, occurrenceDate)
-        }
+        await this.truncateSeriesBefore(master, occurrenceDate)
         if (!originalEndDate || originalEndDate > occurrenceDate) {
             const { id, ...masterRest } = master
             await this.addEvent({
                 ...masterRest,
                 recurrence: {
                     ...master.recurrence!,
-                    startDate: dayAfterDate,
+                    startDate: addDaysISO(occurrenceDate, 1),
                     endDate: originalEndDate,
                     seriesId,
                 },
@@ -232,8 +223,7 @@ export class EventStore {
             recurrence.startDate < occurrenceDate
                 ? recurrence.startDate
                 : occurrenceDate
-        if (cut <= master.recurrence.startDate) await this.deleteEvent(master.id)
-        else await this.truncateSeriesBefore(master, cut)
+        await this.truncateSeriesBefore(master, cut)
         const { id, ...masterRest } = master
         await this.addEvent({
             ...masterRest,

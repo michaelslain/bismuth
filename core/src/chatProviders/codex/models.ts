@@ -2,6 +2,7 @@
 //
 // Codex's model list and each model's reasoning-effort levels, read from `codex debug models`
 // (a JSON catalog on stdout). Pure parsing here; the one spawn is `readCodexModels`.
+import { isRecord } from '../../isRecord'
 
 export type CodexModelOption = {
     value: string
@@ -10,9 +11,6 @@ export type CodexModelOption = {
     effortLevels: string[]
 }
 
-type Json = Record<string, unknown>
-const isRecord = (v: unknown): v is Json =>
-    typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The picker entries (`visibility: "list"`) of a `codex debug models` payload. Anything that is
  *  not that payload yields an empty list. */

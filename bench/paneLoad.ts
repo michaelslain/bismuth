@@ -38,7 +38,6 @@ if (missing.length || !(SECONDS > 0)) {
 
 const { launchChrome } = await import('./chromeSession')
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const sh = (cmd: string[]) => new TextDecoder().decode(Bun.spawnSync(cmd).stdout).trim()
 
 /** The pid listening on the api port, via lsof. */
@@ -112,7 +111,7 @@ try {
 
     const w0 = Date.now()
     const [task0, cpu0] = [await taskSeconds(), cpuSeconds()]
-    await sleep(SECONDS * 1000)
+    await Bun.sleep(SECONDS * 1000)
     const [task1, cpu1] = [await taskSeconds(), cpuSeconds()]
     const wall = (Date.now() - w0) / 1000
 

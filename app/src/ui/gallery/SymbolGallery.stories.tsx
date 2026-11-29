@@ -11,7 +11,7 @@ import { createSignal } from 'solid-js'
 import { expect, waitFor, within } from 'storybook/test'
 import SymbolGallery from './SymbolGallery'
 import { iconSource, emojiSource } from './sources'
-import { Button } from '../Button'
+import Button from '../Button'
 import TextButton from '../TextButton'
 
 const meta = {

@@ -25,6 +25,7 @@ import {
 } from '../transcribeJob'
 import type { TranscribeJobRequest } from '../transcribeJobTypes'
 import { error, ok, requireQueryParam, type Handler, type RouteContext } from './context'
+import { ownerOnly } from './ownerOnly'
 
 /** Both page file and its companion must be visible to the caller; a hidden one reads as forbidden. */
 async function visible(ctx: RouteContext, req: Request, file: string): Promise<boolean> {
@@ -37,16 +38,14 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
     return {
         // Whether Marker (the local math reader) is installed, and its install job. Owner only: the
         // install runs programs on this machine.
-        'GET /transcribe/setup': async req => {
-            if (ctx.requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'GET /transcribe/setup': ownerOnly(ctx, async () => {
             return ok(markerStatus())
-        },
+        }),
         // Install Marker in the background (markerSetup.ts) and answer the job's state at once; the
         // app polls GET. Nothing in the vault changes, so this is not a mutating handler.
-        'POST /transcribe/setup': async req => {
-            if (ctx.requestChannel(req) !== 'owner') return error('forbidden', 403)
+        'POST /transcribe/setup': ownerOnly(ctx, async () => {
             return ok(startMarkerSetup())
-        },
+        }),
         'GET /transcript': async (req, url) => {
             const file = requireQueryParam(url, 'file')
             checkPageFile(file)

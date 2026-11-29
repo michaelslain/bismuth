@@ -21,7 +21,7 @@
  *   bun bench/invariants.ts --json          # machine-readable
  */
 import { launchChrome } from './chromeSession'
-import { poolSize } from './poolSize'
+import { poolSize, runPool } from './poolSize'
 import { STORY_LIFECYCLE_INJECT, STORY_READY_EXPRESSION, waitForStoryLifecycle } from './storyReady'
 import { arg, argAll, BASE, has, loadStoryIndex } from './args'
 
@@ -269,7 +269,6 @@ if (!ids.length) throw new Error(`no stories matched (--story ${ONLY.join(',')})
 
 const s = await launchChrome({ label: 'invariants', width: W, height: H })
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 type Finding = { rule: string; detail: string; path: string; story: string }
 const findings: Finding[] = []
 const blank: string[] = []
@@ -294,14 +293,14 @@ const preparePage = async (p: Awaited<ReturnType<typeof s.newPage>>) => {
     return p
 }
 
-const pool = await Promise.all(
-    Array.from({ length: Math.max(1, Math.min(CONCURRENCY, ids.length)) }, async () =>
-        preparePage(await s.newPage()),
-    ),
-)
+/** Every tab the pool opened, first-opened first: the serial re-check below reuses the first. */
+const pool: Awaited<ReturnType<typeof preparePage>>[] = []
+const prepare = async () => {
+    const ready = await preparePage(await s.newPage())
+    pool.push(ready)
+    return ready
+}
 
-let next = 0
-let done = 0
 const t0 = Date.now()
 /** Navigations a tab handles before it is replaced.
  *
@@ -309,54 +308,53 @@ const t0 = Date.now()
  *  stops answering CDP at all — a full sweep died with `CDP timeout after 90000ms: Runtime.evaluate`.
  *  Recycling costs one target creation per 40 stories and keeps each renderer's lifetime short. */
 const RECYCLE_EVERY = Number(arg('recycle', '40'))
-const worker = async (initial: (typeof pool)[number]) => {
-    let p = initial
-    let handled = 0
-    for (;;) {
-        const i = next++
-        if (i >= ids.length) return
-        const id = ids[i]!
-        if (handled >= RECYCLE_EVERY) {
-            try { p = await preparePage(await s.newPage()) ; handled = 0 } catch { /* keep the old page */ }
+const handle = async (p: (typeof pool)[number], id: string) => {
+    try {
+        await p('Page.navigate', { url: `${BASE}/iframe.html?id=${id}&viewMode=story` })
+        const life = await waitForStoryLifecycle(p, 'rendered', LOAD_TIMEOUT)
+        if (life.error) {
+            blank.push(`${id} (story threw: ${life.error.slice(0, 80)})`)
+            return
         }
-        handled++
-        try {
-            await p('Page.navigate', { url: `${BASE}/iframe.html?id=${id}&viewMode=story` })
-            const life = await waitForStoryLifecycle(p, 'rendered', LOAD_TIMEOUT)
-            if (life.error) { blank.push(`${id} (story threw: ${life.error.slice(0, 80)})`); done++; continue }
-            // Wait for the story to actually paint rather than sleeping a fixed amount. A story that
-            // never paints still exits this loop and is reported as blank — it must never be silently
-            // treated as "checked and clean".
-            const deadline = Date.now() + READY_TIMEOUT
-            for (;;) {
-                const q: any = await p('Runtime.evaluate', {
-                    expression: STORY_READY_EXPRESSION,
-                    returnByValue: true,
-                })
-                if (!q.exceptionDetails && q.result.value > 0) break
-                if (Date.now() > deadline) break
-                await sleep(250)
-            }
-            await sleep(QUIET_AFTER_FIRST_PAINT)
-            const r: any = await p('Runtime.evaluate', { expression: CHECKS, returnByValue: true })
-            if (!r.exceptionDetails) {
-                const v = JSON.parse(r.result.value)
-                // A story that rendered nothing is REPORTED, never silently passed — the failure mode
-                // that let mid-mount captures become blessed baselines in cssBaseline.ts.
-                if (v.fatal || !v.count) blank.push(id)
-                else for (const f of v.findings) findings.push({ ...f, story: id })
-            }
-        } catch (e) {
-            // One story's failure must not abandon the other N-1 in flight.
-            blank.push(`${id} (probe failed: ${String(e).slice(0, 60)})`)
+        // Wait for the story to actually paint rather than sleeping a fixed amount. A story that
+        // never paints still exits this loop and is reported as blank — it must never be silently
+        // treated as "checked and clean".
+        const deadline = Date.now() + READY_TIMEOUT
+        for (;;) {
+            const q: any = await p('Runtime.evaluate', {
+                expression: STORY_READY_EXPRESSION,
+                returnByValue: true,
+            })
+            if (!q.exceptionDetails && q.result.value > 0) break
+            if (Date.now() > deadline) break
+            await Bun.sleep(250)
         }
-        done++
-        const rate = (Date.now() - t0) / done
-        const left = Math.round((rate * (ids.length - done)) / 1000)
-        process.stderr.write(`\r[${done}/${ids.length}] ~${left}s left  ${id.slice(0, 44).padEnd(46)}`)
+        await Bun.sleep(QUIET_AFTER_FIRST_PAINT)
+        const r: any = await p('Runtime.evaluate', { expression: CHECKS, returnByValue: true })
+        if (!r.exceptionDetails) {
+            const v = JSON.parse(r.result.value)
+            // A story that rendered nothing is REPORTED, never silently passed — the failure mode
+            // that let mid-mount captures become blessed baselines in cssBaseline.ts.
+            if (v.fatal || !v.count) blank.push(id)
+            else for (const f of v.findings) findings.push({ ...f, story: id })
+        }
+    } catch (e) {
+        // One story's failure must not abandon the other N-1 in flight.
+        blank.push(`${id} (probe failed: ${String(e).slice(0, 60)})`)
     }
 }
-await Promise.all(pool.map(worker))
+await runPool({
+    ids,
+    size: CONCURRENCY,
+    prepare,
+    handle,
+    recycleEvery: RECYCLE_EVERY,
+    onProgress: (done, total, id) => {
+        const rate = (Date.now() - t0) / done
+        const left = Math.round((rate * (total - done)) / 1000)
+        process.stderr.write(`\r[${done}/${total}] ~${left}s left  ${id.slice(0, 44).padEnd(46)}`)
+    },
+})
 process.stderr.write('\n')
 
 /** A story that came back blank under N-way concurrency is usually just SLOW, not broken: 61 stories
@@ -383,10 +381,10 @@ if (blank.length) {
             })
             if (!q.exceptionDetails && q.result.value > 0) { painted = true; break }
             if (Date.now() > deadline) break
-            await sleep(250)
+            await Bun.sleep(250)
         }
         if (!painted) { blank.push(id); continue }
-        await sleep(QUIET_AFTER_FIRST_PAINT)
+        await Bun.sleep(QUIET_AFTER_FIRST_PAINT)
         const r: any = await solo('Runtime.evaluate', { expression: CHECKS, returnByValue: true })
         if (r.exceptionDetails) { blank.push(id); continue }
         const v = JSON.parse(r.result.value)

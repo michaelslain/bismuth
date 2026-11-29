@@ -1,0 +1,84 @@
+// core/src/server/cli.ts
+
+import { readMcpRegisterWith } from '../settings'
+import { ensureBismuthInstalled } from '../bismuthInstall'
+import { bootDoctor } from '../doctor/routes'
+import { startOwnerWatchdog } from '../ownerWatch'
+import type { CoreConfig } from '../server'
+import { cliArg } from './cliArg'
+
+/** The standalone entry (`bun core/src/server.ts --vault ...`): boots one server and its owner/installer watchers. */
+export function runStandalone(
+    createServer: (cfg: CoreConfig) => { port: number | undefined },
+): void {
+    const vault = cliArg('vault') ?? process.env.BISMUTH_VAULT
+    const memory = cliArg('memory') ?? process.env.BISMUTH_MEMORY
+    if (!vault || !memory) {
+        console.error(
+            'usage: server --vault <2nd-brain dir> --memory <3rd-brain dir> [--port n]',
+        )
+        process.exit(1)
+    }
+    const portArg = cliArg('port')
+    const s = createServer({
+        vault,
+        memory,
+        port: portArg ? Number(portArg) : 4321,
+    })
+    console.log(`core listening on http://localhost:${s.port}`)
+
+    // Self-terminate when the owning desktop app process is gone, so we never leave an
+    // orphaned core behind a crashed / force-quit app (Tauri's RunEvent::Exit doesn't fire
+    // then) or after the window owning an open-folder sibling backend closes. The Tauri shell
+    // passes BISMUTH_APP_PID; open-folder siblings inherit it via Bun.spawn's env. Absent in dev
+    // (`bun run dev:browser`) → no-op. signal 0 only probes liveness; the timer is unref'd so it never
+    // keeps the process alive on its own. This timer runs on the JS thread, so a stuck thread never
+    // runs it: the out-of-process watchdog (ownerWatch.ts) SIGKILLs core if it is still alive 20 s
+    // after the app is gone.
+    const ownerPid = Number(process.env.BISMUTH_APP_PID)
+    if (Number.isInteger(ownerPid) && ownerPid > 0) {
+        setInterval(() => {
+            try {
+                process.kill(ownerPid, 0)
+            } catch {
+                console.log(`core exiting: owner app pid ${ownerPid} is gone`)
+                process.exit(0)
+            }
+        }, 5000).unref()
+        startOwnerWatchdog(ownerPid)
+    }
+
+    // Bundled app: ensure the machine-wide bismuth CLI + MCP are installed/current from the
+    // staged tools resource (BISMUTH_INSTALL_SRC). Version-gated → no-op when unchanged.
+    // Best-effort + non-blocking; never crashes the server.
+    if (process.env.BISMUTH_INSTALL_SRC) {
+        // `mcp.registerWith` names the OTHER agent CLIs the user opted into (Claude always registers).
+        // Read here rather than inside the installer so bismuthInstall.ts stays settings-agnostic and
+        // unit-testable; an unreadable settings file yields [] and changes nothing.
+        readMcpRegisterWith(vault)
+            .catch(() => [] as string[])
+            .then(registerWith =>
+                ensureBismuthInstalled(
+                    process.env.BISMUTH_INSTALL_SRC,
+                    undefined,
+                    { registerWith },
+                ),
+            )
+            .then(r => {
+                console.log(`bismuth tools: ${r.action}`)
+                for (const w of r.warnings) console.warn(`bismuth tools: ${w}`)
+            })
+            .catch(e =>
+                console.warn(
+                    `bismuth tools install failed: ${e?.message ?? e}`,
+                ),
+            )
+            // Then the doctor's SAFE repairs (stale links, old-home service units, orphan files).
+            // Destructive ones stay pending for the launch toast. Runs after the ensure settles so
+            // it sees the freshly installed state; bootDoctor never throws.
+            .then(async () => {
+                if (process.env.BISMUTH_NO_BOOT_DOCTOR === '1') return
+                for (const line of await bootDoctor(vault)) console.log(line)
+            })
+    }
+}

@@ -44,6 +44,8 @@ Every path a request names is resolved inside the vault root. A path that climbs
 
 Delete moves the file or folder to `.trash/<epoch-ms>-<name>`. A deleted folder moves whole. The trash is a dot-folder, so deleted items vanish from the sidebar, the graph and search, and the sidebar's delete undo (or `POST /restore`) moves them back to their original place.
 
+A synced Google Calendar base keeps its sync state through a delete and a restore, so the restored base does not duplicate its events. Delete and restore answer `409` while a Google Calendar sync holds its lock and a synced base is under the path; retry once the sync finishes.
+
 ## How do vault snapshots work?
 
 Bismuth keeps a local-only git repository in the vault and commits to it as you edit. It never adds a remote and never pushes.
@@ -119,7 +121,7 @@ The Bases row cache is held in memory only and clears when the server version ad
 
 ### Vault IO
 
-`core/src/files.ts` resolves every path through `resolveInVault`. `listTree` decides what the sidebar shows: the extension allow-list is `isTreeListedName` in `core/src/fileKinds.ts`, shared with the mobile file layer and the preview surface, and a per-note icon and visibility cache is keyed by mtime so only changed notes are re-parsed. `deleteEntry` stamps the trash name and `carrySidecars` moves companion notes, ink sidecars and a daemon page's state file alongside. `listMarkdown` globs `**/*.md` with `dot: false`.
+`core/src/files.ts` resolves every path through `resolveInVault`. `listTree` decides what the sidebar shows: the extension allow-list is `isTreeListedName` in `core/src/fileKinds.ts`, shared with the mobile file layer and the preview surface, and a per-note icon and visibility cache is keyed by mtime so only changed notes are re-parsed. `deleteEntry` stamps the trash name, `deleteEntrySynced` and `moveEntrySynced` (`core/src/gcal/moveSynced.ts`) carry Google sync state to the trash path and back under one sync lock, and `carrySidecars` moves companion notes, ink sidecars and a daemon page's state file alongside. `listMarkdown` globs `**/*.md` with `dot: false`.
 
 ### Snapshots
 
@@ -127,7 +129,7 @@ The Bases row cache is held in memory only and clears when the server version ad
 
 ### Machine directory
 
-`bismuthHome()` in `core/src/bismuthHome.ts` returns `~/.bismuth[/...]`. Several subdirectories accept an override variable (`BISMUTH_RUN_DIR`, `BISMUTH_GCAL_DIR`, `BISMUTH_CHAT_DIR`, `BISMUTH_TMP_DIR`, `BISMUTH_TRUST_FILE`, `BISMUTH_DAEMON_DIR`, `BISMUTH_LAYOUT_CACHE_DIR`). The layout cache stays outside the vault because a write inside it would trip the file watcher and loop invalidate, rebuild and rewrite; it is pruned to `BISMUTH_LAYOUT_CACHE_MAX_ENTRIES` files (default 1000), oldest first. The cache key and warm-start seeds are explained in [knowledge graph](../graph/overview.md#layout-cache-and-warm-starts). Run records are written atomically with mode `0600` because they carry the owner token (`core/src/runRegistry.ts`).
+`bismuthHome()` in `core/src/bismuthHome.ts` returns `~/.bismuth[/...]`. Several subdirectories accept an override variable (`BISMUTH_RUN_DIR`, `BISMUTH_GCAL_DIR`, `BISMUTH_CHAT_DIR`, `BISMUTH_TMP_DIR`, `BISMUTH_TRUST_FILE`, `BISMUTH_DAEMON_DIR`, `BISMUTH_LAYOUT_CACHE_DIR`). The layout cache stays outside the vault because a write inside it would trip the file watcher and loop invalidate, rebuild and rewrite; it is pruned to `BISMUTH_LAYOUT_CACHE_MAX_ENTRIES` files (default 1000), oldest first. The cache key and warm-start seeds are explained in [knowledge graph](../graph/overview.md#layout-cache-and-warm-starts). Run records are written atomically with mode `0600` because they carry the owner token (`core/src/runRegistry.ts`). `writeFileAtomicSync` and `writeFileAtomic` in `core/src/atomicWrite.ts` write `<dir>/.<name>.<pid>.<seq>.tmp` and rename it over the target; the dot prefix keeps the temp file out of the vault tree walk. `vaultCacheKey` is the sha1 hex of the vault path, the key for a vault's per-vault cache entries under `cache/`.
 
 ### App config
 
@@ -137,4 +139,4 @@ The Bases row cache is held in memory only and clears when the server version ad
 
 `app/src/viewCache.ts` wraps every `localStorage` access in `try`/`catch` and scopes caches with `scopedKey(key, apiBase)`. `localStorage` is shared by every window of one origin, which is why the tab layout is keyed by window id (`app/src/windowId.ts`) and the tree and graph caches by backend. The theme-variable key is declared in `app/src/storageKeys.ts` and read by the inline script in `app/index.html`. Bump `GRAPH_CACHE_KEY` in `app/src/App.tsx` whenever the layout `CACHE_VERSION` changes.
 
-Source: `core/src/files.ts`, `core/src/fileKinds.ts`, `core/src/backup.ts`, `core/src/bismuthHome.ts`, `core/src/layout-cache.ts`, `core/src/runRegistry.ts`, `core/src/appErrors.ts`, `core/src/tmpFiles.ts`, `core/src/chatModelStore.ts`, `core/src/statusBarTrust.ts`, `core/src/bismuthInstall.ts`, `core/src/agentEnvFile.ts`, `core/src/notifierPointer.ts`, `core/src/gcal/manifest.ts`, `core/src/schema/settingsSchema.ts`, `app/src-tauri/src/lib.rs`, `app/src/viewCache.ts`, `app/src/windowId.ts`, `app/src/storageKeys.ts`, `app/src/App.tsx`, `app/src/settings.ts`
+Source: `core/src/files.ts`, `core/src/fileKinds.ts`, `core/src/gcal/moveSynced.ts`, `core/src/atomicWrite.ts`, `core/src/backup.ts`, `core/src/bismuthHome.ts`, `core/src/layout-cache.ts`, `core/src/runRegistry.ts`, `core/src/appErrors.ts`, `core/src/tmpFiles.ts`, `core/src/chatModelStore.ts`, `core/src/statusBarTrust.ts`, `core/src/bismuthInstall.ts`, `core/src/agentEnvFile.ts`, `core/src/notifierPointer.ts`, `core/src/gcal/manifest.ts`, `core/src/schema/settingsSchema.ts`, `app/src-tauri/src/lib.rs`, `app/src/viewCache.ts`, `app/src/windowId.ts`, `app/src/storageKeys.ts`, `app/src/App.tsx`, `app/src/settings.ts`

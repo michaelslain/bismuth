@@ -7,10 +7,10 @@ import {
     formatProfile,
     formatSessionStart,
     isMemoryNoteVisibleToDaemon,
-    loadAllNotes,
 } from '@bismuth/memory'
 import type { MemoryNote } from '@bismuth/memory'
 import { resolve } from 'node:path'
+import { loadAllNotesCached } from '../../memory/src/noteCache'
 import { buildVaultMap, formatVaultMap } from './vaultMap'
 import type { VaultMap } from './vaultMap'
 import { buildDenyPaths } from './visibility'
@@ -176,7 +176,7 @@ const shared = createBrainComposer({
     buildMap: (root, o) => buildVaultMap(root, o),
     formatMap: formatVaultMap,
     denyFor: (vaultDir, channel) => buildDenyPaths(vaultDir, channel),
-    loadNotes: dir => loadAllNotes(dir),
+    loadNotes: dir => loadAllNotesCached(dir),
 })
 
 export const composeBrain: (opts: BrainOpts) => Promise<string | null> = shared.composeBrain

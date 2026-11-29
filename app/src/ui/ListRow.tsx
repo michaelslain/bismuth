@@ -64,4 +64,3 @@ const ListRow: Component<ListRowProps> = props => {
 }
 
 export default ListRow
-export { ListRow }

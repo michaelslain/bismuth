@@ -9,6 +9,7 @@ import { cpus, totalmem } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { extractText, stripInjectedBlocks } from '../memory/src/transcript'
 import { judgePoolSize } from './recallReplayCases'
+import { argRaw } from './args'
 
 export type Needle = { id: string; kind: 'needle' | 'aggregate'; session: string | null; question: string; answer: string; evidence: string[] }
 
@@ -221,16 +222,14 @@ export function loadSessions(logs: string): { id: string; digest: string }[] {
 }
 
 if (import.meta.main) {
-    const args = process.argv.slice(2)
-    const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
-    const logs = flag('--logs')
-    const out = flag('--out')
+    const logs = argRaw('--logs')
+    const out = argRaw('--out')
     if (!logs || !out) {
         console.error('usage: bun bench/needleCases.ts --logs <claude project dir> --out <file> [--n 40] [--concurrency n]')
         process.exit(2)
     }
-    const n = Number(flag('--n') ?? 40)
-    const concurrency = Number(flag('--concurrency') ?? judgePoolSize(cpus().length, totalmem()))
+    const n = Number(argRaw('--n') ?? 40)
+    const concurrency = Number(argRaw('--concurrency') ?? judgePoolSize(cpus().length, totalmem()))
     await loadSdk() // a missing claude binary exits non-zero instead of silently failing every task
     const tasks = buildTasks(loadSessions(logs))
     const got = await generate(tasks, { out, n, concurrency, timeoutMs: 180_000, ask: haikuAsk })

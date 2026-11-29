@@ -23,6 +23,7 @@ import type {
     ChatScope,
     ChatVisibility,
 } from '../api'
+import { backoffDelay } from '../debounce'
 import { pushFailureToast } from '../ui/toastStore'
 import type { TurnItem } from './chatTranscriptLogic'
 import { isSpeaking } from './chatSpeaking'
@@ -979,7 +980,7 @@ export function createChatSession(
         ws.onclose = () => {
             if (disposed) return
             if (streaming()) setTurnError('Connection lost — reconnecting…')
-            const delay = Math.min(500 * 2 ** reconnectAttempt, 8000)
+            const delay = backoffDelay(reconnectAttempt)
             reconnectAttempt++
             reconnectTimer = setTimeout(() => {
                 if (!disposed) connect()

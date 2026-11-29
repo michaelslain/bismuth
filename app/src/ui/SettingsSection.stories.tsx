@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import SettingsSection from './SettingsSection'
 import SettingsGrid from './SettingsGrid'
 import SettingsField from './SettingsField'
-import { TextInput } from './TextInput'
+import TextInput from './TextInput'
 import { createSignal } from 'solid-js'
 
 const meta = {

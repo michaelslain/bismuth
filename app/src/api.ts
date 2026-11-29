@@ -159,6 +159,7 @@ import { serializeDoc, type DrawingDoc } from '../../core/src/drawing/model'
 import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
 import { plural } from './plural'
+import { sleep } from './debounce'
 import type {
     ChatFrame,
     ChatSearchHit as CoreChatSearchHit,
@@ -303,8 +304,12 @@ export interface Transport {
 // untouched. Mutations are NEVER retried (a repeated POST/PUT could double-write); a non-2xx
 // RESPONSE is a real error, not a connect failure, so it isn't retried either — only an
 // outright `fetch` rejection (the port isn't accepting connections) is.
-const BOOT_RETRY_BUDGET_MS = 20_000
-const BOOT_RETRY_STEP_MS = 250
+//
+// The retry is ONE shared readiness wait per transport: the first GET whose fetch rejects starts a
+// probe loop (cheap `GET /config` every step until any response arrives, or the budget runs out)
+// and every other failed GET awaits that same promise, then runs its own request once more.
+// Tunable by the boot-ready test only.
+export const bootRetry = { budgetMs: 20_000, stepMs: 250 }
 
 // Every request this window makes carries the owner token (when one was resolved) so core's
 // content routes treat it as the vault's own app, never as a non-owner agent channel — see
@@ -316,6 +321,32 @@ export function ownerTokenHeaders(): Record<string, string> {
 
 /** HTTP transport: the original fetch-against-`base` behavior, plus boot-time connect retry on GETs. */
 export function httpTransport(base: string): Transport {
+    // The one in-flight readiness probe loop, shared by every GET that hit a connect failure.
+    let readiness: Promise<void> | null = null
+    function waitReady(firstError: unknown): Promise<void> {
+        readiness ??= (async () => {
+            const deadline = Date.now() + bootRetry.budgetMs
+            let last = firstError
+            try {
+                for (;;) {
+                    if (Date.now() >= deadline) throw last
+                    await sleep(bootRetry.stepMs)
+                    try {
+                        await fetch(`${base}/config`, {
+                            headers: ownerTokenHeaders(),
+                        })
+                        return
+                    } catch (e) {
+                        last = e
+                    }
+                }
+            } finally {
+                readiness = null
+            }
+        })()
+        return readiness
+    }
+
     /** Generic fetch wrapper: throw server error text on non-2xx, optionally parse JSON/text. */
     async function request<T>(
         method: 'GET' | 'POST' | 'PUT',
@@ -333,22 +364,15 @@ export function httpTransport(base: string): Transport {
             },
             ...(body !== undefined && { body: JSON.stringify(body) }),
         }
-        // Only GETs ride out a not-yet-listening backend; mutations must not auto-retry.
-        const deadline =
-            method === 'GET' ? Date.now() + BOOT_RETRY_BUDGET_MS : 0
         let r: Response
-        for (;;) {
-            try {
-                r = await fetch(`${base}${path}`, init)
-                break
-            } catch (e) {
-                // `fetch` rejects only on a network/connection failure (never on HTTP status). Retry a
-                // GET while the backend is still coming up; otherwise surface the error as before.
-                if (Date.now() >= deadline) throw e
-                await new Promise(resolve =>
-                    setTimeout(resolve, BOOT_RETRY_STEP_MS),
-                )
-            }
+        try {
+            r = await fetch(`${base}${path}`, init)
+        } catch (e) {
+            // `fetch` rejects only on a network/connection failure (never on HTTP status). Only GETs
+            // ride out a not-yet-listening backend; mutations must not auto-retry.
+            if (method !== 'GET') throw e
+            await waitReady(e)
+            r = await fetch(`${base}${path}`, init)
         }
         if (!r.ok) throw new Error(await r.text())
         if (responseType === 'json') return r.json() as Promise<T>
@@ -492,7 +516,12 @@ const rowsInflight = new Map<
     { version: number | undefined; promise: Promise<Row[]> }
 >()
 
+/** What `GET /config` returns: how core was launched. */
+export type CoreConfig = { vault: string; memory: string | null }
+
 export const api = {
+    /** How core was launched (GET /config), through the transport: owner token, boot retry, mobile. */
+    config: () => getJson<CoreConfig>('/config'),
     /** The bottom bar's evaluated segments (GET /status-bar). */
     statusBar: async (): Promise<StatusSegment[]> =>
         (await getJson<{ segments: StatusSegment[] }>('/status-bar')).segments,

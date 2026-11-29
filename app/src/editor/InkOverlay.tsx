@@ -59,8 +59,6 @@ import {
     type Text,
 } from '@codemirror/state'
 import {
-    blockFirstLine,
-    drawFenceLineSet,
     scanDrawBlocks,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
@@ -77,23 +75,43 @@ import {
     clampScale,
     pickOwningBlock,
     scaleStrokes,
-    selectionBounds,
     translateStrokes,
 } from '../drawing/lasso'
 import type { InkBounds } from './drawBlockGeometry'
 import { STANDALONE_PAD } from './drawBlock'
 import {
-    planCommitStrokes,
-    planErase,
     planStrokeEdit,
     resolveStrokeIndex,
     type Plan,
     type Seam,
-    type StrokeRef,
 } from './inkCommit'
-import { remapAnchorLine, remapSeams } from './inkRemap'
+import { remapSeams } from './inkRemap'
 import { minimalChange } from './normalizeFrontmatter'
-import { extractFrontmatterBoundary } from './frontmatterUtils'
+import {
+    computePaintedBlocks,
+    computeSeams,
+    contentGeomOf,
+} from './ink/inkBlocks'
+import {
+    erasedKey,
+    HANDLE_GRAB_PX,
+    handlePoints,
+    selectionBoxOf,
+    shownStrokes as shownStrokesOf,
+    strokeHits,
+    type InkOp,
+    type InkPreview,
+    type InkSelection,
+    type PaintedBlock,
+    type RedoEntry,
+} from './ink/inkGeometry'
+import { paintSelectionChrome } from './ink/inkPaint'
+import {
+    dropped,
+    pendingStrokesOf,
+    planSessionText,
+    remapOps,
+} from './ink/inkSession'
 import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
 import styles from './InkOverlay.module.css'
@@ -119,116 +137,10 @@ const setTools = (patch: Partial<ToolState>) =>
  *  transaction, and an ink commit is exactly a change that must reach the disk. */
 const InkEdit = Annotation.define<boolean>()
 
-/** One drawing session's worth of uncommitted intent, in the order the user produced it. Undo
- *  pops the last entry; the log is turned into text once, at flush.
- *
- *  An erase carries a {@link StrokeRef} rather than a bare `(fromLine, index)` pair because the
- *  log outlives up to COMMIT_DELAY of other people's edits — see inkRemap.ts. `ref.fromLine` is
- *  rewritten in place by `remapSession` on every foreign change; `ref.stroke` never changes and
- *  is what resolves the index at flush. */
-type InkOp = { kind: 'add'; stroke: Stroke } | { kind: 'erase'; ref: StrokeRef }
-
-/** A plan that could not apply is dropped, and dropping it silently is the defect this whole
- *  path was rewritten for. There is no user-facing channel from inside the overlay, so the
- *  console is the loud part — but the STRUCTURAL guarantee is the one that matters: the op is
- *  only ever dropped after the document has been consulted, never applied to a guess. */
-const dropped = (what: string, reason: string, detail: unknown): void => {
-    console.warn(`[ink] dropped a pending ${what}: ${reason}`, detail)
-}
-
-/** What `undo` pushed, so `redo` can put it back in the right order — an op-drop and a text
- *  restore interleave, so one LIFO stack is the only way to replay them faithfully. */
-type RedoEntry = { kind: 'op'; op: InkOp } | { kind: 'text'; text: string }
-
-/** A block's ink plus how to place it, as the affine map `paintedY = storedY * yScale + dy`,
- *  both in ink-logical units.
- *
- *  ATTACHED fences store their y in unscaled PIXELS against the TOP of the block they decorate,
- *  so `yScale` is `1 / contentScale` and `dy` is that block's top in logical units. STANDALONE
- *  fences are on the uniform logical scale against their own widget top, so `yScale` is 1. See
- *  inkCommit.ts's coordinate contract for why those two differ. */
-interface PaintedBlock {
-    fromLine: number
-    dy: number
-    yScale: number
-    strokes: Stroke[]
-    /** Where a lasso MOVE of this block's ink is allowed to end up, in painted ink-logical
-     *  coordinates: the reading column horizontally, and the block's own band vertically. A
-     *  stroke belongs to exactly one block, so dragging a paragraph's annotation down onto the
-     *  next paragraph has to stop at the seam. */
-    limit: InkBounds
-    /** True for a standalone drawing, whose box is sized from its own ink. A RESIZE therefore
-     *  takes the box with it and is not capped below — where an attached fence's band is fixed
-     *  by the text it decorates and caps both. */
-    growsDown: boolean
-}
-
-/** Attached ink's y has to be divided by the live content scale before it can be drawn under the
- *  overlay's uniform transform — transforming the POINTS rather than the canvas is what keeps a
- *  pen nib round instead of stretching it into an ellipse. Cached by the stroke array, whose
- *  identity is stable per document version, so a scroll does not rebuild every point array sixty
- *  times a second. THE STROKES A FENCE DECODES TO ARE FROZEN: mutating one in place would leave
- *  this cache serving the old points under the same array identity, and nothing enforces that,
- *  so any future edit path must produce new arrays rather than writing through these. */
-const scaledCache = new WeakMap<Stroke[], { yScale: number; out: Stroke[] }>()
-function scaleStrokeY(strokes: Stroke[], yScale: number): Stroke[] {
-    if (yScale === 1) return strokes
-    const hit = scaledCache.get(strokes)
-    if (hit && hit.yScale === yScale) return hit.out
-    const out = strokes.map(s => ({
-        ...s,
-        pts: s.pts.map((n, i) => (i % 3 === 1 ? n * yScale : n)),
-    }))
-    scaledCache.set(strokes, { yScale, out })
-    return out
-}
-
 /** One debounced write per drawing session, per Decision 9 of the design. Short enough that a
  *  note switch mid-sketch rarely races it, long enough that a burst of quick strokes is one
  *  transaction rather than ten. */
 const COMMIT_DELAY = 500
-
-const erasedKey = (fromLine: number, index: number) => `${fromLine}:${index}`
-
-/** A block's band as a clamp limit: the full reading column horizontally, the block's own rect
- *  vertically. */
-const bandLimit = (top: number, bottom: number): InkBounds => ({
-    minX: 0,
-    minY: top,
-    maxX: INK_LOGICAL_W,
-    maxY: bottom,
-})
-
-/** Which strokes of which block are selected. Indices address the fence's stroke list as it
- *  stands in the document, so the session is flushed before a lasso runs — the same reason the
- *  eraser flushes first. */
-interface InkSelection {
-    fromLine: number
-    indices: number[]
-}
-
-/** A selection gesture in flight, in PAINTED ink-logical coordinates. Held in a signal because
- *  the committed-ink canvas repaints from it: the drag has to be visible before it is written.
- *
- *  A resize's origin y is always the selection's TOP edge, never the corner opposite the grabbed
- *  handle. Markdown flows downward, so a block's top is the edge that cannot move — it is the
- *  same reason an attached fence anchors to its block's top and a standalone widget reserves its
- *  height downward. Scaling about a bottom edge would need the content ABOVE the ink to shift,
- *  which the document has no way to do, so the two handles sit on the bottom corners. */
-type InkPreview =
-    | { kind: 'move'; dx: number; dy: number }
-    | { kind: 'scale'; ox: number; oy: number; factor: number }
-
-/** Screen-constant sizes for the selection chrome. Divided by the live content scale before use,
- *  so a handle stays the same size on screen whatever width the pane is. */
-const HANDLE_PX = 9
-const HANDLE_GRAB_PX = 14
-
-/** The two resize handles' painted positions: the bottom corners of the selection box. */
-const handlePoints = (box: InkBounds) => [
-    { id: 'sw' as const, x: box.minX, y: box.maxY, ox: box.maxX, oy: box.minY },
-    { id: 'se' as const, x: box.maxX, y: box.maxY, ox: box.minX, oy: box.minY },
-]
 
 export function InkOverlay(props: {
     view: () => EditorView | undefined
@@ -293,8 +205,7 @@ export function InkOverlay(props: {
         return scanDrawBlocks(text)
     })
 
-    const pendingStrokes = (): Stroke[] =>
-        ops().flatMap(o => (o.kind === 'add' ? [o.stroke] : []))
+    const pendingStrokes = (): Stroke[] => pendingStrokesOf(ops())
     /** The `fromLine:index` keys the canvas must NOT paint, resolved against the document as it
      *  stands rather than against the indices the ops were recorded with.
      *
@@ -330,18 +241,7 @@ export function InkOverlay(props: {
     // top of the FIRST LINE) into the ink-logical space the pointer handlers capture in (measured
     // from contentDOM's border box). Reading both live per paint makes scrolling correct with
     // zero bookkeeping.
-    const contentGeom = () => {
-        const v = props.view()
-        if (!v) return null
-        const cr = v.contentDOM.getBoundingClientRect()
-        if (cr.width <= 0) return null
-        return {
-            v,
-            cr,
-            s: cr.width / INK_LOGICAL_W,
-            padTop: v.documentTop - cr.top,
-        }
-    }
+    const contentGeom = () => contentGeomOf(props.view())
     const geom = () => {
         const cg = contentGeom()
         const el = host()
@@ -354,107 +254,11 @@ export function InkOverlay(props: {
         }
     }
 
-    /** The 1-based line where the markdown block ending at `lastLine` BEGINS — the edge an
-     *  attached fence's ink is anchored to. Used by BOTH the seam table and the paint, so the
-     *  two cannot disagree about which edge a fence is stored against — and shared with the
-     *  EXPORT (app/src/export/inkHtml.ts) through `blockFirstLine` for the same reason, one
-     *  layer out: a second copy of this rule is how ink lands on the right words on screen and
-     *  the wrong ones in the PDF. The accessor form is what lets that shared helper avoid
-     *  splitting the whole document on every repaint. */
-    const runFirstLine = (
-        doc: Text,
-        lastLine: number,
-        fenceLines: Set<number>,
-        frontmatterClose: number,
-    ): number =>
-        blockFirstLine(
-            lastLine,
-            doc.lines,
-            n => doc.line(n).text,
-            fenceLines,
-            frontmatterClose,
-        )
 
-    /** Every line covered by a draw fence, and the note's frontmatter close (0 when it has none)
-     *  — the two things `runFirstLine` needs, computed once per call site. */
-    const runBounds = (v: EditorView) => {
-        const doc = v.state.doc
-        const fenceLines = drawFenceLineSet(blocks(), doc.lines)
-        const fm = extractFrontmatterBoundary(doc.toString())
-        let frontmatterClose = 0
-        if (fm) {
-            const firstBody = doc.lineAt(fm.from).number
-            const lastBody =
-                fm.to > fm.from ? doc.lineAt(fm.to).number : firstBody - 1
-            frontmatterClose = Math.min(lastBody + 1, doc.lines)
-        }
-        return { fenceLines, frontmatterClose }
-    }
+    const paintedBlocks = (): PaintedBlock[] =>
+        computePaintedBlocks(contentGeom(), blocks())
 
-    /** Every draw fence in the note, with the map that places its payload on screen.
-     *
-     *  ATTACHED fences anchor to the TOP of the block they decorate, in unscaled pixels. Top,
-     *  because markdown grows downward: typing into an annotated paragraph moves its bottom by a
-     *  line pitch and leaves its top alone. Pixels, because line heights do not rescale with pane
-     *  width but a logical offset does. Both halves are inkCommit.ts's contract, read back.
-     *
-     *  STANDALONE fences have no block above to anchor to — the widget IS the block — so they
-     *  use their own top in the uniform logical space, which the seam table also reports from
-     *  this same measurement. */
-    const paintedBlocks = (): PaintedBlock[] => {
-        const cg = contentGeom()
-        if (!cg) return []
-        const doc = cg.v.state.doc
-        const { fenceLines, frontmatterClose } = runBounds(cg.v)
-        const out: PaintedBlock[] = []
-        for (const b of blocks()) {
-            if (b.fromLine > doc.lines) continue
-            const anchored =
-                !b.standalone &&
-                b.attachedToLine !== null &&
-                b.attachedToLine <= doc.lines
-            // lineBlockAt reads the HEIGHT MAP, which covers the whole document; coordsAtPos
-            // would return null for anything outside the rendered viewport and silently snap
-            // ink to 0 in a long note.
-            if (anchored) {
-                const first = runFirstLine(
-                    doc,
-                    b.attachedToLine!,
-                    fenceLines,
-                    frontmatterClose,
-                )
-                const topPx =
-                    cg.padTop + cg.v.lineBlockAt(doc.line(first).from).top
-                const bottomPx =
-                    cg.padTop +
-                    cg.v.lineBlockAt(doc.line(b.attachedToLine!).from).bottom
-                out.push({
-                    fromLine: b.fromLine,
-                    dy: topPx / cg.s,
-                    yScale: 1 / cg.s,
-                    strokes: b.strokes,
-                    limit: bandLimit(topPx / cg.s, bottomPx / cg.s),
-                    growsDown: false,
-                })
-                continue
-            }
-            const blk = cg.v.lineBlockAt(doc.line(b.fromLine).from)
-            out.push({
-                fromLine: b.fromLine,
-                dy: (cg.padTop + blk.top) / cg.s,
-                yScale: 1,
-                strokes: b.strokes,
-                limit: bandLimit(
-                    (cg.padTop + blk.top) / cg.s,
-                    (cg.padTop + blk.bottom) / cg.s,
-                ),
-                growsDown: true,
-            })
-        }
-        return out
-    }
-
-    // ── Lasso selection ─────────────────────────────────────────────────────────────────────
+    // -- Lasso selection --
     /** The block the current selection lives in, as it is painted right now. */
     const selectedBlock = (): PaintedBlock | undefined => {
         const sel = selection()
@@ -462,42 +266,15 @@ export function InkOverlay(props: {
         return paintedBlocks().find(pb => pb.fromLine === sel.fromLine)
     }
 
-    /** One block's strokes as the canvas paints them, BEFORE the `dy` translate: y-scaled into
-     *  the painted logical space, with any in-flight lasso transform folded into the selected
-     *  ones. Single definition of "where this ink is right now" — the paint, the selection box,
-     *  the eraser's hit test and the lasso all read it, so none of them can disagree with the
-     *  others about where a stroke is. */
-    const shownStrokes = (pb: PaintedBlock): Stroke[] => {
-        const base = scaleStrokeY(pb.strokes, pb.yScale)
-        const pv = preview()
-        const sel = selection()
-        if (!pv || !sel || sel.fromLine !== pb.fromLine) return base
-        const out = base.slice()
-        for (const i of sel.indices) {
-            if (i < 0 || i >= out.length) continue
-            out[i] =
-                pv.kind === 'move'
-                    ? translateStrokes([base[i]], pv.dx, pv.dy)[0]
-                    : scaleStrokes(
-                          [base[i]],
-                          pv.ox,
-                          pv.oy - pb.dy,
-                          pv.factor,
-                      )[0]
-        }
-        return out
-    }
+    /** One block's strokes as the canvas paints them (see inkGeometry's shownStrokes), with the
+     *  live preview and selection folded in. */
+    const shownStrokes = (pb: PaintedBlock): Stroke[] =>
+        shownStrokesOf(pb, preview(), selection())
 
-    /** The selection's bounding box in ABSOLUTE painted coordinates (`dy` applied), or null when
-     *  nothing is selected. */
-    const selectionBox = (): InkBounds | null => {
-        const sel = selection()
-        const pb = selectedBlock()
-        if (!sel || !pb) return null
-        const b = selectionBounds(shownStrokes(pb), sel.indices)
-        if (!b) return null
-        return { ...b, minY: b.minY + pb.dy, maxY: b.maxY + pb.dy }
-    }
+    /** The selection's bounding box in ABSOLUTE painted coordinates, or null. */
+    const selectionBox = (): InkBounds | null =>
+        selectionBoxOf(selectedBlock(), selection(), preview())
+
 
     /** What the pointer is doing to a selection, captured at pen-down so every frame's transform
      *  is absolute rather than accumulated — an incremental delta drifts by a rounding error per
@@ -649,100 +426,9 @@ export function InkOverlay(props: {
         paintLive()
     }
 
-    /** One entry per markdown block, ascending by `y`. A block is a run of consecutive non-blank
-     *  lines (blank lines separate blocks — the design's "paragraph boundaries, never line
-     *  boundaries"), walked over CodeMirror's own height-map blocks so a fence already replaced
-     *  by a widget counts once, at its real height.
-     *
-     *  FRONTMATTER IS NOT A BLOCK. A fence attached to the closing `---` is flipped to standalone
-     *  by the autosave's own frontmatter normalizer within about 800ms, so ink must never be
-     *  assigned to that band in the first place; leaving it out means ink drawn over the
-     *  frontmatter belongs to the first real block instead. (inkCommit.ts carries the same guard
-     *  as defence in depth, for a seam table built anywhere else.)
-     *
-     *  An ATTACHED fence contributes no band of its own — it is zero-height and the run it
-     *  decorates already reports the edge its ink is stored against — but it does CLOSE that
-     *  run. A STANDALONE fence is a band of its own. Which one a fence is comes from its info
-     *  string, not from the whitespace around it. */
-    const buildSeams = (): Seam[] => {
-        const cg = contentGeom()
-        if (!cg) return []
-        const { v, s, padTop } = cg
-        const doc = v.state.doc
-        const yOf = (top: number) => (padTop + top) / s
-        const byFrom = new Map<number, DrawBlock>()
-        for (const b of blocks()) byFrom.set(b.fromLine, b)
-        const { fenceLines, frontmatterClose } = runBounds(v)
+    /** One entry per markdown block, ascending by `y` (see inkBlocks.ts's computeSeams). */
+    const buildSeams = (): Seam[] => computeSeams(contentGeom(), blocks())
 
-        const out: Seam[] = []
-        let run: Seam | null = null
-        const flushRun = () => {
-            if (run) out.push(run)
-            run = null
-        }
-
-        let pos = 0
-        for (;;) {
-            const blk = v.lineBlockAt(pos)
-            const fromLine = doc.lineAt(blk.from).number
-            const draw = byFrom.get(fromLine)
-            if (fromLine <= frontmatterClose) {
-                flushRun()
-            } else if (draw) {
-                // ENDS the open run either way. An attached fence sits after the block it
-                // decorates, so that block is finished; letting the run continue past it merged
-                // the NEXT paragraph into the same band whenever no blank line separated them,
-                // and a stroke drawn on paragraph A was then committed into paragraph B's fence
-                // — painting correctly, but tied to the wrong block from then on.
-                flushRun()
-                if (draw.standalone) {
-                    out.push({
-                        y: yOf(blk.bottom),
-                        afterLine: Math.max(0, draw.fromLine - 1),
-                        origin: yOf(blk.top),
-                        scale: 1,
-                        standalone: true,
-                    })
-                }
-            } else if (doc.lineAt(blk.from).text.trim() === '') {
-                flushRun()
-            } else {
-                const lastLine = doc.lineAt(Math.min(blk.to, doc.length)).number
-                const first = runFirstLine(
-                    doc,
-                    lastLine,
-                    fenceLines,
-                    frontmatterClose,
-                )
-                run = {
-                    y: yOf(blk.bottom),
-                    afterLine: lastLine,
-                    origin: padTop + v.lineBlockAt(doc.line(first).from).top,
-                    scale: s,
-                    standalone: false,
-                }
-            }
-            if (blk.to >= doc.length) break
-            pos = blk.to + 1
-        }
-        flushRun()
-
-        // splitStrokeAtSeams walks the table by index assuming strict ascent, and returns
-        // nonsense rather than throwing for anything else. A zero-height block (an empty
-        // standalone fence) can tie with its neighbour, so drop ties rather than feed it one:
-        // that band's ink falls into the next band, which for a zero-height block is where it
-        // visually belongs anyway.
-        const ascending: Seam[] = []
-        for (const seam of out) {
-            if (
-                !ascending.length ||
-                seam.y > ascending[ascending.length - 1].y
-            ) {
-                ascending.push(seam)
-            }
-        }
-        return ascending
-    }
 
     // ── Painting ────────────────────────────────────────────────────────────────────────────
     const ctxOf = (c: HTMLCanvasElement): Ctx2D & CanvasRenderingContext2D =>
@@ -845,55 +531,20 @@ export function InkOverlay(props: {
         paintSelection(lx, g.s)
     }
 
-    /** The lasso's own chrome: the polygon while it is being drawn, then a marching-ants box
-     *  around what it caught with a resize handle on each bottom corner.
-     *
-     *  Every size here is divided by the live content scale before use, because the canvas
-     *  transform multiplies by it — without that, the selection outline and its handles would
-     *  grow and shrink with the pane while the pointer tolerance stayed a screen constant, and
-     *  the two would stop agreeing about what "on the handle" means. */
     const paintSelection = (
         lx: Ctx2D & CanvasRenderingContext2D,
         s: number,
     ) => {
-        const t = theme()
-        if (lassoPath && lassoPath.length >= 4) {
-            lx.save()
-            lx.strokeStyle = t.fg
-            lx.globalAlpha = 0.7
-            lx.lineWidth = 1 / s
-            lx.setLineDash([4 / s, 4 / s])
-            lx.beginPath()
-            lx.moveTo(lassoPath[0], lassoPath[1])
-            for (let i = 2; i + 1 < lassoPath.length; i += 2) {
-                lx.lineTo(lassoPath[i], lassoPath[i + 1])
-            }
-            lx.closePath()
-            lx.stroke()
-            lx.restore()
-        }
-        const box = selectionBox()
-        if (!box) return
-        lx.save()
-        lx.strokeStyle = t.fg
-        lx.lineWidth = 1 / s
-        lx.setLineDash([5 / s, 4 / s])
-        lx.lineDashOffset = -dashPhase() / s
-        lx.strokeRect(
-            box.minX,
-            box.minY,
-            box.maxX - box.minX,
-            box.maxY - box.minY,
+        paintSelectionChrome(
+            lx,
+            s,
+            theme(),
+            lassoPath,
+            selectionBox(),
+            dashPhase(),
         )
-        lx.setLineDash([])
-        lx.fillStyle = t.bg
-        const half = HANDLE_PX / (2 * s)
-        for (const h of handlePoints(box)) {
-            lx.fillRect(h.x - half, h.y - half, half * 2, half * 2)
-            lx.strokeRect(h.x - half, h.y - half, half * 2, half * 2)
-        }
-        lx.restore()
     }
+
 
     const resize = () => {
         const el = host()
@@ -967,18 +618,10 @@ export function InkOverlay(props: {
         })
     }
 
-    /** Turn the session's op log into one document edit.
+    /** Turn the session's op log into one document edit (see inkSession.ts's planSessionText).
      *
-     *  Erases go first, each resolved against the text AS IT STANDS at that point in the loop —
-     *  which is what replaced the old "group by fence, splice highest index first" ordering.
-     *  That ordering existed so one splice could not shift the next one's target; addressing a
-     *  stroke by its own content makes the question moot, because the second op re-finds its
-     *  stroke wherever the first splice left it. Every added stroke then goes in through a
-     *  single planCommitStrokes call, which orders the fence inserts bottom-up for itself.
-     *
-     *  **Nothing is discarded until the plan is known.** The op log used to be emptied at the
-     *  top of this function, before anything had been consulted, so an erase that could not
-     *  apply was gone with no write and no report. */
+     *  **Nothing is discarded until the plan is known.** An erase that cannot apply is reported
+     *  and dropped only after the document has been consulted, never silently. */
     const flushNow = (): void => {
         clearTimeout(commitTimer)
         const pending = untrack(ops)
@@ -995,25 +638,13 @@ export function InkOverlay(props: {
         if (!v || !v.dom.isConnected) return
 
         const before = v.state.doc.toString()
-        let text = before
-        for (const op of pending) {
-            if (op.kind !== 'erase') continue
-            const plan = planErase(text, op.ref)
-            if (plan.ok) {
-                text = plan.text
-                continue
-            }
-            // Its fence moved out from under it, or another writer had already taken that
-            // stroke. Either way there is nothing here to erase, and erasing whatever now sits
-            // at that index would remove ink the user never pointed at.
-            dropped('erase', plan.reason, op.ref)
-        }
-        text = planCommitStrokes(
-            text,
-            pending.flatMap(o => (o.kind === 'add' ? [o.stroke] : [])),
+        const text = planSessionText(
+            before,
+            pending,
             sessionSeams,
             STANDALONE_PAD,
         )
+
 
         // Only now — the ops have been spent against a real document, and whatever could not be
         // spent has been reported. Clearing them earlier is what made the failure silent.
@@ -1054,35 +685,7 @@ export function InkOverlay(props: {
         // captures the table) and pen-up (which logs the stroke), and the stroke in flight is
         // committed against this table too.
         sessionSeams = remapSeams(changes, beforeDoc, afterDoc, sessionSeams)
-        setOps(prev => {
-            const out: InkOp[] = []
-            let moved = false
-            for (const op of prev) {
-                if (op.kind !== 'erase') {
-                    out.push(op)
-                    continue
-                }
-                const fromLine = remapAnchorLine(
-                    changes,
-                    beforeDoc,
-                    afterDoc,
-                    op.ref.fromLine,
-                )
-                if (fromLine === null) {
-                    // The change deleted across the fence. There is no line to carry this to,
-                    // and the nearest surviving one would just be a guess at somebody else's
-                    // fence — so the op goes, and it goes audibly.
-                    dropped('erase', 'fence deleted by another writer', op.ref)
-                    moved = true
-                    continue
-                }
-                if (fromLine !== op.ref.fromLine) moved = true
-                out.push({ kind: 'erase', ref: { ...op.ref, fromLine } })
-            }
-            // Identity in, identity out when nothing actually moved: this runs on every foreign
-            // keystroke, and the canvases repaint off `ops()`.
-            return moved ? out : prev
-        })
+        setOps(prev => remapOps(prev, changes, beforeDoc, afterDoc))
     }
 
     /** End the drawing session: drop everything the drawing tool could still undo, and anything
@@ -1309,22 +912,6 @@ export function InkOverlay(props: {
         }, ts.holdDelayMs)
     }
 
-    /** Hit-test a stroke where it is PAINTED (`dy` shifted), not where its points are stored:
-     *  a fence's ink has travelled with the block it decorates, and an eraser blind to that
-     *  would miss exactly the ink the user is pointing at. */
-    const hits = (
-        st: Stroke,
-        dy: number,
-        p: { x: number; y: number },
-        tol: number,
-    ): boolean => {
-        for (let j = 0; j + 1 < st.pts.length; j += 3) {
-            if (Math.hypot(st.pts[j] - p.x, st.pts[j + 1] + dy - p.y) < tol) {
-                return true
-            }
-        }
-        return false
-    }
     const eraseAt = (p: { x: number; y: number }) => {
         const tol = tools().size + 8
         const gone = erased()
@@ -1336,7 +923,7 @@ export function InkOverlay(props: {
             const shown = shownStrokes(pb)
             for (let i = shown.length - 1; i >= 0; i--) {
                 if (gone.has(erasedKey(pb.fromLine, i))) continue
-                if (hits(shown[i], pb.dy, p, tol)) {
+                if (strokeHits(shown[i], pb.dy, p, tol)) {
                     // `shown` is the PAINTED geometry (y-scaled, lasso preview folded in) and
                     // exists only to hit-test; the reference has to carry the STORED stroke,
                     // which is what a fence's payload will decode back to when the flush looks

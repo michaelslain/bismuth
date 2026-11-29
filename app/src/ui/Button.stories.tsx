@@ -16,7 +16,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import type { JSX } from 'solid-js'
 import { expect } from 'storybook/test'
-import { Button } from './Button'
+import Button from './Button'
 import { Icon } from '../icons/Icon'
 import { Row } from './_storyKit'
 

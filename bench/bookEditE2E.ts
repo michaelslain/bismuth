@@ -17,7 +17,6 @@ const VITE = Number(arg('vite', '6247'))
 const OUT = arg('out', join(ROOT, '.claude', 'sdd', 'book-edit', 'e2e'))
 const VAULT = join(ROOT, '.claude', 'e2e-edit-vault')
 const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const results: { step: string; pass: boolean; note: string }[] = []
 const step = (name: string, pass: boolean, note = '') => {
     results.push({ step: name, pass, note })
@@ -54,7 +53,7 @@ async function main() {
         try {
             if ((await fetch(`http://localhost:${CORE}/tree`, { headers: { 'X-Bismuth-Token': TOKEN } })).ok && (await fetch(`http://localhost:${VITE}/`)).ok) break
         } catch {}
-        await sleep(1000)
+        await Bun.sleep(1000)
     }
 
     const chrome = await launchChrome({ label: 'bookEditE2E', width: 1400, height: 900 })
@@ -74,7 +73,7 @@ async function main() {
         while (Date.now() < end) {
             v = await fn().catch(() => null)
             if (v) return v
-            await sleep(300)
+            await Bun.sleep(300)
         }
         return v
     }
@@ -84,9 +83,9 @@ async function main() {
     const clickButton = async (name: string) => {
         if (await pressButton(name)) return true
         if (!(await pressButton('display'))) return false
-        await sleep(300)
+        await Bun.sleep(300)
         const pressed = await pressButton(name)
-        await sleep(300)
+        await Bun.sleep(300)
         await pressButton('display')
         return pressed
     }
@@ -101,7 +100,7 @@ async function main() {
     const menuRows = () => ev(`[...document.querySelectorAll('[data-popover-row]')].map(e => e.textContent.trim())`)
 
     await cdp('Page.navigate', { url: `http://localhost:${VITE}/?api=http://localhost:${CORE}` })
-    await sleep(3000)
+    await Bun.sleep(3000)
     await waitFor(() => ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && /^scans$/.test(e.textContent.trim())); if (el) { el.click(); return true } return false })()`))
     const opened = await waitFor(() => ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && /^lecture(\\.pdf)?$/.test(e.textContent.trim())); if (el) { el.click(); return true } return false })()`))
     step('1 pdf opens', !!opened)
@@ -109,7 +108,7 @@ async function main() {
     await waitFor(() => clickButton('flip'))
     const book = await waitFor(() => ev(`!!document.querySelector('[data-book] [data-book-page="right"]')`))
     step('2 flip shows the book', !!book)
-    await sleep(1500)
+    await Bun.sleep(1500)
 
     // switching lands where the reader was: book on page 3 → the viewer shows page 3; the viewer on
     // page 1 → the book opens on page 1, not the spread it was last on
@@ -126,7 +125,7 @@ async function main() {
     await clickButton('flip')
     const br = await waitFor(async () => ((await bookReadout()) ?? '').startsWith('p. 1 /') && (await bookReadout()), 8000)
     step('2c scroll back on page 1 → flip opens page 1, not the 2–3 it left', !!br, String(await bookReadout()))
-    await sleep(800)
+    await Bun.sleep(800)
 
     // one right-click menu: the page's rows, then the pane's
     await rightClick('[data-book] [data-book-page="right"]')
@@ -137,7 +136,7 @@ async function main() {
     step('3 right-click menu has page rows and pane rows', !!rows && rows.includes('read again with ai') && rows.some(r => /split right/i.test(r)), JSON.stringify(rows))
     await shot('3-menu')
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-    await sleep(300)
+    await Bun.sleep(300)
 
     // the page sorter: remove page 2, save, the pdf has pages 1 and 3
     step('4a edit pages opens', !!(await clickButton('edit pages')))
@@ -145,7 +144,7 @@ async function main() {
     step('4b sorter shows 3 drawn pages', !!tiles)
     await shot('4-sorter')
     await ev(`document.querySelectorAll('[data-book-edit-tile]')[1].querySelector('button[aria-label="remove page"]').click()`)
-    await sleep(300)
+    await Bun.sleep(300)
     await clickButton('save')
     const closed = await waitFor(() => ev(`!document.querySelector('[data-book-page-editor]')`))
     step('4c save closes the sorter', !!closed)
@@ -156,12 +155,12 @@ async function main() {
     step('4d pdf on disk is pages 1 and 3', JSON.stringify(widths) === '[300,340]', JSON.stringify(widths))
     const count = await waitFor(() => ev(`document.body.innerText.includes('1 of 2') || /page 1 \\/\\/ 2/.test(document.body.innerText)`))
     step('4e book shows 2 pages after save', !!count)
-    await sleep(1000)
+    await Bun.sleep(1000)
     await shot('4-after-save')
 
     // dark pages: the page's paper samples dark
     await clickButton('dark pages')
-    await sleep(1500)
+    await Bun.sleep(1500)
     const px = await ev(`(() => { const c = document.querySelector('[data-book] [data-book-page="right"] canvas'); if (!c) return null; const d = c.getContext('2d').getImageData(Math.floor(c.width / 2), 6, 1, 1).data; return (d[0] + d[1] + d[2]) / 3 })()`)
     step('5 dark pages: paper samples dark', typeof px === 'number' && px < 60, String(px))
     await shot('5-dark')
@@ -169,13 +168,13 @@ async function main() {
     // text mode: fix the page's text by hand
     await clickButton('text')
     await waitFor(() => ev(`document.querySelectorAll('[data-page-key]').length > 0`))
-    await sleep(800)
+    await Bun.sleep(800)
     await shot('6-text-dark')
     const editor = await waitFor(() => ev(`!!document.querySelector('[data-page-key] .cm-content')`))
     step('6a text mode shows the editable section', !!editor)
     await ev(`(() => { const cm = document.querySelector('[data-page-key] .cm-content'); cm.focus(); const s = getSelection(); s.selectAllChildren(cm); s.collapseToEnd() })()`)
     await cdp('Input.insertText', { text: ' Fixed by hand.' })
-    await sleep(300)
+    await Bun.sleep(300)
     await shot('6-editor')
     const companion = join(VAULT, 'scans', 'lecture.pdf.md')
     const saved = await waitFor(async () => (existsSync(companion) && readFileSync(companion, 'utf8').includes('Fixed by hand.') ? true : null))

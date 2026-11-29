@@ -30,7 +30,6 @@ const LOADS = 5
 const SCROLL_MS = 2000
 const W = 1280
 const H = 900
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 const index = await fetch(`${BASE}/index.json`)
     .then(r => r.json() as Promise<{ entries?: Record<string, unknown> }>)
@@ -79,7 +78,7 @@ const renders: number[] = []
 for (let i = 0; i < LOADS; i++) {
     // a blank page between loads, so every load is cold (no reused DOM or style cache)
     await page('Page.navigate', { url: 'about:blank' })
-    await sleep(150)
+    await Bun.sleep(150)
     const t0 = performance.now()
     await page('Page.navigate', { url })
     let done = false
@@ -94,7 +93,7 @@ for (let i = 0; i < LOADS; i++) {
             )
             done = true
         } catch {
-            await sleep(50) // the execution context was replaced by the navigation; retry
+            await Bun.sleep(50) // the execution context was replaced by the navigation; retry
         }
     }
     if (!done) throw new Error('the table never reached its last row')
@@ -104,7 +103,7 @@ renders.sort((a, b) => a - b)
 const render = Math.round(renders[Math.floor(LOADS / 2)]!)
 
 // the last load is still open: let it settle, then scroll it
-await sleep(500)
+await Bun.sleep(500)
 const fps = ok(
     await page('Runtime.evaluate', {
         expression: `new Promise(res => {

@@ -2,6 +2,8 @@
 // Pure: sizes and offsets in, a window out. A section off the window keeps its height (measured
 // once seen, estimated until then) so the column's scroll length never changes under the reader.
 
+import { clamp, clamp01 } from '../math'
+
 export type WindowInput = {
     count: number
     /** Measured heights by index; undefined where the section has not been laid out yet. */
@@ -39,7 +41,7 @@ export function planWindow(input: WindowInput): WindowPlan {
     const hi = input.scrollTop + input.viewport + input.overscan
     let from = 0
     while (from < input.count && tops[from + 1] <= lo) from++
-    from = Math.max(0, Math.min(from, input.count - 1))
+    from = clamp(from, 0, input.count - 1)
     let to = from
     while (to < input.count && tops[to] < hi) to++
     return { from, to: Math.max(to, Math.min(from + 1, input.count)), tops }
@@ -57,13 +59,13 @@ export function indexAt(tops: number[], y: number): { index: number; frac: numbe
         else hi = mid - 1
     }
     const size = tops[lo + 1] - tops[lo]
-    const frac = size > 0 ? Math.min(1, Math.max(0, (y - tops[lo]) / size)) : 0
+    const frac = size > 0 ? clamp01((y - tops[lo]) / size) : 0
     return { index: lo, frac }
 }
 
 /** The offset that puts section `index`, `frac` of the way through, at the top. */
 export function offsetOf(tops: number[], index: number, frac = 0) {
-    const i = Math.max(0, Math.min(index, tops.length - 2))
+    const i = clamp(index, 0, tops.length - 2)
     return tops[i] + (tops[i + 1] - tops[i]) * frac
 }
 

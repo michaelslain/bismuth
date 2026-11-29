@@ -15,6 +15,7 @@ import { FEATURE_NAMES, featureVector, gateAccepts, type FusionModel, type GateF
 import { bestCut, bootstrapInterval, injectedBy, objectiveOf, sumTallies, tallyBySession, type CaseInfo, type EvalRow, type Split, type Tally } from './gateEval'
 import { intervalNotBelow } from './qualityReplayCases'
 import { searchScore } from './recallReplayCases'
+import { argRaw } from './args'
 
 export type CandRow = {
     id: number
@@ -584,24 +585,20 @@ export function mergeModelFile(existing: Record<string, unknown>, gate: object, 
 
 if (import.meta.main) {
     const argv = process.argv.slice(2)
-    const flag = (n: string) => {
-        const i = argv.indexOf(n)
-        return i >= 0 ? argv[i + 1] : undefined
-    }
-    const from = flag('--from')
+    const from = argRaw('--from')
     if (!from) {
         console.error('usage: bun bench/fitSourceGate.ts --from <replay out dir> [--folds 5] [--write core/src/sourceGateModel.json [--gate]]')
         process.exit(2)
     }
     const dir = resolve(from)
-    const folds = Number(flag('--folds') ?? 5)
+    const folds = Number(argRaw('--folds') ?? 5)
     const gate = fitGate(readJsonl<CandRow>(join(dir, 'candidates.jsonl')), folds)
     console.log(JSON.stringify(gate.report, null, 2))
     const poolsPath = join(dir, 'search-pools.jsonl')
     const fusion = existsSync(poolsPath) ? fitFusion(readJsonl<PoolRow>(poolsPath), folds) : null
     if (fusion) console.log(JSON.stringify(fusion.report, null, 2))
     writeFileSync(join(dir, 'fit-report.json'), JSON.stringify({ gate: gate.report, fusion: fusion?.report ?? null }, null, 2))
-    const write = flag('--write')
+    const write = argRaw('--write')
     if (write) {
         // The model file holds the shipped gate (a time-ordered fit, bench/gateAB.ts) and the blend. This CLI fits the
         // first-generation gate on session folds, so it replaces only `fusion`; `--gate` also replaces the gate.

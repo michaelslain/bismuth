@@ -5,6 +5,7 @@
 // unit-tested in isolation; the editable-table widget (tableWidget.ts) and the
 // live-preview wiring (livePreview.ts) both consume these.
 import type { Text } from '@codemirror/state'
+import { clamp } from '../math'
 
 export type Align = 'left' | 'center' | 'right' | 'none'
 
@@ -320,7 +321,7 @@ export function deleteRow(g: TableGrid, at: number): TableGrid {
  *  `none` alignment. `at = c` inserts LEFT of column c; `at = c + 1` inserts to its right. */
 export function insertColumn(g: TableGrid, at: number): TableGrid {
     const cols = gridCols(g)
-    const idx = Math.min(Math.max(at, 0), cols)
+    const idx = clamp(at, 0, cols)
     const cells = g.cells.map(r => {
         const row = r.slice()
         while (row.length < cols) row.push('')
@@ -394,7 +395,7 @@ export function reorderDropIndex(bounds: number[], pos: number): number {
         const center = (bounds[i] + bounds[i + 1]) / 2
         if (pos >= center) slot = i + 1
     }
-    return Math.min(Math.max(slot, 0), count)
+    return clamp(slot, 0, count)
 }
 
 /** The FINAL index a dragged item lands at, given the item's original index `from` and the drop
@@ -511,8 +512,8 @@ export function normalizeMergeRegions(
         )
             continue
         if (raw.r >= rows || raw.c >= cols) continue
-        const rowSpan = Math.min(Math.max(raw.rowSpan, 1), rows - raw.r)
-        const colSpan = Math.min(Math.max(raw.colSpan, 1), cols - raw.c)
+        const rowSpan = clamp(raw.rowSpan, 1, rows - raw.r)
+        const colSpan = clamp(raw.colSpan, 1, cols - raw.c)
         if (rowSpan <= 1 && colSpan <= 1) continue // not a merge
         const region = { r: raw.r, c: raw.c, rowSpan, colSpan }
         if (kept.some(k => regionsOverlap(k, region))) continue

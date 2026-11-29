@@ -8,8 +8,8 @@
 // should be applied when the user is DONE typing rather than on every keystroke. Leave it off for
 // a field that is only read later, on submit.
 import type { Component } from 'solid-js'
-import { IconTextButton } from './IconTextButton'
-import { TextInput } from './TextInput'
+import IconTextButton from './IconTextButton'
+import TextInput from './TextInput'
 import styles from './PathField.module.css'
 
 export type PathFieldProps = {

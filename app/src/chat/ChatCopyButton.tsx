@@ -3,7 +3,7 @@
 // source (what you'd paste into a note), never the rendered HTML. Extracted verbatim from
 // ChatView.tsx's local `CopyButton` closure.
 import type { Component } from 'solid-js'
-import { IconButton } from '../ui/IconButton'
+import IconButton from '../ui/IconButton'
 import { copyText } from '../ui/copyText'
 import styles from './ChatCopyButton.module.css'
 

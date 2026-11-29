@@ -69,6 +69,7 @@ import {
     type RealArm,
     type Verdict,
 } from './qualityReplayCases'
+import { argRaw } from './args'
 
 /** Claude's side is Haiku only (the user's ruling); each role takes a flag. */
 export const DEFAULT_MODEL = 'claude-haiku-5-5'
@@ -1009,35 +1010,31 @@ export function scanSession(session: string, text: string, vault: string, lines:
 
 if (import.meta.main) {
     const argv = process.argv.slice(2)
-    const flag = (n: string) => {
-        const i = argv.indexOf(n)
-        return i >= 0 ? argv[i + 1] : undefined
-    }
     const need = (n: string) => {
-        const v = flag(n)
+        const v = argRaw(n)
         if (!v) {
             console.error('usage: bun bench/qualityReplay.ts --vault <dir> --from <replay dir> --judged <file> --logs <dir> --exchange <file> --out <dir> [--target 200] [--samples 2] [--pilot n] [--dry] [--concurrency n] [--agent-model m] [--judge-model m] [--reliance-model m] [--search-slots n] [--needles <needles.jsonl>] [--write <model.json>]')
             process.exit(2)
         }
         return resolve(v)
     }
-    const needlesPath = flag('--needles') ? resolve(flag('--needles')!) : null
+    const needlesPath = argRaw('--needles') ? resolve(argRaw('--needles')!) : null
     const vault = need('--vault')
     const from = need('--from')
     const judgedPath = need('--judged')
     const logs = need('--logs')
     const exchangePath = need('--exchange')
     const out = need('--out')
-    const target = Number(flag('--target') ?? 200)
-    const samples = Math.max(1, Number(flag('--samples') ?? 2))
-    const pilot = flag('--pilot') ? Math.max(1, Number(flag('--pilot'))) : null
+    const target = Number(argRaw('--target') ?? 200)
+    const samples = Math.max(1, Number(argRaw('--samples') ?? 2))
+    const pilot = argRaw('--pilot') ? Math.max(1, Number(argRaw('--pilot'))) : null
     const dry = argv.includes('--dry')
-    const models = { agent: flag('--agent-model') ?? DEFAULT_MODEL, judge: flag('--judge-model') ?? DEFAULT_MODEL, reliance: flag('--reliance-model') ?? DEFAULT_MODEL }
-    const workers = flag('--concurrency') ? Math.max(1, Number(flag('--concurrency'))) : judgePoolSize(cpus().length, totalmem(), 600 * 1024 * 1024, 8)
+    const models = { agent: argRaw('--agent-model') ?? DEFAULT_MODEL, judge: argRaw('--judge-model') ?? DEFAULT_MODEL, reliance: argRaw('--reliance-model') ?? DEFAULT_MODEL }
+    const workers = argRaw('--concurrency') ? Math.max(1, Number(argRaw('--concurrency'))) : judgePoolSize(cpus().length, totalmem(), 600 * 1024 * 1024, 8)
     // a sweep runs for hours: keep the machine from idling to sleep while this process lives (a closed lid still sleeps; runWithRetry reruns what that cost)
     if (!dry) watchSleep()
     if (process.platform === 'darwin' && !dry && Bun.which('caffeinate')) Bun.spawn(['caffeinate', '-ims', '-w', String(process.pid)], { stdio: ['ignore', 'ignore', 'ignore'] }).unref()
-    const slots = flag('--search-slots') ? Math.max(1, Number(flag('--search-slots'))) : searchSlots(cpus().length, totalmem(), workers)
+    const slots = argRaw('--search-slots') ? Math.max(1, Number(argRaw('--search-slots'))) : searchSlots(cpus().length, totalmem(), workers)
     mkdirSync(out, { recursive: true })
     const log = (s: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${s}`)
     const copy = join(out, 'vault-copy')
@@ -1085,7 +1082,7 @@ if (import.meta.main) {
     const chosen = pilot ? picked.slice(0, pilot) : picked
 
     // ---- arms, offline from the saved features and the shipped gate
-    const currentPath = flag('--current')
+    const currentPath = argRaw('--current')
     const model = currentPath ? loadGateModel(JSON.parse(readFileSync(resolve(currentPath), 'utf8'))) : loadGateModel()
     const textOf = (id: number, key: string) => caseLines[id - 1]!.candItems.find(x => x.key === key)?.text ?? ''
     const rowsOf = (id: number): EvalRow[] => judged.filter(c => c.id === id).map(c => ({ id: c.id, set: c.set, path: c.path, session: c.session, key: c.key, kind: c.features.kind, cosine: c.features.cosine, features: c.features, matched: c.matched, y: labelOfJudged(c) }))
@@ -1255,7 +1252,7 @@ if (import.meta.main) {
     const refit = rateMeasured ? refitOnJunkCost({ rows, split, cases, current: model, lambdaOld: ex.lambda, lambdaNew: cost.lambda, draws: draws(split.test.size) }) : null
     const keep = keepModel(refit, () => refitOnJunkCost({ rows, split, cases, current: model, lambdaOld: ex.lambda, lambdaNew: ex.lambda, draws: draws(split.test.size) }), model)
     const keptRow = keep.ship ? keep.shippedRow : keep.current
-    const refitAt = flag('--refit-at') ? Number(flag('--refit-at')) : null
+    const refitAt = argRaw('--refit-at') ? Number(argRaw('--refit-at')) : null
     const refitReference = refitAt ? refitOnJunkCost({ rows, split, cases, current: model, lambdaOld: ex.lambda, lambdaNew: refitAt, draws: draws(split.test.size) }) : null
     const arms = Object.fromEntries(COMPARED.map(a => [a, { ...armSummary(a, res, inputs, 2000), ...(BLOCK_ARMS.includes(a) ? { referencesOpenedShare: openedShare(a, res, jobs, copy) } : {}) }]))
     const summary = {
@@ -1292,7 +1289,7 @@ if (import.meta.main) {
 
     // the model file always gets the shipped model's own numbers: the refit when it beat the current model on the validation
     // sessions at both rates, else the current model, with the measurement and the reason recorded beside it
-    const write = flag('--write')
+    const write = argRaw('--write')
     if (write) {
         const target = resolve(write)
         const old = JSON.parse(readFileSync(target, 'utf8')) as { fusion?: unknown; fitOn: GateModel['fitOn'] }

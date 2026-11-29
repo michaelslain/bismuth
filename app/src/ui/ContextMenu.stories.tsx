@@ -5,7 +5,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, onMount } from 'solid-js'
 import { expect, waitFor } from 'storybook/test'
-import { Modal } from './Modal'
+import Modal from './Modal'
 import { ToastHost, pushToast, dismissToast, toasts } from './ToastHost'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 

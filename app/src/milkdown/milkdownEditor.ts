@@ -32,6 +32,7 @@ import type { EditorView } from '@milkdown/prose/view'
 import { inlineAtoms } from './inlineNodes'
 import { preserveAffixWhitespace } from './preserveWhitespace'
 import { markerAwareEmphasis, markerAwareStrong } from './emphasisMarker'
+import { clamp } from '../math'
 
 // A minimal `text`-node handler that writes plain text VERBATIM instead of letting
 // mdast-util-to-markdown apply its (very conservative) punctuation escaping. The default
@@ -249,7 +250,7 @@ function normalizeTrailing(md: string): string {
 
 function placeCaret(v: EditorView, pos: number): void {
     try {
-        const clamped = Math.min(Math.max(0, pos), v.state.doc.content.size)
+        const clamped = clamp(pos, 0, v.state.doc.content.size)
         const tr = v.state.tr.setSelection(textSelectionNear(v, clamped))
         v.dispatch(tr)
     } catch {

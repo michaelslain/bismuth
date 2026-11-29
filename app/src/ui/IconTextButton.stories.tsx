@@ -8,9 +8,9 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
 import type { JSX } from 'solid-js'
-import { IconTextButton } from './IconTextButton'
-import { IconButton } from './IconButton'
-import { BarLabel } from './BarLabel'
+import IconTextButton from './IconTextButton'
+import IconButton from './IconButton'
+import BarLabel from './BarLabel'
 import ViewBar from './ViewBar'
 import { Row } from './_storyKit'
 

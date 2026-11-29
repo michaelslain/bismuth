@@ -25,8 +25,8 @@ import {
     onMount,
     onCleanup,
 } from 'solid-js'
-import { Button } from '../Button'
-import { TextButton } from '../TextButton'
+import Button from '../Button'
+import TextButton from '../TextButton'
 import { Icon } from '../../icons/Icon'
 import { defaultActiveIndex, moveActive } from './activeItem'
 import type { GallerySource } from './types'

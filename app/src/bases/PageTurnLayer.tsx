@@ -1,4 +1,5 @@
 import { createEffect, onCleanup, onMount, type Component } from 'solid-js'
+import { cssToken } from '../cssToken'
 import styles from './PageTurnLayer.module.css'
 import { axisDistance, backClipX, curlAt, curlFromPointer, deform, settle, type CurlState, turnEase } from './pageCurl'
 
@@ -188,7 +189,7 @@ const PageTurnLayer: Component<PageTurnLayerProps> = props => {
         const leafPrg = program(gl, LEAF_VS, LEAF_FS)
 
         const paperRgb = (): [number, number, number, number] => {
-            const css = getComputedStyle(root).getPropertyValue('--bg').trim() || '#15161A'
+            const css = cssToken('--bg', '#15161A', root)
             const c = document.createElement('canvas')
             c.width = c.height = 1
             const cx = c.getContext('2d')!

@@ -9,7 +9,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { DaemonProcess } from '../../../core/src/daemonGraph'
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 import Text from '../ui/Text'
 import DaemonSection from './DaemonSection'
 import DaemonRow, { type DaemonRowTone } from './DaemonRow'

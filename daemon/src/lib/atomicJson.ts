@@ -5,8 +5,9 @@
 // never a half-written file. This was previously hand-rolled at five call sites across the daemon
 // workspace, each with a slightly different temp-name scheme and a different opinion on whether to
 // create the parent directory first; this module is the one place that idiom lives now.
-import { writeFile, rename, mkdir } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { writeFileAtomic } from '../../../core/src/atomicWrite.ts'
 
 export interface AtomicWriteOpts {
     /** Create the parent directory (recursive) before writing. Defaults to false: most callers'
@@ -30,9 +31,7 @@ export async function atomicWrite(
     opts: AtomicWriteOpts = {},
 ): Promise<void> {
     if (opts.ensureDir) await mkdir(dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
-    await writeFile(tmp, content, 'utf-8')
-    await rename(tmp, file)
+    await writeFileAtomic(file, content)
 }
 
 /**

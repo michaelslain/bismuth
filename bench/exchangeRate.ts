@@ -17,6 +17,7 @@ import { encodeProjectDir } from '../memory/src/sessionHistory'
 import { packSources } from '../core/src/sourcePack'
 import type { SourceHit } from '../core/src/semanticSources'
 import { labelsOfToolUse } from './recallReplayCases'
+import { argRaw } from './args'
 
 /** How many injected items one saved fetch pays for. */
 export const exchangeRate = (fetchTokens: number, itemTokens: number): number => (itemTokens > 0 ? fetchTokens / itemTokens : Number.NaN)
@@ -90,19 +91,14 @@ export function sessionFetches(text: string, vault: string, files: ReadonlySet<s
 }
 
 if (import.meta.main) {
-    const argv = process.argv.slice(2)
-    const flag = (n: string) => {
-        const i = argv.indexOf(n)
-        return i >= 0 ? argv[i + 1] : undefined
-    }
-    const vaultArg = flag('--vault')
-    const replay = flag('--replay')
+    const vaultArg = argRaw('--vault')
+    const replay = argRaw('--replay')
     if (!vaultArg || !replay) {
         console.error('usage: bun bench/exchangeRate.ts --vault <dir> --replay <replay dir> [--logs <dir>] [--out <file>]')
         process.exit(2)
     }
     const vault = resolve(vaultArg)
-    const logs = flag('--logs') ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', encodeProjectDir(vault))
+    const logs = argRaw('--logs') ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', encodeProjectDir(vault))
     const files = new Set<string>()
     for (const g of ['**/*.md', '**/*.pdf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif', '**/*.webp'])
         for (const f of new Glob(g).scanSync({ cwd: vault, dot: false })) files.add(f)
@@ -162,7 +158,7 @@ if (import.meta.main) {
         medianFetchTokens: [...perFetch.map(p => p.total)].sort((a, b) => a - b)[Math.floor(perFetch.length / 2)],
     }
     console.log(JSON.stringify(result, null, 2))
-    const outFile = flag('--out')
+    const outFile = argRaw('--out')
     if (outFile) writeFileSync(resolve(outFile), JSON.stringify(result, null, 2) + '\n')
     process.exit(0)
 }

@@ -72,4 +72,3 @@ const ModalHeader: Component<ModalHeaderProps> = props => {
 }
 
 export default ModalHeader
-export { ModalHeader }

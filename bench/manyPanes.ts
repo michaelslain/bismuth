@@ -96,7 +96,6 @@ const layout = JSON.stringify({
 })
 
 const { launchChrome } = await import('./chromeSession')
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const median = (a: number[]) => +[...a].sort((x, y) => x - y)[Math.floor(a.length / 2)].toFixed(1)
 
 const s = await launchChrome({ label: 'manypanes', width: 1600, height: 1000 })
@@ -166,7 +165,7 @@ try {
     const url = `${BASE!.replace(/\/$/, '')}/?api=${encodeURIComponent(API!)}`
     await page('Page.navigate', { url })
     await evalJs(settled(contents.length))
-    await sleep(3000) // first-load chunk fetches, PDF first paint, graph boot
+    await Bun.sleep(3000) // first-load chunk fetches, PDF first paint, graph boot
 
     /** Click a tab rail row: both seeded tabs are pinned, so `many` is the first row, `one` the second. */
     const clickTab = async (label: string) => {
@@ -194,24 +193,24 @@ try {
     const outs: number[] = []
     for (let i = 0; i < 4; i++) {
         outs.push(await timedSwitch('one', 1))
-        await sleep(300)
+        await Bun.sleep(300)
         ins.push(await timedSwitch('many', contents.length))
-        await sleep(300)
+        await Bun.sleep(300)
     }
     await profiled('switch-in', async () => {
         await timedSwitch('one', 1)
-        await sleep(300)
+        await Bun.sleep(300)
         ins.push(await timedSwitch('many', contents.length))
     })
     outs.push(await timedSwitch('one', 1))
-    await sleep(300)
+    await Bun.sleep(300)
     await timedSwitch('many', contents.length)
-    await sleep(1500)
+    await Bun.sleep(1500)
 
     // idle
     const w0 = Date.now()
     const busy0 = await taskSeconds()
-    await sleep(SECONDS * 1000)
+    await Bun.sleep(SECONDS * 1000)
     const busy1 = await taskSeconds()
     const wall = (Date.now() - w0) / 1000
     const idleReqs: Record<string, number> = {}

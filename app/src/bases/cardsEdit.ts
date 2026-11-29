@@ -84,3 +84,10 @@ export function deletedLabel(
     if (!front) return 'card'
     return front.length > LABEL_MAX ? front.slice(0, LABEL_MAX - 1) + '…' : front
 }
+
+/** The one `rowUpdateMany` payload that appends `cards` (index null) in order, as N rowCreate calls would. */
+export function appendUpdates(
+    cards: readonly Record<string, unknown>[],
+): Array<{ index: null; note: Record<string, unknown> }> {
+    return cards.map(note => ({ index: null, note }))
+}

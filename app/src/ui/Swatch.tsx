@@ -62,4 +62,3 @@ const Swatch: Component<SwatchProps> = props => (
 )
 
 export default Swatch
-export { Swatch }

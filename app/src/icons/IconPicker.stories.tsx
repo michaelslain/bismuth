@@ -10,7 +10,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect, within } from 'storybook/test'
 import { IconPicker } from './IconPicker'
-import { TextButton } from '../ui/TextButton'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'App/IconPicker',

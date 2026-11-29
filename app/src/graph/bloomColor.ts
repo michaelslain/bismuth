@@ -11,6 +11,7 @@
 // as a total no-op. The caller (GraphAtmosphere) is what turns "null" into an actual fallback.
 
 import { parseHex } from '../color/parseHex'
+import { clamp } from '../math'
 
 export type Rgb = readonly [number, number, number]
 
@@ -47,8 +48,7 @@ export const TERRITORY_TINT = 0.72
  *  rounding noise. */
 const TERRITORY_EPS = 1
 
-const clampByte = (n: number): number =>
-    n < 0 ? 0 : n > 255 ? 255 : Math.round(n)
+const clampByte = (n: number): number => Math.round(clamp(n, 0, 255))
 
 /**
  * The painted phosphor colour for one field cell, packed `0xRRGGBB`.

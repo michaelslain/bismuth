@@ -31,4 +31,3 @@ const RowList: Component<RowListProps> = props => (
 )
 
 export default RowList
-export { RowList }

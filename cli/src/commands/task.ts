@@ -5,7 +5,8 @@
 // mutates a vault file directly — the app's file watcher picks up the write live —
 // mirroring server.ts's POST /tasks/toggle handler.
 import type { CommandMap } from '../types'
-import { bool, fail, flag, out, positionals, requireVault, today } from '../args'
+import { bool, fail, flag, out, positionals, requireVault } from '../args'
+import { todayISO } from '../../../core/src/dates'
 import {
     collectVaultTasks,
     toggleTaskLine,
@@ -63,7 +64,7 @@ export const commands: CommandMap = {
                 return
             }
             const isDsl = looksLikeTaskDsl(query)
-            const translation = isDsl ? translateTaskDsl(query, today()) : undefined
+            const translation = isDsl ? translateTaskDsl(query, todayISO()) : undefined
             const expr = isDsl ? translation!.where : query
             const filtered = expr
                 ? tasks.filter(t => passesFilter(expr, toContext(taskToRow(t))))
@@ -118,8 +119,8 @@ export const commands: CommandMap = {
             if (idx < 0 || idx >= lines.length) fail('line out of range')
             lines[idx] =
                 status !== undefined
-                    ? setTaskLineStatus(lines[idx], status, today())
-                    : toggleTaskLine(lines[idx], today())
+                    ? setTaskLineStatus(lines[idx], status, todayISO())
+                    : toggleTaskLine(lines[idx], todayISO())
             await writeNote(vault, file, reorderTaskBlocks(lines.join('\n')))
             out('ok', args)
         },

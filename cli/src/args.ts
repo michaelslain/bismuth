@@ -99,7 +99,8 @@ export function memoryDir(args: string[]): string | undefined {
     return flag(args, 'memory') ?? process.env.BISMUTH_MEMORY
 }
 
-/** Today's date as YYYY-MM-DD (local), for tasks/SRS/daily-note. */
+/** Today's date as YYYY-MM-DD (local). No command calls it: they import todayISO from core. Kept
+ *  only because cli/test/cli.test.ts still imports it (tests are read-only to this task). */
 export function today(): string {
     return todayISO()
 }
@@ -166,4 +167,12 @@ export function out(data: unknown, args: string[] = []): void {
     }
     const pretty = bool(args, 'pretty')
     console.log(JSON.stringify(data, null, pretty ? 2 : 0))
+}
+
+/** `out()`, then mark the run failed: for a command whose result is printed AND reports failure.
+ *  Sets `process.exitCode` rather than calling `process.exit`, so a large result written to a pipe
+ *  finishes flushing before the process ends. */
+export function outFailing(result: unknown, args: string[]): void {
+    out(result, args)
+    process.exitCode = 1
 }

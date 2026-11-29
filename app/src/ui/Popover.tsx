@@ -61,4 +61,3 @@ const Popover: Component<PopoverProps> = props => {
 }
 
 export default Popover
-export { Popover }

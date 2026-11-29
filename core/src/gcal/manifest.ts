@@ -22,6 +22,7 @@ import {
 } from 'node:fs'
 import { createError } from '../error'
 import { withSyncLock } from './lock'
+import { claimsLegacySyncKey } from './sync'
 
 export interface SyncLink {
     bismuthId: string
@@ -169,7 +170,7 @@ export function baseSyncFor(
 export function gcalAutoSyncEnabled(
     env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-    return !!env.BISMUTH_APP_PATH || env.BISMUTH_GCAL_AUTOSYNC === '1'
+    return claimsLegacySyncKey(env) || env.BISMUTH_GCAL_AUTOSYNC === '1'
 }
 
 /** Persist the manifest (creating the dir 0700, file 0600). */

@@ -25,6 +25,11 @@ import { chatSession } from './chatSessions'
 import { chatColor } from './chatColors'
 import { chatTitle, resolveChatHeaderTitle } from './chatTitles'
 import { chatPersonaName } from '../daemon/daemonIdentityLogic'
+import { personaLabel } from './chatPersona'
+import { resolveChatProvider } from './chatProvider'
+import { browserStorage, readProviderChoice } from './chatSessionPrefs'
+import { installedBackendIds } from './agentAvailability'
+import { settings } from '../settings'
 import { chatOrigin, chatOriginIcon } from './chatOrigin'
 import { chatBusy, chatComposing, chatSpeaking } from './chatActivity'
 import { chatAvatarMood } from './chatAvatar'
@@ -56,7 +61,17 @@ export function ChatView(props: ChatViewProps): JSX.Element {
         () => host,
     )
 
-    const persona = () => session()?.persona() ?? chatPersonaName() ?? 'Claude'
+    // Before the session exists, resolve the provider the way the session will (tab choice, then
+    // chat.provider, then the first installed agent), so the name never flips and is never Claude
+    // by default.
+    const provider = () =>
+        resolveChatProvider(
+            readProviderChoice(browserStorage(), props.chatId),
+            settings.chat.provider,
+            installedBackendIds(),
+        ).provider
+    const persona = () =>
+        session()?.persona() ?? personaLabel(chatPersonaName(), provider())
     // The chat's name (or its solo tab's name), else the session's backend title, else the daemon
     // persona / "Chat".
     const title = () =>

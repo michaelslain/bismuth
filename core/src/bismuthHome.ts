@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -17,4 +18,9 @@ export function bismuthHome(...parts: string[]): string {
             'refusing to resolve the real ~/.bismuth under test: BISMUTH_HOME is unset (run `bun test` from the repo root so bunfig.toml loads core/test/setup.ts)',
         )
     return join(homedir(), '.bismuth', ...parts)
+}
+
+/** The per-vault cache directory key: sha1 hex of the vault path. */
+export function vaultCacheKey(vault: string): string {
+    return createHash('sha1').update(vault).digest('hex')
 }
