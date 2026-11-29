@@ -13,8 +13,7 @@
  * post-mortem is exactly the moment the tree is most likely to be in a strange state.
  *
  * The ActivityEvent shape here is a DELIBERATE literal duplicate of the daemon's, not an import:
- * @bismuth/daemon is a separately-versioned, separately-bundled binary and core must not depend on
- * it (the same convention daemon/src/lib/bismuthPaths.ts documents in the other direction). The
+ * @bismuth/daemon is a separately-bundled binary that imports core, and core never depends on it. The
  * two are joined by the on-disk format, and this reader validates every field it relies on at
  * runtime, so a daemon that adds a field is forward-compatible and one that drops a required
  * field degrades to skipping those lines.

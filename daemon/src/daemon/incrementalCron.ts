@@ -7,15 +7,15 @@
 // Split pure/impure on purpose: `decideIncrementalRun` + `filterCronPaths` + the prompt-templating
 // helpers take plain data and are fully unit-testable without touching git (see
 // incrementalCron.test.ts); `resolveIncrementalRun` is the thin impure shell that wires them to
-// checkpointRef.ts's git calls (see checkpointRef.test.ts for the git-touching half, against a
-// real scratch repo).
+// core/src/backup.ts's working-tree checkpoints (core/test/backupSnapshot.test.ts covers that
+// git-touching half, against a real scratch repo).
 import {
-    checkpointDelta,
+    snapshotCheckpointDelta,
     advanceCheckpointRef,
     commitTimeIso,
-    type CheckpointDelta,
+    type SnapshotDelta,
     type ChangedFile,
-} from '../lib/checkpointRef.ts'
+} from '../../../core/src/backup.ts'
 import type { VaultContext } from '../lib/config.ts'
 
 /** The ref namespace prefix for incremental crons: `refs/bismuth/cron-<name>`. Distinct from any
@@ -111,7 +111,7 @@ export type IncrementalDecision =
  *   - Ref exists and something changed → run, with the changed-file block to inject.
  */
 export function decideIncrementalRun(
-    delta: Pick<CheckpointDelta, 'base'> & { files: ChangedFile[] },
+    delta: Pick<SnapshotDelta, 'base'> & { files: ChangedFile[] },
     opts: { refCommitIso: string | null },
 ): IncrementalDecision {
     if (delta.base === null) {
@@ -213,7 +213,7 @@ export async function resolveIncrementalRun(
     for (const kind of kinds) {
         const dir = checkpointDirFor(ctx, kind)
         const ref = incrementalRefName(job.file, kind, kinds)
-        const delta = await checkpointDelta(dir, ref, {
+        const delta = await snapshotCheckpointDelta(dir, ref, {
             fallbackRefs: legacyRefsFor(job.file, kind),
         })
         if (delta.head !== null && delta.snapshot === null)

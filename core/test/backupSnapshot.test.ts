@@ -1,8 +1,7 @@
-// The git-touching half of the incremental-cron mechanism (daemon/src/lib/checkpointRef.ts) — a
-// standalone duplicate of core/src/backup.ts's checkpoint-ref primitives (see that file's own
-// backup.test.ts for the byte-identical CLI-facing behavior). Exercised against REAL scratch git
+// The working-tree checkpoints in core/src/backup.ts, the git-touching half of the daemon's
+// incremental crons (daemon/src/daemon/incrementalCron.ts). Exercised against REAL scratch git
 // repos (mkdtemp) rather than mocked, since the whole point is "does git actually report what we
-// think it reports" — including the snapshot-based delta core's checkpointDelta doesn't do.
+// think it reports", uncommitted working-tree changes included.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync, statSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,11 +9,11 @@ import { tmpdir } from 'node:os'
 import { $ } from 'bun'
 import {
     checkpointRefSha,
-    checkpointDelta,
+    snapshotCheckpointDelta,
     advanceCheckpointRef,
     commitTimeIso,
     snapshotWorkingTree,
-} from '../src/lib/checkpointRef.ts'
+} from '../src/backup'
 
 let dir: string
 
@@ -45,8 +44,8 @@ test('checkpointRefSha: null when the repo has no commits, and null before the r
     expect(await checkpointRefSha(dir, 'cron-dream')).toBe(null)
 })
 
-test('checkpointDelta: repo with no commits yet -> empty delta, base+head both null', async () => {
-    expect(await checkpointDelta(dir, 'cron-dream')).toEqual({
+test('snapshotCheckpointDelta: repo with no commits yet -> empty delta, base+head both null', async () => {
+    expect(await snapshotCheckpointDelta(dir, 'cron-dream')).toEqual({
         base: null,
         head: null,
         snapshot: null,
@@ -54,11 +53,11 @@ test('checkpointDelta: repo with no commits yet -> empty delta, base+head both n
     })
 })
 
-test('checkpointDelta: first run (no ref yet) reports every tracked file as added', async () => {
+test('snapshotCheckpointDelta: first run (no ref yet) reports every tracked file as added', async () => {
     write('a.md', '# A')
     write('b.md', '# B')
     await commit('init')
-    const delta = await checkpointDelta(dir, 'cron-dream')
+    const delta = await snapshotCheckpointDelta(dir, 'cron-dream')
     expect(delta.base).toBe(null)
     expect(delta.head).not.toBe(null)
     expect(delta.files.map(f => f.path).sort()).toEqual(['a.md', 'b.md'])
@@ -70,29 +69,29 @@ test('advanceCheckpointRef sets the ref (to a snapshot); a clean tree then diffs
     await commit('init')
     await advanceCheckpointRef(dir, 'cron-dream')
     expect(await checkpointRefSha(dir, 'cron-dream')).not.toBe(null)
-    expect((await checkpointDelta(dir, 'cron-dream')).files).toEqual([])
+    expect((await snapshotCheckpointDelta(dir, 'cron-dream')).files).toEqual([])
 })
 
-test('checkpointDelta reports committed changes since the ref, measured from the bookmark not HEAD^', async () => {
+test('snapshotCheckpointDelta reports committed changes since the ref, measured from the bookmark not HEAD^', async () => {
     write('a.md', '# A')
     await commit('init')
     await advanceCheckpointRef(dir, 'cron-dream')
     const head1 = await checkpointRefSha(dir, 'cron-dream')
     write('b.md', '# B')
     await commit('add b')
-    const delta = await checkpointDelta(dir, 'cron-dream')
+    const delta = await snapshotCheckpointDelta(dir, 'cron-dream')
     expect(delta.base).toBe(head1)
     expect(delta.files).toEqual([{ status: 'A', path: 'b.md' }])
 })
 
-test('checkpointDelta unions UNCOMMITTED working-tree changes (tracked edit + untracked new file) without committing anything itself', async () => {
+test('snapshotCheckpointDelta unions UNCOMMITTED working-tree changes (tracked edit + untracked new file) without committing anything itself', async () => {
     write('a.md', '# A')
     await commit('init')
     await advanceCheckpointRef(dir, 'cron-dream')
 
     write('a.md', '# A edited') // tracked, unstaged modification
     write('c.md', '# C new') // untracked new file
-    const delta = await checkpointDelta(dir, 'cron-dream')
+    const delta = await snapshotCheckpointDelta(dir, 'cron-dream')
     expect(delta.files.map(f => f.path).sort()).toEqual(['a.md', 'c.md'])
 
     // The diff call must be read-only: the working tree is still dirty afterward.
@@ -100,7 +99,7 @@ test('checkpointDelta unions UNCOMMITTED working-tree changes (tracked edit + un
     expect(status).not.toBe('')
 })
 
-test('checkpointDelta ignores files excluded by .gitignore when listing untracked changes', async () => {
+test('snapshotCheckpointDelta ignores files excluded by .gitignore when listing untracked changes', async () => {
     write('a.md', '# A')
     await commit('init')
     await advanceCheckpointRef(dir, 'cron-dream')
@@ -109,7 +108,7 @@ test('checkpointDelta ignores files excluded by .gitignore when listing untracke
     await advanceCheckpointRef(dir, 'cron-dream')
 
     write('ignored.md', '# should not show up')
-    const delta = await checkpointDelta(dir, 'cron-dream')
+    const delta = await snapshotCheckpointDelta(dir, 'cron-dream')
     expect(delta.files.map(f => f.path)).toEqual([])
 })
 
@@ -119,10 +118,10 @@ test('advancing to delta.snapshot marks uncommitted work as seen; nothing is com
     await advanceCheckpointRef(dir, 'cron-dream')
     write('a.md', '# A edited')
     write('c.md', '# C new')
-    const delta = await checkpointDelta(dir, 'cron-dream')
+    const delta = await snapshotCheckpointDelta(dir, 'cron-dream')
     expect(delta.files.map(f => f.path).sort()).toEqual(['a.md', 'c.md'])
     await advanceCheckpointRef(dir, 'cron-dream', delta.snapshot!)
-    expect((await checkpointDelta(dir, 'cron-dream')).files).toEqual([])
+    expect((await snapshotCheckpointDelta(dir, 'cron-dream')).files).toEqual([])
     expect((await $`git -C ${dir} status --porcelain`.text()).trim()).not.toBe('')
 })
 
@@ -131,10 +130,10 @@ test('an edit made after the snapshot but before advancing shows up next time', 
     await commit('init')
     await advanceCheckpointRef(dir, 'cron-dream')
     write('a.md', '# A v2')
-    const delta = await checkpointDelta(dir, 'cron-dream')
+    const delta = await snapshotCheckpointDelta(dir, 'cron-dream')
     write('a.md', '# A v3 during the run')
     await advanceCheckpointRef(dir, 'cron-dream', delta.snapshot!)
-    expect((await checkpointDelta(dir, 'cron-dream')).files).toEqual([
+    expect((await snapshotCheckpointDelta(dir, 'cron-dream')).files).toEqual([
         { status: 'M', path: 'a.md' },
     ])
 })
@@ -144,7 +143,7 @@ test('advance without `to` snapshots the working tree', async () => {
     await commit('init')
     write('a.md', '# A dirty')
     await advanceCheckpointRef(dir, 'cron-dream')
-    expect((await checkpointDelta(dir, 'cron-dream')).files).toEqual([])
+    expect((await snapshotCheckpointDelta(dir, 'cron-dream')).files).toEqual([])
 })
 
 test('snapshotWorkingTree leaves status, index, HEAD and branches untouched', async () => {
@@ -184,7 +183,7 @@ test('snapshot excludes .git/info/exclude and .gitignore entries', async () => {
     await commit('gitignore')
     await advanceCheckpointRef(dir, 'cron-dream')
     write('ign.md', 'x')
-    expect((await checkpointDelta(dir, 'cron-dream')).files).toEqual([])
+    expect((await snapshotCheckpointDelta(dir, 'cron-dream')).files).toEqual([])
 })
 
 test('fallbackRefs: used when the ref is absent, base null when none exist, ref wins when present', async () => {
@@ -192,14 +191,14 @@ test('fallbackRefs: used when the ref is absent, base null when none exist, ref 
     await commit('init')
     await advanceCheckpointRef(dir, 'legacy')
     write('b.md', '# B')
-    let d = await checkpointDelta(dir, 'cron-dream', { fallbackRefs: ['nope', 'legacy'] })
+    let d = await snapshotCheckpointDelta(dir, 'cron-dream', { fallbackRefs: ['nope', 'legacy'] })
     expect(d.base).toBe(await checkpointRefSha(dir, 'legacy'))
     expect(d.files).toEqual([{ status: 'A', path: 'b.md' }])
-    d = await checkpointDelta(dir, 'cron-dream', { fallbackRefs: ['nope'] })
+    d = await snapshotCheckpointDelta(dir, 'cron-dream', { fallbackRefs: ['nope'] })
     expect(d.base).toBe(null)
     expect(d.files.map(f => f.path).sort()).toEqual(['a.md', 'b.md'])
     await advanceCheckpointRef(dir, 'cron-dream')
-    d = await checkpointDelta(dir, 'cron-dream', { fallbackRefs: ['legacy'] })
+    d = await snapshotCheckpointDelta(dir, 'cron-dream', { fallbackRefs: ['legacy'] })
     expect(d.base).toBe(await checkpointRefSha(dir, 'cron-dream'))
     expect(d.files).toEqual([])
 })
@@ -214,8 +213,8 @@ test('checkpoint refs for different names are independent bookmarks on the same 
     await commit('edit a')
     await advanceCheckpointRef(dir, 'cron-dream') // only advance dream's bookmark
 
-    expect((await checkpointDelta(dir, 'cron-dream')).files).toEqual([])
-    expect((await checkpointDelta(dir, 'cron-vault-review')).files).toEqual([
+    expect((await snapshotCheckpointDelta(dir, 'cron-dream')).files).toEqual([])
+    expect((await snapshotCheckpointDelta(dir, 'cron-vault-review')).files).toEqual([
         { status: 'M', path: 'a.md' },
     ])
 })
@@ -236,16 +235,16 @@ test("commitTimeIso returns null for a SHA that doesn't exist", async () => {
     ).toBe(null)
 })
 
-test('checkpointDelta rejects an unsafe ref name', async () => {
+test('snapshotCheckpointDelta rejects an unsafe ref name', async () => {
     write('a.md', '# A')
     await commit('init')
-    await expect(checkpointDelta(dir, '../evil')).rejects.toThrow()
+    await expect(snapshotCheckpointDelta(dir, '../evil')).rejects.toThrow()
 })
 
-test('checkpointDelta / advanceCheckpointRef on a non-git directory never throw — empty delta, null advance', async () => {
+test('snapshotCheckpointDelta / advanceCheckpointRef on a non-git directory never throw — empty delta, null advance', async () => {
     const plain = mkdtempSync(join(tmpdir(), 'bismuth-notgit-'))
     try {
-        expect(await checkpointDelta(plain, 'cron-dream')).toEqual({
+        expect(await snapshotCheckpointDelta(plain, 'cron-dream')).toEqual({
             base: null,
             head: null,
             snapshot: null,

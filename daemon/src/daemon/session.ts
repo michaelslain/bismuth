@@ -5,10 +5,13 @@ import {
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import type { VaultContext } from '../lib/config.ts'
 import { isOwner } from '../lib/owner.ts'
-import { whichClaude } from '../lib/claudeWhich.ts'
 import { augmentPath } from '../lib/childEnv.ts'
-import { withoutHostClaudeSession } from '../../../core/src/claudeWhich.ts'
+import {
+    whichClaude,
+    withoutHostClaudeSession,
+} from '../../../core/src/claudeWhich.ts'
 import { agentShellEnv } from '../../../core/src/agentEnvFile.ts'
+import { BACKEND_LIST } from '../../../core/src/agentBackends/catalog.ts'
 import {
     buildDenyPaths,
     buildManagedSettingsDeny,
@@ -16,7 +19,7 @@ import {
     sandboxFailIfUnavailable,
     type DenyEntry,
 } from '../../../core/src/visibility.ts'
-import { mcpBin, cliBin, docsDir } from '../lib/bismuthPaths.ts'
+import { mcpBin, cliBin, docsDir } from '../../../core/src/installedTools.ts'
 import { recordDaemonSessionId } from './sessionIds.ts'
 import { archiveSessionTranscript } from '../lib/sessionArchive.ts'
 import { sendCodexMessage } from './codexSession.ts'
@@ -121,27 +124,21 @@ export function finalizeBotResponse(
 }
 
 /**
- * Per-backend, DAEMON-channel visibility-gate enforcement — a deliberate, literal duplication of
- * the "daemon" side of `core/src/agentBackends/catalog.ts`'s per-channel `visibilityGate` capability
- * (`BackendCapabilities.visibilityGate: { chat, daemon }`, each a `VisibilityEnforcement` of
- * `"native" | "wrapper-macos" | "none"`). The fact is ported here by hand rather than imported:
- * port any change to catalog.ts's daemon column into this set in the SAME commit.
- *
- * A backend belongs here iff catalog.ts resolves its `visibilityGate.daemon` to `"native"` — i.e. it
- * has its OWN policy/sandbox layer that enforces the gate on the daemon's `bypassPermissions`
- * session (Claude: `managedSettings.permissions.deny` + `sandbox.filesystem.denyRead` +
- * `disallowedTools`, set together by `buildQueryOptions` below — verified, Step-0 spike,
- * docs/vault/visibility.md). `"wrapper-macos"` never qualifies here, even for a backend that has it
- * for CHAT (opencode does): the OS wrapper needs a dedicated per-session-or-per-turn process for ONE
- * vault, and this runtime's whole shape is the opposite — one process multiplexing every enabled
- * vault's brain. There is no opencode daemon integration in this codebase at all today regardless
- * (`sendMessage` below only ever dispatches `"claude"`/`"codex"`). The system-prompt appendix that
- * names hidden notes (see `buildDaemonPersona` in persona.ts) is explicitly ADVISORY — "defense-in-depth
- * ONLY … never the gate" — and never makes a backend belong here.
+ * The backends whose DAEMON-channel visibility gate is `"native"` in
+ * `core/src/agentBackends/catalog.ts` (`BackendCapabilities.visibilityGate.daemon`): each has its
+ * OWN policy/sandbox layer that enforces the gate on the daemon's `bypassPermissions` session
+ * (Claude: `managedSettings.permissions.deny` + `sandbox.filesystem.denyRead` + `disallowedTools`,
+ * set together by `buildQueryOptions` below, docs/vault/visibility.md). `"wrapper-macos"` never
+ * qualifies, even for a backend that has it for CHAT (opencode does): the OS wrapper needs a
+ * dedicated per-session-or-per-turn process for ONE vault, and this runtime is one process
+ * multiplexing every enabled vault's brain. The system-prompt appendix that names hidden notes (see
+ * `buildDaemonPersona` in persona.ts) is ADVISORY, defense-in-depth only, never the gate.
  */
-const DAEMON_BACKENDS_WITH_VISIBILITY_GATE: ReadonlySet<string> = new Set([
-    'claude',
-])
+export const DAEMON_BACKENDS_WITH_VISIBILITY_GATE: ReadonlySet<string> = new Set(
+    BACKEND_LIST.filter(
+        b => b.capabilities.visibilityGate.daemon === 'native',
+    ).map(b => b.id),
+)
 
 /**
  * Which agent CLI may run a vault's daemon brain — and the one hard constraint on that choice.

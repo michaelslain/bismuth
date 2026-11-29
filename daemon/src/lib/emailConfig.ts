@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { bismuthHome } from './bismuthPaths'
+import { bismuthHome } from '../../../core/src/bismuthHome.ts'
 
 // The mail account the inbox <-> email bridge (daemon/src/daemon/emailBridge.ts) sends and reads
 // through. Machine-level and OUTSIDE every vault on purpose: it holds a password, and a vault is

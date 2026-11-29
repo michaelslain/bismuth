@@ -94,14 +94,22 @@ export function nvmBinPaths(
 export function claudeLookupPath(
     env: Record<string, string | undefined> = process.env,
 ): string {
+    return [env.PATH, ...installBinDirs(env)].filter(Boolean).join(':')
+}
+
+// The install dirs claudeLookupPath appends after the caller's PATH, in search order: Homebrew,
+// /usr/local, bun, ~/.local, the bismuth CLI's own dir (so a shell an agent runs from here resolves
+// a bare `bismuth` even when no PATH symlink was installed), nvm, the base POSIX dirs, agent CLIs
+// bundled in desktop apps, and the free agent's managed copy last. The daemon appends the same list
+// to the PATH it hands its sessions and cron workers (daemon/src/lib/childEnv.ts).
+export function installBinDirs(
+    env: Record<string, string | undefined> = process.env,
+): string[] {
     return [
-        env.PATH,
         '/opt/homebrew/bin',
         '/usr/local/bin',
         join(homedir(), '.bun', 'bin'),
         join(homedir(), '.local', 'bin'),
-        // The bismuth CLI itself: a shell an agent runs from here (in-app chat's Bash) resolves a
-        // bare `bismuth` even when no PATH symlink was installed or the link dir is not on PATH.
         BISMUTH_BIN_DIR,
         ...nvmBinPaths(env),
         '/usr/bin',
@@ -111,8 +119,6 @@ export function claudeLookupPath(
         ...appBundledBinDirs(),
         FREE_AGENT_BIN_DIR,
     ]
-        .filter(Boolean)
-        .join(':')
 }
 
 // Resolve any binary by name against the augmented PATH (see claudeLookupPath), or null when not

@@ -1,7 +1,7 @@
 // Pure decision/templating logic for incremental crons (daemon/src/daemon/incrementalCron.ts) —
 // filterCronPaths / decideIncrementalRun / applyIncrementalPlaceholder are exercised here with
 // plain fixture data (no git at all); resolveIncrementalRun (the impure glue that wires those
-// pure functions to checkpointRef.ts's git calls) is exercised at the end against a REAL scratch
+// pure functions to core/src/backup.ts's working-tree checkpoints) is exercised at the end against a REAL scratch
 // git repo, covering the full "skip decision" path end to end.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import {
@@ -28,10 +28,10 @@ import {
     CHANGED_SINCE_PLACEHOLDER,
 } from '../src/daemon/incrementalCron.ts'
 import {
-    checkpointDelta,
+    snapshotCheckpointDelta,
     checkpointRefSha,
     snapshotWorkingTree,
-} from '../src/lib/checkpointRef.ts'
+} from '../../core/src/backup.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 import { useSpawnBudget } from '../../core/test/spawnBudget'
 
@@ -277,12 +277,12 @@ test('resolveIncrementalRun: a display-named cron resolves its ref from job.file
     expect(plan.areas[0]!.ref).toBe(incrementalRefName('answer-emails'))
 })
 
-test('advanceIncrementalCheckpoint moves the ref to a snapshot and is reflected by a subsequent checkpointDelta', async () => {
+test('advanceIncrementalCheckpoint moves the ref to a snapshot and is reflected by a subsequent snapshotCheckpointDelta', async () => {
     write('note.md', '# Note')
     await commit('init')
     const ref = incrementalRefName('dream')
     await advanceIncrementalCheckpoint(dir, ref)
-    expect((await checkpointDelta(dir, ref)).files).toEqual([])
+    expect((await snapshotCheckpointDelta(dir, ref)).files).toEqual([])
 })
 
 // ── Two areas (vault + memory) ────────────────────────────────────────────────

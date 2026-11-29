@@ -23,10 +23,9 @@ export const DAEMON_BRAIN_WAIT_MS = 30_000
  *  - `developerInstructions`: `codex exec --config developer_instructions=<TOML string>`. */
 export type PersonaChannel = 'systemPromptAppend' | 'developerInstructions'
 
-/** Every backend that can run a vault's brain, and the channel its persona rides. Literal
- *  duplication of the `daemon` capability in core/src/agentBackends/catalog.ts (this workspace has
- *  no dependency on @bismuth/core); persona.test.ts asserts every daemon-capable catalog entry has
- *  a channel here. A backend with no entry can never run as a daemon — sendMessage refuses it. */
+/** Every backend that can run a vault's brain, and the channel its persona rides. The channel is
+ *  this runtime's own wiring; persona.test.ts asserts every catalog entry with the `daemon`
+ *  capability (core/src/agentBackends/catalog.ts) has a channel here. A backend with no entry can never run as a daemon — sendMessage refuses it. */
 export const DAEMON_PERSONA_CHANNELS: Readonly<Record<string, PersonaChannel>> =
     {
         claude: 'systemPromptAppend',

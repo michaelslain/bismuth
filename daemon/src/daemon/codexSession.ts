@@ -1,9 +1,9 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { VaultContext } from '../lib/config.ts'
-import { whichBinary } from '../lib/claudeWhich.ts'
+import { whichBinary } from '../../../core/src/claudeWhich.ts'
 import { augmentPath } from '../lib/childEnv.ts'
-import { writeAgentsMdBlock } from '../lib/agentsMd.ts'
+import { writeAgentsMdBlock } from '../../../core/src/agentBackends/agentsMd.ts'
 import { parseFrontmatter } from '../lib/frontmatter.ts'
 import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
 import type { DenyEntry } from '../../../core/src/visibility.ts'
@@ -23,7 +23,7 @@ import { startAwakeTimeout } from './awakeTimeout.ts'
  * was removed) — there was never a lifecycle win from it — and its own binary resolution has NO
  * PATH lookup: absent an override it resolves a BUNDLED platform binary that measured ~310MB on
  * disk, an even worse fit here since this daemon compiles to a standalone binary of its own. This
- * module resolves the user's own `codex` the same way ../lib/claudeWhich.ts's whichBinary already
+ * module resolves the user's own `codex` the same way core/src/claudeWhich.ts's whichBinary already
  * resolves every other CLI daemon/core drives, and pipes its NDJSON stdout by hand — the same
  * `codex exec --json`/`--experimental-json` event shape core/src/chatProviders/codex/protocol.ts's
  * translator consumes, just interpreted directly here since the daemon has no ChatFrame sink.

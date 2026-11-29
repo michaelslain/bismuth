@@ -12,8 +12,7 @@
 // the chat page; a future daemon-sessions surface reads the same file to INCLUDE them).
 //
 // SHARED INTEGRATION CONTRACT — core/src/daemon.ts readDaemonSessionIds() parses this exact
-// format. Keep the two in sync (the daemon workspace deliberately does not import core; see
-// lib/bismuthPaths.ts for the same deliberate-duplication pattern).
+// format. Keep the two in sync.
 //
 //   <vault>/.daemon/session-ids — newline-delimited session ids, OLDEST FIRST, deduped.
 //   Blank lines are ignored. Absent file = no daemon sessions on record.

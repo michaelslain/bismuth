@@ -9,7 +9,7 @@ import { join } from 'node:path'
  *  with no override this THROWS rather than hand back the real path: a run that reached here
  *  without the preload (a workspace `bun test` from inside its own dir, a child spawned with a
  *  scrubbed env) would otherwise write vaults.json, run records and the rest into the real home.
- *  daemon/src/lib/bismuthPaths.ts carries a literal copy; core/test/testHomeGuard.test.ts pins them. */
+ *  The daemon resolves its home through this function too. */
 export function bismuthHome(...parts: string[]): string {
     const override = process.env.BISMUTH_HOME
     if (override) return join(override, ...parts)

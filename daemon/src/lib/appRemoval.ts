@@ -6,7 +6,7 @@
 // so removal needs the path missing on REMOVAL_MISSES consecutive checks a tick apart.
 import { existsSync, lstatSync, readlinkSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { bismuthHome } from './bismuthPaths'
+import { bismuthHome } from '../../../core/src/bismuthHome.ts'
 import { daemonConfigPath } from './platform'
 import { LAUNCHD_LABEL } from './config'
 

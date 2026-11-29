@@ -14,9 +14,7 @@ import { tmpFilesDir } from '../src/tmpFiles'
 import { gcalDir } from '../src/gcal/manifest'
 import { notifierPointerPath } from '../src/notifierPointer'
 import { isTempPath } from '../src/tempPath'
-import { bismuthHome as daemonBismuthHome } from '../../daemon/src/lib/bismuthPaths'
 import { MACHINE_DIR, VAULTS_FILE } from '../../daemon/src/lib/config'
-import { notifierPointerPath as daemonNotifierPointerPath } from '../../daemon/src/lib/platform'
 
 // The guard for "a test run must never touch the user's real ~/.bismuth". The preload
 // (core/test/setup.ts) points BISMUTH_HOME at a throwaway dir; these tests fail the moment that
@@ -46,17 +44,15 @@ test('the preload points BISMUTH_HOME at a temp dir, never at the real ~/.bismut
     expect(inside(home!, tmpdir()) || inside(home!, realTmp())).toBe(true)
 })
 
-test('every machine-wide path resolves inside the temp home, in core and in the daemon copy', () => {
+test('every machine-wide path resolves inside the temp home, core and the daemon alike', () => {
     delete process.env.BISMUTH_DAEMON_DIR
     const paths = {
         bismuthHome: bismuthHome(),
-        daemonBismuthHome: daemonBismuthHome(),
         daemonMachineDir: daemonMachineDir(),
         runRegistryDir: runRegistryDir(),
         tmpFilesDir: tmpFilesDir(),
         gcalDir: gcalDir(),
         notifierPointerPath: notifierPointerPath(),
-        daemonNotifierPointerPath: daemonNotifierPointerPath(),
         MACHINE_DIR,
         VAULTS_FILE,
     }
@@ -67,8 +63,6 @@ test('every machine-wide path resolves inside the temp home, in core and in the 
         ).toBe(false)
     }
     expect(daemonMachineDir()).toBe(join(bismuthHome(), 'daemon'))
-    expect(daemonBismuthHome('x')).toBe(bismuthHome('x'))
-    expect(daemonNotifierPointerPath()).toBe(notifierPointerPath())
 })
 
 test('a realpath-spelled temp path is a temp path (macOS /var is a symlink to /private/var)', () => {

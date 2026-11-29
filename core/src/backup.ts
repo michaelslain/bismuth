@@ -1,5 +1,7 @@
 import { existsSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { $ } from 'bun'
 import { createError } from './error'
@@ -409,7 +411,7 @@ function parseNameStatus(out: string): ChangedFile[] {
     const tokens = out.split('\0').filter(t => t.length > 0)
     const files: ChangedFile[] = []
     for (let i = 0; i < tokens.length;) {
-        const status = tokens[i++][0] // first char: A/M/D/R/C…
+        const status = tokens[i++]![0]! // first char: A/M/D/R/C…
         if (status === 'R' || status === 'C') i++ // skip oldpath; the new path comes next
         const path = tokens[i++]
         if (path !== undefined) files.push({ status, path })
@@ -489,4 +491,147 @@ export async function advanceCheckpoint(
     if (!head) return null
     await $`git -C ${dir} update-ref ${full} HEAD`.env(gitEnv()).quiet()
     return head
+}
+
+// ── Working-tree checkpoints ─────────────────────────────────────────────────
+// The daemon's incremental crons (daemon/src/daemon/incrementalCron.ts) ask "what changed since I
+// last ran" BEFORE a session is started, and must not commit anything to do it: the vault's own
+// autosave owns its commits. So these measure against a SNAPSHOT of the working tree (tracked +
+// untracked, ignore rules respected) instead of HEAD, and never create a repo: a dir that is not one
+// yet reads as empty. Same ref namespace as the checkpoints above.
+
+export interface SnapshotDelta extends CheckpointDelta {
+    /** Commit whose tree is the working tree as seen by this delta (advance the ref to it). */
+    snapshot: string | null
+}
+
+async function isGitRepo(dir: string): Promise<boolean> {
+    const r = await $`git -C ${dir} rev-parse --git-dir`.env(gitEnv()).nothrow().quiet()
+    return r.exitCode === 0
+}
+
+/** Current SHA of a checkpoint ref, or null when it doesn't exist or `dir` isn't a repo yet. */
+export async function checkpointRefSha(
+    dir: string,
+    ref: string,
+): Promise<string | null> {
+    if (!(await isGitRepo(dir))) return null
+    const r = await $`git -C ${dir} rev-parse --verify --quiet ${refPath(ref)}`.env(gitEnv())
+        .nothrow()
+        .quiet()
+    const sha = r.stdout.toString().trim()
+    return r.exitCode === 0 && sha ? sha : null
+}
+
+/** ISO-8601 committer date of a commit, or null if it can't be resolved. */
+export async function commitTimeIso(
+    dir: string,
+    sha: string,
+): Promise<string | null> {
+    const r = await $`git -C ${dir} log -1 --format=%cI ${sha}`.env(gitEnv())
+        .nothrow()
+        .quiet()
+    const iso = r.stdout.toString().trim()
+    return r.exitCode === 0 && iso ? iso : null
+}
+
+/**
+ * A commit whose tree is the current working tree (tracked + untracked, ignore rules respected).
+ * Built through a THROWAWAY index file (GIT_INDEX_FILE), so the real index, HEAD, branches and
+ * `git status` are untouched; the commit is an unreferenced object. Null when `dir` is not a repo
+ * or has no HEAD.
+ */
+export async function snapshotWorkingTree(dir: string): Promise<string | null> {
+    if (!(await isGitRepo(dir))) return null
+    const head = await headSha(dir)
+    if (!head) return null
+    const tmp = await mkdtemp(join(tmpdir(), 'bismuth-snap-'))
+    try {
+        const env = {
+            ...gitEnv(),
+            GIT_INDEX_FILE: join(tmp, 'index'),
+            GIT_AUTHOR_NAME: 'bismuth',
+            GIT_AUTHOR_EMAIL: 'bismuth@local',
+            GIT_COMMITTER_NAME: 'bismuth',
+            GIT_COMMITTER_EMAIL: 'bismuth@local',
+        }
+        if ((await $`git -C ${dir} read-tree HEAD`.env(env).nothrow().quiet()).exitCode)
+            return null
+        if ((await $`git -C ${dir} add -A -- .`.env(env).nothrow().quiet()).exitCode)
+            return null
+        const tree = (
+            await $`git -C ${dir} write-tree`.env(env).nothrow().quiet()
+        ).stdout
+            .toString()
+            .trim()
+        if (!tree) return null
+        const c = await $`git -C ${dir} commit-tree ${tree} -p ${head} -m ${'bismuth snapshot'}`
+            .env(env)
+            .nothrow()
+            .quiet()
+        const sha = c.stdout.toString().trim()
+        return c.exitCode === 0 && sha ? sha : null
+    } finally {
+        await rm(tmp, { recursive: true, force: true })
+    }
+}
+
+/**
+ * Files that differ between the checkpoint's base and a snapshot of the working tree taken NOW.
+ * Base = the ref, else the first existing `fallbackRefs` entry, else null (every file in the
+ * snapshot counts as added). Never commits or moves anything; advance the ref to `snapshot` once
+ * the delta has been consumed, so the checkpoint records exactly what was seen.
+ */
+export async function snapshotCheckpointDelta(
+    dir: string,
+    ref: string,
+    opts: { fallbackRefs?: string[] } = {},
+): Promise<SnapshotDelta> {
+    const empty = { base: null, head: null, snapshot: null, files: [] }
+    if (!(await isGitRepo(dir))) return empty
+    const head = await headSha(dir)
+    if (!head) return empty
+    const snapshot = await snapshotWorkingTree(dir)
+    if (!snapshot) return { ...empty, head }
+
+    let base = await checkpointRefSha(dir, ref)
+    for (const fb of base === null ? (opts.fallbackRefs ?? []) : []) {
+        base = await checkpointRefSha(dir, fb)
+        if (base !== null) break
+    }
+
+    let files: ChangedFile[]
+    if (base === null) {
+        const ls = await $`git -C ${dir} ls-tree -r --name-only -z ${snapshot}`.env(gitEnv())
+            .nothrow()
+            .quiet()
+        files = ls.stdout
+            .toString()
+            .split('\0')
+            .filter(Boolean)
+            .map(path => ({ status: 'A', path }))
+    } else {
+        const d = await $`git -C ${dir} diff --name-status -z ${base} ${snapshot}`.env(gitEnv())
+            .nothrow()
+            .quiet()
+        files = parseNameStatus(d.stdout.toString())
+    }
+    return { base, head, snapshot, files }
+}
+
+/**
+ * Move the checkpoint ref to `to` (a snapshot sha from snapshotCheckpointDelta /
+ * snapshotWorkingTree), or to a fresh snapshot of the working tree when omitted. Never commits to
+ * a branch. No-op when `dir` isn't a repo yet or has no commits.
+ */
+export async function advanceCheckpointRef(
+    dir: string,
+    ref: string,
+    to?: string,
+): Promise<void> {
+    const path = refPath(ref)
+    if (!(await isGitRepo(dir))) return
+    const target = to ?? (await snapshotWorkingTree(dir))
+    if (!target) return
+    await $`git -C ${dir} update-ref ${path} ${target}`.env(gitEnv()).nothrow().quiet()
 }

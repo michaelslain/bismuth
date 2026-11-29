@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { bismuthHome } from './bismuthPaths'
+import { bismuthHome } from '../../../core/src/bismuthHome.ts'
 
 // ── One runtime, many brains ──────────────────────────────────────────────────
 // The daemon is a single machine process that multiplexes per-vault brains. Machine-

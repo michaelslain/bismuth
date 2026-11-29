@@ -149,7 +149,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
 | Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
-| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `selfUpdate.ts`, `openFolder.ts`, `runRegistry.ts`, `ownerToken.ts` |
+| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts`, `openFolder.ts`, `runRegistry.ts`, `ownerToken.ts` |
 | Mobile | `localBackend.ts`, the in-process backend used where no HTTP server can run |
 
 | Subdirectory | Holds | Open first |

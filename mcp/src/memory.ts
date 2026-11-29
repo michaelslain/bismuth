@@ -30,7 +30,7 @@ export const MEMORY_UNAVAILABLE =
 
 /** Read just `daemon.enabled` out of a vault's `.settings` (YAML). A literal duplicate of
  *  core/src/settings.ts's readDaemonEnabledSync — mirrored here so the memory
- *  tools stay free of core (same convention as daemon/src/lib/bismuthPaths.ts). Degrades to false on any
+ *  tools stay free of core. Degrades to false on any
  *  missing/corrupt/malformed file; never throws. */
 function daemonEnabledForVault(vault: string): boolean {
     try {

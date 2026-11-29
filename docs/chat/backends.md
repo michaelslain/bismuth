@@ -182,7 +182,7 @@ Add a file to `bench/backendBench/scenarios/` that default-exports an array of s
 ### The catalog
 
 `core/src/agentBackends/catalog.ts` holds one `BackendDescriptor` per backend: id, display label, the binary to resolve on PATH, an install hint, an optional login command, and a `BackendCapabilities` object. The file has zero imports by design.
-The binary resolves through `whichBinary` (`core/src/claudeWhich.ts`), against `claudeLookupPath`: your `PATH`, the install directories, then `appBundledBinDirs()`. The daemon keeps its own copy of the list (`daemon/src/lib/childEnv.ts`), and the first-run intro's `detect_agents` Tauri command searches the same directories.
+The binary resolves through `whichBinary` (`core/src/claudeWhich.ts`), against `claudeLookupPath`: your `PATH`, then `installBinDirs()` (the install directories, ending with `appBundledBinDirs()` and the free agent's directory). The daemon appends the same `installBinDirs()` to the `PATH` it hands its sessions and cron workers (`daemon/src/lib/childEnv.ts`), and the first-run intro's `detect_agents` Tauri command searches the same directories.
 The server's chat router, the `.settings` schema and the frontend all read it, including the iPad and browser bundle where nothing may statically pull in Bun or `node:fs` ([mobile](../mobile/overview.md)). Anything effectful (resolving a binary, spawning it, registering MCP) lives elsewhere.
 
 - The `chat.provider` enum in `.settings` and its documentation string are generated from `BACKEND_IDS`, and `BackendId` derives from the same array. Adding a backend is one array entry plus one descriptor.

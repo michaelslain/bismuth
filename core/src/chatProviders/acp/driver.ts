@@ -41,9 +41,9 @@ import { chatInstructions } from '../../chatInstructions'
 import { claudeRetryEnv } from '../claudeBudget'
 import { sizeGooseChat } from './gooseSizing'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
-import { existsSync } from 'node:fs'
 import { ensureClineMcp } from '../../agentBackends/mcpRegistrars'
 import { bismuthHome } from '../../bismuthHome'
+import { mcpBin } from '../../installedTools'
 import type { ChatFrame, ChatImage, ChatSink } from '../../chat'
 import {
     detachSessionSink,
@@ -107,19 +107,6 @@ import {
 // ── Bismuth's own MCP binary (Surface 5 — the biggest ACP win: per-session injection, zero global
 // config file) ──────────────────────────────────────────────────────────────────────────────────
 
-/**
- * The installed `bismuth-mcp` binary, or null when the app never installed the machine-wide tools.
- * A deliberate literal duplicate of daemon/src/lib/bismuthPaths.ts's `mcpBin()` (same convention:
- * "the daemon is a separate workspace + separately-bundled binary, so it must not import across
- * into @bismuth/core") rather than importing core/src/bismuthInstall.ts's BIN_DIR/MCP_DEST — those
- * consts are private (not exported by that file). existsSync-gated so a machine where the app never
- * installed the tools degrades to an empty mcpServers array, never a crash.
- */
-function bismuthMcpBin(): string | null {
-    const p = bismuthHome('bin', 'bismuth-mcp')
-    return existsSync(p) ? p : null
-}
-
 /** Build `session/new`'s `mcpServers` array: Bismuth's own MCP server, with `BISMUTH_VAULT` always
  *  set and `BISMUTH_MEMORY_DIR` added only when this chat's vault has the daemon enabled (mirrors
  *  terminal.ts's PTY injection gate). Empty array when the binary isn't installed.
@@ -150,7 +137,7 @@ export function acpInstructionBlocks(
 export function buildMcpServers(
     vaultRoot: string,
     memoryDir?: string,
-    bin: string | null = bismuthMcpBin(),
+    bin: string | null = mcpBin() ?? null,
 ): AcpMcpServerStdio[] {
     if (!bin) return []
     const env: { name: string; value: string }[] = [
@@ -817,7 +804,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 local,
                 baseEnv: claudeSpawnEnv(process.env, 'chat') as Record<string, string>,
                 instructions: chatInstructions(cwd, await chatLineRefNoteFor(cwd)),
-                mcpBin: bismuthMcpBin(),
+                mcpBin: mcpBin() ?? null,
             })
             if (sized.kind === 'too-small') {
                 sink({ type: 'error', code: 'error', message: sized.message })

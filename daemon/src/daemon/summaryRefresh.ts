@@ -5,7 +5,7 @@
 // asked for them. The CLI owns the feature; the daemon only schedules it.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { cliBin } from '../lib/bismuthPaths'
+import { cliBin } from '../../../core/src/installedTools.ts'
 
 const run = promisify(execFile)
 const running = new Set<string>()

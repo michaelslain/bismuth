@@ -6,6 +6,7 @@ import {
     buildQueryOptions,
     sendMessage,
     resolveDaemonBackend,
+    DAEMON_BACKENDS_WITH_VISIBILITY_GATE,
     composeBackendRefusalNote,
     finalizeBotResponse,
     MEMORY_TOOLS_NOTE,
@@ -14,7 +15,10 @@ import { DEFAULT_DAEMON_IDENTITY } from '../src/daemon/persona.ts'
 import { buildCodexEnv } from '../src/daemon/codexSession.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 import { ownerTokenDenyPath } from '../../core/src/ownerToken.ts'
-import { HOST_CLAUDE_SESSION_VARS } from '../../core/src/claudeWhich.ts'
+import {
+    BISMUTH_BIN_DIR,
+    HOST_CLAUDE_SESSION_VARS,
+} from '../../core/src/claudeWhich.ts'
 import { agentEnvFilePath } from '../../core/src/agentEnvFile.ts'
 
 const ctx = {
@@ -158,7 +162,7 @@ test('buildQueryOptions augments the child env PATH with the CLI install dirs', 
     const path = (o.env as Record<string, string>).PATH
     expect(path).toContain('/usr/local/bin')
     expect(path).toContain('/opt/homebrew/bin')
-    expect(path).toContain('.bismuth/bin')
+    expect(path).toContain(BISMUTH_BIN_DIR)
 })
 
 // Belt-and-suspenders: when the CLI is installed, its absolute path is exported so a cron body can
@@ -518,4 +522,12 @@ test("buildQueryOptions keeps the host Claude session's markers out of the daemo
             else process.env[k] = saved[k]
         }
     }
+})
+
+// The daemon's gate set comes from the catalog's daemon column; only Claude enforces it natively
+// today, so a catalog change that adds a backend here shows up in this test.
+test('the daemon visibility-gate set is the catalog backends with a native daemon gate', () => {
+    expect([...DAEMON_BACKENDS_WITH_VISIBILITY_GATE]).toEqual(['claude'])
+    expect(resolveDaemonBackend('codex', 1).backend).toBe('claude')
+    expect(resolveDaemonBackend('codex', 0).backend).toBe('codex')
 })
