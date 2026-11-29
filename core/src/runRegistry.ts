@@ -231,6 +231,6 @@ export function resolveRunRegistryBase(vault?: string): string | undefined {
     }
     const persistent = recs.filter(r => !isTempPath(r.vault))
     const pool = persistent.length > 0 ? persistent : recs
-    if (pool.length === 1) return `http://localhost:${pool[0].port}`
-    return undefined
+    const [only, ...rest] = pool
+    return only && rest.length === 0 ? `http://localhost:${only.port}` : undefined
 }

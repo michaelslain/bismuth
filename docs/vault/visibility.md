@@ -268,7 +268,7 @@ Claude Code is `native` on both channels. Every other backend in the catalog is 
 
 ### Resolving a note's level
 
-`core/src/visibility.ts` is the pure core, ported into `daemon/src/lib/visibility.ts` because the daemon workspace does not depend on `@bismuth/core`; `daemon/test/visibilityParity.test.ts` pins the two together.
+`core/src/visibility.ts` is the one resolver and walk for every caller: core, the CLI and the daemon, which imports it and passes the `daemon` channel.
 
 ```typescript
 type Visibility = 'all' | 'chat-only' | 'hidden'
@@ -281,6 +281,7 @@ isVisibleToDaemon(v) // v === 'all'
 
 A file's value is stored in its frontmatter (line 1 for a `.base.jsonl` base), written through the generic `POST /set-property` and `POST /delete-property` routes.
 A folder's value is stored in `.settings` under `folderVisibility`, written by `POST /folder-visibility` (`setFolderVisibility` in `core/src/settings.ts`).
+Every visibility check reads the folder and chat rules through `readVaultSettingsDoc` (`memory/src/vaultSettings.ts`): the `.settings` file, else a `.settings/settings.yaml` folder, else a vault-root `settings.yaml`, first readable wins. A vault the app has not opened since its settings moved is therefore read the same by core, the CLI and the daemon. A shape that is present but does not parse makes the vault undetermined (`readFolderVisibilityResult` in `core/src/folderVisibility.ts`).
 A write through those routes re-gates open chats through `invalidateChatVisibility()`.
 `GET /tree` stamps each entry with its resolved `visibility` and its `ownVisibility`; the sidebar badge and the enforcement gate call the same resolver, so the badge cannot disagree with what is enforced.
 Memory notes under `.daemon/memory` carry their own `visibility` field (`memory/src/graph.ts`), have no folder cascade, and are gated by that field alone.
@@ -292,7 +293,7 @@ It is recomputed each time, with no cache.
 
 ### Resolving a chat's level
 
-`memory/src/chatVisibility.ts` holds the chat rules for every workspace: `readChatVisibilityFrom` parses `.settings` `chatVisibility` (failing closed), `resolveChatVisibility(id, rules)` returns the chat's own level or the default, and `restrictedChatFiles` lists each restricted chat's `<id>.jsonl` and `<id>/` subagent folder under the agent CLI's `projects/<encoded vault>` directory and its `.bismuth-trash/`, for both spellings of the vault root.
+`memory/src/chatVisibility.ts` holds the chat rules for every workspace: `readChatVisibility` reads `chatVisibility` from the same settings shapes as the folder rules and `readChatVisibilityFrom` parses it (failing closed), `resolveChatVisibility(id, rules)` returns the chat's own level or the default, and `restrictedChatFiles` lists each restricted chat's `<id>.jsonl` and `<id>/` subagent folder under the agent CLI's `projects/<encoded vault>` directory and its `.bismuth-trash/`, for both spellings of the vault root.
 `buildDenyPaths` appends those files as `DenyEntry` objects with `kind: 'chat'` and the absolute path as `rel`, so the sandbox, the managed-settings deny rules, the CLI gate and `isDeniedPath` deny them like a hidden note.
 Chat entries never restrict `.trash`, and a vault that restricts only chats keeps its `.git` readable (`sandboxDenyRead`).
 The non-Claude refusal message counts notes and chats separately.
@@ -401,4 +402,4 @@ Memory frontmatter is parsed by hand; a duplicate `visibility` key resolves to t
 Recall injects no past chats in a vault that restricts any note or folder, because a transcript may quote a restricted note; per-chat levels alone do not stop it.
 Recall drops a note hidden a moment ago at once: the server clears its cached deny plans whenever the file watcher reports a change.
 
-Source: `core/src/visibility.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `daemon/src/lib/visibility.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

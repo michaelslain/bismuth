@@ -18,10 +18,6 @@ import { readRunRecords, runRecordPath, runKey } from '../src/runRegistry'
 import { buildDenyPaths } from '../src/visibility'
 import { buildChatSandboxOption } from '../src/chat'
 import { makeVault, makeSampleVault, tempDir } from './helpers'
-import {
-    ownerTokenDenyPath as daemonOwnerTokenDenyPath,
-    ownerTokenDenyPaths as daemonOwnerTokenDenyPaths,
-} from '../../daemon/src/lib/bismuthPaths.ts'
 
 // Isolate the run registry for this whole file: writeRunRecord/readRunRecords must never touch
 // the real ~/.bismuth/run while these tests boot throwaway servers (mirrors the module-scope
@@ -657,52 +653,6 @@ test('ownerTokenDenyPaths collapses to the single path when no link is involved'
         expect(ownerTokenDenyPaths('/some/vault')).toEqual([
             join(dir, `${runKey('/some/vault')}.json`),
         ])
-    } finally {
-        if (saved === undefined) delete process.env.BISMUTH_RUN_DIR
-        else process.env.BISMUTH_RUN_DIR = saved
-    }
-})
-
-// ---- Cross-workspace parity: the daemon's ported copy must name the SAME file ------------------
-//
-// The daemon is a separate workspace and a separately-bundled binary with no dependency on
-// @bismuth/core, so its deny list computes the run-record path from its own copy of this logic
-// (daemon/src/lib/bismuthPaths.ts). Two implementations that must agree is exactly the shape of
-// defect this branch has already been bitten by once. If they drift, the daemon's sandbox denies a
-// path no process ever opens and the token stays readable — with every unit test on both sides
-// still green, because each would be asserting against its own spelling. This is the assertion that
-// cannot be satisfied by drift.
-test("the daemon's ported ownerTokenDenyPath resolves byte-identically to core's, for every vault-path shape", () => {
-    for (const vault of [
-        '/Users/x/vault',
-        '/Users/x/vault with spaces',
-        '/Users/x/vault/trailing/',
-        '/Users/x/váult-nfc-é',
-        '/private/var/folders/ab/cd/T/bismuth-vault-XyZ',
-        '/',
-    ]) {
-        expect(daemonOwnerTokenDenyPath(vault)).toBe(ownerTokenDenyPath(vault))
-    }
-})
-
-test("the daemon's ported copy honours BISMUTH_RUN_DIR the same way core's does — including the canonical-spelling expansion", () => {
-    const real = tempDir('bismuth-parity-real-')
-    const link = join(
-        tempDir('bismuth-parity-link-'),
-        'runlink',
-    )
-    symlinkSync(real, link)
-    const saved = process.env.BISMUTH_RUN_DIR
-    try {
-        process.env.BISMUTH_RUN_DIR = link
-        expect(daemonOwnerTokenDenyPaths('/Users/x/vault')).toEqual(
-            ownerTokenDenyPaths('/Users/x/vault'),
-        )
-        expect(ownerTokenDenyPaths('/Users/x/vault').length).toBe(2) // the fixture must actually exercise the link branch
-        process.env.BISMUTH_RUN_DIR = realpathSync(real)
-        expect(daemonOwnerTokenDenyPaths('/Users/x/vault')).toEqual(
-            ownerTokenDenyPaths('/Users/x/vault'),
-        )
     } finally {
         if (saved === undefined) delete process.env.BISMUTH_RUN_DIR
         else process.env.BISMUTH_RUN_DIR = saved

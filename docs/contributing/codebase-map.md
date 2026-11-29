@@ -144,7 +144,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Settings and UI contracts | `settings.ts`, `settingsSerialize.ts`, `commands.ts`, `keybindings.ts`, `statusBar*.ts`, `shellLayout.ts` |
 | Tasks | `tasks.ts`, `taskParse.ts`, `taskFields.ts`, `taskCreate.ts`, `taskEdit.ts`, `taskReorder.ts`, `taskMigrate.ts`, `taskMigrateRun.ts`, `taskLegacy.ts` |
 | Calendar | `calendar.ts`, `dates.ts`, and `gcal/` |
-| AI visibility | `visibility.ts`, `visibilityFilter.ts` (the one shared filter), `visibilityCliGate.ts`, `ownership.ts` |
+| AI visibility | `visibility.ts`, `folderVisibility.ts` (the folder rules read from settings), `visibilityFilter.ts` (the one shared filter), `visibilityCliGate.ts`, `ownership.ts` |
 | Daemon read window | `daemon.ts`, `daemonGraph.ts`, `daemonState.ts`, `daemonViz.ts`, `daemonInstall.ts`, `daemonActivity.ts`, `daemonPages.ts`, `serviceUnit.ts` |
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |

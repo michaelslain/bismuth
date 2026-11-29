@@ -24,7 +24,8 @@ import {
 } from '../src/visibility'
 import { ownerTokenDenyPath } from '../src/ownerToken'
 import { runRecordPath } from '../src/runRegistry'
-import { setFolderVisibility, readFolderVisibility } from '../src/settings'
+import { setFolderVisibility } from '../src/settings'
+import { readFolderVisibilityResult } from '../src/folderVisibility'
 import { readNote } from '../src/files'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
 import { gateCliArgs } from '../src/visibilityCliGate'
@@ -354,7 +355,9 @@ test('setFolderVisibility + resolveVisibility: a trailing-slash folder key still
     const vault = makeVault({ 'Private/secret.md': '# S\n' })
     const persisted = await setFolderVisibility(vault, 'Private/', 'hidden') // trailing slash (CLI/tab-complete)
     expect(persisted).toBe(true)
-    const map = await readFolderVisibility(vault)
+    const res = await readFolderVisibilityResult(vault)
+    if (!res.ok) throw new Error(res.reason)
+    const map = res.map
     expect(resolveVisibility('Private/secret.md', undefined, map)).toBe(
         'hidden',
     )

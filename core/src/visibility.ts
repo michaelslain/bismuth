@@ -8,7 +8,11 @@
 // Storage: a file's frontmatter `visibility: "chat-only" | "hidden"` (absent = INHERIT,
 // not "visible" — this is what makes folder inheritance work); a folder's entry in the
 // `.settings` `folderVisibility: {folderPath: "chat-only"|"hidden"}` map (folders have
-// no frontmatter of their own).
+// no frontmatter of their own). Settings are read through `readVaultSettingsDoc`
+// (`@bismuth/memory`): `.settings`, else `.settings/settings.yaml`, else a root `settings.yaml`.
+//
+// One walk serves every caller: core, the CLI and the daemon (which imports this module and
+// passes the `daemon` channel).
 //
 // Isolated and pure (the resolvers) so they're fully unit-testable, mirroring
 // daemonViz.nodeVisualState. `buildDenyPaths` is the one I/O entry point, walking the
@@ -23,8 +27,8 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
-import { isBasePath } from './bases/baseFile'
-import { readFolderVisibilityResult } from './settings'
+import { isBasePath } from './bases/basePath'
+import { readFolderVisibilityResult } from './folderVisibility'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
 import { readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
@@ -811,8 +815,6 @@ export function sandboxDenyRead(
  * Single composition point on purpose. Every spawn that carries a read-deny list — chat.ts's
  * `buildChatSandboxOption`, the daemon's `buildQueryOptions`, the Seatbelt wrapper for non-Claude
  * backends — resolves it here, so the token cannot be covered on one path and missed on another.
- * (The daemon workspace cannot import `@bismuth/core`; its ported copy of this module holds the
- * mirror, pinned to this one by a parity test in `core/test/ownerToken.test.ts`.)
  *
  * Gated on `entries.length > 0`, like everything else here. That gate is not a weakening: an
  * unrestricted vault is spawned with NO sandbox at all (both `buildChatSandboxOption` and

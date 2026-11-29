@@ -163,7 +163,14 @@ test('serializeSettingsForFrontend includes the folderIcons map', async () => {
     expect(data.folderIcons).toEqual({ projects: 'Folder' })
 })
 
-import { readFolderVisibility, setFolderVisibility } from '../src/settings'
+import { setFolderVisibility } from '../src/settings'
+import { readFolderVisibilityResult } from '../src/folderVisibility'
+
+async function readFolderVisibility(vault: string) {
+    const res = await readFolderVisibilityResult(vault)
+    if (!res.ok) throw new Error(res.reason)
+    return res.map
+}
 
 test('readFolderVisibility returns {} when settings.yaml is absent', async () => {
     const vault = await emptyVault()
@@ -1301,7 +1308,6 @@ describe('readDaemonEnabledSync', () => {
     })
 })
 
-import { readFolderVisibilityResult } from '../src/settings'
 
 describe('readFolderVisibilityResult fails closed on malformed rules', () => {
     test('an unknown value is not ok and names neither the key nor the value', async () => {

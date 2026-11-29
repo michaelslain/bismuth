@@ -27,7 +27,7 @@ import {
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
-import { readFolderVisibilityResult } from './settings'
+import { readFolderVisibilityResult } from './folderVisibility'
 import { cliGateChannel } from './visibilityCliGate'
 import { realpathLoose } from './realPath'
 

@@ -15,7 +15,7 @@ import {
     buildSandboxDenyPaths,
     sandboxFailIfUnavailable,
     type DenyEntry,
-} from '../lib/visibility.ts'
+} from '../../../core/src/visibility.ts'
 import { mcpBin, cliBin, docsDir } from '../lib/bismuthPaths.ts'
 import { recordDaemonSessionId } from './sessionIds.ts'
 import { archiveSessionTranscript } from '../lib/sessionArchive.ts'
@@ -124,11 +124,8 @@ export function finalizeBotResponse(
  * Per-backend, DAEMON-channel visibility-gate enforcement — a deliberate, literal duplication of
  * the "daemon" side of `core/src/agentBackends/catalog.ts`'s per-channel `visibilityGate` capability
  * (`BackendCapabilities.visibilityGate: { chat, daemon }`, each a `VisibilityEnforcement` of
- * `"native" | "wrapper-macos" | "none"`). This workspace has NO dependency on `@bismuth/core` (see
- * `../lib/visibility.ts`'s header comment for why — a separately-bundled binary that must stay lean,
- * same rationale as `claudeWhich.ts`/`bismuthPaths.ts`), so the fact is ported here by hand rather
- * than imported — port any change to catalog.ts's daemon column into this set in the SAME commit,
- * exactly like `../lib/visibility.ts` is kept in lockstep with `../../core/src/visibility.ts`.
+ * `"native" | "wrapper-macos" | "none"`). The fact is ported here by hand rather than imported:
+ * port any change to catalog.ts's daemon column into this set in the SAME commit.
  *
  * A backend belongs here iff catalog.ts resolves its `visibilityGate.daemon` to `"native"` — i.e. it
  * has its OWN policy/sandbox layer that enforces the gate on the daemon's `bypassPermissions`
@@ -404,13 +401,13 @@ export async function sendMessage(
 
     const existingSessionId = await getSessionId(ctx)
 
-    // Visibility gate (daemon/src/lib/visibility.ts): recomputed fresh on EVERY message (never
+    // Visibility gate (core/src/visibility.ts, daemon channel): recomputed fresh on EVERY message (never
     // cached) so a visibility edit made a moment ago is honored on this very call — see
     // docs/vault/visibility.md. Verified (Step-0 spike) that managedSettings.permissions.deny
     // survives bypassPermissions and that sandbox.filesystem.denyRead blocks a Bash cat/grep on
     // macOS. Passed into buildQueryOptions (which folds it into managedSettings/sandbox/
     // disallowedTools) + into the advisory system-prompt appendix.
-    const denyEntries = await buildDenyPaths(ctx.root)
+    const denyEntries = await buildDenyPaths(ctx.root, 'daemon')
 
     // Backend choice passes through the visibility-gate guardrail (see resolveDaemonBackend).
     // `ctx.backend` is settings.daemon.backend as read by registry.ts's readDaemonSettings — a

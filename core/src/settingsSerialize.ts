@@ -8,6 +8,7 @@ import { settingsSchemaFor } from './schema/themedSettingsSchema'
 import { legacyTokens, parseTokenMap } from './theme/designTokens'
 import type { SchemaEntry } from './schema/types'
 import type { DailyNoteConfig } from './dailyNote'
+import { readFolderVisibilityFrom } from './folderVisibility'
 
 /** Parse `.settings` text tolerantly: a non-object or malformed document is `{}`, with
  *  `parseError` set only for malformed YAML (see ReadSettingsResult.parseError). */
@@ -283,14 +284,6 @@ export function readFolderIconsFrom(
     )
 }
 
-/** Strip a trailing slash + collapse repeated slashes so a folder key matches the slash-free
- *  paths resolveVisibility compares against. A trailing slash is routine from shell/CLI tab-
- *  completion; without normalizing, such a key silently never enforces. Applied on both WRITE
- *  (setFolderVisibility) and READ (here) so keys already persisted with a slash still enforce. */
-export function normalizeFolderKey(k: string): string {
-    return k.replace(/\/+$/, '').replace(/\/{2,}/g, '/')
-}
-
 /** Pull a clean `{sessionId | "default": level}` map out of parsed settings data. Unlike
  *  folderVisibility, `all` is kept: an explicit `all` beats a restricting default. */
 export function readChatVisibilityMapFrom(
@@ -301,19 +294,5 @@ export function readChatVisibilityMapFrom(
         'chatVisibility',
         (k, v) =>
             v === 'all' || v === 'chat-only' || v === 'hidden' ? [k, v] : null,
-    )
-}
-
-/** Pull a clean `{folderPath: "chat-only"|"hidden"}` map out of parsed settings data. */
-export function readFolderVisibilityFrom(
-    data: Record<string, unknown>,
-): Record<string, 'chat-only' | 'hidden'> {
-    return readStringMapFrom<'chat-only' | 'hidden'>(
-        data,
-        'folderVisibility',
-        (k, v) =>
-            v === 'chat-only' || v === 'hidden'
-                ? [normalizeFolderKey(k), v]
-                : null,
     )
 }

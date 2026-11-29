@@ -85,11 +85,8 @@ import {
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
-import {
-    LEGACY_SETTINGS_FILE,
-    SETTINGS_FILE,
-    readFolderVisibilityResult,
-} from './settings'
+import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
+import { readFolderVisibilityResult } from './folderVisibility'
 
 /** Which channel this MCP server is serving, from `BISMUTH_MCP_CHANNEL`.
  *

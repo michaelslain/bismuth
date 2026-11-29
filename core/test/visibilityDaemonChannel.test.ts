@@ -1,8 +1,6 @@
-// daemon/src/lib/visibility.test.ts
-// Mirrors core/test/visibility.test.ts for this workspace's PORTED copy (the daemon has no
-// dependency on @bismuth/core — see visibility.ts's header comment) — same resolution semantics,
-// same dual-form deny-list fix (see buildManagedSettingsDeny's doc comment for the empirical bug
-// this closes: a model's Read tool call may report either a relative or an absolute file_path).
+// The deny list on the daemon channel: core/src/visibility.ts's walk as the daemon calls it, where
+// only `all` is visible and `chat-only` restricts like `hidden`. The chat channel's cases live in
+// visibility.test.ts.
 import { test, expect, describe } from 'bun:test'
 import {
     mkdtempSync,
@@ -18,15 +16,21 @@ import { realpath } from 'node:fs/promises'
 import {
     resolveVisibility,
     isVisibleToDaemon,
-    buildDenyPaths,
-    resolveDenyPlan,
+    buildDenyPaths as coreBuildDenyPaths,
+    resolveDenyPlan as coreResolveDenyPlan,
     MAX_WALK_ENTRIES,
     VisibilityUndeterminedError,
     buildManagedSettingsDeny,
     absDenyPaths,
     sandboxFailIfUnavailable,
     type DenyEntry,
-} from './visibility.ts'
+    type WalkLimits,
+} from '../src/visibility'
+
+const buildDenyPaths = (root: string, opts?: WalkLimits) =>
+    coreBuildDenyPaths(root, 'daemon', opts)
+const resolveDenyPlan = (root: string, opts?: WalkLimits) =>
+    coreResolveDenyPlan(root, 'daemon', opts)
 
 /** An entry's {rel, abs} only — `aliases` is asserted separately. Every vault here is a macOS
  *  tmpdir, so `/var/…` vs `/private/var/…` gives all of them a root-spelling alias. */
@@ -166,8 +170,7 @@ test('sandboxFailIfUnavailable: false when nothing is restricted', () => {
     expect(sandboxFailIfUnavailable([])).toBe(false)
 })
 
-// --- discovery-walk fixes: same bugs, same fixes as core/test/visibility.test.ts (this file is
-// a literal port and must stay in step — see visibility.ts's header comment).
+// --- discovery-walk fixes, on the daemon channel.
 
 test('buildDenyPaths: EVERY extension inside a hidden folder is denied, not just recognized note types', async () => {
     const vault = makeVault({
@@ -286,7 +289,7 @@ test('verification scenario: a.md/b.txt/c.json/sketch.draw+.png in a hidden fold
     expect(denied).not.toContain('hidden-folder/exempt.md')
 })
 
-// --- Undetermined + symlinked directories (ported alongside core/src/visibility.ts) ---
+// --- Undetermined + symlinked directories ---
 
 test('resolveDenyPlan: a vault that is not there is undetermined, NOT unrestricted', async () => {
     const missing = join(tmpdir(), `bismuth-daemon-absent-${Date.now()}`)
@@ -583,5 +586,49 @@ describe('folderVisibility fails closed', () => {
             determined: true,
             entries: [],
         })
+    })
+})
+
+// Every shape a vault's settings can be in before core migrates it: the walk reads the same chain on
+// either channel, so the CLI, core and the daemon agree on an unmigrated vault.
+describe('settings fallback chain', () => {
+    const shapes = [
+        ['.settings', '.settings'],
+        ['the interim .settings/settings.yaml', join('.settings', 'settings.yaml')],
+        ['a root settings.yaml', 'settings.yaml'],
+    ] as const
+
+    for (const [label, rel] of shapes) {
+        for (const channel of ['chat', 'daemon'] as const) {
+            test(`folderVisibility in ${label} restricts on the ${channel} channel`, async () => {
+                const vault = makeVault({
+                    'priv/a.md': '# A\n',
+                    'open.md': '# Open\n',
+                    [rel]: 'folderVisibility:\n  priv: hidden\n',
+                })
+                const rels = (await coreBuildDenyPaths(vault, channel)).map(e => e.rel)
+                expect(rels).toEqual(['priv/a.md'])
+            })
+        }
+
+        test(`a corrupt ${label} is undetermined`, async () => {
+            const vault = makeVault({ 'a.md': '# A\n', [rel]: 'folderVisibility: [\n:::\n' })
+            expect((await resolveDenyPlan(vault)).determined).toBe(false)
+        })
+
+        test(`a broken chatVisibility in ${label} is undetermined`, async () => {
+            const vault = makeVault({ 'a.md': '# A\n', [rel]: 'chatVisibility: hidden\n' })
+            expect((await resolveDenyPlan(vault)).determined).toBe(false)
+        })
+    }
+
+    test('the .settings file wins over a root settings.yaml', async () => {
+        const vault = makeVault({
+            'priv/a.md': '# A\n',
+            'other/b.md': '# B\n',
+            '.settings': 'folderVisibility:\n  priv: hidden\n',
+            'settings.yaml': 'folderVisibility:\n  other: hidden\n',
+        })
+        expect((await buildDenyPaths(vault)).map(e => e.rel)).toEqual(['priv/a.md'])
     })
 })

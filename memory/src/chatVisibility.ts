@@ -11,11 +11,11 @@
 // else the default, else `all`. Shared by core (deny list, routes, chat capture), the daemon's deny
 // list, the relay's transcript capture and the `bismuth history` command.
 import { existsSync } from 'node:fs'
-import { readdir, readFile, rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { parse as parseYaml } from 'yaml'
 import { encodeProjectDir } from './sessionHistory'
+import { readVaultSettingsDoc, VaultSettingsParseError } from './vaultSettings'
 
 export type ChatVisibility = 'all' | 'chat-only' | 'hidden'
 export type ChatVisibilityChannel = 'chat' | 'daemon'
@@ -69,23 +69,17 @@ export function readChatVisibilityFrom(doc: unknown): ChatVisibilityResult {
     return { ok: true, rules }
 }
 
-/** Read the rules from `<vault>/.settings`. An absent file restricts nothing; a present file that
- *  does not parse is an error (see {@link readChatVisibilityFrom}). */
+/** Read the rules from the vault's settings through {@link readVaultSettingsDoc}, the reader every
+ *  AI-visibility check shares (`.settings`, else `.settings/settings.yaml`, else a root
+ *  `settings.yaml`). No settings restricts nothing; a shape that is present but does not parse is an
+ *  error (see {@link readChatVisibilityFrom}). */
 export async function readChatVisibility(vault: string): Promise<ChatVisibilityResult> {
-    let text: string
-    try {
-        text = await readFile(join(vault, '.settings'), 'utf8')
-    } catch {
-        return { ok: true, rules: NO_CHAT_RULES }
-    }
     let doc: unknown
     try {
-        doc = parseYaml(text)
+        doc = await readVaultSettingsDoc(vault, { strict: true })
     } catch (e) {
-        return {
-            ok: false,
-            reason: `.settings is not valid YAML (${e instanceof Error ? e.message : String(e)})`,
-        }
+        if (e instanceof VaultSettingsParseError) return { ok: false, reason: e.message }
+        throw e
     }
     return readChatVisibilityFrom(doc)
 }

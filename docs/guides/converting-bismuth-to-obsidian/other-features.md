@@ -142,7 +142,7 @@ let settings: any = {}
 if (existsSync(join(src, '.settings'))) settings = Bun.YAML.parse(readFileSync(join(src, '.settings'), 'utf8')) ?? {}
 const LIT = ['all', 'chat-only', 'hidden']
 const lit = (v?: string) => (v && LIT.includes(v.toLowerCase()) ? v.toLowerCase() : undefined)
-// folderVisibility exactly as core reads it (core/src/settings.ts readFolderVisibilityFrom):
+// folderVisibility exactly as core reads it (core/src/folderVisibility.ts readFolderVisibilityFrom):
 // only 'chat-only' | 'hidden' count, and each key is normalised (trailing slashes stripped,
 // repeated slashes collapsed), so a key written `Private/` still enforces as `Private`
 const normKey = (k: string) => k.replace(/\/+$/, '').replace(/\/{2,}/g, '/')

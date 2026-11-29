@@ -15,7 +15,9 @@ import { flattenBaseViews } from './flattenViews'
 import { createError } from '../error'
 import { isRecord } from '../isRecord'
 
-export const BASE_EXT = '.base.jsonl'
+import { BASE_EXT, isBasePath } from './basePath'
+
+export { BASE_EXT, isBasePath }
 export type BaseFormat = 'jsonl' | 'md'
 
 /**
@@ -29,10 +31,6 @@ export const FRONTMATTER_RE = /^(---\r?\n([\s\S]*?)\r?\n---\r?\n?)([\s\S]*)$/
 
 type Meta = { name: string; path: string }
 type Raw = Record<string, unknown>
-
-export function isBasePath(rel: string): boolean {
-    return rel.endsWith(BASE_EXT)
-}
 
 export function baseNameOf(rel: string): string {
     const file = rel.slice(rel.lastIndexOf('/') + 1)

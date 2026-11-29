@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { parseFrontmatter } from '../lib/frontmatter.ts'
 import type { VaultContext } from '../lib/config.ts'
-import type { DenyEntry } from '../lib/visibility.ts'
+import type { DenyEntry } from '../../../core/src/visibility.ts'
 import { composeBrain } from '../lib/coreBrain.js'
 import { DEFAULT_DAEMON_IDENTITY } from '../../../core/src/daemonIdentity.ts'
 import { AGENT_CLI_NOTE } from '../../../core/src/agentCliNote.ts'

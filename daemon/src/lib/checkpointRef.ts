@@ -1,7 +1,7 @@
 // Lightweight git-ref "checkpoint" bookmarks — the daemon's OWN copy of the mechanism in
 // core/src/backup.ts (refs/bismuth/<ref>, the same namespace the `bismuth checkpoint`
 // CLI/cron prompts already used). Duplicated rather than imported for the same reason as
-// lib/visibility.ts / lib/claudeWhich.ts / lib/bismuthPaths.ts: the daemon workspace is a
+// lib/claudeWhich.ts / lib/bismuthPaths.ts: the daemon workspace is a
 // separately-bundled standalone binary and must not depend on @bismuth/core. Uses plain `git`
 // subprocesses (node:child_process, matching cron.ts's pgrep call) rather than the `bismuth` CLI
 // itself — `git` is essentially always present, whereas the bundled CLI may not be installed

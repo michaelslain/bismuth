@@ -17,7 +17,7 @@ import {
 } from '@bismuth/memory'
 import type { MemoryNote } from '@bismuth/memory'
 import { dueTasks, isDeniedPath } from '../lib/coreTasks.js'
-import { buildDenyPaths } from '../lib/visibility.ts'
+import { buildDenyPaths } from '../../../core/src/visibility.ts'
 
 export const NOW_FACTS_PLACEHOLDER = '{{nowFacts}}'
 
@@ -74,7 +74,7 @@ export async function nowFacts(
     memoryDir: string,
     now: Date,
 ): Promise<string> {
-    const deny = await buildDenyPaths(vault)
+    const deny = await buildDenyPaths(vault, 'daemon')
     const today = todayISO(now)
     const horizon = addDaysISO(today, 7)
 

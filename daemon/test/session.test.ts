@@ -13,7 +13,7 @@ import {
 import { DEFAULT_DAEMON_IDENTITY } from '../src/daemon/persona.ts'
 import { buildCodexEnv } from '../src/daemon/codexSession.ts'
 import type { VaultContext } from '../src/lib/config.ts'
-import { ownerTokenDenyPath } from '../src/lib/bismuthPaths.ts'
+import { ownerTokenDenyPath } from '../../core/src/ownerToken.ts'
 import { HOST_CLAUDE_SESSION_VARS } from '../../core/src/claudeWhich.ts'
 import { agentEnvFilePath } from '../../core/src/agentEnvFile.ts'
 

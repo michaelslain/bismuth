@@ -23,6 +23,7 @@ import {
     isScalar,
     isSeq,
 } from 'yaml'
+import { normalizeFolderKey } from './folderVisibility'
 import { readNote, writeNote } from './files'
 import { migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
@@ -30,10 +31,8 @@ import { loadSchemaSet, type PropertySchemaSet } from './schema/namedSchemas'
 import { SETTINGS_SCHEMA, DEFAULTS } from './schema/settingsSchema'
 import { listCustomThemes } from './theme/themeFiles'
 import {
-    normalizeFolderKey,
     parseSettingsText,
     readDailyNotesFrom,
-    readFolderVisibilityFrom,
     serializeSettingsFromText,
 } from './settingsSerialize'
 import type { Schema, SchemaEntry } from './schema/types'
@@ -144,7 +143,7 @@ async function withSettingsMutex<T>(
 
 /** Read settings.yaml. Returns null if absent; tolerant of malformed YAML (data → {}, and
  *  `parseError` set so a reader that must not treat corrupt as empty can tell — see
- *  {@link ReadSettingsResult.parseError} and {@link readFolderVisibilityResult}). */
+ *  {@link ReadSettingsResult.parseError}, and folderVisibility.ts's readFolderVisibilityResult). */
 export async function readSettings(
     vault: string,
 ): Promise<ReadSettingsResult | null> {
@@ -922,67 +921,6 @@ export async function serializeSettingsForFrontend(
         res?.raw ?? null,
         (await listCustomThemes(vault)).filter(t => t.theme).map(t => t.name),
     )
-}
-
-/** Read the per-folder visibility map from settings.yaml. Absent file / section / corrupt YAML →
- *  {}. For the ENFORCEMENT read, which must not treat a corrupt file as an empty map, use
- *  {@link readFolderVisibilityResult}. */
-export async function readFolderVisibility(
-    vault: string,
-): Promise<Record<string, 'chat-only' | 'hidden'>> {
-    const res = await readSettings(vault)
-    if (!res) return {}
-    return readFolderVisibilityFrom(res.data)
-}
-
-/** Either the folder-visibility map, or the reason it could not be determined. */
-export type FolderVisibilityResult =
-    | { ok: true; map: Record<string, 'chat-only' | 'hidden'> }
-    | { ok: false; reason: string }
-
-/**
- * The folder-visibility map for a reader that must distinguish "no folders are restricted" from
- * "this file does not say what is restricted".
- *
- * An ABSENT `.settings` is `ok` with an empty map — a vault that has never been configured restricts
- * nothing, and that is a fact, not a gap. A `.settings` that exists but does not parse is NOT ok:
- * its `folderVisibility:` block may well have named the folder the user is relying on, and
- * {@link readFolderVisibility}'s `{}` is byte-identical to the answer for a vault that hides
- * nothing. An unreadable-but-present file propagates its read error to the caller, as before.
- *
- * Also fails closed on a `folderVisibility` that is present but malformed: a non-map, or any value
- * other than `chat-only`/`hidden`/`all` (a typo like `hiden` used to be dropped, leaving the folder
- * visible). `all` is valid and restricts nothing, so it is dropped from the map.
- */
-export async function readFolderVisibilityResult(
-    vault: string,
-): Promise<FolderVisibilityResult> {
-    const res = await readSettings(vault)
-    if (!res) return { ok: true, map: {} }
-    if (res.parseError !== undefined) {
-        return {
-            ok: false,
-            reason: `${SETTINGS_FILE} is not valid YAML (${res.parseError})`,
-        }
-    }
-    const raw = res.data.folderVisibility
-    if (raw === undefined || raw === null) return { ok: true, map: {} }
-    if (typeof raw !== 'object' || Array.isArray(raw)) {
-        return {
-            ok: false,
-            reason: `${SETTINGS_FILE} folderVisibility must be a map of folder → chat-only|hidden`,
-        }
-    }
-    for (const v of Object.values(raw as Record<string, unknown>)) {
-        if (v !== 'chat-only' && v !== 'hidden' && v !== 'all') {
-            return {
-                ok: false,
-                // Never quote the key: it is a hidden folder's name, and this reason reaches agents.
-                reason: `${SETTINGS_FILE} a folderVisibility entry is not chat-only, hidden or all`,
-            }
-        }
-    }
-    return { ok: true, map: readFolderVisibilityFrom(res.data) }
 }
 
 /** Read the dailyNotes config from settings.yaml. Absent file → seeded default. */

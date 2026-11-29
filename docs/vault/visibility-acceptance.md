@@ -38,7 +38,7 @@ A separate test pins the exact deny list per channel, so the fixture itself cann
 
 ## Deny-list resolution
 
-Verified by `core/test/visibility.test.ts`, with the daemon's ported copy held to the same behaviour by `daemon/test/visibilityParity.test.ts` and `daemon/src/lib/visibility.test.ts`.
+Verified by `core/test/visibility.test.ts` on the chat channel and `core/test/visibilityDaemonChannel.test.ts` on the daemon channel, which also covers each settings shape the rules are read from.
 
 | Case | Verified |
 |---|---|
@@ -54,6 +54,7 @@ Verified by `core/test/visibility.test.ts`, with the daemon's ported copy held t
 | A symlinked directory is walked; both absolute spellings are denied; a cycle ends; a symlink to a file is enforced | Yes |
 | An unreadable subtree, a missing vault, a corrupt `.settings` or an exhausted entry budget is undetermined, not empty | Yes |
 | An absent `.settings` is determined, with nothing restricted | Yes |
+| Folder and chat rules are read from `.settings`, else `.settings/settings.yaml`, else a vault-root `settings.yaml`, on both channels | Yes |
 | Malformed rules read as `hidden`: unparseable closed YAML, a non-literal value | Yes |
 | An empty `visibility:` inherits; an unclosed opening fence is not frontmatter | Yes |
 | `.trash` is restricted whenever the channel restricts anything, including after a hidden folder is deleted | Yes |
@@ -188,4 +189,4 @@ BISMUTH_LIVE_TESTS=1 bun test core/test/chat.test.ts
 
 Pass exact file paths; a bare directory argument matches substrings and can run more than you intend. The live run needs a working `claude` login and spends model calls.
 
-Source: `core/test/visibility.test.ts`, `core/test/visibilityCliGate.test.ts`, `core/test/visibilityFilter.test.ts`, `core/test/ownerToken.test.ts`, `core/test/chat.test.ts`, `core/test/liveGate.ts`, `core/test/agentBackends/visibilityGate.test.ts`, `core/test/agentBackends/sandboxWrapper.test.ts`, `cli/test/visibilityLeak.ts`, `cli/test/visibilityLeak*.test.ts`, `cli/test/visibilityDenyList.test.ts`, `cli/test/apiTrustRefusal.test.ts`, `daemon/test/session.test.ts`, `daemon/test/visibilityParity.test.ts`, `daemon/src/lib/visibility.test.ts`
+Source: `core/test/visibility.test.ts`, `core/test/visibilityCliGate.test.ts`, `core/test/visibilityFilter.test.ts`, `core/test/ownerToken.test.ts`, `core/test/chat.test.ts`, `core/test/liveGate.ts`, `core/test/agentBackends/visibilityGate.test.ts`, `core/test/agentBackends/sandboxWrapper.test.ts`, `cli/test/visibilityLeak.ts`, `cli/test/visibilityLeak*.test.ts`, `cli/test/visibilityDenyList.test.ts`, `cli/test/apiTrustRefusal.test.ts`, `daemon/test/session.test.ts`, `core/test/visibilityDaemonChannel.test.ts`

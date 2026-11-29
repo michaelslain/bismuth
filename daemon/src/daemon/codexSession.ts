@@ -6,7 +6,7 @@ import { augmentPath } from '../lib/childEnv.ts'
 import { writeAgentsMdBlock } from '../lib/agentsMd.ts'
 import { parseFrontmatter } from '../lib/frontmatter.ts'
 import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
-import type { DenyEntry } from '../lib/visibility.ts'
+import type { DenyEntry } from '../../../core/src/visibility.ts'
 import type { BotResponse, SendOptions } from './session.ts'
 import { startAwakeTimeout } from './awakeTimeout.ts'
 

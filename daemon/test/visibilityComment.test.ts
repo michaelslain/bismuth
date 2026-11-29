@@ -1,11 +1,10 @@
-// A trailing YAML comment on `visibility:` must not defeat the deny list. Core parses frontmatter
-// with the `yaml` package (`hidden # private` -> `hidden`); the daemon's line-regex reader used to
-// keep the comment, fail the literal check, inherit "all", and leave the note readable to a cron.
+// A trailing YAML comment on `visibility:` must not defeat the daemon's deny list: frontmatter is
+// parsed with the `yaml` package, so `hidden # private` reads as `hidden`.
 import { test, expect } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildDenyPaths } from '../src/lib/visibility.ts'
+import { buildDenyPaths } from '../../core/src/visibility.ts'
 import { readVaultSettingsDoc } from '../src/lib/vaultSettings.ts'
 
 test('visibility: hidden # comment is in the deny list', async () => {
@@ -16,7 +15,7 @@ test('visibility: hidden # comment is in the deny list', async () => {
             '---\nvisibility: hidden # private\n---\nbody\n',
         )
         writeFileSync(join(root, 'open.md'), '---\ntitle: x\n---\nbody\n')
-        const entries = await buildDenyPaths(root)
+        const entries = await buildDenyPaths(root, 'daemon')
         expect(entries.map(e => e.rel)).toEqual(['secret.md'])
     } finally {
         rmSync(root, { recursive: true, force: true })

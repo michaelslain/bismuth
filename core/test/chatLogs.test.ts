@@ -6,7 +6,6 @@ import { CHAT_TRASH_DIR, encodeProjectDir } from '@bismuth/memory'
 import { createServer } from '../src/server'
 import { readRunRecords } from '../src/runRegistry'
 import { buildDenyPaths, sandboxDenyRead } from '../src/visibility'
-import { buildDenyPaths as daemonBuildDenyPaths } from '../../daemon/src/lib/visibility.ts'
 import {
     CHAT_TRASH_TTL_MS,
     deleteChats,
@@ -66,9 +65,6 @@ test('a hidden chat is a deny entry for both channels; chat-only only for the da
     expect(daemonDeny.map(e => e.abs).sort()).toEqual(
         [join(sessions, `${a}.jsonl`), join(sessions, `${b}.jsonl`)].sort(),
     )
-    // The daemon's own copy of the walk agrees.
-    const mirror = (await daemonBuildDenyPaths(vault)).filter(e => e.kind === 'chat')
-    expect(mirror.map(e => e.abs).sort()).toEqual(daemonDeny.map(e => e.abs).sort())
 })
 
 test('the default covers every chat without its own level; Visible to all clears it', async () => {
