@@ -47,7 +47,8 @@ export interface GraphNode {
      *  level of the hierarchy below — every existing consumer (colours, cluster legend, graph search
      *  subtitles) keeps reading exactly this one field. */
     community?: number
-    /** Exemplar name for the node's community (highest-degree member's label). Finest level. */
+    /** The name of the node's community at the finest level (clusterNames.ts, or an ai-written
+     *  name under `graph.clusterNames: ai`). */
     communityLabel?: string
     /**
      * Hierarchical community membership, COARSEST → FINEST ("clusters in clusters in clusters").
@@ -58,9 +59,9 @@ export interface GraphNode {
      * with its level index. Drives the nested community forces in layout.ts.
      */
     communityPath?: number[]
-    /** Exemplar name per level, COARSEST → FINEST; same length as `communityPath`, last element is
-     *  `communityLabel`. Same exemplar rule at every level: the highest-degree member of that level's
-     *  community (tie → lexicographically smallest id), i.e. the biggest real hub inside it. */
+    /** The community's name per level, COARSEST → FINEST; same length as `communityPath`, last
+     *  element is `communityLabel`. Computed by clusterNames.ts: the node, title or folder that best
+     *  describes the community, unique within its level. */
     communityPathLabels?: string[]
     /** Daemon-mode viz state (cron/process nodes only). Drives per-node opacity + tint in the
      *  renderer via `nodeVisualState`. Absent on every other node kind / graph mode. */

@@ -489,8 +489,19 @@ Builds the knowledge graph and prints it as JSON.
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `graph` | `[--vault <dir>] [--memory <dir>]` | Prints nodes and edges for the vault, plus the memory graph when `--memory` is given. | no |
+| `graph names` | `[--ai] [--limit <n>] [--model <name>] [--json] [--vault <dir>]` | Prints every cluster's name with its size, broadest level first. `--ai` first has the chat provider name each cluster without an ai name (`--limit`: only the n biggest). | no |
 
 For an agent, hidden notes disappear with their edges, tags used only by them, and community labels taken from their titles. An agent's `--memory` must be exactly `<vault>/.daemon/memory`; any other directory is refused because only that one can be visibility-checked.
+
+`graph names` shows ai names when `graph.clusterNames` is `ai` or `--ai` is given, and marks them `ai`; `--ai` reports its progress and a summary on stderr. See [Labels and clusters](../graph/overview.md#labels-and-clusters).
+
+```text
+$ bismuth graph names
+level 1 (broadest)
+  The Fall  6
+  The Alchemist  5
+  school  3
+```
 
 ## history
 

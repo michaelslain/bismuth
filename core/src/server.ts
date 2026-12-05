@@ -5,6 +5,7 @@ import { createSseRegistry } from './sse'
 import { createAsyncCache, type AsyncCache } from './asyncCache'
 import { createSelfWriteMarks } from './selfWriteMarks'
 import { buildGraph } from './engine'
+import { createClusterNamesJob } from './server/clusterNamesJob'
 import { attachLayout, computeViewLayouts, layoutEpoch } from './layout-cache'
 import { listTree, readNote } from './files'
 import {
@@ -252,8 +253,10 @@ export function createServer(cfg: CoreConfig) {
         // the old tree must void this build's seed write even when the build is a full settle, which
         // ignores its signal (layout-cache.ts renameEpoch + layoutFor).
         const epoch = layoutEpoch(cfg.vault)
+        const graph = await buildGraph(cfg.vault, effectiveMemoryDir())
+        await clusterNamesJob.apply(graph)
         return attachLayout(
-            await buildGraph(cfg.vault, effectiveMemoryDir()),
+            graph,
             cfg.vault,
             { signal, epoch, onSettled: publishSettledGraph },
         )
@@ -271,6 +274,9 @@ export function createServer(cfg: CoreConfig) {
             dirty: { graph: true, tree: false },
         })
     }
+    // graph.clusterNames: ai — stored ai names go on each build; new clusters are named in the background
+    // and the graph is rebuilt once they are (core/src/server/clusterNamesJob.ts).
+    const clusterNamesJob = createClusterNamesJob({ vault: cfg.vault, onNamed: publishSettledGraph })
     const graphCache: AsyncCache<GraphData> = {
         ...graphLayoutCache,
         invalidate() {

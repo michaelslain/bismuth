@@ -2775,6 +2775,19 @@
     "max": 0.5,
     "required": false
   },
+  "graph.clusterNames": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "ai",
+        "computed"
+      ]
+    },
+    "default": "computed",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "graph.exclude": {
     "type": {
       "kind": "list",

@@ -6,6 +6,7 @@ import { readAllNotes } from './readAllNotes'
 import { mapWithConcurrency } from './concurrency'
 import { buildVaultGraph } from './vault'
 import { detectCommunityHierarchy } from './community'
+import { clusterNameNode } from './clusterNames'
 import { parseFrontmatter } from './frontmatter'
 import { extractTags } from './tags'
 import { extractWikilinks } from './wikilinks'
@@ -171,7 +172,7 @@ async function load(
     const members = new Map<string, string[]>()
     if (nodes.length >= MIN_NODES_FOR_CLUSTERING) {
         const assign = detectCommunityHierarchy(
-            nodes.map(n => ({ id: n.id, label: n.label, kind: n.kind })),
+            nodes.map(clusterNameNode),
             edges.map(e => ({ from: e.from, to: e.to })),
         )
         const byComm = new Map<number, { label: string; ids: string[] }>()

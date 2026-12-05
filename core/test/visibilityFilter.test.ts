@@ -130,7 +130,7 @@ function buildGraph(): GraphData {
     note('Private/hub', HIDDEN_TITLE)
     for (let i = 0; i < 12; i++) {
         note(`a${i}`, `Spoke ${i}`)
-        edges.push({ from: 'Private/hub', to: `a${i}`, kind: 'link' })
+        edges.push({ from: `a${i}`, to: 'Private/hub', kind: 'link' })
     }
     for (const prefix of ['b', 'c']) {
         for (let i = 0; i < 12; i++) {

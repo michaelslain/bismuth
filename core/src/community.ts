@@ -31,10 +31,12 @@
  *   - The modularity local-move visits nodes in that order; ties go to the smallest community id.
  *   - Resolution search is a fixed-step geometric bisection (no adaptive termination on timing).
  *   - Communities are renumbered densely `0..k-1` in order of first appearance, per level.
- *   - Each community's exemplar is picked by `pickExemplar` (see its doc comment) from the community's
- *     highest-degree members, measured on the ORIGINAL graph. Isolated nodes (no edges) form their own
- *     singleton community at every level, labelled by themselves.
+ *   - Every community at every level is named by `nameClusters` (clusterNames.ts), from the ORIGINAL
+ *     graph. Isolated nodes (no edges) form their own singleton community at every level, labelled
+ *     by themselves.
  */
+
+import { nameClusters, type ClusterNameNode } from './clusterNames'
 
 export interface CommunityAssignment {
     community: number
@@ -46,91 +48,9 @@ export interface HierarchicalCommunityAssignment extends CommunityAssignment {
      *  `community`. Ids are densely renumbered PER LEVEL, so a path element only means anything
      *  paired with its level index (path[0]=3 and path[1]=3 are unrelated groups). */
     path: number[]
-    /** Exemplar label per level, COARSEST → FINEST; same length as `path`, last element === `label`. */
+    /** Community name per level, COARSEST → FINEST; same length as `path`, last element === `label`. */
     labels: string[]
 }
-
-// --- Exemplar (cluster NAME) selection -----------------------------------------------------------
-// A cluster's exemplar is what the graph DRAWS as the cluster's name, and the field is a monospace
-// ASCII grid — so the name has to be SHORT above all else. Picking "the single highest-degree
-// member" (what this used to do) reliably produced a full note-title SENTENCE:
-// "PLAYER - MORE RESPONSIVE WALKING PHYSICS + ANIMATIONS" was a real label on the reference vault,
-// and a field of those overlaps into unreadable soup no matter how the renderer places them.
-//
-// So: build a pool of the community's genuine HUBS — members whose degree is at least
-// `EXEMPLAR_DEGREE_FRAC` of the community's maximum, capped at `EXEMPLAR_POOL` of them — then inside
-// that pool prefer the SHORTEST name, with one override: a TAG member wins over a note outright.
-// A tag ("#school", "#books") is already the vault's own one-word summary of a group of notes, which
-// is exactly what a cluster name wants to be, and on the reference vault 75% of all edges are
-// incident to a tag node, so most communities have one in their top-degree pool.
-// The degree FRACTION (not just "the top 8") is what keeps a short-titled LEAF from naming the
-// cluster: in a star of one hub + three leaves, only the hub clears the threshold, so "HUB" wins even
-// though "L1" is shorter.
-const EXEMPLAR_POOL = 8
-const EXEMPLAR_DEGREE_FRAC = 0.5
-// Mirrors app/src/graph/labelSelection.ts CLUSTER_LABEL_MAX_CHARS — the field's hard per-label cap.
-// core has no dependency on app (the reverse is true), so this is a plain duplicated constant, not
-// an import; keep the two in sync if the cap ever moves. Preferring a hub-pool candidate that
-// already FITS this cap outright means the renderer almost never has to cut the exemplar's own
-// name — see the block below and clusterLabelText's word-boundary trim for the rare case where
-// nothing in the pool fits.
-const EXEMPLAR_FIT_CHARS = 20
-
-/** One candidate member for `pickExemplar`. `kind` is the graph node kind ("tag" gets the override
- *  above); anything else, or absent, is treated as a plain note. */
-export interface ExemplarCandidate {
-    id: string
-    label: string
-    kind?: string
-    degree: number
-}
-
-/**
- * The community's display name source, per the rule in the block above:
- *   1. keep the members whose degree is >= `degreeFrac` × the community's max degree, ranked by degree
- *      DESC (ties → shorter label, then id ASC), at most `poolSize` of them — the hub pool;
- *   2. if any of those is a `kind: "tag"`, consider only the tags;
- *   3. among the survivors, prefer whichever ones already FIT the field's hard cap
- *      (`EXEMPLAR_FIT_CHARS`) outright, then pick the SHORTEST label among THOSE (ties → higher
- *      degree, then id ASC); only when NOTHING in the field fits does the shortest-overall label
- *      win instead, and the renderer's `clusterLabelText` then trims it at a WORD boundary (no
- *      ellipsis — see labelSelection.ts).
- * Deterministic and total: returns `undefined` only for an empty candidate list. Exported for
- * community.test.ts — the ranking rule is the whole readability contract, so it is pinned directly.
- */
-export function pickExemplar(
-    members: ExemplarCandidate[],
-    poolSize = EXEMPLAR_POOL,
-    degreeFrac = EXEMPLAR_DEGREE_FRAC,
-): ExemplarCandidate | undefined {
-    if (members.length === 0) return undefined
-    const byDegree = [...members].sort(
-        (a, b) =>
-            b.degree - a.degree ||
-            a.label.length - b.label.length ||
-            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    )
-    const cut = byDegree[0].degree * degreeFrac
-    // `|| [byDegree[0]]` can't be needed — byDegree[0] always clears its own fraction — but slicing
-    // first keeps the cap honest when many members tie at the top degree.
-    const pool = byDegree
-        .filter(m => m.degree >= cut)
-        .slice(0, Math.max(1, poolSize))
-    const tags = pool.filter(m => m.kind === 'tag')
-    const field = tags.length > 0 ? tags : pool
-    const shortest = (candidates: ExemplarCandidate[]): ExemplarCandidate =>
-        candidates.reduce((best, m) =>
-            m.label.length < best.label.length ||
-            (m.label.length === best.label.length &&
-                (m.degree > best.degree ||
-                    (m.degree === best.degree && m.id < best.id)))
-                ? m
-                : best,
-        )
-    const fitting = field.filter(m => m.label.length <= EXEMPLAR_FIT_CHARS)
-    return shortest(fitting.length > 0 ? fitting : field)
-}
-// -------------------------------------------------------------------------------------------------
 
 // --- Level count ---------------------------------------------------------------------------------
 // The finest level aims for communities of ~MEAN_FINEST_SIZE nodes, so a graph of N nodes wants
@@ -403,7 +323,7 @@ function moveToTarget(g: WGraph, target: number): Int32Array {
  *  (the coarse levels are built from the finest, never the other way round). Asserted in
  *  community.test.ts, which compares this against the full hierarchy's finest level. */
 export function detectCommunities(
-    nodes: { id: string; label: string; kind?: string }[],
+    nodes: ClusterNameNode[],
     edges: { from: string; to: string }[],
 ): Map<string, CommunityAssignment> {
     const out = new Map<string, CommunityAssignment>()
@@ -417,7 +337,7 @@ export function detectCommunities(
 
 /**
  * Hierarchical community detection. Every node gets a `path` of community ids (coarsest → finest)
- * plus the exemplar `labels` for each of those levels; `community`/`label` mirror the finest level
+ * plus the `labels` for each of those levels (clusterNames.ts); `community`/`label` mirror the finest level
  * so the flat contract is unchanged.
  *
  * The number of levels comes from `communityLevelsFor(nodes.length)` unless `opts.levels` overrides
@@ -426,19 +346,15 @@ export function detectCommunities(
  * that share a finest community always share every coarser one.
  */
 export function detectCommunityHierarchy(
-    nodes: { id: string; label: string; kind?: string }[],
+    nodes: ClusterNameNode[],
     edges: { from: string; to: string }[],
     opts: { levels?: number } = {},
 ): Map<string, HierarchicalCommunityAssignment> {
     const result = new Map<string, HierarchicalCommunityAssignment>()
     if (nodes.length === 0) return result
 
-    const labelById = new Map<string, string>()
-    const kindById = new Map<string, string>()
-    for (const n of nodes) {
-        labelById.set(n.id, n.label)
-        if (n.kind) kindById.set(n.id, n.kind)
-    }
+    const nodeById = new Map<string, ClusterNameNode>()
+    for (const n of nodes) nodeById.set(n.id, n)
 
     // Process in sorted id order for determinism (also the order dense ids are assigned in).
     const sortedIds = nodes.map(n => n.id).sort()
@@ -446,9 +362,7 @@ export function detectCommunityHierarchy(
     const indexOf = new Map<string, number>()
     sortedIds.forEach((id, i) => indexOf.set(id, i))
 
-    // Undirected adjacency, DEDUPED (a repeated edge between the same pair counts once) — same
-    // structural reading of the edge set the previous implementation used, and the same one
-    // `degree` (for exemplar picking) is measured on.
+    // Undirected adjacency, DEDUPED (a repeated edge between the same pair counts once).
     const pairs = new Map<number, number>() // (min*n + max) → weight, always 1 after dedupe
     const degree = new Int32Array(n)
     for (const e of edges) {
@@ -543,37 +457,37 @@ export function detectCommunityHierarchy(
     // -------------------------------------------------------------------------------------------------
 
     // Per level: renumber densely in sorted-id first-appearance order (so ids read left-to-right in the
-    // same order nodes are processed), then name each community via `pickExemplar` — top-degree pool,
-    // tag members preferred, shortest label wins (see the "Exemplar (cluster NAME) selection" block:
-    // the name is drawn on a monospace ASCII grid, so SHORT beats "biggest hub").
+    // same order nodes are processed), then name every community at every level (clusterNames.ts).
     const perLevelId: Int32Array[] = []
-    const perLevelLabel: string[][] = []
+    const perLevelCount: number[] = []
     for (const part of partitions) {
         const dense = new Map<number, number>()
         const ids = new Int32Array(n)
-        const members: ExemplarCandidate[][] = []
         for (let i = 0; i < n; i++) {
-            const raw = part[i]
-            let d = dense.get(raw)
+            let d = dense.get(part[i])
             if (d === undefined) {
                 d = dense.size
-                dense.set(raw, d)
-                members.push([])
+                dense.set(part[i], d)
             }
             ids[i] = d
-            const id = sortedIds[i]
-            members[d].push({
-                id,
-                label: labelById.get(id) ?? id,
-                kind: kindById.get(id),
-                degree: degree[i],
-            })
         }
         perLevelId.push(ids)
-        perLevelLabel.push(
-            members.map((ms, d) => pickExemplar(ms)?.label ?? `cluster ${d}`),
-        )
+        perLevelCount.push(dense.size)
     }
+    // Who links to whom, deduplicated and direction kept: a name is carried by the nodes that link to it.
+    const inboundSets: Set<number>[] = Array.from({ length: n }, () => new Set())
+    for (const e of edges) {
+        const a = indexOf.get(e.from),
+            b = indexOf.get(e.to)
+        if (a === undefined || b === undefined || a === b) continue
+        inboundSets[b].add(a)
+    }
+    const perLevelLabel = nameClusters(
+        sortedIds.map(id => nodeById.get(id)!),
+        inboundSets.map(s => [...s]),
+        perLevelId,
+        perLevelCount,
+    )
 
     // partitions/perLevel* are FINEST-first; the emitted path is COARSEST-first.
     for (let i = 0; i < n; i++) {

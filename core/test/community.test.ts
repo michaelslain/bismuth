@@ -3,7 +3,6 @@ import {
     detectCommunities,
     detectCommunityHierarchy,
     communityLevelsFor,
-    pickExemplar,
 } from '../src/community'
 
 test('two disconnected triangles → two communities', () => {
@@ -44,102 +43,17 @@ test('empty graph → empty map', () => {
     expect(detectCommunities([], []).size).toBe(0)
 })
 
-test("exemplar label comes from the community's hubs, not a short-titled leaf", () => {
-    // star: hub connected to 3 leaves → hub is exemplar for the whole community. Note the LEAF labels
-    // are SHORTER than the hub's, and the exemplar rule prefers short names (see pickExemplar) — the
-    // degree-fraction gate is what keeps a leaf out of the pool entirely.
+test("a cluster is named by the note its members link to, not a short-titled leaf", () => {
+    // star: three leaves link to a hub → the hub names the community, though the leaves' titles are
+    // shorter. A leaf only links out, so it carries nothing but itself.
     const nodes = ['hub', 'l1', 'l2', 'l3'].map(id => ({
         id,
         label: id.toUpperCase(),
     }))
-    const edges = [
-        ['hub', 'l1'],
-        ['hub', 'l2'],
-        ['hub', 'l3'],
-    ].map(([from, to]) => ({ from, to }))
+    const edges = ['l1', 'l2', 'l3'].map(from => ({ from, to: 'hub' }))
     const m = detectCommunities(nodes, edges)
     for (const id of ['hub', 'l1', 'l2', 'l3'])
         expect(m.get(id)!.label).toBe('HUB')
-})
-
-// --- Exemplar (cluster NAME) selection -------------------------------------------------------------
-// The names are drawn on a monospace ASCII grid, so SHORT is the whole point: the old
-// "highest-degree member" rule produced full note-title sentences that overlapped into soup.
-
-test('pickExemplar prefers a TAG member over a note, whatever the degrees', () => {
-    const pick = pickExemplar([
-        {
-            id: 'n1',
-            label: 'Player - More Responsive Walking Physics + Animations',
-            kind: 'note',
-            degree: 40,
-        },
-        { id: 'tag:school', label: '#school', kind: 'tag', degree: 22 },
-        {
-            id: 'n2',
-            label: 'Some Other Long Note Title Here',
-            kind: 'note',
-            degree: 30,
-        },
-    ])
-    expect(pick!.label).toBe('#school')
-})
-
-test('pickExemplar picks the SHORTEST name among the hub pool', () => {
-    const pick = pickExemplar([
-        { id: 'a', label: 'A Very Long Note Title Indeed', degree: 30 },
-        { id: 'b', label: 'Kant', degree: 25 },
-        { id: 'c', label: 'Another Longish Title', degree: 28 },
-    ])
-    expect(pick!.label).toBe('Kant')
-})
-
-test("pickExemplar prefers a candidate that FITS the field's cap over a longer non-fitting one", () => {
-    // The field's readability contract is specifically about the FIT cap (EXEMPLAR_FIT_CHARS, mirrors
-    // app/src/graph/labelSelection.ts CLUSTER_LABEL_MAX_CHARS), not raw brevity for its own sake —
-    // pinned explicitly here even though today it coincides with "shortest wins" (see pickExemplar's
-    // doc comment), so a future change to the ranking rule can't silently stop preferring a name the
-    // field never has to cut.
-    const pick = pickExemplar([
-        {
-            id: 'long',
-            label: 'A Genuinely Very Long Note Title That Exceeds The Field Cap',
-            degree: 40,
-        },
-        { id: 'fits', label: 'Twenty Chars Exact!!', degree: 25 }, // exactly 20 chars, clears the degree-fraction gate too
-    ])
-    expect(pick!.label).toBe('Twenty Chars Exact!!')
-    expect(pick!.label.length).toBeLessThanOrEqual(20)
-})
-
-test('pickExemplar falls back to the shortest overall when NOTHING in the pool fits the cap', () => {
-    const pick = pickExemplar([
-        { id: 'a', label: 'A Reasonably Long Note Title Here', degree: 10 }, // 34 chars
-        {
-            id: 'b',
-            label: 'An Even Longer Note Title Than That One Indeed',
-            degree: 20,
-        }, // 47 chars
-    ])
-    expect(pick!.label).toBe('A Reasonably Long Note Title Here') // shortest of the two, even past the cap
-})
-
-test('pickExemplar excludes members below the degree fraction (a leaf never names a cluster)', () => {
-    const pick = pickExemplar([
-        { id: 'hub', label: 'Bibliography', degree: 100 },
-        { id: 'leaf', label: 'x', degree: 1 },
-    ])
-    expect(pick!.label).toBe('Bibliography')
-})
-
-test('pickExemplar is deterministic and total', () => {
-    expect(pickExemplar([])).toBeUndefined()
-    const ms = [
-        { id: 'b', label: 'same', degree: 5 },
-        { id: 'a', label: 'same', degree: 5 },
-    ]
-    expect(pickExemplar(ms)!.id).toBe('a') // equal length + equal degree → smallest id
-    expect(pickExemplar([...ms].reverse())!.id).toBe('a')
 })
 
 test('a tag member names its community end-to-end (detectCommunities carries `kind`)', () => {
@@ -152,8 +66,8 @@ test('a tag member names its community end-to-end (detectCommunities carries `ki
         })),
     ]
     const edges = Array.from({ length: 10 }, (_, i) => ({
-        from: 'tag:books',
-        to: `n${i}`,
+        from: `n${i}`,
+        to: 'tag:books',
     }))
     const m = detectCommunities(nodes, edges)
     expect(m.get('n0')!.label).toBe('#books')
@@ -355,24 +269,22 @@ test('edgeless notes stay their own singleton at every level', () => {
 })
 
 test("labels at every level name a hub inside that level's community", () => {
-    // Two stars joined by a weak bridge: each star's own hub names it at the fine level, and whichever
-    // hub has the higher degree names the merged group at the coarse level (the two hub labels are the
-    // same length, so pickExemplar's shortest-name rule falls through to degree).
+    // Two stars joined by a weak bridge: each star's own hub names it at the fine level. Star A is most
+    // of the merged group, so the coarse level keeps its name.
     const nodes: { id: string; label: string }[] = [
         { id: 'hubA', label: 'HUB-A' },
         { id: 'hubB', label: 'HUB-B' },
     ]
-    const edges: { from: string; to: string }[] = [{ from: 'hubA', to: 'hubB' }]
+    const edges: { from: string; to: string }[] = [{ from: 'hubB', to: 'hubA' }]
     for (let i = 0; i < 12; i++) {
         nodes.push({ id: `a${i}`, label: `a${i}` })
-        edges.push({ from: 'hubA', to: `a${i}` })
+        edges.push({ from: `a${i}`, to: 'hubA' })
     }
     for (let i = 0; i < 6; i++) {
         nodes.push({ id: `b${i}`, label: `b${i}` })
-        edges.push({ from: 'hubB', to: `b${i}` })
+        edges.push({ from: `b${i}`, to: 'hubB' })
     }
     const h = detectCommunityHierarchy(nodes, edges, { levels: 2 })
-    // hubA has the higher degree, so the merged (coarse) group is named after it.
     expect(h.get('a0')!.labels[1]).toBe('HUB-A')
     expect(h.get('b0')!.labels[1]).toBe('HUB-B')
     const coarseLabels = new Set([...h.values()].map(a => a.labels[0]))

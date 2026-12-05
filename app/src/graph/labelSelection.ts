@@ -282,9 +282,7 @@ export const CLUSTER_LABEL_MAX_CHARS = 20
  *  ASCII ".." or Unicode "…" tail (both read as nonsense on a field of real vault names: ".." looks
  *  like a broken path, and a non-ASCII glyph doesn't share the font's fixed per-cell advance,
  *  shearing the rest of the line off its cells anyway). A single word that alone exceeds `maxChars`
- *  renders WHOLE rather than being chopped into an unreadable fragment (rare — `pickExemplar` in
- *  core/src/community.ts already prefers a hub-pool candidate that fits outright, so this only fires
- *  when nothing in the pool does). */
+ *  renders WHOLE rather than being chopped into an unreadable fragment. */
 export function clusterLabelText(
     name: string,
     maxChars: number = CLUSTER_LABEL_MAX_CHARS,

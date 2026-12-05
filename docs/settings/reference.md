@@ -90,6 +90,7 @@ Knowledge-graph rendering. The 2D/3D choice is not a setting: it is a per-window
 | `gradient` | boolean | `false` | | The glow behind dense regions and the darkened vignette at the edges. Off gives a flat ground. |
 | `refreshDebounceMs` | number | `300` | 100 to 1000 | Delay in ms before rebuilding the graph after a burst of edits. |
 | `exclude` | list of strings | `[]` | | Notes the graph leaves out in every mode: a bare name, a note's path, or a folder path ending in `/`. Display-only. See [Hide notes from the graph](../graph/overview.md#hide-notes-from-the-graph). |
+| `clusterNames` | enum | `computed` | `computed`, `ai` | How the graph names its clusters: `computed` from each cluster's own tags, linked notes and folders; `ai` by the chat provider in the background, the computed name showing until it is ready. See [Labels and clusters](../graph/overview.md#labels-and-clusters). |
 | `mapDefaultZoom` | number | `2` | 1 to 18 | Default zoom of the Bases map view when it cannot fit all markers. |
 | `repulsion` | number | `-10` | -40 to -1 | Accepted, not read. |
 | `linkDistance` | number | `5` | 1 to 40 | Accepted, not read. |

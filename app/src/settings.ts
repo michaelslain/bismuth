@@ -73,6 +73,7 @@ export interface Settings {
         backgroundNoise: boolean // faint ASCII noise texture under the graph field; off by default
         gradient: boolean // phosphor glow + edge vignette behind the graph field; off by default
         exclude: string[] // note names (bare) or paths left out of the graph; display-only
+        clusterNames: 'computed' | 'ai' // how clusters are named; ai names come from the chat provider
     }
     editor: {
         livePreview: boolean

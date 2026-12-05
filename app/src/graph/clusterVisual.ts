@@ -173,13 +173,10 @@ export function buildColorSlots(
 // ---------------------------------------------------------------------------
 
 /**
- * The anchor of a community: its highest-degree member, ties broken by lowest id — NOT the same
- * rule the backend uses to pick a community's exemplar (`pickExemplar`, core/src/community.ts,
- * degree DESC then label LENGTH then id, over a degree-fraction pool, preferring tag-kind members —
- * a much richer rule aimed at a SHORT readable label, not a stable anchor point). This function only
- * needs the latter: a total order that never flickers between two equal-degree members frame to
- * frame, which "highest degree, ties by lowest id" already guarantees on its own — it does not need
- * to reproduce the exemplar rule to do that job. Ported from the hub pass of `buildLevelEdges`
+ * The anchor of a community: its highest-degree member, ties broken by lowest id. The community's
+ * NAME comes from a different rule (core/src/clusterNames.ts, the candidate that best describes the
+ * community); this function only needs a stable anchor point, a total order that never flickers
+ * between two equal-degree members frame to frame. Ported from the hub pass of `buildLevelEdges`
  * (CanvasGraphRenderer.ts:865-874: "Hubs first — the anchors both the lines and the names use.").
  *
  * Generic over `id`'s type: the ported source compares `nv.node.id < cur.node.id`, i.e. a STRING
@@ -192,7 +189,7 @@ export function buildColorSlots(
  * `drawClusterNames`'s doc comment (:1559-1562) is the rationale for hub over centroid: "A vault's
  * communities are hub-and-spoke and sprawling, so the centroid of a 400-node community routinely
  * lands in empty space — the names then read as free-floating text captioning nothing. The hub is
- * both where the mass visibly converges AND the node the exemplar name was taken from."
+ * both where the mass visibly converges AND, usually, the node the name was taken from."
  *
  * Returns only the member id, never a position — the grid quantises a hub's CELL,
  * not its exact pixel, so the caller looks the id back up (to get its screen position, then its

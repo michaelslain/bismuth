@@ -2,6 +2,7 @@ import { buildVaultGraph, resolveLinkTarget } from './vault'
 import { buildMemoryGraph } from './memory'
 import { mergeGraphs, type GraphData, type GraphEdge } from './graph'
 import { detectCommunityHierarchy } from './community'
+import { clusterNameNode } from './clusterNames'
 import { getFileAccess } from './fileAccess'
 import { parseSettingsText } from './settingsSerialize'
 import { excludeFromGraph, graphExcludeFrom } from './graphExclude'
@@ -42,9 +43,8 @@ export function stampCommunities(g: GraphData): GraphData {
         e => present.has(e.from) && present.has(e.to),
     )
     const assignments = detectCommunityHierarchy(
-        // `kind` feeds the exemplar picker's tag preference (community.ts pickExemplar): a cluster whose
-        // top-degree members include a tag is named "#school", not by a note's whole title.
-        g.nodes.map(n => ({ id: n.id, label: n.label, kind: n.kind })),
+        // label, kind and folder are what a community's name is chosen from (clusterNames.ts).
+        g.nodes.map(clusterNameNode),
         structural.map(e => ({ from: e.from, to: e.to })),
     )
     for (const n of g.nodes) {

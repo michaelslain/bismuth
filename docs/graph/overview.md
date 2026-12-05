@@ -82,9 +82,18 @@ These are the `graph-zoom-in`, `graph-zoom-out`, `graph-focus-node` and `graph-r
 
 ## Labels and clusters
 
-As you zoom in, the graph names things in layers. Far out, each community group carries one cluster name (the title of its highest-degree member). Mid-zoom the biggest hubs show their note names. Close in, every note on screen is labelled and collisions drop a name rather than overprint it.
+As you zoom in, the graph names things in layers. Far out, each community group carries one cluster name. Mid-zoom the biggest hubs show their note names. Close in, every note on screen is labelled and collisions drop a name rather than overprint it.
 
 With `clusters` on, the far zoom band draws each community as one aggregate mass. With it off, the graph is a plain every-note field at every zoom. Note names carry no `[[ ]]` and clip at 28 characters with `…`.
+
+A cluster's name is the word that best describes that cluster against the rest of the vault: a note many of its members link to, a tag most of them carry, a title's main part before its subtitle, or the folder they sit in. A tag on notes all over the vault loses to a title that covers the same notes and little else, so a book's quotes are named for the book, not `#quote`. No two clusters at one zoom level share a name, and a merged cluster further out takes a broader name than the clusters inside it unless one of them makes up most of it. A cluster of one note is named by that note.
+
+Set `graph.clusterNames: ai` in `.settings` to have the chat provider write the names instead. The provider reads only the titles of notes AI may see ([visibility](../vault/visibility.md)), never note text or tags. Names are written in the background the first time the graph is built, and the computed name shows until a cluster's ai name is ready. An ai name stays until that cluster's notes change. If the chat provider is not installed, the computed names stay with no error, and the graph does not ask again until the server restarts.
+
+```bash
+bismuth graph names          # every cluster's name, broadest level first
+bismuth graph names --ai     # write ai names now for clusters that have none
+```
 
 Past 200 notes the flat field is quieted: glyph weight follows degree rank (about the top 2% are `@`, the next 25% are `o`), edges into a hub fade, and edges thin out as screen density rises.
 
@@ -107,6 +116,7 @@ These `graph` keys in `.settings` change what you see; each has a row in [the se
 | `graph.graphLabelHubCount` | number | `10` | Top-degree nodes that always get a label |
 | `graph.showFps` | boolean | `false` | Frame-rate counter on the graph |
 | `graph.backgroundNoise` | boolean | `false` | Faint ASCII noise texture under the field |
+| `graph.clusterNames` | `computed` or `ai` | `computed` | Who names the clusters: computed from the vault, or written by the chat provider |
 
 With `graph.gradient` off, the glow canvas and the vignette are not mounted at all. The glow takes its colour from the theme's `--accent` token, tinted per community.
 
@@ -151,11 +161,17 @@ Every consumer works with `GraphNode`, `GraphEdge`, `GraphData` and `ViewLayout`
 | `kind` | `NodeKind` | See node kinds below |
 | `folder` | `string?` | Note nodes: top-level folder, or `(root)` for a file at the vault root |
 | `position`, `position2d` | `[x,y,z]`, `[x,y]` | Layout coordinates attached by the backend |
-| `community`, `communityLabel` | `number`, `string` | Finest Louvain community and its exemplar (highest-degree member) |
+| `community`, `communityLabel` | `number`, `string` | Finest Louvain community and its name |
 | `communityPath`, `communityPathLabels` | `number[]`, `string[]` | Nested communities, coarsest to finest; last element equals `community` |
 | `daemon` | `DaemonVizState?` | Cron and process nodes only |
 
 `GraphData` is `{ nodes, edges, views? }`. `views.second` and `views.third` are `ViewLayout` records (`pos3d`, `pos2d` keyed by node id) for the brain subsets. The number of community levels grows with graph size: 1 below about 360 nodes, up to 4 beyond about 7,290 (`communityLevelsFor` in `core/src/community.ts`).
+
+### Cluster names
+
+`nameClusters()` in `core/src/clusterNames.ts` names every community at every level, called from `detectCommunityHierarchy()` in `community.ts`. Each candidate (a node, a title's main part from `mainTitle()`, a folder prefix) has carriers: a node carries itself and every node linking to it, a folder every note inside it. A note's folder is the full folder in its id (`clusterNameNode()`), not the graph's top-level `folder`. A candidate scores `2·|carriers ∩ C| / (|C| + |carriers|)` against community `C`, and every (community, candidate) pair is assigned greedily, highest score first, skipping a name taken at that level or by a nested community that is not the same group (each nesting step keeping more than half the larger community).
+
+Under `graph.clusterNames: ai`, `createClusterNamesJob()` in `core/src/server/clusterNamesJob.ts` puts stored names on each built graph and starts one background `nameClustersWithAi()` run (`core/src/clusterNamesAi.ts`) for clusters without one, then republishes the graph. Names are keyed by a hash of the cluster's sorted node ids and stored in `~/.bismuth/cache/cluster-names/<vault key>.json`; a cluster whose run failed is not retried until the server restarts.
 
 ### Node and edge kinds
 

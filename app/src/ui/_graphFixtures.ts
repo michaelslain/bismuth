@@ -7,6 +7,7 @@
 import type { GraphData, GraphEdge, GraphNode } from '../../../core/src/graph'
 import { computeLayout } from '../../../core/src/layout'
 import { detectCommunityHierarchy } from '../../../core/src/community'
+import { clusterNameNode } from '../../../core/src/clusterNames'
 
 const NOTE_TITLES = [
     'Housing',
@@ -135,7 +136,7 @@ export function sampleClusteredGraphData(groups = 6, perGroup = 12): GraphData {
         if (g > 0) edges.push({ from: idOf(g - 1, 0), to: idOf(g, perGroup >> 1), kind: 'link' })
     }
     const assignments = detectCommunityHierarchy(
-        nodes.map(n => ({ id: n.id, label: n.label, kind: n.kind })),
+        nodes.map(clusterNameNode),
         edges.map(e => ({ from: e.from, to: e.to })),
     )
     for (const n of nodes) {

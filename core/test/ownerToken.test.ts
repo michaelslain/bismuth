@@ -266,14 +266,13 @@ test("GET /graph drops a hidden note's node (and every edge touching it) without
 })
 
 test("GET /graph carries no hidden note's title in any community label, for a tokenless caller", async () => {
-    // >= 30 notes so communities are stamped at all, with the hidden note the highest-degree member
-    // of its cluster — the exemplar a community label is taken from.
+    // >= 30 notes so communities are stamped at all, with the hidden note the one every note of its
+    // cluster links to: the name that cluster takes (clusterNames.ts).
     const HIDDEN_TITLE = 'Quarterly Layoff Plan'
     const files: Record<string, string> = {}
     const spokes = Array.from({ length: 12 }, (_, i) => `spoke${i}`)
-    files[`${HIDDEN_TITLE}.md`] =
-        `---\nvisibility: hidden\n---\n${spokes.map(s => `[[${s}]]`).join(' ')}\n`
-    for (const s of spokes) files[`${s}.md`] = `# ${s}\n`
+    files[`${HIDDEN_TITLE}.md`] = `---\nvisibility: hidden\n---\n# plan\n`
+    for (const s of spokes) files[`${s}.md`] = `# ${s}\n[[${HIDDEN_TITLE}]]\n`
     for (const prefix of ['b', 'c']) {
         for (let i = 0; i < 12; i++)
             files[`${prefix}${i}.md`] =
