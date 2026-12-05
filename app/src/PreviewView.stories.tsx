@@ -21,13 +21,14 @@
 // `isTauri()` is false in a Storybook browser tab, so the bar's open / reveal buttons never
 // render here unless a story passes `showNativeActions` — an accurate state (the web build has no
 // Tauri shell either), not a gap to patch.
-import { createSignal, For, onCleanup, Show } from 'solid-js'
+import { batch, createSignal, For, onCleanup, Show } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { pickRead, readState } from './bases/_readModePick'
 import { ToastHost } from './ui/ToastHost'
 import { jsPDF } from 'jspdf'
 import { PreviewView } from './PreviewView'
+import { previewPane } from './preview/previewPanes'
 import { api, setTransport, type Transport } from './api'
 import bookPdfUrl from '../../core/test/drawing/fixtures/pdfkit-highlights.pdf?url'
 import { settings, setSettings } from './settings'
@@ -4163,5 +4164,169 @@ export const PdfHighlightColorsInPane: Story = {
         // left at rest: the menu closes
         await userEvent.keyboard('{Escape}')
         await waitFor(() => expect(rows()).toEqual([]))
+    },
+}
+
+// ── page zoom past fit, in every way a PDF is read ──
+
+const zoomStepsOf = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-viewbar] [data-testid="pdf-zoom-steps"]')!
+const zoomPct = (root: HTMLElement) => zoomStepsOf(root).textContent?.match(/\d+%/)?.[0]
+async function zoomInTimes(root: HTMLElement, n: number) {
+    for (let i = 0; i < n; i++) {
+        const btn = within(zoomStepsOf(root)).getByLabelText('Zoom in')
+        if ((btn as HTMLButtonElement).disabled) break
+        await userEvent.click(btn)
+        await new Promise(r => setTimeout(r, ZOOM_TWEEN_MS + 60))
+    }
+    for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r))
+}
+
+/** The scrolled viewer zooms to 800%, where `+` disables. */
+export const PdfZoomsTo800: Story = {
+    name: 'Pdf zooms to 800',
+    render: () => {
+        setTransport(fakeTransport({}))
+        clearPreviewView('docs/zoom800.pdf')
+        return (
+            <div style={{ height: '100vh' }}>
+                <PreviewView path="docs/zoom800.pdf" tagNames={NO_TAGS} pdfLoad={() => Promise.resolve(buildChurnTestPdf())} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThan(0), { timeout: 8000 })
+        await zoomInTimes(canvasElement, 20)
+        await waitFor(() => expect(zoomPct(canvasElement)).toBe('800%'), { timeout: 4000 })
+        await expect(within(zoomStepsOf(canvasElement)).getByLabelText('Zoom in')).toBeDisabled()
+        await expect(within(zoomStepsOf(canvasElement)).getByLabelText('Zoom out')).not.toBeDisabled()
+    },
+}
+
+/** The zoom a viewer was left at (250%) carries into flipped pages and side by side, and back. */
+export const PdfReaderKeepsZoom: Story = {
+    name: 'Pdf reader keeps zoom',
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false)
+        clearPreviewView(READER_PDF)
+        return restore
+    },
+    render: () => reader(READER_PDF),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThan(0), { timeout: 8000 })
+        await zoomInTimes(canvasElement, 5)
+        await waitFor(() => expect(zoomPct(canvasElement)).toBe('249%'))
+        await pickRead(canvasElement, 'scroll or flip', 'flip')
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book] [data-zoom-box]')).not.toBeNull(), { timeout: 8000 })
+        await expect(zoomPct(canvasElement)).toBe('249%')
+        const stage = canvasElement.querySelector<HTMLElement>('[data-page-scroll]')!
+        await waitFor(() => expect(stage.scrollWidth).toBeGreaterThan(stage.clientWidth + 100))
+        await pickRead(canvasElement, 'read as', 'side by side')
+        await waitFor(() => expect(canvasElement.querySelector('[data-side-by-side]')).not.toBeNull(), { timeout: 8000 })
+        await expect(zoomPct(canvasElement)).toBe('249%')
+        await pickRead(canvasElement, 'scroll or flip', 'scroll')
+        await pickRead(canvasElement, 'read as', 'pages')
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).toBeNull())
+        await expect(zoomPct(canvasElement)).toBe('249%')
+    },
+}
+
+/** A pdf in a pane registers its reader (page count, mode) for `app zoom` and the chat's context. */
+export const PdfPaneRegisters: Story = {
+    name: 'Pdf pane registers',
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false)
+        clearPreviewView(READER_PDF)
+        return restore
+    },
+    render: () => <div data-pane-leaf="story-leaf">{reader(READER_PDF)}</div>,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThan(0), { timeout: 8000 })
+        await waitFor(() => expect(previewPane('story-leaf')?.state().pageCount).toBeGreaterThan(0), { timeout: 8000 })
+        const first = previewPane('story-leaf')!.state()
+        await expect(first.kind).toBe('pdf')
+        await expect(first.mode).toBe('scroll')
+        await pickRead(canvasElement, 'scroll or flip', 'flip')
+        await waitFor(() => expect(previewPane('story-leaf')?.state().mode).toBe('flip'), { timeout: 8000 })
+        await pickRead(canvasElement, 'read as', 'side by side')
+        await waitFor(() => expect(previewPane('story-leaf')?.state().mode).toBe('side by side'), { timeout: 8000 })
+    },
+}
+
+/** An image in a pane registers its reader too, and zooming it moves the zoom. */
+export const ImagePaneRegisters: Story = {
+    name: 'Image pane registers',
+    render: () => {
+        setTransport(fakeTransport({}))
+        return (
+            <div data-pane-leaf="story-leaf" style={{ height: '100vh' }}>
+                <PreviewView path="assets/photo.png" tagNames={NO_TAGS} imageSrc={photoPng} />
+            </div>
+        )
+    },
+    play: async () => {
+        await waitFor(() => expect(previewPane('story-leaf')).toBeDefined(), { timeout: 8000 })
+        const h = previewPane('story-leaf')!
+        await expect(h.state()).toMatchObject({ kind: 'image', page: 1, pageCount: 1 })
+        h.zoomTo(8)
+        await waitFor(() => expect(h.state().zoom).toBe(8), { timeout: 4000 })
+    },
+}
+
+/** A pane reuses one PreviewView when its leaf switches file, or keeps the file under a new leaf id,
+ *  so registration follows the leaf. */
+export const PaneSwitchReregisters: Story = {
+    name: 'Pane switch reregisters',
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false)
+        clearPreviewView(READER_PDF)
+        return restore
+    },
+    render: () => {
+        const [leaf, setLeaf] = createSignal('leaf-a')
+        const [path, setPath] = createSignal(READER_PDF)
+        ;(window as unknown as { __switchPane: () => void }).__switchPane = () =>
+            batch(() => {
+                setLeaf('leaf-b')
+                setPath('assets/photo.png')
+            })
+        // the same file under a new leaf: nothing but the leaf id changes
+        ;(window as unknown as { __renameLeaf: () => void }).__renameLeaf = () => setLeaf('leaf-c')
+        return (
+            <div data-pane-leaf={leaf()} style={{ height: '100vh' }}>
+                <PreviewView
+                    path={path()}
+                    tagNames={NO_TAGS}
+                    imageSrc={photoPng}
+                    transcription={fk.controller()}
+                    pdfLoad={path() === READER_PDF ? () => Promise.resolve(buildChurnTestPdf()) : undefined}
+                />
+            </div>
+        )
+    },
+    play: async () => {
+        await waitFor(() => expect(previewPane('leaf-a')?.state().kind).toBe('pdf'), { timeout: 8000 })
+        ;(window as unknown as { __switchPane: () => void }).__switchPane()
+        await waitFor(() => expect(previewPane('leaf-b')?.state().kind).toBe('image'), { timeout: 8000 })
+        await expect(previewPane('leaf-a')).toBeUndefined()
+        ;(window as unknown as { __renameLeaf: () => void }).__renameLeaf()
+        await waitFor(() => expect(previewPane('leaf-c')?.state().kind).toBe('image'), { timeout: 8000 })
+        await expect(previewPane('leaf-b')).toBeUndefined()
+    },
+}
+
+/** A code file in a pane has no page to zoom, so it registers nothing. */
+export const CodePaneRegistersNothing: Story = {
+    name: 'Code pane registers nothing',
+    render: () => {
+        setTransport(fakeTransport({ files: { [CODE_PATH]: CODE_CONTENT } }))
+        return (
+            <div data-pane-leaf="story-leaf">
+                <PreviewView path={CODE_PATH} tagNames={NO_TAGS} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-pane-leaf]')?.textContent).toContain('greet'), { timeout: 8000 })
+        await expect(previewPane('story-leaf')).toBeUndefined()
     },
 }

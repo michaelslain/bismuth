@@ -42,8 +42,9 @@ export const SERVER_INSTRUCTIONS =
     'settings deny-list`, never grep; an agent gets only a count by design, so give it and have ' +
     'the user run it for paths (vault/visibility.md). If Bismuth misbehaves after an update (missing CLI, stale MCP, ' +
     'daemon not running), run `bismuth doctor` first. ' +
-    'Asked to open or show a file in Bismuth: `bismuth app open <vault-relative path>` opens it ' +
-    'in its own tab in the running app; `bismuth app tabs` lists what is open. ' +
+    'To open a file in the app: `bismuth app open <vault-relative path>`. ' +
+    'Asked what slide or page the user is on, or to zoom a PDF or image: `bismuth app tabs` lists panes ' +
+    'with page and zoom; `bismuth app zoom --pane <leafId> --in|--out|--fit|--to <pct>`. ' +
     "Transcribing a book's pages, a handwritten scan or a page of math: first read vault/transcription.md. " +
     'In a Bismuth vault, when your session context holds no `# Vault map` section inside a `<bismuth-memory>` block, ' +
     'run `bismuth brain` once at the start; `bismuth map --around <note>` shows where a note sits ' +

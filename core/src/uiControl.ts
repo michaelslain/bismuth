@@ -19,6 +19,16 @@ export interface UiLeafSummary {
     label: string
     icon?: string
     active: boolean
+    /** Present on a leaf whose pane is a registered PDF or image preview. */
+    preview?: UiPreviewSummary
+}
+
+/** What a preview pane shows: the page in view, the zoom (1 = fit width) and the reading mode. */
+export interface UiPreviewSummary {
+    page: number
+    pageCount: number
+    zoom: number
+    mode: 'scroll' | 'flip' | 'text' | 'side by side'
 }
 
 /** One open tab (a pane tree) in a window. */
@@ -76,6 +86,20 @@ export interface UiScrollPosition {
     fraction: number
 }
 
+/** How a `zoom-pane` command changes a preview pane's zoom: by a factor, to an absolute zoom
+ *  (1 = fit width), or back to fit width. */
+export type UiZoomOp = { by: number } | { to: number } | { fit: true }
+
+/** A `zoom-pane` reply's `result`: the pane's state after the change. */
+export interface UiZoomResult {
+    path: string
+    kind: 'pdf' | 'image'
+    page: number
+    pageCount: number
+    zoom: number
+    mode: UiPreviewSummary['mode']
+}
+
 /** Where a `split-pane` command puts the new pane beside its target: left/right split side by
  *  side, up/down stack. */
 export type UiSplitSide = 'left' | 'right' | 'up' | 'down'
@@ -100,14 +124,15 @@ export interface UiReply {
 
 /** The command frame pushed down the socket to a window; it answers with a matching `reply`.
  *  `action` is one of `list-tabs` | `open-tab` | `close-tab` | `focus-tab` | `run-command` |
- *  `rename-tab` | `pin-tab` | `reorder-tab` | `scroll-pane` | `split-pane` — kept as a plain `string` (not a literal union) since
+ *  `rename-tab` | `pin-tab` | `reorder-tab` | `scroll-pane` | `zoom-pane` | `split-pane` — kept as a plain `string` (not a literal union) since
  *  server.ts's `/ui/command` reads it out of an untyped JSON body and relays it opaquely; the
  *  client (`app/src/uiControlClient.ts`) is where each action's `args` shape is actually enforced.
  *  `rename-tab` takes `{tabId, name}`, `pin-tab` takes `{tabId, pinned}`, `reorder-tab` takes
  *  `{tabId, index}` — all three delegate to the pure `app/src/panes.ts` helpers and reply
  *  `{ok:true}` or `{ok:false, error}` (an unknown `tabId` is the one failure mode), same shape as
  *  `close-tab`/`focus-tab`. `scroll-pane` takes `{tabId?, leafId?, op?}` (a `UiScrollOp`; none
- *  only reads the position) and replies a `UiScrollPosition`. `split-pane` takes `{content, tabId?,
+ *  only reads the position) and replies a `UiScrollPosition`. `zoom-pane` takes `{tabId?, leafId?, op?}` (a
+ *  `UiZoomOp`; none only reads) and replies a `UiZoomResult`. `split-pane` takes `{content, tabId?,
  *  leafId?, side?, size?}` (a `UiSplitSide`, default right; `size` the new pane's share, 0-1) and
  *  replies a `UiSplitResult`. */
 export interface UiCommandFrame {

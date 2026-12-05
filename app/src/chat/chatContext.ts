@@ -10,6 +10,8 @@ export interface EditorTabsSnapshot {
     activeFile: string | null
     /** Human label for a non-file pane the user is on, e.g. 'knowledge graph (2nd brain)'. */
     activePane: string | null
+    /** Id of the leaf the context comes from, so chat reads that pane's preview state. */
+    activeLeafId?: string | null
 }
 
 let tabs: EditorTabsSnapshot = { openFiles: [], activeFile: null, activePane: null }

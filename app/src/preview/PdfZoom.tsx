@@ -21,6 +21,11 @@ export type PdfZoomProps = {
      *  controls here then sit one step further apart, so `−` `100%` `+` `fit` keep the bar's
      *  glyph-to-glyph distance. Off (the in-note embed, export) keeps --bar-icon-gap. */
     wide?: boolean
+    /** The surface is at its smallest / largest zoom: the step that cannot move disables. */
+    atMin?: () => boolean
+    atMax?: () => boolean
+    /** The row's name in a bar's `[≡]` menu; the zoom steps' own default is `zoom`. */
+    menuLabel?: string
     class?: string
 }
 
@@ -33,6 +38,9 @@ function PdfZoom(props: PdfZoomProps) {
             <ZoomSteps
                 zoom={props.zoom}
                 wide={props.wide}
+                menuLabel={props.menuLabel}
+                zoomOutDisabled={props.atMin?.()}
+                zoomInDisabled={props.atMax?.()}
                 onZoomOut={() => props.onZoomBy(1 / ZOOM_STEP)}
                 onZoomIn={() => props.onZoomBy(ZOOM_STEP)}
             />

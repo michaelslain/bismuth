@@ -5,6 +5,8 @@ import { createEffect, createSignal, onCleanup, onMount, Show, untrack, type Com
 import type { Face } from './bookFaces'
 import LocateLayer, { type LocateBox } from './LocateLayer'
 import Text from '../ui/Text'
+import PageSharp from './PageSharp'
+import type { RegionRequest } from './bookFaces'
 import styles from './BookPageImage.module.css'
 
 export type BookPageImageProps = {
@@ -13,6 +15,9 @@ export type BookPageImageProps = {
     /** Changes when the face must be made again (dark pages). */
     rev?: number
     label: string
+    /** One window of the page drawn at the size it is shown (bookFaces' `region`), laid over the
+     *  face: what keeps the picture sharp at any zoom. Unset: the face alone. */
+    sharp?: (req: RegionRequest) => Promise<HTMLCanvasElement | undefined>
     boxes: LocateBox[]
     /** A click on the page, in page fractions. */
     onPoint?: (x: number, y: number) => void
@@ -56,6 +61,7 @@ const BookPageImage: Component<BookPageImageProps> = props => {
         const f = face()
         if (!canvas || f?.kind !== 'ready') return
         const src = f.source as CanvasImageSource & { width: number; height: number }
+        // the soft layer under PageSharp: a face is at most FACE_W x FACE_H, so this stays small
         canvas.width = src.width
         canvas.height = src.height
         canvas.getContext('2d')?.drawImage(src, 0, 0)
@@ -71,6 +77,9 @@ const BookPageImage: Component<BookPageImageProps> = props => {
                 }
             >
                 <canvas ref={el => (canvas = el)} class={styles.canvas} aria-label={props.label} />
+                <Show when={props.sharp && face()?.kind === 'ready'}>
+                    <PageSharp align="center" pageKey={`${props.rev ?? 0}`} render={req => props.sharp!(req)} />
+                </Show>
             </Show>
             <LocateLayer boxes={props.boxes} onPoint={props.onPoint} />
         </div>

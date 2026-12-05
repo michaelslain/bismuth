@@ -24,6 +24,7 @@ The `app` commands need a running app. When none answers they fail with `could n
 | `bismuth app reorder <tabId> <index> [--window <id>]` | Move a tab to a 0-based position |
 | `bismuth app split <content> [--pane <leafId> \| --tab <tabId>] [--side <side>] [--size <share>] [--window <id>]` | Open a file or page in a new pane beside a pane, and print the new pane's id |
 | `bismuth app scroll [<tabId>] [--pane <leafId>] [--by <px> \| --pages <n> \| --to <where>] [--window <id>]` | Scroll a pane in the active tab and print where it sits |
+| `bismuth app zoom [<tabId>] [--pane <leafId>] [--in \| --out \| --fit \| --to <pct>] [--window <id>]` | Zoom the PDF or image preview in a pane and print its page, zoom and mode |
 | `bismuth app run <commandId> [--window <id>]` | Run a command from the palette's catalog |
 | `bismuth app commands` | List the ids `app run` accepts |
 
@@ -142,7 +143,7 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 
 | Action | `args` |
 |---|---|
-| `list-tabs` | none. Replies `{tabs: [{tabId, label, active, leaves: [{leafId, content, label, icon?, active}]}], activeTabId}` |
+| `list-tabs` | none. Replies `{tabs: [{tabId, label, active, leaves: [{leafId, content, label, icon?, active, preview?}]}], activeTabId}`; `preview` is `{page, pageCount, zoom, mode}` on a pane showing a PDF or image |
 | `open-tab` | `{content, newTab?}` |
 | `close-tab`, `focus-tab` | `{tabId}` |
 | `rename-tab` | `{tabId, name}` |
@@ -150,10 +151,28 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 | `reorder-tab` | `{tabId, index}` |
 | `split-pane` | `{content, tabId?, leafId?, side?, size?}`, `side` one of `left`, `right`, `up`, `down` (default `right`), `size` the new pane's share between 0 and 1. Replies `{tabId, leafId, content}` as `result` |
 | `scroll-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}`, `{pages}`, `{to}`. Replies the position as `result` |
+| `zoom-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}` (a factor), `{to}` (a zoom, 1 is fit width), `{fit: true}`. Replies the pane's `{path, kind, page, pageCount, zoom, mode}` as `result`; a pane that is not a PDF or image preview fails |
 | `run-command` | `{id}` |
 
 `scroll-pane` searches the pane's element for its main scroller, the largest descendant that overflows vertically and is styled to scroll, and sets its `scrollTop`; every view listens to its scroller's own scroll event, so this drives it the way a wheel does (`app/src/paneScroll.ts`). A terminal's xterm sits in an overlay above its pane, marked `data-terminal-overlay`, so the search starts there.
 
 Before dispatching `open-tab` or `split-pane`, the route resolves `content` against the vault with `resolveOpenTarget` (`core/src/openTarget.ts`) and sends the window the vault-relative result; a path that names no file returns 404 without reaching the window. The two refusals run twice, in the route before dispatch and again in the window's handler. The window splits the pane with `splitBeside` in `app/src/panes.ts`. `UI_CONTROL_BLOCKLIST` in `core/src/commands.ts` holds the blocked command ids, and the commands that only open a dialog carry `interactive: true` in `COMMAND_CATALOG` in the same file.
 
-Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`
+## Zoom a preview
+
+`app zoom` zooms the PDF or image shown in a pane of the window's active tab, and prints where the pane ended up. It targets the focused pane unless `--pane <leafId>` names another pane of the active tab.
+
+```bash
+bismuth app zoom --in         # one step in (x1.2)
+bismuth app zoom --to 150     # 150%
+bismuth app zoom --fit        # fit width, 100%
+bismuth app zoom              # read the state, change nothing
+```
+
+```json
+{ "path": "slides/topic 13.pdf", "kind": "pdf", "page": 12, "pageCount": 66, "zoom": 1.5, "mode": "scroll" }
+```
+
+`zoom` of 1 is fit width, the readout's 100%. A request past the surface's own minimum or maximum stops there without an error, and the reply carries the zoom it reached. `mode` is `scroll`, `flip`, `text` or `side by side`. A pane in `text` mode has no page zoom: a motion flag there fails with `text mode has no page zoom`, and no flag still reads the state. A pane that shows anything else fails with `pane <id> is not a pdf or image preview`. `app tabs` carries the same `page`, `pageCount`, `zoom` and `mode` as `preview` on each pane that shows a PDF or image.
+
+Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `app/src/preview/previewPanes.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`

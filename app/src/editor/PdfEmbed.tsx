@@ -41,7 +41,7 @@ export type PdfEmbedProps = {
 }
 
 const ZOOM_MIN = 0.25
-const ZOOM_MAX = 4
+const ZOOM_MAX = 8
 
 function PdfEmbed(props: PdfEmbedProps) {
     const [current, setCurrent] = createSignal(0)
@@ -80,6 +80,8 @@ function PdfEmbed(props: PdfEmbedProps) {
                         zoom={zoom.zoom}
                         onZoomBy={zoom.stepBy}
                         onFit={zoom.fit}
+                        atMin={zoom.atMin}
+                        atMax={zoom.atMax}
                     />
                 </div>
             </Band>

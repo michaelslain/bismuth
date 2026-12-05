@@ -17,6 +17,8 @@ import type {
     UiScrollPosition,
     UiSplitResult,
     UiSplitSide,
+    UiZoomOp,
+    UiZoomResult,
 } from '../../core/src/uiControl'
 import { parseScrollOp } from './paneScroll'
 
@@ -65,6 +67,31 @@ export interface UiControlHandlers {
         error?: string
         result?: UiScrollPosition
     }
+    zoomPane(args: { tabId?: string; leafId?: string; op?: UiZoomOp }): {
+        ok: boolean
+        error?: string
+        result?: UiZoomResult
+    }
+}
+
+/** Validate a wire zoom `op`: `undefined` (read only), a `UiZoomOp`, or an error message. */
+export function parseZoomOp(raw: unknown): UiZoomOp | undefined | string {
+    if (raw === undefined || raw === null) return undefined
+    if (typeof raw !== 'object' || Array.isArray(raw))
+        return 'zoom op must be an object'
+    const o = raw as Record<string, unknown>
+    if (Object.keys(o).length !== 1)
+        return 'zoom op takes exactly one of by, to, fit'
+    if ('by' in o)
+        return typeof o.by === 'number' && Number.isFinite(o.by) && o.by > 0
+            ? { by: o.by }
+            : 'by must be a positive factor'
+    if ('to' in o)
+        return typeof o.to === 'number' && Number.isFinite(o.to) && o.to > 0
+            ? { to: o.to }
+            : 'to must be a positive zoom (1 = fit width)'
+    if ('fit' in o) return o.fit === true ? { fit: true } : 'fit must be true'
+    return 'zoom op takes exactly one of by, to, fit'
 }
 
 export interface UiControlHandle {
@@ -214,6 +241,29 @@ export function connectUiControl(
                     const op = parseScrollOp(args?.op)
                     if (typeof op === 'string') return { ok: false, error: op }
                     return handlers.scrollPane({ tabId, leafId, op })
+                }
+                case 'zoom-pane': {
+                    const tabId = args?.tabId
+                    const leafId = args?.leafId
+                    if (
+                        tabId !== undefined &&
+                        (typeof tabId !== 'string' || !tabId)
+                    )
+                        return {
+                            ok: false,
+                            error: 'zoom-pane tabId must be a tab id',
+                        }
+                    if (
+                        leafId !== undefined &&
+                        (typeof leafId !== 'string' || !leafId)
+                    )
+                        return {
+                            ok: false,
+                            error: 'zoom-pane leafId must be a pane id',
+                        }
+                    const op = parseZoomOp(args?.op)
+                    if (typeof op === 'string') return { ok: false, error: op }
+                    return handlers.zoomPane({ tabId, leafId, op })
                 }
                 case 'split-pane': {
                     const content = args?.content

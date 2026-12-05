@@ -1,5 +1,7 @@
 import { createEffect, Show, type Component } from 'solid-js'
 import Text from '../ui/Text'
+import PageSharp from './PageSharp'
+import type { RegionRequest } from './bookFaces'
 import type { SpreadFaces } from './PageTurnLayer'
 import styles from './BookSpread.module.css'
 
@@ -10,10 +12,18 @@ export type BookSpreadProps = {
     pageSize: { w: number; h: number }
     /** File names for the placeholders of pages that could not be read. */
     missing?: { left?: string; right?: string }
+    /** One window of a page drawn at the size it is shown (bookFaces' `region`), laid over the face:
+     *  what keeps a page sharp at any zoom. Unset: the face alone. */
+    sharp?: (side: 'left' | 'right', req: RegionRequest) => Promise<HTMLCanvasElement | undefined>
+    /** What the page picture is, per side: changes when another page or dark pages come up. */
+    sharpKey?: (side: 'left' | 'right') => string
     /** A click in a page's outer third: 1 turns forward, -1 back. */
     onTurn: (dir: 1 | -1) => void
     className?: string
 }
+
+/** The longest side, in px, of the face canvas under the sharp layer. */
+const BASE_MAX = 1600
 
 /** The still pages of an open book, set like a reading app: no page edges, no spine line, the
  *  pages drawn straight onto the pane's background. The left page (spread layout only) and the
@@ -25,9 +35,12 @@ const BookSpread: Component<BookSpreadProps> = props => {
 
     const paint = (canvas: HTMLCanvasElement | undefined, face: SpreadFaces['left'], side: 'left' | 'right') => {
         if (!canvas) return
+        // The face is the soft layer under PageSharp: no larger than a screen's worth of pixels, so a
+        // page zoomed to 800% does not ask for a canvas the size of a poster.
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        const w = Math.max(1, Math.round(props.pageSize.w * dpr))
-        const h = Math.max(1, Math.round(props.pageSize.h * dpr))
+        const fit = Math.min(1, BASE_MAX / Math.max(props.pageSize.w * dpr, props.pageSize.h * dpr, 1))
+        const w = Math.max(1, Math.round(props.pageSize.w * dpr * fit))
+        const h = Math.max(1, Math.round(props.pageSize.h * dpr * fit))
         canvas.width = w
         canvas.height = h
         if (!face) return
@@ -72,6 +85,13 @@ const BookSpread: Component<BookSpreadProps> = props => {
                     onClick={click('left')}
                 >
                     <canvas ref={leftCanvas} class={styles.canvas} />
+                    <Show when={props.sharp && props.faces.left}>
+                        <PageSharp
+                            align="end"
+                            pageKey={props.sharpKey?.('left') ?? 'left'}
+                            render={req => props.sharp!('left', req)}
+                        />
+                    </Show>
                     <Show when={props.missing?.left}>
                         {name => (
                             <Text as="div" tone="muted" class={styles.missing}>
@@ -88,6 +108,13 @@ const BookSpread: Component<BookSpreadProps> = props => {
                 onClick={click('right')}
             >
                 <canvas ref={rightCanvas} class={styles.canvas} />
+                <Show when={props.sharp && props.faces.right}>
+                    <PageSharp
+                        align={props.layout === 'single' ? 'center' : 'start'}
+                        pageKey={props.sharpKey?.('right') ?? 'right'}
+                        render={req => props.sharp!('right', req)}
+                    />
+                </Show>
                 <Show when={props.missing?.right}>
                     {name => (
                         <Text as="div" tone="muted" class={styles.missing}>

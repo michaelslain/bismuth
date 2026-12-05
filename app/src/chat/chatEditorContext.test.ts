@@ -380,3 +380,75 @@ describe('buildEditorContextText: the flashcard on screen', () => {
         ).not.toContain('Current flashcard')
     })
 })
+
+describe('buildEditorContextText preview line', () => {
+    const base = {
+        openFiles: [],
+        selection: '',
+        hiddenPaths: new Set<string>(),
+    }
+    test('names the page of a pdf', () => {
+        const text = buildEditorContextText({
+            ...base,
+            activeFile: 'slides/t13.pdf',
+            previewPage: {
+                path: 'slides/t13.pdf',
+                kind: 'pdf',
+                page: 12,
+                pageCount: 66,
+                zoom: 1.5,
+                mode: 'scroll',
+            },
+        })
+        expect(text).toContain(
+            'Viewing page 12 of 66 of slides/t13.pdf (scroll, 150% zoom)',
+        )
+    })
+    test('an image names no page', () => {
+        const text = buildEditorContextText({
+            ...base,
+            activeFile: 'a.png',
+            previewPage: {
+                path: 'a.png',
+                kind: 'image',
+                page: 1,
+                pageCount: 1,
+                zoom: 1,
+                mode: 'scroll',
+            },
+        })
+        expect(text).toContain('Viewing a.png (scroll, 100% zoom)')
+        expect(text).not.toContain('page 1')
+    })
+    test('a hidden path drops the line', () => {
+        const text = buildEditorContextText({
+            ...base,
+            activeFile: 's.pdf',
+            hiddenPaths: new Set(['s.pdf']),
+            previewPage: {
+                path: 's.pdf',
+                kind: 'pdf',
+                page: 2,
+                pageCount: 3,
+                zoom: 1,
+                mode: 'flip',
+            },
+        })
+        expect(text).not.toContain('s.pdf')
+    })
+    test('a page of another file drops the line', () => {
+        const text = buildEditorContextText({
+            ...base,
+            activeFile: 'a.pdf',
+            previewPage: {
+                path: 'b.pdf',
+                kind: 'pdf',
+                page: 2,
+                pageCount: 3,
+                zoom: 1,
+                mode: 'flip',
+            },
+        })
+        expect(text).not.toContain('Viewing')
+    })
+})

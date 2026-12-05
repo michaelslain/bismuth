@@ -15,6 +15,22 @@
     filter: invert(1) hue-rotate(180deg);
 }
 
+/* Sharp tiles over a budget-capped base raster (pageRaster.ts). The container fills the page; each
+   tile canvas is placed in percent of the page box, so a zoom stretches base and tiles together
+   until the re-render lands. */
+.pdf-tiles {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.pdf-tile {
+    position: absolute;
+    display: block;
+}
+.pdf-tiles-dark {
+    filter: invert(1) hue-rotate(180deg);
+}
+
 /* Dark mode's photo layer (pdfDarkImages.ts): the page's photos, unfiltered, laid exactly over the
    darkened raster. Sized like the raster so a zoom stretches both together; empty in light mode. */
 .pdf-photos {

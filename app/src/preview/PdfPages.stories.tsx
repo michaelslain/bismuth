@@ -14,6 +14,7 @@ import { createSignal, Show } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
 import { pdfCache } from './pdfDocCache'
+import { PAGE_PIXEL_BUDGET } from './pageRaster'
 import Text from '../ui/Text'
 import { jsPDF } from 'jspdf'
 import PdfPages from './PdfPages'
@@ -2086,5 +2087,69 @@ export const HidesPdfJsHighlightsKeepsInk: Story = {
         expect(hl).toEqual([255, 255, 255, 255])
         const page = sample(canvas!, 10, 10)
         expect(page).toEqual([255, 255, 255, 255])
+    },
+}
+
+/** Measurement seam, not a visual spec: `?pdf=<url>&zoom=<n>` on the story iframe URL loads a real
+ *  file (`/@fs/...` on the dev server) at the given zoom, so `bench`-style probes can time raster
+ *  cost on the user's own PDFs. With no `pdf` param it falls back to the generated 3-page file. */
+export const ProbeFile: Story = {
+    render: () => {
+        const q = new URLSearchParams(location.search)
+        const src = q.get('pdf')
+        const zoom = Number(q.get('zoom') ?? '1')
+        const loadProbe = async () => {
+            if (!src) return load()
+            return (await fetch(src)).arrayBuffer()
+        }
+        return (
+            <div style={{ height: '900px' }}>
+                <PdfPages
+                    load={loadProbe}
+                    zoom={zoom}
+                    onPageCount={n => ((window as any).__pdfPageCount = n)}
+                />
+            </div>
+        )
+    },
+}
+
+/** A tall narrow page (200 x 2600 pt) fitted to the pane is ~1200 x 15600 css px: past the page pixel
+ *  budget at any devicePixelRatio, so the base raster is capped and the visible region is repainted
+ *  sharp in tiles (pageRaster.ts). The raster must stay under the budget and hold ink, and tiles must
+ *  exist, stay under their own budget and hold ink. High zoom of an ordinary page hits the same path
+ *  (at zoom 8 a slide canvas passed the browser's size limit and never painted). */
+function buildTallPdf(): ArrayBuffer {
+    const pdf = new jsPDF({ unit: 'pt', format: [200, 2600] })
+    pdf.setFontSize(40)
+    pdf.text('Tall page', 20, 60)
+    pdf.setFillColor(200, 60, 60)
+    pdf.rect(20, 90, 160, 80, 'F')
+    return pdf.output('arraybuffer')
+}
+
+export const TallPageStaysUnderBudget: Story = {
+    render: () => (
+        <div style={{ height: '640px' }}>
+            <PdfPages load={async () => buildTallPdf()} zoom={1} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const base = () =>
+            canvasElement.querySelector('[data-pdf-page="0"] canvas') as HTMLCanvasElement
+        await waitFor(() => expect(inkedPct(base())).toBeGreaterThan(0), { timeout: 8000 })
+        expect(base().width * base().height).toBeLessThanOrEqual(PAGE_PIXEL_BUDGET * 1.001)
+        await waitFor(
+            () => {
+                const tiles = Array.from(
+                    canvasElement.querySelectorAll('[data-pdf-tiles] canvas'),
+                ) as HTMLCanvasElement[]
+                expect(tiles.length).toBeGreaterThan(0)
+                for (const t of tiles)
+                    expect(t.width * t.height).toBeLessThanOrEqual(PAGE_PIXEL_BUDGET / 4)
+                expect(tiles.some(t => inkedPct(t) > 0)).toBe(true)
+            },
+            { timeout: 8000 },
+        )
     },
 }

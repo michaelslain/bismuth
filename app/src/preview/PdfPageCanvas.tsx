@@ -17,10 +17,23 @@
 // pdf.js busy on renders that were cancelled before they landed, and the zoom stuttered behind
 // them. Once a page has a raster, a size change only stretches it (CSS, free) and the sharp
 // re-render runs `RESIZE_SETTLE_MS` after the size stops moving.
-import { createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js'
+//
+// PIXEL BUDGET (pageRaster.ts): the whole-page raster never exceeds `PAGE_PIXEL_BUDGET` device
+// pixels. A page that would (high zoom, big pages) is painted at a lower scale as a base, and the
+// region the reader is looking at is repainted sharp in tiles laid over it (`updateTiles`), only
+// after scrolling settles. The base is always there, so a page is never blank while tiles load.
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import { recordError } from '../recordError'
 import type { PageBox } from './pageLayout'
 import { paintPhotos } from './pdfDarkImages'
+import {
+    PAGE_PIXEL_BUDGET,
+    rasterPlan,
+    tileKey,
+    visibleTiles,
+    type RasterPlan,
+    type RasterTile,
+} from './pageRaster'
 import styles from './PdfPageCanvas.module.css'
 
 /** pdf.js rejects a render or text layer it cancelled with this; it is not a failure. */
@@ -209,6 +222,141 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         paintPhotos(photosRef, canvasRef, lastPage)
     }
 
+    // --- sharp tiles over a budget-capped base (pageRaster.ts) ---
+    let tilesRef: HTMLDivElement | undefined
+    let plan: RasterPlan | undefined
+    let planCssScale = 1
+    let planDpr = 1
+    let planW = 0
+    let planH = 0
+    let tileGen = 0
+    let tileTask: ReturnType<PDFPageProxy['render']> | undefined
+    let tileTimer: number | undefined
+    let scroller: HTMLElement | undefined
+    const tileCanvases = new Map<string, HTMLCanvasElement>()
+
+    function stopTileRender() {
+        tileGen++
+        if (tileTimer !== undefined) window.clearTimeout(tileTimer)
+        tileTimer = undefined
+        tileTask?.cancel()
+        tileTask = undefined
+    }
+
+    function clearTiles() {
+        stopTileRender()
+        tilesRef?.replaceChildren()
+        tileCanvases.clear()
+    }
+
+    /** The part of this page inside its scroll container, in the page's CSS pixels. */
+    function visibleRegion() {
+        if (!canvasRef || !scroller) return null
+        const c = canvasRef.getBoundingClientRect()
+        const s = scroller.getBoundingClientRect()
+        if (c.width <= 0 || c.height <= 0) return null
+        const x0 = Math.max(c.left, s.left)
+        const y0 = Math.max(c.top, s.top)
+        const x1 = Math.min(c.right, s.right)
+        const y1 = Math.min(c.bottom, s.bottom)
+        if (x1 <= x0 || y1 <= y0) return null
+        const kx = planW / c.width
+        const ky = planH / c.height
+        return { x: (x0 - c.left) * kx, y: (y0 - c.top) * ky, w: (x1 - x0) * kx, h: (y1 - y0) * ky }
+    }
+
+    function startTiles(next: RasterPlan, w: number, h: number, cssScale: number, dpr: number) {
+        clearTiles()
+        plan = next
+        planW = w
+        planH = h
+        planCssScale = cssScale
+        planDpr = dpr
+        if (next.tiles.length > 0) scheduleTiles(0)
+    }
+
+    function scheduleTiles(delay: number) {
+        if (tileTimer !== undefined) window.clearTimeout(tileTimer)
+        tileTimer = window.setTimeout(() => {
+            tileTimer = undefined
+            void updateTiles()
+        }, delay)
+    }
+
+    async function updateTiles() {
+        const mod = props.pdfjs()
+        const current = plan
+        if (!mod || !current || current.tiles.length === 0 || !tilesRef || renderedW === 0) return
+        const page = lastPage
+        if (!page) return
+        const gen = ++tileGen
+        tileTask?.cancel()
+        tileTask = undefined
+        const want = visibleTiles(current, visibleRegion())
+        const wantKeys = new Set(want.map(tileKey))
+        for (const [k, c] of tileCanvases) {
+            if (wantKeys.has(k)) continue
+            c.remove()
+            tileCanvases.delete(k)
+        }
+        for (const t of want) {
+            if (tileCanvases.has(tileKey(t))) continue
+            const done = await renderTile(mod, page, t, gen)
+            if (!done || disposed || gen !== tileGen) return
+        }
+    }
+
+    async function renderTile(mod: PdfjsModule, page: PDFPageProxy, t: RasterTile, gen: number) {
+        const cv = document.createElement('canvas')
+        cv.width = Math.max(1, Math.round(t.w * planDpr))
+        cv.height = Math.max(1, Math.round(t.h * planDpr))
+        const task = page.render({
+            canvas: cv,
+            viewport: page.getViewport({ scale: planCssScale * planDpr }),
+            transform: [1, 0, 0, 1, -t.x * planDpr, -t.y * planDpr],
+            annotationMode: props.hideHighlights
+                ? mod.AnnotationMode.ENABLE_STORAGE
+                : mod.AnnotationMode.ENABLE,
+        })
+        tileTask = task
+        try {
+            await task.promise
+        } catch (e) {
+            if (!cancelled(e)) recordError(`preview: pdf page ${props.index + 1} tile`, e)
+            return false
+        } finally {
+            if (tileTask === task) tileTask = undefined
+        }
+        if (disposed || gen !== tileGen || !tilesRef) return false
+        cv.className = styles['pdf-tile'] ?? ''
+        cv.style.left = `${(t.x / planW) * 100}%`
+        cv.style.top = `${(t.y / planH) * 100}%`
+        cv.style.width = `${(t.w / planW) * 100}%`
+        cv.style.height = `${(t.h / planH) * 100}%`
+        tilesRef.appendChild(cv)
+        tileCanvases.set(tileKey(t), cv)
+        return true
+    }
+
+    /** The nearest ancestor that scrolls (PdfPages' scroll element), found by computed overflow,
+     *  never by class name. Its scroll and size changes re-aim the sharp tiles. */
+    function watchScroller() {
+        let el = canvasRef?.parentElement ?? null
+        while (el) {
+            const oy = getComputedStyle(el).overflowY
+            if (oy === 'auto' || oy === 'scroll') break
+            el = el.parentElement
+        }
+        if (!el) return
+        scroller = el
+        const onScroll = () => {
+            if (plan && plan.tiles.length > 0) scheduleTiles(RESIZE_SETTLE_MS)
+        }
+        el.addEventListener('scroll', onScroll, { passive: true })
+        onCleanup(() => el.removeEventListener('scroll', onScroll))
+    }
+    onMount(watchScroller)
+
     async function run(w: number, h: number) {
         const mine = ++generation
         renderTask?.cancel()
@@ -216,6 +364,7 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         textLayer?.cancel()
         textLayer = undefined
         cancelScheduledTextLayer()
+        stopTileRender()
 
         const mod = props.pdfjs()
         if (!mod || !canvasRef || w <= 0) return
@@ -242,6 +391,8 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
                 canvasRef.height = stashed.height
                 canvasRef.getContext('2d')?.drawImage(stashed, 0, 0)
                 renderedW = w
+                const sdpr = window.devicePixelRatio || 1
+                startTiles(rasterPlan(w, h, sdpr, PAGE_PIXEL_BUDGET), w, h, cssScale, sdpr)
                 repaintPhotos()
                 scheduleTextLayer(mine, mod, page, w, h, cssScale)
                 return
@@ -249,7 +400,8 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         }
 
         const dpr = window.devicePixelRatio || 1
-        const renderViewport = page.getViewport({ scale: cssScale * dpr })
+        const nextPlan = rasterPlan(w, h, dpr, PAGE_PIXEL_BUDGET)
+        const renderViewport = page.getViewport({ scale: cssScale * nextPlan.scale })
         const offscreen = document.createElement('canvas')
         offscreen.width = Math.max(1, Math.round(renderViewport.width))
         offscreen.height = Math.max(1, Math.round(renderViewport.height))
@@ -294,6 +446,7 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         canvasRef.height = offscreen.height
         canvasRef.getContext('2d')?.drawImage(offscreen, 0, 0)
         renderedW = w
+        startTiles(nextPlan, w, h, cssScale, dpr)
         repaintPhotos()
         scheduleTextLayer(mine, mod, page, w, h, cssScale)
     }
@@ -334,6 +487,7 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         renderTask?.cancel()
         textLayer?.cancel()
         cancelScheduledTextLayer()
+        stopTileRender()
         // Stash the visible canvas itself (not a copy) so the next mount at the same width can
         // blit it instantly — but only when it actually holds a completed render at the CURRENT
         // box width; a page that scrolled away mid-render, or whose box resized after the last
@@ -358,6 +512,12 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
                 class={styles['pdf-canvas']}
                 classList={{ [styles['pdf-canvas-dark']]: props.dark?.() ?? false }}
                 ref={canvasRef}
+            />
+            <div
+                class={styles['pdf-tiles']}
+                classList={{ [styles['pdf-tiles-dark']]: props.dark?.() ?? false }}
+                data-pdf-tiles
+                ref={tilesRef}
             />
             <canvas class={styles['pdf-photos']} data-testid="pdf-photos" ref={photosRef} />
             {/* data-testid, not a class: bench/invariants.ts's FOREIGN exemption list (the same

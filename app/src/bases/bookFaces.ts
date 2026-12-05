@@ -19,6 +19,21 @@ export type Face =
     | { kind: 'ready'; source: CanvasImageSource }
     | { kind: 'missing'; name: string }
 
+/** One window of a page picture, rasterised at display density. Everything is in device px: the page
+ *  box the picture is contained in (`boxW` x `boxH`), where inside that box the picture sits
+ *  (`align`, along the x axis), and the part of the box wanted (`x`, `y`, `w`, `h`). The canvas that
+ *  comes back is `w` x `h` and holds that part of the box, the picture in place and the
+ *  letterbox transparent. */
+export type RegionRequest = {
+    boxW: number
+    boxH: number
+    align: 'start' | 'center' | 'end'
+    x: number
+    y: number
+    w: number
+    h: number
+}
+
 export type FaceDeps = {
     /** The decoded image for a vault path; rejects when it cannot be read. */
     loadImage: (file: string) => Promise<CanvasImageSource>
@@ -29,6 +44,9 @@ export type FaceDeps = {
     /** The geometry (pdf.js `page.view` + `/Rotate`) of a 0-based page `renderPdfPage` has opened
      *  for `file`; undefined until that page was rendered. */
     pdfPageGeom?: (file: string, pageIndex: number) => PdfPageGeom | undefined
+    /** One window of a page at the size it is shown, so a page zoomed far past fit is still drawn
+     *  from the PDF's vectors or the image's own pixels, never a stretched small raster. */
+    renderRegion?: (file: string, kind: 'pdf' | 'image', page: number, req: RegionRequest) => Promise<HTMLCanvasElement>
 }
 
 export type FaceLoader = {
@@ -42,6 +60,9 @@ export type FaceLoader = {
      *  names a highlight by this geometry (`pdfHighlightId`), so the annotation store needs it to
      *  send a remove to the PDF. */
     pdfPageGeom: (file: string, pageIndex: number) => PdfPageGeom | undefined
+    /** One window of the page at display density (uncached: the caller keeps the latest). Where the
+     *  deps cannot (a test), the page's whole face stands in. */
+    region: (leaf: BookLeaf, req: RegionRequest) => Promise<HTMLCanvasElement | undefined>
     /** Drop every cached face of `file`, so the next face reads the file again (its pages were rewritten). */
     forget: (file: string) => void
 }
@@ -99,6 +120,14 @@ export function createFaceLoader(deps: FaceDeps, max: number = FACE_CACHE_MAX): 
             for (const k of [...settled.keys()]) if (k.startsWith(`${file}#`)) settled.delete(k)
         },
         pdfPageGeom: (file, pageIndex) => deps.pdfPageGeom?.(file, pageIndex),
+        async region(leaf, req) {
+            if (!deps.renderRegion) return undefined
+            try {
+                return await deps.renderRegion(leaf.ref.file, leaf.ref.kind === 'pdf' ? 'pdf' : 'image', leaf.pdfPage ?? 1, req)
+            } catch {
+                return undefined
+            }
+        },
     }
 }
 
@@ -217,17 +246,53 @@ export function forgetPdf(file: string): void {
     if (doc && !inflight.get(file)) void doc.then(d => d.loadingTask.destroy()).catch(() => undefined)
 }
 
+/** Where a picture of `w` x `h` sits when contained in a `boxW` x `boxH` box. */
+export function containedRect(
+    w: number,
+    h: number,
+    boxW: number,
+    boxH: number,
+    align: RegionRequest['align'],
+): { x: number; y: number; w: number; h: number } {
+    const k = Math.min(boxW / w, boxH / h)
+    const dw = w * k
+    const dh = h * k
+    const x = align === 'center' ? (boxW - dw) / 2 : align === 'end' ? boxW - dw : 0
+    return { x, y: (boxH - dh) / 2, w: dw, h: dh }
+}
+
+/** The decoded images faces are drawn from and regions are cut from, a few at a time: a region
+ *  reads the image's own pixels, which the contained face of an image has already thrown away. */
+const IMAGES_MAX = 4
+const images = new Map<string, Promise<HTMLImageElement>>()
+async function decodedImage(file: string): Promise<HTMLImageElement> {
+    const hit = images.get(file)
+    if (hit) {
+        images.delete(file)
+        images.set(file, hit)
+        return hit
+    }
+    const p = (async () => {
+        const { api } = await import('../api')
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.decoding = 'async'
+        img.src = api.assetUrl(file)
+        await img.decode()
+        return img
+    })()
+    p.catch(() => images.delete(file))
+    images.set(file, p)
+    while (images.size > IMAGES_MAX) images.delete(images.keys().next().value as string)
+    return p
+}
+
 /** The browser readers rasterising inside a `boxW` x `boxH` box: the page faces use the full
  *  FACE_W x FACE_H, thumbnails a small box. */
 export function faceDeps(boxW: number = FACE_W, boxH: number = FACE_H): FaceDeps {
     return {
         async loadImage(file) {
-            const { api } = await import('../api')
-            const img = new Image()
-            img.crossOrigin = 'anonymous'
-            img.decoding = 'async'
-            img.src = api.assetUrl(file)
-            await img.decode()
+            const img = await decodedImage(file)
             return drawContained(img, img.naturalWidth, img.naturalHeight, boxW, boxH)
         },
         renderPdfPage: (file, page) =>
@@ -271,6 +336,60 @@ export function faceDeps(boxW: number = FACE_W, boxH: number = FACE_H): FaceDeps
             }),
         pdfPageCount: file => withPdfDoc(file, async doc => doc.numPages),
         pdfPageGeom: (file, pageIndex) => pdfGeoms.get(file)?.get(pageIndex),
+        async renderRegion(file, kind, page, req) {
+            const out = document.createElement('canvas')
+            out.width = Math.max(1, Math.round(req.w))
+            out.height = Math.max(1, Math.round(req.h))
+            const g = out.getContext('2d')!
+            if (kind === 'image') {
+                const img = await decodedImage(file)
+                const at = containedRect(img.naturalWidth, img.naturalHeight, req.boxW, req.boxH, req.align)
+                // the part of the picture inside the window, cut from the image's own pixels
+                const x0 = Math.max(req.x, at.x)
+                const y0 = Math.max(req.y, at.y)
+                const x1 = Math.min(req.x + req.w, at.x + at.w)
+                const y1 = Math.min(req.y + req.h, at.y + at.h)
+                if (x1 <= x0 || y1 <= y0) return out
+                const kx = img.naturalWidth / at.w
+                const ky = img.naturalHeight / at.h
+                g.imageSmoothingQuality = 'high'
+                g.drawImage(img, (x0 - at.x) * kx, (y0 - at.y) * ky, (x1 - x0) * kx, (y1 - y0) * ky, x0 - req.x, y0 - req.y, x1 - x0, y1 - y0)
+                return out
+            }
+            return withPdfDoc(file, async doc => {
+                const n = Math.min(Math.max(1, page), doc.numPages)
+                const p = await doc.getPage(n)
+                recordPdfGeom(file, n - 1, p)
+                const [{ hideHighlightPainting }, { pdfjs }] = await Promise.all([
+                    import('../preview/pdfAnnotHighlights'),
+                    import('../preview/pdfjsSetup'),
+                ])
+                await hideHighlightPainting(p, doc.annotationStorage).catch(() => [])
+                const base = p.getViewport({ scale: 1 })
+                const at = containedRect(base.width, base.height, req.boxW, req.boxH, req.align)
+                const vp = p.getViewport({ scale: at.w / base.width })
+                g.fillStyle = '#fff'
+                g.fillRect(at.x - req.x, at.y - req.y, at.w, at.h)
+                let photos: Quad[][] = []
+                try {
+                    // the page is drawn where it sits in the box, shifted so the window is the canvas
+                    await p.render({
+                        canvasContext: g,
+                        viewport: vp,
+                        canvas: out,
+                        transform: [1, 0, 0, 1, at.x - req.x, at.y - req.y],
+                        annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE,
+                        // where each image lands, so dark pages keep the photos (pdfDarkImages.ts)
+                        recordImages: true,
+                    }).promise
+                    if (p.imageCoordinates) photos = findPhotos(out, p.imageCoordinates)
+                } finally {
+                    p.cleanup()
+                }
+                markPhotos(out, photos)
+                return out
+            })
+        },
     }
 }
 

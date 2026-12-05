@@ -10,7 +10,7 @@
 // `--window <id>` targets a specific window (see `app windows`); omit it and the single open window
 // is used (none → 404, several → 409, both benign "expected" outcomes, not retry conditions).
 import type { CommandMap } from '../types'
-import { flag, positionals, bool, fail, out } from '../args'
+import { flag, positionals, bool, fail, out, BOOLEAN_FLAGS } from '../args'
 import { call, resolveCore } from '../http'
 import { uiControlAllowedIds } from '../../../core/src/commands'
 
@@ -41,6 +41,9 @@ async function command(
         fail(reply?.error ?? 'app control command failed')
     return reply.result
 }
+
+/** One `--in` / `--out` step: the same 1.2 the preview bar's `+` / `−` use (`ui/ZoomSteps`). */
+const ZOOM_STEP = 1.2
 
 export const commands: CommandMap = {
     'app windows': {
@@ -176,6 +179,42 @@ export const commands: CommandMap = {
                 }
             }
             out(await command(args, 'scroll-pane', { tabId, leafId, op }), args)
+        },
+    },
+    'app zoom': {
+        summary:
+            'Zoom the PDF or image preview in a pane of the active tab and print its state (page, zoom, mode); no motion flag only reads it',
+        usage: '[<tabId>] [--pane <leafId>] [--in | --out | --fit | --to <pct>] [--window <id>]',
+        run: async args => {
+            const [tabId] = positionals(args, [
+                ...BOOLEAN_FLAGS,
+                'in',
+                'out',
+                'fit',
+            ])
+            const leafId = flag(args, 'pane')
+            const to = flag(args, 'to')
+            const given = [
+                bool(args, 'in'),
+                bool(args, 'out'),
+                bool(args, 'fit'),
+                to !== undefined,
+            ].filter(Boolean)
+            if (given.length > 1)
+                fail('pass only one of --in, --out, --fit, --to')
+            let op: Record<string, unknown> | undefined
+            if (bool(args, 'in')) op = { by: ZOOM_STEP }
+            else if (bool(args, 'out')) op = { by: 1 / ZOOM_STEP }
+            else if (bool(args, 'fit')) op = { fit: true }
+            else if (to !== undefined) {
+                const pct = Number(to.trim().replace(/%$/, ''))
+                if (to.trim() === '' || !Number.isFinite(pct) || pct <= 0)
+                    fail(
+                        `invalid --to "${to}" — must be a positive percent like 150 (100 is fit width)`,
+                    )
+                op = { to: pct / 100 }
+            }
+            out(await command(args, 'zoom-pane', { tabId, leafId, op }), args)
         },
     },
     'app split': {

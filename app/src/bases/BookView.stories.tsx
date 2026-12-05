@@ -1174,8 +1174,12 @@ export const DarkPagesKeepPhotos: Story = {
     },
     render: () => <Harness w={1100} h={720} rows={[row(ARTICLE_PATH)]} view={bookView({ bookDark: true })} />,
     play: async ({ canvasElement }) => {
-        const canvas = () => canvasElement.querySelector<HTMLCanvasElement>('[data-book-page="right"] canvas')
-        await waitFor(() => expect(canvas()?.width ?? 0).toBeGreaterThan(10), { timeout: 8000 })
+        // the sharp window covers the face, so it is the one that has to keep the photos
+        const canvas = () => canvasElement.querySelector<HTMLCanvasElement>('[data-book-page="right"] [data-page-sharp] canvas')
+        await waitFor(
+            () => expect(canvasElement.querySelector('[data-book-page="right"] [data-page-sharp]')?.getAttribute('data-sharp')).toMatch(/^\d+x\d+$/),
+            { timeout: 8000 },
+        )
         const at = (x: number, y: number) => {
             const c = canvas()!
             return Array.from(c.getContext('2d')!.getImageData(Math.round((x / 612) * c.width), Math.round((y / 792) * c.height), 1, 1).data)
@@ -1979,5 +1983,100 @@ export const TypeAPageNumber: Story = {
         await userEvent.clear(input)
         await userEvent.type(input, '7{Enter}')
         await waitFor(() => expect(readout(canvasElement)).toBe('pp. 6–7 / 10'), { timeout: 8000 })
+    },
+}
+
+// ── page zoom: flipped pages and side by side grow past fit and pan both ways ──
+
+/** Click the bar's `+` `n` times, letting each glide land (preview/createPreviewZoom). */
+async function zoomSteps(root: HTMLElement, n: number) {
+    for (let i = 0; i < n; i++) {
+        await userEvent.click(within(barNode(root)).getByLabelText('Zoom in'))
+        await new Promise(r => setTimeout(r, 200))
+    }
+    for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r))
+}
+const zoomReadout = (root: HTMLElement) => within(barNode(root)).getByTestId('pdf-zoom-steps').textContent?.match(/\d+%/)?.[0]
+const stageOf = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-page-scroll]')!
+
+/** A PDF's flipped pages at 249%: the open book is larger than the pane, which scrolls to pan it, the
+ *  page is drawn sharp at that size (the window over the face), and `fit` brings it back. */
+export const PageZoomFlip: Story = {
+    name: 'Page zoom flip',
+    beforeEach: () => serveFixtures(1),
+    render: () => <Harness w={1000} h={700} rows={[row(PDF_PATH)]} view={bookView({ bookLayout: 'single' })} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-page="right"] canvas')).not.toBeNull(), { timeout: 8000 })
+        const stage = stageOf(canvasElement)
+        await expect(zoomReadout(canvasElement)).toBe('100%')
+        await expect(stage.scrollWidth).toBeLessThanOrEqual(stage.clientWidth + 1)
+        const fitW = canvasElement.querySelector<HTMLElement>('[data-zoom-box]')!.getBoundingClientRect().width
+        await zoomSteps(canvasElement, 5)
+        await waitFor(() => expect(zoomReadout(canvasElement)).toBe('249%'))
+        const box = canvasElement.querySelector<HTMLElement>('[data-zoom-box]')!
+        await expect(box.getBoundingClientRect().width / fitW).toBeCloseTo(2.488, 1)
+        await expect(stage.scrollHeight).toBeGreaterThan(stage.clientHeight + 100)
+        // a sharp window is on the page, at the display density, not the face stretched
+        await waitFor(() => expect(box.querySelector('[data-page-sharp]')?.getAttribute('data-sharp')).toMatch(/^\d+x\d+$/), { timeout: 8000 })
+        const sharp = box.querySelector<HTMLCanvasElement>('[data-page-sharp] canvas')!
+        await expect(sharp.width).toBeGreaterThan(sharp.getBoundingClientRect().width * 0.9)
+        // the pane pans both ways, and the window follows the view
+        stage.scrollTop = 150
+        stage.scrollLeft = Math.max(0, stage.scrollWidth - stage.clientWidth)
+        await new Promise(r => setTimeout(r, 300))
+        await expect(stage.scrollTop).toBeGreaterThan(0)
+        await userEvent.click(within(barNode(canvasElement)).getByLabelText('Fit width'))
+        await waitFor(() => expect(zoomReadout(canvasElement)).toBe('100%'), { timeout: 4000 })
+        await waitFor(() => expect(stage.scrollWidth).toBeLessThanOrEqual(stage.clientWidth + 1))
+    },
+}
+
+/** Side by side at 249%: the page's picture column grows, the text column keeps its width, and the
+ *  pane pans both ways; the picture is drawn sharp at the size shown. */
+export const PageZoomSideBySide: Story = {
+    name: 'Page zoom side by side',
+    beforeEach: () => withText(3),
+    render: () => textBook(3, 'side', 1000),
+    play: async ({ canvasElement }) => {
+        await sideReady(canvasElement, 3)
+        const scroller = canvasElement.querySelector<HTMLElement>('[data-side-by-side]')!
+        const img = () => canvasElement.querySelector<HTMLElement>('[data-page-image]')!
+        const text = canvasElement.querySelector<HTMLElement>('[data-side-text]')!
+        const fitW = img().getBoundingClientRect().width
+        const textW = text.getBoundingClientRect().width
+        await zoomSteps(canvasElement, 5)
+        await waitFor(() => expect(zoomReadout(canvasElement)).toBe('249%'))
+        await expect(img().getBoundingClientRect().width / fitW).toBeCloseTo(2.488, 1)
+        await expect(text.getBoundingClientRect().width).toBeCloseTo(textW, 0)
+        await expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth + 100)
+        await waitFor(() => expect(img().querySelector('[data-page-sharp]')?.getAttribute('data-sharp')).toMatch(/^\d+x\d+$/), { timeout: 8000 })
+        scroller.scrollLeft = 300
+        await expect(scroller.scrollLeft).toBeGreaterThan(0)
+        await userEvent.click(within(barNode(canvasElement)).getByLabelText('Fit width'))
+        await waitFor(() => expect(zoomReadout(canvasElement)).toBe('100%'), { timeout: 4000 })
+        await waitFor(() => expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth + 1))
+    },
+}
+
+/** A narrow pane: `−`/`+` leave the bar for `[≡]` under `page zoom`, and the menu still zooms. */
+export const PageZoomNarrow: Story = {
+    name: 'Page zoom narrow',
+    beforeEach: () => serveFixtures(4),
+    render: () => <Harness w={420} h={600} rows={images(4)} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-page="right"] canvas')).not.toBeNull(), { timeout: 8000 })
+        const bar = barNode(canvasElement)
+        const steps = bar.querySelector<HTMLElement>('[data-testid="pdf-zoom-steps"]')!
+        await waitFor(() => expect(steps.hasAttribute('data-bar-hidden')).toBe(true), { timeout: 6000 })
+        await userEvent.click(within(bar).getByLabelText('More controls'))
+        const row = await waitFor(() => {
+            const el = document.querySelector<HTMLElement>('[data-popover] [data-testid="pdf-zoom-steps"]')
+            if (!el) throw new Error('page zoom is not in the menu')
+            return el
+        })
+        await expect(row.getAttribute('data-bar-menu-label')).toBe('page zoom')
+        await userEvent.click(within(row).getByLabelText('Zoom in'))
+        await waitFor(() => expect(row.textContent).toMatch(/120%/), { timeout: 3000 })
+        await expect(stageOf(canvasElement).scrollHeight).toBeGreaterThan(0)
     },
 }

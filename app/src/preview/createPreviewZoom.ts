@@ -29,6 +29,14 @@ export type PreviewZoom = {
     pinch: (factor: number, x: number, y: number) => void
     /** Ref callback for the element pinches and ctrl/cmd+wheel land on. */
     attach: (el: HTMLElement) => void
+    /** Jump to `z` at once (clamped), anchored at the surface's centre: the CLI's `zoom --to`. */
+    jump: (z: number) => void
+    /** The surface's own bounds, for the − / + disabled states. */
+    atMin: () => boolean
+    atMax: () => boolean
+    /** Take over anchoring while a different surface shows (the reader over the same file):
+     *  returns the release. Whatever anchored before takes over again on release. */
+    anchorWith: (anchor: NonNullable<PreviewZoomOptions['anchor']>) => () => void
 }
 
 export default function createPreviewZoom(opts: PreviewZoomOptions): PreviewZoom {
@@ -37,12 +45,14 @@ export default function createPreviewZoom(opts: PreviewZoomOptions): PreviewZoom
     // than from wherever the glide happened to be.
     let target: number | undefined
     let cancelGlide = () => {}
+    let override: PreviewZoomOptions['anchor']
 
     const anchored = (z: number, x?: number, y?: number) => {
         const next = clampZoom(z, opts.min, opts.max)
         if (next === zoom()) return
         const apply = () => setZoom(next)
-        if (opts.anchor) opts.anchor(apply, x, y)
+        const anchor = override ?? opts.anchor
+        if (anchor) anchor(apply, x, y)
         else apply()
     }
     const glideTo = (z: number) => {
@@ -75,5 +85,17 @@ export default function createPreviewZoom(opts: PreviewZoomOptions): PreviewZoom
         fit: () => glideTo(1),
         pinch,
         attach: el => onCleanup(attachZoomGestures(el, pinch)),
+        jump: z => {
+            stop()
+            anchored(z)
+        },
+        atMin: () => zoom() <= opts.min,
+        atMax: () => zoom() >= opts.max,
+        anchorWith: anchor => {
+            override = anchor
+            return () => {
+                if (override === anchor) override = undefined
+            }
+        },
     }
 }

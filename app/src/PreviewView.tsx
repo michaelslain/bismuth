@@ -96,6 +96,8 @@ import CompanionFrontmatter from './preview/CompanionFrontmatter'
 import { imageZoomLayout } from './preview/imageZoomLayout'
 import createPreviewZoom from './preview/createPreviewZoom'
 import { attachZoomGestures } from './preview/zoomGesture'
+import { registerPreviewPane, type PreviewReadMode } from './preview/previewPanes'
+import createPaneLeafId from './preview/createPaneLeafId'
 import { visiblePageRange, type PageBox, type PageSize } from './preview/pageLayout'
 import {
     loadPreviewView,
@@ -322,7 +324,7 @@ export function PreviewView(props: {
     // − / + / fit glide (preview/createPreviewZoom).
     const pdfZoomCtl = createPreviewZoom({
         min: 0.25,
-        max: 4,
+        max: 8,
         anchor: (apply, x, y) =>
             pdfController ? pdfController.zoomAt(apply, x, y) : apply(),
     })
@@ -1016,6 +1018,37 @@ export function PreviewView(props: {
             setFindOpen(true)
         }
     }
+    // The pane's reader, for `bismuth app zoom` / `app tabs` and the chat's context: the page in
+    // view, the zoom and the mode on screen, in every way this file is read. A story has no pane
+    // and registers nothing.
+    const readMode = (): PreviewReadMode =>
+        inViewer(readView(), readFlow()) ? 'scroll' : readView() === 'text' ? 'text' : readView() === 'side' ? 'side by side' : 'flip'
+    onMount(() => {
+        // Only a pdf or an image registers: a code or unsupported file has no page to zoom. The
+        // pane's one view instance is reused when its leaf is replaced, so the leaf id is watched,
+        // not read once.
+        const leaf = createPaneLeafId(rootRef)
+        createEffect(() => {
+            const leafId = leaf()
+            if (!leafId || !inkable()) return
+            onCleanup(
+                registerPreviewPane(leafId, {
+                    state: () => ({
+                        path: path(),
+                        kind: kind() === 'image' ? 'image' : 'pdf',
+                        page: kind() === 'image' ? 1 : (reading() ? (bookAt?.leaf ?? 0) : currentPage()) + 1,
+                        pageCount: kind() === 'image' ? 1 : pageCount(),
+                        // the reader shows fit as its floor (BookView's pageZoom)
+                        zoom: reading() ? Math.max(1, zoomCtl().zoom()) : zoomCtl().zoom(),
+                        mode: readMode(),
+                    }),
+                    zoomBy: f => zoomCtl().stepBy(f),
+                    zoomTo: z => zoomCtl().jump(z),
+                    fit: () => zoomCtl().fit(),
+                }),
+            )
+        })
+    })
     onMount(() => {
         rootRef?.addEventListener('keydown', onKey, true)
         onCleanup(() => rootRef?.removeEventListener('keydown', onKey, true))
@@ -1119,6 +1152,8 @@ export function PreviewView(props: {
                 zoom={() => zoomCtl().zoom()}
                 onZoomBy={f => zoomCtl().stepBy(f)}
                 onFit={() => zoomCtl().fit()}
+                zoomAtMin={() => zoomCtl().atMin()}
+                zoomAtMax={() => zoomCtl().atMax()}
                 annotReady={annotReady}
                 drawMode={drawMode}
                 onToggleDraw={toggleDraw}
@@ -1194,6 +1229,7 @@ export function PreviewView(props: {
                         onLayout={pickBookLayout}
                         dark={pdfDark}
                         onDark={setPdfDark}
+                        zoom={zoomCtl()}
                         transcription={transcription}
                         start={bookStart()}
                         onPosition={at => {

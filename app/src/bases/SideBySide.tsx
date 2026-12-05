@@ -16,6 +16,9 @@ export type SideBySideRow = {
 
 export type SideBySideProps = {
     rows: SideBySideRow[]
+    /** The page picture's zoom (1 = fit, as wide as its column): past 1 the picture's column grows
+     *  and the scroller pans both ways, the text column staying its width. */
+    zoom?: number
     /** A page at a time: the picture fits the pane and stays, and only the text scrolls. */
     flip?: boolean
     /** scroll to this row (and a fraction down it) when it changes */
@@ -77,7 +80,13 @@ const SideBySide: Component<SideBySideProps> = props => {
     )
 
     return (
-        <div class={`${styles.scroller} ${props.flip ? styles.flip : ''} ${props.className ?? ''}`} ref={scroller} onScroll={onScroll} data-side-by-side>
+        <div
+            class={`${styles.scroller} ${props.flip ? styles.flip : ''} ${(props.zoom ?? 1) > 1 ? styles.zoomed : ''} ${props.className ?? ''}`}
+            style={{ '--page-zoom': String(Math.max(1, props.zoom ?? 1)) } as JSX.CSSProperties}
+            ref={scroller}
+            onScroll={onScroll}
+            data-side-by-side
+        >
             <For each={props.rows}>
                 {row => {
                     // the text (an editor) mounts when its row first nears the view; the image row holds the height until then

@@ -8,6 +8,10 @@
 }
 
 .row {
+    /* the two columns' widths, for the zoom below: cqw is this scroller's own width */
+    --col-gap: var(--sp-7);
+    --img-col: calc((100cqw - var(--col-gap)) / 2);
+    --text-col: var(--img-col);
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: var(--sp-7);
@@ -72,10 +76,42 @@
         padding: 0 var(--sp-4);
     }
     .row {
+        --col-gap: var(--sp-5);
+        --img-col: calc((100cqw - var(--col-gap)) * 2 / 5);
+        --text-col: calc((100cqw - var(--col-gap)) * 3 / 5);
         grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
         column-gap: var(--sp-5);
     }
     .flip .row {
+        --img-col: calc((100cqw - var(--col-gap)) / 2);
+        --text-col: var(--img-col);
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
+}
+
+/* ZOOMED past fit (--page-zoom, set by SideBySide): the picture's column grows by the zoom, the text
+   column keeps its width, and the scroller pans both ways. Flipped, the row grows to the zoom in
+   height too and the text stays one pane tall, pinned at the top, so it still reads while the page
+   is panned. */
+.zoomed {
+    overflow-x: auto;
+}
+
+.zoomed .row {
+    grid-template-columns: calc(var(--img-col) * var(--page-zoom, 1)) var(--text-col);
+}
+
+.flip.zoomed {
+    overflow: auto;
+}
+
+.flip.zoomed .row {
+    height: calc(100% * var(--page-zoom, 1));
+}
+
+.flip.zoomed .text {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: calc(100% / var(--page-zoom, 1));
 }

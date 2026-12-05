@@ -1,0 +1,14 @@
+/* PageSharp.module.css — the sharp layer over a page picture (PageSharp.tsx ONLY). It fills the page's
+   box; the canvas inside sits where its window is, sized in the box's own percentages so it stays on
+   the page while a newer window is drawn. */
+.host {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.canvas {
+    position: absolute;
+    display: block;
+}

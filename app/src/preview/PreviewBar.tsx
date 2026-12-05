@@ -53,6 +53,9 @@ export type PreviewBarProps = {
     zoom?: () => number
     onZoomBy?: (factor: number) => void
     onFit?: () => void
+    /** The zoom is at the surface's smallest / largest: the matching step disables. */
+    zoomAtMin?: () => boolean
+    zoomAtMax?: () => boolean
     /** annotate (image: draw only; pdf: highlight, draw, scratch) */
     annotReady: () => boolean
     drawMode: () => boolean
@@ -157,6 +160,8 @@ export default function PreviewBar(props: PreviewBarProps): JSX.Element {
                         zoom={() => props.zoom?.() ?? 1}
                         onZoomBy={f => props.onZoomBy?.(f)}
                         onFit={() => props.onFit?.()}
+                        atMin={props.zoomAtMin}
+                        atMax={props.zoomAtMax}
                     />
                     <div
                         class={`${styles.tools} ${styles.afterText}`}

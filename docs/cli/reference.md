@@ -56,7 +56,7 @@ These commands call a running core server (the app, or `bismuth serve`) and fail
 | Commands | Why a server |
 |---|---|
 | `api` | Calls any route. |
-| `app windows`, `app tabs`, `app open`, `app close`, `app focus`, `app rename`, `app pin`, `app reorder`, `app split`, `app scroll`, `app run` | Drive a window through the server's `/ui/*` channel. `app commands` is the exception: it prints a list and needs nothing. |
+| `app windows`, `app tabs`, `app open`, `app close`, `app focus`, `app rename`, `app pin`, `app reorder`, `app split`, `app scroll`, `app zoom`, `app run` | Drive a window through the server's `/ui/*` channel. `app commands` is the exception: it prints a list and needs nothing. |
 | `chat list`, `chat read`, `chat search` | Read chat history through owner-only routes. |
 | `gcal status`, `gcal connect`, `gcal sync`, `gcal disconnect` | The OAuth and sync lifecycle lives in the server. `gcal targets` and `gcal health` are headless. |
 | `relay list` | The relay registry is in-memory in the server process. |
@@ -151,7 +151,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `app windows` | `[--api <url>]` | Lists open windows: id, label, active tab, tab count. | yes |
-| `app tabs` | `[--window <id>]` | Lists the open tabs and panes in a window. | yes |
+| `app tabs` | `[--window <id>]` | Lists the open tabs and panes in a window. A pane showing a PDF or image carries `preview`: `page`, `pageCount`, `zoom` (1 is fit width) and `mode`. | yes |
 | `app open` | `<content> [--new-tab] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon` or `::term:<uuid>` in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
 | `app close` | `<tabId> [--window <id>]` | Closes a tab. | yes |
 | `app focus` | `<tabId> [--window <id>]` | Activates a tab. | yes |
@@ -160,6 +160,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 | `app reorder` | `<tabId> <index> [--window <id>]` | Moves a tab to a 0-based position. | yes |
 | `app split` | `<content> [--pane <leafId> \| --tab <tabId>] [--side right\|left\|down\|up] [--size <0-1>\|<n>%] [--window <id>]` | Opens a file or page in a new pane beside a pane (default the active tab's focused pane) and prints the new pane's id. | yes |
 | `app scroll` | `[<tabId>] [--pane <leafId>] [--by <px> \| --pages <n> \| --to top\|bottom\|<0-1>] [--window <id>]` | Scrolls a pane in the active tab and prints its position; no motion flag only reads it. | yes |
+| `app zoom` | `[<tabId>] [--pane <leafId>] [--in \| --out \| --fit \| --to <pct>] [--window <id>]` | Zooms the PDF or image preview in a pane of the active tab and prints its page, page count, zoom and reading mode; no motion flag only reads them. `--in` and `--out` step by 1.2, `--to 150` is 150%, `--fit` is fit width (100%). | yes |
 | `app run` | `<commandId> [--window <id>]` | Runs a UI command by id. Chat and heavyweight commands are blocked. | yes |
 | `app commands` | none | Lists the ids `app run` accepts. | no |
 

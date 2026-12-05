@@ -64,3 +64,28 @@
     flex: 1;
     min-height: 0;
 }
+
+/* Zoomed past fit: the pages are larger than the stage, which pans both ways. The book centres when
+   it is smaller and sits at the start when it is not (an auto margin, unlike centring, never puts
+   the start of the page out of reach). */
+.zoomed {
+    overflow: auto;
+    align-items: flex-start;
+    justify-content: flex-start;
+}
+
+.zoomed .box {
+    margin: auto;
+    touch-action: auto;
+}
+
+/* The page zoom group sits apart from the transcribe and tool buttons after it in the bar. */
+.zoom {
+    margin-inline-end: var(--sp-2);
+}
+
+/* The steps dropped into the bar's [≡] panel, so `fit`, a text button, leads the group. TextButton
+   `.quiet` pulls it toward the page readout, so the two read as one phrase; add that pull back. */
+.zoom:has(> [data-kind='text']:first-child) {
+    margin-inline-start: calc(var(--sp-2) + 3px);
+}

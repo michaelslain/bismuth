@@ -29,6 +29,12 @@ import FilePicker from '../ui/FilePicker'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import ZoomSteps from '../ui/ZoomSteps'
+import PdfZoom from '../preview/PdfZoom'
+import createPreviewZoom, { type PreviewZoom } from '../preview/createPreviewZoom'
+import { attachZoomGestures } from '../preview/zoomGesture'
+import { registerPreviewPane, type PreviewReadMode } from '../preview/previewPanes'
+import createPaneLeafId from '../preview/createPaneLeafId'
+import { anchorPageZoom } from './book/anchorPageZoom'
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu'
 import { addPaneMenuItems } from '../paneMenuExtras'
 import { pdfReplaced } from '../preview/pdfDocCache'
@@ -42,6 +48,7 @@ import {
     type BookLayout,
     type Spread,
 } from '../../../core/src/bases/bookPages'
+import type { BookLeaf } from '../../../core/src/bases/bookPages'
 import { bookBookmarks, leafBookmarkTarget } from '../../../core/src/bases/bookBookmarks'
 import type { Row, ViewConfig } from '../../../core/src/bases/types'
 import { linesInRegion } from '../../../core/src/bookMarks'
@@ -49,7 +56,7 @@ import type { Bookmark, DrawingDoc } from '../../../core/src/drawing/model'
 import { addBookmark, removeBookmark, renameBookmark } from '../../../core/src/drawing/pageBookmarks'
 import type { PageText, TranscribeEngine, TranscriptEngine } from '../../../core/src/transcript'
 import { looksLikeMath } from '../../../core/src/mathDetect'
-import { createFaceLoader, defaultFaceDeps, faceDeps, forgetPdf, holdPdfBytes, releasePdfBytes, type Face } from './bookFaces'
+import { createFaceLoader, defaultFaceDeps, faceDeps, forgetPdf, holdPdfBytes, releasePdfBytes, type Face, type RegionRequest } from './bookFaces'
 import { darkenPixels } from './darkPage'
 import { drawPhotos, photosIn } from '../preview/pdfDarkImages'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
@@ -112,6 +119,9 @@ export type BookViewProps = {
     onReadView?: (view: ReadView) => void
     onReadFlow?: (flow: ReadFlow) => void
     onLayout?: (layout: BookLayout) => void
+    /** The page zoom (1 = fit), owned by the caller: the PDF and image preview hands in the viewer's
+     *  own, so reading the same file another way keeps the zoom. Unset: the view keeps its own. */
+    zoom?: PreviewZoom
     /** Dark pages, owned by the caller (the preview keeps it per file in the sidecar). Unset: a
      *  base's `bookDark` key, else `appearance.pdfDarkMode`. */
     dark?: () => boolean
@@ -371,8 +381,18 @@ const BookView: Component<BookViewProps> = props => {
     let observer: ResizeObserver | undefined
     const observe = (el: HTMLDivElement) => {
         observer ??= new ResizeObserver(entries => {
-            const r = entries[0].contentRect
-            setPane({ w: r.width, h: r.height })
+            // The stage's border box less its padding: a scrollbar zoomed pages bring takes room
+            // from the content box, and fitting to that would shrink the pages as it appears.
+            const t = entries[0].target as HTMLElement
+            const b = entries[0].borderBoxSize?.[0]
+            if (!b) return setPane({ w: entries[0].contentRect.width, h: entries[0].contentRect.height })
+            const cs = getComputedStyle(t)
+            const edge = (a: string, c: string) => (parseFloat(cs.getPropertyValue(a)) || 0) + (parseFloat(cs.getPropertyValue(c)) || 0)
+            // a stage that is not shown (display: none) measures 0: no pane, never a negative one
+            setPane({
+                w: b.inlineSize > 0 ? Math.max(0, b.inlineSize - edge('padding-left', 'padding-right') - edge('border-left-width', 'border-right-width')) : 0,
+                h: b.blockSize > 0 ? Math.max(0, b.blockSize - edge('padding-top', 'padding-bottom') - edge('border-top-width', 'border-bottom-width')) : 0,
+            })
         })
         observer.observe(el)
     }
@@ -385,6 +405,65 @@ const BookView: Component<BookViewProps> = props => {
     const pageChecksOf = (l: { ref: { file: string }; pdfPage?: number }) =>
         transcripts().get(l.ref.file)?.pages.find(p => p.page === (l.pdfPage ?? 1))?.checks
     const { textScale, stepText } = createTextScale()
+
+    // ── page zoom: the pages of a flipped book and the pictures of side by side grow past fit and
+    // the pane pans both ways ──
+    const pagesStill = () => mode() === 'pages' && flow() === 'flip'
+    const zoomable = () => !staged() && (mode() === 'side' || pagesStill())
+    const scrollerEl = () => host.querySelector<HTMLElement>('[data-page-scroll]:not([data-hidden]), [data-side-by-side]')
+    const ownZoom = props.zoom
+        ? undefined
+        : createPreviewZoom({ min: 1, max: 8, anchor: (apply, x, y) => anchorPageZoom(scrollerEl(), apply, x, y) })
+    const zoomCtl = (): PreviewZoom => props.zoom ?? ownZoom!
+    // a shared controller reaches below fit for the scrolled viewer; pages smaller than the pane show
+    // nothing more, so the reader takes fit as its floor
+    const pageZoom = () => (zoomable() ? Math.max(1, zoomCtl().zoom()) : 1)
+    const stepZoom = (factor: number) => {
+        const c = zoomCtl()
+        // the scrolled viewer may have left the shared zoom below fit; the reader steps from fit
+        if (pageZoom() * factor < 1) c.fit()
+        else if (c.zoom() < 1) c.jump(factor)
+        else c.stepBy(factor)
+    }
+    const pinchZoom = (factor: number, x: number, y: number) => {
+        const c = zoomCtl()
+        c.pinch(Math.max(factor, 1 / c.zoom()), x, y)
+    }
+    // While the reader shows, a hand-in controller anchors against the reader's pages, not the scrolled viewer's.
+    createEffect(() => {
+        const c = props.zoom
+        if (!c) return
+        onCleanup(c.anchorWith((apply, x, y) => anchorPageZoom(scrollerEl(), apply, x, y)))
+    })
+    onMount(() => onCleanup(attachZoomGestures(host, pinchZoom, zoomable)))
+    // A reader that is not the preview's own is a book base in a pane: it registers itself so the
+    // page and zoom can be read and driven (`bismuth app zoom`).
+    onMount(() => {
+        if (props.zoom) return
+        const modeName = (): PreviewReadMode =>
+            scrolling() ? 'scroll' : mode() === 'text' ? 'text' : mode() === 'side' ? 'side by side' : 'flip'
+        // the pane tree reuses a leaf element under a new id, so the id is watched, not read once
+        const leaf = createPaneLeafId(host)
+        createEffect(() => {
+            const leafId = leaf()
+            if (!leafId) return
+            onCleanup(
+                registerPreviewPane(leafId, {
+                    state: () => ({
+                        path: props.basePath ?? '',
+                        kind: leaves()[0]?.ref.kind === 'pdf' ? 'pdf' : 'image',
+                        page: cur() + 1,
+                        pageCount: count(),
+                        zoom: pageZoom(),
+                        mode: modeName(),
+                    }),
+                    zoomBy: stepZoom,
+                    zoomTo: z => zoomCtl().jump(Math.max(1, z)),
+                    fit: () => zoomCtl().fit(),
+                }),
+            )
+        })
+    })
     /** Text mode's face: the prose font the notes are set in (`appearance.proseFont`). */
     const family = () => FONT_STACKS[settings.appearance.proseFont] ?? FONT_STACKS['Libron'] ?? TEXT_FONT_FAMILY
 
@@ -591,6 +670,11 @@ const BookView: Component<BookViewProps> = props => {
 
     const begin = async (dir: 1 | -1, at?: { x: number; y: number }): Promise<boolean> => {
         if (drag() || count() === 0) return false
+        // a zoomed page is panned, not turned: the next page just comes up
+        if (pageZoom() > 1) {
+            setLeaf(stepSpread(cur(), count(), layout(), dir))
+            return false
+        }
         // a turn cut short takes the turns waiting behind it with it
         if (turn()) waiting.length = 0
         finishNow()
@@ -736,7 +820,7 @@ const BookView: Component<BookViewProps> = props => {
         return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width }
     }
     const onPointerDown = (e: PointerEvent) => {
-        if (e.button !== 0 || drag() || turn() || mode() !== 'pages') return
+        if (e.button !== 0 || drag() || turn() || mode() !== 'pages' || pageZoom() > 1) return
         const p = local(e)
         const f = p.x / p.w
         const dir: 1 | -1 | 0 =
@@ -1125,7 +1209,7 @@ const BookView: Component<BookViewProps> = props => {
         return pageSlots({
             spread: sp,
             layout: layout(),
-            pageSize: fit().pageSize,
+            pageSize: zPage(),
             leaves: leaves(),
             sizes: { left: sizeOf(s.faces.left), right: sizeOf(s.faces.right) },
         })
@@ -1261,6 +1345,9 @@ const BookView: Component<BookViewProps> = props => {
     // one tile per row (a PDF row is all of its pages), and never the files.
     const [staged, setStaged] = createSignal<Staged[] | null>(null)
     const [stagedDirty, setStagedDirty] = createSignal(false)
+    /** One page as shown: the fit, times the zoom. Not beside pageZoom: the fit reads `staged`, so
+     *  the memo can only run once that signal exists. */
+    const zPage = createMemo(() => ({ w: fit().pageSize.w * pageZoom(), h: fit().pageSize.h * pageZoom() }))
     const [savingPages, setSavingPages] = createSignal(false)
     let stagedSeq = 0
     const pdfFile = () => (props.files?.length === 1 && kindOf(props.files[0]) === 'pdf' ? props.files[0] : undefined)
@@ -1545,6 +1632,20 @@ const BookView: Component<BookViewProps> = props => {
                     />
                 </Show>
             ),
+            config: (
+                <Show when={zoomable() && count() > 0}>
+                    <PdfZoom
+                        wide
+                        class={styles.zoom}
+                        menuLabel="page zoom"
+                        zoom={pageZoom}
+                        onZoomBy={stepZoom}
+                        onFit={() => zoomCtl().fit()}
+                        atMin={() => pageZoom() <= 1}
+                        atMax={() => zoomCtl().atMax()}
+                    />
+                </Show>
+            ),
             actions: (
                 <>
                     <Show when={emptyLeaves().length > 0 && !transcription.progress()}>
@@ -1624,7 +1725,7 @@ const BookView: Component<BookViewProps> = props => {
                     </Show>
                     <Show when={!props.files}>
                         <Text as="span" inherit data-bar-drop="4" data-bar-menu-label="add pages">
-                            <IconButton icon="Plus" label="add pages" onClick={addPages} />
+                            <IconButton icon="Plus" label="add pages" title="add pages" quiet onClick={addPages} />
                         </Text>
                     </Show>
                     <Show when={leaves().length > 0 && !staged()}>
@@ -1703,6 +1804,7 @@ const BookView: Component<BookViewProps> = props => {
                         face={() => loader.face(l()).then(f => (noteShape(l(), f), shade(f)!))}
                         rev={dark() ? 1 : 0}
                         label={`page ${i() + 1}`}
+                        sharp={sharpOf(l)}
                         boxes={located()?.key === p.key ? located()!.boxes : []}
                         onPoint={(x, y) => onPagePoint(i(), x, y)}
                         onContextMenu={e => openPageMenu(e, pageMenuItems(i()))}
@@ -1731,9 +1833,32 @@ const BookView: Component<BookViewProps> = props => {
     })
 
     const boxSize = () => ({
-        w: layout() === 'spread' ? fit().pageSize.w * 2 : fit().pageSize.w,
-        h: fit().pageSize.h,
+        w: layout() === 'spread' ? zPage().w * 2 : zPage().w,
+        h: zPage().h,
     })
+    /** One window of a page drawn at display density, in dark pages when they are on. */
+    const sharpOf = (leaf: () => BookLeaf | undefined) => async (req: RegionRequest) => {
+        const l = leaf()
+        const c = l ? await loader.region(l, req) : undefined
+        if (c && dark()) {
+            const g = c.getContext('2d', { willReadFrequently: true })!
+            const original = document.createElement('canvas')
+            original.width = c.width
+            original.height = c.height
+            original.getContext('2d')!.drawImage(c, 0, 0)
+            const px = g.getImageData(0, 0, c.width, c.height)
+            darkenPixels(px.data)
+            g.putImageData(px, 0, 0)
+            drawPhotos(g, original, photosIn(c), c.width, c.height)
+        }
+        return c
+    }
+    /** The leaf a still spread's side shows, while the spread on screen is the one the cursor is on. */
+    const stillLeaf = (side: 'left' | 'right') => () => {
+        const sp = spread()
+        const i = side === 'left' ? sp.left : sp.right
+        return i === undefined ? undefined : leaves()[i]
+    }
 
     return (
         <div
@@ -1797,7 +1922,7 @@ const BookView: Component<BookViewProps> = props => {
                         />
                     </Show>
                     <Show when={!staged() && mode() === 'side'}>
-                        <SideBySide className={styles.reader} rows={flipping() ? flipRows() : sideRows()} flip={flipping()} at={docAt()} onAt={onDocAt} />
+                        <SideBySide className={styles.reader} zoom={pageZoom()} rows={flipping() ? flipRows() : sideRows()} flip={flipping()} at={docAt()} onAt={onDocAt} />
                     </Show>
                     <Show when={textTurn()}>
                         {t => (
@@ -1829,11 +1954,18 @@ const BookView: Component<BookViewProps> = props => {
                             onPage={setLeaf}
                         />
                     </Show>
-                    <div ref={observe} class={styles.stage} classList={{ [styles.hidden]: scrolling() || texty() || !!staged() }}>
+                    <div
+                        ref={observe}
+                        class={styles.stage}
+                        classList={{ [styles.hidden]: scrolling() || texty() || !!staged(), [styles.zoomed]: pageZoom() > 1 }}
+                        data-page-scroll
+                        data-hidden={scrolling() || texty() || !!staged() ? '' : undefined}
+                    >
                         <Show when={measured() && shown()}>
                             {s => (
                                 <div
                                     class={styles.box}
+                                    data-zoom-box
                                     style={{
                                         width: `${boxSize().w}px`,
                                         height: `${boxSize().h}px`,
@@ -1850,12 +1982,16 @@ const BookView: Component<BookViewProps> = props => {
                                             <BookSpread
                                                 faces={asLayer(s().faces)}
                                                 layout={layout()}
-                                                pageSize={fit().pageSize}
+                                                pageSize={zPage()}
+                                                sharp={(side, req) =>
+                                                    s().key === keyOf(spread()) ? sharpOf(stillLeaf(side))(req) : Promise.resolve(undefined)
+                                                }
+                                                sharpKey={side => `${s().key}|${side}`}
                                                 missing={{
                                                     left: missingName(s().faces.left),
                                                     right: missingName(s().faces.right),
                                                 }}
-                                                onTurn={turnBy}
+                                                onTurn={pageZoom() > 1 ? () => {} : turnBy}
                                             />
                                         }
                                     >
@@ -1888,7 +2024,7 @@ const BookView: Component<BookViewProps> = props => {
                                 </div>
                             )}
                         </Show>
-                        <Show when={measured() && shown()}>
+                        <Show when={measured() && shown() && pageZoom() === 1}>
                             <Text as="div" size="micro" tone="faint" class={styles.folio} data-book-folio>
                                 {folioFor(spread(), count())}
                             </Text>

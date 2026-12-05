@@ -61,7 +61,8 @@ function Harness(props: HarnessProps): JSX.Element {
                 pageCount={() => 12}
                 onGoToPage={setPage}
                 zoom={zoom}
-                onZoomBy={f => setZoom(z => z * f)}
+                onZoomBy={f => setZoom(z => Math.min(8, z * f))}
+                zoomAtMax={() => zoom() >= 8}
                 onFit={() => setZoom(1)}
                 annotReady={() => props.ready ?? true}
                 drawMode={draw}
@@ -312,6 +313,16 @@ const trailInside = (width: number): Story => ({
 })
 export const PdfNative370: Story = trailInside(370)
 export const PdfNative380: Story = trailInside(380)
+
+/** Zoom in stops at 8x: the button disables there, so it cannot ask for a raster no canvas can hold. */
+export const ZoomInStopsAtMax: Story = {
+    render: () => <Harness width={1000} kind="pdf" native />,
+    play: async ({ canvasElement }) => {
+        const zoomIn = within(barOf(canvasElement)).getByLabelText('Zoom in')
+        for (let i = 0; i < 40 && !(zoomIn as HTMLButtonElement).disabled; i++) await fireEvent.click(zoomIn)
+        await waitFor(() => expect(zoomIn).toBeDisabled())
+    },
+}
 
 /** An image: the same zoom group, DRAW toggle and file-actions group as a PDF, in the same places —
  *  and nothing PDF-only (no page readout, highlight, scratch or bookmarks). */

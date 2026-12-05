@@ -12,6 +12,7 @@ import {
 } from '../../../core/src/noteComments'
 import { EXPORT_PANE_LABEL } from './paneContextLabel'
 import type { FlashcardSnapshot } from './chatContext'
+import type { PreviewPaneState } from '../preview/previewPanes'
 
 export interface EditorContextInput {
     activeFile: string | null
@@ -38,6 +39,9 @@ export interface EditorContextInput {
     /** The flashcard the active deck is showing. Listed only while its deck is the visible
      *  active file and neither the deck nor the card's source note is hidden. */
     flashcard?: FlashcardSnapshot | null
+    /** The PDF or image preview showing the active file: its page, zoom and reading mode. Listed
+     *  only while it shows the (visible) active file. */
+    previewPage?: PreviewPaneState | null
 }
 
 /** Build the `<editor-context>` preamble text, or "" when there's nothing visible worth
@@ -86,6 +90,13 @@ export function buildEditorContextText(input: EditorContextInput): string {
         !input.hiddenPaths.has(input.flashcard.source)
             ? input.flashcard
             : null
+    const preview =
+        input.previewPage &&
+        activeFile &&
+        input.previewPage.path === activeFile &&
+        !input.hiddenPaths.has(input.previewPage.path)
+            ? input.previewPage
+            : null
     if (
         !instruction &&
         commentBlocks.length === 0 &&
@@ -106,6 +117,7 @@ export function buildEditorContextText(input: EditorContextInput): string {
         lines.push(`Referenced files: ${referencedFiles.join(', ')}`)
     if (referencedFolders.length)
         lines.push(`Referenced folders: ${referencedFolders.join(', ')}`)
+    if (preview) lines.push(previewLine(preview))
     if (card) lines.push(...flashcardLines(card))
     if (selection) {
         lines.push(
@@ -116,6 +128,13 @@ export function buildEditorContextText(input: EditorContextInput): string {
     for (const b of commentBlocks) lines.push(b)
     lines.push('</editor-context>')
     return lines.join('\n')
+}
+
+/** The `<editor-context>` line naming the page in view (an image has no page to name). */
+function previewLine(p: PreviewPaneState): string {
+    const where =
+        p.kind === 'image' ? p.path : `page ${p.page} of ${p.pageCount} of ${p.path}`
+    return `Viewing ${where} (${p.mode}, ${Math.round(p.zoom * 100)}% zoom)`
 }
 
 /** The `<editor-context>` lines naming the flashcard on screen. */

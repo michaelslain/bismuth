@@ -61,6 +61,7 @@ import {
     clearChatReferences,
 } from './chatContext'
 import { buildEditorContextText } from './chatEditorContext'
+import { previewPane, previewPanesFor } from '../preview/previewPanes'
 import { chatPersonaName } from '../daemon/daemonIdentityLogic'
 import { chatTitle, publishChatTitle } from './chatTitles'
 import { chatName, setChatName } from './chatNames'
@@ -335,7 +336,8 @@ function buildEditorContext(
     commentSources: { path: string; markdown: string }[],
 ): string {
     const sel = getAppSelection()
-    const { openFiles, activeFile, activePane } = getEditorTabs()
+    const { openFiles, activeFile, activePane, activeLeafId } =
+        getEditorTabs()
     return buildEditorContextText({
         activeFile,
         activePane,
@@ -347,6 +349,11 @@ function buildEditorContext(
         instruction,
         commentSources,
         flashcard: getFlashcard(activeFile),
+        previewPage: activeFile
+            ? ((activeLeafId ? previewPane(activeLeafId) : undefined) ??
+                  previewPanesFor(activeFile)[0]
+              )?.state() ?? null
+            : null,
     })
 }
 

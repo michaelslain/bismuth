@@ -12,6 +12,7 @@ import {
     Show,
     Suspense,
     lazy,
+    untrack,
 } from 'solid-js'
 import {
     api,
@@ -140,6 +141,7 @@ import { createBootGate } from './bootGate'
 import { homeContent, retargetSeed } from './homePage'
 import { createStatusBarFeed } from './shell/statusBarFeed'
 import { publishEditorTabs } from './chat/chatContext'
+import { previewPane, applyZoomOp } from './preview/previewPanes'
 import { startAppSelectionTracking } from './chat/appSelection'
 import { EditorView } from '@codemirror/view'
 import QuickAskHost from './quickAsk/QuickAskHost'
@@ -558,7 +560,7 @@ export default function App() {
     // non-chat leaf of the same tab, so clicking into a chat split beside a note keeps reporting
     // that note. Plain per-tab memory (not reactive): the effect below re-runs on focus changes.
     const lastNonChatLeaf = new Map<string, string>()
-    const contextContent = createMemo<string | null>(() => {
+    const contextLeaf = createMemo<{ id: string; content: string } | null>(() => {
         const t = activeTab()
         if (!t) return null
         const all = leaves(t.root)
@@ -566,13 +568,12 @@ export default function App() {
         if (!focused) return null
         if (!focused.content.startsWith(CHAT_PREFIX)) {
             lastNonChatLeaf.set(t.id, focused.id)
-            return focused.content
+            return focused
         }
         const prev = all.find(l => l.id === lastNonChatLeaf.get(t.id))
-        return prev && !prev.content.startsWith(CHAT_PREFIX)
-            ? prev.content
-            : null
+        return prev && !prev.content.startsWith(CHAT_PREFIX) ? prev : null
     })
+    const contextContent = () => contextLeaf()?.content ?? null
     createEffect(() => {
         const c = contextContent()
         publishEditorTabs({
@@ -581,6 +582,7 @@ export default function App() {
                 .map(c => ({ path: c, label: contentLabel(c) })),
             activeFile: c && !isSentinel(c) ? c : null,
             activePane: c ? paneContextLabel(c, mode(), graphLocal()) : null,
+            activeLeafId: c && !isSentinel(c) ? (contextLeaf()?.id ?? null) : null,
         })
     })
 
@@ -1670,12 +1672,21 @@ export default function App() {
                 const idx = l.content.startsWith(TERMINAL_PREFIX)
                     ? ++termIndex
                     : undefined
+                const pv = untrack(() => previewPane(l.id)?.state())
                 return {
                     leafId: l.id,
                     content: l.content,
                     label: contentLabel(l.content, idx),
                     icon: contentIcon(l.content),
                     active: l.id === t.focusId,
+                    ...(pv && {
+                        preview: {
+                            page: pv.page,
+                            pageCount: pv.pageCount,
+                            zoom: pv.zoom,
+                            mode: pv.mode,
+                        },
+                    }),
                 }
             })
             const focused =
@@ -1978,6 +1989,34 @@ export default function App() {
                         ...scrollPosition(el),
                     },
                 }
+            },
+            zoomPane: ({ tabId, leafId, op }) => {
+                // Same target resolution as scrollPane: only the active tab's panes are mounted.
+                const tab = activeTab()
+                if (!tab) return { ok: false, error: 'no tab is open' }
+                if (tabId && tabId !== tab.id)
+                    return {
+                        ok: false,
+                        error: tabs().some(t => t.id === tabId)
+                            ? `tab "${tabId}" is not the active tab — run \`bismuth app focus ${tabId}\` first`
+                            : `no tab "${tabId}"`,
+                    }
+                const id = leafId ?? tab.focusId
+                const leaf = leaves(tab.root).find(l => l.id === id)
+                if (!leaf)
+                    return {
+                        ok: false,
+                        error: `no pane "${id}" in the active tab`,
+                    }
+                const pane = previewPane(leaf.id)
+                if (!pane)
+                    return {
+                        ok: false,
+                        error: `pane ${leaf.id} is not a pdf or image preview`,
+                    }
+                const refused = applyZoomOp(pane, op)
+                if (refused) return { ok: false, error: refused }
+                return { ok: true, result: pane.state() }
             },
             runCommand: async ({ id }) => {
                 if (UI_CONTROL_BLOCKLIST.includes(id))
