@@ -171,3 +171,40 @@ export const Embeds: Story = {
         await expect(firstLine.innerText).not.toContain('^own-block')
     },
 }
+
+/** A ```mermaid fence in a message draws as its diagram, as it does in a note. Read-only: a
+ *  double-click never reveals the source. */
+export const Diagram: Story = {
+    render: () => (
+        <div style={{ width: '520px', 'padding-left': '40px' }}>
+            <NoteProse
+                text={[
+                    'Here is how the request flows:',
+                    '',
+                    '```mermaid',
+                    'sequenceDiagram',
+                    '    participant you',
+                    '    participant daemon',
+                    '    you->>daemon: ask a question',
+                    '    daemon-->>you: answer with links',
+                    '```',
+                    '',
+                    'Ask if you want the error path too.',
+                ].join('\n')}
+                foldKey="story:note-prose-diagram"
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        const block = () => canvasElement.querySelector<HTMLElement>('[data-mermaid-block]')
+        await waitFor(() => expect(block()?.querySelector('svg')).toBeTruthy(), { timeout: 8000 })
+        await userEvent.dblClick(block()!)
+        await expect(block()).not.toBeNull()
+        await expect(canvasElement.textContent).not.toContain('```mermaid')
+        // Leave the story at rest: no word selected by the double-click, no focus ring.
+        window.getSelection()?.removeAllRanges()
+        ;(document.activeElement as HTMLElement | null)?.blur()
+    },
+}
+

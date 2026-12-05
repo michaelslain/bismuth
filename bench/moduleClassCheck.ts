@@ -474,8 +474,10 @@ for (const [mod] of moduleClasses)
 /** Literal class attributes the Solid compiler wrote into a template: `class=foo` (single, unquoted
  *  — Solid's own output shape) and `class="a b"` (multiple). Both appear in this repo's real bundle.
  *  Every JS chunk is scanned, vendor ones included; that is safe only because the names compared
- *  against it are module-owned AND not declared by any global stylesheet. */
-const CLASS_ATTR = /class=(?:"([^"\\]{0,200}?)"|([A-Za-z0-9_:.-]+))/g
+ *  against it are module-owned AND not declared by any global stylesheet. An attribute always
+ *  follows whitespace inside its tag (`<span class=x>`); a vendor's JS property write such as
+ *  mermaid's `r.class="note"` follows a `.` and is not one. */
+const CLASS_ATTR = /(?<=\s)class=(?:"([^"\\]{0,200}?)"|([A-Za-z0-9_:.-]+))/g
 const literalClasses = new Map<string, Set<string>>() // className -> js chunks
 for (const [file, text] of js) {
     for (const m of text.matchAll(CLASS_ATTR)) {

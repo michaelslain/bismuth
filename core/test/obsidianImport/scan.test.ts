@@ -37,8 +37,8 @@ describe('scanUnconverted', () => {
         const t = one('<% tp.date.now() %>\n')
         expect([t.section, t.detail]).toEqual(['decide', expect.stringContaining('<% tp.date.now() %>')])
     })
-    test('mermaid is left', () => {
-        expect(one('```mermaid\ngraph TD\n```\n').section).toBe('left')
+    test('mermaid draws in Bismuth, so the report names nothing', () => {
+        expect(scan('```mermaid\ngraph TD\n```\n')).toEqual([])
     })
     test('canvas files and embeds', () => {
         const r = scanUnconverted(new Map([['a.md', '![[board.canvas]]\n']]), ctx(['board.canvas', 'a.md']))

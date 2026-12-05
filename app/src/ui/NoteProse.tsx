@@ -1,6 +1,6 @@
 // app/src/ui/NoteProse.tsx — NoteProse.module.css is the ONLY importer.
 // Markdown shown exactly as a note shows it, read-only: a CodeMirror view running the note editor's
-// own reading stack — live preview, math, code blocks, tables, the `button` fence, embeds, task
+// own reading stack — live preview, math, code blocks, tables, the `button` and `mermaid` fences, embeds, task
 // folds and the heading / list fold triangles — fed a string instead of a file. A chat message
 // renders through this, so every rule a note's markdown follows (spacing, fold triangles at every
 // list depth, links) is the note's, not a copy of it.
@@ -28,6 +28,7 @@ import {
     type ButtonBlockHost,
 } from '../editor/buttonBlock'
 import { embedBlock } from '../editor/embedBlock'
+import { mermaidBlock } from '../editor/mermaidBlock'
 import { noteLinkClicks } from '../editor/linkClicks'
 import { fitContentTheme, noteProseTheme } from '../editor/noteProseTheme'
 import { noteNamesFacet } from '../editor/tableState'
@@ -103,6 +104,7 @@ const NoteProse: Component<NoteProseProps> = props => {
                             livePreview: true,
                         }),
                         buttonBlock(),
+                        mermaidBlock(),
                         ...(props.buttons
                             ? [buttonHostFacet.of(props.buttons)]
                             : []),

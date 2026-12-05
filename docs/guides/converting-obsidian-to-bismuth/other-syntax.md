@@ -1,6 +1,6 @@
 # Converting callouts, math, templates and plugin syntax
 
-Callouts, math and core template tokens work in Bismuth as written; Dataview, Templater and Mermaid do not run. `bismuth import obsidian` leaves all of this text untouched and lists each plugin construct in the report, so nothing is silently lost. The vault-wide procedure is in [the conversion guide](../converting-obsidian-to-bismuth.md).
+Callouts, math, Mermaid diagrams and core template tokens work in Bismuth as written; Dataview and Templater do not run. `bismuth import obsidian` leaves all of this text untouched and lists each plugin construct in the report, so nothing is silently lost. The vault-wide procedure is in [the conversion guide](../converting-obsidian-to-bismuth.md).
 
 ## Sources
 
@@ -20,7 +20,7 @@ The table orients you; where a linked live page disagrees, follow the live page 
 | Templater `<% tp.* %>` | plugin | not expanded; stays verbatim | lists each block |
 | daily notes | plugin settings | `dailyNotes:` list | maps them ([vault-and-settings.md](vault-and-settings.md)) |
 | ` ```dataview `, ` ```dataviewjs `, inline `` `= x` `` | plugin | no handler; an ordinary code block | lists each one |
-| ` ```mermaid ` | rendered | no handler; an ordinary code block | lists each one under Left as is |
+| ` ```mermaid ` | rendered | rendered, in the theme's colours ([markdown](../../editor/markdown.md#draw-a-diagram-with-mermaid)) | none |
 | `%%comment%%` | built-in | a [comment](../../editor/comments.md): hidden in the reading view and in html, pdf and png exports, drawn as a numbered `[n]` marker in the editor; `==words==%%comment%%` attaches it to the words | none; the text stays as written |
 | footnotes `[^1]`, `==highlight==` outside cards | built-in | unverified: not documented in `docs/editor/markdown.md` | none; rendering is unverified |
 | `<!-- pagebreak -->` | invisible HTML comment | the PDF/PNG/HTML export slices a page at it | none |
@@ -32,7 +32,7 @@ The table orients you; where a linked live page disagrees, follow the live page 
 | Section | Item |
 |---|---|
 | Needs a decision | a ` ```dataview ` query that is not a simple list, a ` ```dataviewjs ` block, an inline `` `= x` `` expression, a Templater `<% %>` block, a community plugin the command does not know |
-| Left as is | a simple Dataview `LIST` or `TABLE ... FROM` query, a Mermaid diagram, a custom callout type, one line per template file in the Templater or core Templates folder (its tags stay code until Templater runs it) |
+| Left as is | a simple Dataview `LIST` or `TABLE ... FROM` query, a custom callout type, one line per template file in the Templater or core Templates folder (its tags stay code until Templater runs it) |
 
 The command knows `obsidian-tasks-plugin`, `obsidian-spaced-repetition`, `dataview`, `templater-obsidian`, `obsidian-excalidraw-plugin` and `obsidian-icon-folder`; every other plugin in `community-plugins.json` is listed under the area `plugins`.
 
@@ -47,10 +47,10 @@ Never delete plugin syntax. Each item quotes the first line of what it found.
 
 ## Lossy
 
-- Dataview queries stop being live, Templater code stops expanding, and Mermaid diagrams show as code.
+- Dataview queries stop being live, and Templater code stops expanding.
 - Custom callout styling, CSS snippets and plugin-provided syntax.
 
 ## Validate
 
-- `grep -rlE --include='*.md' '^[[:space:]]*```(dataview|dataviewjs|mermaid)' "$OUT"` lists the files the report names under `queries` and Left as is.
+- `grep -rlE --include='*.md' '^[[:space:]]*```(dataview|dataviewjs)' "$OUT"` lists the files the report names under `queries` and Left as is.
 - The report has an entry for every plugin in `community-plugins.json` that the command does not know.

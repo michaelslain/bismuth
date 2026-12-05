@@ -21,6 +21,7 @@ import {
     type CalloutHeader,
 } from '../callout'
 import { renderNoteBody, renderInline } from '../../bases/markdown'
+import { drawDiagrams } from '../drawDiagrams'
 import { sanitizeHtml } from '../../sanitizeHtml'
 import { scanCalloutLineBlocks, calloutBlocksInRange } from '../blockRegions'
 import { blockHeightKey, estimateBlockHeight } from '../blockHeights'
@@ -86,6 +87,7 @@ export const activeCalloutField = StateField.define<readonly number[]>({
 
 type CalloutWrap = HTMLElement & {
     _untype?: () => void
+    _undraw?: () => void
     _uncopy?: () => void
 }
 
@@ -171,6 +173,7 @@ class CalloutWidget extends WidgetType {
             renderCalloutHtml(this.header, bodyHtml, titleHtml),
         )
         ;(wrap as CalloutWrap)._untype = typeCalloutTables(wrap)
+        ;(wrap as CalloutWrap)._undraw = drawDiagrams(wrap)
         // The title row carries the block copy button at its right end, the one a code block's
         // header and a quote wear; it copies the body without its `>` markers, not the title line.
         // Its click cancels its default, so a foldable callout's <summary> does not toggle.
@@ -190,6 +193,7 @@ class CalloutWidget extends WidgetType {
 
     destroy(dom: HTMLElement): void {
         ;(dom as CalloutWrap)._untype?.()
+        ;(dom as CalloutWrap)._undraw?.()
         ;(dom as CalloutWrap)._uncopy?.()
     }
 

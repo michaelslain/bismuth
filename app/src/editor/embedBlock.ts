@@ -27,6 +27,7 @@ import { stripFrontmatter } from '../bases/cardBodySplit'
 import { MONO_FONT } from './livePreview'
 import { mountSolid, disposeSolid } from './solidWidget'
 import { typeTables } from '../ui/table/typeTables'
+import { drawDiagrams } from './drawDiagrams'
 import PdfEmbed from './PdfEmbed'
 import {
     type EmbedKind,
@@ -311,9 +312,14 @@ class EmbedWidget extends WidgetType {
                     return
                 }
                 bodyEl.innerHTML = renderMarkdown(part) // trusted vault content
-                // its tables are the typed Bismuth table; destroy() disposes them like a Solid face
-                ;(wrap as HTMLElement & { __dispose?: () => void }).__dispose =
-                    typeTables(bodyEl)
+                // its tables are the typed Bismuth table and its ```mermaid fences are drawn;
+                // destroy() disposes both like a Solid face
+                const untype = typeTables(bodyEl)
+                const undraw = drawDiagrams(bodyEl)
+                ;(wrap as HTMLElement & { __dispose?: () => void }).__dispose = () => {
+                    untype()
+                    undraw()
+                }
             })
             .catch(() => this.fail(wrap, `failed to load: ${target}`))
     }

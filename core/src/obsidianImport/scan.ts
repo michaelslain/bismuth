@@ -67,8 +67,6 @@ export function scanUnconverted(files: VaultText, ctx: ImportContext): ReportIte
                 else push('decide', 'queries', path, `dataview query is not live in Bismuth: ${first}`)
             } else if (lang === 'dataviewjs')
                 push('decide', 'queries', path, `dataviewjs block does not run in Bismuth: ${first}`)
-            else if (lang === 'mermaid')
-                push('left', 'syntax', path, `mermaid diagram shows as code: ${first}`)
         }
 
         lines.forEach((line, i) => {

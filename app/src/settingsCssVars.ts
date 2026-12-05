@@ -17,6 +17,7 @@ import { resolveAppearance, semanticTokens, shadowTokens } from './themes'
 import { refreshAsciiGlyphTiles } from './ui/ascii/asciiGlyphTiles'
 import { overrideVars } from './effectiveTokens'
 import { customThemeOverrides } from './customThemes'
+import { bumpThemeEpoch } from './themeEpoch'
 
 /** Pure: the full `{ "--var": "value" }` map for the given settings. DOM-free + testable.
  *  The color tokens (--bg/--fg/--border/--panel/--text-muted/surfaces/etc.) all come from
@@ -287,4 +288,6 @@ export function setCssVars(vars: Record<string, string>): void {
     // the typed grid's glyph mask tiles are drawn in the UI font at its size: re-rasterise if
     // either just changed (a no-op, after one cheap read, when nothing in its key did)
     refreshAsciiGlyphTiles()
+    // surfaces that bake token values into their output (mermaid diagrams) redraw
+    bumpThemeEpoch()
 }

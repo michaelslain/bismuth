@@ -4,6 +4,7 @@ import { propertyType } from '../../../core/src/bases/properties'
 import type { BaseConfig, Row } from '../../../core/src/bases/types'
 import { renderInline, renderMarkdown } from './markdown'
 import { createTypedTables } from '../ui/table/typeTables'
+import { createDrawnDiagrams } from '../editor/drawDiagrams'
 import { formatNumberDisplay } from './numberFormat'
 import { multiselectValues, propertyEditKind } from './propertyEdit'
 import { rowSchema } from '../propertyRegistry'
@@ -113,7 +114,10 @@ const PropertyDisplay: Component<PropertyDisplayProps> = props => {
                     register="prose"
                     size="inherit"
                     class={styles.markdown}
-                    ref={el => createTypedTables(() => el, () => src)}
+                    ref={el => {
+                        createTypedTables(() => el, () => src)
+                        createDrawnDiagrams(() => el, () => src)
+                    }}
                     innerHTML={renderMarkdown(src)}
                 />
             )

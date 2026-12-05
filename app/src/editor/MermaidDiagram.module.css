@@ -1,0 +1,36 @@
+/* MermaidDiagram.module.css — MermaidDiagram.tsx is the ONLY importer. */
+
+/* Left on the text column, at the diagram's natural width, shrunk to fit a narrower pane (mermaid
+   sets the SVG's own max-width to its natural width and its width to 100%) down to the min-width
+   MermaidDiagram.tsx floors it at; past that the block scrolls sideways. */
+.diagram {
+    max-width: 100%;
+}
+
+.svg {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.svg :global(svg) {
+    display: block;
+    height: auto;
+}
+
+.source {
+    color: var(--text-muted);
+}
+
+.error {
+    margin-top: var(--sp-2);
+    /* mechanism, not prose: mono even inside a note's serif body */
+    font-family: var(--ui-font-stack);
+}
+
+.placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+}

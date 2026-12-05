@@ -286,15 +286,31 @@ function imagesOutsideCode(src: string): string {
     return unmaskCode(imageEmbedsToImgs(masked), codes)
 }
 
+// ── ```mermaid fences ─────────────────────────────────────────────────────────────────────────
+// A mermaid fence renders as marked's ordinary code block, its `<pre>` marked `data-bismuth-mermaid`.
+// A surface with a DOM draws the diagram over it (editor/drawDiagrams.ts on card faces,
+// transclusion, callouts; export/exporters.ts in an exported document); one without (the cli's
+// headless export) keeps the source as code. Drawing needs mermaid, which is large and loads on
+// first use, so this module only marks the block and never imports it.
+const MERMAID_PRE_RE = /<pre><code class="language-mermaid">/g
+function markMermaidBlocks(html: string): string {
+    return html.replace(
+        MERMAID_PRE_RE,
+        '<pre data-bismuth-mermaid=""><code class="language-mermaid">',
+    )
+}
+
 /** Render a markdown string to sanitized HTML (synchronous). */
 export function renderMarkdown(src: string): string {
     return sanitizeHtml(
-        marked.parse(
-            iridescentBismuth(
-                imagesOutsideCode(pageBreaksToDivs(stripComments(src ?? ''))),
-            ),
-            { async: false },
-        ) as string,
+        markMermaidBlocks(
+            marked.parse(
+                iridescentBismuth(
+                    imagesOutsideCode(pageBreaksToDivs(stripComments(src ?? ''))),
+                ),
+                { async: false },
+            ) as string,
+        ),
     )
 }
 

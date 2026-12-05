@@ -1,0 +1,28 @@
+/* LoadingDots.module.css — LoadingDots.tsx is the ONLY importer. */
+
+.dots {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-3);
+}
+
+/* Each dot is a round mark in the text colour, dim, and lit for its third of the cycle. */
+.dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.25;
+    animation: dot-step 1.2s step-end infinite;
+}
+.dot:nth-child(2) { animation-delay: 0.4s; }
+.dot:nth-child(3) { animation-delay: 0.8s; }
+
+@keyframes dot-step {
+    0% { opacity: 1; }
+    33% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dot { animation: none; opacity: 1; }
+}

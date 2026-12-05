@@ -5,6 +5,7 @@ import EmptyState from '../ui/EmptyState'
 import Text from '../ui/Text'
 import { renderMarkdown } from './markdown'
 import { createTypedTables } from '../ui/table/typeTables'
+import { createDrawnDiagrams } from '../editor/drawDiagrams'
 import { SEPARATORS, type ParsedCard } from './cardsEdit'
 import { plural } from '../plural'
 import styles from './BulkCardsEditor.module.css'
@@ -117,12 +118,16 @@ const BulkCardsEditor: Component<BulkCardsEditorProps> = props => (
                                         >
                                             <div
                                                 class={styles['cards-pf']}
-                                                ref={el =>
+                                                ref={el => {
                                                     createTypedTables(
                                                         () => el,
                                                         () => c.front,
                                                     )
-                                                }
+                                                    createDrawnDiagrams(
+                                                        () => el,
+                                                        () => c.front,
+                                                    )
+                                                }}
                                                 innerHTML={renderMarkdown(c.front)}
                                             />
                                         </Show>
@@ -142,12 +147,16 @@ const BulkCardsEditor: Component<BulkCardsEditorProps> = props => (
                                         >
                                             <div
                                                 class={styles['cards-pb']}
-                                                ref={el =>
+                                                ref={el => {
                                                     createTypedTables(
                                                         () => el,
                                                         () => c.back,
                                                     )
-                                                }
+                                                    createDrawnDiagrams(
+                                                        () => el,
+                                                        () => c.back,
+                                                    )
+                                                }}
                                                 innerHTML={renderMarkdown(c.back)}
                                             />
                                         </Show>

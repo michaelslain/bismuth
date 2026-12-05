@@ -21,8 +21,9 @@ const CONFIG = {
     USE_PROFILES: { html: true, mathMl: true, svg: true },
     // Allow `<a target="_blank">` (DOMPurify drops unknown attrs otherwise). `data-bismuth-buttons`
     // is the ```button placeholder renderNoteBody emits (chat bubbles mount a live row over it);
+    // `data-bismuth-mermaid` marks a ```mermaid code block a surface draws over (bases/markdown.ts).
     // data-* is allowed by default, listed so the dependency is explicit.
-    ADD_ATTR: ['target', 'data-bismuth-buttons'],
+    ADD_ATTR: ['target', 'data-bismuth-buttons', 'data-bismuth-mermaid'],
 }
 
 // DOMPurify's default export is a ready instance in the browser (window present

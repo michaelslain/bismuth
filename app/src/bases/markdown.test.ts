@@ -399,3 +399,20 @@ describe('renderNoteBody — button fences', () => {
         expect(renderNoteBody(src)).not.toContain('data-bismuth-buttons')
     })
 })
+
+describe('renderMarkdown — mermaid fences', () => {
+    test('a mermaid fence is a code block marked for drawing, its source intact', () => {
+        const html = renderMarkdown('```mermaid\ngraph TD\n  a --> b\n```\n')
+        expect(html).toContain('<pre data-bismuth-mermaid=""><code class="language-mermaid">')
+        expect(html).toContain('a --&gt; b')
+    })
+    test('other fences are not marked', () => {
+        expect(renderMarkdown('```js\nx()\n```\n')).not.toContain('data-bismuth-mermaid')
+    })
+    test('a note body keeps wikilinks and tags out of the diagram source', () => {
+        const html = renderNoteBody('```mermaid\ngraph TD\n  a[[x]] --> b #tag\n```\n')
+        expect(html).toContain('data-bismuth-mermaid')
+        expect(html).not.toContain('bismuth-wikilink')
+        expect(html).not.toContain('bismuth-tag')
+    })
+})

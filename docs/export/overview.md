@@ -140,7 +140,7 @@ The pane (`ExportView.tsx`) and the command (`cli/src/commands/export.ts`) call 
 - `renderPreview(path, format, deps, theme, opts)` computes only what the pane shows. It never produces export bytes, so flipping options is instant.
 - `renderExport(path, format, deps, theme, opts)` returns `{ bytes, mime, filename }`, plus `files` when a note splits into several PNGs.
 
-`ExportDeps` carries `read`, `resolveRows`, `htmlToPdf`, `htmlToPng`, `drawingToPng`, `katexCss`, `docFontCss` and `typeTables`. The pane resolves the format list with `formatsFor()` and `formatsForOptions()` in `formats.ts`, and defaults the format with `defaultFormat()` in `formats.ts` and the mode with `defaultModeForView()` in `options.ts`. The pane's `writes …` line and `renderExport` both name output files through `exportFilenames()` in `formats.ts`, so the line never promises a name the export does not write.
+`ExportDeps` carries `read`, `resolveRows`, `htmlToPdf`, `htmlToPng`, `drawingToPng`, `katexCss`, `docFontCss`, `typeTables` and, from the app only, `drawDiagrams` (`export/exportDiagrams.ts`), which draws each ` ```mermaid ` block to SVG in the export palette before the tables are typed. The pane resolves the format list with `formatsFor()` and `formatsForOptions()` in `formats.ts`, and defaults the format with `defaultFormat()` in `formats.ts` and the mode with `defaultModeForView()` in `options.ts`. The pane's `writes …` line and `renderExport` both name output files through `exportFilenames()` in `formats.ts`, so the line never promises a name the export does not write.
 
 ### Add a format or a file kind
 

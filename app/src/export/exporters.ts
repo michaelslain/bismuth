@@ -118,18 +118,37 @@ async function bodyHtml(
 // shared cell rules, column alignment), with the CSS that paints them for the document's head. The
 // typing mounts the app's own table component, so it is a dep the app supplies; a headless caller
 // (the cli) leaves it out and its tables keep the bordered fallback in htmlTemplate.ts. A typer
-// that fails falls back the same way, so a table costs its typing, never the export.
+// that fails falls back the same way, so a table costs its typing, never the export. Its
+// ```mermaid blocks are drawn first (drawnDiagrams), so every rendered note body passes through both.
 async function typedTables(
-    html: string,
+    rendered: string,
     deps: ExportDeps,
     palette: ThemePalette,
 ): Promise<{ html: string; css: string }> {
+    const html = await drawnDiagrams(rendered, deps, palette)
     if (!deps.typeTables) return { html, css: '' }
     try {
         return await deps.typeTables(html, palette)
     } catch (err) {
         console.warn('export: table typing failed, tables keep the bordered fallback', err)
         return { html, css: '' }
+    }
+}
+
+// A note's ```mermaid blocks drawn as SVG, through the dep the app supplies; a headless caller has
+// none and the blocks stay code. A draw that fails keeps the code the same way, so a diagram costs
+// its drawing, never the export.
+async function drawnDiagrams(
+    html: string,
+    deps: ExportDeps,
+    palette: ThemePalette,
+): Promise<string> {
+    if (!deps.drawDiagrams) return html
+    try {
+        return await deps.drawDiagrams(html, palette)
+    } catch (err) {
+        console.warn('export: diagram drawing failed, diagrams stay code', err)
+        return html
     }
 }
 

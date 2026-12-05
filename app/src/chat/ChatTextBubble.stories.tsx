@@ -112,6 +112,63 @@ export const CodeFence: Story = {
     },
 }
 
+const diagramOpen = [
+    'Here is how a question reaches your notes:',
+    '',
+    '```mermaid',
+    'sequenceDiagram',
+    '    participant you',
+    '    participant daemon',
+    '    participant vault',
+    '    you->>daemon: ask a question',
+    '    daemon->>vault: search notes',
+    '    vault-->>daemon: matching notes',
+    '    daemon-->>you: answer with links',
+].join('\n')
+const diagramText = `${diagramOpen}\n\`\`\`\n\nAsk if you want the error path too.`
+
+/** A ```mermaid fence in a reply draws as its diagram, as it does in a note. */
+export const Diagram: Story = {
+    render: () => (
+        <div style={{ width: '520px' }}>
+            <ChatTextBubble text={diagramText} role="assistant" />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        await waitFor(
+            () => expect(canvasElement.querySelector('[data-mermaid-block] svg')).not.toBeNull(),
+            { timeout: 8000 },
+        )
+        await expect(canvasElement.textContent).not.toContain('```mermaid')
+    },
+}
+
+/** A reply still streaming its fence shows the source as code; it draws once the fence closes.
+ *  `[ finish reply ]` appends the closing fence, as the stream's last chunk would. */
+export const DiagramStreaming: Story = {
+    render: () => {
+        const [text, setText] = createSignal(diagramOpen)
+        return (
+            <div style={{ width: '520px' }}>
+                <TextButton onClick={() => setText(diagramText)}>finish reply</TextButton>
+                <ChatTextBubble text={text()} role="assistant" />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await noteProseReady(canvasElement)
+        await expect(canvasElement.querySelector('[data-mermaid-block]')).toBeNull()
+        await expect(canvasElement.textContent).toContain('sequenceDiagram')
+        await userEvent.click(canvas.getByRole('button', { name: /finish reply/ }))
+        await waitFor(
+            () => expect(canvasElement.querySelector('[data-mermaid-block] svg')).not.toBeNull(),
+            { timeout: 8000 },
+        )
+    },
+}
+
 const quoteText = [
     'From the design notes:',
     '',
