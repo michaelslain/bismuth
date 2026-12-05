@@ -210,7 +210,12 @@ export function StatusBar(props: {
     // --rule-soft hairline on its TOP edge, so its text starts on the same x as the top strip and
     // the toolbars above it. It used to hand-write a 16px inset, a second left axis in the column.
     return (
-        <Band compact rule="top" class={styles['status-bar']}>
+        <Band
+            compact
+            rule="top"
+            class={styles['status-bar']}
+            data-status-bar=""
+        >
             <Index each={segments().filter(s => s.align === 'left')}>
                 {renderSegment}
             </Index>

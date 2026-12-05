@@ -17,7 +17,11 @@ import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import { flushEditorByPath } from '../editorRegistry'
 import QuickAsk from './QuickAsk'
-import { applyMessage, QUICK_ASK_INSTRUCTION } from './quickAskLogic'
+import {
+    applyMessage,
+    QUICK_ASK_INSTRUCTION,
+    type QuickAskPlacement,
+} from './quickAskLogic'
 import {
     closeQuickAsk,
     handOffQuickAsk,
@@ -30,6 +34,8 @@ import {
 
 export type QuickAskHostProps = {
     daemonEnabled: boolean
+    /** Where the popover opens (`chat.quickAskPlacement`). Default `caret`. */
+    placement?: QuickAskPlacement
     onOpenChat: (chatId: string) => void
     noteNames: () => NoteCandidate[]
     memoryNames: () => MemoryCandidate[]
@@ -145,6 +151,7 @@ const QuickAskHost: Component<QuickAskHostProps> = props => {
                         <QuickAsk
                             {...{ anchor, chatId, onOpenInChat }}
                             session={session()}
+                            placement={props.placement}
                             daemonEnabled={props.daemonEnabled}
                             name={props.daemonEnabled ? daemonName() : 'chat'}
                             noteNames={props.noteNames}

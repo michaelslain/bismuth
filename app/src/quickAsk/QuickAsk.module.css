@@ -60,3 +60,10 @@
     flex-direction: column;
     gap: var(--sp-3);
 }
+
+/* The corner popover is attached: flush against the window's right edge and the status bar's top
+   hairline, so it carries a hairline only on the two edges that face the app. */
+.quick-ask.attached {
+    border-right-width: 0;
+    border-bottom-width: 0;
+}

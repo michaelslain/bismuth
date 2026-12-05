@@ -383,6 +383,7 @@ Chat tabs. There is no `chat.computerUse` setting; whether a backend can drive C
 | `provider` | enum | `auto` | `auto`, or a backend id | Default agent backend for a new chat tab. |
 | `presets` | list of object | `[]` | | Saved provider, model and effort combinations for the model dialog. |
 | `mutedMcpServers` | list of string | `[]` | MCP server names | Servers the chat's `N mcp servers down` warning ignores. |
+| `quickAskPlacement` | enum | `corner` | `corner`, `center`, `caret` | Where the quick ask (`Mod+K`) opens: attached to the bottom-right corner, where the command palette opens, or beside the caret. See [quick ask](../chat/overview.md#how-do-i-ask-a-quick-question). |
 | `opencodeServers` | list of object | `[]` | | Local model servers saved from the chat's provider manager, added to opencode chats as providers. Never written to opencode's own config. |
 
 `auto` runs the first agent whose CLI is installed on this machine, in the catalog's auto order. With none installed, the chat shows its setup screen. A named backend is never swapped for another. The chat header's picker overrides `provider` for that tab, and the pick is remembered per tab.

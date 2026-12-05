@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import {
     applyMessage,
+    CENTER_MAX_WIDTH,
+    CORNER_MAX_WIDTH,
+    enterKeyframes,
+    exitKeyframes,
     faceMood,
+    growKeyframes,
+    tokenMs,
+    windowPlacement,
     forgetQuickChatEntry,
     isClick,
     popoverPlacement,
@@ -243,5 +250,94 @@ describe('sendWhenOpen', () => {
         sendWhenOpen(f.target, 'hi', () => true, f.schedule)
         drain(f.queue)
         expect(f.stats().sends).toBe(1)
+    })
+})
+
+describe('windowPlacement', () => {
+    const viewport = { width: 1400, height: 900 }
+
+    test('corner is attached: flush right, its bottom edge on the status bar', () => {
+        const p = windowPlacement({ placement: 'corner', viewport, bottomInset: 24 })
+        expect(p).toEqual({
+            left: 1400 - CORNER_MAX_WIDTH,
+            bottom: 24,
+            width: CORNER_MAX_WIDTH,
+            maxHeight: 630,
+        })
+    })
+
+    test('corner never grows past the room above the status bar', () => {
+        const p = windowPlacement({
+            placement: 'corner',
+            viewport: { width: 300, height: 200 },
+            bottomInset: 24,
+        })
+        expect(p.width).toBe(300)
+        expect(p.left).toBe(0)
+        expect(p.maxHeight).toBe(140)
+    })
+
+    test('center takes the palette width, centred, top on the 20% line', () => {
+        const p = windowPlacement({ placement: 'center', viewport })
+        expect(p).toEqual({
+            left: (1400 - CENTER_MAX_WIDTH) / 2,
+            top: 180,
+            width: CENTER_MAX_WIDTH,
+            maxHeight: 540,
+        })
+    })
+
+    test('center narrows on a narrow window', () => {
+        const p = windowPlacement({
+            placement: 'center',
+            viewport: { width: 500, height: 900 },
+        })
+        expect(p.width).toBe(450)
+        expect(p.left).toBe(25)
+    })
+})
+
+describe('tokenMs', () => {
+    test('reads plain and motion-scaled durations', () => {
+        expect(tokenMs('260ms', 0)).toBe(260)
+        expect(tokenMs(' 0.14s ', 0)).toBe(140)
+        expect(tokenMs('calc(260ms * 1)', 0)).toBe(260)
+        expect(tokenMs('calc(120ms * 0.5)', 0)).toBe(60)
+    })
+
+    test('motion off reads as zero; unreadable falls back', () => {
+        expect(tokenMs('calc(260ms * 0)', 99)).toBe(0)
+        expect(tokenMs('', 99)).toBe(99)
+        expect(tokenMs('var(--x)', 99)).toBe(99)
+    })
+})
+
+describe('motion keyframes', () => {
+    test('the corner rises out of the status bar edge, shown only above it', () => {
+        expect(enterKeyframes('corner')).toEqual([
+            { transform: 'translateY(100%)', clipPath: 'inset(0 0 100% 0)' },
+            { transform: 'translateY(0)', clipPath: 'inset(0 0 0 0)' },
+        ])
+    })
+
+    test('the other placements fade in, and close is open played back', () => {
+        expect(enterKeyframes('center')[0]).toMatchObject({ opacity: 0 })
+        expect(exitKeyframes('center')).toEqual(
+            [...enterKeyframes('center')].reverse(),
+        )
+        expect(exitKeyframes('corner')[1]).toMatchObject({
+            transform: 'translateY(100%)',
+        })
+    })
+
+    test('growth reveals the new part from the growing edge; no growth, no motion', () => {
+        expect(growKeyframes(40, 'top')[0]).toEqual({
+            clipPath: 'inset(40px 0 0 0)',
+        })
+        expect(growKeyframes(40, 'bottom')[0]).toEqual({
+            clipPath: 'inset(0 0 40px 0)',
+        })
+        expect(growKeyframes(0, 'top')).toEqual([])
+        expect(growKeyframes(-30, 'bottom')).toEqual([])
     })
 })

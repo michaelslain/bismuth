@@ -184,7 +184,7 @@ Notes on individual commands:
 - `archive-tasks` and `archive-all-tasks`. They permanently remove completed and cancelled tasks, from the active note or from every note.
 - `detect-ai`. It estimates how AI-generated the active page reads and shows the score in a toast. The detector runs on your device with no network call, other than a one-time model download of about 34 MB on first use. It needs at least 40 words of prose.
   It was trained on a corpus without Claude text, so treat the score as a rough hint and not as proof.
-- `quick-ask`. It opens the [quick ask popover](../chat/overview.md#how-do-i-ask-a-quick-question), the same as its `Mod+K` shortcut, anchored at the caret in a note or at the top of another pane. It only opens the popover, so it counts as a dialog command. App control refuses it, because opening it starts or resumes a live agent session.
+- `quick-ask`. It opens the [quick ask popover](../chat/overview.md#how-do-i-ask-a-quick-question), the same as its `Mod+K` shortcut, where `chat.quickAskPlacement` puts it. It only opens the popover, so it counts as a dialog command. App control refuses it, because opening it starts or resumes a live agent session.
 - `emoji-library`. It opens the emoji picker and inserts your pick at the cursor of the focused note.
 - `edit-dictionary`. It opens the list of words you added to the spellcheck dictionary, so you can remove them.
 - `add-comment`. It opens a [comment](../editor/comments.md) card on the focused note's selection, or at its caret, and you write the comment. Its default shortcut is `Mod+Alt+M`.

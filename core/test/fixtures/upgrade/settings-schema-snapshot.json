@@ -2366,6 +2366,20 @@
     "max": null,
     "required": false
   },
+  "chat.quickAskPlacement": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "caret",
+        "center",
+        "corner"
+      ]
+    },
+    "default": "corner",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "chatVisibility": {
     "type": {
       "kind": "object"

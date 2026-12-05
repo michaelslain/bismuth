@@ -152,6 +152,113 @@ export function popoverPlacement(input: {
     }
 }
 
+/** Where the popover opens. `caret`: beside the caret in a note, at the top of any other pane
+ *  (`popoverPlacement`). `center`: the command palette's place, centred in the window. `corner`: the
+ *  window's bottom-right corner, growing upward. */
+export type QuickAskPlacement = 'caret' | 'center' | 'corner'
+
+/** The command palette's widest, px, and its share of the window width — the centred popover takes
+ *  the palette's width so the two read as one family. */
+export const CENTER_MAX_WIDTH = 600
+export const CENTER_WIDTH_SHARE = 0.9
+/** The palette's tallest is 60% of the window, centred: so it spans 20%..80%. The centred popover
+ *  pins its top at that 20% line and grows down to the 80% line, so a growing reply never moves its
+ *  top edge. */
+export const CENTER_TOP_SHARE = 0.2
+export const CENTER_HEIGHT_SHARE = 0.6
+/** The corner popover's widest, px. */
+export const CORNER_MAX_WIDTH = 420
+/** The corner popover's tallest, as a share of the window height. */
+export const CORNER_HEIGHT_SHARE = 0.7
+
+/** Position for the window-anchored placements (`center`, `corner`), in viewport coordinates.
+ *  `bottomInset` is what the window's bottom edge loses to chrome (the status bar). The corner
+ *  popover is ATTACHED: flush against the window's right edge and the top of the status bar, with
+ *  its bottom edge pinned (`bottom`), so it grows upward with no position to recompute. */
+export function windowPlacement(input: {
+    placement: 'center' | 'corner'
+    viewport: { width: number; height: number }
+    bottomInset?: number
+}):
+    | { left: number; top: number; width: number; maxHeight: number }
+    | { left: number; bottom: number; width: number; maxHeight: number } {
+    const { viewport } = input
+    if (input.placement === 'center') {
+        const width = Math.min(
+            CENTER_MAX_WIDTH,
+            viewport.width * CENTER_WIDTH_SHARE,
+            Math.max(0, viewport.width - PANE_INSET * 2),
+        )
+        return {
+            left: (viewport.width - width) / 2,
+            top: Math.round(viewport.height * CENTER_TOP_SHARE),
+            width,
+            maxHeight: Math.round(viewport.height * CENTER_HEIGHT_SHARE),
+        }
+    }
+    const width = Math.min(CORNER_MAX_WIDTH, viewport.width)
+    const bottom = input.bottomInset ?? 0
+    return {
+        left: viewport.width - width,
+        bottom,
+        width,
+        maxHeight: Math.max(
+            0,
+            Math.min(
+                Math.round(viewport.height * CORNER_HEIGHT_SHARE),
+                viewport.height - bottom,
+            ),
+        ),
+    }
+}
+
+/** A motion token's value in ms. Custom properties come back from getComputedStyle with `var()`
+ *  substituted but `calc()` unevaluated, so the app's `calc(260ms * var(--motion-scale))` reads as
+ *  `calc(260ms * 1)`; plain `260ms` / `0.26s` read too. `fallback` when unreadable. */
+export function tokenMs(value: string, fallback: number): number {
+    const v = value.trim()
+    const unit = (n: string, u: string) =>
+        u === 's' ? parseFloat(n) * 1000 : parseFloat(n)
+    const plain = /^([\d.]+)(ms|s)$/.exec(v)
+    if (plain) return unit(plain[1], plain[2])
+    const scaled = /^calc\(\s*([\d.]+)(ms|s)\s*\*\s*([\d.]+)\s*\)$/.exec(v)
+    if (scaled) return unit(scaled[1], scaled[2]) * parseFloat(scaled[3])
+    return fallback
+}
+
+/** Which way the popover grows as a reply streams: the corner pins its bottom edge, so it grows
+ *  up; every other placement pins its top edge and grows down (`caret` above the caret line is
+ *  the one exception, handled by the caller from popoverPlacement's `side`). */
+export type GrowEdge = 'top' | 'bottom'
+
+/** The open animation, from the popover's rest: the corner rises out of the status bar's edge,
+ *  shown only above that edge; the others drop the last few px into place while fading in. */
+export function enterKeyframes(placement: QuickAskPlacement): Keyframe[] {
+    if (placement === 'corner')
+        return [
+            { transform: 'translateY(100%)', clipPath: 'inset(0 0 100% 0)' },
+            { transform: 'translateY(0)', clipPath: 'inset(0 0 0 0)' },
+        ]
+    return [
+        { opacity: 0, transform: 'translateY(-6px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+    ]
+}
+
+/** The close animation: the open one played back. */
+export function exitKeyframes(placement: QuickAskPlacement): Keyframe[] {
+    return [...enterKeyframes(placement)].reverse()
+}
+
+/** Growing by `delta` px: the new part starts clipped away on the growing edge and is revealed, so
+ *  the box's edge glides out instead of jumping a line at a time. Empty for no growth. */
+export function growKeyframes(delta: number, edge: GrowEdge): Keyframe[] {
+    if (delta <= 0) return []
+    const from =
+        edge === 'top' ? `inset(${delta}px 0 0 0)` : `inset(0 0 ${delta}px 0)`
+    return [{ clipPath: from }, { clipPath: 'inset(0 0 0 0)' }]
+}
+
 export type SendTarget = {
     setDraft: (v: string) => void
     send: () => void

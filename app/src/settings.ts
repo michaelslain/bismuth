@@ -168,6 +168,7 @@ export interface Settings {
         provider: string // default provider for NEW chats: "claude" | "opencode"
         presets: ChatPreset[] // saved provider + model + effort combos (chat/chatPresets.ts)
         mutedMcpServers: string[] // MCP servers the header's down warning ignores (chat/mcpWarning.ts)
+        quickAskPlacement: 'corner' | 'center' | 'caret' // where Mod+K's quick ask opens (quickAsk/quickAskLogic.ts)
         opencodeServers: { id: string; name: string; url: string; apiKey: string }[] // local model servers saved from the provider manager
     }
     transcription: {

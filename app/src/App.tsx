@@ -3591,6 +3591,7 @@ export default function App() {
                     <GalleryHost />
                     <QuickAskHost
                         daemonEnabled={settings.daemon.enabled}
+                        placement={settings.chat.quickAskPlacement}
                         onOpenChat={openChatInTab}
                         noteNames={noteCandidates}
                         memoryNames={memoryCandidates}

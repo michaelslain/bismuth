@@ -40,6 +40,13 @@ import {
     isClick,
     popoverPlacement,
     popoverWidth,
+    windowPlacement,
+    enterKeyframes,
+    exitKeyframes,
+    growKeyframes,
+    tokenMs,
+    type GrowEdge,
+    type QuickAskPlacement,
 } from './quickAskLogic'
 import styles from './QuickAsk.module.css'
 
@@ -62,6 +69,9 @@ export type QuickAskProps = {
     onApply?: (e: MouseEvent) => void
     onOpenInChat: () => void
     onClose: () => void
+    /** Where it opens: beside the caret (default), centred like the command palette, or in the
+     *  window's bottom-right corner. The anchor still keys the chat and owns outside clicks. */
+    placement?: QuickAskPlacement
     class?: string
 }
 
@@ -121,6 +131,31 @@ function layerOf(el: Node | null): Node | null {
     return n && n.parentNode === document.body ? n : null
 }
 
+/** A motion token's duration on `el`, 0 when the person asked for reduced motion (the app's
+ *  `--motion-scale: 0` reads as 0 already). */
+function motionMs(el: Element, token: string, fallback: number): number {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0
+    return tokenMs(getComputedStyle(el).getPropertyValue(token), fallback)
+}
+
+/** `el`'s counterpart inside `copy`, a deep clone of `root`, found by its child-index path. */
+function twinOf(el: Element, root: Element, copy: Element): Element | null {
+    const path: number[] = []
+    for (let n: Element | null = el; n && n !== root; n = n.parentElement) {
+        if (!n.parentElement) return null
+        path.unshift([...n.parentElement.children].indexOf(n))
+    }
+    let t: Element | undefined = copy
+    for (const i of path) t = t?.children[i]
+    return t ?? null
+}
+
+/** The copy of a closed popover still playing its exit, if any. */
+let leaving: HTMLElement | null = null
+
+const easing = (el: Element): string =>
+    getComputedStyle(el).getPropertyValue('--ease').trim() || 'ease-out'
+
 const QuickAsk: Component<QuickAskProps> = props => {
     const [size, setSize] = createSignal({ width: 0, height: 0 })
     const [viewport, setViewport] = createSignal(0)
@@ -136,25 +171,88 @@ const QuickAsk: Component<QuickAskProps> = props => {
         viewport()
         return anchorGeometry(props.anchor)
     })
-    const width = () => popoverWidth(geometry().paneWidth)
-    const place = createMemo(() =>
-        popoverPlacement({
-            caret: geometry().caret,
-            pane: geometry().pane,
-            size: { width: width(), height: size().height },
-        }),
-    )
+    const placement = () => props.placement ?? 'caret'
+    /** What the status bar takes off the window's bottom edge (the corner sits above it). */
+    const statusInset = () => {
+        viewport()
+        const bar = document.querySelector('[data-status-bar]')
+        return bar ? Math.max(0, window.innerHeight - bar.getBoundingClientRect().top) : 0
+    }
+    const place = createMemo(() => {
+        const p = placement()
+        if (p === 'caret') {
+            const width = popoverWidth(geometry().paneWidth)
+            return {
+                ...popoverPlacement({
+                    caret: geometry().caret,
+                    pane: geometry().pane,
+                    size: { width, height: size().height },
+                }),
+                width,
+            }
+        }
+        viewport()
+        return windowPlacement({
+            placement: p,
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+            bottomInset: statusInset(),
+        })
+    })
+    /** The edge a streaming reply pushes out: the corner and an above-the-caret popover pin their
+     *  bottom edge, so they grow upward. */
+    const growEdge = (): GrowEdge => {
+        const p = place()
+        return 'bottom' in p || ('side' in p && p.side === 'above')
+            ? 'top'
+            : 'bottom'
+    }
 
     let panel: HTMLDivElement | undefined
     let observer: ResizeObserver | undefined
+    let grow: Animation | undefined
+    const scrolled = new Map<Element, number>()
     function onRoot(el: HTMLDivElement): void {
         panel = el
-        const measure = () =>
-            setSize({ width: el.offsetWidth, height: el.offsetHeight })
-        // Before first paint, so the first frame is already beside the caret.
-        queueMicrotask(measure)
+        // A popover opening replaces one still on its way out (Mod+K in another note): the two
+        // never show at once.
+        leaving?.remove()
+        leaving = null
+        let entered = false
+        const measure = () => {
+            const prev = size().height
+            const height = el.offsetHeight
+            setSize({ width: el.offsetWidth, height })
+            // A reply that lengthens the box reveals its new part instead of jumping to it.
+            const frames = entered ? growKeyframes(height - prev, growEdge()) : []
+            const ms = motionMs(el, '--dur-grow', 140)
+            if (frames.length && ms > 0) {
+                grow?.cancel()
+                grow = el.animate(frames, { duration: ms, easing: easing(el) })
+            }
+        }
+        // Before first paint, so the first frame is already in place.
+        queueMicrotask(() => {
+            measure()
+            const ms = motionMs(el, '--dur-pop', 260)
+            if (ms > 0)
+                el.animate(enterKeyframes(placement()), {
+                    duration: ms,
+                    easing: easing(el),
+                })
+            entered = true
+        })
         observer = new ResizeObserver(measure)
         observer.observe(el)
+        // The close animation's copy is made after the panel has left the page, where scroll
+        // positions read 0: remember them as they change, to restore on the copy.
+        el.addEventListener(
+            'scroll',
+            e => {
+                const t = e.target as Element
+                scrolled.set(t, t.scrollTop)
+            },
+            true,
+        )
         // The composer takes focus on open (the Cmd+K press was the person's own gesture).
         // `.cm-content` is CodeMirror's own class (a third-party editor, never hashed).
         requestAnimationFrame(() =>
@@ -163,7 +261,39 @@ const QuickAsk: Component<QuickAskProps> = props => {
                 ?.focus({ preventScroll: true }),
         )
     }
-    onCleanup(() => observer?.disconnect())
+    onCleanup(() => {
+        observer?.disconnect()
+        // Closing: the panel is already leaving the tree, so an inert copy plays the way out.
+        if (!panel) return
+        const ms = motionMs(panel, '--dur', 120)
+        if (ms <= 0) return
+        const ghost = panel.cloneNode(true) as HTMLElement
+        ghost.removeAttribute('data-quick-ask')
+        ghost.removeAttribute('data-chat-drop')
+        ghost.setAttribute('aria-hidden', 'true')
+        ghost.inert = true
+        ghost.style.pointerEvents = 'none'
+        // Detached, the panel has no layout: give the copy the last measured height.
+        ghost.style.height = `${size().height}px`
+        leaving?.remove()
+        leaving = ghost
+        document.body.appendChild(ghost)
+        for (const [el, top] of scrolled) {
+            const twin = twinOf(el, panel, ghost)
+            if (twin) twin.scrollTop = top
+        }
+        ghost
+            .animate(exitKeyframes(placement()), {
+                duration: ms,
+                easing: easing(panel),
+                fill: 'forwards',
+            })
+            .finished.catch(() => {})
+            .finally(() => {
+                ghost.remove()
+                if (leaving === ghost) leaving = null
+            })
+    })
 
     // ── dismissal: a click (not a drag) in the app outside the panel, or an unconsumed Escape ──
     let press: { x: number; y: number } | null = null
@@ -238,12 +368,17 @@ const QuickAsk: Component<QuickAskProps> = props => {
                 class={`${styles.layer} ${props.class ?? ''}`}
                 style={{
                     left: `${place().left}px`,
-                    top: `${place().top}px`,
-                    width: `${width()}px`,
+                    top: 'top' in place() ? `${(place() as { top: number }).top}px` : undefined,
+                    bottom:
+                        'bottom' in place()
+                            ? `${(place() as { bottom: number }).bottom}px`
+                            : undefined,
+                    width: `${place().width}px`,
                     'max-height': `${place().maxHeight}px`,
                 }}
                 data-chat-surface=""
                 data-quick-ask=""
+                data-quick-ask-placement={placement()}
                 data-chat-drop={props.chatId}
                 role="dialog"
                 aria-label="ask the daemon"
@@ -251,7 +386,10 @@ const QuickAsk: Component<QuickAskProps> = props => {
                 onDragLeave={drop.onDragLeave}
                 onDrop={drop.onDrop}
             >
-                <Popover tone="panel" class={styles['quick-ask']}>
+                <Popover
+                    tone="panel"
+                    class={`${styles['quick-ask']} ${placement() === 'corner' ? styles.attached : ''}`}
+                >
                     <DropCue active={drop.dragActive() || !!props.dragOver} />
                     <div class={styles.row}>
                         <div class={styles.who}>

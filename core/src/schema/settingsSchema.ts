@@ -778,6 +778,13 @@ export const SETTINGS_SCHEMA: Schema = {
             default: [],
             doc: 'Saved provider + model + effort combinations for chat and the daemon chat, applied from the model dialog. Picking one on another connector starts a new conversation, as switching connector always does.',
         },
+        // Where the Mod+K quick ask opens (app/src/quickAsk/quickAskLogic.ts windowPlacement /
+        // popoverPlacement).
+        quickAskPlacement: {
+            type: enumType(['corner', 'center', 'caret']),
+            default: 'corner',
+            doc: 'Where the quick ask (Mod+K) opens: "corner" (the default) attached to the bottom-right corner of the window, on the status bar, growing upward; "center" where the command palette opens; "caret" beside the text cursor in a note, or at the top of any other pane.',
+        },
         // Written by the chat header's MCP warning panel (`never show again`, app/src/chat/McpDownPanel.tsx);
         // pure rules in app/src/chat/mcpWarning.ts.
         mutedMcpServers: {
