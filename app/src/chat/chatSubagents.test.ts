@@ -39,7 +39,7 @@ describe('settleSubagents', () => {
     test('clears once every row is done or failed', () => {
         expect(settleSubagents([a('1', 'done'), a('2', 'failed')])).toEqual([])
     })
-    test('a late done frame for a cleared row does not bring the strip back', () => {
+    test('a late done frame for a cleared row does not bring the faces back', () => {
         expect(settleSubagents(upsertSubagent([], a('1', 'done')))).toEqual([])
     })
 })

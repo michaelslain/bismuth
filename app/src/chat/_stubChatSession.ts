@@ -69,7 +69,7 @@ export type StubChatSessionInit = Partial<{
 }>
 
 export type StubChatSession = ChatSession & {
-    /** Drive the agents strip from a play(). */
+    /** Drive the subagent faces from a play(). */
     setSubagents: (list: ChatSubagent[]) => void
     /** Every action call, keyed by method name, for play() assertions. */
     calls: Record<string, unknown[][]>

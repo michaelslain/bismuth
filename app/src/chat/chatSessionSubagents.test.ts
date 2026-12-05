@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 // A ChatSession cannot be mounted under bun's test runner (see chatSessionLocalMode.test.ts), so
-// this is a structural guard on the source: where the agents strip clears.
+// this is a structural guard on the source: where the subagent faces clear.
 const src = readFileSync(new URL('./chatSession.ts', import.meta.url), 'utf8')
 
 function body(name: string): string {
@@ -12,7 +12,7 @@ function body(name: string): string {
     return src.slice(start, end)
 }
 
-describe('subagents strip lifetime', () => {
+describe('subagent faces lifetime', () => {
     test('deliver clears only after the idle send succeeded, never on the mid-turn branches', () => {
         const b = body('deliver')
         expect(b.match(/setSubagents\(\[\]\)/g)?.length).toBe(1)

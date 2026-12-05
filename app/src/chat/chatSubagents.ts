@@ -1,4 +1,4 @@
-// app/src/chat/chatSubagents.ts — pure helpers for the agents strip above the composer.
+// app/src/chat/chatSubagents.ts — pure helpers for the subagent faces over the composer.
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 
 /** Fold one `subagent` frame into the list: a new id appends, a known id is replaced in place, so
@@ -12,7 +12,7 @@ export function upsertSubagent(
     return list.map((a, i) => (i === at ? frame : a))
 }
 
-/** The strip shows live work only: once no row is running, the whole list clears. */
+/** The faces show live work only: once no row is running, the whole list clears. */
 export function settleSubagents(list: ChatSubagent[]): ChatSubagent[] {
     return list.some(a => a.status === 'running') ? list : []
 }

@@ -26,7 +26,7 @@ import { createSignal, Show, type Component, type JSX } from 'solid-js'
 import type { ChatSession } from './chatSession'
 import ChatTranscript from './ChatTranscript'
 import ChatComposerBar from './ChatComposerBar'
-import ChatSubagentStrip from './ChatSubagentStrip'
+import ChatAgentPeek from './ChatAgentPeek'
 import ChatControls from './ChatControls'
 import ChatHistoryModal from './ChatHistoryModal'
 import ChatSetupGate from './ChatSetupGate'
@@ -103,7 +103,7 @@ const ChatSessionBody: Component<ChatSessionBodyProps> = props => {
             data-testid={props.composerTestId}
         >
             <Show when={props.session}>
-                {s => <ChatSubagentStrip agents={s().subagents()} />}
+                {s => <ChatAgentPeek agents={s().subagents()} />}
             </Show>
             <ChatComposerBar
                 session={props.session}

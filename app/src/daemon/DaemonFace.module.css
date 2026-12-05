@@ -126,6 +126,12 @@
     --glyph: var(--fs-ui);
 }
 
+/* The avatar peeking over the chat composer's top edge (ChatAgentPeek): the body step, small
+   beside the box it holds on to. */
+.avatar.peek {
+    --glyph: var(--fs-body);
+}
+
 /* Optical alignment: the leading `.` is centred in its monospace cell, so its ink starts ~0.15em
    right of the box — measured 2.3px at 15px against the prose column's first letters. Pulled back
    by that much the dot's ink sits on the same left edge as the name-only rows and the reply text

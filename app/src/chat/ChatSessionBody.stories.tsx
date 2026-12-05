@@ -216,8 +216,7 @@ const SUBAGENTS = [
     },
 ]
 
-/** The agents strip sits directly above the composer box, edge to edge with it. `play()` flips the
- *  running row to done through the stub's setter — no timers. */
+/** The subagent faces peek over the composer box, their row edge to edge with it. */
 export const PaneWithSubagents: Story = {
     render: () => {
         const session = makeStubChatSession({
@@ -242,8 +241,10 @@ export const PaneWithSubagents: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await expect(c.getByText('find every caller of deliver')).toBeTruthy()
-        const strip = c.getByRole('status')
+        await expect(
+            c.getByLabelText(/find every caller of deliver/),
+        ).toBeTruthy()
+        const strip = c.getByRole('list', { name: 'subagents' })
         const box = c.getByTestId('pane-composer').lastElementChild as HTMLElement
         await expect(
             Math.abs(

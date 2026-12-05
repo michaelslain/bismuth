@@ -230,7 +230,7 @@ export type ChatSession = {
     streaming: Accessor<boolean>
     awaitingReply: Accessor<boolean>
     /** The subagents the current reply dispatched, in dispatch order; cleared once none is running,
-     *  and when the user sends the next turn. Feeds the agents strip above the composer. */
+     *  and when the user sends the next turn. Feeds the subagent faces over the composer. */
     subagents: Accessor<ChatSubagent[]>
     manifest: Accessor<ChatManifest | null>
     setupError: Accessor<ChatProviderChoice | null>

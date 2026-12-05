@@ -1,4 +1,4 @@
-/** A subagent the current chat reply dispatched, as the chat's subagent strip shows it. */
+/** A subagent the current chat reply dispatched, as the chat's subagent faces show it. */
 export type ChatSubagentStatus = 'running' | 'done' | 'failed'
 
 export type ChatSubagent = {

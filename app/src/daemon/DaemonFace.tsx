@@ -52,8 +52,9 @@ export type DaemonFaceProps = {
     /** `hero` (default): the daemon page's resting focal point, scaled to its column. `compact`: the
      *  one-line header form, glyph with the caption to its right. `avatar`: the bot's small inline
      *  face on a chat turn's label row (ChatTranscript) — fixed size, never a caption. `inline`: the
-     *  avatar at UI text size, for a face inside a line of UI text (the chat's subagent rows). */
-    size?: 'hero' | 'compact' | 'avatar' | 'inline'
+     *  avatar at UI text size, for a face inside a line of UI text (the chat's subagent rows).
+     *  `peek`: the avatar at display size, for a face peeking over the chat composer's edge. */
+    size?: 'hero' | 'compact' | 'avatar' | 'inline' | 'peek'
     /** Who the face is, for its accessible name — the chat persona in a transcript. Default
      *  `daemon`. */
     label?: string
@@ -265,10 +266,13 @@ const DaemonFace: Component<DaemonFaceProps> = props => {
             class={[
                 styles.root,
                 props.size === 'compact' ? styles.compact : '',
-                props.size === 'avatar' || props.size === 'inline'
+                props.size === 'avatar' ||
+                props.size === 'inline' ||
+                props.size === 'peek'
                     ? styles.avatar
                     : '',
                 props.size === 'inline' ? styles.inline : '',
+                props.size === 'peek' ? styles.peek : '',
                 props.class,
             ]
                 .filter(Boolean)
@@ -310,6 +314,7 @@ const DaemonFace: Component<DaemonFaceProps> = props => {
                 when={
                     props.size !== 'avatar' &&
                     props.size !== 'inline' &&
+                    props.size !== 'peek' &&
                     props.caption
                 }
             >
