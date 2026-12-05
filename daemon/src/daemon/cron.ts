@@ -324,8 +324,8 @@ const jobAbortControllers = new Map<string, AbortController>()
  * outage also fails and immediately re-arms the next one.
  *
  *  - "environment" — the run never got to do work: network/API unreachable, connection dropped
- *    mid-response, provider overloaded, usage/session limit, request timed out. Backs off hardest
- *    (see ENVIRONMENT_BACKOFF_BIAS): nothing we do fixes an offline machine sooner.
+ *    mid-response, provider overloaded, usage/session limit, request timed out. First retry 20 min
+ *    later on any schedule (see ENVIRONMENT_FIRST_RETRY_MS): nothing we do fixes an offline machine sooner.
  *  - "timeout"     — WE killed a session that was running fine, on its own wall-clock deadline (or
  *    via cron_stop). The user's invariant is "if a process was killed, that means it didn't run",
  *    so this still earns a retry well before the next scheduled tick — just not a hot loop.
@@ -351,7 +351,7 @@ export interface LastFiredEntry {
      *  so a skip is visible in `bismuth daemon graph` / the sidebar, not silent. */
     detail?: string
     /** Why the last run did not succeed. Present only on "failed"/"killed". ABSENT on every entry
-     *  written before this field existed — an old `.last-fired.json` therefore takes the un-biased
+     *  written before this field existed — an old `.last-fired.json` therefore takes the base-cooldown
      *  backoff path, which reproduces the pre-backoff cooldown exactly (see backoffCooldownMs). */
     cause?: FailureCause
     /** How many runs IN A ROW have now ended in "failed"/"killed"; drives the exponential backoff.
@@ -487,7 +487,7 @@ export async function loadLastFired(
  * so the literal substring "API Error" carries ZERO classification signal. An earlier revision
  * matched on it and therefore filed "400 invalid_request_error prompt too long" and
  * "401 authentication_error invalid x-api-key" as "environment", handing permanent, job-shaped,
- * entirely non-environmental errors the harshest ENVIRONMENT_BACKOFF_BIAS treatment and collapsing
+ * entirely non-environmental errors the environment backoff's delayed first retry and collapsing
  * a three-way enum into a two-way one. Everything below therefore classifies the DETAIL that
  * follows the prefix, never the prefix.
  */
@@ -535,7 +535,7 @@ const ENVIRONMENT_ERROR_PATTERNS: RegExp[] = [
  *    each time until it saturates at the job's interval — an hourly cron is down to "no extra
  *    retries at all, just its schedule" after four failures. The cost of a permanently broken cron
  *    is therefore a handful of sessions ONCE, then nothing.
- *  - It deliberately does NOT get ENVIRONMENT_BACKOFF_BIAS's 4x head start, because these errors
+ *  - It deliberately does NOT get the environment cause's 20-minute first retry, because these errors
  *    are fixed by a HUMAN editing a key or a prompt — and when they do, we want the retry that
  *    notices to land at the base cooldown (5 min for an hourly job) rather than 20 minutes later.
  *    An offline laptop, by contrast, fixes itself on its own schedule and gains nothing from a
@@ -696,6 +696,9 @@ export function getIntervalMs(cron: CronExpression): number {
     return 60_000
 }
 
+/** The 5-minute floor every cooldown keeps, so no failing cron retries in a hot loop. */
+const COOLDOWN_FLOOR_MS = 5 * 60_000
+
 /**
  * BASE catchup cooldown for non-success results (killed/failed) — the cooldown after the FIRST
  * failure in a streak. A killed run means the work didn't complete, so we want to retry — but with
@@ -703,7 +706,7 @@ export function getIntervalMs(cron: CronExpression): number {
  * daily → 2h, hourly → 5min, weekly → 14h.
  */
 export function retryCooldownMs(intervalMs: number): number {
-    return Math.max(5 * 60_000, Math.floor(intervalMs / 12))
+    return Math.max(COOLDOWN_FLOOR_MS, Math.floor(intervalMs / 12))
 }
 
 /** Ceiling on the doublings, so an ancient streak can't overflow into an absurd exponent. The
@@ -711,18 +714,20 @@ export function retryCooldownMs(intervalMs: number): number {
 const BACKOFF_MAX_DOUBLINGS = 6
 
 /**
- * An "environment" failure starts the backoff two doublings in instead of at the base cooldown.
+ * The first catch-up after an "environment" failure lands 20 minutes later, whatever the job's
+ * interval, and each further environment failure in the streak doubles it (20, 40, 80 min …), up to
+ * the job's interval.
  *
- * WHY not start at 1x like every other failure: an unreachable API means the machine is asleep,
- * offline, or the provider is down — states that are measured in tens of minutes, never in the
- * 5 minutes an hourly job's base cooldown gives you. Starting at 1x is precisely what produced the
- * observed storm (dream at 1.7x its schedule, vault-review at 3.0x): the retry lands while the
- * machine is still offline, fails, and re-arms. Starting at 4x means an 8-hour offline window costs
- * an hourly cron 10 attempts (its 9 scheduled ticks plus ONE catch-up retry) instead of the 81 the
- * old flat 5-minute cooldown burned — while a genuine one-off blip still gets retried 20 minutes
- * later, well inside the hour, rather than waiting for the next tick.
+ * WHY an absolute span and not a multiple of the interval: an unreachable API means the machine is
+ * asleep, offline, or the provider is down, and those states last tens of minutes on the wall
+ * clock, however often the job is scheduled. Five minutes is too soon (the retry lands inside the
+ * outage, fails and re-arms), so the first retry waits 20 minutes. A multiple of the interval would
+ * hold a weekly cron back for days after one blip, past the whole window it was meant for; 20
+ * minutes retries it inside the same awake spell. For an hourly cron the doubling reaches the
+ * interval on the third failure, so an 8-hour offline window costs it its scheduled ticks plus about
+ * one catch-up retry.
  */
-const ENVIRONMENT_BACKOFF_BIAS = 2
+const ENVIRONMENT_FIRST_RETRY_MS = 20 * 60_000
 
 /**
  * Exponential backoff on CONSECUTIVE failures. PURE.
@@ -745,7 +750,11 @@ const ENVIRONMENT_BACKOFF_BIAS = 2
  *  - Growth stops at BACKOFF_MAX_DOUBLINGS or the ceiling, whichever binds first (the ceiling
  *    almost always does).
  *
- * A legacy entry (no `cause`, no `consecutiveFailures`) resolves to bias 0 / streak 1 / exponent 0
+ * Two starting points: an "environment" failure starts at ENVIRONMENT_FIRST_RETRY_MS, an absolute
+ * span; "timeout" and "job" start at the interval-scaled base cooldown. Both double per streak step
+ * under the same clamps.
+ *
+ * A legacy entry (no `cause`, no `consecutiveFailures`) resolves to streak 1 / exponent 0
  * — i.e. the base cooldown, byte-for-byte the pre-backoff behavior.
  */
 export function backoffCooldownMs(
@@ -754,10 +763,15 @@ export function backoffCooldownMs(
     consecutiveFailures: number | undefined,
 ): number {
     const base = retryCooldownMs(intervalMs)
+    const ceiling = Math.max(intervalMs, base)
     const streak = Math.max(1, Math.floor(consecutiveFailures ?? 1) || 1)
-    const bias = cause === 'environment' ? ENVIRONMENT_BACKOFF_BIAS : 0
-    const doublings = Math.min(streak - 1 + bias, BACKOFF_MAX_DOUBLINGS)
-    return Math.min(Math.max(intervalMs, base), base * 2 ** doublings)
+    const doublings = Math.min(streak - 1, BACKOFF_MAX_DOUBLINGS)
+    if (cause === 'environment')
+        return Math.min(
+            ceiling,
+            Math.max(COOLDOWN_FLOOR_MS, ENVIRONMENT_FIRST_RETRY_MS * 2 ** doublings),
+        )
+    return Math.min(ceiling, base * 2 ** doublings)
 }
 
 /** The backoff window a schedule cron is currently serving, or null when its last run didn't fail

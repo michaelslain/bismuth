@@ -352,8 +352,8 @@ test('classifyFailure judges the DETAIL after "API Error:", not the envelope —
 test('a permanent request error reaches a LONG backoff by the honest route — the streak, not a misclassification', async () => {
     const job = await scheduleJob('dream', HOURLY)
     const interval = getIntervalMs(job.cron)
-    // No environment head start: these are fixed by a HUMAN editing a key or a prompt, and when they
-    // do we want the retry that notices to land at the base cooldown, not 4x it.
+    // No 20-minute environment first retry: these are fixed by a HUMAN editing a key or a prompt,
+    // and when they do we want the retry that notices to land at the base cooldown.
     expect(backoffCooldownMs(interval, 'job', 1)).toBe(
         retryCooldownMs(interval),
     )
@@ -389,6 +389,21 @@ test('an hourly cron that failed once on a transient network error is NOT eligib
     expect(shouldCatchUp(job, later.lastFired, later.now)).toBe(true)
 })
 
+test('a weekly cron that failed once on a transient network error is retried 30 minutes later, not 56 hours later', async () => {
+    const job = await scheduleJob('weekly-reflection', '0 7 * * 0')
+    const week = getIntervalMs(job.cron)
+    expect(week).toBe(7 * 24 * 3600_000)
+    expect(backoffCooldownMs(week, 'environment', 1)).toBe(20 * MIN)
+    const entry = nextLastFired(undefined, {
+        result: 'failed',
+        cause: 'environment',
+    })
+    expect(entry.consecutiveFailures).toBe(1)
+    const later = firedAt('weekly-reflection', 30, entry)
+    expect(isBackingOff(job, later.lastFired, later.now)).toBe(false)
+    expect(shouldCatchUp(job, later.lastFired, later.now)).toBe(true)
+})
+
 test('consecutive transient failures produce a strictly increasing cooldown', () => {
     const daily = 24 * 3600_000
     const cooldowns = [1, 2, 3].map(n =>
@@ -396,9 +411,14 @@ test('consecutive transient failures produce a strictly increasing cooldown', ()
     )
     for (let i = 1; i < cooldowns.length; i++)
         expect(cooldowns[i]!).toBeGreaterThan(cooldowns[i - 1]!)
-    // Growth stops only because it has hit the interval ceiling, never before.
-    expect(cooldowns[cooldowns.length - 1]).toBe(daily)
-    // Same growth for the un-biased causes, just starting at the base cooldown instead of 4x it.
+    // An environment failure starts at an absolute 20 minutes, whatever the interval.
+    expect(cooldowns).toEqual([20 * MIN, 40 * MIN, 80 * MIN])
+    // Growth stops only at the doubling cap or the interval ceiling, never before: 20 min x 2^6.
+    expect(backoffCooldownMs(daily, 'environment', 7)).toBe(20 * MIN * 64)
+    expect(backoffCooldownMs(daily, 'environment', 100)).toBe(20 * MIN * 64)
+    const fourHourly = 4 * 3600_000
+    expect(backoffCooldownMs(fourHourly, 'environment', 5)).toBe(fourHourly)
+    // Same growth for the other causes, starting at the interval-scaled base cooldown.
     const kills = [1, 2, 3, 4, 5].map(n =>
         backoffCooldownMs(daily, 'timeout', n),
     )
@@ -891,21 +911,27 @@ test('replay: the number of EXTRA retries is a small constant — it does not gr
     // sessions than an 8-hour one — which is what turns the measured 1.7x/3.0x into ~1.04x.
     const dream = await scheduleJob('dream', HOURLY)
     const review = await scheduleJob('vault-review', FOUR_HOURLY)
-    for (const job of [dream, review]) {
+    // The environment ramp starts at an absolute 20 minutes, so a slower cron spends more doublings
+    // reaching its ceiling: hourly 20 → 40 → 60 min (1 extra), 4-hourly 20 → 40 → 80 → 160 → 240 min
+    // (3 extras). Either way the count is fixed by the ramp, not by the outage's length.
+    for (const [job, perRamp] of [
+        [dream, 1],
+        [review, 3],
+    ] as const) {
         const extras = [8, 24, 72, 24 * 14, 24 * 60].map(hours => {
             const { fires, scheduled } = replayFailing(job, hours, 'classified')
             expect(fires).toBeGreaterThanOrEqual(scheduled) // the invariant, at every duration
             return fires - scheduled
         })
-        expect(extras).toEqual([1, 1, 1, 1, 1])
+        expect(extras).toEqual([perRamp, perRamp, perRamp, perRamp, perRamp])
         // The old path's extras grew without bound instead: 72 for 8h, 216 for 24h on the hourly cron.
         expect(replayFailing(job, 24, 'legacy').fires).toBeGreaterThan(
             replayFailing(job, 8, 'legacy').fires * 2,
         )
     }
 
-    // A permanently broken job (a 400 that will never succeed) pays a slightly longer ramp because it
-    // gets no environment head start — 3 extra sessions — and then also stops, for good.
+    // A permanently broken job (a 400 that will never succeed) pays a slightly longer ramp because its
+    // ramp starts at the 5-minute base — 3 extra sessions — and then also stops, for good.
     const permanentExtras = [8, 24, 72, 24 * 14].map(hours => {
         const { fires, scheduled } = replayFailing(
             dream,

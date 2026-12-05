@@ -134,7 +134,7 @@ A failed or killed cron with `catchup` on is retried before its next scheduled t
 
 - The base cooldown is the larger of 5 minutes and a twelfth of the cron's period. An hourly cron waits 5 minutes, a daily one 2 hours.
 - The cooldown doubles with each consecutive failure and never exceeds the cron's period.
-- A failure with cause `environment` (offline, API unreachable, rate or usage limit, provider overloaded) starts two doublings in, so an hourly cron waits 20 minutes after the first one.
+- A failure with cause `environment` (offline, API unreachable, rate or usage limit, provider overloaded) starts at 20 minutes whatever the cron's period, then doubles: 20, 40, 80 minutes and on. An hourly cron waits 20, 40, then 60 minutes; a weekly one waits 20 minutes after its first such failure.
 - Any other failure has cause `job`, and a timeout has cause `timeout`; both start at the base cooldown.
 
 The cooldown holds back only the extra retry. A scheduled fire is never suppressed, so a failing hourly cron still fires every hour. A success, an unknown result or a skip resets the count.
