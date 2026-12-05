@@ -158,10 +158,10 @@ export const OpencodeAgent: Story = {
                 .querySelector('[data-tooltip-keybinding]')
                 ?.getAttribute('data-tooltip-keybinding'),
         ).toBe('chat-cycle-agent')
-        // Permission mode has no place on opencode's row.
+        // opencode answers approvals per mode, so its row carries the mode picker beside the agent.
         expect(
             canvasElement.querySelector('[data-testid="chat-perm-mode"]'),
-        ).toBeNull()
+        ).not.toBeNull()
         const trigger = slot.querySelector<HTMLElement>(
             '[data-select-trigger]',
         )!

@@ -271,7 +271,8 @@ export const KeyboardCursor: Story = {
             'input[placeholder="conversations"]',
         )!
         input.focus()
-        await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+        // the third row: past the user chat and the opencode chat to the daemon's dream
+        await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
         const active = canvasElement.querySelectorAll('[data-selected]')
         await expect(active.length).toBe(1)
         await expect(active[0].textContent).toContain('dream')
@@ -479,10 +480,10 @@ export const DefaultHidden: Story = {
                 }} />
     ),
     play: async ({ canvasElement }) => {
-        // six inherit the hidden default, the one exposed chat carries no badge
+        // every chat but the exposed one inherits the hidden default; that one carries no badge
         await expect(
             canvasElement.querySelectorAll('[title^="Hidden from"]').length,
-        ).toBe(6)
+        ).toBe(SESSIONS.length - 1)
         await expect(
             rowOf(canvasElement, 'Restyle the daemon page').querySelector(
                 '[title^="Hidden from"]',
