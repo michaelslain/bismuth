@@ -79,6 +79,8 @@ function paletteFromScope(theme: ExportTheme): ThemePalette {
         bg: t.background,
         fg: t.foreground,
         muted: t.neutral,
+        textMuted: t.neutral,
+        faint: t.faint ?? t.neutral,
         border: t.border,
         cell: t.surface,
         head: t.surface2,

@@ -1,4 +1,5 @@
 // app/src/export/exporters.ts
+import { typeListMarkers } from './listMarkers'
 import { renderMarkdown } from '../bases/markdown'
 import {
     wrapHtmlDocument,
@@ -32,6 +33,11 @@ import type {
 } from './types'
 
 const TEXT = new TextEncoder()
+
+// A note's markdown rendered for export: blank lines kept, and every list marker written as text in
+// the app's register (listMarkers.ts), so no engine draws a native marker or checkbox.
+const noteMarkup = (md: string): string =>
+    typeListMarkers(renderMarkdown(keepBlankLines(md)))
 
 // The rendered body of a text-ish file, plus any view-specific CSS to inject into the
 // document head (empty for prose/sheet/data-table; populated for a visual base view).
@@ -82,7 +88,7 @@ async function bodyHtml(
                 palette.scheme,
             )
             const typed = await typedTables(
-                renderMarkdown(keepBlankLines(ink.text)),
+                noteMarkup(ink.text),
                 deps,
                 palette,
             )
@@ -95,7 +101,7 @@ async function bodyHtml(
         const { data, body } = parseFrontmatter(text)
         const ink = await inkifyMarkdown(body, deps, palette.scheme)
         const typed = await typedTables(
-            renderMarkdown(keepBlankLines(ink.text)),
+            noteMarkup(ink.text),
             deps,
             palette,
         )
@@ -203,10 +209,10 @@ async function renderSectionHtml(
     // Ink first, for the same reason bodyHtml does it: a ```draw fence in a page-broken note
     // is still ink, and a section rendered without this step exports its drawings as base64.
     const ink = await inkifyMarkdown(section, deps, palette.scheme)
-    let html = renderMarkdown(keepBlankLines(ink.text))
+    let html = noteMarkup(ink.text)
     if (UNRENDERED_MATH.test(html)) {
         await whenMathReady()
-        html = renderMarkdown(keepBlankLines(ink.text))
+        html = noteMarkup(ink.text)
     }
     const typed = await typedTables(html, deps, palette)
     return { html: typed.html, css: ink.css + typed.css }

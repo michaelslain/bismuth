@@ -1,4 +1,5 @@
 // app/src/export/htmlTemplate.ts
+import { exportListCss } from './listMarkers'
 import { escapeHtml } from '../htmlEscape'
 import { DEFAULT_PALETTE } from './exportTheme'
 import { headingSizes } from './types'
@@ -216,6 +217,7 @@ ${headingRules}
   .bismuth-blank-line { height: ${rule}px; margin: 0; }
   .bismuth-blank-line + :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
   ul, ol { margin: 0; padding-left: 1.4em; }
+${exportListCss(p, rule, codePx, bodySizePx)}
   a { color: ${p.accent}; }
   /* Vertical rhythm: margin (${rule}px top+bottom = 2 rules) and padding (${rule / 2}px
      top+bottom = 1 rule) are each independently a whole multiple of the rule, in PX (not em — em

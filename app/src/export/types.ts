@@ -27,6 +27,10 @@ export interface ThemePalette {
     bg: string
     fg: string
     muted: string
+    // The app's --text-muted and --faint inks, which its task boxes and done tasks are drawn in
+    // (editor/livePreview/taskTheme.ts): `[ ]` and a done task's text muted, `[-]` faint.
+    textMuted: string
+    faint: string
     border: string
     cell: string // calendar cell / card background
     head: string // header-row / column-head background
