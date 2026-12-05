@@ -3,7 +3,6 @@
 // visibility.test.ts.
 import { test, expect, describe } from 'bun:test'
 import {
-    mkdtempSync,
     mkdirSync,
     writeFileSync,
     symlinkSync,
@@ -12,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tempDir } from './tempDirs'
 import { realpath } from 'node:fs/promises'
 import {
     resolveVisibility,
@@ -39,7 +39,7 @@ function pair(e: DenyEntry): { rel: string; abs: string } {
 }
 
 function makeVault(files: Record<string, string>): string {
-    const dir = mkdtempSync(join(tmpdir(), 'bismuth-daemon-vis-'))
+    const dir = tempDir('bismuth-daemon-vis-')
     for (const [rel, content] of Object.entries(files)) {
         const abs = join(dir, rel)
         mkdirSync(join(abs, '..'), { recursive: true })

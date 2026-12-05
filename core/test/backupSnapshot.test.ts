@@ -1,11 +1,11 @@
 // The working-tree checkpoints in core/src/backup.ts, the git-touching half of the daemon's
 // incremental crons (daemon/src/daemon/incrementalCron.ts). Exercised against REAL scratch git
-// repos (mkdtemp) rather than mocked, since the whole point is "does git actually report what we
+// repos (tempDir) rather than mocked, since the whole point is "does git actually report what we
 // think it reports", uncommitted working-tree changes included.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync, statSync, readFileSync } from 'node:fs'
+import { rmSync, writeFileSync, statSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { tempDir } from './tempDirs'
 import { $ } from 'bun'
 import {
     checkpointRefSha,
@@ -18,7 +18,7 @@ import {
 let dir: string
 
 beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'bismuth-ckptref-'))
+    dir = tempDir('bismuth-ckptref-')
     await $`git -C ${dir} init -q`.quiet()
     await $`git -C ${dir} config user.email "test@local"`.quiet()
     await $`git -C ${dir} config user.name "Test"`.quiet()
@@ -242,7 +242,7 @@ test('snapshotCheckpointDelta rejects an unsafe ref name', async () => {
 })
 
 test('snapshotCheckpointDelta / advanceCheckpointRef on a non-git directory never throw — empty delta, null advance', async () => {
-    const plain = mkdtempSync(join(tmpdir(), 'bismuth-notgit-'))
+    const plain = tempDir('bismuth-notgit-')
     try {
         expect(await snapshotCheckpointDelta(plain, 'cron-dream')).toEqual({
             base: null,
