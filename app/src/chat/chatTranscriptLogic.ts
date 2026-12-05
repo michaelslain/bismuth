@@ -101,6 +101,9 @@ export interface AssistantItem {
     parts: AssistantPart[]
     /** Set from the turn's `result` frame — a muted footer (turns + cost). */
     footer: { numTurns: number; costUsd: number | null } | null
+    /** The person stopped this reply; it ends with a `stopped` note. Output the backend had already
+     *  sent still lands here, so the note always closes the reply. */
+    stopped?: boolean
 }
 /** A transient, non-error system notice (BUG #87) — confirms a client-side slash command actually
  *  DID something (e.g. `/chrome` toggling a setting with no other visible surface nearby), without
@@ -122,13 +125,34 @@ function withAssistant(
     transcript: TurnItem[],
     fn: (a: AssistantItem) => void,
 ): void {
-    let last: TurnItem | undefined = transcript[transcript.length - 1]
+    // A message still waiting to be read sits below the reply that is running, so that reply's
+    // output keeps landing above it: everything under a sent message answers it.
+    const at = waitingTail(transcript)
+    let last: TurnItem | undefined = transcript[at - 1]
     if (!last || last.role !== 'assistant') {
         const a: AssistantItem = { role: 'assistant', parts: [], footer: null }
-        transcript.push(a)
+        transcript.splice(at, 0, a)
         last = a
     }
     fn(last as AssistantItem)
+}
+
+/** Where the trailing run of user turns still waiting to be read starts (`length` when there is
+ *  none): a staged turn, or one sent mid-reply that the backend has not taken up. */
+export function waitingTail(transcript: readonly TurnItem[]): number {
+    let i = transcript.length
+    while (i > 0) {
+        const it = transcript[i - 1]
+        if (it.role !== 'user' || !it.queued) break
+        i--
+    }
+    return i
+}
+
+/** The reply that was running was stopped: it is marked (opening an empty one when nothing had come
+ *  back yet) and ends with a `stopped` note, above any message still waiting. */
+export function markStopped(transcript: TurnItem[]): void {
+    withAssistant(transcript, a => (a.stopped = true))
 }
 
 /** Append a prose/thinking delta into the assistant turn's trailing part of that kind, or start a
@@ -247,19 +271,26 @@ export function applyChatFrame(
             return true
 
         case 'delivered': {
-            let touched = false
-            for (const item of transcript) {
+            // The backend took these up now: each moves below what the running reply has said so far
+            // (above any message still waiting), so the output that follows reads as its answer.
+            const taken: UserItem[] = []
+            for (let i = transcript.length - 1; i >= 0; i--) {
+                const item = transcript[i]
                 if (
                     item.role === 'user' &&
                     item.deliveryId &&
                     frame.ids.includes(item.deliveryId)
                 ) {
-                    item.queued = false
-                    item.deliveryId = undefined
-                    touched = true
+                    transcript.splice(i, 1)
+                    taken.unshift({
+                        ...item,
+                        queued: false,
+                        deliveryId: undefined,
+                    })
                 }
             }
-            return touched
+            transcript.splice(waitingTail(transcript), 0, ...taken)
+            return taken.length > 0
         }
 
         case 'result':

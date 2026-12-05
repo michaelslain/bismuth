@@ -1,6 +1,7 @@
 // app/src/chatTranscript.test.ts
 import { describe, it, expect } from 'bun:test'
 import {
+    markStopped,
     applyChatFrame,
     buildTranscript,
     type AssistantItem,
@@ -559,9 +560,70 @@ describe('applyChatFrame — delivered', () => {
         expect(transcript[2]).toMatchObject({ queued: true, queueId: 'q1' })
     })
 
+    it('a reply still running keeps writing above a message that waits, and a taken-up message moves to where it was read', () => {
+        const transcript: TurnItem[] = [
+            { role: 'user', text: 'first' },
+            { role: 'assistant', parts: [{ kind: 'text', text: 'part one ' }], footer: null },
+            { role: 'user', text: 'also this', queued: true, deliveryId: 'd1' },
+        ]
+        applyChatFrame(transcript, { type: 'assistant-text', text: 'part two' })
+        expect(transcript.map(t => t.role)).toEqual(['user', 'assistant', 'user'])
+        expect(transcript[1]).toMatchObject({ parts: [{ kind: 'text', text: 'part one part two' }] })
+        applyChatFrame(transcript, { type: 'delivered', ids: ['d1'] })
+        applyChatFrame(transcript, { type: 'assistant-text', text: 'the answer' })
+        expect(transcript.map(t => (t.role === 'user' ? t.text : t.role))).toEqual([
+            'first',
+            'assistant',
+            'also this',
+            'assistant',
+        ])
+        expect(transcript[3]).toMatchObject({ parts: [{ kind: 'text', text: 'the answer' }] })
+    })
+
+    it('a reply with no output yet opens above a waiting message', () => {
+        const transcript: TurnItem[] = [
+            { role: 'user', text: 'first' },
+            { role: 'user', text: 'held', queued: true, queueId: 'q1' },
+        ]
+        applyChatFrame(transcript, { type: 'assistant-text', text: 'hi' })
+        expect(transcript.map(t => t.role)).toEqual(['user', 'assistant', 'user'])
+    })
+
     it('an id with no bubble leaves the transcript alone', () => {
         const transcript: TurnItem[] = [{ role: 'user', text: 'a' }]
         expect(applyChatFrame(transcript, { type: 'delivered', ids: ['x'] })).toBe(false)
         expect(transcript).toEqual([{ role: 'user', text: 'a' }])
+    })
+})
+
+describe('markStopped', () => {
+    it('marks the running reply, above any message still waiting', () => {
+        const transcript: TurnItem[] = [
+            { role: 'user', text: 'first' },
+            { role: 'assistant', parts: [{ kind: 'text', text: 'half a' }], footer: null },
+            { role: 'user', text: 'also', queued: true, deliveryId: 'd1' },
+        ]
+        markStopped(transcript)
+        expect(transcript.map(t => t.role)).toEqual(['user', 'assistant', 'user'])
+        expect((transcript[1] as AssistantItem).stopped).toBe(true)
+    })
+
+    it('opens an empty stopped reply when nothing had come back yet', () => {
+        const t: TurnItem[] = [{ role: 'user', text: 'first' }]
+        markStopped(t)
+        expect(t[1]).toEqual({ role: 'assistant', parts: [], footer: null, stopped: true })
+    })
+
+    it('keeps the stopped turn\'s late output and footer in the reply it stopped', () => {
+        const t: TurnItem[] = []
+        applyChatFrame(t, { type: 'user-message', text: 'first' })
+        applyChatFrame(t, { type: 'assistant-text', text: 'half a' })
+        markStopped(t)
+        applyChatFrame(t, { type: 'assistant-text', text: ' line' })
+        applyChatFrame(t, { type: 'result', isError: false, numTurns: 2, costUsd: null })
+        expect(t.map(i => i.role)).toEqual(['user', 'assistant'])
+        const reply = t[1] as AssistantItem
+        expect(reply.stopped).toBe(true)
+        expect(reply.footer).toEqual({ numTurns: 2, costUsd: null })
     })
 })

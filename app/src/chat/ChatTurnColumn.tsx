@@ -14,11 +14,13 @@ export type ChatTurnColumnProps = {
     children: JSX.Element
     class?: string
     classList?: Record<string, boolean>
+    ref?: HTMLDivElement | ((el: HTMLDivElement) => void)
 }
 
 const ChatTurnColumn: Component<ChatTurnColumnProps> = props => {
     return (
         <div
+            ref={props.ref}
             class={`${styles['chat-turn-column']} ${props.class ?? ''}`}
             classList={props.classList}
         >

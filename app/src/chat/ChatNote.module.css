@@ -16,7 +16,11 @@
 .chat-note.danger {
     color: var(--danger);
 }
-.chat-note-icon {
+.chat-note-lead {
     flex: 0 0 auto;
-    margin-top: var(--sp-1);
+}
+/* Inline in a lead box of the row's own line height, so `middle` centres it on the text's
+   x-height (baseline + half an ex) in the first line, where the eye reads a lowercase word. */
+.chat-note-icon {
+    vertical-align: middle;
 }

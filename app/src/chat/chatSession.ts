@@ -45,6 +45,7 @@ import { api, wsBase } from '../api'
 import { flushEditorByPath } from '../editorRegistry'
 import {
     applyChatFrame,
+    markStopped,
     type PermissionPart,
     type QuestionPart,
     type UserItem,
@@ -1398,6 +1399,7 @@ export function createChatSession(
             )
             return
         }
+        const wasRunning = streaming()
         staleDones = gateStop(staleDones, streaming())
         setRetryNote(null)
         setStreaming(false)
@@ -1420,6 +1422,7 @@ export function createChatSession(
                     const item = m[i]
                     if (item.role === 'user' && item.queueId) m.splice(i, 1)
                 }
+                if (wasRunning) markStopped(m)
                 // The aborted turn's unanswered prompts are moot — mark them cancelled.
                 for (const item of m) {
                     if (item.role !== 'assistant') continue

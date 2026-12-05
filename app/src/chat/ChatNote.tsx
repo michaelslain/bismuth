@@ -27,7 +27,11 @@ const ChatNote: Component<ChatNoteProps> = props => {
             classList={{ [styles['danger']]: props.tone === 'danger' }}
         >
             <Show when={props.icon}>
-                {icon => <Icon value={icon()} class={styles['chat-note-icon']} />}
+                {icon => (
+                    <Text as="span" inherit class={styles['chat-note-lead']}>
+                        <Icon value={icon()} class={styles['chat-note-icon']} />
+                    </Text>
+                )}
             </Show>
             <Text
                 as="span"

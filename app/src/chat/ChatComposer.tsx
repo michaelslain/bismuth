@@ -14,6 +14,7 @@
 // imperative `{ focus, scrollIntoView }` handle for the reply / mention / slash-pick flows.
 import { batch, onMount, onCleanup, createEffect } from 'solid-js'
 import styles from './ChatComposer.module.css'
+import { setSkillNames, skillMarks } from '../editor/skillMarks'
 import {
     Decoration,
     EditorView,
@@ -117,10 +118,8 @@ const composerTheme = EditorView.theme({
         whiteSpace: 'nowrap',
         lineHeight: 'var(--prose-row)',
     },
-    // A known slash command in the draft reads as a skill: the accent voice in the draft's own font,
-    // the same ink a sent message gives it (ChatSkillToken).
-    '.cm-skill': { color: 'var(--accent)' },
-    // On the flex hint line a mark is its own flex item: baseline alignment keeps it from stretching
+    // A known slash command reads as a skill (editor/skillMarks.ts paints it). On the flex hint
+    // line a mark is its own flex item: baseline alignment keeps it from stretching
     // to the row's height, and since flex drops the spaces between items, the mark carries its own
     // gap on each side that has a neighbour.
     '.cm-line:has(.cm-arg-hint) .cm-skill': { marginRight: '0.5ch' },
@@ -178,34 +177,6 @@ const argHintDecorations = EditorView.decorations.compute(
                 side: 1,
             }).range(state.selection.main.head),
         ])
-    },
-)
-
-// Every known slash command the draft names, at the start or after whitespace (`/bust`, `fix this
-// /code-review`), marked as a skill. The parent hands in the command names; an unknown `/word` or a
-// pasted `/Users/me/x` path stays plain text.
-const setSkillNames = StateEffect.define<readonly string[]>()
-const skillNamesField = StateField.define<ReadonlySet<string>>({
-    create: () => new Set(),
-    update(value, tr) {
-        for (const e of tr.effects) if (e.is(setSkillNames)) value = new Set(e.value)
-        return value
-    },
-})
-const skillMark = Decoration.mark({ class: 'cm-skill', attributes: { 'data-skill': '' } })
-const skillDecorations = EditorView.decorations.compute(
-    ['doc', skillNamesField],
-    state => {
-        const names = state.field(skillNamesField)
-        if (!names.size) return Decoration.none
-        const text = state.doc.toString()
-        const marks = []
-        for (const m of text.matchAll(/(^|\s)\/(\S+)/g)) {
-            if (!names.has(m[2])) continue
-            const from = m.index + m[1].length
-            marks.push(skillMark.range(from, from + 1 + m[2].length))
-        }
-        return Decoration.set(marks)
     },
 )
 
@@ -377,8 +348,7 @@ export function ChatComposer(props: ChatComposerProps) {
                     composerTheme,
                     argHintField,
                     argHintDecorations,
-                    skillNamesField,
-                    skillDecorations,
+                    ...skillMarks(),
                     placeholderComp.of(cmPlaceholder(props.placeholder())),
                     // Doc → signal. The external-sync effect below no-ops when value already equals the doc,
                     // so this can't loop.

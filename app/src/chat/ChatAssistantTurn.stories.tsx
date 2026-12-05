@@ -90,3 +90,30 @@ export const Thinking: Story = {
         ).toBeInTheDocument()
     },
 }
+
+const stoppedItem: AssistantItem = {
+    role: 'assistant',
+    parts: [
+        {
+            kind: 'text',
+            text: '**The Last Light at Carrow Point**\n\nFor thirty-one years, Elias climbed the hundred and tw',
+        },
+    ],
+    footer: { numTurns: 2, costUsd: null },
+    stopped: true,
+}
+
+/** A reply the person stopped mid-sentence: it ends with a quiet `stopped` note above its footer,
+ *  so an interrupted answer reads as interrupted. */
+export const Stopped: Story = {
+    render: () => (
+        <div style={{ width: '760px' }}>
+            <ChatAssistantTurn item={stoppedItem} persona="claude" {...noop} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText('stopped')).toBeInTheDocument()
+        await expect(canvas.getByText('2 turns')).toBeInTheDocument()
+    },
+}

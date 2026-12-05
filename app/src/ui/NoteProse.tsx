@@ -34,6 +34,7 @@ import { fitContentTheme, noteProseTheme } from '../editor/noteProseTheme'
 import { noteNamesFacet } from '../editor/tableState'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
+import { skillMarks, type SkillFace } from '../editor/skillMarks'
 import styles from './NoteProse.module.css'
 
 export type NoteProseProps = {
@@ -54,6 +55,10 @@ export type NoteProseProps = {
      *  whole page, so mounting hundreds at once costs time that grows with the page. Once mounted
      *  a view stays mounted, so its folds survive scrolling away. */
     lazy?: boolean
+    /** Slash command names drawn as skills where the text names them (editor/skillMarks.ts). */
+    skills?: readonly string[]
+    /** The face those skills are drawn in; the text's own by default. */
+    skillFace?: SkillFace
     class?: string
 }
 
@@ -113,6 +118,9 @@ const NoteProse: Component<NoteProseProps> = props => {
                         taskFold(),
                         foldBlocks(() => props.foldKey, 'markdown'),
                         noteLinkClicks({ noteNames, memoryNames }),
+                        ...(props.skills?.length
+                            ? skillMarks(props.skills, props.skillFace)
+                            : []),
                     ],
                 }),
             }),

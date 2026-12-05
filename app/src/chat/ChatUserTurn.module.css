@@ -25,7 +25,3 @@
     border: var(--rule-soft);
     display: block;
 }
-/* Placement only: the leading skill token sits on its own row above the message prose. */
-.chat-skill {
-    margin-bottom: var(--sp-2);
-}

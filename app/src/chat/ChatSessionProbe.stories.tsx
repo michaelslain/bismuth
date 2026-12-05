@@ -128,8 +128,9 @@ export const SendAppendsAndStreams: Story = {
         session.setDraft('hello there')
         await expectReadout(canvasElement, 'draft', 'hello there')
         session.send()
-        off()
+        // send() reads the open notes' comments first, so the message lands a tick later.
         await expectReadout(canvasElement, 'transcript', '1')
+        off()
         await expectReadout(canvasElement, 'streaming', 'true')
         await expectReadout(canvasElement, 'awaiting', 'true')
         await expectReadout(canvasElement, 'draft', '')
@@ -153,6 +154,7 @@ export const QueuedWhileStreaming: Story = {
         const session = live('story-session-queue')
         session.setDraft('first')
         session.send()
+        await expectReadout(canvasElement, 'transcript', '1')
         await expectReadout(canvasElement, 'streaming', 'true')
         pushFakeFrame({ type: 'delivered', ids: fakeSentUserIds().slice(-1) })
         session.setDraft('second')
@@ -190,6 +192,8 @@ export const StopKeepsSentMidTurn: Story = {
         const session = live('story-session-sent')
         session.setDraft('first')
         session.send()
+        // A send while the last one is still being read is ignored: wait for it to land.
+        await expectReadout(canvasElement, 'transcript', '1')
         // The turn starts on the first message.
         pushFakeFrame({ type: 'delivered', ids: fakeSentUserIds().slice(-1) })
         session.setDraft('second')
@@ -213,8 +217,8 @@ export const StopKeepsSentMidTurn: Story = {
     },
 }
 
-/** A backend that holds messages (opencode): stop() ends streaming, the held bubble comes out, and
- *  its text is restored to the draft. */
+/** A backend that holds messages (opencode): stop() ends streaming, the held bubble comes out, its
+ *  text is restored to the draft, and the running reply is marked stopped. */
 export const StopRestoresQueued: Story = {
     args: { session: undefined },
     render: () => (
@@ -231,13 +235,17 @@ export const StopRestoresQueued: Story = {
         const session = live('story-session-stop')
         session.setDraft('first')
         session.send()
+        await expectReadout(canvasElement, 'transcript', '1')
         session.setDraft('second')
         session.send()
         await expectReadout(canvasElement, 'queued', '1')
         session.stop()
         await expectReadout(canvasElement, 'streaming', 'false')
         await expectReadout(canvasElement, 'queued', '0')
-        await expectReadout(canvasElement, 'transcript', '1')
+        // The first message and the reply it got: nothing yet, marked stopped.
+        await expectReadout(canvasElement, 'transcript', '2')
+        const reply = session.transcript[1]
+        await expect(reply.role === 'assistant' && reply.stopped).toBe(true)
         await expectReadout(canvasElement, 'draft', 'second')
         await expectReadout(canvasElement, 'error', '—')
     },

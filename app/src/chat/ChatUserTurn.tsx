@@ -1,8 +1,16 @@
 // app/src/chat/ChatUserTurn.tsx — ChatUserTurn.module.css is the ONLY importer.
 // One user turn: the "you" label (+ a queued note, and a cancel while held), the prose bubble, and any
-// sent images. Extracted verbatim in markup/behaviour from ChatView.tsx's transcript list render
+// sent images. A leading slash command is drawn inline in the interface font (editor/skillMarks.ts),
+// and a just-sent one sends its wave (ChatSkillEmanate). Extracted verbatim in markup/behaviour from ChatView.tsx's transcript list render
 // (the fallback branch of its role Show chain).
-import { createSignal, For, Show, type Component } from 'solid-js'
+import {
+    createSignal,
+    For,
+    onCleanup,
+    onMount,
+    Show,
+    type Component,
+} from 'solid-js'
 import Text from '../ui/Text'
 import ChatTurnColumn from './ChatTurnColumn'
 import ChatTurnLabel from './ChatTurnLabel'
@@ -12,7 +20,7 @@ import styles from './ChatUserTurn.module.css'
 import CloseButton from '../ui/CloseButton'
 import Collapsible from '../ui/Collapsible'
 import { chatTurnPreview } from './chatTurnPreview'
-import ChatSkillToken from './ChatSkillToken'
+import ChatSkillEmanate from './ChatSkillEmanate'
 import { splitLeadingSkill } from './chatSlashCommands'
 
 // A turn sent this recently, when it mounts, is the one the person just submitted: its skill ripples.
@@ -29,11 +37,32 @@ export type ChatUserTurnProps = {
 
 const ChatUserTurn: Component<ChatUserTurnProps> = props => {
     const [open, setOpen] = createSignal(true)
-    const split = () => splitLeadingSkill(props.item.text)
+    const skill = () => splitLeadingSkill(props.item.text).skill
     const emanate =
         !!props.item.sentAt && Date.now() - props.item.sentAt < FRESH_MS
+    // The command the message just sent leads with, once its prose view has drawn it: the wave's
+    // source. The prose view mounts its marks a frame or more after the turn, so watch for it.
+    let root!: HTMLDivElement
+    const [waveFrom, setWaveFrom] = createSignal<HTMLElement>()
+    onMount(() => {
+        if (!emanate || !skill()) return
+        const find = () => root.querySelector<HTMLElement>('[data-skill]')
+        const found = find()
+        if (found) return setWaveFrom(found)
+        const watch = new MutationObserver(() => {
+            const el = find()
+            if (!el) return
+            watch.disconnect()
+            setWaveFrom(el)
+        })
+        watch.observe(root, { childList: true, subtree: true })
+        onCleanup(() => watch.disconnect())
+    })
     return (
-        <ChatTurnColumn class={`${styles['chat-msg']} ${props.class ?? ''}`}>
+        <ChatTurnColumn
+            ref={root}
+            class={`${styles['chat-msg']} ${props.class ?? ''}`}
+        >
             <ChatTurnLabel
                 label="you"
                 fold={{
@@ -63,19 +92,9 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
             />
             <Collapsible open={open()} gutter>
                 <ChatTextBubble
-                    text={split().rest}
-                    copyText={props.item.text}
-                    lead={
-                        <Show when={split().skill}>
-                            {skill => (
-                                <ChatSkillToken
-                                    name={skill()}
-                                    emanate={emanate}
-                                    class={styles['chat-skill']}
-                                />
-                            )}
-                        </Show>
-                    }
+                    text={props.item.text}
+                    skills={skill() ? [skill()!] : undefined}
+                    skillFace="ui"
                     role="user"
                     muted={!!props.item.queued}
                     onContextMenu={e =>
@@ -96,6 +115,9 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
                     </div>
                 </Show>
             </Collapsible>
+            <Show when={waveFrom()}>
+                {el => <ChatSkillEmanate from={el()} />}
+            </Show>
         </ChatTurnColumn>
     )
 }

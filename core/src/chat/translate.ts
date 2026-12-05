@@ -75,6 +75,23 @@ export function sessionModelFromMessages(
     return null
 }
 
+/** A slash command as the CLI stores it in the session file (`<command-message>slido</command-message>
+ *  <command-name>/slido</command-name>`, an optional `<command-args>…</command-args>`, in either
+ *  order and indentation) turned back into what the person typed: `/slido` or `/reading <args>`.
+ *  Any other text is returned unchanged. */
+export function commandRecordText(text: string): string {
+    if (!/^\s*<command-(?:message|name)>/.test(text)) return text
+    const name = text.match(/<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/)?.[1]
+    if (!name) return text
+    const rest = text.replace(
+        /\s*<command-(message|name|args)>[\s\S]*?<\/command-\1>/g,
+        '',
+    )
+    if (rest.trim()) return text
+    const args = text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1]?.trim()
+    return args ? `/${name} ${args}` : `/${name}`
+}
+
 /** Coerce a user message's `content` (string | block array) into its plain prose. Used when
  *  replaying history: pulls the `text` out of `{role:"user", content}` (the raw Anthropic shape),
  *  joining the text blocks and ignoring tool_result/non-text blocks (those become tool-result frames). */
@@ -93,7 +110,7 @@ export function userMessageText(content: unknown): string {
         }
         text = parts.join('')
     }
-    return stripEditorContext(text)
+    return commandRecordText(stripEditorContext(text))
 }
 
 /**

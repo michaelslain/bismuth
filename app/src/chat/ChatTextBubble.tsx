@@ -3,7 +3,7 @@
 // so a message reads exactly like a note: the same spacing, code blocks, tables, math, links and
 // the same fold triangles on headings and on bullets at every depth. Shared by ChatUserTurn's
 // bubble and ChatAssistantTurn's text parts.
-import { Show, type Component, type JSX } from 'solid-js'
+import { Show, type Component } from 'solid-js'
 import NoteProse from '../ui/NoteProse'
 import ChatCopyButton from './ChatCopyButton'
 import { chatTurnPreview } from './chatTurnPreview'
@@ -24,11 +24,10 @@ export type ChatTextBubbleProps = {
     chatId?: string
     /** A button's `send` text becomes the user's next message in `chatId` (ChatSession.sendText). */
     onSend?: (text: string) => void
-    /** Drawn inside the bubble above the prose: a user turn's leading skill token. With a `lead`,
-     *  the bubble shows even when `text` is blank (a bare `/compact`). */
-    lead?: JSX.Element
-    /** What the copy button copies, when it differs from `text` (the whole message, skill included). */
-    copyText?: string
+    /** Slash command names drawn as skills where the prose names them, as the composer draws them. */
+    skills?: readonly string[]
+    /** The face those skills are drawn in (editor/skillMarks.ts); the prose's own by default. */
+    skillFace?: 'prose' | 'ui'
     class?: string
 }
 
@@ -45,7 +44,7 @@ const ChatTextBubble: Component<ChatTextBubbleProps> = props => {
               }
             : undefined
     return (
-        <Show when={props.text.trim() || props.lead}>
+        <Show when={props.text.trim()}>
             <div
                 class={`${styles['chat-bubble-wrap']} ${props.class ?? ''}`}
                 classList={{ [styles['muted']]: props.muted }}
@@ -53,19 +52,18 @@ const ChatTextBubble: Component<ChatTextBubbleProps> = props => {
                 onContextMenu={e => props.onContextMenu?.(e)}
             >
                 <div class={styles[props.role]} data-chat-bubble>
-                    {props.lead}
-                    <Show when={props.text.trim()}>
-                        <NoteProse
-                            text={props.text}
-                            foldKey={foldKey}
-                            noteNames={names.noteNames}
-                            memoryNames={names.memoryNames}
-                            buttons={buttons()}
-                            lazy
-                        />
-                    </Show>
+                    <NoteProse
+                        text={props.text}
+                        foldKey={foldKey}
+                        noteNames={names.noteNames}
+                        memoryNames={names.memoryNames}
+                        buttons={buttons()}
+                        skills={props.skills}
+                        skillFace={props.skillFace}
+                        lazy
+                    />
                 </div>
-                <ChatCopyButton text={props.copyText ?? props.text} />
+                <ChatCopyButton text={props.text} />
             </div>
         </Show>
     )

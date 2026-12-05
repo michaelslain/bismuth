@@ -2,7 +2,7 @@
 // while held), the prose bubble, and any sent images. Reuses the same fixtures
 // ChatTranscript.stories.tsx composes from — one user turn, isolated.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { createSignal, For } from 'solid-js'
 import ChatUserTurn from './ChatUserTurn'
 import TextButton from '../ui/TextButton'
@@ -116,8 +116,8 @@ export const Images: Story = {
     },
 }
 
-/** A message that leads with a skill, read back from history: the skill sits on its own row as the
- *  accent token above the rest of the message, and stays still. */
+/** A message that leads with a skill, read back from history: the skill reads inline with the rest
+ *  of the message, in accent and the interface font, and stays still. */
 export const Skill: Story = {
     render: () => (
         <div style={{ width: '600px' }}>
@@ -130,12 +130,15 @@ export const Skill: Story = {
     play: async ({ canvasElement }) => {
         await noteProseReady(canvasElement)
         const canvas = within(canvasElement)
-        const skill = canvasElement.querySelector('[data-chat-skill="bust"]')
+        const skill = canvasElement.querySelector<HTMLElement>('[data-skill]')
         await expect(skill?.textContent).toBe('/bust')
-        await expect(canvasElement.querySelector('[data-skill-emanate]')).toBeNull()
-        await expect(
-            canvas.getByText('fix the kanban card spacing'),
-        ).toBeInTheDocument()
+        const line = skill!.closest('.cm-line')!
+        await expect(line.textContent).toBe('/bust fix the kanban card spacing')
+        await expect(getComputedStyle(skill!).fontFamily).not.toBe(
+            getComputedStyle(line).fontFamily,
+        )
+        await expect(canvasElement.querySelector('[data-skill-wave]')).toBeNull()
+        await expect(canvas.getByText('you')).toBeInTheDocument()
     },
 }
 
@@ -175,8 +178,10 @@ export const SkillJustSent: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        await expect(
-            canvasElement.querySelector('[data-skill-wave]'),
-        ).not.toBeNull()
+        await waitFor(() =>
+            expect(
+                canvasElement.querySelector('[data-skill-wave]'),
+            ).not.toBeNull(),
+        )
     },
 }

@@ -12,6 +12,7 @@ import ChatThinkingBlock from './ChatThinkingBlock'
 import ChatToolRow from './ChatToolRow'
 import ChatQuestionCard from './ChatQuestionCard'
 import ChatPermissionCard from './ChatPermissionCard'
+import ChatNote from './ChatNote'
 import type { AssistantItem } from './chatTranscriptLogic'
 import Collapsible from '../ui/Collapsible'
 import { chatTurnPreview } from './chatTurnPreview'
@@ -110,6 +111,9 @@ const ChatAssistantTurn: Component<ChatAssistantTurnProps> = props => {
                             )
                         }}
                     </For>
+                    <Show when={props.item.stopped}>
+                        <ChatNote icon="Info">stopped</ChatNote>
+                    </Show>
                     <Show when={props.item.footer}>
                         {f => (
                             <div class={styles['chat-turn-footer']}>
