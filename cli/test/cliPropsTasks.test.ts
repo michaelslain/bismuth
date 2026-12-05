@@ -483,6 +483,56 @@ test('`bismuth app scroll` rejects a bad or doubled motion flag before reaching 
     }
 })
 
+test('`bismuth app split` dispatches split-pane with its side, size and target', async () => {
+    const reply = { tabId: 't1', leafId: 'l2', content: 'b.md' }
+    const mock = mockUiControlServer({ ok: true, result: reply })
+    try {
+        const cases: [string[], Record<string, unknown>][] = [
+            [['b.md'], { content: 'b.md', side: 'right' }],
+            [
+                ['b.md', '--side', 'down', '--size', '0.3'],
+                { content: 'b.md', side: 'down', size: 0.3 },
+            ],
+            [
+                ['b.md', '--pane', 'l1', '--size', '40%'],
+                { content: 'b.md', leafId: 'l1', size: 0.4 },
+            ],
+            [['b.md', '--tab', 't1', '--side', 'left'], { tabId: 't1', side: 'left' }],
+        ]
+        for (const [flags] of cases) {
+            const proc = runApp('split', ...flags, '--api', mock.url)
+            expect(await proc.exited).toBe(0)
+            expect(JSON.parse(await new Response(proc.stdout).text())).toEqual(
+                reply,
+            )
+        }
+        expect(mock.calls.map(c => c.action)).toEqual(
+            cases.map(() => 'split-pane'),
+        )
+        cases.forEach(([, args], i) =>
+            expect(mock.calls[i].args).toMatchObject(args),
+        )
+    } finally {
+        mock.stop()
+    }
+})
+
+test('`bismuth app split` rejects a bad side, size or doubled target before reaching the network', async () => {
+    for (const flags of [
+        [],
+        ['b.md', '--side', 'middle'],
+        ['b.md', '--size', '2'],
+        ['b.md', '--size', 'half'],
+        ['b.md', '--pane', 'l1', '--tab', 't1'],
+    ]) {
+        const proc = runApp('split', ...flags, '--api', 'http://localhost:1')
+        expect(await proc.exited).not.toBe(0)
+        expect(await new Response(proc.stderr).text()).not.toContain(
+            'could not reach',
+        )
+    }
+})
+
 test("`bismuth update cancel` POSTs /update/cancel and prints the route's JSON", async () => {
     const mockSrv = mockUpdateServer({
         cancel: { phase: 'cancelled', message: 'update cancelled' },

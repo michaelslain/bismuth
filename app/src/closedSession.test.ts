@@ -3,6 +3,8 @@ import {
     pushSession,
     pushClosedSession,
     popClosedSession,
+    closedWindowLayouts,
+    adoptClosedWindows,
 } from './closedSession'
 
 /** Minimal in-memory Storage stub (Bun test env has no localStorage). */
@@ -16,11 +18,16 @@ function installMemoryStorage(): Map<string, string> {
         removeItem: (k: string) => {
             map.delete(k)
         },
+        get length() {
+            return map.size
+        },
+        key: (i: number) => [...map.keys()][i] ?? null,
     }
     return map
 }
+let store: Map<string, string>
 beforeEach(() => {
-    installMemoryStorage()
+    store = installMemoryStorage()
 })
 
 test('pushSession appends most-recent last', () => {
@@ -61,4 +68,50 @@ test('tolerates malformed stored JSON', () => {
     expect(popClosedSession()).toBeNull()
     pushClosedSession('ok')
     expect(popClosedSession()).toBe('ok')
+})
+
+test('popClosedSession skips and drops layouts not worth reopening', () => {
+    pushClosedSession('real')
+    pushClosedSession('junk-1')
+    pushClosedSession('junk-2')
+    expect(popClosedSession(b => b === 'real')).toBe('real')
+    expect(popClosedSession()).toBeNull()
+})
+
+const layout = (savedAt?: number) =>
+    JSON.stringify({ tabs: [], activeTabId: null, ...(savedAt ? { savedAt } : {}) })
+
+test('closedWindowLayouts: closed second windows only, oldest first, never main', () => {
+    const out = closedWindowLayouts(
+        [
+            ['bismuth-tabs-v1', layout(5)],
+            ['bismuth-tabs-v1:new', layout(30)],
+            ['bismuth-tabs-v1:open', layout(40)],
+            ['bismuth-tabs-v1:old', layout(10)],
+            ['bismuth-closed-tabs-v1:old', '[]'],
+            ['other', 'x'],
+        ],
+        new Set(['main', 'open']),
+    )
+    expect(out.map(w => w.windowId)).toEqual(['old', 'new'])
+})
+
+test('adoptClosedWindows: moves closed windows onto the stack and clears their keys', () => {
+    store.set('bismuth-tabs-v1', layout(1))
+    store.set('bismuth-tabs-v1:a', layout(20))
+    store.set('bismuth-closed-tabs-v1:a', '[]')
+    store.set('bismuth-tabs-v1:b', layout(10))
+    store.set('bismuth-tabs-v1:blank', layout(30))
+    store.set('bismuth-tabs-v1:live', layout(40))
+    const n = adoptClosedWindows(new Set(['main', 'live']), b => b !== layout(30))
+    expect(n).toBe(2)
+    expect([...store.keys()].sort()).toEqual([
+        'bismuth-closed-sessions-v1',
+        'bismuth-tabs-v1',
+        'bismuth-tabs-v1:live',
+    ])
+    // Newest closed window first; the blank one was dropped, not stacked.
+    expect(popClosedSession()).toBe(layout(20))
+    expect(popClosedSession()).toBe(layout(10))
+    expect(popClosedSession()).toBeNull()
 })

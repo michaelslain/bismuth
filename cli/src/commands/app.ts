@@ -1,5 +1,5 @@
 // The `app` command group: drive a RUNNING Bismuth window's tabs from the shell (and, through the
-// bismuth_cli MCP tool, from a Claude session) — list/open/close/focus/rename/pin/reorder tabs, scroll a pane,
+// bismuth_cli MCP tool, from a Claude session) — list/open/close/focus/rename/pin/reorder tabs, split or scroll a pane,
 // run a safe command.
 // Everything hits the running core's /ui/* routes, which relay over the per-window control socket
 // the app holds open (core/src/uiControl.ts). A headless CLI has no window, so — unlike the
@@ -176,6 +176,46 @@ export const commands: CommandMap = {
                 }
             }
             out(await command(args, 'scroll-pane', { tabId, leafId, op }), args)
+        },
+    },
+    'app split': {
+        summary:
+            'Open a file or sentinel in a new pane beside a pane (default the active tab\'s focused pane), on a side and at a size',
+        usage: '<content> [--pane <leafId> | --tab <tabId>] [--side right|left|down|up] [--size <0-1>|<n>%] [--window <id>]',
+        run: async args => {
+            const [content] = positionals(args)
+            if (!content)
+                fail(
+                    'usage: bismuth app split <content> [--pane <leafId> | --tab <tabId>] [--side right|left|down|up] [--size <0-1>|<n>%] [--window <id>]',
+                )
+            const leafId = flag(args, 'pane')
+            const tabId = flag(args, 'tab')
+            if (leafId !== undefined && tabId !== undefined)
+                fail('pass only one of --pane, --tab')
+            const side = flag(args, 'side') ?? 'right'
+            if (!['right', 'left', 'down', 'up'].includes(side))
+                fail(`invalid --side "${side}" — must be right, left, down or up`)
+            const sizeRaw = flag(args, 'size')
+            let size: number | undefined
+            if (sizeRaw !== undefined) {
+                const pct = sizeRaw.trim().endsWith('%')
+                const n = Number(pct ? sizeRaw.trim().slice(0, -1) : sizeRaw)
+                size = pct ? n / 100 : n
+                if (sizeRaw.trim() === '' || !(size > 0 && size < 1))
+                    fail(
+                        `invalid --size "${sizeRaw}" — must be a fraction between 0 and 1 or a percent like 40%`,
+                    )
+            }
+            out(
+                await command(args, 'split-pane', {
+                    content,
+                    tabId,
+                    leafId,
+                    side,
+                    size,
+                }),
+                args,
+            )
         },
     },
     'app run': {

@@ -20,6 +20,7 @@ import {
     summarizeSync,
 } from './api'
 import {
+    readArray,
     readCache,
     writeCache,
     readRaw,
@@ -87,10 +88,13 @@ import {
 } from './daemon/daemonSnapshotStore'
 import { daemonState } from './daemon/daemonPageModel'
 import { openAppWindow, pickFolder, rememberLastVault } from './appWindow'
-import { resolveWindowId, tabsStorageKey } from './windowId'
-import { pushClosedSession, popClosedSession } from './closedSession'
+import {
+    closedTabsStorageKey,
+    resolveWindowId,
+    tabsStorageKey,
+} from './windowId'
+import { adoptClosedWindows, popClosedSession } from './closedSession'
 import { chatColor, setChatColor, CHAT_COLOR_SWATCHES } from './chat/chatColors'
-import { isReloadNavigation } from './navType'
 import { installAppMenu } from './nativeAppMenu'
 // Lazy: xterm.js + its CSS only load when a terminal tab first opens.
 const TerminalTab = lazy(() =>
@@ -124,8 +128,10 @@ import {
 import { tabRailVisible } from './tabRailVisibility'
 import { chatName } from './chat/chatNames'
 import {
+    isClosedEntry,
     pushClosed,
     remapClosed,
+    remapClosedIds,
     reopenPane,
     type ClosedEntry,
 } from './closedStack'
@@ -164,6 +170,7 @@ import {
     type Rect,
     makeTab,
     splitLeaf,
+    splitBeside,
     closeLeaf,
     equalize,
     focusNeighbor,
@@ -187,7 +194,6 @@ import {
     resolveFocus,
     sortPinned,
     setTabPinned,
-    splitColdLaunch,
     decideOpen,
     isNewTab,
     findNewTab,
@@ -278,6 +284,8 @@ import { detectAiActive as detectAi } from './ai/detectAiActive'
 // instead: the primary window ("main") keeps the historical key, so an existing saved
 // layout still loads; opened windows carry a distinct id via `?w=`. See windowId.ts.
 const TABS_STORAGE_KEY = tabsStorageKey(resolveWindowId())
+// This window's Reopen closed tab stack, persisted beside its layout so it survives a relaunch.
+const CLOSED_TABS_STORAGE_KEY = closedTabsStorageKey(resolveWindowId())
 const SIDEBAR_STORAGE_KEY = 'bismuth-sidebar-visible-v1'
 // The right tab rail's pinned-open state, persisted the same way the sidebar's is. Not a
 // `.settings` key: this is a per-window layout preference the user flips with a shortcut, the
@@ -378,33 +386,9 @@ export default function App() {
     // Restore persisted tab/pane layout at setup (before any persist effect runs, so we never
     // clobber storage with the initial empty state). The graph/vault list isn't loaded yet, so we
     // keep every leaf here; the bismuth-deleted reconciliation prunes any gone file once edits occur.
-    //
-    // Reload vs. cold launch: a RELOAD (Cmd+R / dev hot-reload) restores the tabs as they were. A
-    // COLD launch — the window/app having been closed and reopened — does NOT auto-restore: the prior
-    // session is stashed for Cmd+Shift+T and the window opens fresh on the graph home. That's the
-    // "closing a window clears its tabs (but you can reopen them)" behavior. Deciding it HERE, at
-    // startup, via the Navigation Timing API is robust: it needs no close-time write (a localStorage
-    // clear inside onCloseRequested can be lost if WebKit hasn't flushed it before the process exits)
-    // and it works identically in the browser and the Tauri app.
-    const reloaded = isReloadNavigation()
-    const savedTabs = readRaw(TABS_STORAGE_KEY)
-    // Parse the persisted layout ONCE — deserializeTabs re-ids every node, so parsing it twice would
-    // mint divergent ids for the same tabs. Reuse this single parse for both the restore + the stash.
-    const savedLayout = deserializeTabs(savedTabs, () => true)
-    // Reload (Cmd+R / hot-reload) restores every tab as-is. A cold launch (the app/window reopened
-    // after being fully closed) auto-restores only PINNED tabs — pins survive a full restart the way
-    // they do in Obsidian/VSCode — and stashes the UNPINNED remainder for Cmd+Shift+T, so the prior
-    // working set stays one keystroke away without duplicating the pins that just came back.
-    let restored: { tabs: Tab[]; activeTabId: string | null }
-    if (reloaded) {
-        restored = savedLayout
-    } else {
-        const { restore, stash } = splitColdLaunch(savedLayout)
-        if (stash.length > 0 && hasRestorableContent(stash)) {
-            pushClosedSession(serializeTabs(stash, savedLayout.activeTabId))
-        }
-        restored = restore
-    }
+    // A reload, a quit, a crash and a computer restart all come back to the same layout: the persist
+    // effect below writes it on every change, so the last write is the layout the window closed on.
+    const restored = deserializeTabs(readRaw(TABS_STORAGE_KEY), () => true)
     // The home tab (`homeContent(settings.homePage)`, the graph by default) is a real tab: there's no
     // separate floating "default view", so when nothing is restored we open with it. The no-empty-state effect keeps this
     // invariant (a graph tab always exists) at runtime.
@@ -1709,14 +1693,25 @@ export default function App() {
     // NOT to restore it (stashing it for Cmd+Shift+T instead); on a reload it's restored as-is. The
     // same signal read also heartbeats the control channel (one extra send, no new state).
     createEffect(() => {
-        writeRaw(TABS_STORAGE_KEY, serializeTabs(tabs(), activeTabId()))
+        writeRaw(
+            TABS_STORAGE_KEY,
+            serializeTabs(tabs(), activeTabId(), Date.now()),
+        )
         uiControl?.heartbeat(listTabsSnapshot())
     })
     // Stack of what closed in this window's session, for "Reopen closed tab" (Cmd+Shift+T):
     // whole tabs (the tab X, the Close-tab command, a tab's last pane) with their split layout and
     // rail index, and single panes closed out of a split (Cmd+W), which go back beside their old
-    // sibling (closedStack.ts). Session-only.
-    let closedStack: ClosedEntry[] = []
+    // sibling (closedStack.ts). Persisted per window, so after a relaunch it still reopens what
+    // closed last; its entries follow the restored layout's fresh ids.
+    let closedStack: ClosedEntry[] = remapClosedIds(
+        readArray(CLOSED_TABS_STORAGE_KEY, isClosedEntry),
+        restored.ids,
+    )
+    const setClosedStack = (next: ClosedEntry[]) => {
+        closedStack = next
+        writeCache(CLOSED_TABS_STORAGE_KEY, next)
+    }
     const closedWithDaemonChat = new WeakSet<Tab>()
     // Close one tab by id (its whole pane tree goes with it), recording it for reopen.
     const closeTabById = (id: string) => {
@@ -1729,11 +1724,11 @@ export default function App() {
                 leaves(closing.root).some(l => l.content === DAEMON_TAB)
             )
                 closedWithDaemonChat.add(closing)
-            closedStack = pushClosed(closedStack, {
+            setClosedStack(pushClosed(closedStack, {
                 kind: 'tab',
                 tab: closing,
                 index: tabs().indexOf(closing),
-            })
+            }))
         }
         setTabs(ts => {
             const i = ts.findIndex(t => t.id === id)
@@ -1757,7 +1752,7 @@ export default function App() {
     // round-trip so no id collides with a live pane), and focus it.
     const reopenClosedTab = (e?: Event) => {
         const entry = closedStack[closedStack.length - 1]
-        if (entry) closedStack = closedStack.slice(0, -1)
+        if (entry) setClosedStack(closedStack.slice(0, -1))
         if (entry?.kind === 'pane') {
             const out = reopenPane(tabs(), entry)
             batch(() => {
@@ -1776,7 +1771,7 @@ export default function App() {
             const tab = revived[0]
             if (!tab) return
             // Panes closed out of this tab before it closed now point at its fresh ids.
-            closedStack = remapClosed(closedStack, last, tab)
+            setClosedStack(remapClosed(closedStack, last, tab))
             // Back at its old place in the rail; insertTabAt keeps pins first.
             setTabs(ts => insertTabAt(ts, tab, entry.index))
             setActiveTabId(tab.id)
@@ -1802,9 +1797,22 @@ export default function App() {
             })
             return
         }
-        // Nothing closed in THIS window's session — fall back to the most recently closed WINDOW
-        // (persisted across windows + relaunch) and restore all of its tabs into this window.
-        const blob = popClosedSession()
+        // Nothing left in THIS window's stack: fall back to the most recently closed WINDOW and
+        // restore all of its tabs into this window. Second windows closed since the last reopen
+        // join that stack first, so the newest closed window is the one that comes back.
+        void reopenClosedWindow()
+    }
+    const worthReopening = (blob: string) =>
+        hasRestorableContent(deserializeTabs(blob, () => true).tabs)
+    const reopenClosedWindow = async () => {
+        // Which windows are still open, from core's control-channel registry. Only trusted when it
+        // lists this window too; otherwise a live window could lose its layout, so skip adopting.
+        const open = await api
+            .uiWindows()
+            .then(ws => new Set(ws.map(w => w.id)))
+            .catch(() => null)
+        if (open?.has(resolveWindowId())) adoptClosedWindows(open, worthReopening)
+        const blob = popClosedSession(worthReopening)
         if (!blob) return
         const { tabs: revived, activeTabId: revivedActive } = deserializeTabs(
             blob,
@@ -1889,6 +1897,47 @@ export default function App() {
                     return { ok: false, error: `no tab "${tabId}"` }
                 setTabs(ts => reorderTabs(ts, tabId, index))
                 return { ok: true }
+            },
+            splitPane: ({ content, tabId, leafId, side, size }) => {
+                const id = legacyContentId(content)
+                if (id.startsWith(CHAT_PREFIX))
+                    return {
+                        ok: false,
+                        error: 'opening chat tabs via app control is disabled',
+                    }
+                // The pane to split beside: --pane names it, else the focused pane of --tab, else
+                // of the active tab.
+                const tab = leafId
+                    ? tabs().find(t => leaves(t.root).some(l => l.id === leafId))
+                    : tabs().find(t => t.id === (tabId ?? activeTabId()))
+                if (!tab)
+                    return {
+                        ok: false,
+                        error: leafId
+                            ? `no pane "${leafId}"`
+                            : `no tab "${tabId ?? ''}"`,
+                    }
+                const out = splitBeside(
+                    tab.root,
+                    leafId ?? tab.focusId,
+                    id,
+                    side,
+                    size,
+                )
+                if (!out) return { ok: false, error: 'no pane to split' }
+                batch(() => {
+                    updateTab(tab.id, t => ({
+                        ...t,
+                        root: out.root,
+                        focusId: out.newLeafId,
+                    }))
+                    setActiveTabId(tab.id)
+                })
+                recordNav(out.newLeafId, id)
+                return {
+                    ok: true,
+                    result: { tabId: tab.id, leafId: out.newLeafId, content: id },
+                }
             },
             scrollPane: ({ tabId, leafId, op }) => {
                 // Only the active tab's panes are mounted, so a background tab has nothing to
@@ -1975,12 +2024,14 @@ export default function App() {
         const leaf = leaves(at.root).find(l => l.id === leafId)
         const place = leafPlace(at.root, leafId)
         if (leaf && place)
-            closedStack = pushClosed(closedStack, {
-                kind: 'pane',
-                tabId: at.id,
-                leaf,
-                place,
-            })
+            setClosedStack(
+                pushClosed(closedStack, {
+                    kind: 'pane',
+                    tabId: at.id,
+                    leaf,
+                    place,
+                }),
+            )
         const focusId = resolveFocus(nextRoot, at.focusId)
         updateActiveTab(t => ({ ...t, root: nextRoot, focusId }))
     }

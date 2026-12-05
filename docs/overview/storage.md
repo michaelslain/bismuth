@@ -99,7 +99,8 @@ The app caches view state in `localStorage` so the next launch paints instantly.
 | Key | Holds |
 |---|---|
 | `bismuth-tabs-v1` | This window's tab and pane layout. Other windows use `bismuth-tabs-v1:<window id>` |
-| `bismuth-closed-sessions-v1` | The tab layouts of recently closed windows, for Reopen Closed Tab |
+| `bismuth-closed-tabs-v1` | This window's Reopen closed tab list: closed tabs and panes, newest last. Other windows use `bismuth-closed-tabs-v1:<window id>` |
+| `bismuth-closed-sessions-v1` | The tab layouts of closed second windows, for Reopen closed tab once a window's own list is empty |
 | `bismuth-sidebar-visible-v1`, `bismuth-tab-rail-pinned-v1` | Sidebar and tab-rail visibility |
 | `bismuth-tree-cache-v1::<api base>`, `bismuth-graph-cache-v2::<api base>` | The last sidebar tree and graph, scoped to one backend so vaults do not mix |
 | `bismuth-settings-cache-v1` | The last settings, so theme and fonts paint on the first frame |

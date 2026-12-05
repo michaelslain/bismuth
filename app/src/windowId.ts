@@ -38,6 +38,18 @@ export function tabsStorageKey(windowId: string): string {
     return windowId === MAIN_WINDOW_ID ? TABS_KEY : `${TABS_KEY}:${windowId}`
 }
 
+/** localStorage key for a window's Reopen closed tab stack, named like its tabs key. */
+export function closedTabsStorageKey(windowId: string): string {
+    const key = 'bismuth-closed-tabs-v1'
+    return windowId === MAIN_WINDOW_ID ? key : `${key}:${windowId}`
+}
+
+/** The window id a tabs key belongs to, or null for any other key. The inverse of tabsStorageKey. */
+export function windowIdFromTabsKey(key: string): string | null {
+    if (key === TABS_KEY) return MAIN_WINDOW_ID
+    return key.startsWith(`${TABS_KEY}:`) ? key.slice(TABS_KEY.length + 1) : null
+}
+
 /** Ensure `url` carries a `?w=` window id, adding `id` only if one isn't already present.
  *  Pure — the (impure) id generation stays at the call site. `url` may be relative (e.g. the
  *  packaged app's `tauri://localhost/…` origin turned into a relative path by the caller) —

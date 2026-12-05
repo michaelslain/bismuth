@@ -121,6 +121,7 @@ const OWNER_TOKEN = resolveOwnerToken(
         .__BISMUTH_OWNER_TOKEN__,
 )
 
+import type { UiWindowInfo } from '../../core/src/uiControl'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
 import type { PageSource, WithPdf } from '../../core/src/pdfPages'
 import type { MergeStep } from '../../core/src/pdfMergePlan'
@@ -522,6 +523,8 @@ export type CoreConfig = { vault: string; memory: string | null }
 export const api = {
     /** How core was launched (GET /config), through the transport: owner token, boot retry, mobile. */
     config: () => getJson<CoreConfig>('/config'),
+    /** The app windows connected to core's control channel (GET /ui/windows), by window id. */
+    uiWindows: () => getJson<UiWindowInfo[]>('/ui/windows'),
     /** The bottom bar's evaluated segments (GET /status-bar). */
     statusBar: async (): Promise<StatusSegment[]> =>
         (await getJson<{ segments: StatusSegment[] }>('/status-bar')).segments,

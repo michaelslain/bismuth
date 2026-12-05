@@ -473,7 +473,6 @@ import {
     sortPinned,
     setTabPinned,
     reorderTabs,
-    splitColdLaunch,
     type Tab,
 } from './panes'
 
@@ -576,42 +575,68 @@ test('deserialize normalizes a stored order where a pinned tab trails an unpinne
     expect(out[0].pinned).toBe(true)
 })
 
-// --- Cold-launch restore (App.tsx startup): pinned tabs survive a full close+open ---
+// --- Restore after a quit or restart (App.tsx startup): every tab comes back ---
 
-test('cold launch: a pinned tab is restored (still pinned + first), unpinned ones stashed', () => {
-    // The full persistence path a real restart exercises: serialize the live tabs, then deserialize
-    // the stored blob (as startup does), then split for a cold launch.
+test('restore: every tab comes back, pinned and unpinned, with the active tab and splits', () => {
     const tabs = tabsFrom(['a', 'b', 'c'], ['b']) // b pinned
-    const layout = deserializeTabs(serializeTabs(tabs, tabs[0].id), () => true)
-    const { restore, stash } = splitColdLaunch(layout)
-    // The pinned tab auto-restores, pinned flag intact and sorted to the front.
-    expect(contentsOf(restore.tabs)).toEqual(['b'])
-    expect(restore.tabs[0].pinned).toBe(true)
-    // The unpinned remainder is handed back to stash (for Cmd+Shift+T), NOT dropped.
-    expect(contentsOf(stash)).toEqual(['a', 'c'])
+    const leaf = tabs[2].root
+    const { root: split } = splitLeaf(leaf, leaf.id, 'row', 'd')
+    tabs[2] = { ...tabs[2], root: split }
+    const layout = deserializeTabs(serializeTabs(tabs, tabs[2].id, 1000), () => true)
+    expect(layout.tabs.map(t => leaves(t.root).map(l => l.content))).toEqual([
+        ['b'],
+        ['a'],
+        ['c', 'd'],
+    ])
+    expect(layout.activeTabId).toBe(layout.tabs[2].id)
+    expect(layout.savedAt).toBe(1000)
+    // Old ids map to the fresh ones, so state keyed by them can follow the layout.
+    expect(layout.ids.get(tabs[2].id)).toBe(layout.tabs[2].id)
+    expect(layout.ids.get(split.id)).toBe(layout.tabs[2].root.id)
 })
 
-test('cold launch: active follows the pinned tab when it was active, else the first pinned', () => {
-    const tabs = tabsFrom(['a', 'b'], ['b'])
-    // Active = the pinned "b" → restored active stays "b".
-    const bId = tabs.find(t => (t.root as Leaf).content === 'b')!.id
-    const l1 = deserializeTabs(serializeTabs(tabs, bId), () => true)
-    const r1 = splitColdLaunch(l1)
-    expect(r1.restore.activeTabId).toBe(r1.restore.tabs[0].id)
-    // Active = an unpinned "a" (which won't be restored) → falls back to the first pinned tab.
-    const aId = tabs.find(t => (t.root as Leaf).content === 'a')!.id
-    const l2 = deserializeTabs(serializeTabs(tabs, aId), () => true)
-    const r2 = splitColdLaunch(l2)
-    expect(r2.restore.activeTabId).toBe(r2.restore.tabs[0].id)
+test('restore: a layout saved without savedAt reads back with none', () => {
+    const tabs = tabsFrom(['a'])
+    expect(deserializeTabs(serializeTabs(tabs, null), () => true).savedAt).toBe(
+        undefined,
+    )
 })
 
-test('cold launch with no pinned tabs restores nothing and stashes the whole session', () => {
-    const tabs = tabsFrom(['a', 'b']) // none pinned
-    const layout = deserializeTabs(serializeTabs(tabs, tabs[0].id), () => true)
-    const { restore, stash } = splitColdLaunch(layout)
-    expect(restore.tabs).toEqual([])
-    expect(restore.activeTabId).toBeNull()
-    expect(contentsOf(stash)).toEqual(['a', 'b'])
+// --- splitBeside (`bismuth app split`) ---
+import { splitBeside } from './panes'
+
+test('splitBeside: right puts the new pane second, side by side, at its size', () => {
+    const root = makeLeaf('a')
+    const out = splitBeside(root, root.id, 'b', 'right', 0.3)!
+    const s = out.root as Split
+    expect(s.dir).toBe('row')
+    expect((s.a as Leaf).content).toBe('a')
+    expect((s.b as Leaf).content).toBe('b')
+    expect(s.b.id).toBe(out.newLeafId)
+    expect(s.ratio).toBeCloseTo(0.7)
+})
+
+test('splitBeside: up puts the new pane first, stacked, and its share is the ratio', () => {
+    const root = makeLeaf('a')
+    const out = splitBeside(root, root.id, 'b', 'up', 0.25)!
+    const s = out.root as Split
+    expect(s.dir).toBe('col')
+    expect((s.a as Leaf).content).toBe('b')
+    expect(s.ratio).toBeCloseTo(0.25)
+})
+
+test('splitBeside: splits a nested pane and keeps the size inside the divider bounds', () => {
+    const root = makeLeaf('a')
+    const { root: two, newLeafId } = splitLeaf(root, root.id, 'row', 'b')
+    const out = splitBeside(two, newLeafId, 'c', 'down', 0.99)!
+    const inner = (out.root as Split).b as Split
+    expect(inner.dir).toBe('col')
+    expect((inner.b as Leaf).content).toBe('c')
+    expect(inner.ratio).toBeCloseTo(0.08)
+})
+
+test('splitBeside: null for a pane not in the tree', () => {
+    expect(splitBeside(makeLeaf('a'), 'nope', 'b', 'left')).toBeNull()
 })
 
 // --- #56: opening a note always opens a new tab (never replaces the active one) ---
@@ -698,7 +723,7 @@ test('isNewTab: only an unpinned single graph pane counts', () => {
     expect(decideOpen([splitTab], splitTab, 'b.md')).toEqual({ kind: 'new' })
 })
 
-// --- hasRestorableContent (App.tsx startup: is a cold-launch stash worth keeping) ---
+// --- hasRestorableContent (Reopen closed tab: is a closed window worth bringing back) ---
 import {
     hasRestorableContent,
     tabNotePath,
@@ -719,10 +744,15 @@ test('hasRestorableContent: true for a single tab showing a real note', () => {
     expect(hasRestorableContent([makeTab('a.md')])).toBe(true)
 })
 
-test('hasRestorableContent: true for more than one tab even if all are the graph home', () => {
-    expect(hasRestorableContent([makeTab(GRAPH_TAB), makeTab(GRAPH_TAB)])).toBe(
-        true,
-    )
+test('hasRestorableContent: false for graph tabs and empty panes only', () => {
+    const root = makeLeaf(GRAPH_TAB)
+    const { root: split } = splitLeaf(root, root.id, 'row', EMPTY_PANE)
+    expect(
+        hasRestorableContent([
+            makeTab(GRAPH_TAB),
+            { id: 't1', root: split, focusId: root.id },
+        ]),
+    ).toBe(false)
 })
 
 test('hasRestorableContent: true when a split tab has a non-graph pane alongside the graph', () => {

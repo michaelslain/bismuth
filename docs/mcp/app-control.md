@@ -1,6 +1,6 @@
 # App control
 
-App control lets an AI agent or a shell script operate a running Bismuth window: list windows and tabs, open, close, focus, rename, pin and reorder tabs, scroll a pane, run a safe command, and author an inbox page. It is the only outside route into the live window. It adds no MCP tools: an agent runs `bismuth app …` in its own shell, using the `app` command group for window operations and the `page` group for inbox pages. A host with no shell calls the MCP tool `bismuth_cli` with the same words as `args`, as `["app","open","::daemon"]`. See [the MCP overview](overview.md) for why the tool list stays short.
+App control lets an AI agent or a shell script operate a running Bismuth window: list windows and tabs, open, close, focus, rename, pin and reorder tabs, split or scroll a pane, run a safe command, and author an inbox page. It is the only outside route into the live window. It adds no MCP tools: an agent runs `bismuth app …` in its own shell, using the `app` command group for window operations and the `page` group for inbox pages. A host with no shell calls the MCP tool `bismuth_cli` with the same words as `args`, as `["app","open","::daemon"]`. See [the MCP overview](overview.md) for why the tool list stays short.
 
 ```bash
 bismuth app windows --pretty
@@ -22,6 +22,7 @@ The `app` commands need a running app. When none answers they fail with `could n
 | `bismuth app rename <tabId> <name> [--window <id>]` | Give a tab a custom label |
 | `bismuth app pin <tabId> [--off] [--window <id>]` | Pin a tab so it leads the strip; `--off` unpins |
 | `bismuth app reorder <tabId> <index> [--window <id>]` | Move a tab to a 0-based position |
+| `bismuth app split <content> [--pane <leafId> \| --tab <tabId>] [--side <side>] [--size <share>] [--window <id>]` | Open a file or page in a new pane beside a pane, and print the new pane's id |
 | `bismuth app scroll [<tabId>] [--pane <leafId>] [--by <px> \| --pages <n> \| --to <where>] [--window <id>]` | Scroll a pane in the active tab and print where it sits |
 | `bismuth app run <commandId> [--window <id>]` | Run a command from the palette's catalog |
 | `bismuth app commands` | List the ids `app run` accepts |
@@ -47,6 +48,30 @@ The `page` group works on the daemon inbox with no running app. `page create` wr
 | `bismuth page mark-failed <page-path>` | Force a stuck `working` page to `failed` |
 
 All of them take `--vault <dir>`, which defaults to the vault the working directory sits in. The format and lifecycle are in [pages](../daemon/pages.md).
+
+## Split a pane
+
+`app split <content>` opens a vault file or a page in a new pane beside an existing pane, so an agent can lay out a tab: slides on the left, notes on the right, a formula sheet under the notes. It splits the focused pane of the active tab unless `--pane <leafId>` names a pane or `--tab <tabId>` names a tab, whose focused pane it splits. Pane and tab ids come from `app tabs`.
+
+```bash
+bismuth app open "lecture slides/Topic 3.pdf"
+bismuth app split "notes/Topic 3.md" --side right --size 40%
+bismuth app split "Formula sheet.md" --pane <leafId from the last reply> --side down --size 0.3
+```
+
+| Flag | Effect | Default |
+|---|---|---|
+| `--side right\|left\|down\|up` | Where the new pane goes beside the target: `right` and `left` split side by side, `down` and `up` stack | `right` |
+| `--size <0-1>` or `--size <n>%` | The new pane's share of the space the two panes split | half |
+| `--pane <leafId>`, `--tab <tabId>` | The pane to split beside; pass at most one | the active tab's focused pane |
+
+A size is kept between 8% and 92%, the same bounds dragging the divider keeps, so `--size 0.99` gives 92% without an error. The tab becomes active and the new pane takes focus. The reply names the tab, the new pane and the content it opened:
+
+```json
+{ "tabId": "8519ca52-…", "leafId": "4dba5305-…", "content": "Lecture notes.md" }
+```
+
+`content` resolves the way `app open` resolves it: an absolute path inside the vault becomes vault-relative, and a path that names no file fails with `404: no file "<path>" in the vault`. An unknown pane or tab fails with `no pane "<id>"` or `no tab "<id>"`. A split layout is saved with the window's tabs, so it comes back after the app restarts.
 
 ## Scroll a pane
 
@@ -93,8 +118,8 @@ An ordinary command replies `{ "ok": true }`. Read `result.interactive` to tell 
 | Refused | Why |
 |---|---|
 | `app run` with `new-window`, `open-folder`, `update-app`, `daemon-update`, `new-chat` or `quick-ask` | Heavy or system-level actions, or a live agent session, that an unattended caller should not fire blindly. A quick ask opens a live agent session |
-| `app open` with any `::chat:` content | A chat is a live agent session, a different trust boundary from opening a note |
-| `app open` with a path that names no file in the vault (404) | A tab for a missing file opens blank, and the caller would read the reply as success |
+| `app open` or `app split` with any `::chat:` content | A chat is a live agent session, a different trust boundary from opening a note |
+| `app open` or `app split` with a path that names no file in the vault (404) | A tab for a missing file opens blank, and the caller would read the reply as success |
 
 Both refusals return HTTP 403 with a message. `app commands` lists the ids that remain. Opening the daemon page (`::daemon`) is allowed because its chat starts nothing until a person clicks or focuses the composer, and app control cannot produce that gesture.
 
@@ -123,11 +148,12 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 | `rename-tab` | `{tabId, name}` |
 | `pin-tab` | `{tabId, pinned}` |
 | `reorder-tab` | `{tabId, index}` |
+| `split-pane` | `{content, tabId?, leafId?, side?, size?}`, `side` one of `left`, `right`, `up`, `down` (default `right`), `size` the new pane's share between 0 and 1. Replies `{tabId, leafId, content}` as `result` |
 | `scroll-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}`, `{pages}`, `{to}`. Replies the position as `result` |
 | `run-command` | `{id}` |
 
 `scroll-pane` searches the pane's element for its main scroller, the largest descendant that overflows vertically and is styled to scroll, and sets its `scrollTop`; every view listens to its scroller's own scroll event, so this drives it the way a wheel does (`app/src/paneScroll.ts`). A terminal's xterm sits in an overlay above its pane, marked `data-terminal-overlay`, so the search starts there.
 
-Before dispatching `open-tab`, the route resolves `content` against the vault with `resolveOpenTarget` (`core/src/openTarget.ts`) and sends the window the vault-relative result; a path that names no file returns 404 without reaching the window. The two refusals run twice, in the route before dispatch and again in the window's handler. `UI_CONTROL_BLOCKLIST` in `core/src/commands.ts` holds the blocked command ids, and the commands that only open a dialog carry `interactive: true` in `COMMAND_CATALOG` in the same file.
+Before dispatching `open-tab` or `split-pane`, the route resolves `content` against the vault with `resolveOpenTarget` (`core/src/openTarget.ts`) and sends the window the vault-relative result; a path that names no file returns 404 without reaching the window. The two refusals run twice, in the route before dispatch and again in the window's handler. The window splits the pane with `splitBeside` in `app/src/panes.ts`. `UI_CONTROL_BLOCKLIST` in `core/src/commands.ts` holds the blocked command ids, and the commands that only open a dialog carry `interactive: true` in `COMMAND_CATALOG` in the same file.
 
-Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/paneScroll.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`
+Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`

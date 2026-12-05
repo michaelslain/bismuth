@@ -76,6 +76,18 @@ export interface UiScrollPosition {
     fraction: number
 }
 
+/** Where a `split-pane` command puts the new pane beside its target: left/right split side by
+ *  side, up/down stack. */
+export type UiSplitSide = 'left' | 'right' | 'up' | 'down'
+
+/** A `split-pane` reply's `result`: the tab the split happened in, the new pane's id, and the
+ *  content it opened (after legacy-id rewriting). */
+export interface UiSplitResult {
+    tabId: string
+    leafId: string
+    content: string
+}
+
 /** The outcome of a command dispatched to a window. NEVER rejects — a timeout / vanished window
  *  resolves `{ok:false, error}` so the caller (and the daemon) treats "no response" as data, not a
  *  thrown exception to retry-loop on. For `run-command`, `result` (when present) is a
@@ -88,14 +100,16 @@ export interface UiReply {
 
 /** The command frame pushed down the socket to a window; it answers with a matching `reply`.
  *  `action` is one of `list-tabs` | `open-tab` | `close-tab` | `focus-tab` | `run-command` |
- *  `rename-tab` | `pin-tab` | `reorder-tab` | `scroll-pane` — kept as a plain `string` (not a literal union) since
+ *  `rename-tab` | `pin-tab` | `reorder-tab` | `scroll-pane` | `split-pane` — kept as a plain `string` (not a literal union) since
  *  server.ts's `/ui/command` reads it out of an untyped JSON body and relays it opaquely; the
  *  client (`app/src/uiControlClient.ts`) is where each action's `args` shape is actually enforced.
  *  `rename-tab` takes `{tabId, name}`, `pin-tab` takes `{tabId, pinned}`, `reorder-tab` takes
  *  `{tabId, index}` — all three delegate to the pure `app/src/panes.ts` helpers and reply
  *  `{ok:true}` or `{ok:false, error}` (an unknown `tabId` is the one failure mode), same shape as
  *  `close-tab`/`focus-tab`. `scroll-pane` takes `{tabId?, leafId?, op?}` (a `UiScrollOp`; none
- *  only reads the position) and replies a `UiScrollPosition`. */
+ *  only reads the position) and replies a `UiScrollPosition`. `split-pane` takes `{content, tabId?,
+ *  leafId?, side?, size?}` (a `UiSplitSide`, default right; `size` the new pane's share, 0-1) and
+ *  replies a `UiSplitResult`. */
 export interface UiCommandFrame {
     type: 'command'
     reqId: string

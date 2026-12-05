@@ -3,6 +3,7 @@
 // holds one content id (a note path or a ::sentinel), a Split divides space between
 // two children. No DOM, no Solid — fully unit-testable.
 import {
+    EMPTY_PANE,
     GRAPH_TAB,
     TERMINAL_PREFIX,
     isSentinel,
@@ -112,13 +113,12 @@ export function setTabPinned(
     return changed ? sortPinned(next) : tabs
 }
 
-// A window "worth keeping" on close: more than one tab, or a single tab that isn't just the
-// graph home (no point stashing/reopening an empty home). Used at startup (App.tsx) to decide
-// whether a cold launch's unpinned stash is even worth pushing onto the closed-sessions stack.
+// A closed window "worth reopening": some pane shows something other than the graph home or an
+// empty pane. A window of only graph tabs and empty panes holds nothing a person would want back,
+// so Reopen closed tab skips it rather than bringing back a blank layout.
 export function hasRestorableContent(tabs: Tab[]): boolean {
-    return (
-        tabs.length > 1 ||
-        tabs.some(t => leaves(t.root).some(l => l.content !== GRAPH_TAB))
+    return tabs.some(t =>
+        leaves(t.root).some(l => l.content !== GRAPH_TAB && l.content !== EMPTY_PANE),
     )
 }
 
@@ -400,6 +400,47 @@ export function splitLeafWithNode(
     return { root: walk(root) }
 }
 
+export type SplitSide = 'left' | 'right' | 'up' | 'down'
+
+// The share of a split one side may take, the same bounds a drag on the divider keeps (PaneTree).
+export const MIN_SPLIT_SIZE = 0.08
+export const MAX_SPLIT_SIZE = 0.92
+
+// Open `content` in a new pane on `side` of the leaf `targetId`, the new pane taking `size` (0-1,
+// clamped to the divider's bounds) of the space the two share. Left/right split side by side,
+// up/down stack. Null when the leaf is not in the tree. Backs `bismuth app split`.
+export function splitBeside(
+    root: PaneNode,
+    targetId: string,
+    content: string,
+    side: SplitSide,
+    size = 0.5,
+): { root: PaneNode; newLeafId: string } | null {
+    const leaf = makeLeaf(content)
+    const share = Math.min(MAX_SPLIT_SIZE, Math.max(MIN_SPLIT_SIZE, size))
+    const first = side === 'left' || side === 'up'
+    let found = false
+    const walk = (n: PaneNode): PaneNode => {
+        if (n.kind === 'leaf') {
+            if (n.id !== targetId) return n
+            found = true
+            return {
+                kind: 'split',
+                id: newId(),
+                dir: side === 'left' || side === 'right' ? 'row' : 'col',
+                ratio: first ? share : 1 - share,
+                a: first ? leaf : n,
+                b: first ? n : leaf,
+            }
+        }
+        const a = walk(n.a)
+        const b = walk(n.b)
+        return a === n.a && b === n.b ? n : { ...n, a, b }
+    }
+    const next = walk(root)
+    return found ? { root: next, newLeafId: leaf.id } : null
+}
+
 // Replace the target leaf in place with `node` (a leaf or a whole subtree),
 // keeping `node`'s identity/layout. Used when a multi-pane tab is dropped onto
 // an empty pane or a pane's center — the pane *becomes* that layout rather than
@@ -583,30 +624,22 @@ export function setRatio(
     return walk(root)
 }
 
-export type Persisted = { tabs: Tab[]; activeTabId: string | null }
-
-export function serializeTabs(tabs: Tab[], activeTabId: string | null): string {
-    const payload: Persisted = { tabs, activeTabId }
-    return JSON.stringify(payload)
+// `savedAt` (epoch ms) is stamped by the window's persist effect, so layouts left behind by closed
+// windows can be put on the reopen stack oldest first (closedWindows.ts).
+export type Persisted = {
+    tabs: Tab[]
+    activeTabId: string | null
+    savedAt?: number
 }
 
-// Cold-launch restore split. A RELOAD (Cmd+R / hot-reload) restores the whole layout as-is; a
-// COLD launch (the app/window reopened after being fully closed) auto-restores only PINNED tabs —
-// pins survive a full restart the way they do in Obsidian/VSCode — and hands the unpinned
-// remainder back as `stash` for the caller to keep reachable via "reopen closed tab", so the prior
-// working set stays one keystroke away without duplicating the pins that just came back. Pure, so
-// App.tsx's startup restore is unit-testable without a DOM. The active tab follows the restored
-// (pinned) set when it was the active one, else the first pinned tab (null when nothing is pinned).
-export function splitColdLaunch(layout: Persisted): {
-    restore: Persisted
-    stash: Tab[]
-} {
-    const pinned = layout.tabs.filter(t => t.pinned)
-    const stash = layout.tabs.filter(t => !t.pinned)
-    const activeTabId = pinned.some(t => t.id === layout.activeTabId)
-        ? layout.activeTabId
-        : (pinned[0]?.id ?? null)
-    return { restore: { tabs: pinned, activeTabId }, stash }
+export function serializeTabs(
+    tabs: Tab[],
+    activeTabId: string | null,
+    savedAt?: number,
+): string {
+    const payload: Persisted = { tabs, activeTabId }
+    if (savedAt !== undefined) payload.savedAt = savedAt
+    return JSON.stringify(payload)
 }
 
 // Content ids that no longer exist, mapped to their modern equivalent. A layout persisted by
@@ -661,22 +694,24 @@ function reassignIds(node: PaneNode, map: Map<string, string>): PaneNode {
 // Parse stored layout, pruning leaves whose content no longer exists, and re-id every
 // node/tab so no two share an id. A tab whose whole tree is gone is dropped; a focusId
 // pointing at a pruned leaf is reset to the tab's first surviving leaf. Malformed input
-// yields an empty layout.
+// yields an empty layout. `ids` maps every stored tab and node id to its new id, so state
+// keyed by the old ids (the persisted reopen stack) can follow the layout.
 export function deserializeTabs(
     json: string | null,
     exists: (content: string) => boolean,
-): Persisted {
-    if (!json) return { tabs: [], activeTabId: null }
+): Persisted & { ids: Map<string, string> } {
+    const ids = new Map<string, string>()
+    if (!json) return { tabs: [], activeTabId: null, ids }
     let parsed: Persisted
     try {
         parsed = JSON.parse(json) as Persisted
     } catch {
-        return { tabs: [], activeTabId: null }
+        return { tabs: [], activeTabId: null, ids }
     }
     if (!parsed || !Array.isArray(parsed.tabs))
-        return { tabs: [], activeTabId: null }
+        return { tabs: [], activeTabId: null, ids }
     const tabs: Tab[] = []
-    const tabIdMap = new Map<string, string>()
+    const tabIdMap = ids
     for (const t of parsed.tabs) {
         // Rewrite legacy content ids FIRST (e.g. the removed "::search" tab → "::graph") so the
         // exists() prune and everything downstream only ever sees current ids.
@@ -684,6 +719,7 @@ export function deserializeTabs(
         if (!pruned) continue
         const idMap = new Map<string, string>()
         const root = reassignIds(pruned, idMap)
+        for (const [from, to] of idMap) ids.set(from, to)
         const focusId = resolveFocus(root, idMap.get(t.focusId) ?? '')
         const tabId = newId()
         tabIdMap.set(t.id, tabId)
@@ -698,7 +734,9 @@ export function deserializeTabs(
     const sorted = sortPinned(tabs)
     const activeTabId =
         tabIdMap.get(parsed.activeTabId ?? '') ?? sorted[0]?.id ?? null
-    return { tabs: sorted, activeTabId }
+    const savedAt =
+        typeof parsed.savedAt === 'number' ? parsed.savedAt : undefined
+    return { tabs: sorted, activeTabId, savedAt, ids }
 }
 
 // === Tab-bar presentation (the tab rail — App.tsx renders these, dragging reads tabNotePath) ===

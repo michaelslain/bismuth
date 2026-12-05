@@ -111,3 +111,31 @@ test('the stack keeps the newest entries past its cap', () => {
     for (let i = 0; i < 5; i++) s = pushClosed(s, { kind: 'tab', tab: makeTab(`${i}.md`), index: i }, 3)
     expect(s.map(e => (e.kind === 'tab' ? e.index : -1))).toEqual([2, 3, 4])
 })
+
+// --- Persisted across a relaunch: the stack is stored and follows the restored layout's ids ---
+import { isClosedEntry, remapClosedIds } from './closedStack'
+
+test('a pane closed before a relaunch goes back into its split after it', () => {
+    const { tab, chat } = noteAndChat()
+    const place = leafPlace(tab.root, chat.id)!
+    const closed = { ...tab, root: closeLeaf(tab.root, chat.id)!, focusId: leaves(tab.root)[0].id }
+    const entry: ClosedEntry = { kind: 'pane', tabId: tab.id, leaf: chat, place }
+    // What storage holds, read back the way App reads it.
+    const stored = JSON.parse(JSON.stringify([entry])) as unknown[]
+    expect(stored.every(isClosedEntry)).toBe(true)
+    const restored = deserializeTabs(serializeTabs([closed], closed.id), () => true)
+    const stack = remapClosedIds(stored as ClosedEntry[], restored.ids)
+    const out = reopenPane(restored.tabs, stack[0] as Extract<ClosedEntry, { kind: 'pane' }>)
+    // Back in the same tab, beside the note, not as a tab of its own.
+    expect(out.tabs.length).toBe(1)
+    expect(leaves(out.tabs[0].root).map(l => l.content)).toEqual(['a.md', '::chat:c1'])
+    expect((out.tabs[0].root as Split).ratio).toBeCloseTo(0.7)
+})
+
+test('isClosedEntry rejects malformed stored entries', () => {
+    expect(isClosedEntry(null)).toBe(false)
+    expect(isClosedEntry({ kind: 'tab', index: 0 })).toBe(false)
+    expect(isClosedEntry({ kind: 'tab', index: 0, tab: { id: 't', focusId: 'x', root: { kind: 'leaf', id: 'x' } } })).toBe(false)
+    expect(isClosedEntry({ kind: 'pane', tabId: 't', leaf: { kind: 'leaf', id: 'l', content: 'a' }, place: { siblingId: 's', dir: 'row', ratio: 0.5, side: 'c' } })).toBe(false)
+    expect(isClosedEntry({ kind: 'tab', index: 1, tab: makeTab('a.md') })).toBe(true)
+})

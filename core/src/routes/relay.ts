@@ -103,7 +103,7 @@ export default function relayRoutes(
         // Relay one command to a window and return its {ok, result|error}. `windowId` picks a specific
         // window; omitted, the single open window is used (0 → 404, many → 409). Two auditable gates run
         // BEFORE dispatch (mirrored client-side in uiControlClient.ts): run-command refuses any
-        // blocklisted id (heavyweight verbs + opening chat), and open-tab refuses `::chat:` content —
+        // blocklisted id (heavyweight verbs + opening chat), and open-tab and split-pane refuse `::chat:` content —
         // opening a live recursive Agent-SDK chat is a deliberately different trust boundary.
         'POST /ui/command': async (req, __) => {
             const { windowId, action, args } = (await req.json()) as {
@@ -124,7 +124,7 @@ export default function relayRoutes(
                     )
             }
             let sendArgs = args
-            if (action === 'open-tab') {
+            if (action === 'open-tab' || action === 'split-pane') {
                 const content = (args as { content?: unknown } | undefined)
                     ?.content
                 if (
@@ -139,7 +139,7 @@ export default function relayRoutes(
                 // A path naming no file is refused here (404) instead of opening a blank tab the
                 // caller reads as success; a resolvable one is rewritten vault-relative.
                 if (typeof content !== 'string' || !content)
-                    return error('open-tab requires args.content', 400)
+                    return error(`${action} requires args.content`, 400)
                 const fa = await getFileAccess()
                 const resolved = await resolveOpenTarget(
                     cfg.vault,

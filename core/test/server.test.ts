@@ -3229,6 +3229,16 @@ test('app control: run-command blocklist + open-tab chat exclusion are enforced 
             }),
         })
         expect(chat.status).toBe(403)
+
+        const splitChat = await fetch(`${base}/ui/command`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                action: 'split-pane',
+                args: { content: '::chat:x', side: 'right' },
+            }),
+        })
+        expect(splitChat.status).toBe(403)
     } finally {
         server.stop(true)
         resetUiControl()
@@ -3291,6 +3301,25 @@ test('app control: open-tab resolves the path against the vault and refuses a mi
         expect(missing.status).toBe(404)
         expect(await missing.text()).toContain('no file')
         expect(received).toHaveLength(1)
+
+        // split-pane resolves and refuses its content the same way.
+        const split = (content: string) =>
+            fetch(`${base}/ui/command`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                    action: 'split-pane',
+                    args: { content, side: 'down', size: 0.3 },
+                }),
+            })
+        expect((await split(join(vault, 'essay.md'))).status).toBe(200)
+        expect(received[1]).toEqual({
+            content: 'essay.md',
+            side: 'down',
+            size: 0.3,
+        })
+        expect((await split('nope.md')).status).toBe(404)
+        expect(received).toHaveLength(2)
     } finally {
         ws.close()
         server.stop(true)

@@ -15,6 +15,8 @@ import type {
     RunCommandResult,
     UiScrollOp,
     UiScrollPosition,
+    UiSplitResult,
+    UiSplitSide,
 } from '../../core/src/uiControl'
 import { parseScrollOp } from './paneScroll'
 
@@ -51,6 +53,13 @@ export interface UiControlHandlers {
         ok: boolean
         error?: string
     }
+    splitPane(args: {
+        content: string
+        tabId?: string
+        leafId?: string
+        side: UiSplitSide
+        size?: number
+    }): { ok: boolean; error?: string; result?: UiSplitResult }
     scrollPane(args: { tabId?: string; leafId?: string; op?: UiScrollOp }): {
         ok: boolean
         error?: string
@@ -205,6 +214,52 @@ export function connectUiControl(
                     const op = parseScrollOp(args?.op)
                     if (typeof op === 'string') return { ok: false, error: op }
                     return handlers.scrollPane({ tabId, leafId, op })
+                }
+                case 'split-pane': {
+                    const content = args?.content
+                    const tabId = args?.tabId
+                    const leafId = args?.leafId
+                    const side = args?.side ?? 'right'
+                    const size = args?.size
+                    if (typeof content !== 'string' || !content)
+                        return {
+                            ok: false,
+                            error: 'split-pane requires a content id',
+                        }
+                    if (content.startsWith(CHAT_PREFIX))
+                        return {
+                            ok: false,
+                            error: 'opening chat tabs via app control is disabled',
+                        }
+                    if (tabId !== undefined && (typeof tabId !== 'string' || !tabId))
+                        return { ok: false, error: 'split-pane tabId must be a tab id' }
+                    if (leafId !== undefined && (typeof leafId !== 'string' || !leafId))
+                        return { ok: false, error: 'split-pane leafId must be a pane id' }
+                    if (
+                        side !== 'left' &&
+                        side !== 'right' &&
+                        side !== 'up' &&
+                        side !== 'down'
+                    )
+                        return {
+                            ok: false,
+                            error: 'split-pane side must be left, right, up or down',
+                        }
+                    if (
+                        size !== undefined &&
+                        (typeof size !== 'number' || !(size > 0 && size < 1))
+                    )
+                        return {
+                            ok: false,
+                            error: 'split-pane size must be a fraction between 0 and 1',
+                        }
+                    return handlers.splitPane({
+                        content,
+                        tabId,
+                        leafId,
+                        side,
+                        size,
+                    })
                 }
                 case 'run-command': {
                     const id = args?.id
