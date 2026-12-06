@@ -151,6 +151,9 @@ It writes `report.json` and 2x screenshots under `--out` (default `.claude/audit
 | `invisible-text`, `tiny-font` | Text the same colour as its background, or under 8px |
 | `ellipsis-active` | Text truncated by an ellipsis; may be intended, so a human decides |
 
+No flag is raised for what is invisible by design: a screen-reader-only box (positioned out of flow, at most 1x1px, its overflow or `clip` hiding its text, such as KaTeX's hidden MathML) and everything inside it, or text made only of zero-width characters (KaTeX's spacer).
+`bench/hiddenOnPurpose.ts` holds both shapes, shared by the probe and its unit test.
+
 Signals miss geometrically legal wrongness, which is why the screenshots exist: a calendar that clips two week rows still reports its full cell count, and a card stuck on "Loading…" renders seven happy elements.
 Read the screenshots of any story you changed.
 A story whose emptiness is the behaviour under test (a hidden overlay host, a dismissed modal) is exempt by exact id in `EMPTY_BY_DESIGN`, each with the `play()` that asserts it; an exempt story that starts rendering raises a `stale-exemption` lead.

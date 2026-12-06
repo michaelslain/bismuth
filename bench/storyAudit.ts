@@ -30,6 +30,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchChrome } from './chromeSession'
 import { CLIP_BOX_SRC } from './clipBox'
+import { HIDDEN_ON_PURPOSE_SRC } from './hiddenOnPurpose'
 import { beacon, poolSize, runPool } from './poolSize'
 import {
     STORY_LIFECYCLE_INJECT,
@@ -177,7 +178,13 @@ const PROBE = `(() => {
     return getComputedStyle(document.documentElement).backgroundColor || "rgb(255, 255, 255)";
   };
 
+  // Invisible by design: a screen-reader-only box (KaTeX's .katex-mathml) and all inside it, and text
+  // made only of zero-width characters (KaTeX's .vlist-s). The shapes live in bench/hiddenOnPurpose.ts.
+  ${HIDDEN_ON_PURPOSE_SRC}
+  const srRoots = [];
+
   for (const el of all) {
+    if (srRoots.some((s) => s.contains(el))) continue;
     let cs; try { cs = getComputedStyle(el); } catch (e) { continue; }
     // checkVisibility, NOT a display/visibility test on the element itself. An element inside a
     // display:none ANCESTOR reports its own display as whatever it specified (inline, block…) and
@@ -186,6 +193,7 @@ const PROBE = `(() => {
     if (el.checkVisibility && !el.checkVisibility({ checkVisibilityCSS: true })) continue;
     if (cs.display === "none" || cs.visibility === "hidden") continue;
     const r = el.getBoundingClientRect();
+    if (srOnly(cs, r)) { srRoots.push(el); continue; }
     const painted = r.width > 0 && r.height > 0 && Number(cs.opacity) > 0.01;
     if (painted) {
       visible++;
@@ -195,7 +203,7 @@ const PROBE = `(() => {
       }
     }
     if (el.tagName === "CANVAS") canvases++;
-    const own = ownText(el);
+    const own = zeroWidthOnly(ownText(el)) ? "" : ownText(el);
     textLen += own.length;
 
     const hidX = cs.overflowX === "hidden" || cs.overflowX === "clip";

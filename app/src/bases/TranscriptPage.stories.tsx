@@ -65,12 +65,60 @@ export const Empty: Story = {
     },
 }
 
-export const StatusReading: Story = { render: () => <Harness label="page 5" status="reading // math reader" text="" /> }
-export const StatusFailed: Story = { render: () => <Harness label="page 6" status="failed // timed out" tone="danger" text="" /> }
-export const StatusNotTranscribed: Story = { render: () => <Harness label="page 7" status="not transcribed" text="" /> }
-export const NamedInBook: Story = { render: () => <Harness label="lecture-2.pdf // page 12" status="ai" text="Short text." /> }
-export const ImageNoDivider: Story = { render: () => <Harness text="Text read from a photo, with no page divider above it." /> }
-export const ReadOnly: Story = { render: () => <Harness label="page 1" readOnly text={PROSE} /> }
+/** The divider names the page and its status; an empty page reads as waiting, not as blank. */
+const showsDivider = (label: string, status: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.cm-placeholder')?.textContent).toBe('no text yet'))
+    expect(canvasElement.textContent).toContain(label)
+    expect(canvasElement.textContent).toContain(status)
+}
+
+export const StatusReading: Story = {
+    render: () => <Harness label="page 5" status="reading // math reader" text="" />,
+    play: showsDivider('page 5', 'reading // math reader'),
+}
+export const StatusFailed: Story = {
+    render: () => <Harness label="page 6" status="failed // timed out" tone="danger" text="" />,
+    play: showsDivider('page 6', 'failed // timed out'),
+}
+export const StatusNotTranscribed: Story = {
+    render: () => <Harness label="page 7" status="not transcribed" text="" />,
+    play: showsDivider('page 7', 'not transcribed'),
+}
+export const NamedInBook: Story = {
+    render: () => <Harness label="lecture-2.pdf // page 12" status="ai" text="Short text." />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')?.textContent).toBe('Short text.'))
+        expect(canvasElement.textContent).toContain('lecture-2.pdf // page 12')
+    },
+}
+export const ImageNoDivider: Story = {
+    render: () => <Harness text="Text read from a photo, with no page divider above it." />,
+    play: async ({ canvasElement }) => {
+        const text = 'Text read from a photo, with no page divider above it.'
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')?.textContent).toBe(text))
+        // no label and no status: the field is all there is
+        expect(canvasElement.querySelector('[data-saves]')!.textContent).toBe(text)
+    },
+}
+export const ReadOnly: Story = {
+    render: () => <Harness label="page 1" readOnly text={PROSE} />,
+    play: async ({ canvasElement }) => {
+        const content = await waitFor(() => {
+            const c = canvasElement.querySelector<HTMLElement>('.cm-content')
+            if (!c) throw new Error('no editor')
+            return c
+        })
+        expect(content.getAttribute('contenteditable')).toBe('false')
+        // math still renders while the page cannot be edited
+        await waitFor(() => expect(canvasElement.querySelector('.katex')).not.toBeNull())
+        const before = content.textContent
+        await userEvent.click(content)
+        await userEvent.keyboard('typed')
+        await new Promise(r => setTimeout(r, 900))
+        expect(content.textContent).toBe(before)
+        expect(canvasElement.querySelector<HTMLElement>('[data-saves]')!.dataset.saves).toBe('0')
+    },
+}
 
 // onSave: once per pause, with the new text; never for text the reader did not change.
 export const SavesOncePerPause: Story = {
