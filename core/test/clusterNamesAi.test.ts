@@ -1,6 +1,4 @@
 import { test, expect } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { GraphData, GraphNode } from '../src/graph'
 import {
@@ -13,6 +11,7 @@ import {
 } from '../src/clusterNamesAi'
 import { createClusterNamesJob } from '../src/server/clusterNamesJob'
 import type { HeadlessTurn } from '../src/chatProviders/headlessTurn'
+import { tempDir } from './tempDirs'
 
 /** Two levels: one broad cluster holding two clusters of three notes, plus a lone note. */
 function sample(): GraphData {
@@ -51,7 +50,7 @@ function fakeBackend() {
     return { prompts, runTurn, installed: () => ['claude'] }
 }
 
-const tmpFile = () => join(mkdtempSync(join(tmpdir(), 'cluster-names-')), 'names.json')
+const tmpFile = () => join(tempDir('cluster-names-'), 'names.json')
 
 test('a membership key ignores order', () => {
     expect(membershipKey(['b', 'a'])).toBe(membershipKey(['a', 'b']))
