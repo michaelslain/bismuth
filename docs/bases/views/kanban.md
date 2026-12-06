@@ -56,13 +56,23 @@ Without `order`, a base that declares its own property list (list-form `properti
 
 Each card is its own typed box, `+` at the corners, `- - -` along the top and bottom and `|` down the sides, in the ink a table's grid uses. Cards in a column sit one dash apart. A column's header is the group header every grouped layout uses without its count, `● name`: a dot and the name exactly as written, in the column colour, over a typed `=` underline. On a board it is a step larger than in a list, with the name in bold. A name too long for the column ends in `…`.
 
-A card in `mode: normal` shows the note's title, then one line per property from `order`: the property's key, then its value. The value renders through the property's type: a `markdown` property as formatted text on its own line with no key, a boolean as `[ ]` or `[x]`, a number in its format. Tags render on their own line with no key.
+A card in `mode: normal` shows the note's title, then each property from `order`, one under another: its key on a typed `- - -` rule running toward the card's right edge, and its value below across the full card width. The value renders through the property's type: a boolean as `[ ]` or `[x]`, a number in its format, and a `markdown` value as a note renders it, in the same face and spacing, with task lines as `[ ]` and `[x]`, done lines struck through, and the fold triangles a note's lists and done tasks carry. Tags show with no key.
+
+```text
+▾ kanban cards read like notes
+  ticket - - - - - - - - - - - -
+  T93
+  items  - - - - - - - - - - - -
+  [ ] clean up how properties are shown on kanban cards
+```
+
+A card with any property folds: the triangle left of its title (shown while the pointer is over the title, and kept shown while folded) hides every property and leaves the title. Each card's fold is remembered on that machine across reloads; a card is open until folded. Folding never opens the card's editor or starts a drag.
 
 - An empty value draws no line, except a boolean property, which always shows so you can switch it on.
 - The `groupBy` value is not repeated on the card; the column already says it.
 - On a note-backed board, `file.basename`, `title` and `note.title` in `order` name the title itself and add no second line.
 - The `order` frontmatter key that drag-and-drop writes stays hidden unless `order` lists it.
-- `hideLabels: true` drops the key column. The settings panel's **hide meta labels — show property values only** toggle sets it.
+- `hideLabels: true` drops every key and its rule; the values stay. The settings panel's **hide meta labels — show property values only** toggle sets it.
 
 A property named `description` with no declared type, in the base or in the vault's property registry, is treated as `markdown`. Declare a `type:` on it to change that.
 
@@ -178,6 +188,6 @@ Writes live in `kanbanActions.ts` (`createKanbanActions`). A note-board drop sen
 
 The board is optimistic: `pending`, `pendingAdds`, `pendingColOrder` and `pendingRemovedCols` hold moves, adds and column changes until the SSE-driven refetch matches them. Cards and columns render keyed by row id and column key, so a reorder moves DOM (FLIP-animated by `kanbanFlip.ts` and the `kanbanDrag.ts` pointer engine) instead of remounting it.
 
-Card faces are `KanbanCard` (`metaColumns`, `metaSource`, `metaVisible` in `kanbanMeta.ts`); the modal is `CardEditModal`, with types from `propertyEditKind` (`propertyEdit.ts`). Column colour is `autoGroupColor`/`claimedSlots` in `groupHue.ts` over `STATUS_COLOR`. Image drops use `cardImageDrop.ts` for intake (Tauri's `bismuth-native-drag` event or HTML5 files, arbitrated by `claimNativeDrop`) and `kanbanImageDrop.ts` for the embed. Task cards are `TaskRow` with `variant="card"`.
+Card faces are `KanbanCard` (`metaColumns`, `metaSource`, `metaVisible` in `kanbanMeta.ts`). A `markdown` value renders through `PropertyDisplay` with a `foldKey`, which hands it to `ui/NoteProse`, the read-only note view chat messages use. The card fold is `ui/FoldButton` with `ownsPointer`, so the card's tap-to-edit and drag never see its press, and the card skips a tap whose mousedown a prose child already claimed (a link, a list fold). `cardFold.ts` keeps the folded cards in `localStorage`, keyed by file path, plus the title for a row stored in a base file; the modal is `CardEditModal`, with types from `propertyEditKind` (`propertyEdit.ts`). Column colour is `autoGroupColor`/`claimedSlots` in `groupHue.ts` over `STATUS_COLOR`. Image drops use `cardImageDrop.ts` for intake (Tauri's `bismuth-native-drag` event or HTML5 files, arbitrated by `claimNativeDrop`) and `kanbanImageDrop.ts` for the embed. Task cards are `TaskRow` with `variant="card"`.
 
-Source: `app/src/bases/KanbanView.tsx`, `app/src/bases/kanbanActions.ts`, `app/src/bases/kanbanMeta.ts`, `app/src/bases/KanbanCard.tsx`, `app/src/bases/KanbanColumnHeader.tsx`, `app/src/ui/GroupHeader.tsx`, `app/src/bases/CardEditModal.tsx`, `app/src/bases/groupHue.ts`, `app/src/bases/kanbanImageDrop.ts`, `core/src/bases/parse.ts`, `core/src/bases/query.ts`
+Source: `app/src/bases/KanbanView.tsx`, `app/src/bases/kanbanActions.ts`, `app/src/bases/kanbanMeta.ts`, `app/src/bases/KanbanCard.tsx`, `app/src/bases/cardFold.ts`, `app/src/ui/NoteProse.tsx`, `app/src/ui/FoldButton.tsx`, `app/src/bases/KanbanColumnHeader.tsx`, `app/src/ui/GroupHeader.tsx`, `app/src/bases/CardEditModal.tsx`, `app/src/bases/groupHue.ts`, `app/src/bases/kanbanImageDrop.ts`, `core/src/bases/parse.ts`, `core/src/bases/query.ts`

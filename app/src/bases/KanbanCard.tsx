@@ -21,6 +21,8 @@ import BooleanValue from './BooleanValue'
 import Text from '../ui/Text'
 import styles from './KanbanCard.module.css'
 import PropertyDisplay from './PropertyDisplay'
+import FoldButton from '../ui/FoldButton'
+import { cardFoldKey, isCardFolded, setCardFolded } from './cardFold'
 import {
     applyOverrides,
     bareKey,
@@ -114,6 +116,57 @@ export function KanbanCard(props: {
             ),
         )
 
+    const kindOf = (id: string) =>
+        propertyEditKind(
+            id,
+            resolveProperty(id, displayRow()),
+            rowSchema(displayRow()),
+            props.siblingValues(id),
+            propertyType(props.config, id),
+        )
+    // ── Fold ──────────────────────────────────────────────────────────────────────────────
+    // Folded shows the title only; every property hides. Remembered
+    // per card (cardFold.ts). A stored row is keyed by its title, since every row of a base shares
+    // the base's path.
+    const foldKey = () =>
+        cardFoldKey(
+            props.row.file.path,
+            canWriteStoredRow(props.row)
+                ? titleOf(props.row, props.titleCol)
+                : undefined,
+        )
+    const [folded, setFolded] = createSignal(isCardFolded(foldKey()))
+    function toggleFold(): void {
+        const next = !folded()
+        setFolded(next)
+        setCardFolded(foldKey(), next)
+    }
+
+    /** One property's read-only value: the shared `[ ]`/`[x]` glyph for a boolean, otherwise the
+     *  shared type-aware PropertyDisplay (#100). A markdown block renders as a note does. */
+    const display = (id: string) => {
+        const kind = kindOf(id).kind
+        if (kind === 'boolean')
+            return <BooleanValue value={resolveProperty(id, displayRow()) === true} />
+        const markdown = kind === 'markdown'
+        return (
+            <PropertyDisplay
+                {...{ id, markdown }}
+                row={displayRow()}
+                config={props.config}
+                dense
+                foldKey={markdown ? `kanban:${foldKey()}:${id}` : undefined}
+            />
+        )
+    }
+    const label = (id: string) => (
+        <Text as="span" inherit class={styles.kbKey}>
+            {columnLabel(id, props.config)}
+        </Text>
+    )
+    const showKey = (id: string) =>
+        !props.hideLabels && !isTagColumn(id)
+
     // ── Edit modal ────────────────────────────────────────────────────────────────────────
     // A task-line row's `file` is the containing NOTE, not the task (a `source: tasks` board
     // can reach `KanbanCard` without declaring `mode: tasks`) — opening the shared row editor
@@ -163,14 +216,21 @@ export function KanbanCard(props: {
     // the bare card body → first field). Anything past the threshold is left to the card's drag.
     let downX = 0
     let downY = 0
+    // A press a child already handled (a link, or a list or task fold inside a note-prose block,
+    // all of which take their mousedown with preventDefault) is that child's, not a tap on the card.
+    let claimed = false
     const onDown = (e: PointerEvent) => {
         downX = e.clientX
         downY = e.clientY
+        claimed = false
+    }
+    const onMouseDown = (e: MouseEvent) => {
+        if (e.defaultPrevented) claimed = true
     }
     const tapped = (e: PointerEvent) =>
         Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) < 6
     const onUp = (e: PointerEvent) => {
-        if (!props.editable || !tapped(e)) return
+        if (!props.editable || claimed || !tapped(e)) return
         const el = (e.target as HTMLElement | null)?.closest?.(
             '[data-edit-target]',
         ) as HTMLElement | null
@@ -207,6 +267,7 @@ export function KanbanCard(props: {
             role={props.editable ? 'button' : undefined}
             aria-label={props.editable ? `Edit ${title()}` : undefined}
             onPointerDown={onDown}
+            onMouseDown={onMouseDown}
             onPointerUp={onUp}
             onKeyDown={onKeyDown}
             onContextMenu={onContextMenu}
@@ -217,98 +278,42 @@ export function KanbanCard(props: {
                 class={styles.kbCardTitle}
                 classList={{ [styles.kbEditable]: props.editable }}
                 data-edit-target={props.titleCol}
+                data-fold-anchor={visibleMeta().length > 0 ? '' : undefined}
                 title={props.editable ? 'Click to edit card' : undefined}
             >
+                <Show when={visibleMeta().length > 0}>
+                    <FoldButton
+                        open={!folded()}
+                        onToggle={toggleFold}
+                        what="card"
+                        ownsPointer
+                        class={styles.kbFold}
+                    />
+                </Show>
                 <Text as="span" inherit register="prose">
                     {title()}
                 </Text>
             </Text>
 
-            <Show when={visibleMeta().length > 0}>
-                {/* Suppress native anchor drag on meta links — it would hijack the card's pointer-drag
-            (a native link-drag fires pointercancel, tearing the card drag down mid-gesture). */}
-                <Text
-                    as="div"
-                    inherit
-                    class={styles.kbMeta}
-                    classList={{ [styles.kbMetaHideLabels]: props.hideLabels }}
-                    onDragStart={(e: DragEvent) => e.preventDefault()}
-                >
-                    <For each={visibleMeta()}>
-                        {id => {
-                            const value = () =>
-                                resolveProperty(id, displayRow())
-                            const declType = () =>
-                                propertyType(props.config, id)
-                            const kind = () =>
-                                propertyEditKind(
-                                    id,
-                                    value(),
-                                    rowSchema(displayRow()),
-                                    props.siblingValues(id),
-                                    declType(),
-                                )
-                            // The boolean is the shared `[ ]` / `[x]` glyph (BooleanValue — the same
-                            // spelling as a table cell and the modal's toggle); every other
-                            // read-only value is the shared, type-aware PropertyDisplay (#100).
-                            const display = () =>
-                                kind().kind === 'boolean' ? (
-                                    <BooleanValue value={value() === true} />
-                                ) : (
-                                    <PropertyDisplay
-                                        {...{ id }}
-                                        row={displayRow()}
-                                        config={props.config}
-                                        markdown={kind().kind === 'markdown'}
-                                        dense
-                                    />
-                                )
-                            // A row with no key spans the full grid width (acceptance 7-9):
-                            // tags (self-describing) and a markdown body always; every OTHER
-                            // row once `hideLabels` (#105) drops the key column too.
-                            const noKey = () =>
-                                isTagColumn(id) || kind().kind === 'markdown'
-                            return (
-                                <Text
-                                    as="div"
-                                    inherit
-                                    class={styles.kbMetaItem}
-                                    data-edit-target={id}
-                                >
-                                    <Show
-                                        when={!noKey() && !props.hideLabels}
-                                    >
-                                        <Text
-                                            as="span"
-                                            inherit
-                                            class={styles.kbMetaLabel}
-                                        >
-                                            {columnLabel(id, props.config)}
-                                        </Text>
-                                    </Show>
-                                    <Text
-                                        as="span"
-                                        inherit
-                                        class={styles.kbMetaValueWrap}
-                                        classList={{
-                                            [styles.kbMetaClickable]:
-                                                props.editable,
-                                            [styles.kbMetaSpan]:
-                                                noKey() || props.hideLabels,
-                                        }}
-                                        title={
-                                            props.editable
-                                                ? 'Click to edit'
-                                                : undefined
-                                        }
-                                    >
-                                        {display()}
-                                    </Text>
-                                </Text>
-                            )
-                        }}
-                    </For>
-                </Text>
+            <Show when={!folded()}>
+                <For each={visibleMeta()}>
+                    {id => (
+                        <Text
+                            as="div"
+                            inherit
+                            class={styles.kbBlock}
+                            data-edit-target={id}
+                            // A meta link must not start a native link-drag: it fires
+                            // pointercancel and tears the card's pointer-drag down mid-gesture.
+                            onDragStart={(e: DragEvent) => e.preventDefault()}
+                        >
+                            <Show when={showKey(id)}>{label(id)}</Show>
+                            <Text as="div" inherit register="prose" class={styles.kbBlockValue}>
+                                {display(id)}
+                            </Text>
+                        </Text>
+                    )}
+                </For>
             </Show>
 
             <Show when={edit()}>

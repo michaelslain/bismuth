@@ -19,6 +19,9 @@ import { setTransport } from '../api'
 import { disarmFakeServerVersion, fakeTransport } from '../ui/_fakeTransport'
 import { kanbanView } from '../ui/_kanbanProbes'
 import { spiedTransport } from '../ui/_kanbanSpiedTransport'
+import { ROADMAP_PATH, roadmapBase } from '../ui/_roadmapBoard'
+import { cardFoldKey, setCardFolded } from './cardFold'
+import { runView } from '../../../core/src/bases/query'
 
 const meta = {
     title: 'Bases/KanbanView',
@@ -461,5 +464,31 @@ export const TasksBoard: Story = {
             // A kanban card's status is its lane: no checkbox.
             expect(card.querySelector('[role="checkbox"]')).toBeNull()
         }
+    },
+}
+
+/** The Roadmap board: rows stored in one `.base.jsonl`, each a ticket with an id, a mode, a
+ *  branch, a long `about` sentence and markdown `why` and `items`. The board the user opens daily;
+ *  every card folds from the triangle left of its title, and tapping a card opens its editor. */
+export const RoadmapBoard: Story = {
+    render: () => {
+        const { config, rows } = roadmapBase()
+        // One card starts folded, so the board shows both states.
+        setCardFolded(cardFoldKey(ROADMAP_PATH, 'cmd+f falls back to ai'), true)
+        return (
+            <KanbanView
+                result={runView(config, rows)}
+                {...{ config }}
+                basePath={ROADMAP_PATH}
+                ownsRows
+                onChange={noop}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelectorAll('.cm-editor').length).toBeGreaterThan(0),
+        )
+        expect(canvasElement.querySelector('input[type="checkbox"]')).toBeNull()
     },
 }

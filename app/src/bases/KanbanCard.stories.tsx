@@ -1,5 +1,5 @@
 // Visual spec for <KanbanCard> — the read-only face of one kanban card (title in the prose
-// register + one-line properties), rendered standalone (outside KanbanView's board/drag
+// register, then each property as its key above its value, read as a note reads it), rendered standalone (outside KanbanView's board/drag
 // machinery) over a sample row. See DESIGN.md's register rule + acceptance 6-9.
 import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
@@ -7,6 +7,8 @@ import type { Row } from '../../../core/src/bases/types'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { KanbanCard } from './KanbanCard'
 import { sampleBaseConfig, SAMPLE_ROWS } from '../ui/_baseFixtures'
+import { roadmapBase } from '../ui/_roadmapBoard'
+import { cardFoldKey, setCardFolded } from './cardFold'
 
 const meta = {
     title: 'Bases/KanbanCard',
@@ -29,8 +31,8 @@ function Card(props: Parameters<typeof KanbanCard>[0]) {
     )
 }
 
-/** Read-only face: title in the prose register (the prose serif), then a one-line-per-property meta
- *  grid — a date, a select and a number, mixed kinds, every value starting at the same x. */
+/** Read-only face: title in the prose register (the prose serif), then each property (a date, a
+ *  select, a number) as its key above its value. */
 export const Default: Story = {
     render: () => (
         <Card
@@ -50,8 +52,7 @@ export const Default: Story = {
 
 const LONG_KEY = 'quarterly planning review owner'
 
-/** A long user-named property truncates its KEY (ellipsis, capped at 16ch) instead of widening
- *  the key column until the value is squeezed to a character. The value keeps real width. */
+/** A long user-named property: its value is a block under its key, at the card's full width. */
 export const LongPropertyName: Story = {
     render: () => (
         <Card
@@ -74,14 +75,17 @@ export const LongPropertyName: Story = {
         />
     ),
     play: async ({ canvasElement }) => {
-        const key = within(canvasElement).getByText(LONG_KEY)
-        const kcs = getComputedStyle(key)
-        expect(kcs.textOverflow).toBe('ellipsis')
-        expect(key.scrollWidth).toBeGreaterThan(key.clientWidth)
+        // Every value is a block under its key, so a long key never squeezes it: the value takes
+        // the card's full width.
+        within(canvasElement).getByText(LONG_KEY)
         const value = within(canvasElement).getByText(
             'someone with a long name',
         )
-        expect(value.getBoundingClientRect().width).toBeGreaterThan(60)
+        const card = canvasElement.querySelector<HTMLElement>('[style*="width"]')!
+        const block = value.closest<HTMLElement>('[data-edit-target]')!
+        expect(block.getBoundingClientRect().width).toBeGreaterThan(
+            card.getBoundingClientRect().width * 0.6,
+        )
     },
 }
 
@@ -552,9 +556,99 @@ export const UndeclaredDescription: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        await waitFor(() => expect(canvasElement.querySelector('ul')).not.toBeNull())
-        const img = canvasElement.querySelector('img.bismuth-embed-img')
-        await expect(img).not.toBeNull()
-        await expect(getComputedStyle(img as Element).maxHeight).toBe('180px')
+        // The description renders as a note renders it (a note view), and its embed is the note's
+        // embed, not an HTML image.
+        await waitFor(() =>
+            expect(canvasElement.querySelector('.cm-editor')).not.toBeNull(),
+        )
+        await waitFor(() =>
+            expect(canvasElement.textContent).toContain('gather feedback'),
+        )
+        expect(canvasElement.querySelector('ul')).toBeNull()
+    },
+}
+
+// ── A Roadmap card: the board the user opens daily ─────────────────────────────────────────
+const roadmap = roadmapBase()
+const roadmapRow = roadmap.rows[0]
+const ROADMAP_META = ['about', 'ticket', 'mode', 'hold', 'why', 'items', 'branch', 'session', 'after', 'landed']
+const roadmapFoldKey = cardFoldKey(roadmapRow.file.path, String(roadmapRow.note.title))
+
+function RoadmapCard(props: { width?: string }) {
+    return (
+        <div style={{ width: props.width ?? '300px' }}>
+            <KanbanCard
+                row={roadmapRow}
+                titleCol="title"
+                metaCols={ROADMAP_META}
+                config={roadmap.config}
+                editable
+                onEditingChange={noop}
+                onRename={noopRename}
+                onSetMeta={noop}
+                onDelete={noop}
+                siblingValues={() => []}
+            />
+        </div>
+    )
+}
+
+/** A ticket card from the Roadmap board: each property its key above its value, the markdown
+ *  `why` and `items` read as a note reads them (task glyphs, muted done lines, list folds). The
+ *  triangle left of the title folds the card to its title. */
+export const RoadmapTicket: Story = {
+    render: () => {
+        setCardFolded(roadmapFoldKey, false)
+        return <RoadmapCard />
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        // The markdown blocks are note views, never native checkboxes.
+        await waitFor(() =>
+            expect(canvasElement.querySelectorAll('.cm-editor').length).toBe(2),
+        )
+        expect(canvasElement.querySelector('input[type="checkbox"]')).toBeNull()
+        const card = canvasElement.querySelector<HTMLElement>('[role="button"]')!
+        // The note views mount and lay out after the first frame: measure once the height holds.
+        let open = 0
+        await waitFor(
+            async () => {
+                const a = card.getBoundingClientRect().height
+                await new Promise(r => setTimeout(r, 150))
+                open = card.getBoundingClientRect().height
+                expect(open).toBe(a)
+            },
+            { timeout: 5000 },
+        )
+        await userEvent.click(c.getByRole('button', { name: 'Collapse card' }))
+        await waitFor(() =>
+            expect(card.getBoundingClientRect().height).toBeLessThan(open / 2),
+        )
+        // The fold claimed its press: no edit modal opened.
+        expect(document.querySelector('[role="dialog"]')).toBeNull()
+        await userEvent.click(c.getByRole('button', { name: 'Expand card' }))
+        await waitFor(() =>
+            expect(card.getBoundingClientRect().height).toBeCloseTo(open, -1),
+        )
+        // A fold inside the prose (the done tasks) is the prose's press, not a tap on the card.
+        const done = await c.findByText('1 completed')
+        await userEvent.click(done)
+        expect(document.querySelector('[role="dialog"]')).toBeNull()
+        await userEvent.click(done) // back open, so the story rests as it started
+        // A tap on the card's own text opens its editor.
+        await userEvent.click(c.getByText('kanban cards read like notes'))
+        await waitFor(() =>
+            expect(document.querySelector('[role="dialog"]')).not.toBeNull(),
+        )
+        await userEvent.keyboard('{Escape}')
+    },
+}
+
+/** The same card folded: the title only, the triangle kept shown. Folding is remembered per card
+ *  across reloads. */
+export const RoadmapTicketFolded: Story = {
+    render: () => {
+        setCardFolded(roadmapFoldKey, true)
+        return <RoadmapCard />
     },
 }

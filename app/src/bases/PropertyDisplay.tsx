@@ -20,6 +20,7 @@ import BooleanValue from './BooleanValue'
 import EmptyValue from '../ui/EmptyValue'
 import Text from '../ui/Text'
 import ValueChip from '../ui/ValueChip'
+import NoteProse from '../ui/NoteProse'
 import styles from './PropertyDisplay.module.css'
 
 export type PropertyDisplayProps = {
@@ -34,6 +35,9 @@ export type PropertyDisplayProps = {
     inline?: boolean
     /** Render as a markdown block though the type is undeclared (a bare `description` on a card). */
     markdown?: boolean
+    /** A markdown block renders as a note does (ui/NoteProse: its prose, task glyphs, list folds),
+     *  and this names where its fold locks are kept. Absent = the rendered-HTML block. */
+    foldKey?: string
     class?: string
 }
 
@@ -101,6 +105,8 @@ const PropertyDisplay: Component<PropertyDisplayProps> = props => {
         }
         if ((kind === 'markdown' || props.markdown) && v != null && v !== '') {
             const src = String(v)
+            if (!props.inline && props.foldKey)
+                return <NoteProse text={src} foldKey={props.foldKey} lazy />
             return props.inline ? (
                 <Text
                     as="span"

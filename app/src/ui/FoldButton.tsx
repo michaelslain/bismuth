@@ -13,9 +13,14 @@ export type FoldButtonProps = {
     onToggle: () => void
     /** What it folds, for the accessible name: "message" → "Collapse message" / "Expand message". */
     what: string
+    /** Keep the press to the button: a host that opens or drags on its own pointer events (a
+     *  kanban card) does not see a fold's pointerdown, pointerup or click. */
+    ownsPointer?: boolean
     /** Merged onto the root, so a caller can adjust one instance without forking the component. */
     class?: string
 }
+
+const stop = (e: Event) => e.stopPropagation()
 
 const FoldButton: Component<FoldButtonProps> = props => (
     <PlainButton
@@ -23,7 +28,13 @@ const FoldButton: Component<FoldButtonProps> = props => (
         aria-expanded={props.open}
         aria-label={`${props.open ? 'Collapse' : 'Expand'} ${props.what}`}
         title={`${props.open ? 'Collapse' : 'Expand'} ${props.what}`}
-        onClick={() => props.onToggle()}
+        onPointerDown={e => props.ownsPointer && stop(e)}
+        onPointerUp={e => props.ownsPointer && stop(e)}
+        onDblClick={e => props.ownsPointer && stop(e)}
+        onClick={e => {
+            if (props.ownsPointer) stop(e)
+            props.onToggle()
+        }}
     >
         <FoldArrow collapsed={!props.open} />
     </PlainButton>

@@ -1,6 +1,11 @@
 /* The card face wrapper — a tap anywhere opens the focused edit modal (KanbanCard.tsx). Stacks
    the title + meta with the card's own title-to-meta gap, so display spacing is unchanged. */
-.kbCardFace { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.kbCardFace {
+  display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0;
+  /* A note's gutter, one tile wide: the card's fold triangle and its prose's task glyphs and list
+     folds hang into it, clear of the card's border. */
+  padding-left: var(--ascii-tile-w, 1ch);
+}
 .kbFaceEditable { cursor: pointer; }
 .kbFaceEditable:focus-visible { outline: none; }
 
@@ -13,45 +18,43 @@
   line-height: var(--lh-snug); overflow-wrap: anywhere;
 }
 .kbEditable { cursor: text; }
+/* The title line is the card fold's anchor: ui/FoldButton hangs in the gutter left of it. */
+.kbCardTitle[data-fold-anchor] { position: relative; }
 
-/* Editable meta section: the view's remaining `order:` properties (including a `description`
-   property, #103 — no longer a dedicated slot) — each value is a click-to-edit chip
-   (text/number/date/select/tags/markdown; booleans toggle a Chip instantly). See
-   KanbanCard.tsx + PropertyValueEditor.tsx.
-   One line per property (acceptance 7): a CSS grid with a `max-content 1fr` key column, so
-   every value on every row starts at the same x regardless of its own key's width — sized off
-   the card's WIDEST key (CSS grid computes max-content once for the whole column) plus the
-   column-gap standing in for the "+2ch" pad. `.kbMetaItem` sets `display: contents` so its
-   label + value spans become direct grid children of `.kbMeta` — two cells in the SAME row —
-   rather than a nested box the grid can't see into. */
-.kbMeta {
-  --kb-meta-key-max: 16ch;
-  display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 2ch; row-gap: var(--sp-2); margin-top: 1px; /* 1px optical nudge under the title */
-  font-size: var(--fs-ui); color: var(--fg); line-height: 1.35; overflow-wrap: anywhere;
+/* A property: its key, then its value across the full card width, read as a note reads it. Every
+   property of the view's `order:` is one of these, under the title; all of them hide while the card
+   is folded. */
+.kbBlock { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.kbBlockValue {
+  min-width: 0; overflow-wrap: anywhere;
+  /* A card's prose is the note's, at the card's prose size: the same face, rhythm and glyphs as a
+     note, scaled so a body never outsizes the card's own title. */
+  --prose-font-size: var(--fs-ui-prose);
+  --prose-row: calc(var(--fs-ui-prose) * var(--lh-prose));
+  font-size: var(--prose-font-size); line-height: var(--prose-row);
 }
-/* `hideLabels` (#105): no key column at all — every value starts flush left in one column. */
-.kbMetaHideLabels { grid-template-columns: minmax(0, 1fr); }
-.kbMetaItem { display: contents; }
-.kbMetaLabel {
-  font-size: var(--fs-ui); color: var(--text-muted); line-height: 1.35; white-space: nowrap; align-self: baseline;
-  /* A long user-named property truncates instead of widening the key column: the grid's
-     `max-content` track is sized off the label's own width, so without a cap one long name left the
-     value a single character wide. The cap clamps the label's max-content contribution. */
-  max-width: var(--kb-meta-key-max); overflow: hidden; text-overflow: ellipsis;
-}
-/* A row with no key (tags, a markdown body, or any row once `hideLabels` removes the key
-   column) spans the full grid width instead of sitting in the narrow value column alone. */
-.kbMetaSpan { grid-column: 1 / -1; }
+/* An embedded image in a card's prose stays a thumbnail, as it was on the card before. */
+.kbBlockValue :global(img) { max-height: 180px; object-fit: contain; }
 /* Meta links stay clickable, but must not start a native link-drag (it would cancel the
    pointer-based card drag mid-gesture). */
-.kbMeta a { -webkit-user-drag: none; }
+.kbBlock a { -webkit-user-drag: none; }
 
-.kbMetaValueWrap { display: inline-flex; align-items: baseline; min-width: 0; align-self: baseline; }
-.kbMetaClickable {
-  cursor: pointer; border-radius: var(--r-0); padding: 1px var(--sp-2); margin: calc(-0.5 * var(--sp-1)) calc(-1 * var(--sp-2)); /* -1px (half --sp-1; tokenLint rejects a bare px): optical nudge so the chip text sits on the row baseline */
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+/* A property's key: its name on a typed `- - -` rule running toward the card's edge, the card's own
+   grid idiom. Muted name, and the dashes in the soft hairline ink, a step quieter than the card's
+   border, so a key never reads as the card's own edge. The rule stops one tile short of the card's
+   content edge (two from the border), and its dashes are set from the right, so every rule on a
+   card ends on a whole dash in the same column whatever its key's length. */
+.kbKey {
+  display: flex; gap: 1ch; min-width: 0; overflow: hidden; white-space: nowrap;
+  padding-right: var(--ascii-tile-w, 1ch);
+  font-size: var(--fs-ui); line-height: var(--lh-snug); color: var(--text-muted);
 }
-.kbMetaClickable:hover { background: var(--state-hover-bg); color: var(--fg); }
-/* A boolean meta property is always a ChipToggle (display AND editor in one) — ChipToggle
-   composes ui/Button and owns its own size/padding/chrome now (one-button), so this file no
-   longer overrides any of it. */
+.kbKey::after {
+  content: '- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -';
+  flex: 1; min-width: 0; overflow: hidden; color: var(--border);
+  direction: rtl; /* overflow clips at the left, by the key, never at the right end */
+}
+
+/* The card's fold triangle sits in the card's own left padding, one tile wide, instead of the
+   note gutter's 22px box, which would cross the card's border. */
+.kbCardTitle .kbFold { right: calc(100% + var(--sp-1)); width: var(--ascii-tile-w, 1ch); }
