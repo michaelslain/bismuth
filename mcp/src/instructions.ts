@@ -36,8 +36,8 @@ export const SERVER_INSTRUCTIONS =
     'To tag or set a property on a binary, run `bismuth prop set <file.pdf> tags \'["a","b"]\'` ' +
     '(creates the companion if needed) — NEVER create a separate <name>.md that just embeds the ' +
     'file (e.g. `![[paper.pdf]]`) to hold tags; that makes a duplicate note, not a companion. ' +
-    'See vault/frontmatter.md for more. Asked about what the user highlighted or marked in a PDF or ' +
-    'image: run `bismuth highlights <file.pdf>`; a PDF holds its highlights as standard annotations (other apps see them); ink lives in ' +
+    'See vault/frontmatter.md for more. Asked about what the user highlighted or marked in a PDF, ' +
+    'image or epub: run `bismuth highlights <file.pdf>` (epubs by chapter); a PDF holds its highlights as standard annotations; ink lives in ' +
     '<file>.<ext>.draw. Asked what is hidden or off-limits to AI: run `bismuth ' +
     'settings deny-list`, never grep; an agent gets only a count by design, so give it and have ' +
     'the user run it for paths (vault/visibility.md). If Bismuth misbehaves after an update (missing CLI, stale MCP, ' +

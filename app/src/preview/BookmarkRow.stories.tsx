@@ -143,3 +143,24 @@ export const Renaming: Story = {
         )
     },
 }
+
+/** An epub's bookmark: the number counts chapters, so the row reads `ch. N`. */
+export const Chapter: Story = {
+    render: () => (
+        <div style={{ width: '240px' }} role="list">
+            <BookmarkRow
+                bookmark={{ id: 'b2', page: 2, label: 'The long voyage' }}
+                ready
+                unit="chapter"
+                onJump={() => {}}
+                onRename={() => {}}
+                onRemove={() => {}}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText('ch. 3')).toBeInTheDocument()
+        await expect(canvas.queryByText('p.3')).toBeNull()
+    },
+}

@@ -81,7 +81,7 @@ Start one from your worktree on its own port and pass that port: `bench/verify.t
 | `text-too-small` | Text under 10px |
 | `invisible-text` | Text whose colour equals the background it sits on |
 | `control-no-hit-area` | An interactive control that renders with no area |
-| `overflows-viewport-x` | A named element past the viewport's right edge |
+| `overflows-viewport-x` | A named element past the viewport's right edge, measured to the nearest ancestor that clips it, so a page scrolling inside its pane passes |
 | `ellipsis-on-inline` | `text-overflow: ellipsis` on an inline box, where it does nothing |
 | `ellipsis-needs-min-width` | `text-overflow: ellipsis` on a flex child without `min-width: 0` |
 | `font-size-off-scale` | A font size off the chrome type ladder (the `--fs-*` tokens) |

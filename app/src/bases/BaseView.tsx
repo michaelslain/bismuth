@@ -591,6 +591,7 @@ export function BaseView(props: {
     // The book pushes its bar slots up like the deck does: its page, layout and panel state are
     // per-instance.
     const [bookSlots, setBookSlots] = createSignal<ViewBarSlots | undefined>()
+    const [bookRest, setBookRest] = createSignal({ quiet: false, awake: false })
 
     /** A chart kind's ViewBar contribution is just the `config` region — its x/y/aggregate/bin
      *  pickers, writing straight to the base file. Only shown when there's a file to write
@@ -780,6 +781,8 @@ export function BaseView(props: {
             <Show when={editPath() || props.embeddedSource}>
                 <ViewBar
                     flush={!!props.embeddedSource}
+                    quiet={activeType() === 'book' && bookRest().quiet}
+                    awake={bookRest().awake}
                     identity={
                         <>
                             <Show when={baseName()}>
@@ -994,6 +997,7 @@ export function BaseView(props: {
                                             ownsRows={ownsRows()}
                                             onChange={revalidateAll}
                                             onBarSlots={setBookSlots}
+                                            onBarRest={setBookRest}
                                             start={bookStartOf(data()!.basePath)}
                                             onPosition={at => data()!.basePath && savePreviewView(data()!.basePath!, { bookAt: at })}
                                         />

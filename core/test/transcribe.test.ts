@@ -1,7 +1,17 @@
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { aiOnRenderedPages, registerAiTranscriber, transcribe, setTranscribeEngines, type AiPageDeps } from '../src/transcribe'
+import { readFileSync } from 'node:fs'
+import {
+    aiOnRenderedPages,
+    registerAiTranscriber,
+    transcribe,
+    transcribeMathPages,
+    transcriptLines,
+    setTranscribeEngines,
+    type AiPageDeps,
+} from '../src/transcribe'
+import { sampleEpub } from './epubFixture'
 import { tempDir } from './tempDirs'
 
 const target = { provider: 'auto' }
@@ -75,4 +85,64 @@ test('engine ai with no transcriber registered answers AI_UNAVAILABLE 503', asyn
         code: 'AI_UNAVAILABLE',
         statusCode: 503,
     })
+})
+
+function epubVault(): string {
+    const root = tempDir('bismuth-epub-')
+    writeFileSync(join(root, 'book.epub'), sampleEpub())
+    return root
+}
+
+test('an epub writes one Page section per chapter with transcribed: epub, whatever engine was asked', async () => {
+    setTranscribeEngines(null)
+    registerAiTranscriber(undefined)
+    const root = epubVault()
+    const r = await transcribe(root, { file: 'book.epub', engine: 'ai' })
+    expect(r.engine).toBe('epub')
+    expect(r.pages.map(p => p.page)).toEqual([1, 2])
+    const md = readFileSync(join(root, 'book.epub.md'), 'utf8')
+    expect(md).toContain('transcribed: epub')
+    expect(md).toContain('### Page 1')
+    expect(md).toContain('Alpha beta gamma delta.')
+    expect(md).toContain('### Page 2')
+    expect(md).toContain('![pic](epub:OEBPS/images/x.png)')
+})
+
+test('an epub run limited to pages keeps the other chapters, and onlyMissing skips a filled one', async () => {
+    const root = epubVault()
+    await transcribe(root, { file: 'book.epub' })
+    const r = await transcribe(root, { file: 'book.epub', pages: [2] })
+    expect(r.pages.map(p => p.page)).toEqual([2])
+    expect(readFileSync(join(root, 'book.epub.md'), 'utf8')).toContain('### Page 1')
+    const again = await transcribe(root, { file: 'book.epub', onlyMissing: true })
+    expect(again.skipped).toBe(true)
+})
+
+test('an epub onlyMissing fills the empty chapters and leaves a chapter with text byte-identical', async () => {
+    const root = epubVault()
+    const stored =
+        '---\ntranscribed: epub\n---\n<!-- bismuth:transcript:start -->\n### Page 1\n\nAlpha ==beta== gamma delta.\n\n### Page 2\n\n\n<!-- bismuth:transcript:end -->\n'
+    writeFileSync(join(root, 'book.epub.md'), stored)
+    const r = await transcribe(root, { file: 'book.epub', onlyMissing: true })
+    expect(r.skipped).toBeUndefined()
+    expect(r.pages.map(p => p.page)).toEqual([2])
+    const md = readFileSync(join(root, 'book.epub.md'), 'utf8')
+    expect(md).toContain('Alpha ==beta== gamma delta.')
+    expect(md).toContain('Epsilon zeta eta.')
+    const again = await transcribe(root, { file: 'book.epub', onlyMissing: true })
+    expect(again.skipped).toBe(true)
+})
+
+test('an epub is not a file for line boxes or math re-reads', async () => {
+    const root = epubVault()
+    await expect(transcriptLines(root, { file: 'book.epub' })).rejects.toMatchObject({ code: 'UNSUPPORTED_FILE' })
+    await expect(transcribeMathPages(root, { file: 'book.epub' }, [1], {})).rejects.toMatchObject({
+        code: 'UNSUPPORTED_FILE',
+    })
+})
+
+test('a file that is not an image, pdf or epub is unsupported', async () => {
+    const root = tempDir('bismuth-zip-')
+    writeFileSync(join(root, 'a.zip'), 'x')
+    await expect(transcribe(root, { file: 'a.zip' })).rejects.toMatchObject({ code: 'UNSUPPORTED_FILE' })
 })

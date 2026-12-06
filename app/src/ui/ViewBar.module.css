@@ -308,4 +308,28 @@
      on that data hook, never a class and not on every segmented toggle (feedback, export and graph
      brain-mode keep their titles). The crumb's icon already went with the late tier; the date stays. */
   .viewbar:has([data-bar-yields-identity]) .vbRegion:has(> .crumb) { display: none; }
+  /* THE QUIET BAR KEEPS ITS TITLE ELASTIC. It is a reading bar: the title ellipsizes against the
+     readout instead of scrolling under a fade, so no half-cut glyphs and the readout stays whole. */
+  .viewbar[data-bar-quiet] .vb-lead { overflow: hidden; mask-image: none; }
+  .viewbar[data-bar-quiet] .vb-lead :is(.vb-identity, .crumb, .crumb b) { flex-shrink: 1; min-width: 0; }
+  .viewbar[data-bar-quiet] .vb-identity .crumb b { overflow: hidden; text-overflow: ellipsis; }
+}
+/* ── The quiet bar (`quiet` / `awake`) ────────────────────────────────────────────────────────
+   A reader's bar rests at --faint and wakes on hover, focus inside it, or the `awake` prop. COLOUR
+   STEPS ONLY, never `opacity`: an opacity fade dims the bar's icons and focus rings with its text.
+   Only the two regions that SAY something rest (identity, readouts); the icon controls keep their
+   own tones. Every descendant is set (not just the region) because Text, Readout and the crumb's
+   `b` each carry their own colour; `svg` is left alone so the crumb's icon keeps its own --faint. */
+.viewbar[data-bar-quiet] :is(.vb-identity, .vb-readouts),
+.viewbar[data-bar-quiet] :is(.vb-identity, .vb-readouts) *:not(svg) {
+    color: var(--faint);
+    transition: color var(--dur) var(--ease);
+}
+.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-identity,
+.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-identity *:not(svg) {
+    color: var(--fg);
+}
+.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-readouts,
+.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-readouts *:not(svg) {
+    color: var(--text-muted);
 }

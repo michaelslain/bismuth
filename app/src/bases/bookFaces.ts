@@ -83,6 +83,8 @@ export function createFaceLoader(deps: FaceDeps, max: number = FACE_CACHE_MAX): 
     }
 
     const load = async (leaf: BookLeaf): Promise<Face> => {
+        // an epub has no page face: its sections are text
+        if (leaf.ref.kind === 'epub') return { kind: 'missing', name: fileBasename(leaf.ref.file) }
         try {
             const source =
                 leaf.ref.kind === 'pdf'
@@ -394,3 +396,12 @@ export function faceDeps(boxW: number = FACE_W, boxH: number = FACE_H): FaceDeps
 }
 
 export const defaultFaceDeps: FaceDeps = faceDeps()
+
+/** An epub image entry as the parser writes it (percent-encoded) back to the archive's raw name. */
+export const decodeEpubEntry = (entry: string): string => {
+    try {
+        return decodeURIComponent(entry)
+    } catch {
+        return entry
+    }
+}

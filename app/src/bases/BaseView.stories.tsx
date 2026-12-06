@@ -10,6 +10,7 @@ import { createSignal, onCleanup, onMount, Show, Suspense } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { BaseView } from './BaseView'
+import { fakeTranscribe } from './_transcriptionFake'
 import { setTransport } from '../api'
 import {
     disarmFakeServerVersion,
@@ -2550,5 +2551,35 @@ export const FilesSourceAll: Story = {
             expect(canvas.getAllByText('coast walk').length).toBeGreaterThan(0)
             expect(canvas.getByText('Ada')).toBeInTheDocument()
         })
+    },
+}
+
+
+// ── a book base of epubs: its bar rests quiet while the book is flipped ──
+const BOOK_JSONL =
+    '{"type":"base","view":"book","pageColumn":"page"}\n' +
+    '{"page":"books/walden.epub"}\n'
+
+/** A book base with an epub row opens paged, so its bar rests quiet: the crumb sits at `--faint`, and a tap on the page brings it back. */
+export const BookQuietBar: Story = {
+    name: 'Book Quiet Bar',
+    beforeEach: () => {
+        const fk = fakeTranscribe({ pageCount: () => 3 })
+        for (let n = 1; n <= 3; n++) fk.texts.set(`books/walden.epub#${n}`, `Chapter ${n} opens here.\n\nI went to the woods because I wished to live deliberately.`)
+        const restore = fk.install()
+        setTransport(fakeTransport({ files: { 'books/walden.base.jsonl': BOOK_JSONL } }))
+        return restore
+    },
+    render: () => <div style={{ height: '100vh' }}><BaseView path="books/walden.base.jsonl" body={BOOK_JSONL} /></div>,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-paged-book][data-paged-ready]')).not.toBeNull(), { timeout: 7000 })
+        await waitFor(() => expect(canvasElement.querySelector('[data-bar-quiet]')).not.toBeNull(), { timeout: 3000 })
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--faint)'
+        canvasElement.appendChild(probe)
+        const faint = getComputedStyle(probe).color
+        probe.remove()
+        const crumb = [...canvasElement.querySelectorAll<HTMLElement>('[data-bar-quiet] *')].find(e => e.children.length === 0 && e.textContent?.includes('walden'))!
+        await waitFor(() => expect(getComputedStyle(crumb).color).toBe(faint))
     },
 }

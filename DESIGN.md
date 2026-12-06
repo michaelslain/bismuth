@@ -188,6 +188,7 @@ governance:
       - app/src/editor/openQueryBuilder.tsx  # same, covered by QueryBuilder stories
       - app/src/editor/datePickerExtension.tsx  # a CodeMirror widget, plain-DOM library territory
       - app/src/editor/noteTitleWidget.tsx      # a CodeMirror widget
+      - app/src/bases/PagedNeighbour.tsx        # an unseen sheet in a portal, never painted; PagedBook's DragTurnReady story covers it
   # Shape rules: what the surfaces must look like, which no token or structure check can see.
   # Schema in ~/.claude/skills/design-system/reference/manifest.md (`shape:`).
   shape:

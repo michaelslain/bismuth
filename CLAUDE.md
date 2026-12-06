@@ -18,8 +18,8 @@ Use these words in code comments, docs, UI text and chat; `docs/overview/glossar
 - **A pane shows one file or one page.** A **page** has no file behind it: graph, terminal, chat,
   daemon, export, feedback (`::` ids).
 - **File types**: note (`.md`), base, **sheet** (`.sheet`, the spreadsheet; not a base), drawing
-  (`.draw`), config file, and previewed files (image, PDF, code file, unsupported). A PDF is not an
-  image; "binary" in code means image or PDF.
+  (`.draw`), config file, and previewed files (image, PDF, epub, code file, unsupported). A PDF is not an
+  image; "binary" in code means image, PDF or epub.
 - **Base** is the umbrella. Its **kind**: a **view** (rows from a `source`: notes, tasks, another
   base) or a **collection** (rows stored in the file). Its **layout** (the `view:` key): row layouts
   (table, cards, list, bullets, kanban, calendar, map, flashcards) or **charts** (stat, bar, line,
@@ -220,7 +220,7 @@ They override framework habits, and most violations compile, render and pass tes
 | note summaries, `bismuth summary`, `bismuth ask` across digests and notes | `docs/vault/summary-layers.md` |
 | a PDF's text layer, `bismuth ocr` | `docs/vault/ocr.md` |
 | merging a newer version of a PDF into the vault's copy (`merge a new version` in the page sorter, `bismuth pdf merge`, how pages are matched) | `docs/vault/pdf-merge.md` |
-| book bases and the PDF/image reader (pages, markdown text and side by side, scrolled or flipped, locating a passage on its page, highlights, bookmarks, the page sorter, dark pages), reading one image or PDF as a book, `bismuth book` | `docs/bases/views/book.md` |
+| book bases and the PDF/image reader (pages, markdown text and side by side, scrolled or flipped, locating a passage on its page, highlights, bookmarks, the page sorter, dark pages), reading one image, PDF or epub as a book (an epub's chapters are its pages), `bismuth book` | `docs/bases/views/book.md` |
 | transcribing an image, scan or PDF into its note, math as LaTeX (`bismuth transcribe`, on-device, marker and ai engines, the background job with per-page progress, cancel and the mid-run math question, the `transcription` settings, transcript marks), installing Marker (`bismuth transcribe setup`) | `docs/vault/transcription.md` |
 | ` ```button ` fences in notes and chat replies, `bismuth button`, `.daemon/buttons/` | `docs/editor/buttons.md` |
 | comments in notes (`%%…%%`, `==words==%%…%%`), the margin cards, what chat turns carry of them, `bismuth comment` | `docs/editor/comments.md` |

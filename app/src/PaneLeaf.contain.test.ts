@@ -12,6 +12,8 @@ const SRC = import.meta.dir
 
 /** Module stylesheets allowed a `position: fixed` rule, and why each is safe. */
 const FIXED_OK: Record<string, string> = {
+    'bases/PagedNeighbour.module.css':
+        'the unseen neighbour sheet renders through <Portal>',
     'chat/ChatTranscript.module.css':
         'the selection reply renders through <Portal>',
     'intro/VaultIntro.module.css':

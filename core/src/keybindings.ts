@@ -73,7 +73,7 @@ export const KEYBINDING_CATALOG = [
         id: 'highlight-text',
         label: 'Highlight text',
         default: 'Mod+Shift+H',
-        doc: "In an open PDF, press the bar's highlight button: highlight the selected text, or with nothing selected wait for the next selection; pressed again while waiting, cancel.",
+        doc: "In an open PDF, press the bar's highlight button: highlight the selected text, or with nothing selected wait for the next selection; pressed again while waiting, cancel. In a book's text (a PDF read as text, or an epub), mark the selected words, or unmark them inside a highlight.",
     },
     {
         id: 'split-right',

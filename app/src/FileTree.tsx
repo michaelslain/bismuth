@@ -1539,7 +1539,9 @@ function Level(props: {
                             fallback={
                                 child.name.endsWith('.sheet')
                                     ? 'Table'
-                                    : 'FileText'
+                                    : child.name.endsWith('.epub')
+                                      ? 'BookOpen'
+                                      : 'FileText'
                             }
                             class={styles['ft-icon']}
                         />

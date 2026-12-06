@@ -20,7 +20,7 @@ import { extractPdfPageTexts, MAX_PDF_PAGES } from './pdfText'
 import { dropCachedPageTexts, prunePageTexts, readCachedPageTexts, writeCachedPageTexts } from './pdfTextCache'
 import { readTranscript, stripTranscriptMarkers } from './transcript'
 import { stripMarks } from './bookMarks'
-import { binaryForCompanion, companionPathFor, isImagePath, isPdfPath } from './fileKinds'
+import { binaryForCompanion, companionPathFor, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
 import { fileBasename } from './pathUtils'
 import { extractTags } from './tags'
 import { findDeniedEntry } from './visibility'
@@ -114,11 +114,12 @@ const kindOf = (path: string): 'note' | 'pdf' | 'image' =>
 /** The index key a changed vault path feeds, or null when it feeds none. A note and a PDF are their
  *  own entries; a binary's companion `x.pdf.md` / `photo.png.md` folds into the binary's entry, so
  *  the companion is never a hit of its own; an image itself changes nothing (its description lives
- *  in the companion). Dot-prefixed paths stay out. */
+ *  in the companion). An epub's companion stays its own note entry. Dot-prefixed paths stay out. */
 function entryPath(p: string): string | null {
     if (p.split('/').some(seg => seg.startsWith('.'))) return null
     const binary = binaryForCompanion(p)
-    if (binary) return binary
+    // An epub has no text of its own to index: its companion note (the chapters' transcript) is a note.
+    if (binary && !isEpubPath(binary)) return binary
     if (p.endsWith('.md') || isPdfPath(p)) return p
     return null
 }
@@ -497,9 +498,12 @@ async function rank(
     // Scores come best first, so the first entry of a PDF seen is its best; the rest fold into it.
     for (const [key, score] of scores) {
         if (hits.length >= k) break
-        const path = baseOf(key)
-        if (path === skip || seen.has(path)) continue
-        if (deniedEntry(opts.deny, path)) continue
+        const entry = baseOf(key)
+        // An epub's companion `book.epub.md` is its own entry; the hit names the book, as a PDF's does.
+        const bookOf = binaryForCompanion(entry)
+        const path = bookOf && isEpubPath(bookOf) ? bookOf : entry
+        if (entry === skip || path === skip || seen.has(path)) continue
+        if (deniedEntry(opts.deny, entry) || deniedEntry(opts.deny, path)) continue
         const note = st.notes.get(key)
         if (!note) continue
         seen.add(path)

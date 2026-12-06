@@ -4,6 +4,7 @@ import {
     extOfPath,
     isImagePath,
     isPdfPath,
+    isEpubPath,
     isCompanionable,
     companionPathFor,
     inkSidecarFor,
@@ -113,5 +114,22 @@ describe('isTreeListedName', () => {
         expect(isTreeListedName('song.mp3')).toBe(false)
         expect(isTreeListedName('archive.zip')).toBe(false)
         expect(isTreeListedName('README')).toBe(false)
+    })
+})
+
+describe('epub', () => {
+    test('isEpubPath is case-insensitive and only for .epub', () => {
+        expect(isEpubPath('a/Book.EPUB')).toBe(true)
+        expect(isEpubPath('book.epub.md')).toBe(false)
+        expect(isEpubPath('book.pdf')).toBe(false)
+    })
+    test('an epub is companionable with a companion and an ink sidecar', () => {
+        expect(isCompanionable('book.epub')).toBe(true)
+        expect(companionPathFor('book.epub')).toBe('book.epub.md')
+        expect(inkSidecarFor('book.epub')).toBe('book.epub.draw')
+        expect(binaryForCompanion('a/book.epub.md')).toBe('a/book.epub')
+    })
+    test('the tree lists an epub', () => {
+        expect(isTreeListedName('book.epub')).toBe(true)
     })
 })

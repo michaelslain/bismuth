@@ -13,6 +13,7 @@ import {
     WidgetType,
 } from '@codemirror/view'
 import {
+    StateEffect,
     StateField,
     type EditorState,
     type Extension,
@@ -364,7 +365,7 @@ interface EmbedToken {
  *  StateField caches the result and only recomputes it when the document content changes.
  *  Code regions are masked (same rule the graph + live-preview use), so embed syntax shown
  *  inside code isn't rendered; stripCode preserves offsets so m[1..3] are real outside code. */
-function scanEmbeds(state: EditorState): EmbedToken[] {
+function scanEmbeds(state: EditorState, assetUrl: (t: string) => string = api.assetUrl): EmbedToken[] {
     const doc = state.doc
     const scan = stripCode(doc.toString())
     const tokens: EmbedToken[] = []
@@ -375,8 +376,8 @@ function scanEmbeds(state: EditorState): EmbedToken[] {
         const to = from + m[0].length
         const wiki = m[1] !== undefined
         const spec = wiki
-            ? specForWikiEmbed(m[1], api.assetUrl)
-            : specForMarkdownImage(m[3], m[2], api.assetUrl)
+            ? specForWikiEmbed(m[1], assetUrl)
+            : specForMarkdownImage(m[3], m[2], assetUrl)
         if (!spec) continue
         const line = doc.lineAt(from)
         // "Standalone" = the embed is the only content on its line — but allow a leading list
@@ -636,12 +637,22 @@ const embedTheme = EditorView.theme({
     },
 })
 
+/** The editor gained (true) or lost (false) focus; read only by a `revealOnFocus` field. */
+const setEmbedFocus = StateEffect.define<boolean>()
+
 /** Factory: the editor passes a getter for the current note's sibling note list (for
  *  filename-first transclusion resolution). The field caches the scanned tokens and re-runs
  *  the whole-doc scan ONLY on content change; a selection-only change just re-derives the
  *  cheap cursor-reveal decorations from the cache (mirrors livePreview's content/selection
- *  split, so cursor moves in a large note don't re-stripCode the whole document). */
-export function embedBlock(getNotes: () => NoteCandidate[]): Extension {
+ *  split, so cursor moves in a large note don't re-stripCode the whole document).
+ *  `revealOnFocus`: the caret reveals an embed's source only while the editor has focus, so a
+ *  field nobody has clicked into draws its embeds even where its resting caret sits (position 0,
+ *  on line 1). A note, a prose view and an epub section all set it. */
+export function embedBlock(
+    getNotes: () => NoteCandidate[],
+    assetUrl?: (target: string) => string,
+    opts: { revealOnFocus?: boolean } = {},
+): Extension {
     // Captured per editor mount (embedBlock is called fresh per view), so the resize-commit
     // can dispatch a transaction. A ViewPlugin can't PROVIDE block decorations (CM forbids it),
     // hence the split: StateField owns the decorations, the plugin just holds the view ref.
@@ -653,37 +664,38 @@ export function embedBlock(getNotes: () => NoteCandidate[]): Extension {
         },
     }
 
+    // The caret position that reveals source: none (-1) while a revealOnFocus field is unfocused.
+    const caret = (state: EditorState, focused: boolean) =>
+        opts.revealOnFocus && !focused ? -1 : state.selection.main.head
     const field = StateField.define<{
         tokens: EmbedToken[]
         deco: DecorationSet
+        focused: boolean
     }>({
         create(state) {
-            const tokens = scanEmbeds(state)
+            const tokens = scanEmbeds(state, assetUrl)
             return {
                 tokens,
-                deco: decorationsFor(tokens, state.selection.main.head, ctx),
+                deco: decorationsFor(tokens, caret(state, false), ctx),
+                focused: false,
             }
         },
         update(value, tr) {
+            let focused = value.focused
+            for (const e of tr.effects) if (e.is(setEmbedFocus)) focused = e.value
             if (tr.docChanged) {
-                const tokens = scanEmbeds(tr.state)
+                const tokens = scanEmbeds(tr.state, assetUrl)
                 return {
                     tokens,
-                    deco: decorationsFor(
-                        tokens,
-                        tr.state.selection.main.head,
-                        ctx,
-                    ),
+                    deco: decorationsFor(tokens, caret(tr.state, focused), ctx),
+                    focused,
                 }
             }
-            if (tr.selection) {
+            if (tr.selection || focused !== value.focused) {
                 return {
                     tokens: value.tokens,
-                    deco: decorationsFor(
-                        value.tokens,
-                        tr.state.selection.main.head,
-                        ctx,
-                    ),
+                    deco: decorationsFor(value.tokens, caret(tr.state, focused), ctx),
+                    focused,
                 }
             }
             return value
@@ -702,5 +714,11 @@ export function embedBlock(getNotes: () => NoteCandidate[]): Extension {
         },
     )
 
-    return [field, captureView, embedTheme, embedRevealOnClick]
+    return [
+        field,
+        captureView,
+        embedTheme,
+        embedRevealOnClick,
+        opts.revealOnFocus ? EditorView.focusChangeEffect.of((_state, focusing) => setEmbedFocus.of(focusing)) : [],
+    ]
 }

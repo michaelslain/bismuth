@@ -18,7 +18,7 @@ export type PageStatusProps = {
 }
 
 /** Engine names as the UI says them: never `marker`. */
-const ENGINE: Record<TranscriptEngine, string> = { 'on-device': 'on-device', marker: 'math reader', ai: 'ai' }
+const ENGINE: Record<TranscriptEngine, string> = { 'on-device': 'on-device', marker: 'math reader', ai: 'ai', epub: 'epub' }
 
 /** The longest failure reason shown; longer ones end in an ellipsis. */
 export const REASON_MAX = 60

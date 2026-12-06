@@ -92,7 +92,7 @@ Nothing reports a bad combo; it just never fires.
 - While a key is held. Auto-repeat is ignored, so holding a combo fires it once.
 - In a text field, for three actions. `insert-template`, `toggle-sidebar` and `toggle-tab-rail` do nothing while focus is in a plain text input or text area, such as the palette search. They do work from a focused note.
 - `toggle-draw-mode` is local to the note editor. It fires only when a note is focused, not globally, so that Escape-to-exit stays within that pane.
-- `highlight-text` is local to a PDF's preview. It fires only while that preview is focused, and does what its **Highlight text** button does.
+- `highlight-text` is local to a PDF's preview and to a book's text. In a PDF's preview it fires while that preview is focused and does what its **Highlight text** button does. In a book's text (a PDF or image read as text, or an epub) it marks the selected words, or unmarks them inside a highlight, as the bar's highlight button does.
 
 ## The full `KEYBINDING_CATALOG`
 

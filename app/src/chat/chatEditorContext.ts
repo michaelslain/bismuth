@@ -133,7 +133,11 @@ export function buildEditorContextText(input: EditorContextInput): string {
 /** The `<editor-context>` line naming the page in view (an image has no page to name). */
 function previewLine(p: PreviewPaneState): string {
     const where =
-        p.kind === 'image' ? p.path : `page ${p.page} of ${p.pageCount} of ${p.path}`
+        p.kind === 'image'
+            ? p.path
+            : p.chapter
+              ? `chapter ${p.chapter.index} of ${p.chapter.count} (${p.chapter.title}) of ${p.path}`
+              : `page ${p.page} of ${p.pageCount} of ${p.path}`
     return `Viewing ${where} (${p.mode}, ${Math.round(p.zoom * 100)}% zoom)`
 }
 

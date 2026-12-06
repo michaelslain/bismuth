@@ -52,3 +52,14 @@ export function shouldWriteCompanionDoc(
     const hasBlockText = blocks.some(b => b.text.trim() !== '')
     return frontmatterChanged || hasBlockText
 }
+
+/** Whether a companion's frontmatter block lists at least one tag: `tags: [a]`, `tags: a`, or a
+ *  `- a` list under a bare `tags:`. `tags: []` and a missing key are no tags. */
+export function frontmatterHasTags(frontmatter: string): boolean {
+    const lines = frontmatter.split('\n')
+    const at = lines.findIndex(l => /^tags\s*:/.test(l))
+    if (at < 0) return false
+    const rest = lines[at].replace(/^tags\s*:/, '').trim()
+    if (rest) return rest.startsWith('[') ? /[^\s\[\],]/.test(rest) : true
+    return lines.slice(at + 1).some(l => /^\s*-\s+\S/.test(l))
+}

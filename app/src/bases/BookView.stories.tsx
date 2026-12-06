@@ -4,7 +4,7 @@
 // does. `data-turn-state` on the view's root is the settled seam.
 import { EditorView } from '@codemirror/view'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { createSignal, Show } from 'solid-js'
+import { createSignal, onCleanup, Show } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { pickRead, readRow, readState } from './_readModePick'
 import { ToastHost } from '../ui/ToastHost'
@@ -84,8 +84,14 @@ const images = (n: number): Row[] => Array.from({ length: n }, (_, i) => row(ima
 const bookView = (over: Partial<ViewConfig> = {}): ViewConfig => ({ type: 'book', ...over }) as ViewConfig
 
 /** The bar and the pane, sized like an editor pane. */
-function Harness(props: { w: number; h?: number; basePath?: string; rows: Row[]; view?: ViewConfig; transcription?: TranscriptionController; onOuterMenu?: () => void; start?: { leaf: number; frac?: number }; onPosition?: (at: { leaf: number; frac: number }) => void }) {
+function Harness(props: { w: number; h?: number; paged?: boolean; onRest?: (rest: { quiet: boolean; awake: boolean }) => void; basePath?: string; files?: string[]; rows: Row[]; view?: ViewConfig; transcription?: TranscriptionController; onOuterMenu?: () => void; start?: { leaf: number; frac?: number }; onPosition?: (at: { leaf: number; frac: number }) => void }) {
     const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+    const [rest, setRest] = createSignal({ quiet: false, awake: false })
+    // text opens paged unless a story says otherwise; the stories of the editable column ask for it scrolled
+    const view = (): ViewConfig => {
+        const v = props.view ?? bookView()
+        return !props.paged && v.bookMode === 'text' && v.bookFlow === undefined ? ({ ...v, bookFlow: 'scroll' } as ViewConfig) : v
+    }
     return (
         <div
             style={{ width: `${props.w}px`, height: `${props.h ?? 640}px`, display: 'flex', 'flex-direction': 'column' }}
@@ -94,6 +100,8 @@ function Harness(props: { w: number; h?: number; basePath?: string; rows: Row[];
             <div data-testid="book-bar">
                 <ViewBar
                     identity={<Crumb icon="BookOpen">notebook</Crumb>}
+                    quiet={rest().quiet}
+                    awake={rest().awake}
                     readouts={slots()?.readouts}
                     config={slots()?.config}
                     actions={slots()?.actions}
@@ -103,10 +111,15 @@ function Harness(props: { w: number; h?: number; basePath?: string; rows: Row[];
                 <BookView
                     rows={props.rows}
                     basePath={props.basePath}
-                    view={props.view ?? bookView()}
+                    files={props.files}
+                    view={view()}
                     ownsRows
                     onChange={() => {}}
                     onBarSlots={setSlots}
+                    onBarRest={r => {
+                        setRest(r)
+                        props.onRest?.(r)
+                    }}
                     transcription={props.transcription}
                     start={props.start}
                     onPosition={props.onPosition}
@@ -895,26 +908,18 @@ export const SideBySideKeys: Story = {
     },
 }
 
-/** Text read a page at a time: one page's text, turned by the arrows under it or the page keys. */
+/** Text read a page at a time is the paged reader: pages turn by key, the readout counts book pages. */
 export const TextFlip: Story = {
     name: 'Text flip',
     beforeEach: () => withText(3),
-    render: () => <Harness w={900} rows={images(3)} view={bookView({ bookMode: 'text', bookFlow: 'flip' })} transcription={fk.controller()} />,
+    render: () => <Harness paged w={900} rows={images(3)} view={bookView({ bookMode: 'text', bookFlow: 'flip' })} transcription={fk.controller()} />,
     play: async ({ canvasElement }) => {
-        const c = within(canvasElement)
-        await waitFor(() => expect(sections(canvasElement).length).toBe(1), { timeout: 8000 })
-        await waitFor(() => expect(editorOf(sections(canvasElement)[0])?.textContent).toContain('Page 1'), { timeout: 8000 })
+        await paged(canvasElement)
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('flip')
-        await expect(c.getByRole('button', { name: 'previous page' })).toBeDisabled()
-        const seen = watchTurn(canvasElement)
-        await userEvent.click(c.getByRole('button', { name: 'next page' }))
-        await waitFor(() => expect(editorOf(sections(canvasElement)[0])?.textContent).toContain('Page 2'), { timeout: 8000 })
-        await waitFor(() => expect(seen.text).toBe(true))
-        await userEvent.keyboard('{ArrowRight}')
-        await waitFor(() => expect(editorOf(sections(canvasElement)[0])?.textContent).toContain('Page 3'), { timeout: 8000 })
-        await expect(sections(canvasElement).length).toBe(1)
-        await expect(c.getByRole('button', { name: 'next page' })).toBeDisabled()
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 3 / 3'))
+        await expect(sections(canvasElement).length).toBe(0)
+        await waitFor(() => expect(shown(barNode(canvasElement))).toMatch(/pp\. 1–2\s*\/\/\s*3/))
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true, bubbles: true, cancelable: true }))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toMatch(/p\. 3\s*\/\/\s*3/), { timeout: 8000 })
     },
 }
 
@@ -2078,5 +2083,456 @@ export const PageZoomNarrow: Story = {
         await userEvent.click(within(row).getByLabelText('Zoom in'))
         await waitFor(() => expect(row.textContent).toMatch(/120%/), { timeout: 3000 })
         await expect(stageOf(canvasElement).scrollHeight).toBeGreaterThan(0)
+    },
+}
+
+
+// ── an epub: its chapters are the pages, read as text ──
+const EPUB_PATH = 'books/walden.epub'
+const epubText = (n: number): string =>
+    n === 2
+        ? `Where I lived, and what I lived for.\n\n![A pond at dawn](epub:OEBPS/images/pond.png)\n\n${WORDS}`
+        : `Chapter ${n} opens here.\n\n${WORDS}\n\n${WORDS}`
+
+/** The chapters as the epub transcript holds them, the way a PDF's pages are served. */
+function startEpub() {
+    fk = fakeTranscribe({ pageCount: () => 5 })
+    for (let n = 1; n <= 5; n++) fk.texts.set(`${EPUB_PATH}#${n}`, epubText(n))
+    const restore = fk.install()
+    return () => {
+        restore()
+        setSettings('reader', 'textScale', 1)
+    }
+}
+const epubBook = (w = 900, h = 640) => (
+    <Harness w={w} h={h} rows={[]} files={[EPUB_PATH]} view={bookView({ bookMode: 'text' })} transcription={fk.controller()} />
+)
+const epubReady = (root: HTMLElement) =>
+    waitFor(
+        () => {
+            expect(sections(root).length).toBe(5)
+            expect(editorOf(sections(root)[0])?.textContent).toContain('Chapter 1')
+        },
+        { timeout: 8000 },
+    )
+
+/** An epub reads in text mode: a divider per chapter titled by the chapter, `ch. N / M` in the bar,
+ *  the figure inline, and none of a scan's controls. */
+export const EpubText: Story = {
+    name: 'Epub Text',
+    beforeEach: startEpub,
+    render: () => epubBook(),
+    play: async ({ canvasElement }) => {
+        await epubReady(canvasElement)
+        const labels = sections(canvasElement).map(s => s.querySelector('[data-page-label], [data-divider]')?.textContent ?? s.textContent ?? '')
+        await expect(labels[0]).toContain('Economy')
+        await expect(labels[1]).toContain('Where I Lived')
+        await expect(labels[2]).toContain('chapter 3')
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('ch. 1 / 5'))
+        const bar = barText(canvasElement)
+        for (const gone of ['dark pages', 'edit pages', 'add pages']) await expect(bar.queryByRole('button', { name: gone })).toBeNull()
+        await expect(bar.queryByText(/^transcribe/)).toBeNull()
+        await expect(canvasElement.querySelector('[data-page-status]')?.textContent ?? '').toBe('')
+        await userEvent.click(bar.getByRole('button', { name: 'bookmarks' }))
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-bookmarks]')).not.toBeNull())
+        await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Bookmark this chapter' })).toBeEnabled(), { timeout: 8000 })
+        await userEvent.click(within(canvasElement).getByRole('button', { name: 'Bookmark this chapter' }))
+        await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('[data-book-bookmarks]')!).getByText('Economy')).toBeInTheDocument())
+        scrollToSection(canvasElement, 1)
+        await waitFor(() => expect(canvasElement.querySelector('img[alt="A pond at dawn"]')).not.toBeNull(), { timeout: 5000 })
+        const img = canvasElement.querySelector<HTMLElement>('img[alt="A pond at dawn"]')!
+        const col = sections(canvasElement)[1].getBoundingClientRect()
+        await expect(img.getBoundingClientRect().width).toBeLessThanOrEqual(col.width + 1)
+    },
+}
+
+/** Highlight on a chapter's words: they are wrapped in `==…==` in the companion text beside the reader. */
+// the highlight-text key (Mod+Shift+H) is the bar's highlight button: in text it marks the selection
+export const EpubHighlightKey: Story = {
+    name: 'Epub Highlight Key',
+    beforeEach: startEpub,
+    render: () => epubBook(760),
+    play: async ({ canvasElement }) => {
+        await epubReady(canvasElement)
+        await selectFirstLine(sections(canvasElement)[0])
+        const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+        const target = document.activeElement ?? canvasElement
+        target.dispatchEvent(new KeyboardEvent('keydown', { key: 'H', code: 'KeyH', shiftKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }))
+        await waitFor(() => expect(fk.saves.at(-1)).toMatchObject({ file: EPUB_PATH, page: 1 }), { timeout: 8000 })
+        await expect(fk.saves.at(-1)!.text).toContain('==Chapter 1 opens here.==')
+    },
+}
+
+export const EpubHighlight: Story = {
+    name: 'Epub Highlight',
+    beforeEach: startEpub,
+    render: () => {
+        const [companion, setCompanion] = createSignal('')
+        const poll = setInterval(() => setCompanion(fk.texts.get(`${EPUB_PATH}#1`) ?? ''), 100)
+        onCleanup(() => clearInterval(poll))
+        return (
+            <div style={{ display: 'flex', gap: '16px' }}>
+                {epubBook(760)}
+                <pre data-companion style={{ width: '360px', 'white-space': 'pre-wrap', overflow: 'auto', height: '640px', 'margin-top': 'var(--sp-4)' }}>
+                    {companion()}
+                </pre>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await epubReady(canvasElement)
+        await selectFirstLine(sections(canvasElement)[0])
+        const button = barText(canvasElement).getByRole('button', { name: 'highlight' })
+        await userEvent.click(button)
+        await waitFor(() => expect(fk.saves.at(-1)).toMatchObject({ file: EPUB_PATH, page: 1 }), { timeout: 8000 })
+        await expect(fk.saves.at(-1)!.text).toContain('==Chapter 1 opens here.==')
+        // left at rest: no tooltip over the first divider
+        await userEvent.unhover(button)
+        await waitFor(() => expect(canvasElement.querySelector('[data-companion]')?.textContent).toContain('==Chapter 1 opens here.=='))
+    },
+}
+
+
+// ── the paged reader: an epub (or a PDF read as text) laid out as the pages of a book ──
+const pagedReady = (root: HTMLElement) =>
+    waitFor(() => expect(root.querySelector('[data-paged-book][data-paged-ready]')).not.toBeNull(), { timeout: 15000 })
+const pagedMeasured = (root: HTMLElement) =>
+    waitFor(() => expect(root.querySelector('[data-paged-book][data-paged-measured]')).not.toBeNull(), { timeout: 30000 })
+const paged = async (root: HTMLElement) => {
+    await pagedReady(root)
+    await pagedMeasured(root)
+}
+const sheetText = (root: HTMLElement) => root.querySelector('[data-paged-sheet]')?.textContent ?? ''
+const bar = (root: HTMLElement) => shown(barNode(root))
+const heldKey = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }))
+const mac = () => /Mac|iPhone|iPad/.test(navigator.platform)
+const leftFlow = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-page-side="left"] [data-page-flow]')!
+/** A long first chapter, so it runs over several pages. */
+const startEpubLong = () => {
+    const undo = startEpub()
+    fk.texts.set(`${EPUB_PATH}#1`, Array.from({ length: 16 }, () => WORDS).join('\n\n'))
+    return undo
+}
+const pagedEpub = (w = 900, h = 640) => (
+    <Harness paged w={w} h={h} rows={[]} files={[EPUB_PATH]} view={bookView({ bookMode: 'text' })} transcription={fk.controller()} />
+)
+/** Select `word` inside the first run of `scope` that holds it. */
+function selectIn(scope: HTMLElement, word: RegExp): string {
+    const u = [...scope.querySelectorAll<HTMLElement>('span[data-from]')].find(x => word.test(x.firstChild?.textContent ?? '') && (x.firstChild?.textContent ?? '').length > 40)!
+    const node = u.firstChild!
+    const m = word.exec(node.textContent ?? '')!
+    const range = document.createRange()
+    range.setStart(node, m.index)
+    range.setEnd(node, m.index + m[0].length)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    return m[0]
+}
+
+/** An epub opens paged: a spread with the chapter title, `Economy // pp. 1–2 // N`, and no `~` once every chapter is measured. */
+export const EpubPaged: Story = {
+    name: 'Epub Paged',
+    beforeEach: startEpub,
+    render: () => pagedEpub(),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/Economy\s*\/\/\s*pp\. 1–2\s*\/\/\s*\d+/))
+        await expect(bar(canvasElement)).not.toContain('~')
+        await expect(canvasElement.querySelectorAll('[data-page-side]').length).toBe(2)
+        await expect(sections(canvasElement).length).toBe(0)
+    },
+}
+
+/** A narrow pane holds one page. */
+export const EpubPagedNarrow: Story = {
+    name: 'Epub Paged Narrow',
+    beforeEach: startEpub,
+    render: () => pagedEpub(480),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/p\. 1\s*\/\/\s*\d+/))
+        await expect(canvasElement.querySelectorAll('[data-page-side]').length).toBe(1)
+    },
+}
+
+/** A pane too narrow for the chapter part: it drops with its own separator, so the readout never opens or closes on `//`. */
+export const EpubPagedBarNarrow: Story = {
+    name: 'Epub Paged Bar Narrow',
+    beforeEach: startEpub,
+    render: () => pagedEpub(300),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        const line = () =>
+            within(barNode(canvasElement)).queryByText(/^p\. 1/)?.closest<HTMLElement>('[data-testid="page-readout"]')?.parentElement ?? undefined
+        await waitFor(() => expect(line()).toBeDefined())
+        // innerText skips what the bar hid: the chapter part is gone and so is its separator
+        await waitFor(() => expect(line()!.innerText).not.toContain('Economy'))
+        await expect(line()!.innerText.trim()).not.toMatch(/^\/\//)
+    },
+}
+
+const GREAT_POWERS = 'TECHNOLOGY AND THE RISE OF GREAT POWERS'
+/** An untitled chapter that opens on a heading: the heading's text is the opener (in sentence case), printed once. */
+export const EpubPagedUntitledHeading: Story = {
+    name: 'Epub Paged Untitled Heading',
+    beforeEach: () => {
+        const undo = startEpub()
+        fk.texts.set(`${EPUB_PATH}#3`, `# ${GREAT_POWERS}\n\n${WORDS}\n\n${WORDS}`)
+        return undo
+    },
+    render: () => (
+        <Harness paged w={900} h={640} rows={[]} files={[EPUB_PATH]} view={bookView({ bookMode: 'text' })} transcription={fk.controller()} start={{ leaf: 2 }} />
+    ),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        await waitFor(() => expect(canvasElement.querySelector('[data-page-side="left"] [data-testid="flow-opener"]')?.textContent).toBe('Technology and the rise of great powers'))
+        await expect(canvasElement.querySelectorAll('[data-page-side="left"] [data-testid="flow-opener"]').length).toBe(1)
+        // the heading is the opener, not printed a second time in the page's text
+        const flowText = canvasElement.querySelector<HTMLElement>('[data-page-side="left"] [data-page-flow]')!.innerText.toLowerCase()
+        await expect(flowText.split('rise of great powers').length - 1).toBe(1)
+        await expect(sheetText(canvasElement)).not.toContain('chapter 3')
+    },
+}
+
+/** A first section that is only a picture is the jacket: no opener, no folio and no running head on its side. */
+export const EpubPagedCover: Story = {
+    name: 'Epub Paged Cover',
+    beforeEach: () => {
+        const undo = startEpub()
+        fk.texts.set(`${EPUB_PATH}#1`, '![Jacket](epub:OEBPS/images/pond.png)')
+        return undo
+    },
+    render: () => pagedEpub(),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        const left = () => canvasElement.querySelector<HTMLElement>('[data-page-side="left"]')!
+        await waitFor(() => expect(left().querySelector('img')).not.toBeNull())
+        await expect(left().querySelector('[data-testid="flow-opener"]')).toBeNull()
+        await expect(left().querySelector('[data-folio]')).toBeNull()
+        await expect(left().querySelector('[data-running-head]')).toBeNull()
+        await expect(left().textContent?.trim()).toBe('')
+    },
+}
+
+/** Words selected on the left page and the bar's highlight: they are wrapped in `==…==` in the companion text beside the book,
+ *  the readout does not move, and the key on a selection inside the mark takes it off. */
+export const EpubPagedHighlight: Story = {
+    name: 'Epub Paged Highlight',
+    beforeEach: startEpub,
+    render: () => {
+        const [companion, setCompanion] = createSignal('')
+        const poll = setInterval(() => setCompanion(fk.texts.get(`${EPUB_PATH}#1`) ?? ''), 100)
+        onCleanup(() => clearInterval(poll))
+        return (
+            <div style={{ display: 'flex', gap: '16px' }}>
+                {pagedEpub(900)}
+                <pre data-companion style={{ width: '360px', 'white-space': 'pre-wrap', overflow: 'auto', height: '640px', 'margin-top': 'var(--sp-4)' }}>
+                    {companion()}
+                </pre>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        const before = bar(canvasElement).match(/pp\. \d+–\d+/)?.[0]
+        const words = selectIn(leftFlow(canvasElement), /\w+ \w+ \w+ \w+/)
+        await userEvent.click(barText(canvasElement).getByRole('button', { name: 'highlight' }))
+        await waitFor(() => expect(fk.saves.at(-1)).toMatchObject({ file: EPUB_PATH, page: 1 }), { timeout: 8000 })
+        await expect(fk.saves.at(-1)!.text).toContain(`==${words}==`)
+        await waitFor(() => expect(canvasElement.querySelector('[data-companion]')?.textContent).toContain(`==${words}==`))
+        await expect(bar(canvasElement).match(/pp\. \d+–\d+/)?.[0]).toBe(before)
+        // the key on a selection inside the mark takes it off
+        await pagedReady(canvasElement)
+        const marked = [...leftFlow(canvasElement).querySelectorAll<HTMLElement>('span[data-from]')].find(u => u.textContent === words)!
+        await expect(getComputedStyle(marked).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+        const inner = document.createRange()
+        inner.setStart(marked.firstChild!, 1)
+        inner.setEnd(marked.firstChild!, 4)
+        window.getSelection()!.removeAllRanges()
+        window.getSelection()!.addRange(inner)
+        leftFlow(canvasElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'H', code: 'KeyH', shiftKey: true, metaKey: mac(), ctrlKey: !mac(), bubbles: true, cancelable: true }))
+        await waitFor(() => expect(fk.saves.at(-1)!.text).not.toContain(`==${words}==`), { timeout: 8000 })
+    },
+}
+
+/** `move by` flip, scroll, flip in one pane: the same chapter each time, and the sections are editors in scroll. */
+export const EpubFlipToScroll: Story = {
+    name: 'Epub Flip To Scroll',
+    beforeEach: startEpub,
+    render: () => pagedEpub(),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        await userEvent.click(barText(canvasElement).getByRole('button', { name: 'contents' }))
+        await userEvent.click(await waitFor(() => within(document.body).getAllByText('Where I Lived').at(-1)!))
+        await waitFor(() => expect(sheetText(canvasElement)).toContain('Where I Lived'))
+        await pickRead(canvasElement, 'scroll or flip', 'scroll')
+        await waitFor(() => expect(sections(canvasElement).length).toBe(5), { timeout: 8000 })
+        await expect(canvasElement.querySelector('[data-paged-book]')).toBeNull()
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/ch\. [123] \/ 5/))
+        await pickRead(canvasElement, 'scroll or flip', 'flip')
+        await pagedReady(canvasElement)
+        await waitFor(() => expect(sheetText(canvasElement)).toContain('Where I Lived'))
+        await expect(sections(canvasElement).length).toBe(0)
+    },
+}
+
+/** The open context menu: the parent of its rows. The unseen neighbour sheets repeat chapter text in the document, so a
+ *  chapter name is looked up inside the menu, never across the body. */
+const openMenu = () =>
+    waitFor(() => {
+        const row = document.querySelector<HTMLElement>('[data-popover-row]')
+        if (!row?.parentElement) throw new Error('no menu open')
+        return row.parentElement
+    })
+
+/** `contents` lists the chapters with their book page; picking one goes to its first page, opener and all. */
+export const EpubContents: Story = {
+    name: 'Epub Contents',
+    beforeEach: startEpub,
+    render: () => pagedEpub(),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        await userEvent.click(barText(canvasElement).getByRole('button', { name: 'contents' }))
+        const menu = await openMenu()
+        const sounds = within(menu).getByText('Sounds')
+        await expect(within(menu).getAllByText('Economy').length).toBeGreaterThan(0)
+        await userEvent.click(sounds)
+        await pagedReady(canvasElement)
+        await waitFor(() => expect(sheetText(canvasElement)).toContain('Sounds'))
+    },
+}
+
+/** The find key opens the find row; a word and Enter bring the page that holds it. */
+export const EpubFind: Story = {
+    name: 'Epub Find',
+    beforeEach: startEpub,
+    render: () => pagedEpub(),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        leftFlow(canvasElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: mac(), ctrlKey: !mac(), bubbles: true, cancelable: true }))
+        const field = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLInputElement>('[data-book-find] input')
+            if (!el) throw new Error('no find row')
+            return el
+        })
+        await userEvent.type(field, 'Chapter 4{Enter}')
+        await pagedReady(canvasElement)
+        await waitFor(() => expect(sheetText(canvasElement)).toContain('Chapter 4 opens here'), { timeout: 8000 })
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-find]')).toBeNull())
+    },
+}
+
+/** In `move by: scroll` each find step flashes its own match in the chapter's editor and leaves focus in the find
+ *  field: Enter keeps meaning "next match", nothing is typed into the transcript, and the second flash sits below the first. */
+export const EpubFindScroll: Story = {
+    name: 'Epub Find Scroll',
+    beforeEach: () => {
+        const undo = startEpub()
+        fk.texts.set(`${EPUB_PATH}#1`, `Chapter 1 opens here.\n\nThe first zephyrword drifts in.\n\n${WORDS}\n\n${WORDS}\n\nThe second zephyrword follows.\n\n${WORDS}`)
+        return undo
+    },
+    render: () => epubBook(),
+    play: async ({ canvasElement }) => {
+        await epubReady(canvasElement)
+        const field = await waitFor(
+            () => {
+                sections(canvasElement)[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: mac(), ctrlKey: !mac(), bubbles: true, cancelable: true }))
+                const el = canvasElement.querySelector<HTMLInputElement>('[data-book-find] input')
+                if (!el) throw new Error('no find row')
+                return el
+            },
+            { timeout: 4000 },
+        )
+        const saved = fk.saves.length
+        // a flash's top within its editor, so a scroll between two reads does not change it
+        const flashAt = () => {
+            const f = canvasElement.querySelector<HTMLElement>('.cm-tr-flash')
+            if (!f) throw new Error('no flash')
+            return f.getBoundingClientRect().top - f.closest<HTMLElement>('.cm-content')!.getBoundingClientRect().top
+        }
+        await userEvent.type(field, 'zephyrword{Enter}')
+        const first = await waitFor(flashAt, { timeout: 4000 })
+        await expect(document.activeElement).toBe(field)
+        await userEvent.keyboard('{Enter}')
+        const second = await waitFor(
+            () => {
+                const at = flashAt()
+                if (at === first) throw new Error('still on the first match')
+                return at
+            },
+            { timeout: 4000 },
+        )
+        await expect(second).toBeGreaterThan(first)
+        await expect(document.activeElement).toBe(field)
+        await expect(fk.saves.length).toBe(saved)
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-find]')).toBeNull())
+    },
+}
+
+/** A bookmark by chapter, made from the third page of a long chapter: jumping back opens the chapter's first page. */
+export const EpubBookmark: Story = {
+    name: 'Epub Bookmark',
+    beforeEach: startEpubLong,
+    render: () => pagedEpub(),
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        heldKey('ArrowRight')
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/pp\. 3–4/), { timeout: 8000 })
+        await userEvent.click(barText(canvasElement).getByRole('button', { name: 'bookmarks' }))
+        await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Bookmark this chapter' })).toBeEnabled(), { timeout: 8000 })
+        await userEvent.click(within(canvasElement).getByRole('button', { name: 'Bookmark this chapter' }))
+        const panel = () => canvasElement.querySelector<HTMLElement>('[data-book-bookmarks]')!
+        await waitFor(() => expect(within(panel()).getByText('Economy')).toBeInTheDocument())
+        await userEvent.click(barText(canvasElement).getByRole('button', { name: 'contents' }))
+        await userEvent.click(within(await openMenu()).getByText('Sounds'))
+        await waitFor(() => expect(bar(canvasElement)).toContain('Sounds'))
+        await userEvent.click(within(panel()).getByText('Economy'))
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/Economy\s*\/\/\s*pp?\. 1/), { timeout: 8000 })
+    },
+}
+
+/** A PDF read as text is paged too: the file name is the book's running head, `page N` the section's, no opener,
+ *  and a page with no text shows its status. */
+export const PdfTextPaged: Story = {
+    name: 'Pdf Text Paged',
+    beforeEach: () => {
+        const undo = startFake({ count: 1, have: [] })
+        fk.texts.set(`${PDF_PATH}#1`, `Page 1 of the lecture\n\n${Array.from({ length: 14 }, () => WORDS).join('\n\n')}`)
+        return undo
+    },
+    render: () => <Harness paged w={900} rows={[row(PDF_PATH)]} view={bookView({ bookMode: 'text' })} transcription={fk.controller()} />,
+    play: async ({ canvasElement }) => {
+        await pagedReady(canvasElement)
+        const heads = () => [...canvasElement.querySelectorAll('[data-running-head]')].map(h => h.textContent)
+        await waitFor(() => expect(heads()).toEqual(expect.arrayContaining(['lecture', 'page 1'])), { timeout: 8000 })
+        await expect(bar(canvasElement)).toMatch(/pp?\. 1/)
+        await expect(bar(canvasElement)).not.toContain('chapter')
+    },
+}
+
+/** A page with no text shows its status, centred in the text box, on the page where its text would be. */
+export const PagedEmptyPage: Story = {
+    name: 'Paged Empty Page',
+    beforeEach: () => startFake({ count: 2, have: [1] }),
+    render: () => <Harness paged w={900} rows={images(2)} view={bookView({ bookMode: 'text' })} transcription={fk.controller()} />,
+    play: async ({ canvasElement }) => {
+        await paged(canvasElement)
+        const status = await waitFor(
+            () => {
+                const el = [...canvasElement.querySelectorAll<HTMLElement>('[data-page-side] [data-page-flow] > :nth-child(2)')].find(x => (x.textContent ?? '').trim() !== '')
+                if (!el) throw new Error('no page shows a status')
+                return el
+            },
+            { timeout: 8000 },
+        )
+        const box = status.parentElement!.getBoundingClientRect()
+        const words = document.createRange()
+        words.selectNodeContents(status)
+        const t = words.getBoundingClientRect()
+        await expect(Math.abs(t.left + t.width / 2 - (box.left + box.width / 2))).toBeLessThanOrEqual(2)
+        await expect(Math.abs(t.top + t.height / 2 - (box.top + box.height / 2))).toBeLessThanOrEqual(2)
     },
 }

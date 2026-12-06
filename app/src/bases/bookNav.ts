@@ -86,7 +86,7 @@ export function folioFor(spread: Spread, count: number): string {
 
 /** True once every PDF among `refs` has answered with its page count (a failed count answers 0). */
 export const pageCountsKnown = (refs: { file: string; kind: string }[], counts: ReadonlyMap<string, number>): boolean =>
-    refs.every(r => r.kind !== 'pdf' || counts.has(r.file))
+    refs.every(r => (r.kind !== 'pdf' && r.kind !== 'epub') || counts.has(r.file))
 
 /** Whether a server change touched `file`'s text, which lives in its companion note. No paths says only that something changed. */
 export const transcriptChanged = (paths: string[], file: string): boolean => paths.length === 0 || paths.includes(`${file}.md`)
@@ -100,4 +100,57 @@ export function readoutFor(spread: Spread, count: number): string {
         return `pp. ${left + 1}–${right + 1} / ${count}`
     const only = right ?? left ?? 0
     return pageReadout(only + 1, count)
+}
+
+/** Where you are in an epub: chapter (from 1) of count, the epub's form of `pageReadout`. */
+export const chapterReadout = (chapter: number, count: number): string => `ch. ${chapter} / ${count}`
+
+/** An epub section's divider label: the chapter's title, `chapter N` when the book names none. */
+export const chapterLabel = (index: number, title: string | undefined): string => title?.trim() || `chapter ${index}`
+
+/** Marks that carry no words in a heading line: emphasis stars and underscores, code ticks, link syntax. */
+const plainHeading = (line: string): string =>
+    line
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/[*_`]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+
+/** An all-caps title read as a sentence (`TECHNOLOGY AND POWER` becomes `Technology and power`); one word stays. */
+const sentenceCase = (t: string): string => {
+    if (!/\s/.test(t) || t !== t.toUpperCase() || t === t.toLowerCase()) return t
+    const lower = t.toLowerCase()
+    return lower.charAt(0).toUpperCase() + lower.slice(1)
+}
+
+/** The plain text of a section's first heading, when its first block is one. */
+export const leadingHeading = (text: string): string | undefined => {
+    const first = text.split('\n').find(l => l.trim())
+    const m = first && /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(first)
+    const plain = m ? plainHeading(m[1]!) : ''
+    return plain ? sentenceCase(plain) : undefined
+}
+
+/** A section holding only a picture: an epub's cover jacket. */
+export const isImageOnly = (text: string): boolean => {
+    if (!/!\[[^\]]*\]\([^)]*\)/.test(text)) return false
+    const rest = text
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .split('\n')
+        .filter(l => !/^\s{0,3}#{1,6}\s/.test(l))
+        .join('')
+    return !rest.trim()
+}
+
+/** The cover is the epub's first section when it is only a picture: no opener, folio or running head. */
+export const isCoverSection = (index: number, text: string): boolean => index === 1 && isImageOnly(text)
+
+/**
+ * An epub section's title, for its opener, running head and contents row: the book's own chapter title,
+ * else its first heading when the section opens on one. None when it has neither, so no opener is printed
+ * (`chapterLabel` is then only the fallback for a readout). The cover has no title.
+ */
+export const sectionTitle = (index: number, navTitle: string | undefined, text: string): string | undefined => {
+    if (isCoverSection(index, text)) return undefined
+    return navTitle?.trim() || leadingHeading(text)
 }

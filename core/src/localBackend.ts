@@ -22,7 +22,7 @@
 import { buildGraph } from './engine'
 import { attachLayout, computeViewLayouts } from './layout-cache'
 import { getFileAccess } from './fileAccess'
-import { approveTranscriptCheck, checkPageFile, markTranscript, readStoredTranscript } from './transcribe'
+import { approveTranscriptCheck, checkPageFile, markTranscript, readStoredTranscript, transcribe, type TranscribeRequest } from './transcribe'
 import { writeTranscriptPage } from './transcript'
 import {
     editPdfHighlights,
@@ -30,7 +30,7 @@ import {
     readStoredPdfHighlights,
     migrateSidecarHighlights,
 } from './pdfHighlightStore'
-import { companionPathFor, inkSidecarFor } from './fileKinds'
+import { companionPathFor, inkSidecarFor, isEpubPath } from './fileKinds'
 import {
     parseFrontmatter,
 } from './frontmatter'
@@ -74,6 +74,13 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT'
 
 /** A change listener (replaces SSE). Fires after any mutating dispatch. */
 export type ChangeListener = (evt: { version: number; paths: string[] }) => void
+
+/** A vault-relative epub path, or a throw: the epub routes read only `.epub` files, never outside the vault. */
+function epubPath(path: string): string {
+    if (!isEpubPath(path) || path.startsWith('/') || path.split('/').includes('..'))
+        throw new AppError('EINVAL', 'path must be an epub', 400)
+    return path
+}
 
 export function createLocalBackend(cfg: LocalBackendConfig) {
     const { vault, memory } = cfg
@@ -548,13 +555,52 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'POST /pdf/merge/plan':
                 // the pages are drawn with pdf.js and a native canvas, which the iPad's core has not
                 throw new AppError('MERGE_UNAVAILABLE', 'merging a newer version needs the desktop app', 503)
+            // ---- epubs: read from the zip with pure JS (fflate), so the iPad serves them like the desktop ----
+            case 'GET /epub/info': {
+                const path = epubPath(q('path'))
+                const { readEpub } = await import('./epub')
+                const book = readEpub(await (await fa()).readBinary(vault, path))
+                return { title: book.title, chapters: book.chapters.map(c => ({ index: c.index, title: c.title })) }
+            }
+            // The whole book's bytes, for the mobile transport to cut chapter images out of: a sync
+            // `src` URL cannot wait on an async read, so the transport holds the bytes (see epubEntry).
+            case 'GET /epub/bytes':
+                return (await fa()).readBinary(vault, epubPath(q('path')))
+            case 'GET /epub/resource': {
+                const bytes = await (await fa()).readBinary(vault, epubPath(q('path')))
+                const { epubEntry } = await import('./epub')
+                const found = epubEntry(bytes, q('entry'))
+                if (!found || !found.mime.startsWith('image/'))
+                    throw new AppError('ENOENT', 'entry not found', 404)
+                return found
+            }
             case 'GET /transcribe/job':
                 return null
-            case 'POST /transcribe/job':
+            case 'POST /transcribe/job': {
+                // An epub's text is read from its chapters in one pass: nothing to wait on, so the job
+                // answers already done.
+                if (checkPageFile(b.file) !== 'epub')
+                    throw new AppError('VISION_UNAVAILABLE', 'transcription needs the desktop app', 503)
+                const startedAt = Date.now()
+                const r = await transcribe(vault, b as TranscribeRequest)
+                emit([r.companion])
+                return {
+                    file: b.file,
+                    state: 'done',
+                    pages: r.pages.map(p => ({ page: p.page, status: 'done', engine: 'epub' })),
+                    startedAt,
+                    mathPending: [],
+                }
+            }
             case 'POST /transcribe/job/cancel':
             case 'POST /transcribe/job/math':
                 throw new AppError('VISION_UNAVAILABLE', 'transcription needs the desktop app', 503)
-            case 'POST /transcribe':
+            case 'POST /transcribe': {
+                if (checkPageFile(b.file) === 'epub') {
+                    const r = await transcribe(vault, b as TranscribeRequest)
+                    emit([r.companion])
+                    return r
+                }
                 // The ai transcriber runs an agent backend, a child process the iPad cannot start.
                 if ((b as { engine?: unknown }).engine === 'ai')
                     throw new AppError('AI_UNAVAILABLE', 'ai transcription needs the desktop app', 503)
@@ -566,6 +612,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     'on-device text recognition needs the mac app',
                     503,
                 )
+            }
             // Marker is a desktop program: the iPad never has it and cannot install it.
             case 'GET /transcribe/setup':
             case 'POST /transcribe/setup':

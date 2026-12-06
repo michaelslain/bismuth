@@ -514,3 +514,15 @@ test('a PDF read once is not read again by a fresh process, and a touched file i
         extract.mockRestore()
     }
 }, 20_000)
+
+test('an epub is indexed through its companion note, never read for text itself', async () => {
+    const f = fixture()
+    f.put('book.epub', 'PK not really an epub')
+    f.put('book.epub.md', '---\ntranscribed: epub\n---\n<!-- bismuth:transcript:start -->\n### Page 1\n\nbeta chapter text\n<!-- bismuth:transcript:end -->\n')
+    const extract = spyOn(pdfText, 'extractPdfPageTexts')
+    const r = await settled(() => vaultSemanticSearch(f.vault, 'beta', { waitMs: 2000 }))
+    // the hit names the book, as a PDF's does, not its companion note
+    expect(r.map(h => h.path)).toEqual(['book.epub'])
+    expect(extract).not.toHaveBeenCalled()
+    extract.mockRestore()
+})

@@ -6,6 +6,7 @@ import { createLocalBackend } from '../src/localBackend'
 import { setFileAccess, type FileAccess } from '../src/fileAccess'
 import type { GraphData } from '../src/graph'
 import type { Task } from '../src/tasks'
+import { sampleEpub, EPUB_IMAGE } from './epubFixture'
 
 // An in-memory vault standing in for tauri-plugin-fs. writeNote mutates the map so
 // reads reflect writes (the real device behavior).
@@ -72,6 +73,39 @@ describe('localBackend dispatch (no HTTP / no Bun)', () => {
         ).rejects.toMatchObject({ code: 'MARKER_UNAVAILABLE', statusCode: 503 })
         const t = (await be.dispatch('GET', '/transcript?file=p.png')) as { pages: unknown[] }
         expect(t.pages).toEqual([])
+    })
+
+    test('epub routes: info, image-only resource, and transcribe write the companion in process', async () => {
+        const { fa, files } = memVault({ 'book.epub': 'x', 'book.epub.md': '' })
+        const bytes = sampleEpub()
+        fa.readBinary = async () => bytes
+        setFileAccess(fa)
+        const be = createLocalBackend({ vault: '/v' })
+        expect(await be.dispatch('GET', '/epub/info?path=book.epub')).toEqual({
+            title: 'The Book',
+            chapters: [
+                { index: 1, title: 'First' },
+                { index: 2, title: 'Second' },
+            ],
+        })
+        const img = (await be.dispatch(
+            'GET',
+            `/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/images/x.png')}`,
+        )) as { bytes: Uint8Array; mime: string }
+        expect(img.mime).toBe('image/png')
+        expect(img.bytes).toEqual(EPUB_IMAGE)
+        await expect(
+            be.dispatch('GET', `/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/text/a.xhtml')}`),
+        ).rejects.toMatchObject({ statusCode: 404 })
+        const r = (await be.dispatch('POST', '/transcribe', { file: 'book.epub' })) as { engine: string }
+        expect(r.engine).toBe('epub')
+        expect(files['book.epub.md']).toContain('Alpha beta gamma delta.')
+        const job = (await be.dispatch('POST', '/transcribe/job', { file: 'book.epub' })) as {
+            state: string
+            pages: { page: number; status: string }[]
+        }
+        expect(job.state).toBe('done')
+        expect(job.pages.map(p => p.page)).toEqual([1, 2])
     })
 
     test('book routes: mark rewrites the companion, lines answers 503', async () => {

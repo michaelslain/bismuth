@@ -287,6 +287,8 @@ export interface Transport {
     stageTmpFile(name: string, bytes: ArrayBuffer): Promise<string>
     /** `src`-able URL for a vault media file (image/PDF/audio/video). */
     assetUrl(target: string): string
+    /** `src`-able URL of one entry inside an epub (`GET /epub/resource`); absent, the HTTP form on `base()`. */
+    epubResourceUrl?(path: string, entry: string): string
     /** URL passed to `new EventSource(...)` for live change events. */
     eventsUrl(): string
     /** The resolved backend base (used to pin `?api=` windows). */
@@ -710,6 +712,15 @@ export const api = {
     markerSetup: () => getJson<MarkerStatus>('/transcribe/setup'),
     /** Start installing Marker in the background; answers the job's state. */
     startMarkerSetup: () => postJson<MarkerSetupState>('/transcribe/setup', {}),
+    /** An epub's title and its chapters (spine order, 1-based `index`; `title` is '' when the book names none). */
+    epubInfo: (path: string) =>
+        getJson<{ title: string; chapters: { index: number; title: string }[] }>(
+            `/epub/info?path=${encodeURIComponent(path)}`,
+        ),
+    /** `src`-able URL of one entry (an image) inside an epub, built like the other GET urls. */
+    epubResourceUrl: (path: string, entry: string): string =>
+        transport.epubResourceUrl?.(path, entry) ??
+        `${transport.base()}/epub/resource?path=${encodeURIComponent(path)}&entry=${encodeURIComponent(entry)}`,
     /** The transcript a page file's companion note holds. */
     storedTranscript: (file: string) =>
         getJson<{ engine?: TranscriptEngine; at?: string; pages: PageText[] }>(

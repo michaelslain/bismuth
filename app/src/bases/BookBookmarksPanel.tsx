@@ -14,6 +14,8 @@ export type BookBookmarksPanelProps = {
     onJump: (page: number) => void
     onRename: (id: string, label: string) => void
     onRemove: (id: string) => void
+    /** `chapter` when the book is an epub: rows read `ch. N`. */
+    unit?: 'page' | 'chapter'
     className?: string
 }
 
@@ -28,6 +30,7 @@ const BookBookmarksPanel: Component<BookBookmarksPanelProps> = props => (
             onJump={props.onJump}
             onRename={props.onRename}
             onRemove={props.onRemove}
+            unit={props.unit}
         />
     </div>
 )

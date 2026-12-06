@@ -95,6 +95,12 @@ export type ViewBarProps = ViewBarSlots & {
     /** No inline padding, passed straight to `Band`'s `flush`. For a host that owns the bar's side
      *  padding itself (BaseView) instead of zeroing it with a doubled selector. */
     flush?: boolean
+    /** A resting state for a bar that should stay out of the way (the paged reader's): the identity
+     *  and readouts regions rest at `--faint` and take their normal tones on hover, `:focus-within`
+     *  or `awake`. Colour steps only; `opacity` is never touched. */
+    quiet?: boolean
+    /** Brings a `quiet` bar's tones back without the pointer or focus (a tap on the page). */
+    awake?: boolean
 }
 
 /**
@@ -320,6 +326,8 @@ function ViewBar(props: ViewBarProps) {
             flush={props.flush}
             class={cx(styles.viewbar, props.class)}
             data-viewbar
+            data-bar-quiet={props.quiet ? '' : undefined}
+            data-bar-awake={props.quiet && props.awake ? '' : undefined}
             data-pane-chrome={ownsChrome() ? '' : undefined}
             data-pane-dim={ownsChrome() && !pane!.focused() ? '' : undefined}
             onPointerDown={onPointerDown}

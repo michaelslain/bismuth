@@ -25,6 +25,8 @@ export type BookmarkRowProps = {
     onJump: (page: number) => void
     onRename: (id: string, label: string) => void
     onRemove: (id: string) => void
+    /** What the number counts: a PDF's `page` (`p.N`, the default) or an epub's `chapter` (`ch. N`). */
+    unit?: 'page' | 'chapter'
     class?: string
 }
 
@@ -45,7 +47,7 @@ function BookmarkRow(props: BookmarkRowProps) {
                 .join(' ')}
             role="listitem"
             tabindex="0"
-            aria-label={`Jump to ${props.bookmark.label}, page ${props.bookmark.page + 1}`}
+            aria-label={`Jump to ${props.bookmark.label}, ${props.unit === 'chapter' ? 'chapter' : 'page'} ${props.bookmark.page + 1}`}
             data-bookmark-id={props.bookmark.id}
             onClick={() => {
                 if (!editing()) props.onJump(props.bookmark.page)
@@ -76,7 +78,7 @@ function BookmarkRow(props: BookmarkRowProps) {
                 />
             </Show>
             <Label tone="muted" class={styles['bookmark-page']}>
-                {`p.${props.bookmark.page + 1}`}
+                {props.unit === 'chapter' ? `ch. ${props.bookmark.page + 1}` : `p.${props.bookmark.page + 1}`}
             </Label>
             {/* The row's own gestures (jump on click, rename on double-click) must not fire from
                 its trailing controls — this region declares every one of those events its own. */}

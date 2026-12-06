@@ -2,6 +2,7 @@ import { test as bunTest, expect } from 'bun:test'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeVault, tempDir } from '../../core/test/helpers'
+import { sampleEpub } from '../../core/test/epubFixture'
 import { shouldRunSlowTests } from '../../core/test/slowGate'
 
 // Spawns the real CLI, as the owner and as the daemon's agent shell.
@@ -175,4 +176,18 @@ slow('the compiled CLI reads the text under a PDF highlight', async () => {
     ])
     expect(JSON.parse(stdout).highlights[0].text).toBe('Hello highlighted w')
     expect(stderr).not.toContain('@napi-rs/canvas')
+})
+
+test('an epub lists the marks of its transcript under their chapter, by title', async () => {
+    const vault = makeVault({
+        'b.epub.md':
+            '---\ntranscribed: epub\n---\n<!-- bismuth:transcript:start -->\n### Page 1\n\n# First\n\nAlpha ==beta gamma== delta.\n\n### Page 2\n\nEpsilon zeta.\n<!-- bismuth:transcript:end -->\n',
+    })
+    writeFileSync(join(vault, 'b.epub'), sampleEpub())
+    const r = await run(['highlights', 'b.epub'], vault)
+    expect(r.code).toBe(0)
+    expect(r.stdout).toBe('b.epub: 1 highlight\n\nchapter 1 // First: "beta gamma"\n')
+    const j = JSON.parse((await run(['highlights', 'b.epub', '--json'], vault)).stdout)
+    expect(j.count).toBe(1)
+    expect(j.highlights[0]).toMatchObject({ chapter: 1, title: 'First', text: 'beta gamma', store: 'transcript' })
 })

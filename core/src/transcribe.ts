@@ -5,7 +5,7 @@
 // The iPad runs core in-process, with no node:child_process: the engines are reached through
 // dynamic import() only, so this file loads there, and a missing engine answers 503.
 import { AppError } from './error'
-import { companionPathFor, isImagePath, isPdfPath } from './fileKinds'
+import { companionPathFor, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
 import { getFileAccess } from './fileAccess'
 import { parseFrontmatter } from './frontmatter'
 import { emptyPageChecks, onDeviceChecks, type ScoredLine } from './transcriptChecks'
@@ -14,6 +14,7 @@ import {
     writeApprovedCheck,
     writeTranscript,
     type TranscriptCheck,
+    type PageFileKind,
     type PageText,
     type TranscribeEngine,
     type TranscriptEngine,
@@ -210,13 +211,14 @@ function engineFor<K extends keyof TranscribeEngines>(engine: K): TranscribeEngi
     return (override?.[engine] ?? realEngines[engine]) as TranscribeEngines[K]
 }
 
-/** A vault-relative page path, or a throw: no traversal, no absolute path, an image or a pdf. */
-export function checkPageFile(file: unknown): 'image' | 'pdf' {
+/** A vault-relative page path, or a throw: no traversal, no absolute path, an image, a pdf or an epub. */
+export function checkPageFile(file: unknown): PageFileKind {
     if (typeof file !== 'string' || file === '' || file.startsWith('/') || file.split('/').includes('..'))
         throw new AppError('EINVAL', 'file must be a vault-relative path', 400)
     if (isImagePath(file)) return 'image'
     if (isPdfPath(file)) return 'pdf'
-    throw new AppError('UNSUPPORTED_FILE', `only images and PDFs can be transcribed: ${file}`, 422)
+    if (isEpubPath(file)) return 'epub'
+    throw new AppError('UNSUPPORTED_FILE', `only images, PDFs and epubs can be transcribed: ${file}`, 422)
 }
 
 const ENGINE_NAMES: readonly string[] = ['auto', 'on-device', 'marker', 'ai']
@@ -267,6 +269,7 @@ export async function transcribe(
     const files = await getFileAccess()
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const companion = companionPathFor(req.file)
+    if (kind === 'epub') return transcribeEpub(root, req, companion, opts)
     if (req.onlyMissing && !opts.onPage) {
         const current = await files.readNote(root, companion).catch(() => '')
         if (current && parseFrontmatter(current).data.transcribed)
@@ -316,6 +319,40 @@ export async function transcribe(
         ...(auto?.markerSkipped ? { markerSkipped: auto.markerSkipped } : {}),
         ...(auto?.aiSkipped ? { aiSkipped: auto.aiSkipped } : {}),
     }
+}
+
+/** An epub's text is read straight from its chapters: no engine, no math choice, nothing to wait on.
+ *  The engine asked for is ignored; `pages` limits the run to those chapters. */
+async function transcribeEpub(
+    root: string,
+    req: TranscribeRequest,
+    companion: string,
+    opts: TranscribeOpts,
+): Promise<TranscribeResult> {
+    const files = await getFileAccess()
+    throwIfCancelled(opts.signal)
+    const { epubChapterTexts } = await import('./epub')
+    const all = epubChapterTexts(await files.readBinary(root, req.file))
+    let wanted = req.pages?.length ? new Set(req.pages) : null
+    if (req.onlyMissing) {
+        // A chapter that already has text is never rewritten (its marks live there): only the empty ones are read.
+        const current = await files.readNote(root, companion).catch(() => '')
+        if (current && parseFrontmatter(current).data.transcribed) {
+            const have = new Set(readTranscript(current).filter(p => p.text.trim()).map(p => p.page))
+            const missing = all.filter(p => p.text.trim() && !have.has(p.page) && (!wanted || wanted.has(p.page)))
+            if (!missing.length) return { ok: true, companion, engine: 'epub', skipped: true, pages: [] }
+            wanted = new Set(missing.map(p => p.page))
+        }
+    }
+    const pages = wanted ? all.filter(p => wanted.has(p.page)) : all
+    let out = pages
+    if (wanted) {
+        const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
+        const got = new Set(pages.map(p => p.page))
+        out = [...prev.filter(p => !got.has(p.page)), ...pages].sort((a, b) => a.page - b.page)
+    }
+    await writeTranscript(root, companion, out, 'epub', 'epub', { book: req.book, mark: opts.mark })
+    return { ok: true, companion, engine: 'epub', pages: pages.map(p => ({ page: p.page, chars: p.text.length })) }
 }
 
 type AutoRun = {
@@ -414,7 +451,7 @@ export async function readStoredTranscript(root: string, file: string): Promise<
     const pages = readTranscript(md)
     if (pages.length === 0) return { pages: [] }
     const { data } = parseFrontmatter(md)
-    const engine = data.transcribed === 'on-device' || data.transcribed === 'marker' || data.transcribed === 'ai' ? data.transcribed : undefined
+    const engine = data.transcribed === 'on-device' || data.transcribed === 'marker' || data.transcribed === 'ai' || data.transcribed === 'epub' ? data.transcribed : undefined
     const at = data.transcribedAt instanceof Date ? data.transcribedAt.toISOString() : typeof data.transcribedAt === 'string' ? data.transcribedAt : undefined
     return { ...(engine ? { engine } : {}), ...(at ? { at } : {}), pages }
 }
@@ -476,7 +513,8 @@ export async function transcriptLines(
     root: string,
     req: { file: string; pages?: number[] },
 ): Promise<{ pages: { page: number; lines: TextLine[] }[] }> {
-    checkPageFile(req.file)
+    if (checkPageFile(req.file) === 'epub')
+        throw new AppError('UNSUPPORTED_FILE', `an epub has no page pictures to find lines on: ${req.file}`, 422)
     const files = await getFileAccess()
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const abs = `${root.replace(/\/+$/, '')}/${req.file}`
@@ -770,6 +808,7 @@ export async function transcribeMathPages(
     viaAi = false,
 ): Promise<TranscribeResult> {
     const kind = checkPageFile(req.file)
+    if (kind === 'epub') throw new AppError('UNSUPPORTED_FILE', `an epub has no math pages to re-read: ${req.file}`, 422)
     const settings = opts.settings ?? (await readTranscriptionSettings(root))
     const target: AiTarget = {
         provider: settings.provider,

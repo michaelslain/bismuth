@@ -472,6 +472,18 @@ test('listTree hides a companion note + ink sidecar whose binary is present, but
     expect(paths).toContain('sketch.png.draw')
 })
 
+test('listTree lists an epub and hides its companion note and ink sidecar', async () => {
+    const root = tempDir('epub-tree-')
+    created.push(root)
+    await Bun.write(join(root, 'book.epub'), 'zip-ish')
+    await Bun.write(join(root, 'book.epub.md'), '---\ntranscribed: epub\n---\n')
+    await Bun.write(join(root, 'book.epub.draw'), '{}')
+    const paths = (await listTree(root)).map(e => e.path).sort()
+    expect(paths).toContain('book.epub')
+    expect(paths).not.toContain('book.epub.md')
+    expect(paths).not.toContain('book.epub.draw')
+})
+
 test('listTree hides a companion note for every companionable extension, case-insensitively', async () => {
     const root = tempDir('companion-tree-case-')
     created.push(root)

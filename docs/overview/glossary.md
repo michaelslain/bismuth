@@ -43,6 +43,7 @@ A pane shows exactly one file from the vault or one page, which has no file behi
     - **previewed file**: opens read-only in the preview
         - **image**: png, jpg, svg, heic and the other image formats
         - **PDF**: adds pages, highlights, bookmarks, an outline and dark mode
+        - **epub**: opens as a book, one chapter per page, in `text` mode
         - **code file**: `.ts`, `.json`, `.py` and other text formats
         - **unsupported file**: `.psd`, `.fig` and others; offers to open in the default app
 - **page**: no file behind it
@@ -71,7 +72,7 @@ An alias is fine in conversation; the docs, UI text and code comments use the te
 | spreadsheet | sheet |
 | view kind | layout |
 | stats | the `stat` layout |
-| binary | image or PDF |
+| binary | image, PDF or epub |
 
 ## Terms
 
@@ -87,13 +88,14 @@ The table lists every term in alphabetical order, with a one-line definition and
 | chart | A layout that summarizes rows into numbers or shapes instead of showing each row: `stat`, `bar`, `line` or `heatmap`. | [Charts](../bases/views/charts.md) |
 | code file | A text file such as `.ts`, `.json` or `.py` that opens read-only in the preview. | [Vault structure](../vault/structure.md) |
 | collection | A base whose rows are stored in the file itself: the lines after line 1 of a `.base.jsonl` file, or the body of a markdown base. A calendar of events is a collection. | [Bases overview](../bases/overview.md) |
-| companion note | The note `<file>.md` that carries the tags and properties of an image or PDF, such as `paper.pdf.md`; it is created on the first edit. | [Frontmatter](../vault/frontmatter.md) |
+| companion note | The note `<file>.<ext>.md` that carries the tags and properties of an image, PDF or epub, such as `paper.pdf.md`; it is created on the first edit, and an epub's is created when the book first opens. | [Frontmatter](../vault/frontmatter.md) |
 | config file | `.settings` or a `.yaml` file; it opens as text in the note editor. | [Settings overview](../settings/overview.md) |
 | cron | A markdown file in `<vault>/.daemon/crons` that fires a Claude session on a time schedule or when a watched vault file changes. | [Crons and processes](../daemon/crons-and-processes.md) |
 | daemon | The background agent runtime: one machine process, started by launchd or systemd, that runs every enabled vault's brain. | [Daemon overview](../daemon/overview.md) |
 | deck | A set of flashcards named by a tag suffix: `flashcards/spanish` is the deck `spanish`. | [Flashcards](../flashcards/srs.md) |
 | design token | A CSS custom property on `:root` (colour, spacing, type) that is registered with its default and documentation. | [Design tokens](../settings/tokens.md) |
 | drawing | A `.draw` file of hand-drawn pages, opened in the drawing editor. | [Drawing](../drawing/overview.md) |
+| epub | A `.epub` file; it opens in the book reader in `text` mode, one chapter per page, with its text kept in a companion note. | [Read an epub](../bases/views/book.md#read-an-epub) |
 | file tree | The sidebar section that lists the vault's folders and files. | [Vault structure](../vault/structure.md) |
 | flashcard | A card written as markdown in a note tagged `flashcards`, or a row of a base drawn with the flashcards layout, scheduled with SM-2. | [Flashcards](../flashcards/srs.md) |
 | frontmatter | The YAML block between two `---` lines at the top of a note; its keys are the note's properties. | [Frontmatter](../vault/frontmatter.md) |
@@ -149,7 +151,7 @@ Code keeps its own identifiers; the table maps each term to the name it has in s
 | toolbar of a pane | `ViewBar` (`app/src/ui/ViewBar.tsx`), or `PaneHeader` when the view draws none; a view returns `ViewBarSlots` |
 | toolbar of the sidebar, mini graph, tab rail | `IconBar` with its `band` look; every toolbar renders through `ui/Band` |
 | sidebar, tab rail | `Sidebar`, `TabRail` in `app/src/shell/`; settings `layout.sidebarSide`, `layout.tabRailSide` |
-| preview, previewed file | `PreviewView`, `PreviewKind` (`image`, `pdf`, `code`, `external`) in `app/src/preview/previewKind.ts` |
-| image or PDF | "binary", `isCompanionable` in `core/src/fileKinds.ts` |
+| preview, previewed file | `PreviewView`, `PreviewKind` (`image`, `pdf`, `epub`, `code`, `external`) in `app/src/preview/previewKind.ts` |
+| image, PDF or epub | "binary", `isCompanionable` in `core/src/fileKinds.ts` |
 
 Source: `core/src/bases/types.ts`, `app/src/baseViews.ts`, `app/src/tabIds.ts`, `app/src/ui/ViewBar.tsx`, `app/src/preview/previewKind.ts`, `core/src/fileKinds.ts`, `core/src/shellLayout.ts`

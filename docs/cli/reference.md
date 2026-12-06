@@ -390,7 +390,7 @@ Turns a note, base, sheet or drawing into a file, and reads a PDF's highlights b
 |---|---|---|---|
 | `export` | `<file> [--format md\|html\|png\|pdf\|csv] [--out FILE] [--mode data\|visual] [--cal-start YYYY-MM-DD] [--cal-span month\|week\|3day\|day] [--no-frontmatter] [--markdown-syntax] [--theme dark\|light] [--vault <dir>]` | Exports a file and prints `wrote <path>`. | no |
 | `render` | `<file.draw> [--pdf] [--out FILE] [--theme dark\|light]` | Renders a drawing to PNG, or PDF with `--pdf`. | no |
-| `highlights` | `<file.pdf> [--json] [--vault <dir>]` | Prints the text highlighted in a PDF or image, page by page. Takes the file or its `.draw` sidecar. | no |
+| `highlights` | `<file.pdf\|file.epub> [--json] [--vault <dir>]` | Prints the text highlighted in a PDF or image, page by page, or the `==marks==` of an epub's transcript, chapter by chapter. Takes the file or its `.draw` sidecar. | no |
 | `highlights migrate` | `<file.pdf> \| --all [--vault <dir>]` | Moves a PDF's sidecar highlights into the PDF. `--all` does every vault PDF whose sidecar has highlights. | no |
 
 `--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings).
@@ -401,6 +401,8 @@ Prose leading, code scale and fonts follow the vault's `editor.lineHeight` and `
 
 `highlights` lists a PDF's own highlights, which are standard annotations inside the file, so highlights made in other PDF apps appear too. It also lists any still in the file's `<file>.draw` sidecar. An image has only the sidecar. Pages count from 1 and highlights run top to bottom within a page. A word hyphenated across a line break is joined. A PDF with neither prints `0 highlights`.
 `--json` prints `{ path, sidecar, count, highlights: [{ page, id, color, text, store }] }`. `store` is `pdf` or `sidecar`, and `text` is null for a highlight over no text.
+
+An epub's highlights are the `==marks==` in its transcript (`<file>.epub.md`), listed under their chapter as `chapter 3 // <title>: "<quote>"`; a chapter with no title prints `chapter 3: "<quote>"`. `--json` prints `{ path, sidecar, count, highlights: [{ chapter, title, id, text, store }] }` with `store` always `transcript`.
 
 `highlights migrate` moves sidecar highlights into the PDF and prints one line per file: `<path>: moved N`, or `<path>: kept in sidecar (<reason>)` when the PDF cannot be written. The reason is `encrypted`, `signed` or `unreadable`. The sidecar keeps its ink and loses only the moved highlights.
 
@@ -809,12 +811,12 @@ Built-in names cannot be created over.
 
 ## transcribe
 
-Reads an image, a handwritten scan or a PDF into its companion note, with math as LaTeX. Headless; `transcribe` runs the same code as `POST /transcribe` in the calling process. Engines, math routing, output and failure modes are in [Transcribe pages and handwritten scans](../vault/transcription.md).
+Reads an image, a handwritten scan, a PDF or an epub into its companion note, with math as LaTeX. An epub is read straight from its chapters, one `### Page N` section per chapter, with `transcribed: epub`; `--engine` and `--math` are ignored and `--pages` selects chapters. Headless; `transcribe` runs the same code as `POST /transcribe` in the calling process. Engines, math routing, output and failure modes are in [Transcribe pages and handwritten scans](../vault/transcription.md).
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `transcribe setup` | `[--vault <dir>]` | Installs Marker, the local math reader, into `~/.bismuth/tools` (uv, marker-pdf, llama-server; about 1.2 GB; Mac only) and waits, naming each step on stderr. Prints `{installed, missing, dir}`. See [Install Marker](../vault/transcription.md#install-marker). | no |
-| `transcribe` | `<file> [--engine auto\|on-device\|marker\|ai] [--math careful\|fast\|ai] [--pages <spec>] [--book <base>] [--missing] [--progress] [--vault <dir>]` | Writes the transcript of an image or PDF into `<file>.md`. Without `--engine` the `transcription.engine` setting decides. Prints `{ok, companion, engine, pages, skipped?, escalated?, math?, markerSkipped?, aiSkipped?}`. | no |
+| `transcribe` | `<file> [--engine auto\|on-device\|marker\|ai] [--math careful\|fast\|ai] [--pages <spec>] [--book <base>] [--missing] [--progress] [--vault <dir>]` | Writes the transcript of an image, PDF or epub into `<file>.md`. Without `--engine` the `transcription.engine` setting decides. Prints `{ok, companion, engine, pages, skipped?, escalated?, math?, markerSkipped?, aiSkipped?}`. | no |
 | `transcript checks` | `<file> [--vault <dir>]` | Lists the transcript lines flagged for review in `<file>.md`, each as `{page, line, level}`: `unsure` may hold a wrong word, `garbled` is mostly wrong or unread, and an empty `line` flags a page read as nothing. Prints `{ok, companion, checks}`. See [Review flagged lines](../vault/transcription.md#review-flagged-lines). | no |
 | `transcript approve` | `<file> --page <n> [--line "…"] [--vault <dir>]` | Clears one review check, keeping the line's text: `--line` is the line as stored, and leaving it out clears a whole-page check. Prints `{ok, companion, checks}` with the page's checks left. See [Review flagged lines](../vault/transcription.md#review-flagged-lines). | no |
 | `transcript set` | `<file> --page <n> (--text "…" \| --stdin) [--vault <dir>]` | Sets one page's transcript text in `<file>.md` as written, keeping the other pages and the `transcribed` stamp; empty text removes the page's text. Prints `{ok, companion, page}`. See [Edit a page's transcript by hand](../vault/transcription.md#edit-a-pages-transcript-by-hand). | no |

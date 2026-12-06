@@ -6,7 +6,7 @@
 
 import { IMAGE_EXTS } from '../../../core/src/fileKinds'
 
-export type PreviewKind = 'image' | 'pdf' | 'code' | 'external'
+export type PreviewKind = 'image' | 'pdf' | 'epub' | 'code' | 'external'
 
 // Raster/vector images rendered inline as an <img>. SVG is shown RENDERED (not as source) —
 // the sensible default; "Open in default app" reaches the source externally. Sourced from core's
@@ -164,6 +164,7 @@ export function previewKind(path: string): PreviewKind | null {
     const ext = extOf(path)
     if (IMAGE_EXT.has(ext)) return 'image'
     if (ext === 'pdf') return 'pdf'
+    if (ext === 'epub') return 'epub'
     if (CODE_EXT.has(ext)) return 'code'
     if (EXTERNAL_EXT.has(ext)) return 'external'
     return null

@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import {
+    isCoverSection,
+    sectionTitle,
     pageCountsKnown,
     PAGE_MIN_W,
     TEXT_PAGE_ASPECT,
     clampAspect,
     fitBook,
     readoutFor,
+    chapterReadout,
+    chapterLabel,
     transcriptChanged,
     folioFor,
     retargetLeaf,
@@ -145,5 +149,39 @@ describe('pageCountsKnown', () => {
     test('a failed count still answers, and images need none', () => {
         expect(pageCountsKnown([pdf], new Map([['a.pdf', 0]]))).toBe(true)
         expect(pageCountsKnown([{ file: 'a.png', kind: 'image' }], new Map())).toBe(true)
+    })
+})
+
+describe('chapterReadout', () => {
+    test('reads ch. N / M', () => {
+        expect(chapterReadout(3, 12)).toBe('ch. 3 / 12')
+    })
+    test('labels an untitled chapter by its number', () => {
+        expect(chapterLabel(3, '')).toBe('chapter 3')
+        expect(chapterLabel(3, undefined)).toBe('chapter 3')
+        expect(chapterLabel(2, 'Where I Lived')).toBe('Where I Lived')
+    })
+})
+
+describe('sectionTitle', () => {
+    const img = '![Jacket](epub:cover.png)'
+    test('the book\'s own title wins', () => {
+        expect(sectionTitle(2, 'Where I Lived', '# Other\n\nwords')).toBe('Where I Lived')
+    })
+    test('an untitled section opening on a heading takes its text, all caps read as a sentence', () => {
+        expect(sectionTitle(3, '', '# TECHNOLOGY AND THE RISE OF GREAT POWERS\n\nwords')).toBe('Technology and the rise of great powers')
+        expect(sectionTitle(3, undefined, '## *Sounds* and `more`\n\nwords')).toBe('Sounds and more')
+        expect(sectionTitle(3, '', '# NASA\n\nwords')).toBe('NASA')
+    })
+    test('an untitled section not opening on a heading has no title', () => {
+        expect(sectionTitle(3, '', 'Plain words.\n\n# Later heading')).toBeUndefined()
+        expect(sectionTitle(3, '  ', '')).toBeUndefined()
+    })
+    test('the cover has none, even when the book names it', () => {
+        expect(isCoverSection(1, img)).toBe(true)
+        expect(isCoverSection(1, `# Cover\n\n${img}`)).toBe(true)
+        expect(isCoverSection(2, img)).toBe(false)
+        expect(isCoverSection(1, `${img}\n\nA caption.`)).toBe(false)
+        expect(sectionTitle(1, 'Cover', img)).toBeUndefined()
     })
 })

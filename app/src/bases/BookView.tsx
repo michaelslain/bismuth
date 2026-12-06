@@ -56,7 +56,7 @@ import type { Bookmark, DrawingDoc } from '../../../core/src/drawing/model'
 import { addBookmark, removeBookmark, renameBookmark } from '../../../core/src/drawing/pageBookmarks'
 import type { PageText, TranscribeEngine, TranscriptEngine } from '../../../core/src/transcript'
 import { looksLikeMath } from '../../../core/src/mathDetect'
-import { createFaceLoader, defaultFaceDeps, faceDeps, forgetPdf, holdPdfBytes, releasePdfBytes, type Face, type RegionRequest } from './bookFaces'
+import { createFaceLoader, decodeEpubEntry, defaultFaceDeps, faceDeps, forgetPdf, holdPdfBytes, releasePdfBytes, type Face, type RegionRequest } from './bookFaces'
 import { darkenPixels } from './darkPage'
 import { drawPhotos, photosIn } from '../preview/pdfDarkImages'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
@@ -72,7 +72,7 @@ import MathPrompt from './MathPrompt'
 import BookBookmarksPanel from './BookBookmarksPanel'
 import BookHighlightLayer from './BookHighlightLayer'
 import { createEditHistory, createPageStores, pageSlots, readSidecars } from './bookPageStores'
-import { clampAspect, fitBook, folioFor, PAGE_ASPECT, PAGE_MIN_W, pageCountsKnown, pageReadout, readoutFor, stepFromKey, transcriptChanged } from './bookNav'
+import { chapterLabel, chapterReadout, clampAspect, fitBook, folioFor, isCoverSection, PAGE_ASPECT, PAGE_MIN_W, pageCountsKnown, pageReadout, readoutFor, sectionTitle, stepFromKey, transcriptChanged } from './bookNav'
 import BookSpread from './BookSpread'
 import BookScroll from './BookScroll'
 import TextPageTurn from './TextPageTurn'
@@ -98,6 +98,10 @@ import { onceByKey } from './onceByKey'
 import { createTranscription, type TranscriptionController } from './transcription'
 import type { TextLine } from '../../../core/src/visionOcr'
 import PageTurnLayer, { TURN_MS, type SpreadFaces } from './PageTurnLayer'
+import PagedBook, { type PagedAt, type PagedBookHandle } from './PagedBook'
+import BookFind from './BookFind'
+import { contentsRows } from './bookPages'
+import { findInBook } from './bookProse'
 import styles from './BookView.module.css'
 
 export type BookViewProps = {
@@ -129,7 +133,9 @@ export type BookViewProps = {
     /** Where to open: a notebook page, and how far down it the reader was (0..1). */
     start?: { leaf: number; frac?: number }
     /** Where the reader is, as a notebook page and how far into it, whenever that changes. */
-    onPosition?: (at: { leaf: number; frac: number }) => void
+    onPosition?: (at: { leaf: number; frac: number; chapter?: { index: number; count: number; title: string } }) => void
+    /** Whether the pane's bar rests quiet (reading a flipped book) and whether a tap on the page woke it. */
+    onBarRest?: (rest: { quiet: boolean; awake: boolean }) => void
 }
 
 /** The faces of a spread. */
@@ -164,6 +170,7 @@ const whenIdle = (fn: () => void) => {
 }
 
 const PAD = 32
+const NO_PAGE_PICTURES = 'an epub has no page pictures'
 /** Turns that may wait behind the one running; presses past it are dropped. */
 const MAX_WAITING = 4
 /** A turn's length with `waiting` more behind it: the full turn alone, down to under half in a burst. */
@@ -218,14 +225,28 @@ const BookView: Component<BookViewProps> = props => {
     )
     const [counts, setCounts] = createSignal<ReadonlyMap<string, number>>(new Map())
     const asked = new Set<string>()
+    /** An epub's chapters, by file: each is one leaf, its title the section's divider. */
+    const [epubChapters, setEpubChapters] = createSignal<ReadonlyMap<string, { index: number; title: string }[]>>(new Map())
+    const isEpubRef = (r: { kind: string }) => r.kind === 'epub'
     // bumped when a file's pages were rewritten, so its page count is asked again
     const [recount, setRecount] = createSignal(0)
     createEffect(() => {
         recount()
         for (const r of refs()) {
-            if (r.kind !== 'pdf' || asked.has(r.file)) continue
+            if ((r.kind !== 'pdf' && !isEpubRef(r)) || asked.has(r.file)) continue
             asked.add(r.file)
             const done = (n: number) => setCounts(m => new Map(m).set(r.file, n))
+            if (isEpubRef(r)) {
+                api.epubInfo(r.file).then(
+                    info => {
+                        setEpubBookTitles(m => new Map(m).set(r.file, info.title ?? ''))
+                        setEpubChapters(m => new Map(m).set(r.file, info.chapters))
+                        done(info.chapters.length)
+                    },
+                    () => done(0),
+                )
+                continue
+            }
             loader.pdfPageCount(r.file).then(done, () => done(0))
         }
     })
@@ -234,6 +255,15 @@ const BookView: Component<BookViewProps> = props => {
      *  and nothing may read `cur()` as where the reader is. */
     const counted = createMemo(() => pageCountsKnown(refs(), counts()))
     const count = () => leaves().length
+    /** Every page of this reader is an epub chapter: text only, no transcription, no page pictures. */
+    const allEpub = createMemo(() => leaves().length > 0 && leaves().every(l => isEpubRef(l.ref)))
+    const [epubBookTitles, setEpubBookTitles] = createSignal<ReadonlyMap<string, string>>(new Map())
+    /** A section's title: the book's, else its opening heading; undefined when it has neither (or is the cover). */
+    const epubSectionTitle = (file: string, page: number, text: string) =>
+        sectionTitle(page, epubChapters().get(file)?.[page - 1]?.title, text)
+    const epubTitle = (file: string, page: number, text = '') =>
+        epubSectionTitle(file, page, text) ??
+        (isCoverSection(page, text) ? epubChapters().get(file)?.[page - 1]?.title?.trim() || 'cover' : chapterLabel(page, undefined))
 
 
     // ── transcripts: loaded for every page file, since text mode sets them all ──
@@ -243,9 +273,9 @@ const BookView: Component<BookViewProps> = props => {
     // ── mode: what shows (the pages, their transcription, or each page beside its text) and how it
     // moves (one long column, or a page at a time) ──
     const asView = (v: unknown): ReadView => (v === 'text' || v === 'side' ? v : 'pages')
-    // unset, the pages flip and text and side by side scroll; `bookMode: scroll` is the pages scrolled
+    // unset, the pages and text flip and side by side scrolls; `bookMode: scroll` is the pages scrolled
     const asFlow = (mode: unknown, flow: unknown): ReadFlow =>
-        flow === 'scroll' || flow === 'flip' ? flow : mode === 'scroll' || mode === 'text' || mode === 'side' ? 'scroll' : 'flip'
+        flow === 'scroll' || flow === 'flip' ? flow : mode === 'scroll' || mode === 'side' ? 'scroll' : 'flip'
     const [viewReq, setViewReq] = createSignal<ReadView>(asView(props.view.bookMode))
     const [flow, setFlow] = createSignal<ReadFlow>(asFlow(props.view.bookMode, props.view.bookFlow))
     createEffect(
@@ -266,7 +296,7 @@ const BookView: Component<BookViewProps> = props => {
     // transcribed while the transcription runs.
     const textAllowed = () => !!props.files || textAvailable() || transcription.progress() !== undefined
     /** What the stage and the page maths follow: scrolled pages keep the pages stage, hidden, under them. */
-    const mode = (): ReadView => (viewReq() !== 'pages' && !textAllowed() ? 'pages' : viewReq())
+    const mode = (): ReadView => (allEpub() ? 'text' : viewReq() !== 'pages' && !textAllowed() ? 'pages' : viewReq())
     /** The pages scrolled, turned, or the text: where a switch keeps the place, it tells these apart. */
     const readMode = (): 'scroll' | ReadView => (mode() === 'pages' && flow() === 'scroll' ? 'scroll' : mode())
     const scrolling = () => readMode() === 'scroll'
@@ -557,7 +587,7 @@ const BookView: Component<BookViewProps> = props => {
         return l ? keyOfLeaf(l) : undefined
     })
     // scroll ↔ flip keeps the page
-    createEffect(on(flow, () => texty() && placeDoc(untrack(cur)), { defer: true }))
+    createEffect(on(flow, () => texty() && placeDoc(untrack(cur), untrack(docFrac)), { defer: true }))
     createComputed(
         on(readMode, (m, prev) => {
             if (m === prev) return
@@ -614,7 +644,7 @@ const BookView: Component<BookViewProps> = props => {
     // The first few pages' shapes are read at once, so the typical shape is known before turning.
     createEffect(() => {
         const sample = leaves().slice(0, PAGE_SHAPE_SAMPLE)
-        for (const l of sample) void loader.face(l).then(f => noteShape(l, f))
+        for (const l of sample) if (!isEpubRef(l.ref)) void loader.face(l).then(f => noteShape(l, f))
     })
     let loadToken = 0
     const [prefetched, setPrefetched] = createSignal(false)
@@ -804,6 +834,7 @@ const BookView: Component<BookViewProps> = props => {
             )
             if (!dir || drag()) return
             e.preventDefault()
+            if (pagedText()) return pagedH?.turn(dir, { animate: !e.repeat })
             // text and side by side move a page through the column (or flip to it); the curl is the pages'
             // a held key runs through the pages: drawing and curling each one would only stutter
             if (texty()) return stepDoc(dir, !e.repeat)
@@ -903,9 +934,10 @@ const BookView: Component<BookViewProps> = props => {
     })
     // Automatic transcription tries each file once per session, silently; a page that stays empty shows the button.
     createEffect(() => {
-        if (!settings.transcription.auto) return
         const t = transcripts()
-        for (const l of leaves()) if (t.has(l.ref.file) && !pageTextOf(l).trim()) transcription.auto(l.ref.file)
+        // an epub's text is the book, not a transcription: it fills on open whatever `auto` says
+        for (const l of leaves())
+            if (t.has(l.ref.file) && !pageTextOf(l).trim() && (isEpubRef(l.ref) || settings.transcription.auto)) transcription.auto(l.ref.file)
     })
     // Pages the built-in reader transcribed before math was looked for keep its garbled formulas:
     // once per file a session those that look like math get the `transcription.math` treatment.
@@ -921,7 +953,7 @@ const BookView: Component<BookViewProps> = props => {
         const t = transcripts()
         const out: number[] = []
         leaves().forEach((l, i) => {
-            if (t.has(l.ref.file) && !pageTextOf(l).trim()) out.push(i)
+            if (!isEpubRef(l.ref) && t.has(l.ref.file) && !pageTextOf(l).trim()) out.push(i)
         })
         return out
     })
@@ -1014,8 +1046,17 @@ const BookView: Component<BookViewProps> = props => {
             const stateOf = () => transcription.pageState(file, page)
             return {
                 key,
+                /** An epub section's chapter label: its running head and its opener. */
+                get chapter() {
+                    return kind === 'epub' ? epubSectionTitle(file, page, text()) : undefined
+                },
+                /** The epub's cover jacket: no opener, folio or running head. */
+                get bare() {
+                    return kind === 'epub' && isCoverSection(page, text())
+                },
                 get label() {
                     if (lonelyImage()) return undefined
+                    if (kind === 'epub') return multiFile() ? `${name} // ${epubTitle(file, page, text())}` : epubTitle(file, page, text())
                     if (kind === 'image') return multiFile() ? name : `page ${page}`
                     return multiFile() ? `${name} // page ${page}` : `page ${page}`
                 },
@@ -1025,9 +1066,15 @@ const BookView: Component<BookViewProps> = props => {
                 get checks() {
                     return checks()
                 },
+                // an `epub:<entry>` image in a chapter's text is an entry of this section's own file; only an
+                // epub section draws figures, so a PDF or image transcript keeps its text plain
+                resolveImage:
+                    kind === 'epub'
+                        ? (target: string) => api.epubResourceUrl(file, decodeEpubEntry(target.replace(/^epub:/, '')))
+                        : undefined,
                 onApprove: (line: string) => approveCheck(key, line),
                 crop: (line: string) => cropOf(key, line),
-                status: (
+                status: kind === 'epub' ? undefined : (
                     <PageStatus
                         state={stateOf()}
                         empty={transcripts().has(file) && !text().trim() && !transcription.pageState(file, page) && !checks()?.some(c => c.line === '')}
@@ -1039,6 +1086,117 @@ const BookView: Component<BookViewProps> = props => {
         return createMemo(() => mapped())
     })()
     const flipPages = createMemo(() => docPages().filter(p => p.key === curKey()))
+
+    // ── paged text: the sections laid out as the pages of a book ──
+    let pagedH: PagedBookHandle | undefined
+    const [pagedAt, setPagedAt] = createSignal<PagedAt>()
+    const [awake, setAwake] = createSignal(false)
+    /** Text a page at a time is the paged reader; scrolled text keeps the editors in one column. */
+    const pagedText = () => !staged() && mode() === 'text' && flow() === 'flip'
+    createEffect(on(pagedText, v => !v && setPagedAt(undefined)))
+    const pagedSections = (() => {
+        const mapped = mapArray(docPages, p => ({
+            get key() {
+                return p.key
+            },
+            get text() {
+                return p.text
+            },
+            get opener() {
+                return p.chapter
+            },
+            get bare() {
+                return p.bare
+            },
+            get head() {
+                return p.chapter ?? p.label ?? ''
+            },
+            get resolveImage() {
+                return p.resolveImage
+            },
+            get status() {
+                return p.status
+            },
+        }))
+        return createMemo(() => mapped())
+    })()
+    /** The epub's own title, else the file name without its extension, else the base's name. */
+    const bookTitle = (): string => {
+        const f = leaves()[0]?.ref.file
+        if (f) return epubBookTitles().get(f)?.trim() || basename(f).replace(/\.[^.]+$/, '')
+        return basename(props.basePath ?? '').replace(/(\.base\.jsonl|\.[^.]+)$/, '')
+    }
+    const onPagedAt = (at: PagedAt) => {
+        const l = leaves()[at.leaf]
+        if (!l) return
+        batch(() => {
+            if (at.start !== pagedAt()?.start || at.leaf !== pagedAt()?.leaf) setAwake(false)
+            setPagedAt(at)
+            docKey = keyOfLeaf(l)
+            setDocFrac(at.frac)
+            setLeaf(at.leaf)
+        })
+    }
+    createEffect(() => {
+        const quiet = !staged() && (pagedText() || (mode() === 'pages' && flow() === 'flip'))
+        props.onBarRest?.({ quiet, awake: quiet && awake() })
+    })
+
+    onCleanup(() => props.onBarRest?.({ quiet: false, awake: false }))
+
+    // ── contents: an epub's chapters, as a menu at the button ──
+    const [contentsMenu, setContentsMenu] = createSignal<{ x: number; y: number } | null>(null)
+    const goSection = (i: number) => (pagedText() ? pagedH?.goToSection(i) : jump(i))
+    const contentsItems = (): MenuItem[] => {
+        const heads = pagedSections().map(s => s.head)
+        const at = pagedText() ? pagedAt() : undefined
+        const rows = at
+            ? contentsRows(heads, at.starts, at.exact, at.leaf)
+            : heads.map((label, i) => ({ label, detail: '', current: i === cur() }))
+        return rows.map((r, i) => ({
+            label: r.label,
+            detail: r.detail || undefined,
+            icon: r.current ? 'Check' : undefined,
+            onSelect: () => goSection(i),
+        }))
+    }
+
+    // ── find in the book: the matches over every section's text ──
+    const [findOpen, setFindOpen] = createSignal(false)
+    const [findQuery, setFindQuery] = createSignal('')
+    const [findAt, setFindAt] = createSignal(0)
+    const hits = createMemo(() => (findOpen() && findQuery().trim() ? findInBook(docPages().map(p => p.text), findQuery()) : []))
+    const revealHit = (h: { leaf: number; from: number; to: number }) => {
+        if (pagedText()) return pagedH?.reveal(h.leaf, h.from, h.to)
+        const p = docPages()[h.leaf]
+        if (!p) return
+        placeDoc(h.leaf)
+        const words = p.text.slice(h.from, h.to)
+        requestAnimationFrame(() => handles.get(p.key)?.reveal(words, { from: h.from, focus: false }))
+    }
+    const stepFind = (dir: 1 | -1) => {
+        const n = hits().length
+        if (n === 0) return
+        const next = dir === 1 ? (findAt() % n) + 1 : findAt() <= 1 ? n : findAt() - 1
+        setFindAt(next)
+        revealHit(hits()[next - 1])
+    }
+    const closeFind = () => {
+        setFindOpen(false)
+        setFindQuery('')
+        setFindAt(0)
+    }
+    onMount(() => {
+        const onFindKey = (e: KeyboardEvent) => {
+            if (e.defaultPrevented || mode() !== 'text' || staged() || host.offsetParent === null) return
+            if (!(e.target instanceof Node) || !host.contains(e.target)) return
+            if (!matchesKeybinding(e, settings.keybindings.find)) return
+            e.preventDefault()
+            setFindOpen(true)
+        }
+        window.addEventListener('keydown', onFindKey)
+        onCleanup(() => window.removeEventListener('keydown', onFindKey))
+    })
 
     // ── locate: a selection in a section boxes its lines on the page image, and back ──
     // Dragging a selection asks for a page's lines on every update, and each read starts a helper.
@@ -1105,7 +1263,8 @@ const BookView: Component<BookViewProps> = props => {
     }
     const onSectionMenu = (e: MouseEvent, key: string, selection: string) => {
         const i = leafIndexOf(key)
-        if (i < 0) return
+        // an epub chapter has no page to show on, and reading it again would drop hand edits and marks
+        if (i < 0 || isEpubRef(leaves()[i].ref)) return
         const extra: MenuItem[] =
             selection.trim() && mode() === 'text'
                 ? [{ label: 'show on page', icon: 'Search', onSelect: () => showOnPage(i, selection) }]
@@ -1234,6 +1393,10 @@ const BookView: Component<BookViewProps> = props => {
 
     // text highlights: a selection inside a section becomes `==mark==`, or unwraps when it is inside one
     const onHighlightClick = () => {
+        if (pagedText()) {
+            pagedH?.toggleMark()
+            return
+        }
         if (texty()) {
             // a flipped page's neighbours keep their editors, and any selection, while hidden
             const shown = flipping() ? [handles.get(curKey() ?? '')] : [...handles.values()]
@@ -1242,6 +1405,19 @@ const BookView: Component<BookViewProps> = props => {
         }
         setArmed(v => !v)
     }
+    // the highlight-text key is the bar's highlight button: in text it marks the selection, which
+    // sits inside a section's editor, so this listens on the window rather than past the editor
+    onMount(() => {
+        const onHighlightKey = (e: KeyboardEvent) => {
+            if (e.defaultPrevented || e.repeat || !texty() || host.offsetParent === null) return
+            if (!(e.target instanceof Node) || !host.contains(e.target)) return
+            if (!matchesKeybinding(e, settings.keybindings['highlight-text'])) return
+            e.preventDefault()
+            onHighlightClick()
+        }
+        window.addEventListener('keydown', onHighlightKey)
+        onCleanup(() => window.removeEventListener('keydown', onHighlightKey))
+    })
 
 
     // bookmarks
@@ -1304,7 +1480,8 @@ const BookView: Component<BookViewProps> = props => {
             docTurnId++
             setTextTurn(null)
             setLeaf(page)
-            if (texty()) placeDoc(page)
+            if (pagedText()) pagedH?.goToSection(page)
+            else if (texty()) placeDoc(page)
         })
     }
 
@@ -1319,7 +1496,7 @@ const BookView: Component<BookViewProps> = props => {
         const l = i === undefined ? undefined : leaves()[i]
         if (i === undefined || !l) return
         const t = leafBookmarkTarget(l)
-        editFile(t.file, d => addBookmark(d, t.page, `Page ${i + 1}`))
+        editFile(t.file, d => addBookmark(d, t.page, isEpubRef(l.ref) ? epubTitle(l.ref.file, l.pdfPage ?? 1, pageTextOf(l)) : `Page ${i + 1}`))
     }
     // A bookmark on a page off screen has no store of the book's own.
     const editBookmark = (id: string, fn: (d: DrawingDoc) => DrawingDoc) => {
@@ -1566,10 +1743,18 @@ const BookView: Component<BookViewProps> = props => {
     // ── where the reader is, for the caller that opened it ──
     createEffect(() => {
         if (!props.onPosition || !counted() || leaves().length === 0) return
-        if (scrolling()) return props.onPosition({ leaf: cur(), frac: 0 })
-        if (texty()) return props.onPosition({ leaf: cur(), frac: docFrac() })
+        // the epub chapter in view (one leaf per chapter): its number, the book's count and its title
+        const chapterAt = (leaf: number) => {
+            const l = leaves()[leaf]
+            if (l?.ref.kind !== 'epub') return undefined
+            const index = l.pdfPage ?? 1
+            return { index, count: counts().get(l.ref.file) ?? 0, title: epubChapters().get(l.ref.file)?.[index - 1]?.title ?? '' }
+        }
+        if (scrolling()) return props.onPosition({ leaf: cur(), frac: 0, chapter: chapterAt(cur()) })
+        if (texty()) return props.onPosition({ leaf: cur(), frac: docFrac(), chapter: chapterAt(cur()) })
         const s = spread()
-        props.onPosition({ leaf: s.left ?? s.right ?? 0, frac: 0 })
+        const at = s.left ?? s.right ?? 0
+        props.onPosition({ leaf: at, frac: 0, chapter: chapterAt(at) })
     })
 
 
@@ -1613,6 +1798,9 @@ const BookView: Component<BookViewProps> = props => {
         props.onBarSlots({
             readouts: (
                 <Show when={count() > 0}>
+                    <Show
+                        when={pagedText() ? pagedAt() : undefined}
+                        fallback={
                     <Readout
                         parts={[
                             <>
@@ -1621,15 +1809,45 @@ const BookView: Component<BookViewProps> = props => {
                                     count={count}
                                     onGo={jump}
                                     label={() =>
-                                        scrolling() || texty()
+                                        allEpub()
+                                            ? chapterReadout(cur() + 1, leaves().length)
+                                            : scrolling() || texty()
                                             ? pageReadout(cur() + 1, Math.max(leaves().length, transcription.progress()?.total ?? 0))
                                             : readoutFor(spread(), count())
                                     }
                                 />
-                                <TranscribeProgress transcription={transcription} />
+                                <Show when={!allEpub()}>
+                                    <TranscribeProgress transcription={transcription} />
+                                </Show>
                             </>,
                         ]}
                     />
+                        }
+                    >
+                        {at => (
+                            <Readout
+                                parts={[
+                                    <>
+                                        <Show when={allEpub()}>
+                                            <Text as="span" inherit data-bar-drop="1" data-bar-menu-label="chapter">
+                                                {pagedSections()[at().leaf]?.head ?? ''}
+                                                {' // '}
+                                            </Text>
+                                        </Show>
+                                        <PageReadout
+                                            current={() => at().start}
+                                            count={() => at().total}
+                                            onGo={g => pagedH?.goToPage(g)}
+                                            label={() => at().readout}
+                                        />
+                                        <Show when={!allEpub()}>
+                                            <TranscribeProgress transcription={transcription} />
+                                        </Show>
+                                    </>,
+                                ]}
+                            />
+                        )}
+                    </Show>
                 </Show>
             ),
             config: (
@@ -1655,15 +1873,38 @@ const BookView: Component<BookViewProps> = props => {
                             </TextButton>
                         </Text>
                     </Show>
-                    <Show when={count() > 0}>
+                    <Show when={count() > 0 && !allEpub()}>
                         <Text as="span" inherit data-bar-drop="3" data-bar-menu-label="transcribe all">
                             <TranscribeAll files={[...new Set(refs().map(r => r.file))]} pages={count()} transcription={transcription} />
+                        </Text>
+                    </Show>
+                    <Show when={allEpub() && count() > 1}>
+                        <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="contents">
+                            <IconButton
+                                icon="ListOrdered"
+                                label="contents"
+                                variant={contentsMenu() ? 'selected' : 'unselected'}
+                                onClick={(e: MouseEvent) => {
+                                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                                    setContentsMenu({ x: r.left, y: r.bottom })
+                                }}
+                            />
+                        </Text>
+                    </Show>
+                    <Show when={mode() === 'text' && leaves().length > 0 && !staged()}>
+                        <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="find">
+                            <IconButton
+                                icon="Search"
+                                label="find"
+                                variant={findOpen() ? 'selected' : 'unselected'}
+                                onClick={() => (findOpen() ? closeFind() : setFindOpen(true))}
+                            />
                         </Text>
                     </Show>
                     <IconButton
                         icon="Highlighter"
                         label="highlight"
-                        tint={highlightTint(highlightColor())}
+                        tint={armed() ? highlightTint(highlightColor()) : undefined}
                         title={
                             texty()
                                 ? 'highlight the selected words, or take the highlight off a selection inside one'
@@ -1704,14 +1945,16 @@ const BookView: Component<BookViewProps> = props => {
                             onClick={toggleBookmarks}
                         />
                     </Text>
-                    <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="dark pages">
-                        <IconButton
-                            icon="Moon"
-                            label="dark pages"
-                            variant={dark() ? 'selected' : 'unselected'}
-                            onClick={toggleDark}
-                        />
-                    </Text>
+                    <Show when={!allEpub() && !(texty() && flipping())}>
+                        <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="dark pages">
+                            <IconButton
+                                icon="Moon"
+                                label="dark pages"
+                                variant={dark() ? 'selected' : 'unselected'}
+                                onClick={toggleDark}
+                            />
+                        </Text>
+                    </Show>
                     <Show when={canEditPages()}>
                         <Text as="span" inherit data-bar-drop="3" data-bar-menu-label="edit pages">
                             <IconButton
@@ -1723,7 +1966,7 @@ const BookView: Component<BookViewProps> = props => {
                             />
                         </Text>
                     </Show>
-                    <Show when={!props.files}>
+                    <Show when={!props.files && !allEpub()}>
                         <Text as="span" inherit data-bar-drop="4" data-bar-menu-label="add pages">
                             <IconButton icon="Plus" label="add pages" title="add pages" quiet onClick={addPages} />
                         </Text>
@@ -1735,18 +1978,33 @@ const BookView: Component<BookViewProps> = props => {
                                 {
                                     label: 'show',
                                     control: (
-                                        <ReadModeSwitch
-                                            view={mode()}
-                                            onView={chooseView}
-                                            textUnavailable={textAllowed() ? undefined : 'no page is transcribed yet'}
-                                        />
+                                        <Show
+                                            when={allEpub()}
+                                            fallback={
+                                                <ReadModeSwitch
+                                                    view={mode()}
+                                                    onView={chooseView}
+                                                    textUnavailable={textAllowed() ? undefined : 'no page is transcribed yet'}
+                                                />
+                                            }
+                                        >
+                                            <SegmentedToggle<ReadView>
+                                                options={[
+                                                    { id: 'pages', label: 'pages', disabled: true, title: NO_PAGE_PICTURES },
+                                                    { id: 'text', label: 'text' },
+                                                    { id: 'side', label: 'side by side', disabled: true, title: NO_PAGE_PICTURES },
+                                                ]}
+                                                value="text"
+                                                onChange={() => {}}
+                                            />
+                                        </Show>
                                     ),
                                 },
                                 {
                                     label: 'move by',
                                     control: <FlowToggle flow={flow()} onFlow={chooseFlow} />,
                                 },
-                                {
+                                ...(allEpub() && !pagedText() ? [] : [{
                                     label: 'layout',
                                     control: (
                                         <SegmentedToggle<'auto' | 'single'>
@@ -1762,7 +2020,7 @@ const BookView: Component<BookViewProps> = props => {
                                             onChange={id => chooseLayout(id === 'single' ? 'single' : 'spread')}
                                         />
                                     ),
-                                },
+                                }]),
                                 {
                                     label: 'text size',
                                     control: (
@@ -1908,7 +2166,36 @@ const BookView: Component<BookViewProps> = props => {
                             onCancel={closePageEditor}
                         />
                     </Show>
-                    <Show when={!staged() && mode() === 'text'}>
+                    <Show when={findOpen() && !staged() && mode() === 'text'}>
+                        <BookFind
+                            query={findQuery()}
+                            onQuery={q => {
+                                setFindQuery(q)
+                                setFindAt(0)
+                            }}
+                            total={hits().length}
+                            current={findAt()}
+                            onStep={stepFind}
+                            onClose={closeFind}
+                        />
+                    </Show>
+                    <Show when={!staged() && pagedText() && counted() && leaves().length > 0}>
+                        <PagedBook
+                            className={styles.reader}
+                            ref={h => (pagedH = h)}
+                            sections={pagedSections()}
+                            bookTitle={bookTitle()}
+                            fontFamily={family()}
+                            textScale={textScale()}
+                            requested={requested()}
+                            start={untrack(() => ({ leaf: cur(), frac: docFrac() }))}
+                            onAt={onPagedAt}
+                            onSave={saveText}
+                            onWake={() => setAwake(true)}
+                            onContextMenu={onSectionMenu}
+                        />
+                    </Show>
+                    <Show when={!staged() && mode() === 'text' && !pagedText()}>
                         <TranscriptDoc
                             className={styles.reader}
                             pages={flipping() ? flipPages() : docPages()}
@@ -1937,12 +2224,13 @@ const BookView: Component<BookViewProps> = props => {
                             />
                         )}
                     </Show>
-                    <Show when={!staged() && flipping()}>
+                    <Show when={!staged() && flipping() && !pagedText()}>
                         <FlipNav
                             page={cur() + 1}
                             pages={count()}
                             onStep={stepDoc}
                             onGo={jump}
+                            label={allEpub() ? () => chapterReadout(cur() + 1, count()) : undefined}
                         />
                     </Show>
                     <Show when={scrolling() && !staged()}>
@@ -2040,7 +2328,11 @@ const BookView: Component<BookViewProps> = props => {
                     onJump={jump}
                     onRename={(id, label) => editBookmark(id, d => renameBookmark(d, id, label))}
                     onRemove={id => editBookmark(id, d => removeBookmark(d, id))}
+                    unit={refs().length > 0 && refs().every(isEpubRef) ? 'chapter' : 'page'}
                 />
+            </Show>
+            <Show when={contentsMenu()}>
+                {m => <ContextMenu x={m().x} y={m().y} items={contentsItems()} onClose={() => setContentsMenu(null)} />}
             </Show>
             <Show when={pageMenu()}>
                 {m => <ContextMenu x={m().x} y={m().y} items={m().items} onClose={() => setPageMenu(null)} />}

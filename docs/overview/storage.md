@@ -24,7 +24,7 @@ A vault is any folder you point Bismuth at. The sidebar lists the file types bel
 | Drawings | `*.draw` | A JSON drawing document |
 | Sheets | `*.sheet` | A JSON spreadsheet snapshot |
 | YAML files | `*.yaml`, `*.yml` | Listed in the sidebar |
-| Images and PDFs | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.bmp`, `.ico`, `.svg`, `.heic`, `.heif`, `.tif`, `.tiff`, `.pdf` | Carry tags in a companion note `<file>.md` and ink in a `<file>.draw` sidecar |
+| Images, PDFs and epubs | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.bmp`, `.ico`, `.svg`, `.heic`, `.heif`, `.tif`, `.tiff`, `.pdf`, `.epub` | Carry tags in a companion note `<file>.md` and ink in a `<file>.draw` sidecar |
 | Settings | `.settings` | One hidden, extensionless YAML file; see [settings](../settings/overview.md) |
 | Custom themes | `.themes/<name>.yaml` | Only top-level YAML files are listed |
 | Attachments | `attachments/` by default | Set by `attachments.folder`; see [attachments](../vault/attachments.md) |

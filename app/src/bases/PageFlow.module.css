@@ -1,0 +1,181 @@
+/* PageFlow.module.css — one section's prose in a column flow. Body measures come from the
+   geometry through --pf-* custom properties set on the root (px values computed per render);
+   every colour is a token. The flow is `--pf-h` tall (a whole number of body lines) and columns
+   overflow to the right, one per page; the root clips to one column. The root always sets every
+   --pf-* var, so each var() fallback below is never used: it marks the var as component-local for
+   themeGuard.test.ts's dangling-var check. */
+
+.root {
+    position: relative;
+    box-sizing: content-box;
+    width: var(--pf-col, auto);
+    height: var(--pf-h, auto);
+    overflow: hidden;
+    color: var(--fg);
+    font-size: var(--pf-font, 1em);
+    line-height: var(--pf-line, 1.5em);
+    text-align: var(--pf-align, justify);
+    hyphens: auto;
+    hyphenate-limit-chars: 6 3 3;
+    text-wrap: pretty;
+    widows: 2;
+    orphans: 2;
+    overflow-wrap: break-word;
+}
+
+/* off screen: laid out and loading figures, never painted or reachable */
+.measure {
+    position: absolute;
+    top: 0;
+    left: -100000px;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.flow {
+    box-sizing: border-box;
+    width: var(--pf-col, auto);
+    height: var(--pf-h, auto);
+    column-width: var(--pf-col, auto);
+    column-gap: var(--pf-gap, 0px);
+    column-fill: auto;
+}
+
+.root .opener {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    height: var(--pf-opener, auto);
+    overflow: hidden;
+    font-size: var(--fs-h1);
+    font-weight: var(--fw-h1);
+    line-height: 1.2;
+    text-align: center;
+    text-wrap: balance;
+    hyphens: manual;
+    break-after: avoid;
+}
+
+.para {
+    margin: 0;
+}
+
+.short {
+    text-align: start;
+}
+
+.indent {
+    text-indent: 1.5em;
+}
+
+.quote {
+    padding-inline-start: 1em;
+    border-inline-start: 2px solid var(--border);
+    color: var(--text-muted);
+}
+
+.item {
+    padding-inline-start: 1.5em;
+    text-indent: -1.5em;
+    text-align: start;
+}
+
+.marker {
+    display: inline-block;
+    width: 1.5em;
+    text-indent: 0;
+}
+
+/* an in-chapter heading: a blank body line above and below, its own body line(s) between */
+.root .heading {
+    margin: var(--pf-line, 1.5em) 0;
+    font-size: var(--pf-font, 1em);
+    font-weight: var(--fw-bold);
+    line-height: var(--pf-line, 1.5em);
+    text-align: left;
+    text-indent: 0;
+    hyphens: manual;
+    break-after: avoid;
+}
+
+/* inline boxes with their own font stay inside the body line so the grid holds */
+.code {
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-rel-code);
+    line-height: 1;
+}
+
+.math {
+    display: inline-block;
+    height: 1em;
+    line-height: 1;
+    text-indent: 0;
+}
+
+.mark {
+    background: color-mix(in srgb, var(--warning) 35%, transparent);
+    border-radius: var(--r-mark);
+}
+
+.figure {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-indent: 0;
+    break-inside: avoid;
+}
+
+.figure-img {
+    max-width: 100%;
+}
+
+.figure-alt {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--text-muted);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.math-block {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-indent: 0;
+    break-inside: avoid;
+}
+
+.rule {
+    position: relative;
+    height: var(--pf-line, 1.5em);
+    break-inside: avoid;
+}
+
+.rule::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 25%;
+    width: 50%;
+    border-top: 1px solid var(--border);
+}
+
+.status {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+.flash {
+    position: absolute;
+    background: var(--selection);
+    border-radius: var(--r-mark);
+    pointer-events: none;
+}

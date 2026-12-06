@@ -12,6 +12,7 @@ import IconButton from './IconButton'
 import IconBar from './IconBar'
 import TextButton from './TextButton'
 import Text from './Text'
+import Readout from './Readout'
 import { createPaneChrome, PaneChromeContext } from './paneChrome'
 
 const meta = {
@@ -909,5 +910,109 @@ export const ResizeAcrossTheThresholdIsStable: Story = {
         expect(wide2, '900px revisited').toEqual(wide1)
         expect(narrow2, '380px revisited').toEqual(narrow1)
         expect(bar.querySelectorAll('[data-bar-hidden]').length).toBeGreaterThan(0)
+    },
+}
+
+/** The quiet bar (the paged reader's): title and readouts rest at `--faint`, and wake to `--fg` /
+ *  `--text-muted` on hover, on focus inside the bar, or with `awake`. `opacity` is 1 everywhere. */
+/** The quiet bar at 360px with a long title: below the floor the title ellipsizes against the
+ *  readout instead of scrolling under a fade, and the readout stays whole. */
+export const QuietNarrow: Story = {
+    name: 'Quiet Narrow',
+    render: () => (
+        <Frame w="360px">
+            <ViewBar
+                quiet
+                identity={<Crumb>the rise of great powers and the long arc of the european state system</Crumb>}
+                readouts={<Readout parts={['Economy', 'p. 219']} />}
+                actions={<IconButton icon="Search" label="find" />}
+            />
+        </Frame>
+    ),
+    play: async ({ canvasElement }) => {
+        const bar = canvasElement.querySelector<HTMLElement>('[data-viewbar]')!
+        const title = bar.querySelector<HTMLElement>('[data-bar-title]')!
+        const readout = bar.querySelector<HTMLElement>('[data-testid="vb-readouts"]')!
+        await waitFor(() => expect(getComputedStyle(title).textOverflow).toBe('ellipsis'))
+        await expect(title.scrollWidth).toBeGreaterThan(title.clientWidth)
+        const lead = bar.querySelector<HTMLElement>('[data-testid="vb-lead"]')!
+        await expect(getComputedStyle(lead).maskImage).toBe('none')
+        const bb = bar.getBoundingClientRect()
+        const rr = readout.getBoundingClientRect()
+        await expect(rr.width).toBeGreaterThan(0)
+        await expect(rr.right).toBeLessThanOrEqual(bb.right + 0.5)
+        await expect(readout.scrollWidth).toBeLessThanOrEqual(readout.clientWidth + 1)
+        await expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(rr.left + 0.5)
+    },
+}
+
+export const Quiet: Story = {
+    render: () => {
+        const [awake, setAwake] = createSignal(false)
+        return (
+            <Frame>
+                <ViewBar
+                    quiet
+                    awake={awake()}
+                    identity={<Crumb>walden.epub</Crumb>}
+                    readouts={<Readout parts={['Economy', 'pp. 7–8', '412']} />}
+                    actions={
+                        <>
+                            <IconButton icon="Search" label="find" />
+                            <IconButton icon="Bookmark" label="bookmarks" />
+                            <IconButton icon="Settings" label="reader settings" />
+                        </>
+                    }
+                />
+                <TextButton onClick={() => setAwake(a => !a)}>toggle awake</TextButton>
+            </Frame>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const bar = canvasElement.querySelector<HTMLElement>('[data-viewbar]')!
+        const probe = (name: string) => {
+            const t = document.createElement('i')
+            t.style.color = `var(${name})`
+            document.body.appendChild(t)
+            const c = getComputedStyle(t).color
+            t.remove()
+            return c
+        }
+        const faint = probe('--faint')
+        const fg = probe('--fg')
+        const muted = probe('--text-muted')
+        const title = () => bar.querySelector<HTMLElement>('[data-bar-title]')!
+        const readout = () => bar.querySelector<HTMLElement>('[data-testid="vb-readouts"] > *')!
+        const colours = () => ({
+            title: getComputedStyle(title()).color,
+            readout: getComputedStyle(readout()).color,
+        })
+        const opaque = (label: string) => {
+            for (const el of [bar, ...bar.querySelectorAll<HTMLElement>('*')])
+                expect(getComputedStyle(el).opacity, `${label} opacity`).toBe('1')
+        }
+        const settled = (want: { title: string; readout: string }, label: string) =>
+            waitFor(() => expect(colours(), label).toEqual(want))
+        // The transition has to finish before a colour is read.
+        await settled({ title: faint, readout: faint }, 'rest')
+        opaque('rest')
+        // Hover is CSS `:hover`, which a synthetic pointer event cannot set; it is checked with a
+        // real mouse over CDP (see the task report), and rest/focus/awake are asserted here.
+        // Focus inside the bar.
+        const icon = bar.querySelector<HTMLElement>('[aria-label="find"]')!
+        icon.focus()
+        await settled({ title: fg, readout: muted }, 'focus-within')
+        opaque('focus')
+        icon.blur()
+        await settled({ title: faint, readout: faint }, 'blurred')
+        // The awake prop.
+        const toggle = within(canvasElement).getByText('toggle awake')
+        await userEvent.click(toggle)
+        await waitFor(() => expect(bar.hasAttribute('data-bar-awake')).toBe(true))
+        await settled({ title: fg, readout: muted }, 'awake')
+        opaque('awake')
+        // Leave the story at rest, the state the shot and a hover probe read.
+        await userEvent.click(toggle)
+        await settled({ title: faint, readout: faint }, 'rest at the end')
     },
 }

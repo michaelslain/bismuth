@@ -317,6 +317,36 @@ function searchChatHistory(
     return hits
 }
 
+/** The small epub every story's `GET /epub/info` answers with: five chapters, the third untitled. */
+export const EPUB_FIXTURE = {
+    title: 'Walden',
+    chapters: [
+        { index: 1, title: 'Economy' },
+        { index: 2, title: 'Where I Lived' },
+        { index: 3, title: '' },
+        { index: 4, title: 'Sounds' },
+        { index: 5, title: 'Solitude' },
+    ],
+}
+
+/** The fixture epub's one figure, drawn once as a PNG data URL (`GET /epub/resource`'s stand-in). */
+let figure: string | undefined
+function epubFigureUrl(): string {
+    if (figure) return figure
+    const c = document.createElement('canvas')
+    c.width = 640
+    c.height = 360
+    const g = c.getContext('2d')!
+    const grad = g.createLinearGradient(0, 0, 640, 360)
+    grad.addColorStop(0, '#3a6ea5')
+    grad.addColorStop(1, '#c9d6df')
+    g.fillStyle = grad
+    g.fillRect(0, 0, 640, 360)
+    g.fillStyle = '#ffffff'
+    g.fillRect(40, 240, 560, 6)
+    return (figure = c.toDataURL('image/png'))
+}
+
 export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
     // The chat history is MUTABLE here (a delete removes rows, a visibility write changes the next
     // list), so it is copied out of the seed once.
@@ -593,6 +623,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             if (pathname === '/tree') return tree as unknown as T
             if (pathname === '/transcript')
                 return { pages: [] } as unknown as T
+            if (pathname === '/epub/info') return EPUB_FIXTURE as unknown as T
             if (pathname === '/feedback/errors')
                 return { errors: seed.feedbackErrors ?? SAVED_ERRORS } as unknown as T
             if (pathname === '/version')
@@ -973,6 +1004,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         fetchAsset: async (_url: string, targetPath: string): Promise<string> =>
             targetPath,
         assetUrl: (target: string) => seed.assets?.[target] ?? target,
+        epubResourceUrl: () => epubFigureUrl(),
         eventsUrl: () => '',
         base: () => 'fake://storybook',
     }

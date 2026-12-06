@@ -42,6 +42,11 @@ describe('previewKind', () => {
         expect(previewKind('doc.pdf')).toBe('pdf')
         expect(previewKind('exported.draw.pdf')).toBe('pdf') // a real PDF; preview creates no sidecar
     })
+    test('epub', () => {
+        expect(previewKind('a/book.epub')).toBe('epub')
+        expect(previewKind('B.EPUB')).toBe('epub')
+        expect(isAnnotatable('a/book.epub')).toBe(false)
+    })
     test('code / text', () => {
         for (const p of [
             'main.ts',

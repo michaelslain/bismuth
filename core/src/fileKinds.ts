@@ -42,9 +42,13 @@ export function isPdfPath(path: string): boolean {
     return extOfPath(path) === 'pdf'
 }
 
-/** True for a file kind that can carry a tag companion + ink sidecar — images and PDFs. */
+export function isEpubPath(path: string): boolean {
+    return extOfPath(path) === 'epub'
+}
+
+/** True for a file kind that can carry a tag companion + ink sidecar — images, PDFs and epubs. */
 export function isCompanionable(path: string): boolean {
-    return isImagePath(path) || isPdfPath(path)
+    return isImagePath(path) || isPdfPath(path) || isEpubPath(path)
 }
 
 /** The tag-carrying companion note for a binary file — `photo.png` → `photo.png.md`. Its
@@ -88,6 +92,7 @@ export function isTreeListedName(name: string): boolean {
         ext === 'yml' ||
         isBasePath(name) ||
         isImagePath(name) ||
-        isPdfPath(name)
+        isPdfPath(name) ||
+        isEpubPath(name)
     )
 }

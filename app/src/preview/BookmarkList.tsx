@@ -18,6 +18,8 @@ export type BookmarkListProps = {
     onJump: (page: number) => void
     onRename: (id: string, label: string) => void
     onRemove: (id: string) => void
+    /** Rows read `ch. N` instead of `p.N` for an epub's chapters. */
+    unit?: 'page' | 'chapter'
     class?: string
 }
 
@@ -27,7 +29,7 @@ const BookmarkList: Component<BookmarkListProps> = props => (
             <Text as="span" size="micro" tone="muted">
                 bookmarks
             </Text>
-            <IconButton icon="Plus" label="Bookmark this page" size="sm" disabled={!props.ready} onClick={() => props.onAdd()} />
+            <IconButton icon="Plus" label={props.unit === 'chapter' ? 'Bookmark this chapter' : 'Bookmark this page'} size="sm" disabled={!props.ready} onClick={() => props.onAdd()} />
         </div>
         <Show
             when={props.bookmarks.length > 0}
@@ -46,6 +48,7 @@ const BookmarkList: Component<BookmarkListProps> = props => (
                             onJump={props.onJump}
                             onRename={props.onRename}
                             onRemove={props.onRemove}
+                            unit={props.unit}
                         />
                     )}
                 </For>

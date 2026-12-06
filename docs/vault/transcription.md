@@ -192,13 +192,13 @@ The job lives in the running server, so a restart forgets it; the finished pages
 
 ## Transcribe from the command line
 
-`bismuth transcribe <file>` runs in the calling process and needs no running app. The path is vault-relative and names an image or a PDF; anything else is refused.
+`bismuth transcribe <file>` runs in the calling process and needs no running app. The path is vault-relative and names an image, a PDF or an epub (see [an epub's text](#an-epubs-text-is-extracted-not-transcribed)); anything else is refused.
 
 | Flag | Effect |
 |---|---|
 | `--engine auto\|on-device\|marker\|ai` | The engine; the `transcription.engine` setting when omitted |
 | `--math careful\|fast\|ai` | What `auto` does with a page that looks like math; the `transcription.math` setting when omitted |
-| `--pages <spec>` | 1-based PDF pages, such as `3`, `1-4` or `1-3,7`. Default all |
+| `--pages <spec>` | 1-based PDF pages or epub chapters, such as `3`, `1-4` or `1-3,7`. Default all |
 | `--book <base>` | Add `[[<base>]]` to the companion's `books` list |
 | `--missing` | Skip a file whose companion already has `transcribed:`; the result carries `"skipped": true` |
 | `--progress` | Write one JSON line to stderr per page state change, such as `{"page":3,"status":"done","engine":"on-device","ms":1840}`; stdout is unchanged. Ctrl-C stops the run after the page being read |
@@ -208,6 +208,21 @@ The job lives in the running server, so a restart forgets it; the finished pages
 ```bash
 bismuth book pages Notebook --vault ~/vault | while read f; do bismuth transcribe "$f" --missing --book Notebook --vault ~/vault; done
 ```
+
+## An epub's text is extracted, not transcribed
+
+An epub's chapter text is read straight out of the book, so no engine applies: there is no `--engine` or `--math` choice, no model to wait on, and `engine` in the result is `epub`. The text goes into the companion note `<file>.epub.md` as one `### Page N` section per chapter, with `transcribed: epub` in its frontmatter, and [search and AI chat read it](../bases/views/book.md#where-an-epubs-text-lives) like any transcript.
+
+```bash
+bismuth transcribe b.epub --missing --vault ~/vault
+```
+
+- `--pages` selects chapters, 1-based in reading order.
+- `--missing` skips a book whose companion already has `transcribed:` and every chapter text, and otherwise fills only the chapters with no text. A chapter that has text, including your edits and `==marks==`, is never read again.
+- Without `--missing`, every chapter the run covers is replaced by the book's text, marks and hand edits included.
+- The epub file is read and never written.
+- The reader does not offer `read again` for a chapter, and `POST /transcript/lines` and the math re-read answer status 422 for an epub, because it has no page pictures.
+- On the iPad the same extraction runs in process.
 
 ## Transcripts follow rewritten pages
 
@@ -235,7 +250,7 @@ An agent runs `bismuth transcribe` from its shell with the flags in the table ab
 
 `bismuth-vision` runs as a process per read from `Bismuth.app/Contents/MacOS`, where macOS would take it for the app and show a Dock icon for its second of life. `app/scripts/build-vision.ts` embeds `app/src-tauri/vision/Info.plist`, which marks the helper background-only, and its first statement sets the activation policy to `.prohibited`. On a Mac with no bundled helper, core compiles `app/src-tauri/vision/main.swift` with `swiftc` into `~/.bismuth/cache/vision/` on first use, asynchronously with a 120 s limit, through a temp name renamed into place, so a failed compile leaves nothing at the cache path. A page's line boxes cost one such process, so the reader shares one read per page (`onceByKey`) however many selection updates ask for it.
 
-`core/src/transcribe.ts` holds the one path every entry point shares: it checks the file, reads the `transcription` settings, picks the engine, runs it and writes the companion. `transcribeAuto` there routes each page. The HTTP routes are `POST /transcribe`, the four `/transcribe/job` routes, `GET /transcript`, `POST /transcript/mark`, `POST /transcript/page` and `POST /transcript/lines` in `core/src/routes/transcribe.ts` ([HTTP reference](../api/http-reference.md)); the CLI commands are `transcribe` and `transcript set`, and `cliTimeoutMs` in `mcp/src/cli.ts` gives it `bismuth_cli`'s long timeout.
+`core/src/transcribe.ts` holds the one path every entry point shares: it checks the file, reads the `transcription` settings, picks the engine, runs it and writes the companion. For an epub, `transcribeEpub` there skips the engines: it reads each chapter with `epubChapterTexts` (`core/src/epub.ts`) and writes the pages with `writeTranscript` as engine `epub`. `transcribeAuto` there routes each page. The HTTP routes are `POST /transcribe`, the four `/transcribe/job` routes, `GET /transcript`, `POST /transcript/mark`, `POST /transcript/page` and `POST /transcript/lines` in `core/src/routes/transcribe.ts` ([HTTP reference](../api/http-reference.md)); the CLI commands are `transcribe` and `transcript set`, and `cliTimeoutMs` in `mcp/src/cli.ts` gives it `bismuth_cli`'s long timeout.
 
 `core/src/transcribeJob.ts` holds the jobs, keyed by file, and runs them through one promise chain so only one engine works at a time. A job calls `transcribe` with `onPage`, which makes it run page by page (`createPager` in `transcribe.ts`), `signal`, `onMath` and `mathChoice`; the same function serves `POST /transcribe` and the CLI, which pass none of them (the CLI's `--progress` passes `onPage` and a `SIGINT` signal). Each finished page is written with `writeTranscript` before the next starts. A choice that arrives after the reading pass runs `transcribeMathPages` over the pages still pending. The job types are in `core/src/transcribeJobTypes.ts`.
 

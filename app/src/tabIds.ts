@@ -124,6 +124,8 @@ export function contentIcon(content: string): string | undefined {
             return 'Image'
         case 'pdf':
             return 'FileText'
+        case 'epub':
+            return 'BookOpen'
         case 'code':
             return 'Code'
         case 'external':

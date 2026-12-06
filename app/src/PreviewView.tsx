@@ -86,6 +86,7 @@ import { acquireAnnotationStore, storeEpoch } from './preview/sharedAnnotationSt
 import { rememberCachedHighlights } from './preview/pdfDocCache'
 import type { PdfPageGeom } from '../../core/src/drawing/pdfHighlights'
 import createCompanionStore from './preview/createCompanionStore'
+import { frontmatterHasTags } from './preview/companionDoc'
 import type {
     AnnotationStore,
     CompanionStore,
@@ -96,7 +97,7 @@ import CompanionFrontmatter from './preview/CompanionFrontmatter'
 import { imageZoomLayout } from './preview/imageZoomLayout'
 import createPreviewZoom from './preview/createPreviewZoom'
 import { attachZoomGestures } from './preview/zoomGesture'
-import { registerPreviewPane, type PreviewReadMode } from './preview/previewPanes'
+import { epubPaneState, registerPreviewPane, type PreviewReadMode } from './preview/previewPanes'
 import createPaneLeafId from './preview/createPaneLeafId'
 import { visiblePageRange, type PageBox, type PageSize } from './preview/pageLayout'
 import {
@@ -125,6 +126,7 @@ import styles from './PreviewView.module.css'
 const HEADER_ICON: Record<PreviewKind, string> = {
     image: 'Image',
     pdf: 'FileText',
+    epub: 'BookOpen',
     code: 'Code',
     external: 'File',
 }
@@ -191,20 +193,40 @@ export function PreviewView(props: {
 
     // How an image or PDF is read: its pages scrolled is this viewer; flipped pages, text and side by
     // side are the book reader over this one file, the same reader a book base uses. Remembered per file.
-    const [readView, setReadView] = createSignal<ReadView>('pages')
-    const [readFlow, setReadFlow] = createSignal<ReadFlow>('scroll')
+    // The view memory outlives a reload: production backs it with this vault's localStorage. A
+    // story (`pdfLoad`/`imageSrc` set) never does, so a play() run cannot seed the next one.
+    if (!props.pdfLoad && !props.imageSrc) persistPreviewViewFor(apiBase())
+    // (First, so the state read below is the stored one.)
+    // Both start from the remembered state, not a default the effect below corrects: the book reader
+    // under this one is built in the same pass, and a late correction lands before the reader's own
+    // first look at its props, which then takes the corrected value for the starting one.
+    const savedAtStart = untrack(() => loadPreviewView(path()))
+    const epubAtStart = untrack(() => (previewKind(path()) ?? 'external') === 'epub')
+    const [readView, setReadView] = createSignal<ReadView>(epubAtStart ? 'text' : savedAtStart?.readMode ?? 'pages')
+    // unset, the pages and an epub's (or a PDF's) text flip; side by side scrolls
+    const flowOf = (saved: ReturnType<typeof loadPreviewView>, epub: boolean): ReadFlow =>
+        saved?.flow ?? (epub || saved?.readMode === 'pages' || saved?.readMode === 'text' ? 'flip' : 'scroll')
+    const [readFlow, setReadFlow] = createSignal<ReadFlow>(flowOf(savedAtStart, epubAtStart))
     const inViewer = (v: ReadView, f: ReadFlow) => v === 'pages' && f === 'scroll'
     const [bookLayout, setBookLayout] = createSignal<'spread' | 'single'>('spread')
     // Switching between the viewer and the book lands on the page the reader was on, and about as
     // far down it: the viewer's page and scroll into it open the book there, and the book's page
     // (or, in text, how far into a page's text it is) scrolls the viewer back to it.
-    const [bookStart, setBookStart] = createSignal<{ leaf: number; frac: number }>()
+    // Opening starts from the remembered place too (see readView above): the reader takes its `start`
+    // once, when it is built, so a place set by the effect below would arrive after it.
+    const [bookStart, setBookStart] = createSignal<{ leaf: number; frac: number } | undefined>(
+        untrack(() => {
+            const key = props.pdfViewKey ?? (props.pdfLoad ? undefined : path())
+            return key ? loadPreviewView(key)?.bookAt : undefined
+        }),
+    )
     let bookAt: { leaf: number; frac: number } | undefined
     createEffect(
         on(path, p => {
             const saved = loadPreviewView(p)
-            setReadView(saved?.readMode ?? 'pages')
-            setReadFlow(saved?.flow ?? (saved?.readMode === 'pages' ? 'flip' : 'scroll'))
+            // An epub has no pages to scroll: it is always read as text.
+            setReadView(kind() === 'epub' ? 'text' : saved?.readMode ?? 'pages')
+            setReadFlow(flowOf(saved, kind() === 'epub'))
             bookAt = undefined
             const key = untrack(pdfMemoryKey)
             setBookStart(key ? loadPreviewView(key)?.bookAt : undefined)
@@ -229,16 +251,19 @@ export function PreviewView(props: {
         setReadFlow(f)
         savePreviewView(path(), {
             readMode: now ? undefined : v,
-            flow: v === 'pages' ? undefined : f === 'flip' ? 'flip' : undefined,
+            flow: v === 'pages' ? undefined : f,
         })
     }
-    const pickReadView = (v: ReadView) => pickReading(v, readFlow())
+    // text picked from the scrolled viewer opens flipped, unless a flow was saved for this file
+    const pickReadView = (v: ReadView) =>
+        pickReading(v, v === 'text' && inViewer(readView(), readFlow()) && !loadPreviewView(path())?.flow ? 'flip' : readFlow())
     const pickReadFlow = (f: ReadFlow) => pickReading(readView(), f)
     const pickBookLayout = (l: 'spread' | 'single') => {
         setBookLayout(l)
         savePreviewView(path(), { bookLayout: l === 'single' ? 'single' : undefined })
     }
     const [bookSlots, setBookSlots] = createSignal<ViewBarSlots | undefined>()
+    const [bookRest, setBookRest] = createSignal({ quiet: false, awake: false })
     // One controller for the file whichever way it is read, so a run started in the viewer keeps its
     // progress and cancel in the reader and back. The server runs the job; leaving only stops the polling.
     const given = props.transcription
@@ -254,7 +279,18 @@ export function PreviewView(props: {
     createEffect(() => {
         if (inkable() && !props.pdfLoad && !props.imageSrc) transcription.adopt(path())
     })
-    const reading = () => inkable() && !inViewer(readView(), readFlow())
+    // An epub is always the book reader (text); it has no viewer, ink or zoomed page underneath.
+    const isEpub = () => kind() === 'epub'
+    // The chapter in view (BookView's leaf, 0-based) and its title and count, as the book reader
+    // reports them: the pane's reader tells the chat's context. The reader is the one that reads the epub.
+    const [epubAt, setEpubAt] = createSignal<{ leaf: number; chapter?: { index: number; count: number; title: string } } | undefined>(undefined)
+    createEffect(() => {
+        path()
+        setEpubAt(undefined)
+    })
+    // An epub's companion carries only bookkeeping until someone tags it: the strip shows once it has tags.
+    const hasTags = () => frontmatterHasTags(companion()?.frontmatter() ?? '')
+    const reading = () => isEpub() || (inkable() && !inViewer(readView(), readFlow()))
     // `src` for the image <img>: GET /asset, resolved filename-first by the backend. Built
     // through the pure, unit-tested `buildAssetUrl` so the space/U+202F/`/` encoding that lets
     // macOS-screenshot filenames load can never silently regress.
@@ -307,10 +343,6 @@ export function PreviewView(props: {
         props.pdfViewKey ?? (props.pdfLoad || props.imageSrc ? undefined : path())
     // An image's `previewViewMemory` key: the same leak guard as `foldKey`, for the same reason.
     const imageMemoryKey = foldKey
-
-    // The view memory outlives a reload: production backs it with this vault's localStorage. A
-    // story (`pdfLoad`/`imageSrc` set) never does, so a play() run cannot seed the next one.
-    if (!props.pdfLoad && !props.imageSrc) persistPreviewViewFor(apiBase())
 
     // Image load failure (a moved/renamed/unresolved src → 404) must NOT be a silent blank pane
     // — surface a clear state + the Open-externally affordance instead. Reset on every path
@@ -523,7 +555,7 @@ export function PreviewView(props: {
     // CompanionFrontmatter (tags) and ScratchTextLayer (blocks) below, so a save from either can
     // never drop the other's content (createCompanionStore.ts).
     const companion = createMemo<CompanionStore | undefined>(() =>
-        inkableKind() ? untrack(() => createCompanionStore(path)) : undefined,
+        inkableKind() || isEpub() ? untrack(() => createCompanionStore(path)) : undefined,
     )
     /** Blocks + the strip's click-to-place hit areas take pointer events only while scratch paper
      *  is on, outside draw mode / highlight-arming, and both stores are ready — the click-to-place
@@ -965,6 +997,7 @@ export function PreviewView(props: {
         // put, since a keydown never moves it.
         if (
             kind() === 'pdf' &&
+            !reading() &&
             annotReady() &&
             matchesKeybinding(e, settings.keybindings['highlight-text'])
         ) {
@@ -1002,7 +1035,10 @@ export function PreviewView(props: {
         }
         if (!matchesKeybinding(e, settings.keybindings.find)) return
         const k = kind()
-        if (k === 'image' || k === 'external') return // no text — graceful no-op
+        // no text to find (an epub's text is its reader's sections, which bind their own find)
+        if (k === 'image' || k === 'external' || k === 'epub') return
+        // a PDF read as text: the reader finds in the book
+        if (reading() && readView() === 'text') return
 
         e.preventDefault()
         e.stopPropagation()
@@ -1030,21 +1066,38 @@ export function PreviewView(props: {
         const leaf = createPaneLeafId(rootRef)
         createEffect(() => {
             const leafId = leaf()
-            if (!leafId || !inkable()) return
+            if (!leafId || !(inkable() || isEpub())) return
             onCleanup(
                 registerPreviewPane(leafId, {
-                    state: () => ({
-                        path: path(),
-                        kind: kind() === 'image' ? 'image' : 'pdf',
-                        page: kind() === 'image' ? 1 : (reading() ? (bookAt?.leaf ?? 0) : currentPage()) + 1,
-                        pageCount: kind() === 'image' ? 1 : pageCount(),
-                        // the reader shows fit as its floor (BookView's pageZoom)
-                        zoom: reading() ? Math.max(1, zoomCtl().zoom()) : zoomCtl().zoom(),
-                        mode: readMode(),
-                    }),
-                    zoomBy: f => zoomCtl().stepBy(f),
-                    zoomTo: z => zoomCtl().jump(z),
-                    fit: () => zoomCtl().fit(),
+                    state: () => {
+                        if (isEpub())
+                            return epubPaneState({
+                                path: path(),
+                                mode: readMode(),
+                                leaf: epubAt()?.leaf,
+                                count: epubAt()?.chapter?.count ?? 0,
+                                title: epubAt()?.chapter?.title,
+                            })
+                        return {
+                            path: path(),
+                            kind: kind() === 'image' ? ('image' as const) : ('pdf' as const),
+                            page: kind() === 'image' ? 1 : (reading() ? (bookAt?.leaf ?? 0) : currentPage()) + 1,
+                            pageCount: kind() === 'image' ? 1 : pageCount(),
+                            // the reader shows fit as its floor (BookView's pageZoom)
+                            zoom: reading() ? Math.max(1, zoomCtl().zoom()) : zoomCtl().zoom(),
+                            mode: readMode(),
+                        }
+                    },
+                    // an epub has no zoom: `bismuth app zoom` changes nothing
+                    zoomBy: f => {
+                        if (!isEpub()) zoomCtl().stepBy(f)
+                    },
+                    zoomTo: z => {
+                        if (!isEpub()) zoomCtl().jump(z)
+                    },
+                    fit: () => {
+                        if (!isEpub()) zoomCtl().fit()
+                    },
                 }),
             )
         })
@@ -1143,7 +1196,11 @@ export function PreviewView(props: {
                 when={reading()}
                 fallback={
             <PreviewBar
-                kind={kind}
+                // An epub is always reading, so the bar never shows for one.
+                kind={() => {
+                    const k = kind()
+                    return k === 'epub' ? 'external' : k
+                }}
                 name={name}
                 icon={() => HEADER_ICON[kind()]}
                 currentPage={currentPage}
@@ -1187,7 +1244,9 @@ export function PreviewView(props: {
                 }
             >
                 <ViewBar
-                    identity={<Crumb icon={HEADER_ICON[kind()]}>{name()}</Crumb>}
+                    identity={<Crumb icon={HEADER_ICON[kind()]}>{isEpub() ? name().replace(/\.epub$/i, '') : name()}</Crumb>}
+                    quiet={reading() && bookRest().quiet}
+                    awake={bookRest().awake}
                     locus={bookSlots()?.locus}
                     readouts={bookSlots()?.readouts}
                     config={bookSlots()?.config}
@@ -1200,7 +1259,7 @@ export function PreviewView(props: {
                 note's own frontmatter sitting above the body. `data-companion-frontmatter` is the
                 RUNTIME hook onKey above gates on — see its comment for why a class can't do this
                 job and stopPropagation from inside the strip wouldn't either. */}
-            <Show when={inkable() && !reading()}>
+            <Show when={(inkable() && !reading()) || (isEpub() && hasTags())}>
                 <div
                     data-companion-frontmatter
                     class={styles['preview-frontmatter']}
@@ -1216,14 +1275,23 @@ export function PreviewView(props: {
             {/* pages / text: the book reader over this one file. The viewer below stays mounted,
                 out of sight, so scroll comes back where it was. */}
             <Show when={reading()}>
+              <Show when={path()} keyed>
+                {(_file: string) => {
+                    // The reader takes its place once, when it is built, so each file gets a new
+                    // one that opens where that file was left.
+                    const key = untrack(pdfMemoryKey)
+                    const at = key ? loadPreviewView(key)?.bookAt : undefined
+                    if (at) untrack(() => setBookStart(at))
+                    return (
                 <div class={styles['preview-book']} data-preview-book>
                     <BookView
                         rows={[]}
                         files={[path()]}
-                        view={{ type: 'book', bookMode: readView(), bookFlow: readFlow(), bookLayout: bookLayout() }}
+                        view={{ type: 'book', bookMode: isEpub() ? 'text' : readView(), bookFlow: readFlow(), bookLayout: bookLayout() }}
                         ownsRows={false}
                         onChange={() => {}}
                         onBarSlots={setBookSlots}
+                        onBarRest={setBookRest}
                         onReadView={pickReadView}
                         onReadFlow={pickReadFlow}
                         onLayout={pickBookLayout}
@@ -1234,11 +1302,15 @@ export function PreviewView(props: {
                         start={bookStart()}
                         onPosition={at => {
                             bookAt = at
+                            if (isEpub()) setEpubAt({ leaf: at.leaf, chapter: at.chapter })
                             const key = pdfMemoryKey()
                             if (key) savePreviewView(key, { bookAt: at })
                         }}
                     />
                 </div>
+                    )
+                }}
+              </Show>
             </Show>
             <div
                 classList={{

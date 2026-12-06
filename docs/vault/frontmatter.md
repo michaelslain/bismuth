@@ -2,7 +2,7 @@
 
 Frontmatter is the YAML block at the top of a note that holds its properties: tags, an icon, a status, a due date.
 Bismuth reads it for the graph, for Bases queries and for editor autocomplete, edits one key at a time without reformatting the rest, and lets a vault declare a type for each key.
-Read this page to write frontmatter, set it from the CLI, declare property types, or hold a folder of notes to a named schema; images and PDFs keep theirs in a [companion note](#companion-notes-frontmatter-for-binary-files-imagespdfs).
+Read this page to write frontmatter, set it from the CLI, declare property types, or hold a folder of notes to a named schema; images, PDFs and epubs keep theirs in a [companion note](#companion-notes-frontmatter-for-binary-files-imagespdfs).
 
 ```markdown
 ---
@@ -211,6 +211,7 @@ An image or PDF has no markdown file of its own, so its tags and properties live
 The companion is an ordinary note.
 Its frontmatter uses all the rules above, its `tags` feed the same tag graph and Bases queries, and it gets its own graph node labelled with the binary's file name (`photo.png`).
 Ink annotations are separate and live in `<file>.<ext>.draw`.
+An `.epub` file gets a companion too: `book.epub` has `book.epub.md`, which holds the book's tags and, as its transcript, the text of every chapter (`transcribed: epub`). The companion is written when the book first opens, not on the first tag edit, and `book.epub.draw` holds its bookmarks. See [Read an epub](../bases/views/book.md#read-an-epub).
 
 ### Tag an image or PDF from the CLI or an agent
 

@@ -745,6 +745,8 @@ export const PdfReadAsBook: Story = {
         await waitFor(() => expect(canvas.getByText(/^p\. 1 \/ \d+$/)).toBeInTheDocument(), { timeout: 8000 })
         await expect(canvasElement.querySelector('[data-testid="page-readout"] button')).not.toBeNull()
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('flip')
+        // the flipped book rests its bar quiet
+        await waitFor(() => expect(canvasElement.querySelector('[data-bar-quiet]')).not.toBeNull())
         await pickRead(canvasElement, 'scroll or flip', 'scroll')
         await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).toBeNull())
         await waitFor(() => expect(canvasElement.querySelector('[data-testid="page-readout"] button')?.textContent).toBe('p. 1 / 6'))
@@ -3862,7 +3864,8 @@ function readerSetup(file: string, mode: 'text' | 'side', have: number[], auto: 
     ;(setSettings as (k: string, v: unknown) => void)('transcription', { auto, engine: 'auto', math: 'ask', provider: 'auto', model: '' })
     setTransport(fakeTransport({}))
     clearPreviewView(file)
-    savePreviewView(file, { readMode: mode })
+    // the stories built on this keep testing the editable column: a saved `scroll` flow wins over the paged default
+    savePreviewView(file, { readMode: mode, flow: mode === 'text' ? 'scroll' : undefined })
     const original = api.assetUrl
     const sixPages = URL.createObjectURL(new Blob([buildChurnTestPdf()], { type: 'application/pdf' }))
     api.assetUrl = (target: string) => (target === READER_PDF ? sixPages : target === READER_IMAGE ? bookPageUrl(1) : original(target))
@@ -3899,18 +3902,40 @@ export const PdfViewerTranscribeAll: Story = {
     },
 }
 
-/** A PDF in text mode: one editable column with a divider per page, the reader in each divider, no convert-to-markdown button. */
+/** Picking `text` from the scrolled PDF viewer opens the paged reader: heads and page numbers, no column of editors. */
 export const PdfTextMode: Story = {
     name: 'Pdf text mode',
-    beforeEach: () => readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false),
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false)
+        clearPreviewView(READER_PDF)
+        return restore
+    },
     render: () => reader(READER_PDF),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThanOrEqual(1), { timeout: 8000 })
+        await pickRead(canvasElement, 'read as', 'text')
+        await waitFor(() => expect(canvasElement.querySelector('[data-paged-book][data-paged-ready]')).not.toBeNull(), { timeout: 7000 })
+        await expect(readerSections(canvasElement).length).toBe(0)
+        await expect(canvas.queryByRole('button', { name: /markdown/i })).toBeNull()
+        await expect(await readState(canvasElement, 'read as')).toBe('text')
+        await expect(await readState(canvasElement, 'scroll or flip')).toBe('flip')
+    },
+}
+
+/** A PDF in text mode with a saved `scroll` flow: one editable column with a divider per page, the reader in each divider. */
+export const PdfTextScroll: Story = {
+    name: 'Pdf text scroll',
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false)
+        savePreviewView(READER_PDF, { readMode: 'text', flow: 'scroll' })
+        return restore
+    },
+    render: () => reader(READER_PDF),
+    play: async ({ canvasElement }) => {
         await waitFor(() => expect(readerSections(canvasElement).length).toBe(6), { timeout: 8000 })
         await waitFor(() => expect(readerSections(canvasElement)[0].textContent).toContain('page 1'))
         await expect(readerSections(canvasElement)[0].querySelector('[data-page-status]')?.textContent).toBe('')
-        await expect(canvas.queryByRole('button', { name: /markdown/i })).toBeNull()
-        await expect(await readState(canvasElement, 'read as')).toBe('text')
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('scroll')
     },
 }
@@ -3962,9 +3987,99 @@ export const PdfTranscribing: Story = {
     },
 }
 
-/** An image in text mode: no divider, its text beneath. */
+// An epub is always the book reader in text mode: no viewer under it, no ink, zoom or transcribe in the
+// bar, and the companion's tag strip above the text. Its chapters are read from the transcript.
+const READER_EPUB = 'docs/walden.epub'
+const epubSetup = (flow?: 'flip' | 'scroll') => {
+    const restore = readerSetup(READER_EPUB, 'text', Array.from({ length: 12 }, (_, i) => i + 1), false, { pageCount: () => 12 })
+    clearPreviewView(READER_EPUB)
+    if (flow) savePreviewView(READER_EPUB, { flow })
+    return restore
+}
+const epubStory = () => (
+    <div style={{ height: '100vh' }}>
+        <PreviewView path={READER_EPUB} tagNames={NO_TAGS} transcription={fk.controller()} />
+    </div>
+)
+
+/** An epub opens as text: the tag strip over the book reader, the bar with only what the reader hands it. */
+export const Epub: Story = {
+    name: 'Epub',
+    beforeEach: () => epubSetup(),
+    render: epubStory,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).not.toBeNull(), { timeout: 8000 })
+        // no tags on the companion: no frontmatter strip above the reader
+        await expect(canvasElement.querySelector('[data-companion-frontmatter]')).toBeNull()
+        // no pdf viewer underneath, no ink, zoom or transcribe controls of its own
+        await expect(canvasElement.querySelector('[data-testid="preview-body"] canvas')).toBeNull()
+        await expect(canvas.queryByRole('button', { name: /draw/i })).toBeNull()
+        // paged by default: a sheet of pages, and the bar rests quiet (the crumb at --faint)
+        await waitFor(() => expect(canvasElement.querySelector('[data-paged-book][data-paged-ready]')).not.toBeNull(), { timeout: 7000 })
+        await waitFor(() => expect(canvasElement.querySelector('[data-bar-quiet]')).not.toBeNull(), { timeout: 4000 })
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--faint)'
+        canvasElement.appendChild(probe)
+        const faint = getComputedStyle(probe).color
+        probe.remove()
+        const stem = READER_EPUB.split('/').pop()!.replace(/\.[^.]+$/, '')
+        const crumb = [...canvasElement.querySelectorAll<HTMLElement>('[data-bar-quiet] *')].find(e => e.children.length === 0 && e.textContent?.includes(stem))!
+        await waitFor(() => expect(getComputedStyle(crumb).color).toBe(faint))
+        // the find key is the reader's: an epub has no find bar of its own here
+        const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+        const find = new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })
+        canvasElement.querySelector('[data-preview-book]')!.dispatchEvent(find)
+        await expect(find.defaultPrevented).toBe(false)
+    },
+}
+
+/** An epub with a saved `scroll` flow keeps the one long column of chapters. */
+export const EpubScroll: Story = {
+    name: 'Epub Scroll',
+    beforeEach: () => epubSetup('scroll'),
+    render: epubStory,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).not.toBeNull(), { timeout: 8000 })
+        await waitFor(() => expect(readerSections(canvasElement).length).toBeGreaterThan(1), { timeout: 8000 })
+        await expect(canvasElement.querySelector('[data-paged-book]')).toBeNull()
+    },
+}
+
+/** An epub whose companion has tags: the tag strip shows above the reader (an untagged one shows none). */
+export const EpubTagged: Story = {
+    name: 'Epub tagged',
+    beforeEach: () => {
+        const restore = epubSetup()
+        setTransport(fakeTransport({ files: { [`${READER_EPUB}.md`]: '---\ntags: [philosophy, nature]\ntranscribed: epub\n---\n' } }))
+        return restore
+    },
+    render: epubStory,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-companion-frontmatter]')).not.toBeNull(), { timeout: 8000 })
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).not.toBeNull())
+    },
+}
+
+/** An image read as text opens the paged reader: a sheet of pages, no column of editors, no divider. */
 export const ImageTextMode: Story = {
     name: 'Image text mode',
+    beforeEach: () => {
+        const restore = readerSetup(READER_IMAGE, 'text', [1], false)
+        savePreviewView(READER_IMAGE, { readMode: 'text', flow: 'flip' })
+        return restore
+    },
+    render: () => reader(READER_IMAGE),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-paged-book][data-paged-ready]')).not.toBeNull(), { timeout: 8000 })
+        await expect(readerSections(canvasElement).length).toBe(0)
+        await expect(canvasElement.querySelector('[data-page-status]')).toBeNull()
+    },
+}
+
+/** An image in text mode with a saved `scroll` flow: one column, its text beneath, no divider. */
+export const ImageTextScroll: Story = {
+    name: 'Image text scroll',
     beforeEach: () => readerSetup(READER_IMAGE, 'text', [1], false),
     render: () => reader(READER_IMAGE),
     play: async ({ canvasElement }) => {

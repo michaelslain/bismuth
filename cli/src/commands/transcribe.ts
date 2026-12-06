@@ -59,7 +59,7 @@ export const commands: CommandMap = {
     },
     'transcribe': {
         summary:
-            "Transcribe an image or PDF into its companion note, math as LaTeX (--engine auto, on-device, marker or ai; default: the transcription.engine setting); search and embeddings then index it",
+            "Transcribe an image, PDF or epub into its companion note (an epub is read from its chapters, no engine), math as LaTeX (--engine auto, on-device, marker or ai; default: the transcription.engine setting); search and embeddings then index it",
         usage: '<file> [--engine auto|on-device|marker|ai] [--math careful|fast|ai] [--pages 1-3,7] [--book <base>] [--missing] [--progress]',
         args: {
             positionals: ['path'],

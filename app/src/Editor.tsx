@@ -1691,7 +1691,7 @@ export function Editor(props: {
                   buttonBlock(),
                   mermaidBlock(),
                   drawBlockExtension(),
-                  embedBlock(props.noteNames),
+                  embedBlock(props.noteNames, undefined, { revealOnFocus: true }),
                   yamlSchema({
                       getSchema: noteSchema,
                       mode: 'frontmatter',

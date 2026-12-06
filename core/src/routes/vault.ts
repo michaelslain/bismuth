@@ -31,7 +31,7 @@ import {
     readStoredPdfHighlights,
     type PdfHighlightEdits,
 } from '../pdfHighlightStore'
-import { inkSidecarFor } from '../fileKinds'
+import { inkSidecarFor, isEpubPath } from '../fileKinds'
 import {
     reconcileSettings,
     readSettings,
@@ -85,6 +85,15 @@ export default function vaultRoutes(
         unmarkSelfWritten,
         cfg,
     } = ctx
+    /** The epub's bytes through the file layer (traversal-guarded), or null when the file is missing. */
+    const readEpubBytes = async (path: string): Promise<Uint8Array | null> => {
+        try {
+            return await (await getFileAccess()).readBinary(cfg.vault, path)
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+            throw e
+        }
+    }
     return {
         'GET /templates': async (_, __) => {
             const folder = ctx.appConfig.templates?.folder ?? 'Templates'
@@ -165,6 +174,52 @@ export default function vaultRoutes(
                 noteText = ''
             }
             return new Response(noteText, { status: 200 })
+        },
+
+        // An epub's table of contents: the reader's chapter count and titles. The book is read from
+        // the zip on every call and never written.
+        'GET /epub/info': async (req, url) => {
+            const path = requireQueryParam(url, 'path')
+            if (!isEpubPath(path)) return error('path must be an epub', 400)
+            if (isDeniedPath(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
+            const bytes = await readEpubBytes(path)
+            if (!bytes) return error('epub not found', 404, { 'Cache-Control': 'no-store' })
+            try {
+                const { readEpub } = await import('../epub')
+                const book = readEpub(bytes)
+                return ok({ title: book.title, chapters: book.chapters.map(c => ({ index: c.index, title: c.title })) })
+            } catch (e) {
+                if (e instanceof AppError) return error(e.message, e.statusCode)
+                throw e
+            }
+        },
+
+        // One entry of an epub's zip (a chapter's image) with its mime type, for an `<img src>`.
+        'GET /epub/resource': async (req, url) => {
+            const path = requireQueryParam(url, 'path')
+            const entry = requireQueryParam(url, 'entry')
+            if (!isEpubPath(path)) return error('path must be an epub', 400)
+            if (isDeniedPath(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
+            const bytes = await readEpubBytes(path)
+            if (!bytes) return error('epub not found', 404, { 'Cache-Control': 'no-store' })
+            try {
+                const { epubEntry } = await import('../epub')
+                const found = epubEntry(bytes, entry)
+                // Only images are served: an xhtml or svg entry is a document that could run script here.
+                if (!found || !found.mime.startsWith('image/'))
+                    return error('entry not found', 404, { 'Cache-Control': 'no-store' })
+                return new Response(new Uint8Array(found.bytes), {
+                    headers: {
+                        'Content-Type': found.mime,
+                        'Cache-Control': 'private, max-age=60',
+                        'X-Content-Type-Options': 'nosniff',
+                        'Content-Security-Policy': 'sandbox',
+                    },
+                })
+            } catch (e) {
+                if (e instanceof AppError) return error(e.message, e.statusCode)
+                throw e
+            }
         },
 
         // Optional `baseText` is an OPTIMISTIC-CONCURRENCY guard (#46 — data-loss bug: an autosave

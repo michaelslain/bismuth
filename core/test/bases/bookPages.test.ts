@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
     bookPageRefs,
     expandLeaves,
+    kindOf,
     spreadFor,
     stepSpread,
     type BookPageRef,
@@ -16,6 +17,24 @@ const row = (path: string, note: Record<string, unknown> = {}): Row =>
         note,
         formula: {},
     }) as unknown as Row
+
+describe('epub', () => {
+    const epub: BookPageRef = { file: 'c.epub', kind: 'epub', rowIndex: 0 }
+
+    test('kindOf names an epub', () => {
+        expect(kindOf('x.epub')).toBe('epub')
+    })
+
+    test('an epub expands to one leaf per chapter from the same counts map', () => {
+        const leaves = expandLeaves([epub], new Map([['c.epub', 3]]))
+        expect(leaves.map(l => l.pdfPage)).toEqual([1, 2, 3])
+        expect(leaves.every(l => l.ref === epub)).toBe(true)
+    })
+
+    test('an unknown chapter count is one leaf', () => {
+        expect(expandLeaves([epub], new Map())).toEqual([{ ref: epub, pdfPage: 1 }])
+    })
+})
 
 const view = (extra: Partial<ViewConfig> = {}): ViewConfig =>
     ({ type: 'book', ...extra }) as ViewConfig

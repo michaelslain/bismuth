@@ -1,0 +1,30 @@
+/* app/src/bases/BookFind.module.css — BookFind.tsx is the ONLY importer.
+   The find row across the top of a book reader. SearchBar owns the field's own look; this is the
+   row's chrome and the count's tone. `is-danger` is a local reached through `styles`. */
+.book-find {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg);
+  font-family: var(--ui-font-stack);
+  color: var(--fg);
+}
+
+/* The field shrinks first: the count and the buttons keep their own width. */
+.book-find-field {
+  min-width: 0;
+  width: 100%;
+}
+
+.book-find-count {
+  flex: none;
+  min-width: 30px;
+  margin: 0 var(--sp-2) 0 var(--sp-1);
+  font-size: var(--fs-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-align: right;
+}
+.book-find-count.is-danger { color: var(--danger); }

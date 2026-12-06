@@ -1,0 +1,117 @@
+/* PagedSheet.module.css — the sheet's grid and line rows come from --paged-* custom properties that
+   PagedSheet.tsx always sets inline on the sheet, so each var() fallback below is never used: it
+   marks the var as component-local for themeGuard.test.ts's dangling-var check. */
+.sheet {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    justify-content: center;
+    align-content: start;
+    padding: var(--sp-5) var(--sp-6);
+    background: var(--surface-2);
+    border-radius: var(--r-0);
+    box-shadow: none;
+    overflow: hidden;
+    transition: transform var(--dur) var(--ease);
+    user-select: none;
+}
+
+.sheet--spread {
+    grid-template-columns: var(--paged-column, auto) var(--paged-gutter, 0px) var(--paged-column, auto);
+}
+
+.sheet--single {
+    grid-template-columns: var(--paged-column, auto);
+}
+
+.rule {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+    background: var(--border);
+    pointer-events: none;
+}
+
+.gutter {
+    min-width: 0;
+}
+
+.page {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    flex: none;
+    height: var(--paged-line, 1.5em);
+    min-width: 0;
+}
+
+.row--left {
+    justify-content: flex-start;
+}
+
+.row--right {
+    justify-content: flex-end;
+}
+
+.row--center {
+    justify-content: center;
+    margin-inline: calc(-1 * var(--sp-6));
+    padding-inline: var(--sp-6);
+}
+
+/* the head and folio ink sits on the sheet's padding, away from the first and last text line */
+.row--head {
+    align-items: flex-start;
+}
+
+.row--foot {
+    align-items: flex-end;
+}
+
+.text {
+    position: relative;
+    flex: none;
+    height: calc(var(--paged-line, 1.5em) * var(--paged-lines, 1));
+    overflow: hidden;
+    cursor: text;
+    user-select: text;
+}
+
+.end {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    text-align: center;
+}
+
+.zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 20%;
+    user-select: none;
+    touch-action: none;
+}
+
+.zone--back {
+    left: 0;
+    cursor: w-resize;
+}
+
+.zone--forward {
+    right: 0;
+    cursor: e-resize;
+}
+
+.sheet--selecting .zone {
+    pointer-events: none;
+}

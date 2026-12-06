@@ -14,6 +14,7 @@ import IconButton from '../ui/IconButton'
 import type { TranscriptCheck } from '../../../core/src/transcript'
 import { selectLine, setChecks, transcriptChecks } from './transcriptCheckMarks'
 import CheckPopover from './CheckPopover'
+import epubFigures from './epubFigures'
 import { setFlash, toggleMark, transcriptMarks } from './transcriptMarks'
 import styles from './TranscriptPage.module.css'
 
@@ -21,8 +22,8 @@ export type TranscriptPageHandle = {
     selection(): string
     /** wraps the selection in ==…== (or unwraps a selection inside one); no-op on an empty selection */
     toggleMark(): void
-    /** puts the caret at the first occurrence of `text` (whole text when omitted) and scrolls it into view, tinted briefly */
-    reveal(text?: string): void
+    /** puts the caret at `text` (at `opts.from` when the doc holds it there, else its first occurrence; whole text when omitted) and scrolls it into view, tinted briefly; `focus: false` leaves focus where it is */
+    reveal(text?: string, opts?: { from?: number; focus?: boolean }): void
 }
 
 export type TranscriptPageProps = {
@@ -51,6 +52,8 @@ export type TranscriptPageProps = {
     crop?: (line: string) => JSX.Element | undefined
     /** a divider row only, no editor: a page off the window, so a blank reads as loading */
     pending?: boolean
+    /** `src` of an image in the text, for a target the vault's own resolution cannot (an epub chapter's `epub:<entry>`); undefined falls back to `api.assetUrl`. */
+    resolveImage?: (target: string) => string
     className?: string
 }
 
@@ -77,6 +80,21 @@ const fieldTheme = EditorView.theme({
     },
     '.cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--selection)' },
     '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': { backgroundColor: 'var(--selection)' },
+})
+
+// An epub section only: its figures fit the text column and the viewport, sit centred, and keep the
+// paragraph rhythm (the blank source lines around a figure already space it like a paragraph).
+const epubTheme = EditorView.theme({
+    '.cm-content': { minWidth: 0 },
+    // under .cm-content so it outranks embedBlock's own `.cm-embed-block { margin: 0.5em 0 }`
+    '.cm-content .cm-embed-block': { margin: '0' },
+    '.cm-embed-block .cm-embed-img': {
+        maxWidth: '100%',
+        maxHeight: 'min(80vh, 100%)',
+        height: 'auto',
+        margin: '0 auto',
+        objectFit: 'contain',
+    },
 })
 
 /** One page's text, rendered and editable like a note: the shared markdown stack (live preview,
@@ -151,6 +169,11 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
                         },
                         livePreview: settings.editor.livePreview,
                     }),
+                    // an epub chapter's figure (`![alt](epub:<entry>)`) draws inline, like an image in a note
+                    // (only an epub section sets resolveImage; PDF and image transcripts stay plain text)
+                    ...(props.resolveImage
+                        ? [epubFigures(target => props.resolveImage?.(target) ?? api.assetUrl(target)), epubTheme]
+                        : []),
                     transcriptMarks,
                     transcriptChecks((el, check, lineNo) => setOpen({ el, check, lineNo })),
                     EditorView.lineWrapping,
@@ -179,17 +202,18 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
             toggleMark: () => {
                 if (view) toggleMark(view)
             },
-            reveal: text => {
+            reveal: (text, opts) => {
                 if (!view) return
                 const doc = view.state.doc.toString()
-                const at = text ? doc.indexOf(text) : 0
+                const exact = text !== undefined && opts?.from !== undefined && doc.slice(opts.from, opts.from + text.length) === text
+                const at = text ? (exact ? opts!.from! : doc.indexOf(text)) : 0
                 if (at < 0) return
                 const to = at + (text ? text.length : doc.length)
                 view.dispatch({
                     selection: { anchor: at },
                     effects: [setFlash.of({ from: at, to }), EditorView.scrollIntoView(at, { y: 'center' })],
                 })
-                view.focus()
+                if (opts?.focus !== false) view.focus()
                 if (flashTimer) clearTimeout(flashTimer)
                 flashTimer = setTimeout(() => view?.dispatch({ effects: setFlash.of(null) }), FLASH_MS)
             },

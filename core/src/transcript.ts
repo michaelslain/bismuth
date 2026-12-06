@@ -14,7 +14,7 @@ import { BASE_EXT, isBasePath } from './bases/baseFile'
 export { checkKey, liveChecks }
 
 /** Frontmatter `transcribed:` values: the transcriber that produced the text. */
-export type TranscriptEngine = 'on-device' | 'marker' | 'ai'
+export type TranscriptEngine = 'on-device' | 'marker' | 'ai' | 'epub'
 /** What a request may ask for; `auto` runs on-device first, then re-reads math pages with marker and other hard pages with ai. */
 export type TranscribeEngine = 'auto' | TranscriptEngine
 /** How much a stored line needs a person's eye: `unsure` (yellow) may hold a wrong word, `garbled`
@@ -24,8 +24,9 @@ export type CheckLevel = 'unsure' | 'garbled'
  *  ignored). An empty `line` flags the whole page: the reader returned nothing for a page with writing. */
 export type TranscriptCheck = { line: string; level: CheckLevel }
 export type PageText = { page: number; text: string; checks?: TranscriptCheck[] }
-/** What kind of file the pages came from: one image is one page, a pdf has many. */
-type PageFileKind = 'image' | 'pdf'
+/** What kind of file the pages came from: one image is one page, a pdf has many pages, an epub has
+ *  one page per chapter. */
+export type PageFileKind = 'image' | 'pdf' | 'epub'
 
 export const TRANSCRIPT_START = '<!-- bismuth:transcript:start -->'
 export const TRANSCRIPT_END = '<!-- bismuth:transcript:end -->'

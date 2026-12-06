@@ -113,7 +113,7 @@ const NoteProse: Component<NoteProseProps> = props => {
                         ...(props.buttons
                             ? [buttonHostFacet.of(props.buttons)]
                             : []),
-                        embedBlock(noteNames),
+                        embedBlock(noteNames, undefined, { revealOnFocus: true }),
                         noteNamesFacet.of(noteNames),
                         taskFold(),
                         foldBlocks(() => props.foldKey, 'markdown'),

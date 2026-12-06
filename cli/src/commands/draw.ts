@@ -12,7 +12,7 @@ import {
 import { parseDocOrEmpty } from '../../../core/src/drawing/model'
 import { listHighlights } from '../../../core/src/drawing/pageHighlights'
 import { fileExists, resolveInVault } from '../../../core/src/files'
-import { inkSidecarFor, isCompanionable, isPdfPath } from '../../../core/src/fileKinds'
+import { companionPathFor, inkSidecarFor, isCompanionable, isEpubPath, isPdfPath } from '../../../core/src/fileKinds'
 import { getFileAccess } from '../../../core/src/fileAccess'
 import { readPdfHighlights } from '../../../core/src/drawing/pdfHighlights'
 import { resolveHighlightColor } from '../../../core/src/drawing/pageHighlights'
@@ -22,6 +22,8 @@ import {
 } from '../../../core/src/pdfHighlightStore'
 import { agentDenyEntries, isDeniedPath } from '../../../core/src/visibilityFilter'
 import { createError } from '../../../core/src/error'
+import { markQuotesOnPage } from '../../../core/src/bookMarks'
+import { readTranscript } from '../../../core/src/transcript'
 
 /** Validate --theme, render a parsed `.draw` file to PNG or PDF (by `pdf`), write it to --out
  *  or a computed default filename, and print "wrote <path>". Shared by `draw render` and
@@ -64,6 +66,41 @@ type HighlightRow = {
     x: number
 }
 
+/** An epub's highlights are the `==marks==` of its transcript, listed under their chapter. */
+async function epubHighlights(vault: string, source: string, sidecar: string, args: string[]): Promise<void> {
+    const companion = companionPathFor(source)
+    const md = fileExists(vault, companion) ? readFileSync(resolveInVault(vault, companion), 'utf8') : ''
+    const titles = new Map<number, string>()
+    if (fileExists(vault, source)) {
+        const { readEpub } = await import('../../../core/src/epub')
+        const bytes = new Uint8Array(readFileSync(resolveInVault(vault, source)))
+        for (const c of readEpub(bytes).chapters) titles.set(c.index, c.title)
+    }
+    const rows = readTranscript(md).flatMap(p =>
+        markQuotesOnPage(md, p.page).map((text, i) => ({
+            chapter: p.page,
+            title: titles.get(p.page) ?? '',
+            id: `${p.page}-${i + 1}`,
+            text,
+        })),
+    )
+    if (bool(args, 'json')) {
+        out(
+            {
+                path: source,
+                sidecar,
+                count: rows.length,
+                highlights: rows.map(r => ({ ...r, store: 'transcript' })),
+            },
+            args,
+        )
+        return
+    }
+    const lines = [`${source}: ${rows.length} highlight${rows.length === 1 ? '' : 's'}`, '']
+    for (const r of rows) lines.push(`chapter ${r.chapter}${r.title ? ` // ${r.title}` : ''}: "${r.text}"`)
+    out(lines.join('\n').trimEnd(), args)
+}
+
 /** `bismuth highlights <file>`: the text a person highlighted in a PDF, page by page. A PDF's own
  *  highlights are standard annotations inside the file (so other apps' marks are listed too); any
  *  still in its `<file>.draw` sidecar are listed with them. An image reads its sidecar only. Takes
@@ -74,11 +111,12 @@ async function highlights(args: string[]): Promise<void> {
     if (!file) fail(`usage: highlights ${commands.highlights.usage}`)
     const source = file.endsWith('.draw') ? file.slice(0, -'.draw'.length) : file
     if (!isCompanionable(source))
-        fail(`highlights takes a PDF or an image (or its .draw sidecar): ${file}`)
+        fail(`highlights takes a PDF, an epub or an image (or its .draw sidecar): ${file}`)
     const sidecar = inkSidecarFor(source)
     const hasSidecar = fileExists(vault, sidecar)
     if (!hasSidecar && !fileExists(vault, source))
         throw createError('ENOENT', `highlights: no such file: ${source}`)
+    if (isEpubPath(source)) return epubHighlights(vault, source, sidecar, args)
 
     const rows: HighlightRow[] = []
     if (hasSidecar) {
@@ -198,8 +236,8 @@ async function listPdfs(vault: string): Promise<string[]> {
 export const commands: CommandMap = {
     highlights: {
         summary:
-            'List the text highlighted in a PDF, page by page (the PDF\'s own annotations, plus any still in its .draw sidecar)',
-        usage: '<file.pdf> [--json]',
+            'List the text highlighted in a PDF, page by page (the PDF\'s own annotations, plus any still in its .draw sidecar), or the marks in an epub by chapter',
+        usage: '<file.pdf|file.epub> [--json]',
         run: highlights,
     },
     'highlights migrate': {

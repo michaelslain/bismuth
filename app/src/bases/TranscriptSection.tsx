@@ -14,6 +14,8 @@ export type TranscriptSectionPage = {
     checks?: TranscriptCheck[]
     onApprove?: (line: string) => void
     crop?: (line: string) => JSX.Element | undefined
+    /** image `src` for this page's text (TranscriptPage's `resolveImage`) */
+    resolveImage?: (target: string) => string
 }
 
 export type TranscriptSectionProps = {
@@ -35,6 +37,7 @@ const TranscriptSection: Component<TranscriptSectionProps> = props => (
         checks={props.page.checks}
         onApprove={props.page.onApprove}
         crop={props.page.crop}
+        resolveImage={props.page.resolveImage}
         onSave={text => props.onSave(props.page.key, text)}
         ref={handle => {
             const key = props.page.key

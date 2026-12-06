@@ -2,14 +2,14 @@
 // The book view's page list model: which files a base's rows name, how a PDF expands into
 // leaves, and which leaves share a spread. Pure: no fs, so the app and the routes share it.
 
-import { binaryForCompanion, isImagePath, isPdfPath } from '../fileKinds'
+import { binaryForCompanion, isEpubPath, isImagePath, isPdfPath } from '../fileKinds'
 import { resolveProperty } from './query'
 import type { Row, ViewConfig } from './types'
 
-export type BookPageKind = 'image' | 'pdf'
+export type BookPageKind = 'image' | 'pdf' | 'epub'
 /** `file` is the vault-relative path of the page file; `rowIndex` indexes the rows passed in. */
 export type BookPageRef = { file: string; kind: BookPageKind; rowIndex: number }
-/** `pdfPage` is 1-based. */
+/** `pdfPage` is 1-based; for an epub leaf it is the chapter number. */
 export type BookLeaf = { ref: BookPageRef; pdfPage?: number }
 /** Leaf indices shown on each side of a spread. */
 export type Spread = { left?: number; right?: number }
@@ -28,6 +28,7 @@ function pathOf(value: unknown): string | null {
 export function kindOf(path: string): BookPageKind | null {
     if (isImagePath(path)) return 'image'
     if (isPdfPath(path)) return 'pdf'
+    if (isEpubPath(path)) return 'epub'
     return null
 }
 

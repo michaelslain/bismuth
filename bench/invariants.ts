@@ -255,8 +255,17 @@ const CHECKS = `(() => {
     for (const el of all) {
         if (!vis(el)) continue
         const b = el.getBoundingClientRect()
-        if (b.width > 0 && b.right > vw + 1) {
-            add('overflows-viewport-x', Math.round(b.right) + 'px > ' + vw + 'px', el)
+        if (!(b.width > 0 && b.right > vw + 1)) continue
+        // An ancestor that clips horizontally (overflow-x not visible, or paint containment) keeps
+        // the part past its edge inside it: that is content scrolling in its pane, not escaping.
+        let right = b.right
+        for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+            const s = getComputedStyle(a)
+            if (s.overflowX !== 'visible' || /paint|strict|content/.test(s.contain))
+                right = Math.min(right, a.getBoundingClientRect().right)
+        }
+        if (right > vw + 1) {
+            add('overflows-viewport-x', Math.round(right) + 'px > ' + vw + 'px', el)
             break // one per story is enough to act on; the rest are usually the same subtree
         }
     }

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
     EMPTY_FRONTMATTER,
+    frontmatterHasTags,
     joinCompanion,
     shouldWriteCompanionDoc,
     splitCompanion,
@@ -114,5 +115,19 @@ describe('shouldWriteCompanionDoc', () => {
         expect(
             shouldWriteCompanionDoc('just a body\n', EMPTY_FRONTMATTER, []),
         ).toBe(true)
+    })
+})
+
+describe('frontmatterHasTags', () => {
+    test('empty list, missing key and blank value are no tags', () => {
+        expect(frontmatterHasTags('---\ntags: []\n---\n')).toBe(false)
+        expect(frontmatterHasTags('---\ntranscribed: epub\n---\n')).toBe(false)
+        expect(frontmatterHasTags('')).toBe(false)
+        expect(frontmatterHasTags('---\ntags:\n---\n')).toBe(false)
+    })
+    test('flow, scalar and block lists are tags', () => {
+        expect(frontmatterHasTags('---\ntags: [a, b]\n---\n')).toBe(true)
+        expect(frontmatterHasTags('---\ntags: a\n---\n')).toBe(true)
+        expect(frontmatterHasTags('---\ntags:\n  - a\n---\n')).toBe(true)
     })
 })

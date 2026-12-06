@@ -404,6 +404,23 @@ describe('buildEditorContextText preview line', () => {
             'Viewing page 12 of 66 of slides/t13.pdf (scroll, 150% zoom)',
         )
     })
+    test('an epub names its chapter', () => {
+        const text = buildEditorContextText({
+            ...base,
+            activeFile: 'a/book.epub',
+            previewPage: {
+                path: 'a/book.epub',
+                kind: 'pdf',
+                page: 3,
+                pageCount: 12,
+                zoom: 1,
+                mode: 'text',
+                chapter: { index: 3, count: 12, title: 'Title' },
+            },
+        })
+        expect(text).toContain('chapter 3 of 12 (Title) of a/book.epub')
+        expect(text).not.toContain('page 3')
+    })
     test('an image names no page', () => {
         const text = buildEditorContextText({
             ...base,

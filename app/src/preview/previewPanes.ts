@@ -5,6 +5,8 @@
 // <editor-context> read it. Plain module state, no framework imports: readers want the freshest
 // value at call time, never reactivity.
 
+import { chapterLabel } from '../bases/bookNav'
+
 export type PreviewReadMode = 'scroll' | 'flip' | 'text' | 'side by side'
 
 export type PreviewPaneState = {
@@ -18,6 +20,8 @@ export type PreviewPaneState = {
     /** 1 = fit width (the readout's 100%). */
     zoom: number
     mode: PreviewReadMode
+    /** An epub (reported as kind 'pdf': it is paged text): the chapter in view (1-based `index`), the chapter count and its title. */
+    chapter?: { index: number; count: number; title: string }
 }
 
 export type PreviewPaneHandle = {
@@ -27,6 +31,28 @@ export type PreviewPaneHandle = {
     /** Jump to `zoom`, clamped. */
     zoomTo: (zoom: number) => void
     fit: () => void
+}
+
+/** The state an epub pane reports. An epub is paged text, so it reports kind 'pdf' with its chapter
+ *  as the page; it has no zoom. `leaf` is the reader's 0-based place (unknown until it reports),
+ *  `count` the chapters known so far, `title` the chapter's own title when the book names one. */
+export function epubPaneState(a: {
+    path: string
+    mode: PreviewReadMode
+    leaf: number | undefined
+    count: number
+    title: string | undefined
+}): PreviewPaneState {
+    const index = Math.min(Math.max((a.leaf ?? 0) + 1, 1), Math.max(a.count, 1))
+    return {
+        path: a.path,
+        kind: 'pdf',
+        page: index,
+        pageCount: a.count,
+        zoom: 1,
+        mode: a.mode,
+        chapter: { index, count: a.count, title: chapterLabel(index, a.title) },
+    }
 }
 
 const panes = new Map<string, PreviewPaneHandle>()
