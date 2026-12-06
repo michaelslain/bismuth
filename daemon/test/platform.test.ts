@@ -219,9 +219,35 @@ describe('unloadDaemon', () => {
             },
         }))
         const darwin = await freshPlatform('darwin')
+        const plist = join(mkdtempSync(join(tmpdir(), 'unload-')), 'config.plist')
+        writeFileSync(plist, '<plist/>')
+
+        expect(darwin.unloadDaemon(plist)).toEqual({ ok: true })
+        expect(calls).toEqual([['launchctl', 'unload', plist]])
+    })
+
+    test("macOS: no written plist → boots out the app's own agent by label", async () => {
+        const calls: unknown[][] = []
+        mock.module('node:child_process', () => ({
+            spawnSync: (cmd: string, args: string[]) => {
+                calls.push([cmd, ...args])
+                return {
+                    status: 0,
+                    stdout: Buffer.from(''),
+                    stderr: Buffer.from(''),
+                }
+            },
+        }))
+        const darwin = await freshPlatform('darwin')
 
         expect(darwin.unloadDaemon('/fake/config.plist')).toEqual({ ok: true })
-        expect(calls).toEqual([['launchctl', 'unload', '/fake/config.plist']])
+        expect(calls).toEqual([
+            [
+                'launchctl',
+                'bootout',
+                `gui/${process.getuid?.() ?? 0}/com.bismuth.daemon`,
+            ],
+        ])
     })
 
     test('macOS: launchctl unload fails → {ok: false} with an error naming the failure', async () => {

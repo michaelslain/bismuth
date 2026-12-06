@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run predmg:clean && bun run prebundle:relay && bun run build:bismuth-tools && bun run build && bun run build:core-sidecar && bun run build:daemon-sidecar && bun run build:notifier && bun run build:vision",
+    "beforeBuildCommand": "bun run predmg:clean && bun run prebundle:relay && bun run build:bismuth-tools && bun run build && bun run build:core-sidecar && bun run build:daemon-sidecar && bun run build:notifier && bun run build:service && bun run build:vision",
     "frontendDist": "../dist"
   },
   "app": {
@@ -44,6 +44,7 @@
     "externalBin": [
       "binaries/bismuth-core",
       "binaries/bismuth-notify",
+      "binaries/bismuth-service",
       "binaries/bismuth-vision"
     ],
     "resources": [
@@ -60,7 +61,10 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "files": {
+        "Library/LaunchAgents/com.bismuth.daemon.plist": "launchd/com.bismuth.daemon.plist"
+      }
     }
   }
 }

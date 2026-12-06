@@ -57,17 +57,22 @@ const commands = [
     { name: 'vite', command: 'vite', env: { VITE_OWNER_TOKEN: token } },
 ]
 
-// Tauri refuses to start while any externalBin is missing. bismuth-notify and bismuth-vision are
-// small enough to build on the spot (a few seconds of swiftc each), so a fresh checkout does not
-// fail on them.
-if (
-    native &&
-    !(
-        existsSync(binariesDir) &&
-        readdirSync(binariesDir).some(f => f.startsWith('bismuth-notify-'))
+// Tauri refuses to start while any externalBin is missing. bismuth-notify, bismuth-service and
+// bismuth-vision are small enough to build on the spot (a few seconds of swiftc each), so a fresh
+// checkout does not fail on them.
+for (const [prefix, script] of [
+    ['bismuth-notify-', 'scripts/build-notifier.ts'],
+    ['bismuth-service-', 'scripts/build-service.ts'],
+]) {
+    if (
+        native &&
+        !(
+            existsSync(binariesDir) &&
+            readdirSync(binariesDir).some(f => f.startsWith(prefix))
+        )
     )
-)
-    spawnSync('bun', ['run', 'scripts/build-notifier.ts'], { stdio: 'inherit' })
+        spawnSync('bun', ['run', script], { stdio: 'inherit' })
+}
 
 // Rebuilt too when main.swift is newer than the binary: an older helper rejects newer flags.
 const visionBin = existsSync(binariesDir)

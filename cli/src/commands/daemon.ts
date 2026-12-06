@@ -97,7 +97,7 @@ export const commands: CommandMap = {
     },
     'daemon stop': {
         summary:
-            "Stop the installed daemon service (launchctl unload / systemctl stop+disable) — it won't restart on its own",
+            "Stop the installed daemon service (launchctl unload or bootout / systemctl stop+disable) — it won't restart on its own",
         usage: '[--pretty]',
         run: args => {
             const result = unloadDaemon(daemonConfigPath())

@@ -12,23 +12,27 @@ bismuth daemon setup              # (re)register the service
 ## Restart, stop or repair the service
 
 - `bismuth daemon restart` restarts the running service without rewriting its definition: `launchctl kickstart -k` on macOS, `systemctl --user restart` on Linux. It needs the service to be installed.
-- `bismuth daemon stop` runs `launchctl unload` on macOS, or `systemctl --user stop` plus `disable` on Linux. The service stays stopped until something registers it again. The bundled app does that at every launch.
+- `bismuth daemon stop` runs `launchctl unload` on the plist, or `launchctl bootout gui/<uid>/com.bismuth.daemon` for the app's own agent, on macOS, or `systemctl --user stop` plus `disable` on Linux. The service stays stopped until something registers it again. The bundled app does that at every launch.
 - `bismuth daemon setup` and `bismuth daemon update` both run the idempotent installer. `daemon install` only prints the install status.
 
 `stop` and `restart` print `{ "ok": true }` or `{ "ok": false, "error": "…" }` and exit non-zero on failure. On Linux, `stop` reports `ok` only when both `stop` and `disable` succeed; `setup` and `update` print `{ "ok", "binPath" }` plus `error` on failure. The full flags are in the [CLI reference](../cli/reference.md#daemon).
+
+## How the daemon shows up in macOS
+
+An app installed in `/Applications` or `~/Applications` registers the daemon as its own background item, so macOS shows it as **Bismuth**, with the app's icon, in System Settings → General → Login Items & Extensions and in the "Background Items Added" notice. Turning Bismuth off there stops the daemon, and the app leaves it off at every launch until you turn it back on. Any other macOS install (a copied daemon, a build outside `/Applications`) uses a plist in `~/Library/LaunchAgents`, which macOS lists as `bismuth-daemon`.
 
 ## Where the service files and logs are
 
 | Item | macOS (launchd) | Linux (systemd) |
 |---|---|---|
 | Service id | `com.bismuth.daemon` | `bismuth-daemon` |
-| Definition | `~/Library/LaunchAgents/com.bismuth.daemon.plist` | `~/.config/systemd/user/bismuth-daemon.service` |
+| Definition | `Bismuth.app/Contents/Library/LaunchAgents/com.bismuth.daemon.plist` for an installed app, else `~/Library/LaunchAgents/com.bismuth.daemon.plist` | `~/.config/systemd/user/bismuth-daemon.service` |
 | Restart policy | `RunAtLoad` and `KeepAlive` | `Restart=always`, `RestartSec=5` |
 | Output | `~/.bismuth/daemon/logs/bismuth-daemon.stdout.log` and `.stderr.log` | the same files |
 
 Every line the daemon prints to those files opens with its ISO-8601 UTC time, and a cron or process line names its vault: `[cron:<daemon name>] "<cron>" finished failed in 6s — <reason>`. Warnings that the runtime prints on its own, without going through the daemon's console, carry no time.
 
-The binary is `~/.bismuth/bin/bismuth-daemon` (override: `BISMUTH_DAEMON_BIN`). The service's `PATH` is the launch `PATH` with `/usr/local/bin`, `/opt/homebrew/bin`, `~/.bismuth/bin`, `~/.bun/bin` and `~/.local/bin` appended, so crons find the `bismuth` command even though launchd starts the service with a minimal `PATH`. Every session the daemon starts gets the same widened `PATH`.
+The binary is `~/.bismuth/bin/bismuth-daemon` (override: `BISMUTH_DAEMON_BIN`); the app's own agent runs the same file from inside the bundle. The service's `PATH` is the launch `PATH` with `/usr/local/bin`, `/opt/homebrew/bin`, `~/.bismuth/bin`, `~/.bun/bin` and `~/.local/bin` appended, so crons find the `bismuth` command even though launchd starts the service with a minimal `PATH`. Every session the daemon starts gets the same widened `PATH`.
 
 ## Daemon timing
 
@@ -50,7 +54,25 @@ On every launch the bundled app runs `installDaemonFromBundle()` (`core/src/daem
 1. Compares the staged binary's size and modification time to the marker `~/.bismuth/.daemon-installed`, and places the binary only when they differ or the placement is wrong. On macOS, for an app in `/Applications` or `~/Applications`, `~/.bismuth/bin/bismuth-daemon` is a symlink to the staged binary inside the app bundle, so macOS privacy prompts and grants belong to Bismuth (`linksDaemon`); from anywhere else, and on Linux, it is a copy. Placing it deletes the daemon's `daemon.bin-sig`, so the next step restarts the daemon onto what was placed. Either is built at a temp name and renamed over the old one, because a direct write to a running binary fails with `ETXTBSY` on Linux; the old process keeps its inode until the next restart.
 2. Runs `<bin> --ensure-installed` as an asynchronous child with a 30 s limit, killed when it runs past it. Core keeps answering requests and signals while it runs, since a reload waits on `launchctl` to stop the running daemon.
 
-`--ensure-installed` renders the service definition and chooses an action. With no definition on disk it installs and loads one. With a changed definition it reloads. With an identical definition it reloads only if the daemon is not running, or if `~/.bismuth/bin/bismuth-daemon` differs from the binary the running daemon started from (its size and modification time, which the daemon writes to `daemon.bin-sig` at boot; a missing file counts as different). A healthy, current service is left alone, so opening the app never interrupts a running cron, and an update still restarts the daemon onto the new code. `<bin> --status` prints `{ "installed", "running", "label" }`, where `running` means the pid in `daemon.pid` is alive; core reads it the same way, asynchronously with a 5 s limit. Every install function is best-effort and never throws, so a failed install cannot block the app.
+`--ensure-installed` registers the app's own agent when the daemon binary resolves into an app bundle that carries `Contents/MacOS/bismuth-service` and the bundled plist; see [App agent](#app-agent). Otherwise it renders the service definition and chooses an action. With no definition on disk it installs and loads one. With a changed definition it reloads. With an identical definition it reloads only if the daemon is not running, or if `~/.bismuth/bin/bismuth-daemon` differs from the binary the running daemon started from (its size and modification time, which the daemon writes to `daemon.bin-sig` at boot; a missing file counts as different). A healthy, current service is left alone, so opening the app never interrupts a running cron, and an update still restarts the daemon onto the new code. `<bin> --status` prints `{ "installed", "running", "label" }`, where `running` means the pid in `daemon.pid` is alive; core reads it the same way, asynchronously with a 5 s limit. Every install function is best-effort and never throws, so a failed install cannot block the app.
+
+### App agent
+
+The bundled plist (`app/src-tauri/launchd/com.bismuth.daemon.plist`, placed by `bundle.macOS.files` in `tauri.conf.json`) names the daemon by `BundleProgram`, lists `com.bismuth.app` in `AssociatedBundleIdentifiers`, and sets `BISMUTH_DAEMON_AGENT=app`. `bismuth-service`, a Swift `externalBin` (`app/src-tauri/service/main.swift`), registers it with `SMAppService.agent`. A process in `Contents/MacOS` resolves its main bundle to the app, so macOS files the agent under the app. The helper's embedded `Info.plist` carries the app's bundle id, as `bismuth-notify`'s does. It prints the agent's status as `enabled`, `not-registered`, `requires-approval` (turned off in Login Items) or `not-found`.
+
+`ensureAppAgent` in `daemon/src/daemon/index.ts` picks one action with `planAppAgent` (`daemon/src/lib/appAgent.ts`):
+
+| State | Action |
+|---|---|
+| `~/Library/LaunchAgents/com.bismuth.daemon.plist` exists | `launchctl unload` it, delete it, register the agent |
+| status `requires-approval` | nothing; the user's choice stands |
+| status anything but `enabled` | register |
+| `enabled`, the daemon is down, its binary changed, or its `PATH` changed | `launchctl kickstart -k gui/<uid>/com.bismuth.daemon` |
+| `enabled` and current | nothing |
+
+A bundled plist is static, so the per-machine parts a written plist carries are applied by the daemon. `--ensure-installed` writes the widened `PATH` to `~/.bismuth/daemon/daemon.path`. A daemon started with `BISMUTH_DAEMON_AGENT=app` runs `adoptAgentEnv` first: it changes to the machine directory, takes that `PATH`, and reopens file descriptors 1 and 2 onto the two log files, so its children's output lands there too.
+
+`BISMUTH_DAEMON_LABEL` replaces the service id `com.bismuth.daemon` for the daemon binary, so a probe of a built app can run its own service beside the installed one.
 
 ### Removal with the app
 
@@ -106,4 +128,4 @@ A crash or `SIGKILL` leaves `daemon.pid` behind. Liveness checks therefore send 
 
 Core reads `~/.bismuth/daemon/daemon.pid` and signals the pid (`isDaemonAlive` in `core/src/daemonState.ts`) to fill `running` in `GET /daemon/status` and the snapshot. The daemon page and `bismuth daemon status` use that. See [the overview](overview.md#how-the-app-reads-the-daemon).
 
-Source: `daemon/src/daemon/index.ts`, `daemon/src/lib/{config,platform,safeTick,stampConsole}.ts`, `core/src/{daemonInstall,daemonState}.ts`, `cli/src/commands/daemon.ts`
+Source: `daemon/src/daemon/index.ts`, `daemon/src/lib/{appAgent,config,platform,safeTick,stampConsole}.ts`, `core/src/{daemonInstall,daemonState,serviceUnit}.ts`, `cli/src/commands/daemon.ts`, `app/src-tauri/service/main.swift`, `app/src-tauri/launchd/com.bismuth.daemon.plist`

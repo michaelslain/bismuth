@@ -1,5 +1,6 @@
 import { mkdir, writeFile, unlink } from 'node:fs/promises'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { reconcileSeeds } from './seeds.ts'
 import {
     startCronScheduler,
@@ -37,6 +38,14 @@ import { augmentPath } from '../lib/childEnv.ts'
 import { logActivity, retainActivityLogs } from '../lib/activityLog'
 import { safeTick } from '../lib/safeTick'
 import { appRemovalWatcher } from '../lib/appRemoval'
+import {
+    adoptAgentEnv,
+    agentPathFile,
+    appAgentPaths,
+    appOfDaemon,
+    planAppAgent,
+    runServiceHelper,
+} from '../lib/appAgent'
 import {
     MACHINE_DIR,
     MACHINE_PID_FILE,
@@ -251,6 +260,9 @@ async function reconcileVaults(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+    // Started from the app bundle's plist: take the PATH, working dir and log files a written
+    // plist would have set, before anything logs.
+    adoptAgentEnv(MACHINE_DIR, MACHINE_LOGS_DIR)
     stampConsole()
     await ensureDirs()
     await writePid()
@@ -299,24 +311,30 @@ async function main(): Promise<void> {
 }
 
 // ── CLI modes (invoked by core's install-on-boot) ───────────────────────────
-// `--ensure-installed`: (re)write the launchd/systemd service that runs THIS binary at its
-// stable installed path (~/.bismuth/bin/bismuth-daemon, via BISMUTH_DAEMON_BIN) and load it,
-// so the daemon keeps running while the app is closed. `--status`: report install + liveness.
+// `--ensure-installed`: install the service that keeps the daemon running while the app is closed.
+// A daemon linked into an installed Bismuth.app registers the bundle's own launchd agent
+// (ensureAppAgent); anything else (re)writes the launchd/systemd unit that runs THIS binary at its
+// stable installed path (~/.bismuth/bin/bismuth-daemon, via BISMUTH_DAEMON_BIN) and loads it. `--status`: report install + liveness.
 // Anything else runs the daemon loop (the service's normal launch).
 async function ensureInstalled(): Promise<void> {
     const bin = process.env.BISMUTH_DAEMON_BIN || process.execPath
     await mkdir(MACHINE_LOGS_DIR, { recursive: true })
+    // A Finder-launched GUI app inherits launchd's bare PATH (`/usr/bin:/bin:/usr/sbin:/sbin`) at
+    // install time; handing that straight to the service starves the daemon (and every cron worker
+    // it spawns) of the CLI's install dirs. Augment it so the service's PATH includes
+    // /usr/local/bin, /opt/homebrew/bin, and ~/.bismuth/bin — defense in depth alongside the
+    // per-worker env PATH in session.ts. See childEnv.ts (Bug #105).
+    const envPath = augmentPath(process.env.PATH)
+    const app = process.platform === 'darwin' ? appOfDaemon(bin) : null
+    const agent = app ? appAgentPaths(app) : null
+    if (agent && existsSync(agent.helper) && existsSync(agent.plist))
+        return ensureAppAgent(bin, agent.helper, envPath)
     const configPath = daemonConfigPath()
     const config = generateDaemonConfig({
         programArgs: [bin],
         logsDir: MACHINE_LOGS_DIR,
         workDir: MACHINE_DIR,
-        // A Finder-launched GUI app inherits launchd's bare PATH (`/usr/bin:/bin:/usr/sbin:/sbin`) at
-        // install time; baking that straight into the plist starves the daemon (and every cron worker
-        // it spawns) of the CLI's install dirs. Augment it so the plist's PATH includes /usr/local/bin,
-        // /opt/homebrew/bin, and ~/.bismuth/bin — defense in depth alongside the per-worker env PATH in
-        // session.ts. See childEnv.ts (Bug #105).
-        envPath: augmentPath(process.env.PATH),
+        envPath,
     })
     // Never bounce a healthy, already-correct service — see planEnsureInstalled. core runs this on
     // every app boot, so an unconditional unload/load meant opening Bismuth killed any in-flight
@@ -359,6 +377,79 @@ async function ensureInstalled(): Promise<void> {
 }
 
 /**
+ * `--ensure-installed` for an app in /Applications: register the bundle's own agent through
+ * bismuth-service (daemon/src/lib/appAgent.ts), after unloading and deleting the legacy plist an
+ * older build wrote. The PATH a written plist carried goes to daemon.path, which the agent reads
+ * at start; a changed PATH restarts it like a changed binary does.
+ */
+function ensureAppAgent(bin: string, helper: string, envPath: string): void {
+    const legacy = daemonConfigPath()
+    const pathFile = agentPathFile(MACHINE_DIR)
+    let recordedPath = ''
+    try {
+        recordedPath = readFileSync(pathFile, 'utf8').trim()
+    } catch {
+        /* first install */
+    }
+    if (recordedPath !== envPath) writeFileSync(pathFile, `${envPath}\n`)
+    let startedSig: string | null = null
+    try {
+        startedSig = readFileSync(MACHINE_BIN_SIG_FILE, 'utf8').trim()
+    } catch {
+        /* a daemon from before the signature file → treated as changed */
+    }
+    const status = runServiceHelper(helper, 'status')
+    const plan = planAppAgent({
+        legacyPresent: existsSync(legacy),
+        status: status.status,
+        running: isDaemonRunning(),
+        binaryChanged: startedSig !== binarySignature(bin),
+        pathChanged: recordedPath !== envPath,
+    })
+    if (plan === 'skip') {
+        console.log(
+            `[daemon] app agent already current and running — leaving it alone (${LAUNCHD_LABEL})`,
+        )
+        return
+    }
+    if (plan === 'blocked') {
+        console.log(
+            `[daemon] app agent is turned off in System Settings → Login Items — leaving it off (${LAUNCHD_LABEL})`,
+        )
+        return
+    }
+    if (plan === 'restart') {
+        const uid = process.getuid?.() ?? 0
+        const r = spawnSync('launchctl', [
+            'kickstart',
+            '-k',
+            `gui/${uid}/${LAUNCHD_LABEL}`,
+        ])
+        if (r.status !== 0) {
+            console.error(
+                `[daemon] install failed: launchctl kickstart failed: ${r.stderr?.toString()}`,
+            )
+            process.exit(1)
+        }
+        console.log(`[daemon] app agent restarted (${LAUNCHD_LABEL})`)
+        return
+    }
+    if (plan === 'migrate') {
+        // The legacy job holds the same label; it has to be gone before the agent can load.
+        spawnSync('launchctl', ['unload', legacy])
+        rmSync(legacy, { force: true })
+    }
+    const r = runServiceHelper(helper, 'register')
+    if (!r.ok) {
+        console.error(`[daemon] install failed: ${r.error}`)
+        process.exit(1)
+    }
+    console.log(
+        `[daemon] app agent ${plan === 'migrate' ? 'replaced the legacy plist' : 'registered'}: ${r.status} (${LAUNCHD_LABEL})`,
+    )
+}
+
+/**
  * Is a daemon process actually alive right now? Liveness, not mere presence: the pid file
  * survives a crash / SIGKILL (removePid only runs on graceful shutdown), so check the pid is
  * actually alive — matching how core's daemon.ts / daemonGraph.ts gate "running". Shared by
@@ -370,7 +461,14 @@ function isDaemonRunning(): boolean {
 }
 
 function printStatus(): void {
-    const installed = existsSync(daemonConfigPath())
+    const bin = process.env.BISMUTH_DAEMON_BIN || process.execPath
+    const app = process.platform === 'darwin' ? appOfDaemon(bin) : null
+    const helper = app ? appAgentPaths(app).helper : null
+    const installed =
+        existsSync(daemonConfigPath()) ||
+        (!!helper &&
+            existsSync(helper) &&
+            runServiceHelper(helper, 'status').status === 'enabled')
     console.log(
         JSON.stringify({
             installed,

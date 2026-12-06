@@ -1,7 +1,7 @@
 // The launchd / systemd user-service unit files Bismuth (and its predecessor, claude-bot) install.
 // Path derivation + a never-throwing remove, with the process runner injected so tests can record
 // the calls instead of touching a real service manager.
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnWithTimeout } from './agentBackends/spawnWithTimeout'
 
@@ -93,4 +93,57 @@ export async function removeServiceUnit(
         await run(['systemctl', '--user', 'daemon-reload'])
     }
     return warnings
+}
+
+/** The daemon as Bismuth.app's own launchd agent (daemon/src/lib/appAgent.ts) has no unit file
+ *  to delete: unregister it through the bundle's bismuth-service helper when the app is still
+ *  there, then boot the job out by label. darwin only; a no-op ([]) elsewhere or when nothing is
+ *  loaded. Never throws. */
+export async function removeAppAgent(opts: {
+    platform: NodeJS.Platform
+    uid: number
+    exec: Exec
+    /** <app>/Contents/MacOS/bismuth-service, or null when the app is gone. */
+    helper: string | null
+    label?: string
+}): Promise<string[]> {
+    if (opts.platform !== 'darwin') return []
+    const warnings: string[] = []
+    if (opts.helper && existsSync(opts.helper)) {
+        const r = await opts.exec([opts.helper, 'unregister'])
+        if (r.code !== 0)
+            warnings.push(
+                `${opts.helper} unregister failed: ${r.stderr.trim() || `exit ${r.code}`}`,
+            )
+    }
+    const target = `gui/${opts.uid}/${opts.label ?? BISMUTH_DAEMON_UNIT.launchdLabel}`
+    // `launchctl print` fails when no such job is loaded, which is the common case after
+    // unregister; only a loaded job is booted out.
+    if ((await opts.exec(['launchctl', 'print', target])).code === 0) {
+        const r = await opts.exec(['launchctl', 'bootout', target])
+        if (r.code !== 0)
+            warnings.push(
+                `launchctl bootout ${target} failed: ${r.stderr.trim() || `exit ${r.code}`}`,
+            )
+    }
+    return warnings
+}
+
+/** The app's bismuth-service helper: from the running app's path when there is one, else from the
+ *  app the installed daemon link points into. Null when neither names an app bundle. */
+export function appServiceHelper(
+    appPath: string | undefined,
+    daemonBin: string,
+): string | null {
+    let app = appPath ?? null
+    if (!app) {
+        try {
+            const real = realpathSync(daemonBin)
+            const at = real.indexOf('.app/Contents/')
+            if (at !== -1) app = real.slice(0, at + '.app'.length)
+        } catch {
+            /* no daemon link */
+        }
+    }
+    return app ? join(app, 'Contents', 'MacOS', 'bismuth-service') : null
 }

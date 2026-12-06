@@ -38,7 +38,9 @@ import {
 import { isBismuthOwnedPath } from './ownership'
 import {
     BISMUTH_DAEMON_UNIT,
+    appServiceHelper,
     defaultExec,
+    removeAppAgent,
     removeServiceUnit,
 } from './serviceUnit'
 
@@ -533,6 +535,18 @@ export async function uninstallBismuth(): Promise<{
             { platform: process.platform, home: homedir(), exec: defaultExec },
             BISMUTH_DAEMON_UNIT,
         )),
+    )
+    // A daemon registered as Bismuth.app's own agent runs from the bundle and has no unit file.
+    warnings.push(
+        ...(await removeAppAgent({
+            platform: process.platform,
+            uid: process.getuid?.() ?? 0,
+            exec: defaultExec,
+            helper: appServiceHelper(
+                process.env.BISMUTH_APP_PATH,
+                join(BISMUTH_HOME, 'bin', 'bismuth-daemon'),
+            ),
+        })),
     )
     for (const link of findOurLinks(LINK_DIRS, BISMUTH_HOME)) {
         try {

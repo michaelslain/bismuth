@@ -39,7 +39,7 @@ A Finder window may flash open and shut during the build. That is the dmg being 
 
 To build without the helper script, run `cd app && bun run tauri build`, then open `app/src-tauri/target/release/bundle/dmg/Bismuth_*.dmg`. This leaves both the dmg and the `.app` under `app/src-tauri/target/release/bundle/{dmg,macos}/`; delete the staged `macos/Bismuth.app` afterwards so Spotlight does not list a second copy. Re-running the build and dragging again replaces the installed app in place.
 
-The first launch opens an intro and a folder picker; see [Getting started](getting-started.md). To stay current, see [Self-update](self-update.md). To check an existing machine for leftovers from older builds, run `bismuth doctor` ([Doctor](doctor.md)). `bismuth uninstall` removes the machine-wide CLI symlink, the MCP registrations and `~/.bismuth`, and unloads the daemon's launchd or systemd service first; it leaves your vault alone.
+The first launch opens an intro and a folder picker; see [Getting started](getting-started.md). To stay current, see [Self-update](self-update.md). To check an existing machine for leftovers from older builds, run `bismuth doctor` ([Doctor](doctor.md)). `bismuth uninstall` removes the machine-wide CLI symlink, the MCP registrations and `~/.bismuth`, and unloads the daemon's launchd or systemd service first (unregistering the app's own agent on macOS); it leaves your vault alone.
 
 ## macOS folder permissions surviving updates
 
@@ -176,6 +176,8 @@ Three resources are staged next to the sidecar, and `lib.rs` passes their paths 
 | `resources/daemon` | `BISMUTH_DAEMON_BUNDLE` | `installDaemonFromBundle` places the daemon at `~/.bismuth/bin` (a link into the app, or a copy) and registers the launchd or systemd service |
 
 A second `externalBin`, `bismuth-notify`, is the daemon's desktop-notification helper. `app/scripts/build-notifier.ts` compiles `app/src-tauri/notifier/main.swift` with `swiftc` into `binaries/bismuth-notify-<target-triple>`; off macOS it writes a stub, because Tauri refuses to build while any `externalBin` is missing. `dev:app` builds it on the spot when it is absent. [Pages](../daemon/pages.md#desktop-notifications) covers how the daemon uses it.
+
+A third, `bismuth-service`, registers the daemon's launchd agent as Bismuth's own background item. `app/scripts/build-service.ts` compiles `app/src-tauri/service/main.swift` the same way, and `bundle.macOS.files` places the agent's plist at `Contents/Library/LaunchAgents/com.bismuth.daemon.plist`. [Lifecycle](../daemon/lifecycle.md#app-agent) covers how the daemon registers it.
 
 The daemon is a standalone service, not a Tauri child, because it must outlive the app to keep firing crons. It updates with the app, so there is no separate daemon updater.
 

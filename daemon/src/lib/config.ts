@@ -159,5 +159,8 @@ export const ACTIVITY_RETENTION_DAYS = 30
 
 // ── Platform service names ──────────────────────────────────────────────────
 
-export const LAUNCHD_LABEL = 'com.bismuth.daemon'
+/** BISMUTH_DAEMON_LABEL overrides it, like BISMUTH_DAEMON_DIR does the machine dir, so a probe of a
+ *  built app can run its own service beside the installed daemon without touching it. */
+export const LAUNCHD_LABEL =
+    process.env.BISMUTH_DAEMON_LABEL || 'com.bismuth.daemon'
 export const SYSTEMD_SERVICE_NAME = 'bismuth-daemon'

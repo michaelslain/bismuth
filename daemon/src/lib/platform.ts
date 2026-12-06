@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { notifierPointerPath } from '../../../core/src/notifierPointer.ts'
 import { spawnSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import {
     LAUNCHD_LABEL,
@@ -164,7 +164,13 @@ export function unloadDaemon(configPath: string): {
             }
         return { ok: true }
     }
-    const unload = spawnSync('launchctl', ['unload', configPath])
+    // No written plist: the daemon runs as the app bundle's agent (appAgent.ts), loaded by label.
+    const unload = existsSync(configPath)
+        ? spawnSync('launchctl', ['unload', configPath])
+        : spawnSync('launchctl', [
+              'bootout',
+              `gui/${process.getuid?.() ?? 0}/${LAUNCHD_LABEL}`,
+          ])
     if (unload.status !== 0)
         return {
             ok: false,
