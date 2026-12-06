@@ -103,8 +103,8 @@ const stoppedItem: AssistantItem = {
     stopped: true,
 }
 
-/** A reply the person stopped mid-sentence: it ends with a quiet `stopped` note above its footer,
- *  so an interrupted answer reads as interrupted. */
+/** A reply the person stopped mid-sentence: its one footer line leads with `stopped`
+ *  (`stopped // 2 turns`), so an interrupted answer reads as interrupted. */
 export const Stopped: Story = {
     render: () => (
         <div style={{ width: '760px' }}>
@@ -113,7 +113,8 @@ export const Stopped: Story = {
     ),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await expect(canvas.getByText('stopped')).toBeInTheDocument()
-        await expect(canvas.getByText('2 turns')).toBeInTheDocument()
+        await expect(
+            canvas.getByText('stopped // 2 turns'),
+        ).toBeInTheDocument()
     },
 }

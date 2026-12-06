@@ -1,10 +1,10 @@
 // app/src/chat/ChatAssistantTurn.tsx — ChatAssistantTurn.module.css is the ONLY importer.
 // One whole assistant turn: the persona's "you"-equivalent label, its parts (prose / thinking /
-// tool call / permission / question) in arrival order, and a muted footer once the turn's `result`
-// frame lands. Extracted verbatim in markup/behaviour from ChatView.tsx's local `AssistantTurn`
+// tool call / permission / question) in arrival order, and one muted footer line: `stopped` when the
+// person stopped the reply, then turns and cost once the turn's `result` frame lands. Extracted verbatim in markup/behaviour from ChatView.tsx's local `AssistantTurn`
 // closure + part-kind switch.
 import { createSignal, For, Show, type Component, type JSX } from 'solid-js'
-import { plural } from '../plural'
+import Text from '../ui/Text'
 import ChatTurnColumn from './ChatTurnColumn'
 import ChatTurnLabel from './ChatTurnLabel'
 import ChatTextBubble from './ChatTextBubble'
@@ -12,10 +12,10 @@ import ChatThinkingBlock from './ChatThinkingBlock'
 import ChatToolRow from './ChatToolRow'
 import ChatQuestionCard from './ChatQuestionCard'
 import ChatPermissionCard from './ChatPermissionCard'
-import ChatNote from './ChatNote'
 import type { AssistantItem } from './chatTranscriptLogic'
 import Collapsible from '../ui/Collapsible'
 import { chatTurnPreview } from './chatTurnPreview'
+import { turnFooterText } from './chatTurnFooter'
 import styles from './ChatAssistantTurn.module.css'
 
 export type ChatAssistantTurnProps = {
@@ -51,6 +51,8 @@ const ChatAssistantTurn: Component<ChatAssistantTurnProps> = props => {
             }
         return ''
     }
+    const footerText = () =>
+        turnFooterText(props.item.stopped, props.item.footer)
     return (
         <ChatTurnColumn class={`${styles['chat-msg']} ${props.class ?? ''}`}>
             <ChatTurnLabel
@@ -111,19 +113,14 @@ const ChatAssistantTurn: Component<ChatAssistantTurnProps> = props => {
                             )
                         }}
                     </For>
-                    <Show when={props.item.stopped}>
-                        <ChatNote icon="Info">stopped</ChatNote>
-                    </Show>
-                    <Show when={props.item.footer}>
-                        {f => (
-                            <div class={styles['chat-turn-footer']}>
-                                {plural(f().numTurns, 'turn')}
-                                <Show when={f().costUsd != null}>
-                                    {' '}
-                                    // ${f().costUsd!.toFixed(4)}
-                                </Show>
-                            </div>
-                        )}
+                    <Show when={footerText()}>
+                        <Text
+                            as="div"
+                            inherit
+                            class={styles['chat-turn-footer']}
+                        >
+                            {footerText()}
+                        </Text>
                     </Show>
                 </div>
             </Collapsible>

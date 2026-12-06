@@ -1,7 +1,7 @@
 // app/src/chat/chatToolFormat.test.ts
-// Asserts summarizeInput/prettyInput's existing outputs, unchanged by the move out of ChatView.tsx.
+// Asserts summarizeInput/prettyInput's outputs and describeCall's pick of a tool row's header text.
 import { describe, expect, test } from 'bun:test'
-import { prettyInput, summarizeInput } from './chatToolFormat'
+import { describeCall, prettyInput, summarizeInput } from './chatToolFormat'
 
 describe('summarizeInput', () => {
     test('null/undefined summarize to empty', () => {
@@ -70,5 +70,42 @@ describe('prettyInput', () => {
         const circular: Record<string, unknown> = {}
         circular.self = circular
         expect(prettyInput(circular)).toBe(String(circular))
+    })
+})
+
+describe('describeCall', () => {
+    test("a Bash call's description wins over its command", () => {
+        expect(
+            describeCall(
+                {
+                    command: 'bismuth settings get flags',
+                    description: 'Flag settings get output oddity for review',
+                },
+                'Bash',
+            ),
+        ).toBe('Flag settings get output oddity for review')
+    })
+
+    test('a call with no description falls back to its argument', () => {
+        expect(describeCall({ file_path: 'notes/a.md' }, 'Read')).toBe(
+            'notes/a.md',
+        )
+        expect(describeCall({ command: 'ls', description: '  ' }, 'Bash')).toBe(
+            'ls',
+        )
+    })
+
+    test("a description that repeats the row's label (an ACP title) yields to the argument", () => {
+        expect(
+            describeCall(
+                { command: 'ls -la', description: 'List files' },
+                'List files',
+            ),
+        ).toBe('ls -la')
+    })
+
+    test('non-object input summarizes as before', () => {
+        expect(describeCall('raw', 'X')).toBe('raw')
+        expect(describeCall(null, 'X')).toBe('')
     })
 })

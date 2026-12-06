@@ -201,8 +201,8 @@ describe('chat part wiring (source-text guard — see the note above for what th
         // The tool chip (120) and the permission card (160). The second is a PRE-EXISTING echo rather
         // than one this change introduced — driver.ts already named permissions by `title` — but it is
         // the same rule, so it is pinned the same way.
-        expect(linesWith(toolRow, 'chipSummary(')).toContain(
-            'chipSummary(summarizeInput(props.part.input), props.part.name, 120)',
+        expect(toolRow).toContain(
+            'chipSummary(\n            describeCall(props.part.input, props.part.name),\n            props.part.name,\n            120,\n        )',
         )
         expect(linesWith(permissionCard, 'chipSummary(')).toContain(
             'chipSummary(summarizeInput(props.part.input), props.part.toolName, 160)',

@@ -112,6 +112,7 @@ export const TOOL_CALL_ITEMS: readonly TurnItem[] = [
                 toolKind: 'execute',
                 input: {
                     command: 'bun test app/src/chat/ChatComposer.test.ts',
+                    description: 'Run the composer tests',
                 },
                 result: 'error: Cannot find module app/src/chat/ChatComposer.test.ts',
                 isError: true,

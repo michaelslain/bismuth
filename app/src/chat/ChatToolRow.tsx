@@ -1,6 +1,6 @@
 // app/src/chat/ChatToolRow.tsx — ChatToolRow.module.css is the ONLY importer.
-// A tool-call chip: icon + name + one-line argument summary + status mark, collapsed by default;
-// expands to the raw input (+ result, once it arrives). The collapse is `ui/Disclosure` (the
+// A tool-call chip: icon + name + the call's description (else its argument summary) + status
+// mark, collapsed by default; expands to the raw input (+ result, once it arrives). The collapse is `ui/Disclosure` (the
 // chevron leads, `aria-expanded` is set, the body hangs under the summary) — it used to be a
 // hand-rolled button with a Down/Right icon pair on the TRAILING edge, opposite the thinking block's
 // leading one. The summary/status layout follows the plan's Acceptance ("a tool row's status mark
@@ -11,7 +11,7 @@ import { Icon } from '../icons/Icon'
 import Text from '../ui/Text'
 import Disclosure from '../ui/Disclosure'
 import { chipSummary, clamp, pickToolIcon } from './chatToolIcon'
-import { prettyInput, summarizeInput } from './chatToolFormat'
+import { describeCall, prettyInput } from './chatToolFormat'
 import ChatStatusMark from './ChatStatusMark'
 import ChatToolInput from './ChatToolInput'
 import type { ToolPart } from './chatTranscriptLogic'
@@ -27,7 +27,11 @@ const ChatToolRow: Component<ChatToolRowProps> = props => {
     // chipSummary, not clamp: an argument-less ACP tool call's only input field is its title, which
     // is also this chip's label — see chatToolIcon.ts for why the dedup has to precede the clamp.
     const summary = () =>
-        chipSummary(summarizeInput(props.part.input), props.part.name, 120)
+        chipSummary(
+            describeCall(props.part.input, props.part.name),
+            props.part.name,
+            120,
+        )
     const icon = () => pickToolIcon(props.part.toolKind, props.part.name)
     return (
         <div

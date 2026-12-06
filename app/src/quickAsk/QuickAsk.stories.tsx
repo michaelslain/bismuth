@@ -310,9 +310,8 @@ export const ToolCalls: Story = {
         )),
     play: async () => {
         const body = within(document.body)
-        await expect(
-            body.getByText(/bun test app\/src\/chat\/ChatComposer\.test\.ts/),
-        ).toBeInTheDocument()
+        // A tool row reads the call's description; the raw command waits in the expanded input.
+        await expect(body.getByText('Run the composer tests')).toBeInTheDocument()
         await expect(body.getByRole('button', { name: 'apply' })).toBeDisabled()
     },
 }

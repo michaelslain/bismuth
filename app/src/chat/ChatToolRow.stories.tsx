@@ -1,5 +1,5 @@
-// Visual spec for <ChatToolRow> — a tool-call chip: icon + name + one-line argument summary +
-// status mark, collapsed by default. `Expandable`'s play() clicks the row and asserts the raw
+// Visual spec for <ChatToolRow> — a tool-call chip: icon + name + the call's description (else its
+// argument summary) + status mark, collapsed by default. `Expandable`'s play() clicks the row and asserts the raw
 // input pre appears, proving the collapse/expand behaviour (not just the closed-state render).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, within } from 'storybook/test'
@@ -67,6 +67,39 @@ export const ErrorState: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await expect(canvas.getByText('Bash')).toBeInTheDocument()
+    },
+}
+
+/** A Bash call the agent described: the row reads the description, and the raw command shows only
+ *  once the row is expanded. Click the row to see it. */
+export const Described: Story = {
+    render: () => (
+        <div style={{ width: '680px' }}>
+            <ChatToolRow
+                part={{
+                    ...okPart,
+                    id: 't4',
+                    name: 'Bash',
+                    toolKind: 'execute',
+                    input: {
+                        command: 'bismuth settings get flags --json | head -40',
+                        description: 'Flag settings get output oddity for review',
+                    },
+                    result: '{ "flags": [] }',
+                }}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(
+            canvas.getByText('Flag settings get output oddity for review'),
+        ).toBeInTheDocument()
+        await expect(canvas.queryByText(/bismuth settings get/)).toBeNull()
+        await userEvent.click(canvas.getByRole('button'))
+        await expect(
+            canvas.getByText(/bismuth settings get flags --json/),
+        ).toBeInTheDocument()
     },
 }
 

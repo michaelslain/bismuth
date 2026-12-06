@@ -101,8 +101,8 @@ export interface AssistantItem {
     parts: AssistantPart[]
     /** Set from the turn's `result` frame — a muted footer (turns + cost). */
     footer: { numTurns: number; costUsd: number | null } | null
-    /** The person stopped this reply; it ends with a `stopped` note. Output the backend had already
-     *  sent still lands here, so the note always closes the reply. */
+    /** The person stopped this reply; its footer line leads with `stopped`. Output the backend had
+     *  already sent still lands here, so the mark always closes the reply. */
     stopped?: boolean
 }
 /** A transient, non-error system notice (BUG #87) — confirms a client-side slash command actually
@@ -150,7 +150,7 @@ export function waitingTail(transcript: readonly TurnItem[]): number {
 }
 
 /** The reply that was running was stopped: it is marked (opening an empty one when nothing had come
- *  back yet) and ends with a `stopped` note, above any message still waiting. */
+ *  back yet) and its footer reads `stopped`, above any message still waiting. */
 export function markStopped(transcript: TurnItem[]): void {
     withAssistant(transcript, a => (a.stopped = true))
 }
