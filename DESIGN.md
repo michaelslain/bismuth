@@ -492,7 +492,9 @@ the accent. An outline appears only when it means something.
 - **Text button:** `[label]` — a lowercase `--fs-ui` label, untracked, with the brackets tight to
   the word and no space inside. No border, no fill, no horizontal padding: **the brackets are the
   edge.** The 24px height is an invisible hit area, so buttons still line up with rows. An icon
-  goes inside the brackets: `[✓ label]`. One size only.
+  goes inside the brackets: `[✓ label]`. One size only. A label never breaks across lines: in a
+  row that runs out of room, a wrapping row moves the whole button to the next line and a toolbar
+  shortens or drops it through its narrow-width ladder.
 - **Close is `[x]`:** every control that closes or dismisses a header, tab, pane, toast, list row
   or attachment is a `CloseButton`, a text button reading the letter `x`. Never an `IconButton`
   with the `X` icon, which renders bracketless. A modal footer keeps worded `[cancel]` and

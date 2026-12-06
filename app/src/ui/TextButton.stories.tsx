@@ -177,3 +177,45 @@ export const Quiet: Story = {
         expect(getComputedStyle(on, '::before').visibility).toBe('visible')
     },
 }
+
+/** Labels stay on one line in a row that runs out of room. A 150px wrapping row (the chat
+ *  permission card's `allow / allow always / deny`) moves a button that does not fit to the next
+ *  line whole; a 150px row that cannot wrap lets it run past the edge rather than break it. `play`
+ *  fails if any label breaks onto a second line inside its brackets: every button keeps the one
+ *  control height and its label's text sits on one line. */
+export const NarrowRows: Story = {
+    render: () => (
+        <div
+            style={{
+                display: 'flex',
+                'flex-direction': 'column',
+                gap: '24px',
+                width: '150px',
+            }}
+        >
+            <div
+                data-testid="wrapping"
+                style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '8px' }}
+            >
+                <TextButton primary>allow</TextButton>
+                <TextButton>allow always</TextButton>
+                <TextButton danger>deny</TextButton>
+            </div>
+            <div data-testid="squeezed" style={{ display: 'flex', gap: '8px' }}>
+                <TextButton>save draft</TextButton>
+                <TextButton>open in new tab</TextButton>
+            </div>
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        for (const btn of canvasElement.querySelectorAll('button')) {
+            const range = document.createRange()
+            range.selectNodeContents(btn)
+            const tops = [...range.getClientRects()]
+                .filter(r => r.width > 0.5)
+                .map(r => r.top)
+            expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(6)
+            expect(btn.scrollHeight).toBeLessThanOrEqual(btn.clientHeight + 1)
+        }
+    },
+}

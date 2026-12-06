@@ -83,6 +83,11 @@
   text-transform: none;
   font-size: var(--fs-ui);
   color: var(--fg);
+  /* A label is one unit. The box is a fixed --h-control tall, so a label that breaks onto two
+     lines overflows it while `[` and `]` stay centred beside the stack (`[allow / always]` in a
+     narrow chat pane). Unwrapped, the button's min-content width is the whole label, so a row that
+     runs out of room wraps or drops the button whole instead of breaking its words. */
+  white-space: nowrap;
 }
 .btn--text::before { content: '[' / ''; }
 .btn--text::after { content: ']' / ''; }
