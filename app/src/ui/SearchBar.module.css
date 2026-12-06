@@ -76,9 +76,9 @@
    never text size.
    compact: panels, popovers, find bars — --h-control tall, --fs-ui text.
    default: fields over --fs-body results (chat history) — --fs-body text, --sp-3 vertical padding.
-   large: palette + switcher — --fs-ui text like their rows, roomier padding, and the prompt glyph
-   takes the row icon's cell (1.2em wide, --sp-5 gap) with the same inset as the rows
-   (list --sp-4 + row --sp-5), so `>`/`/` sits on the icon column and the query on the label column. */
+   large: palette + switcher — --fs-ui text like their rows, roomier vertical padding, and the
+   prompt glyph takes the row icon's cell (1.2em wide, centred, --popover-row-gap after it) at the
+   rows' side inset (--popover-row-pad-x): `>` sits over the icons and the query on the label column. */
 .search-bar[data-size='compact'] {
     height: var(--h-control);
     font-size: var(--fs-ui);
@@ -98,7 +98,7 @@
 }
 
 .search-bar[data-size='large'] {
-    padding: var(--sp-4) calc(var(--sp-4) + var(--sp-5));
+    padding: var(--sp-4) var(--popover-row-pad-x);
     font-size: var(--fs-ui);
 }
 .search-bar[data-size='large'] .search-bar-lead,
@@ -107,6 +107,6 @@
 }
 .search-bar[data-size='large'] .search-bar-lead {
     width: 1.2em;
-    margin-right: var(--sp-5);
+    margin-right: var(--popover-row-gap);
     text-align: center;
 }

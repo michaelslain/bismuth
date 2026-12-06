@@ -637,7 +637,9 @@ the accent. An outline appears only when it means something.
   thing that still moves on focus; the underline itself follows the shared neutral rule above).
   The field is set in the same type size as the results under it; its three densities
   (`compact`/`default`/`large`) change padding, never text size, and in the palette and switcher
-  the prompt glyph sits on the rows' icon column.
+  the prompt glyph sits centred on the rows' icon column and the query starts on their label
+  column. Palette rows are menu cells: the menu gap at each side, the selected wash
+  edge to edge, no inset around the list.
 - **Settings-form field (`SettingsField`):** a row pairing a label column (`--text-muted`,
   `--fs-ui`, text only — no icon) with the control on the same row, keyed to one shared
   `--label-col` token so every field in a form starts its control at the same x, whether or not it

@@ -3,7 +3,7 @@
 // is its own in-window panel, not this Modal-wrapped shell — see SwitcherBar.stories.tsx).
 // Knows nothing about commands or files: callers hand it plain PaletteItems.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { userEvent, within } from 'storybook/test'
+import { expect, userEvent, within } from 'storybook/test'
 import { PaletteModal, type PaletteItem } from './PaletteModal'
 import { assertListboxStructure } from '../ui/_listboxAssertions'
 
@@ -86,8 +86,26 @@ export const RichRows: Story = {
             onClose={noop}
         />
     ),
-    play: ({ canvasElement }) =>
-        assertListboxStructure(canvasElement.ownerDocument.body),
+    play: ({ canvasElement }) => {
+        const body = canvasElement.ownerDocument.body
+        assertListboxStructure(body)
+        // Spacing is the menu cell's: the prompt glyph's cell is the icon's cell, the query starts
+        // on the label column, and the selected wash runs edge to edge.
+        const input = body.querySelector<HTMLInputElement>('input')!
+        const lead = input.previousElementSibling as HTMLElement
+        const list = body.querySelector<HTMLElement>('[role="listbox"]')!
+        const row = list.querySelector<HTMLElement>('[role="option"]')!
+        const icon = row.firstElementChild as HTMLElement
+        const label = [...row.querySelectorAll<HTMLElement>('span')].find(
+            s => s.textContent === 'Open Terminal',
+        )!
+        const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.5)
+        near(lead.getBoundingClientRect().left, icon.getBoundingClientRect().left)
+        near(input.getBoundingClientRect().left, label.getBoundingClientRect().left)
+        expect(getComputedStyle(lead).marginRight).toBe(getComputedStyle(row).columnGap)
+        near(row.getBoundingClientRect().left, list.getBoundingClientRect().left)
+        near(row.getBoundingClientRect().right, list.getBoundingClientRect().right)
+    },
 }
 
 /** Typed query — fuzzy-filtered rows with matched characters highlighted (`.palette-match`,

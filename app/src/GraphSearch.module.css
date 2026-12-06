@@ -45,8 +45,8 @@
 .graph-search-pick { display: contents; }
 
 /* Each result carries the same node glyph the field draws it with, so a row and its node read as
-   the same object — embedded-only, there is no bare-register version (there never was one). It rides
+   the same object, in both registers (GraphSearch.tsx renders it in each). It rides
    inside the PaletteRow's label; the selected row's wash/ink is PaletteRow's own (`data-selected`, a
    runtime hook, not a class), and the glyph follows it. The glyph is structure, so --faint at rest. */
-.graph-search[data-embedded] .graph-search-glyph { font-family: var(--ui-font-stack); color: var(--faint); display: inline-block; width: var(--cell-w); margin-right: var(--sp-3); text-align: center; }
-.graph-search[data-embedded] [data-selected] .graph-search-glyph { color: var(--accent); }
+.graph-search-glyph { font-family: var(--ui-font-stack); color: var(--faint); display: inline-block; width: var(--cell-w); margin-right: var(--sp-3); text-align: center; }
+.graph-search [data-selected] .graph-search-glyph { color: var(--accent); }

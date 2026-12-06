@@ -143,7 +143,7 @@ export const NoHoverFill: Story = {
     },
 }
 
-/** Row inset is 8px, the detail line reads --text-muted (not --faint), and the sublabel keeps its
+/** Row inset is the menu cell gap (`--popover-row-pad-x`, a popover row's), the detail line reads --text-muted (not --faint), and the sublabel keeps its
  *  far-edge placement even though ui/Label now composes ui/Text's `margin: 0`. */
 export const GeometryAndContrast: Story = {
     render: () => (
@@ -158,8 +158,14 @@ export const GeometryAndContrast: Story = {
     ),
     play: async ({ canvasElement }) => {
         const row = canvasElement.querySelector<HTMLElement>('[role="option"]')!
-        expect(getComputedStyle(row).paddingLeft).toBe('8px')
-        expect(getComputedStyle(row).paddingRight).toBe('8px')
+        // The menu gap resolves `1cap` in the row's own font, so the reference is measured inside it.
+        const inset = document.createElement('span')
+        inset.style.paddingLeft = 'var(--popover-row-pad-x)'
+        row.appendChild(inset)
+        const menuGap = getComputedStyle(inset).paddingLeft
+        inset.remove()
+        expect(getComputedStyle(row).paddingLeft).toBe(menuGap)
+        expect(getComputedStyle(row).paddingRight).toBe(menuGap)
         const probe = document.createElement('span')
         probe.style.color = 'var(--text-muted)'
         document.body.appendChild(probe)

@@ -2,4 +2,5 @@
    results list. Panel/search chrome lives in PaletteFrame.module.css (shared with
    ui/gallery/SymbolGallery.tsx); row anatomy lives in PaletteRow.module.css (shared with
    SwitcherBar.tsx). Moved verbatim from the former Palette.module.css. */
-.palette-list { overflow-y: auto; padding: var(--sp-4); }
+/* No inset: rows are menu cells, so the first meets the search rule and the wash runs edge to edge. */
+.palette-list { overflow-y: auto; padding: 0; }

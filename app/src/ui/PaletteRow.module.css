@@ -15,9 +15,10 @@
    a separate floating-menu family that keeps its own hover treatment. Two families, two stated
    intents: never let one drift into the other by cascade accident.
 
-   ROW INSET is `var(--sp-4)` (8px). Floating menu rows were 8px in the popover and 12px in the
-   palette and search results; both are "a floating menu row", so they take the popover's 8px,
-   which ui/popover/MenuRow measures.
+   ROW METRICS ARE THE MENU CELL's (global.css `--popover-*`): the side inset is `--popover-row-pad-x`
+   (the gap the letters get above and below in an 18px cell, so every gap around them is one
+   number) and icon-to-label is `--popover-row-gap`. The list around the rows adds no inset, so the
+   selected wash fills the cell edge to edge like a menu row's (PaletteModal, SwitcherBar).
 
    `:global(.switcher-list)` / SwitcherBar's own column gives the switcher's rows the same finish;
    the values below are the consolidated result of the old Palette.module.css base rule + its
@@ -25,8 +26,8 @@
 .palette-row {
   display: flex;
   align-items: center;
-  gap: var(--sp-5);
-  padding: 0 var(--sp-4);
+  gap: var(--popover-row-gap);
+  padding: 0 var(--popover-row-pad-x);
   min-height: var(--h-row);
   cursor: pointer;
   white-space: nowrap;

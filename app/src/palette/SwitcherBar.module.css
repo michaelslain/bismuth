@@ -67,9 +67,9 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* --sp-4 matches the command palette's list inset, so rows line up under SearchBar's large
-     prompt (whose underline is the divider — no border-top of our own). */
-  padding: var(--sp-4);
+  /* No inset, like the command palette's list: rows are menu cells and line up under SearchBar's
+     large prompt (whose underline is the divider — no border-top of our own). */
+  padding: 0;
 }
 
 /* #8 (unified search): content-match + AI result cards reuse the shared .sresult markup
