@@ -10,7 +10,7 @@
 // the brief calls out: the map's right-click menu offering the unplaced rows, and a pin's own menu.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createMemo, createSignal } from 'solid-js'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { Row } from '../../../core/src/bases/types'
 import { MapView } from './MapView'
 import { sampleBaseConfig, sampleViewResult } from '../ui/_baseFixtures'
@@ -171,9 +171,11 @@ export const PinMenuOpen: Story = {
                 clientY: 100,
             }),
         )
-        expect(await body.findByText('edit')).toBeVisible()
-        expect(await body.findByText('move pin')).toBeVisible()
-        expect(await body.findByText('remove pin')).toBeVisible()
+        // The menu fades in (--dur), so it reads as visible once that first frame has passed.
+        for (const label of ['edit', 'move pin', 'remove pin']) {
+            const row = await body.findByText(label)
+            await waitFor(() => expect(row).toBeVisible())
+        }
     },
 }
 

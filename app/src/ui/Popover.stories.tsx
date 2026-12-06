@@ -6,7 +6,9 @@
 // --surface-1): it used to be the translucent --pop-bg, which let the backdrop ghost through.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
+import { createSignal, Show } from 'solid-js'
 import Popover from './Popover'
+import TextButton from './TextButton'
 
 const meta = {
     title: 'UI/Popover',
@@ -187,5 +189,32 @@ export const Elevations: Story = {
         await expect(shadow('lift-start')).toBe(resolved(doc, 'box-shadow', '--lift-start'))
         await expect(shadow('lift')).not.toBe(shadow('lift-start'))
         await expect(shadow('flat')).toBe('none')
+    },
+}
+
+/** The surface's motion: the trigger toggles it, so it fades in (--dur, --ease) and fades out
+ *  faster (--dur-fast), the fade out played by an inert copy (ui/leaveGhost.ts) while the real
+ *  element is already gone. Fade only, no scale: menus measure their own box to place it. Off at
+ *  --motion-scale 0 and under reduced motion. */
+export const OpensAndCloses: Story = {
+    render: () => {
+        const [open, setOpen] = createSignal(false)
+        return (
+            <Backdrop>
+                <TextButton data-testid="toggle" onClick={() => setOpen(o => !o)}>
+                    {open() ? 'close menu' : 'open menu'}
+                </TextButton>
+                <Show when={open()}>
+                    <Popover tone="menu" elevation="lift" style={{ position: 'absolute', top: '64px', left: '32px' }}>
+                        <div style={{ padding: '4px 16px', 'font-family': 'var(--ui-font-stack)', 'font-size': 'var(--fs-ui)', 'line-height': 'var(--row-h)', color: 'var(--fg)' }}>
+                            rename
+                        </div>
+                        <div style={{ padding: '4px 16px', 'font-family': 'var(--ui-font-stack)', 'font-size': 'var(--fs-ui)', 'line-height': 'var(--row-h)', color: 'var(--fg)' }}>
+                            move to
+                        </div>
+                    </Popover>
+                </Show>
+            </Backdrop>
+        )
     },
 }

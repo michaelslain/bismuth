@@ -24,6 +24,7 @@ import { Portal } from 'solid-js/web'
 import { computeAnchorRect } from './anchorPosition'
 import { isDismissKey } from './widgetKeys'
 import styles from './AnchoredPopover.module.css'
+import { motionSurface } from './leaveGhost'
 
 export type AnchoredPopoverProps = {
     /** The element to anchor under (or above) — a getter so the caller can hand back
@@ -95,6 +96,7 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
     // portal has attached it and before the next paint (a timeout would race under load).
     function onPanelMount(el: HTMLDivElement): void {
         panelEl = el
+        motionSurface(el, { carrier: true, host: 'body' })
         queueMicrotask(reposition)
     }
 

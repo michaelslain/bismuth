@@ -602,7 +602,7 @@ the accent. An outline appears only when it means something.
 ### Tooltip
 - **One bubble names an icon-only control:** `TooltipHost`, mounted once per document, reads `data-tooltip="<text>"` from the element under the pointer or holding keyboard focus-visible. The text is the control's name as written: no case change, no tracking.
 - **Recipe:** `--fs-ui` text in `--fg` on `--bg`, a `--rule` hairline, square, `--lift`, padding `--sp-1` block and `--sp-3` inline, one line. Centred `--sp-2` under the control, above it when there is no room below, clamped inside the window. A control whose next row is a section heading (the model dialog's `[+ save]` over `connectors`) sets `tooltipSide="right"` (`data-tooltip-side`): the bubble opens `--sp-2` to its right, centred on its row, and falls back to below when the window has no room there.
-- **Timing:** `--dur-tooltip` after the pointer settles; moving straight onto another named control swaps the text with no new delay. Keyboard focus-visible shows it at once; mouse focus does not. It hides on leave, blur, Escape, press and scroll.
+- **Timing:** `--dur-tooltip` after the pointer settles, then a `--dur` fade in and a `--dur-fast` fade out; moving straight onto another named control swaps the text with no new delay. Keyboard focus-visible shows it at once; mouse focus does not. It hides on leave, blur, Escape, press and scroll.
 - **Inert:** fixed-positioned, `pointer-events: none`, `aria-hidden` (the control's `aria-label` already names it), so it never shifts layout, takes focus or intercepts a click. A disabled control shows it too.
 
 ### Chips
@@ -736,6 +736,7 @@ the last row adds `bottom`, a header types `bottom` as `=` and the first body ro
 - **Do** use the `//` separator in chrome, not `·`.
 - **Do** move with `--dur-fast` (80ms) / `--dur` (120ms) on `--ease` — the one exception is `--ease-spring` at `--dur-pop` (260ms), an overshooting entrance reserved for a control that springs out under the pointer (the panel edge chevron, `shell/EdgeHandle`), never an exit; a sent skill's wave (`ChatSkillWave`) crosses the chat page once on `--dur-emanate` (450ms); the only loops are the 1.1s
   caret blink, the 8s wordmark sheen, and the first-run intro's glyph-hero ambient loops (intro only, 12fps, paused when hidden or inactive, off under reduced motion).
+- **Do** let a floating surface open and close through its primitive. `Popover`, `Modal` (and the palette on it), `AnchoredPopover` and `TooltipHost` fade in on `--dur` and out on `--dur-fast`, both on `--ease`, and CodeMirror's completion list and hover cards fade in the same way. A fade only, never a scale or slide: menus, anchored panels and dialogs measure their own box in the frame they open. The fade out plays on an inert copy in a shadow root (`ui/leaveGhost.ts`) after the real element has left, so focus, Escape, outside clicks and DOM queries behave as without motion. A wrapper that animates itself in script sets `data-motion-surface="own"` so the Popover inside it does not fade twice (`quickAsk/QuickAsk.tsx`). Reduced motion or `--motion-scale: 0` turns it all off.
 
 ### Don't:
 - **Don't** write a hex, `rgb()` or named colour in a component stylesheet.

@@ -3,6 +3,7 @@ import { Portal } from 'solid-js/web'
 import styles from './Modal.module.css'
 import { isDismissKey } from './widgetKeys'
 import { createOutsidePress } from './outsidePress'
+import { motionSurface } from './leaveGhost'
 
 export type ModalProps = {
     onClose: () => void
@@ -80,9 +81,11 @@ const modalStack: symbol[] = []
  */
 function Modal(props: ModalProps) {
     let panelEl: HTMLDivElement | undefined
-    // Captured at mount, restored at cleanup: closing a dialog must put focus back where the user
-    // opened it from, or every close silently sends them to the top of the document.
-    let opener: HTMLElement | null = null
+    // Captured before the children render, restored at cleanup: closing a dialog must put focus
+    // back where the user opened it from, or every close silently sends them to the top of the
+    // document. Not in onMount: a body that focuses itself in its own onMount (the palette's search
+    // field) runs first, so onMount would record that field, which is gone on close.
+    const opener = document.activeElement as HTMLElement | null
 
     const focusables = () =>
         panelEl
@@ -148,7 +151,6 @@ function Modal(props: ModalProps) {
     let disposed = false
 
     onMount(() => {
-        opener = document.activeElement as HTMLElement | null
         modalStack.push(token)
         window.addEventListener('keydown', handleKey)
         // Initial focus: the first focusable inside the body (`[data-modal-body]`), in DOM order,
@@ -260,6 +262,7 @@ function Modal(props: ModalProps) {
         <Portal>
             <div
                 class={styles['ui-overlay']}
+                ref={el => motionSurface(el, { scrim: true, host: 'body' })}
                 // Press and click both on the backdrop itself: a text selection dragged out of an
                 // input and released over the backdrop fires its `click` here too (see outsidePress).
                 onPointerDown={e => backdropPress.down(e.target)}
@@ -289,6 +292,7 @@ function Modal(props: ModalProps) {
                     onClick={e => e.stopPropagation()}
                     ref={el => {
                         panelEl = el
+                        el.setAttribute('data-motion-surface', '')
                         props.panelRef?.(el)
                     }}
                 >

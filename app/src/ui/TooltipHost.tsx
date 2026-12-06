@@ -17,6 +17,7 @@ import { placeTooltip, type TooltipSide } from './tooltipPlacement'
 import { isDismissKey } from './widgetKeys'
 import Kbd from './ascii/Kbd'
 import { tooltipContent, type TooltipContent } from './tooltipContent'
+import { motionSurface } from './leaveGhost'
 import { settings } from '../settings'
 
 export type TooltipHostProps = {
@@ -201,7 +202,10 @@ const TooltipHost: Component<TooltipHostProps> = props => {
         <Show when={holder()}>
             <Portal>
                 <div
-                    ref={setBubble}
+                    ref={el => {
+                        motionSurface(el, { host: 'body' })
+                        setBubble(el)
+                    }}
                     class={props.class ? `${styles.bubble} ${props.class}` : styles.bubble}
                     classList={{ [styles.withKey]: !!content()?.combo && !!content()?.label }}
                     data-tooltip-bubble=""

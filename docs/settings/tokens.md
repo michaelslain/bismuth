@@ -364,8 +364,8 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | key | kind | default | what it paints |
 |---|---|---|---|
 | `motion-scale` | number | `1` | Multiplies every CSS transition and animation duration; 0 turns CSS motion off. Not scaled: cursor-blink, cursor-glide and the graph renderer's own morph timings. |
-| `dur-fast` | duration | `calc(80ms * var(--motion-scale))` | Fast transitions: hover, press. |
-| `dur` | duration | `calc(120ms * var(--motion-scale))` | Standard transitions. |
+| `dur-fast` | duration | `calc(80ms * var(--motion-scale))` | Fast transitions: hover, press, a popover, menu, dialog or tooltip closing. |
+| `dur` | duration | `calc(120ms * var(--motion-scale))` | Standard transitions: a popover, menu, dialog, the command palette or a tooltip opening. |
 | `dur-grow` | duration | `calc(140ms * var(--motion-scale))` | A surface growing into another: a daemon-page box opening to fill the page. |
 | `dur-pop` | duration | `calc(260ms * var(--motion-scale))` | Popovers and larger movements. |
 | `dur-emanate` | duration | `calc(450ms * var(--motion-scale))` | A one-shot cue that spreads from its source across a page and clears: the wave a sent skill sends across the chat. |

@@ -820,6 +820,30 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monas
   .bismuth-word, .cm-bismuth { animation: none; }
 }
 
+/* ── Floating-surface motion. Popovers, menus, dialogs, the palette and tooltips fade in on --dur
+   and out on --dur-fast. A fade only: menus, anchored panels and dialogs measure their own box to
+   place it in the frame they open, and a scale or slide would hand them the wrong size. The hooks
+   are data attributes stamped by ui/leaveGhost.ts (`motionSurface`); the fade out runs on an inert
+   clone that file puts in a shadow root after the real element is gone, and the root adopts this
+   sheet, so these rules style DOM no module can own. `:where()` keeps them at zero specificity: a
+   surface's own `animation` wins. A surface that is the direct child of a `carrier`
+   (AnchoredPopover's panel), of an `own` wrapper (QuickAsk, which animates itself) or of a scrim
+   (a dialog's panel) opens with it, so it does not fade twice. */
+@keyframes surface-in { from { opacity: 0; } }
+@keyframes surface-out { to { opacity: 0; } }
+:where([data-motion-surface], [data-motion-scrim]) { animation: surface-in var(--dur) var(--ease) both; }
+:where([data-motion-surface='carrier'], [data-motion-surface='own'], [data-motion-scrim]) > :where([data-motion-surface]) { animation: none; }
+:where([data-motion-surface='own']) { animation: none; }
+:where([data-motion-ghost]) { pointer-events: none; animation: surface-out var(--dur-fast) var(--ease) both; }
+/* CodeMirror's own pop-ups (third-party DOM, so global): the completion list and a hover card
+   holding a .bismuth-popover (the YAML quick-fix) fade in the same way. Only in: CodeMirror removes
+   them itself, so they leave at once. The completion info panel is left out, since CodeMirror
+   rebuilds it for every selected row and it would blink as the selection moves. */
+:where(.cm-tooltip-autocomplete, .cm-tooltip:has(> .bismuth-popover)) { animation: surface-in var(--dur) var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  :where([data-motion-surface], [data-motion-scrim], .cm-tooltip-autocomplete, .cm-tooltip:has(> .bismuth-popover)) { animation: none; }
+}
+
 /* EMBEDDED ```query blocks (editor/queryBlock.ts sets .bismuth-query-block) render a base view INSIDE
    a note, so their text follows the NOTE prose size — everything in a note is one size. Scoped to this
    wrapper: a FULL-PANE base is a standalone data grid and keeps the --fs-ui chrome size. Element

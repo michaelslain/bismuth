@@ -1,5 +1,6 @@
 import type { Component, JSX } from 'solid-js'
 import styles from './Popover.module.css'
+import { motionSurface } from './leaveGhost'
 
 export type PopoverProps = {
     class?: string
@@ -49,7 +50,10 @@ const Popover: Component<PopoverProps> = props => {
               : styles.lift
     return (
         <div
-            ref={props.ref}
+            ref={el => {
+                motionSurface(el)
+                props.ref?.(el)
+            }}
             class={`${styles['asc-popover']} ${toneClass()} ${elevationClass()}${props.class ? ` ${props.class}` : ''}`}
             style={props.style}
             data-popover=""

@@ -378,6 +378,7 @@ const QuickAsk: Component<QuickAskProps> = props => {
                 }}
                 data-chat-surface=""
                 data-quick-ask=""
+                data-motion-surface="own"
                 data-quick-ask-placement={placement()}
                 data-chat-drop={props.chatId}
                 role="dialog"

@@ -280,7 +280,8 @@ export const ColorPickerOpen: Story = {
 
         await userEvent.click(dot)
         const panel = await body.findByTestId('category-palette')
-        expect(panel).toBeVisible()
+        // The panel fades in (--dur): visible once that first frame has passed.
+        await waitFor(() => expect(panel).toBeVisible())
         // Anchored BELOW the trigger: the panel's top sits at/after the trigger's own bottom
         // edge — never overlapping or above it.
         const dotRect = dot.getBoundingClientRect()
@@ -288,7 +289,7 @@ export const ColorPickerOpen: Story = {
         expect(panelRect.top).toBeGreaterThanOrEqual(dotRect.bottom)
 
         const auto = await body.findByRole('button', { name: 'auto' })
-        expect(auto).toBeVisible()
+        await waitFor(() => expect(auto).toBeVisible())
         expect(auto).toHaveAttribute('aria-pressed', 'true')
         const swatches = PALETTE_NAMES.map(name => {
             const el = body.getByRole('button', { name })
@@ -379,7 +380,7 @@ export const ColorPickerOpenThirdColumn: Story = {
         expect(dots.length).toBeGreaterThanOrEqual(3)
         await userEvent.click(dots[2]!)
         const auto = await body.findByRole('button', { name: 'auto' })
-        expect(auto).toBeVisible()
+        await waitFor(() => expect(auto).toBeVisible())
     },
 }
 
