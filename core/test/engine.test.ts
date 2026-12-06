@@ -193,3 +193,14 @@ test('no graph.exclude leaves the graph as it was', async () => {
     expect(g.nodes.map(n => n.id).sort()).toEqual(['a', 'b'])
     expect(g.edges).toHaveLength(1)
 })
+
+test('a memory dir that does not exist yet yields the vault graph, not an error', async () => {
+    const vault = tempDir('bismuth-eng-nomem-')
+    await writeNote(vault, 'a.md', 'links [[b]]')
+    await writeNote(vault, 'b.md', '# B')
+    // The daemon is on but has not written its first memory: the folder is absent.
+    const g = await buildGraph(vault, `${vault}/.daemon/memory`)
+
+    expect(g.nodes.map(n => n.id).sort()).toEqual(['a', 'b'])
+    expect(g.nodes.some(n => n.id.startsWith('mem:'))).toBe(false)
+})

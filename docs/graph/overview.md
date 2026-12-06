@@ -44,7 +44,7 @@ A vault's first graph appears at a rough placement within a second, and the stat
 
 ## The three brains
 
-The graph draws up to two sources, called brains. The 2nd brain is your vault: notes, tags and the links between them. The 3rd brain is the daemon's memory graph at `<vault>/.daemon/memory`. The `both` mode draws the union, joined by `about` edges from a memory to the vault note it links.
+The graph draws up to two sources, called brains. The 2nd brain is your vault: notes, tags and the links between them. The 3rd brain is the daemon's memory graph at `<vault>/.daemon/memory`. Until the daemon writes its first memory that folder does not exist, and the graph draws the vault alone. The `both` mode draws the union, joined by `about` edges from a memory to the vault note it links.
 
 | Mode | Shows |
 |---|---|

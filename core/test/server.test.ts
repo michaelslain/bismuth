@@ -130,6 +130,37 @@ test('GET /graph returns the merged brain graph', async () => {
     }
 })
 
+test('GET /graph loads when the daemon is on but its memory folder does not exist yet', async () => {
+    const { vault, memory } = await makeSampleVault()
+    await writeNote(vault, '.settings', 'daemon:\n  enabled: true\n')
+    const memDir = join(vault, '.daemon', 'memory')
+    const builds = spyOn(engine, 'buildGraph')
+    const server = createServer({ vault, memory, port: 0 })
+    const base = `http://localhost:${server.port}`
+    try {
+        // appConfig loads async at boot: poll until a build has asked for the memory brain,
+        // then the answer to that build must still be the vault graph.
+        const res = await until(
+            async () => {
+                const r = await fetch(`${base}/graph`)
+                return { status: r.status, body: await r.text() }
+            },
+            r =>
+                r.status !== 200 ||
+                builds.mock.calls.some(c => c[1] === memDir),
+        )
+        expect(builds.mock.calls.some(c => c[1] === memDir)).toBe(true)
+        expect(existsSync(memDir)).toBe(false)
+        expect(res.status).toBe(200)
+        const ids = JSON.parse(res.body).nodes.map((n: any) => n.id)
+        expect(ids).toContain('internship')
+        expect(ids.some((id: string) => id.startsWith('mem:'))).toBe(false)
+    } finally {
+        builds.mockRestore()
+        server.stop(true)
+    }
+}, 20000)
+
 test('GET /config returns the launch vault and memory paths', async () => {
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })

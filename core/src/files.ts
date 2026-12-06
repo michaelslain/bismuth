@@ -119,12 +119,19 @@ async function scanVault(
     opts: { onlyFiles?: boolean } = {},
 ): Promise<string[]> {
     const out: string[] = []
-    for await (const rel of new Bun.Glob(pattern).scan({
-        cwd: root,
-        dot: false,
-        ...opts,
-    }))
-        out.push(rel)
+    // Bun's glob throws ENOENT when its cwd is absent. A root that does not exist yet (the
+    // daemon's memory dir before its first write) holds no files, so it lists as empty.
+    try {
+        for await (const rel of new Bun.Glob(pattern).scan({
+            cwd: root,
+            dot: false,
+            ...opts,
+        }))
+            out.push(rel)
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || existsSync(root))
+            throw e
+    }
     return out
 }
 

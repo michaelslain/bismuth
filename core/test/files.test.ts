@@ -763,3 +763,8 @@ test('appendBinary closes its file handle on both paths', async () => {
     }
     expect(readdirSync('/dev/fd').length).toBeLessThanOrEqual(before)
 })
+
+test('listMarkdown of a root that does not exist is empty, not ENOENT', async () => {
+    const dir = tempDir('bismuth-files-absent-')
+    expect(await listMarkdown(join(dir, 'not-yet'))).toEqual([])
+})
