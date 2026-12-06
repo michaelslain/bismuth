@@ -10,7 +10,7 @@ import FeedbackInterview from './FeedbackInterview'
 import type { FeedbackSendState } from './FeedbackDraftForm'
 import { EMPTY_DRAFT, latestDraftIn, type FeedbackDraft, type FeedbackMode } from './feedbackLogic'
 import { makeStubChatSession } from '../chat/_stubChatSession'
-import { INTERVIEW_DONE_ITEMS, INTERVIEW_ITEMS } from './_feedbackFixtures'
+import { INTERVIEW_DONE_ITEMS, INTERVIEW_ITEMS, SAVED_ERRORS } from './_feedbackFixtures'
 
 const meta = {
     title: 'Feedback/FeedbackPage',
@@ -42,6 +42,7 @@ function Live(props: { mode?: FeedbackMode; started?: boolean; done?: boolean })
                 onMode={setMode}
                 draft={draft}
                 onDraft={p => setDraft(p)}
+                errors={SAVED_ERRORS}
                 state={state()}
                 onSend={() => {
                     setState({ kind: 'sending' })

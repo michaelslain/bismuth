@@ -421,7 +421,7 @@ Sends feedback to Bismuth's developer through the hosted relay. Headless. Refuse
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `feedback send` | `--title <t> --body <text> [--kind written\|interview] [--contact <email or handle>] [--pretty]` | Sends the feedback and prints `{sent, id}`. | no |
+| `feedback send` | `--title <t> --body <text> [--kind written\|interview] [--contact <email or handle>] [--attach-errors] [--pretty]` | Sends the feedback, with this machine's newest saved errors under `--attach-errors`, and prints `{sent, id, errors}`. | no |
 
 ## File commands
 

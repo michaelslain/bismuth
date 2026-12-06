@@ -5,10 +5,20 @@
 // a `{ ok: false, error, status }` result the caller turns into its own error.
 // The wire contract is feedbackContract.ts.
 import { platform } from 'node:os'
-import corePkg from '../package.json'
-import { FEEDBACK_LIMITS, type FeedbackPayload } from './feedbackContract'
+import { appBuild, buildLabel } from './appBuild'
+import {
+    FEEDBACK_ERROR_LIMITS,
+    FEEDBACK_LIMITS,
+    type FeedbackError,
+    type FeedbackPayload,
+} from './feedbackContract'
 
-export { FEEDBACK_LIMITS, type FeedbackKind, type FeedbackPayload } from './feedbackContract'
+export {
+    FEEDBACK_LIMITS,
+    type FeedbackError,
+    type FeedbackKind,
+    type FeedbackPayload,
+} from './feedbackContract'
 
 /** The deployed relay's `POST /feedback` URL. Empty until the service is deployed; the
  *  `BISMUTH_FEEDBACK_URL` env var overrides it (local testing against `bun run services/feedback`). */
@@ -24,8 +34,59 @@ export type FeedbackResult =
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v.trim() : undefined)
 
+const ERROR_KINDS = ['error', 'rejection', 'caught', 'server']
+
+/** Pure: narrow an `errors` list to what a report may attach, or say what is wrong with it. */
+export function validateFeedbackErrors(
+    x: unknown,
+): { ok: true; value: FeedbackError[] } | { ok: false; error: string } {
+    const L = FEEDBACK_ERROR_LIMITS
+    if (!Array.isArray(x)) return { ok: false, error: 'errors must be a list' }
+    if (x.length > L.count) return { ok: false, error: `at most ${L.count} errors can be attached` }
+    const out: FeedbackError[] = []
+    for (const [i, raw] of x.entries()) {
+        const at = `errors[${i}]`
+        if (!raw || typeof raw !== 'object') return { ok: false, error: `${at} must be an object` }
+        const e = raw as Record<string, unknown>
+        if (typeof e.ts !== 'string' || !e.ts || e.ts.length > L.field)
+            return { ok: false, error: `${at}.ts must be a time` }
+        if (!ERROR_KINDS.includes(e.kind as string))
+            return { ok: false, error: `${at}.kind is not an error kind` }
+        if (typeof e.message !== 'string' || !e.message.trim() || e.message.length > L.message)
+            return { ok: false, error: `${at}.message must be 1 to ${L.message} characters` }
+        const item: FeedbackError = {
+            ts: e.ts,
+            kind: e.kind as FeedbackError['kind'],
+            message: e.message,
+        }
+        for (const k of ['stack', 'source', 'where'] as const) {
+            const v = e[k]
+            if (v === undefined) continue
+            if (typeof v !== 'string' || v.length > L[k])
+                return { ok: false, error: `${at}.${k} must be at most ${L[k]} characters` }
+            if (v) item[k] = v
+        }
+        if (e.build !== undefined) {
+            const b = e.build as Record<string, unknown> | null
+            if (!b || typeof b !== 'object' || typeof b.version !== 'string' || !b.version)
+                return { ok: false, error: `${at}.build must name a version` }
+            const build: NonNullable<FeedbackError['build']> = { version: b.version }
+            for (const k of ['version', 'sha', 'builtAt'] as const) {
+                const v = b[k]
+                if (v === undefined) continue
+                if (typeof v !== 'string' || v.length > L.field)
+                    return { ok: false, error: `${at}.build.${k} must be at most ${L.field} characters` }
+                if (v) build[k] = v
+            }
+            item.build = build
+        }
+        out.push(item)
+    }
+    return { ok: true, value: out }
+}
+
 /** Pure: narrow untrusted input to a payload, or say what is wrong with it. Meta the caller did not
- *  supply is filled from this build (version + platform). */
+ *  supply is filled from this build (its stamp, appBuild.ts, and the platform). */
 export function validateFeedback(
     x: unknown,
 ): { ok: true; value: FeedbackPayload } | { ok: false; error: string } {
@@ -46,16 +107,29 @@ export function validateFeedback(
         return { ok: false, error: `contact is over ${FEEDBACK_LIMITS.contact} characters` }
     const rawMeta = (o.meta && typeof o.meta === 'object' ? o.meta : {}) as Record<string, unknown>
     const meta: NonNullable<FeedbackPayload['meta']> = {
-        appVersion: corePkg.version,
+        appVersion: buildLabel(appBuild()),
         platform: platform(),
     }
     for (const k of ['appVersion', 'platform', 'daemonName'] as const) {
         const v = str(rawMeta[k])
         if (v) meta[k] = v.slice(0, FEEDBACK_LIMITS.meta)
     }
+    let errors: FeedbackError[] = []
+    if (o.errors !== undefined) {
+        const ev = validateFeedbackErrors(o.errors)
+        if (!ev.ok) return ev
+        errors = ev.value
+    }
     return {
         ok: true,
-        value: { kind: o.kind, title, body, ...(contact ? { contact } : {}), meta },
+        value: {
+            kind: o.kind,
+            title,
+            body,
+            ...(contact ? { contact } : {}),
+            meta,
+            ...(errors.length ? { errors } : {}),
+        },
     }
 }
 

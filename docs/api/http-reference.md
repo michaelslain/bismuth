@@ -611,8 +611,9 @@ These routes act on the machine rather than the vault. They never invalidate vau
 | `POST /bismuth/install` | none | `{action, status, warnings}` | open; installs |
 | `GET /doctor` | none | A `DoctorReport` from a dry run. | owner only; none |
 | `POST /doctor/fix` | `{only?: string[]}` | The `DoctorReport` after repairs. | owner only; applies repairs |
-| `POST /feedback` | `{kind, title, body, contact?, meta?}` | `{id}` | owner only; sends the feedback to the hosted relay |
-| `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault. An invalid body is `400` |
+| `POST /feedback` | `{kind, title, body, contact?, meta?, errors?}` | `{id}` | owner only; sends the feedback to the hosted relay. `errors` are saved errors as `GET /feedback/errors` returns them |
+| `GET /feedback/errors` | | `{errors: [{ts, kind, message, stack?, source?, where?, build?}]}` | owner only; this machine's newest saved errors, newest first, without their vault, clipped to what a report may attach |
+| `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault and this build. An invalid body is `400` |
 | `GET /update/status` | none | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?}` | open; none |
 | `POST /update/apply` | `{reset?: true}` | The initial `UpdateProgress`. | open; starts a rebuild. `reset` is owner only |
 | `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?}` | open; none |

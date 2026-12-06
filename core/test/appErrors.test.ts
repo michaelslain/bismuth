@@ -5,6 +5,7 @@ import {
     KEEP_ENTRIES,
     MAX_BYTES,
     clearAppErrors,
+    feedbackErrors,
     parseAppErrorReport,
     readAppErrors,
     recordAppError,
@@ -63,6 +64,44 @@ describe('parseAppErrorReport', () => {
 })
 
 describe('the log', () => {
+    test('each entry names the build that hit it', () => {
+        const file = join(tempDir('app-errors-build-'), 'app-errors.jsonl')
+        recordAppError({ kind: 'error', message: 'one' }, new Date(), file)
+        recordServerError('GET /x', 'two', {}, file)
+        for (const e of readAppErrors({}, file)) {
+            expect(e.build?.version).toBeTruthy()
+            expect(e.build?.sha).toMatch(/^[0-9a-f]{12}$/)
+        }
+    })
+
+    test('feedbackErrors: newest first, capped, no vault, every field within the relay limits', () => {
+        const file = join(tempDir('app-errors-feedback-'), 'app-errors.jsonl')
+        for (let i = 0; i < 14; i++)
+            recordAppError(
+                {
+                    kind: 'error',
+                    message: `m${i} ` + 'x'.repeat(1500),
+                    stack: 's'.repeat(5000),
+                    where: 'preview: pdf',
+                    vault: '/Users/someone/vault',
+                },
+                new Date(Date.UTC(2026, 10, 1, 0, i)),
+                file,
+            )
+        const errs = feedbackErrors(file)
+        expect(errs).toHaveLength(10)
+        expect(errs[0].message.startsWith('m13 ')).toBe(true)
+        expect(errs[9].message.startsWith('m4 ')).toBe(true)
+        for (const e of errs) {
+            expect('vault' in e).toBe(false)
+            expect(e.message.length).toBeLessThanOrEqual(1000)
+            expect(e.stack!.length).toBeLessThanOrEqual(2000)
+            expect(e.build?.sha).toMatch(/^[0-9a-f]{12}$/)
+        }
+        expect(JSON.stringify(errs)).not.toContain('/Users/someone')
+        expect(feedbackErrors(join(tempDir('app-errors-none-'), 'none.jsonl'))).toEqual([])
+    })
+
     test('records, filters by time, vault and limit, and clears', () => {
         const file = join(tempDir('app-errors-'), 'logs', 'app-errors.jsonl')
         recordAppError(
@@ -198,6 +237,24 @@ describe('POST /app-errors', () => {
                 source: 'App.tsx:3:4',
                 vault,
             })
+        } finally {
+            server.stop(true)
+        }
+    })
+
+    test('GET /feedback/errors gives the owner the attachable errors, without their vault', async () => {
+        const vault = makeVault({ 'a.md': '# a\n' })
+        recordAppError({ kind: 'caught', message: 'older', vault }, new Date('2026-11-01T00:00:00Z'))
+        recordAppError({ kind: 'error', message: 'newer', vault }, new Date('2026-11-02T00:00:00Z'))
+        const server = createServer({ vault, port: 0 })
+        const url = `http://localhost:${server.port}/feedback/errors`
+        try {
+            expect((await fetch(url)).status).toBe(403)
+            const res = await fetch(url, { headers: { 'X-Bismuth-Token': TOKEN } })
+            expect(res.status).toBe(200)
+            const { errors } = (await res.json()) as { errors: { message: string }[] }
+            expect(errors.map(e => e.message)).toEqual(['newer', 'older'])
+            expect(JSON.stringify(errors)).not.toContain(vault)
         } finally {
             server.stop(true)
         }

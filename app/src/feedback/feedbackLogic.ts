@@ -2,13 +2,38 @@
 // Pure logic behind the feedback page (FeedbackPage.tsx): the interview's standing instruction and
 // opening turn, pulling the daemon's finished draft out of its reply, and whether a draft can be
 // sent. No framework imports, so it is unit-tested directly (feedbackLogic.test.ts).
-import { FEEDBACK_LIMITS } from '../../../core/src/feedbackContract'
+import { FEEDBACK_LIMITS, type FeedbackError } from '../../../core/src/feedbackContract'
 
 export type FeedbackMode = 'write' | 'interview'
 
-export type FeedbackDraft = { title: string; body: string; contact: string }
+export type FeedbackDraft = {
+    title: string
+    body: string
+    contact: string
+    /** Attach the device's recent saved errors. Off until the person ticks it. */
+    attachErrors: boolean
+}
 
-export const EMPTY_DRAFT: FeedbackDraft = { title: '', body: '', contact: '' }
+export const EMPTY_DRAFT: FeedbackDraft = { title: '', body: '', contact: '', attachErrors: false }
+
+/** Pure: one attached error as plain text, exactly as the relay's email prints it
+ *  (services/feedback/payload.ts formatError; feedbackLogic.test.ts pins the two together): a head
+ *  line (time, kind, build), the message, where, the source, the stack. */
+export function errorText(e: FeedbackError): string {
+    const build = e.build
+        ? [
+              e.build.version + (e.build.sha ? `+${e.build.sha}` : ''),
+              e.build.builtAt ? `built ${e.build.builtAt}` : '',
+          ]
+              .filter(Boolean)
+              .join(' ')
+        : 'build unknown'
+    const lines = [`${e.ts} // ${e.kind} // ${build}`, e.message]
+    if (e.where) lines.push(`where: ${e.where}`)
+    if (e.source) lines.push(`source: ${e.source}`)
+    if (e.stack) lines.push(e.stack)
+    return lines.join('\n')
+}
 
 /** The fence the interviewer wraps its finished draft in. */
 export const DRAFT_FENCE = 'feedback'
@@ -33,7 +58,7 @@ const FENCE_RE = new RegExp('```' + DRAFT_FENCE + '[^\\n]*\\n([\\s\\S]*?)```', '
 
 /** Pure: the LAST ```feedback fence in `text` as a draft, or null when there is none. A first line
  *  `title: …` becomes the title; without one the title is the body's first line. */
-export function extractDraft(text: string): Omit<FeedbackDraft, 'contact'> | null {
+export function extractDraft(text: string): Pick<FeedbackDraft, 'title' | 'body'> | null {
     let last: string | null = null
     for (const m of text.matchAll(FENCE_RE)) last = m[1]
     if (last === null) return null
@@ -67,7 +92,7 @@ type TranscriptLike = readonly {
 
 /** Pure: the newest draft the interviewer wrote — the last assistant turn holding a complete
  *  ```feedback fence — or null. A fence still streaming (no closing ```) does not count yet. */
-export function latestDraftIn(transcript: TranscriptLike): Omit<FeedbackDraft, 'contact'> | null {
+export function latestDraftIn(transcript: TranscriptLike): Pick<FeedbackDraft, 'title' | 'body'> | null {
     for (let i = transcript.length - 1; i >= 0; i--) {
         const item = transcript[i]
         if (item.role !== 'assistant' || !item.parts) continue

@@ -1,5 +1,5 @@
 /* app/src/feedback/FeedbackDraftForm.module.css — FeedbackDraftForm.tsx is the ONLY importer.
-   The fields stacked, then one footer row: the status line on the left, [ send ] on the right. */
+   The fields stacked, the attach-errors switch with its list, then one footer row: the status line on the left, [ send ] on the right. */
 
 .form {
     display: flex;
@@ -13,4 +13,11 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--sp-3);
+}
+
+.attach {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    min-width: 0;
 }

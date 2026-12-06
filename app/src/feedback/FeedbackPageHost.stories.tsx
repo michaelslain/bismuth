@@ -7,6 +7,7 @@ import type { JSX } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import FeedbackPageHost from './FeedbackPageHost'
+import { fakeSentFeedback } from '../ui/_fakeTransport'
 
 const meta = {
     title: 'Feedback/FeedbackPageHost',
@@ -41,6 +42,40 @@ export const SendWritten: Story = {
         await userEvent.type(body, 'Panning stutters in a big vault.')
         await userEvent.click(c.getByRole('button', { name: /send/ }))
         await waitFor(() => expect(c.getByText('sent // thank you')).toBeInTheDocument())
+        await expect(fakeSentFeedback()?.errors).toBeUndefined()
+    },
+}
+
+/** Tick attach recent errors, read them, send: the device's saved errors reach POST /feedback,
+ *  and write another turns the switch back off. */
+export const SendWithErrors: Story = {
+    render: () => (
+        <Frame>
+            <FeedbackPageHost noteNames={noNames} memoryNames={noNames} tagNames={noNames} />
+        </Frame>
+    ),
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const [title, body] = await waitFor(() => {
+            const boxes = c.getAllByRole('textbox')
+            expect(boxes.length).toBeGreaterThanOrEqual(2)
+            return boxes
+        })
+        await userEvent.type(title, 'PDF preview fails')
+        await userEvent.type(body, 'A scanned PDF will not open.')
+        await userEvent.click(await c.findByRole('switch', { name: /attach recent errors/ }))
+        await c.findByTestId('feedback-error-list')
+        await userEvent.click(c.getByRole('button', { name: /send/ }))
+        await waitFor(() => expect(c.getByText('sent // thank you')).toBeInTheDocument())
+        await expect(fakeSentFeedback()?.errors?.length).toBe(4)
+        await expect(fakeSentFeedback()?.errors?.[0].build?.sha).toBe('63d24c5b22fd')
+        await userEvent.click(c.getByRole('button', { name: /write another/ }))
+        await waitFor(() =>
+            expect(c.getByRole('switch', { name: /attach recent errors/ })).toHaveAttribute(
+                'aria-checked',
+                'false',
+            ),
+        )
     },
 }
 

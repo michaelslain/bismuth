@@ -5,12 +5,13 @@
  * caught and showed or swallowed (a failed preview, a failure toast), to `POST /app-errors`
  * (app/src/errorReport.ts, app/src/recordError.ts). Core adds every request it answered with a
  * 5xx (`server.ts`). Each lands as one JSON line in `~/.bismuth/logs/app-errors.jsonl`. The log is
- * machine-wide, so each entry names the vault its window had open. `bismuth errors` reads it,
+ * machine-wide, so each entry names the vault its window had open, and each names the build that hit
+ * it (appBuild.ts), so an error from a build older than its fix reads as fixed. `bismuth errors` reads it,
  * which is how a person or an agent finds out what broke.
  *
  * Appending a whole line per entry keeps concurrent windows from corrupting each other. Once the
- * file passes `MAX_BYTES` it is rewritten with its newest `KEEP_ENTRIES` lines, so a window that
- * throws in a loop cannot fill the disk. The reader never throws: a missing file or a malformed
+ * file passes `MAX_BYTES` it is rewritten with its newest lines, at most `KEEP_ENTRIES` and no more
+ * than fit in half of `MAX_BYTES`, so a window that throws in a loop cannot fill the disk. The reader never throws: a missing file or a malformed
  * line degrades to fewer entries.
  */
 import {
@@ -22,6 +23,8 @@ import {
 } from 'node:fs'
 import { dirname } from 'node:path'
 import { bismuthHome } from './bismuthHome'
+import { appBuild, type AppBuild } from './appBuild'
+import { FEEDBACK_ERROR_LIMITS, type FeedbackError } from './feedbackContract'
 
 /** `error` / `rejection`: thrown and nothing caught. `caught`: the app caught it and showed or
  *  swallowed it. `server`: core answered a request with a 5xx. */
@@ -41,6 +44,8 @@ export type AppErrorEntry = {
     where?: string
     /** The vault the reporting window had open. */
     vault?: string
+    /** The build that hit it (appBuild.ts). An entry logged before builds were stamped has none. */
+    build?: AppBuild
 }
 
 const MAX_MESSAGE = 2_000
@@ -55,6 +60,8 @@ export function appErrorsPath(): string {
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s)
+/** Like `clip`, but the result, ellipsis included, is at most `n` long (a limit the relay checks). */
+const fit = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
 /** Validate a report body from the window; null when it is not a report. */
 export function parseAppErrorReport(
@@ -86,6 +93,7 @@ export function recordAppError(
 ): AppErrorEntry {
     const entry: AppErrorEntry = { ts: now.toISOString(), ...report }
     if (!entry.vault) delete entry.vault
+    if (!entry.build) entry.build = appBuild()
     mkdirSync(dirname(file), { recursive: true })
     appendFileSync(file, JSON.stringify(entry) + '\n')
     let size = 0
@@ -96,7 +104,15 @@ export function recordAppError(
         const lines = readFileSync(file, 'utf8')
             .split('\n')
             .filter(l => l.trim())
-        writeFileSync(file, lines.slice(-KEEP_ENTRIES).join('\n') + '\n')
+            .slice(-KEEP_ENTRIES)
+        // Newest first, keep what fits in half the cap, so the next appends do not trim again.
+        let bytes = 0
+        let from = lines.length
+        while (from > 0 && bytes + Buffer.byteLength(lines[from - 1]) + 1 <= MAX_BYTES / 2) {
+            from--
+            bytes += Buffer.byteLength(lines[from]) + 1
+        }
+        writeFileSync(file, lines.slice(from).join('\n') + '\n')
     }
     return entry
 }
@@ -161,4 +177,30 @@ export function clearAppErrors(file: string = appErrorsPath()): number {
         writeFileSync(file, '')
     } catch {}
     return n
+}
+
+/** The newest saved errors as a feedback report attaches them (feedbackContract.ts): at most
+ *  `FEEDBACK_ERROR_LIMITS.count`, newest first, with no vault (a folder path names the person's
+ *  files) and each field clipped to the relay's limits. The feedback page shows exactly this list
+ *  before the person ticks it on, so what they read is what is sent. `file` is the test seam. */
+export function feedbackErrors(file: string = appErrorsPath()): FeedbackError[] {
+    const L = FEEDBACK_ERROR_LIMITS
+    return readAppErrors({ limit: L.count }, file)
+        .reverse()
+        .map(e => {
+            const out: FeedbackError = {
+                ts: e.ts,
+                kind: e.kind,
+                message: fit(e.message, L.message),
+            }
+            if (e.stack) out.stack = fit(e.stack, L.stack)
+            if (e.source) out.source = fit(e.source, L.source)
+            if (e.where) out.where = fit(e.where, L.where)
+            if (e.build?.version) {
+                out.build = { version: e.build.version.slice(0, L.field) }
+                if (e.build.sha) out.build.sha = e.build.sha.slice(0, L.field)
+                if (e.build.builtAt) out.build.builtAt = e.build.builtAt.slice(0, L.field)
+            }
+            return out
+        })
 }

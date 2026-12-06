@@ -12,6 +12,7 @@ import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import FeedbackDraftForm, { type FeedbackSendState } from './FeedbackDraftForm'
 import type { FeedbackDraft, FeedbackMode } from './feedbackLogic'
+import type { FeedbackError } from '../../../core/src/feedbackContract'
 import styles from './FeedbackPage.module.css'
 
 export type FeedbackInterviewView = 'chat' | 'review'
@@ -21,6 +22,8 @@ export type FeedbackPageProps = {
     onMode: (mode: FeedbackMode) => void
     draft: FeedbackDraft
     onDraft: (patch: Partial<FeedbackDraft>) => void
+    /** The device's saved errors a send can attach; empty hides the switch. */
+    errors: FeedbackError[]
     state: FeedbackSendState
     onSend: () => void
     onReset: () => void
@@ -41,6 +44,7 @@ const FeedbackPage: Component<FeedbackPageProps> = props => {
         <FeedbackDraftForm
             draft={props.draft}
             onDraft={props.onDraft}
+            errors={props.errors}
             state={props.state}
             onSend={props.onSend}
             onReset={props.onReset}

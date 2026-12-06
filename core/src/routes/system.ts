@@ -8,7 +8,7 @@ import {
     cancelUpdate,
 } from '../selfUpdate'
 import { submitFeedback } from '../feedback'
-import { parseAppErrorReport, recordAppError } from '../appErrors'
+import { feedbackErrors, parseAppErrorReport, recordAppError } from '../appErrors'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 
@@ -132,6 +132,11 @@ export default function systemRoutes(
             const r = await submitFeedback(await req.json().catch(() => null))
             return r.ok ? ok({ id: r.id }) : error(r.error, r.status)
         }),
+
+        // The saved errors a feedback report can attach (core/src/appErrors.ts feedbackErrors): the
+        // device's newest, without their vault. The feedback page shows them before the person
+        // ticks them on. Owner-only: they come from every vault on the machine.
+        'GET /feedback/errors': ownerOnly(ctx, async () => ok({ errors: feedbackErrors() })),
 
         // An error the window threw and nothing caught (app/src/errorReport.ts), appended to the
         // machine-wide log `bismuth errors` reads (core/src/appErrors.ts), stamped with this vault.

@@ -14,7 +14,7 @@ A tiny standalone service that receives feedback from Bismuth's local backend an
 ## Routes
 
 - `GET /health` returns `{ "ok": true }`.
-- `POST /feedback` takes JSON `{ kind: 'written' | 'interview', title, body, contact?, meta? }` (see `payload.ts`) and returns `{ ok: true, id }`.
+- `POST /feedback` takes JSON `{ kind: 'written' | 'interview', title, body, contact?, meta?, errors? }` (see `payload.ts`) and returns `{ ok: true, id }`. `errors` is up to ten saved app errors the person chose to attach; the email lists them after the meta lines.
   - `400` invalid JSON or payload, `413` body over 64 KB, `429` more than 5 submissions per hour from one IP, `502` the email send failed, `503` not configured.
 - Anything else is `404`. There are no CORS headers; only a server calls this.
 

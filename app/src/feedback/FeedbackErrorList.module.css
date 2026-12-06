@@ -1,0 +1,9 @@
+/* app/src/feedback/FeedbackErrorList.module.css — FeedbackErrorList.tsx is the ONLY importer.
+   The code block at the form's own text size (the fields beside it), capped at sixteen lines; the
+   rest scrolls inside it. */
+
+.list {
+    font-size: var(--fs-ui);
+    max-height: 16lh;
+    overflow-y: auto;
+}

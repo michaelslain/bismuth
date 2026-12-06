@@ -50,6 +50,8 @@ import {
 } from '../serverVersion'
 import { sampleDaemonSnapshot, sampleActivity } from './_daemonFixtures'
 import { EXAMPLE_THEMES_FEED } from './_themeFixtures'
+import { SAVED_ERRORS } from '../feedback/_feedbackFixtures'
+import type { FeedbackError, FeedbackPayload } from '../../../core/src/feedbackContract'
 
 /** The default opencode provider catalog a story gets: 2 connected, 12 available (api-key and
  *  OAuth methods mixed; one OAuth provider uses a paste-the-code method, the rest sign in
@@ -94,6 +96,9 @@ export function sampleOpencodeLocal(): Pick<OpencodeProviderList, 'local' | 'sav
 }
 
 export interface FakeTransportSeed {
+    /** GET /feedback/errors — the device's saved errors a feedback report can attach. Defaults to
+     *  `SAVED_ERRORS`; `[]` poses a device with none. */
+    feedbackErrors?: FeedbackError[]
     /** GET /chat/sessions, GET /chat/session-messages, POST /chat/search — the chat history panel's
      *  past conversations, each with the frames a resume replays into the transcript. Unseeded: no
      *  past conversations, an empty list rather than a throw, because "nothing yet" is exactly what
@@ -195,6 +200,14 @@ function armFakeServerVersion(): void {
 
 /** True once a `versioned` transport has captured the poll — a story's play() asserts this so
  *  it cannot pass vacuously against a bump that silently went nowhere. */
+let sentFeedback: FeedbackPayload | null = null
+
+/** The last payload a story sent through POST /feedback, so a play function can check what a
+ *  send carried (the attached errors above all). */
+export function fakeSentFeedback(): FeedbackPayload | null {
+    return sentFeedback
+}
+
 export function fakeServerVersionArmed(): boolean {
     return fakePoll !== undefined
 }
@@ -580,6 +593,8 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             if (pathname === '/tree') return tree as unknown as T
             if (pathname === '/transcript')
                 return { pages: [] } as unknown as T
+            if (pathname === '/feedback/errors')
+                return { errors: seed.feedbackErrors ?? SAVED_ERRORS } as unknown as T
             if (pathname === '/version')
                 return {
                     version: seed.versioned ? fakeVersion : 1,
@@ -831,6 +846,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 const { title, body: text } = body as { title?: string; body?: string }
                 if (!title?.trim()) throw new Error('title is required')
                 if (!text?.trim()) throw new Error('body is required')
+                sentFeedback = body as FeedbackPayload
                 return { id: 'fb_story' } as unknown as T
             }
             if (pathname === '/pdf/highlights') {

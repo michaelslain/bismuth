@@ -4,8 +4,9 @@
 // (an agent driving the app cannot start one), mints a fresh chat (feedbackInterviewState.ts) that
 // App retains while this tab is open, and sends the opening turn once the socket accepts it. Each
 // new ```feedback draft the interviewer writes replaces the form's title + body; the reply-to the
-// user typed is kept. Nothing is sent until the user presses `[ send ]`.
-import { createEffect, createSignal, on, untrack, type Component } from 'solid-js'
+// user typed is kept. The device's saved errors are read once (GET /feedback/errors) for the form's
+// attach switch; they ride along only when it is on. Nothing is sent until the user presses `[ send ]`.
+import { createEffect, createResource, createSignal, on, untrack, type Component } from 'solid-js'
 import { createStore } from 'solid-js/store'
 import { api } from '../api'
 import { chatSession } from '../chat/chatSessions'
@@ -43,6 +44,14 @@ const FeedbackPageHost: Component<FeedbackPageHostProps> = props => {
     const [state, setState] = createSignal<FeedbackSendState>({ kind: 'idle' })
     const [kickoffPending, setKickoffPending] = createSignal(false)
     const [view, setView] = createSignal<FeedbackInterviewView>('chat')
+    // A device with no log (mobile) or a failed read offers nothing to attach, so no switch.
+    const [savedErrors] = createResource(() =>
+        api.feedbackErrors().then(
+            r => r.errors,
+            () => [],
+        ),
+    )
+    const errors = () => savedErrors() ?? []
     // Who interviews: the daemon's name when it is on, else the interview session's own backend
     // (whichever provider the chat resolved to), and before a session exists, a neutral name.
     const persona = () => {
@@ -120,6 +129,7 @@ const FeedbackPageHost: Component<FeedbackPageHostProps> = props => {
                 body: draft.body,
                 ...(draft.contact.trim() ? { contact: draft.contact } : {}),
                 meta: { daemonName: chatPersonaName() ?? undefined },
+                ...(draft.attachErrors && errors().length ? { errors: errors() } : {}),
             })
             setState({ kind: 'sent' })
         } catch (e) {
@@ -138,6 +148,7 @@ const FeedbackPageHost: Component<FeedbackPageHostProps> = props => {
             onMode={setMode}
             draft={draft}
             onDraft={onDraft}
+            errors={errors()}
             state={state()}
             onSend={onSend}
             onReset={onReset}

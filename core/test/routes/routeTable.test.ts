@@ -26,6 +26,7 @@ const EXPECTED = [
     'GET /daemon/status',
     'GET /doctor',
     'GET /events',
+    'GET /feedback/errors',
     'GET /file',
     'GET /gcal/callback',
     'GET /gcal/status',
