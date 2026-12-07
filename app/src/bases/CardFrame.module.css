@@ -24,7 +24,7 @@
 .interactive.note { cursor: pointer; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .interactive.note:hover { border-color: var(--accent); background: var(--hover-bg); }
 /* No outline or ring on any focus, mouse or keyboard (2026-09-27) — without this the browser's
-   default blue focus ring paints on this role="button" tabindex={0} surface. */
+   default blue focus ring paints on this role="button" tabindex={-1} surface. */
 .interactive.note:focus-visible { outline: none; }
 
 /* Kanban board: pointer-drag owns the gesture (no native text selection, no scroll steal) and

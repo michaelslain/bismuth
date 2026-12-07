@@ -114,7 +114,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                 <div
                     class={styles.body}
                     role={open() && props.onEdit ? 'button' : undefined}
-                    tabIndex={open() && props.onEdit ? 0 : undefined}
+                    tabIndex={open() && props.onEdit ? -1 : undefined}
                     aria-label={open() && props.onEdit ? 'edit comment' : undefined}
                     onClick={() => startEdit(i)}
                     onKeyDown={e => {

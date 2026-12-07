@@ -16,7 +16,7 @@ export type FeedbackErrorListProps = {
 const FeedbackErrorList: Component<FeedbackErrorListProps> = props => (
     <CodeBlock
         class={`${styles.list} ${props.class ?? ''}`}
-        tabindex={0}
+        tabindex={-1}
         aria-label="errors sent with this feedback"
         data-testid="feedback-error-list"
     >

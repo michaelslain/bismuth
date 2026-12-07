@@ -221,7 +221,7 @@ function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
         e.preventDefault()
         zoomBy(Math.exp(-e.deltaY * 0.01))
     }
-    // Focus the (tabindex=0) stage on interaction so a subsequent Cmd/Ctrl+V paste targets it
+    // Focus the (tabindex=-1) stage on interaction so a subsequent Cmd/Ctrl+V paste targets it
     // (a plain <div> only receives `paste` while focused). Harmless to drawing — the live canvas
     // still gets the pointerdown + capture.
     const focusStage = (el: HTMLDivElement) => () =>
@@ -257,7 +257,7 @@ function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
                 onResetZoom={() => setZoom(1)}
                 onImportImage={() => fileInput.click()}
             />
-            <div class={styles['draw-stage']} tabindex={0} ref={attachStage}>
+            <div class={styles['draw-stage']} tabindex={-1} data-tab-home="" ref={attachStage}>
                 <Index each={store.doc().pages}>
                     {(_page, i) => (
                         <div

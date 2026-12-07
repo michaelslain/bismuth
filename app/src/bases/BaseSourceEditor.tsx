@@ -4,6 +4,7 @@ import TextButton from '../ui/TextButton'
 import { Loading } from '../ui/EmptyState'
 import Text from '../ui/Text'
 import TextInput from '../ui/TextInput'
+import TabScope from '../ui/TabScope'
 import styles from './BaseSourceEditor.module.css'
 
 export type BaseSourceEditorProps = {
@@ -29,38 +30,40 @@ const BaseSourceEditor: Component<BaseSourceEditorProps> = props => {
         props.onClose()
     }
     return (
-        <div class={styles.source}>
-            <Show when={text() != null} fallback={<Loading />}>
-                <div class={styles.sourceEditor}>
-                    <div class={styles.sourceGutter} ref={gutter} aria-hidden="true">
-                        <Index each={lines()}>
-                            {n => (
-                                <Text as="div" inherit>
-                                    {n()}
-                                </Text>
-                            )}
-                        </Index>
+        <TabScope>
+            <div class={styles.source}>
+                <Show when={text() != null} fallback={<Loading />}>
+                    <div class={styles.sourceEditor}>
+                        <div class={styles.sourceGutter} ref={gutter} aria-hidden="true">
+                            <Index each={lines()}>
+                                {n => (
+                                    <Text as="div" inherit>
+                                        {n()}
+                                    </Text>
+                                )}
+                            </Index>
+                        </div>
+                        <TextInput
+                            multiline
+                            plain
+                            class={styles.sourceArea}
+                            value={text()!}
+                            spellcheck={false}
+                            onInput={setText}
+                            onScroll={e => {
+                                if (gutter) gutter.scrollTop = e.currentTarget.scrollTop
+                            }}
+                        />
                     </div>
-                    <TextInput
-                        multiline
-                        plain
-                        class={styles.sourceArea}
-                        value={text()!}
-                        spellcheck={false}
-                        onInput={setText}
-                        onScroll={e => {
-                            if (gutter) gutter.scrollTop = e.currentTarget.scrollTop
-                        }}
-                    />
+                </Show>
+                <div class={styles.sourceBar}>
+                    <TextButton onClick={props.onClose}>cancel</TextButton>
+                    <TextButton primary onClick={save}>
+                        save
+                    </TextButton>
                 </div>
-            </Show>
-            <div class={styles.sourceBar}>
-                <TextButton onClick={props.onClose}>cancel</TextButton>
-                <TextButton primary onClick={save}>
-                    save
-                </TextButton>
             </div>
-        </div>
+        </TabScope>
     )
 }
 

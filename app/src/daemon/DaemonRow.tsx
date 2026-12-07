@@ -67,7 +67,7 @@ function DaemonRow(props: DaemonRowProps) {
             classList={{ [styles.dim]: props.dim }}
             data-confirming={props.confirming ? '' : undefined}
             data-testid="daemon-row"
-            tabIndex={props.onOpen ? 0 : undefined}
+            tabIndex={props.onOpen ? -1 : undefined}
             role={props.onOpen ? 'button' : undefined}
             onClick={open}
             onKeyDown={e => {

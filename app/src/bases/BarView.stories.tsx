@@ -8,6 +8,7 @@ import { expect, userEvent, waitFor } from 'storybook/test'
 import { BarView } from './BarView'
 import { sampleBaseConfig, sampleViewResult } from '../ui/_baseFixtures'
 import type { Row } from '../../../core/src/bases/types'
+import { TabScopeContext } from '../ui/tabScopeContext'
 
 const meta = {
     title: 'Bases/BarView',
@@ -141,14 +142,17 @@ export const HoverAndDrill: Story = {
 export const KeyboardReach: Story = {
     render: () => {
         const view = { type: 'bar' as const, x: 'status', aggregate: 'count' as const }
+        // buttons are Tab stops only inside a form scope
         return (
-            <div style={{ width: '900px' }}>
-                <BarView
-                    result={sampleViewResult(undefined, { view })}
-                    config={sampleBaseConfig({ view })}
-                    onOpen={() => {}}
-                />
-            </div>
+            <TabScopeContext.Provider value={true}>
+                <div style={{ width: '900px' }}>
+                    <BarView
+                        result={sampleViewResult(undefined, { view })}
+                        config={sampleBaseConfig({ view })}
+                        onOpen={() => {}}
+                    />
+                </div>
+            </TabScopeContext.Provider>
         )
     },
     play: async ({ canvasElement }) => {

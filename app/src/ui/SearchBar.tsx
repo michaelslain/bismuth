@@ -1,6 +1,7 @@
 import { children as resolveChildren, Show, splitProps, type JSX } from 'solid-js'
 import Text from './Text'
 import { isConfirmKey } from './widgetKeys'
+import { useTabStop } from './tabScopeContext'
 import styles from './SearchBar.module.css'
 
 export type SearchBarSize = 'compact' | 'default' | 'large'
@@ -19,6 +20,8 @@ export type SearchBarProps = {
     /** Full keydown passthrough on the input — for list-navigation search boxes (arrows/escape/enter). Takes precedence over `onEnter`. */
     onKeyDown?: (e: KeyboardEvent) => void
     autofocus?: boolean
+    /** Tab order of the input; defaults to a stop only inside a TabScope. */
+    tabindex?: number
     inputRef?: (el: HTMLInputElement) => void
     /** Accessible name for the input, when the placeholder alone isn't enough (e.g. a find-in-file
      *  bar whose placeholder is the terse "find"). Passed straight through to the `<input>`. */
@@ -35,7 +38,9 @@ export type SearchBarProps = {
 }
 
 function SearchBar(props: SearchBarProps) {
+    const tabStop = useTabStop()
     const [local] = splitProps(props, [
+        'tabindex',
         'value',
         'onInput',
         'placeholder',
@@ -72,6 +77,7 @@ function SearchBar(props: SearchBarProps) {
                 aria-activedescendant={local['aria-activedescendant']}
                 value={local.value}
                 autofocus={local.autofocus}
+                tabindex={local.tabindex ?? tabStop()}
                 onInput={e => local.onInput(e.currentTarget.value)}
                 onKeyDown={e => {
                     if (local.onKeyDown) local.onKeyDown(e)

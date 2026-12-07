@@ -19,6 +19,7 @@ import BracketToggle from '../ui/BracketToggle'
 import TextButton from '../ui/TextButton'
 import TextInput from '../ui/TextInput'
 import PlainButton from '../ui/PlainButton'
+import TabScope from '../ui/TabScope'
 import type { QuestionPart } from './chatTranscriptLogic'
 import { chosenLabels } from './chatQuestionAnswer'
 import styles from './ChatQuestionCard.module.css'
@@ -101,189 +102,191 @@ const ChatQuestionCard: Component<ChatQuestionCardProps> = props => {
     }
 
     return (
-        <div
-            class={[
-                styles['chat-question'],
-                done() ? styles['answered'] : '',
-                props.class ?? '',
-            ]
-                .filter(Boolean)
-                .join(' ')}
-        >
-            <div class={styles['chat-question-head']}>
-                <Icon
-                    value="ListChecks"
-                    class={styles['chat-question-icon']}
-                />
-                <Text as="span" inherit tone="muted">
-                    {headLabel()}
-                </Text>
-            </div>
-            <For each={questions}>
-                {(q, qi) => (
-                    <div class={styles['chat-question-block']}>
-                        <Show when={questions.length > 1 && questionMeta(q)}>
+        <TabScope>
+            <div
+                class={[
+                    styles['chat-question'],
+                    done() ? styles['answered'] : '',
+                    props.class ?? '',
+                ]
+                    .filter(Boolean)
+                    .join(' ')}
+            >
+                <div class={styles['chat-question-head']}>
+                    <Icon
+                        value="ListChecks"
+                        class={styles['chat-question-icon']}
+                    />
+                    <Text as="span" inherit tone="muted">
+                        {headLabel()}
+                    </Text>
+                </div>
+                <For each={questions}>
+                    {(q, qi) => (
+                        <div class={styles['chat-question-block']}>
+                            <Show when={questions.length > 1 && questionMeta(q)}>
+                                <Text
+                                    as="div"
+                                    inherit
+                                    tone="muted"
+                                    class={styles['chat-question-meta']}
+                                >
+                                    {questionMeta(q)}
+                                </Text>
+                            </Show>
                             <Text
                                 as="div"
                                 inherit
-                                tone="muted"
-                                class={styles['chat-question-meta']}
+                                register="prose"
+                                class={styles['chat-question-text']}
                             >
-                                {questionMeta(q)}
+                                {q.question}
                             </Text>
-                        </Show>
-                        <Text
-                            as="div"
-                            inherit
-                            register="prose"
-                            class={styles['chat-question-text']}
-                        >
-                            {q.question}
-                        </Text>
-                        <div class={styles['chat-question-options']}>
-                            <For each={q.options}>
-                                {opt => (
-                                    <PlainButton
-                                        class={styles['chat-question-option']}
-                                        classList={{
-                                            [styles['picked']]: isChosen(
-                                                qi(),
-                                                opt.label,
-                                            ),
-                                        }}
-                                        aria-pressed={isChosen(qi(), opt.label)}
-                                        disabled={done()}
-                                        onClick={() => onOption(qi(), opt.label)}
-                                    >
-                                        <BracketToggle
-                                            class={styles['chat-question-mark']}
-                                            checked={isChosen(qi(), opt.label)}
-                                        />
-                                        <Text
-                                            as="span"
-                                            inherit
-                                            register="prose"
-                                            class={
-                                                styles['chat-question-option-label']
-                                            }
+                            <div class={styles['chat-question-options']}>
+                                <For each={q.options}>
+                                    {opt => (
+                                        <PlainButton
+                                            class={styles['chat-question-option']}
+                                            classList={{
+                                                [styles['picked']]: isChosen(
+                                                    qi(),
+                                                    opt.label,
+                                                ),
+                                            }}
+                                            aria-pressed={isChosen(qi(), opt.label)}
+                                            disabled={done()}
+                                            onClick={() => onOption(qi(), opt.label)}
                                         >
-                                            {opt.label}
-                                        </Text>
-                                        <Show when={opt.description}>
+                                            <BracketToggle
+                                                class={styles['chat-question-mark']}
+                                                checked={isChosen(qi(), opt.label)}
+                                            />
                                             <Text
                                                 as="span"
                                                 inherit
                                                 register="prose"
                                                 class={
-                                                    styles[
-                                                        'chat-question-option-desc'
-                                                    ]
+                                                    styles['chat-question-option-label']
                                                 }
                                             >
-                                                {opt.description}
+                                                {opt.label}
                                             </Text>
-                                        </Show>
-                                    </PlainButton>
-                                )}
-                            </For>
-                            <Show when={!done()}>
-                                <div class={styles['chat-question-other-row']}>
-                                    <BracketToggle
-                                        class={styles['chat-question-mark']}
-                                        checked={!!sel.other[qi()].trim()}
-                                    />
-                                    <TextInput
-                                        class={styles['chat-question-other']}
-                                        placeholder="other…"
-                                        value={sel.other[qi()]}
-                                        onInput={v => setSel('other', qi(), v)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'Enter') {
-                                                e.preventDefault()
-                                                submit()
-                                            }
-                                        }}
-                                    />
-                                </div>
-                            </Show>
-                        </div>
-                    </div>
-                )}
-            </For>
-            <Show
-                when={!done()}
-                fallback={
-                    <div
-                        class={styles['chat-question-outcome']}
-                        data-testid="chat-question-outcome"
-                    >
-                        <Show
-                            when={props.part.answered}
-                            fallback={
-                                <div class={styles['chat-question-answer']}>
-                                    <Icon value="Ban" /> Skipped
-                                </div>
-                            }
-                        >
-                            {ans => (
-                                <For each={questions}>
-                                    {q => (
-                                        <Show when={ans()[q.question]}>
-                                            <div
-                                                class={
-                                                    styles['chat-question-answer']
-                                                }
-                                            >
-                                                <Icon value="Check" />
-                                                <Show
-                                                    when={
-                                                        questions.length > 1 &&
-                                                        q.header
-                                                    }
-                                                >
-                                                    <Text
-                                                        as="span"
-                                                        inherit
-                                                        tone="muted"
-                                                    >
-                                                        {q.header?.toLowerCase()}
-                                                    </Text>
-                                                </Show>
+                                            <Show when={opt.description}>
                                                 <Text
                                                     as="span"
                                                     inherit
                                                     register="prose"
                                                     class={
                                                         styles[
-                                                            'chat-question-answer-text'
+                                                            'chat-question-option-desc'
                                                         ]
                                                     }
                                                 >
-                                                    {ans()[q.question]}
+                                                    {opt.description}
                                                 </Text>
-                                            </div>
-                                        </Show>
+                                            </Show>
+                                        </PlainButton>
                                     )}
                                 </For>
-                            )}
-                        </Show>
+                                <Show when={!done()}>
+                                    <div class={styles['chat-question-other-row']}>
+                                        <BracketToggle
+                                            class={styles['chat-question-mark']}
+                                            checked={!!sel.other[qi()].trim()}
+                                        />
+                                        <TextInput
+                                            class={styles['chat-question-other']}
+                                            placeholder="other…"
+                                            value={sel.other[qi()]}
+                                            onInput={v => setSel('other', qi(), v)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault()
+                                                    submit()
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </Show>
+                            </div>
+                        </div>
+                    )}
+                </For>
+                <Show
+                    when={!done()}
+                    fallback={
+                        <div
+                            class={styles['chat-question-outcome']}
+                            data-testid="chat-question-outcome"
+                        >
+                            <Show
+                                when={props.part.answered}
+                                fallback={
+                                    <div class={styles['chat-question-answer']}>
+                                        <Icon value="Ban" /> Skipped
+                                    </div>
+                                }
+                            >
+                                {ans => (
+                                    <For each={questions}>
+                                        {q => (
+                                            <Show when={ans()[q.question]}>
+                                                <div
+                                                    class={
+                                                        styles['chat-question-answer']
+                                                    }
+                                                >
+                                                    <Icon value="Check" />
+                                                    <Show
+                                                        when={
+                                                            questions.length > 1 &&
+                                                            q.header
+                                                        }
+                                                    >
+                                                        <Text
+                                                            as="span"
+                                                            inherit
+                                                            tone="muted"
+                                                        >
+                                                            {q.header?.toLowerCase()}
+                                                        </Text>
+                                                    </Show>
+                                                    <Text
+                                                        as="span"
+                                                        inherit
+                                                        register="prose"
+                                                        class={
+                                                            styles[
+                                                                'chat-question-answer-text'
+                                                            ]
+                                                        }
+                                                    >
+                                                        {ans()[q.question]}
+                                                    </Text>
+                                                </div>
+                                            </Show>
+                                        )}
+                                    </For>
+                                )}
+                            </Show>
+                        </div>
+                    }
+                >
+                    <div class={styles['chat-question-actions']}>
+                        <TextButton
+                            primary
+                            disabled={!allAnswered()}
+                            onClick={submit}
+                        >
+                            submit
+                        </TextButton>
+                        <TextButton onClick={() => props.onAnswer(null)}>
+                            skip
+                        </TextButton>
                     </div>
-                }
-            >
-                <div class={styles['chat-question-actions']}>
-                    <TextButton
-                        primary
-                        disabled={!allAnswered()}
-                        onClick={submit}
-                    >
-                        submit
-                    </TextButton>
-                    <TextButton onClick={() => props.onAnswer(null)}>
-                        skip
-                    </TextButton>
-                </div>
-            </Show>
-        </div>
+                </Show>
+            </div>
+        </TabScope>
     )
 }
 

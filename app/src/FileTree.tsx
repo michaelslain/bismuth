@@ -1000,7 +1000,7 @@ export function FileTree(props: {
     // ── Keyboard navigation ───────────────────────────────────────────────────────────────────
     // The tree was previously nested <div>s with click handlers and nothing else: three Tab presses
     // from a fresh story landed on BODY, i.e. the vault's primary navigation was unreachable without
-    // a mouse. The ONE tab stop is this container (rows are all tabindex=-1); arrows move a roving
+    // a mouse. The container is focused by click, never by Tab (rows are all tabindex=-1); arrows move a roving
     // focus between rows from here, which is the standard tree pattern and keeps Tab from walking
     // every file in the vault.
     //
@@ -1236,7 +1236,7 @@ export function FileTree(props: {
             }}
             role="tree"
             aria-label="Vault files"
-            tabindex="0"
+            tabindex="-1"
             onKeyDown={onTreeKeyDown}
             onClick={e => {
                 if (e.target === e.currentTarget && selected().size > 0)
@@ -1396,8 +1396,8 @@ function Level(props: {
                             data-drop-folder={
                                 child.isSystemFolder ? undefined : child.path
                             }
-                            // Tree semantics. `tabindex=-1` on every row is deliberate: the ONE tab
-                            // stop is the `role="tree"` container in FileTree, which moves focus in
+                            // Tree semantics. `tabindex=-1` on every row is deliberate: the
+                            // `role="tree"` container in FileTree (focused by click, never by Tab) is the only focus target, which moves focus in
                             // here on arrow keys (the standard roving pattern). Per-row tabindex=0
                             // would make Tab walk every file in the vault.
                             // `data-ft-*` rather than a class, because the container reads these

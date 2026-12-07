@@ -16,8 +16,8 @@
 // a parent's connector-to-chevron cell is, just with nothing after it.
 //
 // Keyboard + focus follow the WAI-ARIA "tree view" pattern — the same shape FileTree.tsx already
-// uses for the file list: the tree is ONE tab stop (`role="tree"` on the outermost container,
-// `tabindex="0"`), every row is `tabindex="-1"`, and arrow keys move a roving focus between them.
+// uses for the file list: the tree is one focus target, reached by click (`role="tree"` on the outermost container,
+// `tabindex="-1"`), every row is `tabindex="-1"`, and arrow keys move a roving focus between them.
 // Only the outermost (depth 0) call owns the container ref + keydown handler; nested recursive
 // calls (depth > 0) render a plain `role="group"` whose rows the outer handler still reaches via
 // `[role="treeitem"]` — `querySelectorAll` crosses the nested wrapper divs like any descendant.
@@ -155,7 +155,7 @@ function OutlineTree(props: OutlineTreeProps) {
                 .join(' ')}
             role={isRoot() ? 'tree' : 'group'}
             aria-label={isRoot() ? 'Outline' : undefined}
-            tabindex={isRoot() ? '0' : undefined}
+            tabindex={isRoot() ? '-1' : undefined}
             ref={isRoot() ? el => (rootEl = el) : undefined}
             onKeyDown={isRoot() ? onTreeKeyDown : undefined}
         >

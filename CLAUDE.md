@@ -108,6 +108,10 @@ They override framework habits, and most violations compile, render and pass tes
 - **One button family**: `TextButton`, `IconButton`, `IconTextButton`, `SegmentedToggle`,
   `ChipToggle`. Never a raw `<button>` or `ui/Button` directly (`ui/oneButton.test.ts`).
 - **Variants are props; accept an optional `className`** merged onto the root.
+- **Chrome is never a Tab stop.** A focusable primitive takes `tabindex={props.tabindex ?? useTabStop()}`
+  (0 only inside a `TabScope`); a form wraps its fields in `TabScope`; a pane's key-receiving
+  surface is `data-tab-home`. Never a literal `tabindex={0}` (`ui/tabStops.test.ts`); a keydown
+  `stopPropagation` lets plain Tab through (`docs/settings/keybindings.md#where-tab-goes`).
 - **`ViewBar` is every pane's toolbar** (graph, bases, chat, previews), with six named
   slots: `identity` `locus` `facet` lead, `readouts` `config` `actions` trail. A base layout
   returns `ViewBarSlots` instead of stacking its own bar. A control drops only when the bar

@@ -18,6 +18,7 @@ import BarLabel from './ui/BarLabel'
 import Readout from './ui/Readout'
 import SegmentedToggle from './ui/SegmentedToggle'
 import SettingsField from './ui/SettingsField'
+import TabScope from './ui/TabScope'
 import Select from './ui/Select'
 import Swatch from './ui/Swatch'
 import Text from './ui/Text'
@@ -737,174 +738,176 @@ export function ExportView(props: {
                 </div>
 
                 <div class={styles.exppanel}>
-                    {/* How it looks: the format's own options first, then the theme every
-                        format shares. */}
-                    <div class={styles['opt-group']}>
-                        <Show when={format() === 'pdf'}>
-                            <SettingsField label="font size">
-                                <Select
-                                    class={styles['size-select']}
-                                    value={String(pdfFontSize())}
-                                    options={PDF_FONT_SIZES.map(sz => ({
-                                        value: String(sz),
-                                        label: `${sz}pt`,
-                                    }))}
-                                    onChange={v => setPdfFontSize(Number(v))}
+                    <TabScope>
+                        {/* How it looks: the format's own options first, then the theme every
+                            format shares. */}
+                        <div class={styles['opt-group']}>
+                            <Show when={format() === 'pdf'}>
+                                <SettingsField label="font size">
+                                    <Select
+                                        class={styles['size-select']}
+                                        value={String(pdfFontSize())}
+                                        options={PDF_FONT_SIZES.map(sz => ({
+                                            value: String(sz),
+                                            label: `${sz}pt`,
+                                        }))}
+                                        onChange={v => setPdfFontSize(Number(v))}
+                                    />
+                                </SettingsField>
+                            </Show>
+                            <SettingsField label="theme">
+                                <div class={styles.fopts}>
+                                    <For each={THEMES}>
+                                        {t => (
+                                            <ChipToggle
+                                                selected={theme() === t}
+                                                onToggle={() => setTheme(t)}
+                                            >
+                                                <Swatch
+                                                    static
+                                                    color={THEME_SWATCH[t]}
+                                                    class={styles['theme-swatch']}
+                                                />
+                                                {THEME_LABEL[t]}
+                                            </ChipToggle>
+                                        )}
+                                    </For>
+                                </div>
+                            </SettingsField>
+                        </div>
+
+                        {/* What goes in: a base's rendered view or its flat table (and the calendar's
+                            window), or a plain note's frontmatter and markdown markers. A base's own
+                            frontmatter is config, never content, so a base never gets those two. */}
+                        <Show
+                            when={isBase() || ext(srcPath()) === 'md'}
+                        >
+                            <div class={styles['opt-group']}>
+                                <Show when={isBase()}>
+                                    <SettingsField label="content">
+                                        <div class={styles.fopts}>
+                                            <For each={MODES}>
+                                                {m => (
+                                                    <ChipToggle
+                                                        selected={mode() === m}
+                                                        icon={MODE_ICON[m]}
+                                                        onToggle={() => pickMode(m)}
+                                                    >
+                                                        {MODE_LABEL[m]}
+                                                    </ChipToggle>
+                                                )}
+                                            </For>
+                                        </div>
+                                    </SettingsField>
+                                </Show>
+                                <Show when={showCalendar()}>
+                                    <SettingsField label="span">
+                                        <div class={styles.fopts}>
+                                            <For each={SPANS}>
+                                                {s => (
+                                                    <ChipToggle
+                                                        selected={calSpan() === s}
+                                                        onToggle={() => pickSpan(s)}
+                                                    >
+                                                        {SPAN_LABEL[s]}
+                                                    </ChipToggle>
+                                                )}
+                                            </For>
+                                        </div>
+                                    </SettingsField>
+                                    <SettingsField label="starts">
+                                        <div class={styles['path-row']}>
+                                            <DateFieldEditor
+                                                className={styles['path-input']}
+                                                value={calStart()}
+                                                placeholder="today"
+                                                onCommit={v => setCalStart(v ? String(v) : '')}
+                                            />
+                                            <Show when={calStart()}>
+                                                <IconTextButton
+                                                    icon="RotateCcw"
+                                                    onClick={() => setCalStart('')}
+                                                >
+                                                    today
+                                                </IconTextButton>
+                                            </Show>
+                                        </div>
+                                    </SettingsField>
+                                </Show>
+                                <Show when={!isBase()}>
+                                    <SettingsField label="include">
+                                        <div class={styles.fopts}>
+                                            <ChipToggle
+                                                selected={includeFrontmatter()}
+                                                onToggle={() =>
+                                                    setIncludeFrontmatter(
+                                                        !includeFrontmatter(),
+                                                    )
+                                                }
+                                            >
+                                                frontmatter
+                                            </ChipToggle>
+                                            <ChipToggle
+                                                selected={showMarkdownSyntax()}
+                                                onToggle={() =>
+                                                    setShowMarkdownSyntax(
+                                                        !showMarkdownSyntax(),
+                                                    )
+                                                }
+                                            >
+                                                markdown syntax
+                                            </ChipToggle>
+                                        </div>
+                                    </SettingsField>
+                                </Show>
+                            </div>
+                        </Show>
+
+                        {/* Where it goes: source and destination, then exactly what lands there, then
+                            the action that writes it. */}
+                        <div class={styles['exp-files']}>
+                            <SettingsField label="from">
+                                <PathField
+                                    value={srcDraft()}
+                                    onInput={setSrcDraft}
+                                    onCommit={commitSrc}
+                                    onBrowse={browseSource}
+                                    placeholder="vault path, e.g. notes/idea.md"
+                                    label="Export from"
                                 />
                             </SettingsField>
-                        </Show>
-                        <SettingsField label="theme">
-                            <div class={styles.fopts}>
-                                <For each={THEMES}>
-                                    {t => (
-                                        <ChipToggle
-                                            selected={theme() === t}
-                                            onToggle={() => setTheme(t)}
-                                        >
-                                            <Swatch
-                                                static
-                                                color={THEME_SWATCH[t]}
-                                                class={styles['theme-swatch']}
-                                            />
-                                            {THEME_LABEL[t]}
-                                        </ChipToggle>
-                                    )}
-                                </For>
+                            <SettingsField label="to">
+                                <PathField
+                                    value={destFolder()}
+                                    onInput={v => {
+                                        setDestFolder(v)
+                                        saveLs(DEST_KEY, v.trim())
+                                    }}
+                                    onBrowse={browseDest}
+                                    placeholder="Downloads"
+                                    label="Export to"
+                                />
+                            </SettingsField>
+                            <div class={styles['exp-commit']}>
+                                {/* Wraps rather than truncates: the file names are the point of the line. */}
+                                <Text as="div" size="ui" class={styles['exp-writes']}>
+                                    writes{' '}
+                                    <For each={writes()}>
+                                        {(f, i) => (
+                                            <>
+                                                {i() > 0 ? ' … ' : ''}
+                                                <Text as="span" inherit class={styles.fname}>
+                                                    {f}
+                                                </Text>
+                                            </>
+                                        )}
+                                    </For>{' '}
+                                    → {destLabel()}
+                                </Text>
+                                {exportButton()}
                             </div>
-                        </SettingsField>
-                    </div>
-
-                    {/* What goes in: a base's rendered view or its flat table (and the calendar's
-                        window), or a plain note's frontmatter and markdown markers. A base's own
-                        frontmatter is config, never content, so a base never gets those two. */}
-                    <Show
-                        when={isBase() || ext(srcPath()) === 'md'}
-                    >
-                        <div class={styles['opt-group']}>
-                            <Show when={isBase()}>
-                                <SettingsField label="content">
-                                    <div class={styles.fopts}>
-                                        <For each={MODES}>
-                                            {m => (
-                                                <ChipToggle
-                                                    selected={mode() === m}
-                                                    icon={MODE_ICON[m]}
-                                                    onToggle={() => pickMode(m)}
-                                                >
-                                                    {MODE_LABEL[m]}
-                                                </ChipToggle>
-                                            )}
-                                        </For>
-                                    </div>
-                                </SettingsField>
-                            </Show>
-                            <Show when={showCalendar()}>
-                                <SettingsField label="span">
-                                    <div class={styles.fopts}>
-                                        <For each={SPANS}>
-                                            {s => (
-                                                <ChipToggle
-                                                    selected={calSpan() === s}
-                                                    onToggle={() => pickSpan(s)}
-                                                >
-                                                    {SPAN_LABEL[s]}
-                                                </ChipToggle>
-                                            )}
-                                        </For>
-                                    </div>
-                                </SettingsField>
-                                <SettingsField label="starts">
-                                    <div class={styles['path-row']}>
-                                        <DateFieldEditor
-                                            className={styles['path-input']}
-                                            value={calStart()}
-                                            placeholder="today"
-                                            onCommit={v => setCalStart(v ? String(v) : '')}
-                                        />
-                                        <Show when={calStart()}>
-                                            <IconTextButton
-                                                icon="RotateCcw"
-                                                onClick={() => setCalStart('')}
-                                            >
-                                                today
-                                            </IconTextButton>
-                                        </Show>
-                                    </div>
-                                </SettingsField>
-                            </Show>
-                            <Show when={!isBase()}>
-                                <SettingsField label="include">
-                                    <div class={styles.fopts}>
-                                        <ChipToggle
-                                            selected={includeFrontmatter()}
-                                            onToggle={() =>
-                                                setIncludeFrontmatter(
-                                                    !includeFrontmatter(),
-                                                )
-                                            }
-                                        >
-                                            frontmatter
-                                        </ChipToggle>
-                                        <ChipToggle
-                                            selected={showMarkdownSyntax()}
-                                            onToggle={() =>
-                                                setShowMarkdownSyntax(
-                                                    !showMarkdownSyntax(),
-                                                )
-                                            }
-                                        >
-                                            markdown syntax
-                                        </ChipToggle>
-                                    </div>
-                                </SettingsField>
-                            </Show>
                         </div>
-                    </Show>
-
-                    {/* Where it goes: source and destination, then exactly what lands there, then
-                        the action that writes it. */}
-                    <div class={styles['exp-files']}>
-                        <SettingsField label="from">
-                            <PathField
-                                value={srcDraft()}
-                                onInput={setSrcDraft}
-                                onCommit={commitSrc}
-                                onBrowse={browseSource}
-                                placeholder="vault path, e.g. notes/idea.md"
-                                label="Export from"
-                            />
-                        </SettingsField>
-                        <SettingsField label="to">
-                            <PathField
-                                value={destFolder()}
-                                onInput={v => {
-                                    setDestFolder(v)
-                                    saveLs(DEST_KEY, v.trim())
-                                }}
-                                onBrowse={browseDest}
-                                placeholder="Downloads"
-                                label="Export to"
-                            />
-                        </SettingsField>
-                        <div class={styles['exp-commit']}>
-                            {/* Wraps rather than truncates: the file names are the point of the line. */}
-                            <Text as="div" size="ui" class={styles['exp-writes']}>
-                                writes{' '}
-                                <For each={writes()}>
-                                    {(f, i) => (
-                                        <>
-                                            {i() > 0 ? ' … ' : ''}
-                                            <Text as="span" inherit class={styles.fname}>
-                                                {f}
-                                            </Text>
-                                        </>
-                                    )}
-                                </For>{' '}
-                                → {destLabel()}
-                            </Text>
-                            {exportButton()}
-                        </div>
-                    </div>
+                    </TabScope>
                 </div>
             </div>
         </div>

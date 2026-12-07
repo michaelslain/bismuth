@@ -10,6 +10,8 @@ export type MenuNav = {
     /** Index of the currently highlighted row (-1 when nothing is selectable). */
     active: Accessor<number>
     setActive: (i: number) => void
+    /** Step the highlight one enabled row forward (1) or back (-1), wrapping. */
+    move: (dir: 1 | -1) => void
     /** Wire to a `keydown` (on document for ContextMenu, on the input for the palette). */
     onKeyDown: (e: KeyboardEvent) => void
 }
@@ -69,5 +71,5 @@ export function createMenuNav(opts: {
         }
     }
 
-    return { active, setActive, onKeyDown }
+    return { active, setActive, move, onKeyDown }
 }

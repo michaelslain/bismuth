@@ -6,6 +6,7 @@ import {
     type ButtonSize,
 } from './buttonClass'
 import IconBrackets, { type IconBracketsState } from './IconBrackets'
+import { useTabStop } from './tabScopeContext'
 import styles from './Button.module.css'
 
 export type { ButtonKind, ButtonState, ButtonSize }
@@ -57,10 +58,12 @@ function Button(props: ButtonProps) {
         'bracketRoom',
         'quiet',
         'class',
+        'tabindex',
         'type',
         'style',
         'children',
     ])
+    const tabStop = useTabStop()
     const kind = () => local.kind ?? 'text'
     // Brackets mean ON: `selected` paints them, an `unselected` toggle member reserves their space,
     // everything else (a standalone `normal` icon, a pick-one off member) is the bare glyph — unless
@@ -83,6 +86,7 @@ function Button(props: ButtonProps) {
     return (
         <button
             type={local.type ?? 'button'}
+            tabindex={local.tabindex ?? tabStop()}
             data-state={local.state ?? 'normal'}
             data-kind={kind()}
             data-size={

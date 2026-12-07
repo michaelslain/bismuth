@@ -75,7 +75,7 @@ function checkStatus(char: string): TaskCheckStatus {
 // the refetch that will remount this chip was still in flight. Only <null>/<body>/anything NOT
 // sitting inside a real focusable element counts as "focus was lost" and is fair game to reclaim.
 const FOCUSABLE_SELECTOR =
-    'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+    'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'
 
 /** The drag ghost sits below and right of the cursor, so the day it is over stays visible. */
 const GHOST_OFFSET = 12

@@ -127,7 +127,18 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
                 <ErrorText class={styles['sheet-error']}>{error()}</ErrorText>
             }
         >
-            <div ref={container} class={styles['sheet-container']} />
+            <div
+                ref={container}
+                class={styles['sheet-container']}
+                data-tab-home
+                tabindex={-1}
+                onFocus={e => {
+                    if (e.target !== e.currentTarget) return
+                    container
+                        ?.querySelector<HTMLElement>('[data-u-comp="workbench-layout"]')
+                        ?.focus()
+                }}
+            />
         </Show>
     )
 }

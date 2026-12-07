@@ -711,6 +711,8 @@ export function TerminalTab(props: {
         term.loadAddon(fit)
         term.loadAddon(new WebLinksAddon(terminalWebLinkActivate(openExternalUrl)))
         term.open(container)
+        // The element that receives keystrokes; where Tab lands from outside the pane.
+        term.textarea?.setAttribute('data-tab-home', '')
         applyTextMetrics()
         // Entering or leaving the alternate screen swaps the renderer and the row height; the resize
         // this sends makes the program redraw on the new grid.

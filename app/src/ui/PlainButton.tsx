@@ -1,4 +1,5 @@
 import { splitProps, type JSX } from 'solid-js'
+import { useTabStop } from './tabScopeContext'
 import styles from './PlainButton.module.css'
 
 export type PlainButtonProps = Omit<
@@ -15,10 +16,12 @@ export type PlainButtonProps = Omit<
  * `<button>` underneath it (click semantics, keyboard focus, `disabled`).
  */
 function PlainButton(props: PlainButtonProps) {
-    const [local, rest] = splitProps(props, ['class'])
+    const [local, rest] = splitProps(props, ['class', 'tabindex'])
+    const tabStop = useTabStop()
     return (
         <button
             type="button"
+            tabindex={local.tabindex ?? tabStop()}
             class={`${styles['plain-button']} ${local.class ?? ''}`}
             {...rest}
         />

@@ -345,6 +345,12 @@ export function ChatComposer(props: ChatComposerProps) {
                     // open-completion, settings-driven (see the compartment built above).
                     openCompletionKeymap.extension,
                     EditorView.lineWrapping,
+                    // Where Tab lands from outside the pane (tabRouter.ts).
+                    EditorView.contentAttributes.of({ 'data-tab-home': '' }),
+                    // Tab never leaves the editor: QuickAsk hosts it in a TabScope.
+                    Prec.lowest(
+                        keymap.of([{ key: 'Tab', run: () => true, shift: () => true }]),
+                    ),
                     composerTheme,
                     argHintField,
                     argHintDecorations,

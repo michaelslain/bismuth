@@ -1,6 +1,7 @@
 import type { Component, JSX } from 'solid-js'
 import styles from './Popover.module.css'
 import { motionSurface } from './leaveGhost'
+import TabScope from './TabScope'
 
 export type PopoverProps = {
     class?: string
@@ -48,19 +49,23 @@ const Popover: Component<PopoverProps> = props => {
             : props.edge === 'start'
               ? styles['lift-start']
               : styles.lift
+    // The scope wraps the box (display: contents), not its children, so the box's own child
+    // selectors (`.bismuth-popover--columns > .bismuth-popover-row`) still see the rows.
     return (
-        <div
-            ref={el => {
-                motionSurface(el)
-                props.ref?.(el)
-            }}
-            class={`${styles['asc-popover']} ${toneClass()} ${elevationClass()}${props.class ? ` ${props.class}` : ''}`}
-            style={props.style}
-            data-popover=""
-            onClick={e => props.onClick?.(e)}
-        >
-            {props.children}
-        </div>
+        <TabScope>
+            <div
+                ref={el => {
+                    motionSurface(el)
+                    props.ref?.(el)
+                }}
+                class={`${styles['asc-popover']} ${toneClass()} ${elevationClass()}${props.class ? ` ${props.class}` : ''}`}
+                style={props.style}
+                data-popover=""
+                onClick={e => props.onClick?.(e)}
+            >
+                {props.children}
+            </div>
+        </TabScope>
     )
 }
 

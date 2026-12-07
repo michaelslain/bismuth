@@ -118,7 +118,7 @@ const BookScroll: Component<BookScrollProps> = props => {
     }
 
     return (
-        <div ref={root} class={[styles.scroll, props.class].filter(Boolean).join(' ')} onScroll={onScroll} data-book-scroll>
+        <div ref={root} class={[styles.scroll, props.class].filter(Boolean).join(' ')} onScroll={onScroll} data-book-scroll tabindex={-1} data-tab-home="">
             <For each={props.leaves}>{(leaf, i) => <Page leaf={leaf} index={i()} />}</For>
         </div>
     )

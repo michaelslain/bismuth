@@ -127,6 +127,8 @@ import {
     isSentinel,
 } from './tabIds'
 import { tabRailVisible } from './tabRailVisibility'
+import { routeTab } from './tabRouter'
+import { isPlainTab, tabStopsIn } from './ui/focusStops'
 import { chatName } from './chat/chatNames'
 import {
     isClosedEntry,
@@ -2766,6 +2768,52 @@ export default function App() {
         onCleanup(() =>
             window.removeEventListener('keydown', handleGlobalKeydown),
         )
+    })
+
+    // Tab never walks chrome: where the browser's default would move focus, send it to the
+    // focused pane's home (or nowhere). Bubble phase, so an editor's own Tab binding and a
+    // TabScope have already run and set defaultPrevented.
+    const handleTabRoute = (e: KeyboardEvent) => {
+        const active = document.activeElement
+        const leafId = activeTab()?.focusId
+        const leafEl = leafId
+            ? document.querySelector<HTMLElement>(
+                  `[data-pane-leaf="${CSS.escape(leafId)}"]`,
+              )
+            : null
+        // The topmost open modal's scope (a dialog's panel carries role + aria-modal).
+        const dialogs = document.querySelectorAll<HTMLElement>(
+            '[role="dialog"][aria-modal="true"]',
+        )
+        const dialogScope =
+            dialogs[dialogs.length - 1]?.querySelector<HTMLElement>(
+                '[data-tab-scope]',
+            ) ?? null
+        const route = routeTab({
+            plainTab: isPlainTab(e),
+            inScope: !!active?.closest('[data-tab-scope]'),
+            dialogOpen: !!dialogScope,
+            inHome:
+                !!active?.closest('[data-tab-home]') &&
+                !!leafEl?.contains(active),
+        })
+        if (route === 'ignore') return
+        e.preventDefault()
+        if (route === 'stay') return
+        if (route === 'scope') {
+            const stops = tabStopsIn(dialogScope!)
+            const first = e.shiftKey ? stops[stops.length - 1] : stops[0]
+            first?.focus()
+            return
+        }
+        const home = Array.from(
+            leafEl?.querySelectorAll<HTMLElement>('[data-tab-home]') ?? [],
+        ).find(el => el.getClientRects().length > 0)
+        home?.focus()
+    }
+    onMount(() => {
+        window.addEventListener('keydown', handleTabRoute)
+        onCleanup(() => window.removeEventListener('keydown', handleTabRoute))
     })
 
     // Snap the floating graph onto whichever slot is active: a graph pane's host (when the

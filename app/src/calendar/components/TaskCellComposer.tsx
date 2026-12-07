@@ -14,6 +14,7 @@ import { isDismissKey, isConfirmKey } from '../../ui/widgetKeys'
 import { gestureStops } from '../../ui/stopGestures'
 import type { TaskComposeTarget } from '../taskCompose'
 import styles from './TaskCellComposer.module.css'
+import TabScope from '../../ui/TabScope'
 
 export type TaskCellComposerProps = {
     /** Shown under the input as `→ {destination}`, or an explicit hint when no destination is
@@ -66,140 +67,142 @@ const TaskCellComposer: Component<TaskCellComposerProps> = props => {
             : props.color
 
     return (
-        <div
-            ref={root}
-            data-testid="task-cell-composer"
-            class={[styles.composer, props.class ?? '']
-                .filter(Boolean)
-                .join(' ')}
-            // Stops click, mousedown, pointerdown and dblclick so the day cell this sits inside
-            // (which opens the "create event" modal on click and starts a drag on mousedown) cannot
-            // re-open itself or start a drag out from under the composer.
-            {...gestureStops}
-        >
-            <div class={styles.row}>
-                {/* The `[ ]` is the same mark a TaskChip draws — display only (readOnly): the
-                    composer owns the click, and the mark is a preview of the task to come. */}
-                <TaskCheck
-                    readOnly
-                    status="todo"
-                    color={markerColor()}
-                    label="new task"
-                    onToggle={() => {}}
-                    onSetStatus={() => {}}
-                />
-                <TextInput
-                    plain
-                    class={styles.input}
-                    value={text()}
-                    onInput={setText}
-                    data-testid="task-cell-composer-input"
-                    // The same pattern InlineTextInput uses for the category rename field: focus has to be
-                    // deferred a tick past mount, or the element isn't attached yet to focus.
-                    ref={el => {
-                        input = el
-                        queueMicrotask(() => {
-                            el.focus()
-                        })
-                    }}
-                    onKeyDown={e => {
-                        if (isDismissKey(e)) {
-                            e.preventDefault()
-                            done = true
-                            props.onCancel()
-                            return
-                        }
-                        if (!isConfirmKey(e)) return
-                        e.preventDefault()
-                        const trimmed = text().trim()
-                        if (!trimmed) {
-                            done = true
-                            props.onCancel()
-                            return
-                        }
-                        props.onCommit(trimmed)
-                        // Keep the draft when there is nowhere to write it: an empty
-                        // `destination` is the no-taskFile state (see the hint below), where
-                        // the caller opens settings instead of writing. Clearing there would
-                        // throw the typed task away. `done` stops the settings modal stealing
-                        // focus from re-firing this text through onBlur.
-                        if (props.destination) setText('')
-                        else done = true
-                    }}
-                    onBlur={e => {
-                        if (done || picking) return
-                        // Tab/click moving focus to the target picker below is not "leaving the
-                        // composer" — it must not cancel a not-yet-typed draft nor commit an
-                        // empty one out from under the user reaching for the picker.
-                        const related = e.relatedTarget as Node | null
-                        if (related && root?.contains(related)) return
-                        const trimmed = text().trim()
-                        // Same as the Enter path: commit, then clear. The caller keeps the
-                        // composer mounted, so leaving the committed text in the input would
-                        // invite a second Enter writing the same task again.
-                        if (trimmed) {
-                            props.onCommit(trimmed)
-                            setText('')
-                        } else props.onCancel()
-                    }}
-                />
-            </div>
+        <TabScope>
             <div
-                class={styles.destination}
-                data-testid="task-cell-composer-destination"
-                onMouseDown={() => {
-                    if (targets().length > 1) picking = true
-                }}
+                ref={root}
+                data-testid="task-cell-composer"
+                class={[styles.composer, props.class ?? '']
+                    .filter(Boolean)
+                    .join(' ')}
+                // Stops click, mousedown, pointerdown and dblclick so the day cell this sits inside
+                // (which opens the "create event" modal on click and starts a drag on mousedown) cannot
+                // re-open itself or start a drag out from under the composer.
+                {...gestureStops}
             >
-                <Show
-                    when={targets().length > 1}
-                    fallback={
-                        <Show
-                            when={props.destination}
-                            fallback={
+                <div class={styles.row}>
+                    {/* The `[ ]` is the same mark a TaskChip draws — display only (readOnly): the
+                        composer owns the click, and the mark is a preview of the task to come. */}
+                    <TaskCheck
+                        readOnly
+                        status="todo"
+                        color={markerColor()}
+                        label="new task"
+                        onToggle={() => {}}
+                        onSetStatus={() => {}}
+                    />
+                    <TextInput
+                        plain
+                        class={styles.input}
+                        value={text()}
+                        onInput={setText}
+                        data-testid="task-cell-composer-input"
+                        // The same pattern InlineTextInput uses for the category rename field: focus has to be
+                        // deferred a tick past mount, or the element isn't attached yet to focus.
+                        ref={el => {
+                            input = el
+                            queueMicrotask(() => {
+                                el.focus()
+                            })
+                        }}
+                        onKeyDown={e => {
+                            if (isDismissKey(e)) {
+                                e.preventDefault()
+                                done = true
+                                props.onCancel()
+                                return
+                            }
+                            if (!isConfirmKey(e)) return
+                            e.preventDefault()
+                            const trimmed = text().trim()
+                            if (!trimmed) {
+                                done = true
+                                props.onCancel()
+                                return
+                            }
+                            props.onCommit(trimmed)
+                            // Keep the draft when there is nowhere to write it: an empty
+                            // `destination` is the no-taskFile state (see the hint below), where
+                            // the caller opens settings instead of writing. Clearing there would
+                            // throw the typed task away. `done` stops the settings modal stealing
+                            // focus from re-firing this text through onBlur.
+                            if (props.destination) setText('')
+                            else done = true
+                        }}
+                        onBlur={e => {
+                            if (done || picking) return
+                            // Tab/click moving focus to the target picker below is not "leaving the
+                            // composer" — it must not cancel a not-yet-typed draft nor commit an
+                            // empty one out from under the user reaching for the picker.
+                            const related = e.relatedTarget as Node | null
+                            if (related && root?.contains(related)) return
+                            const trimmed = text().trim()
+                            // Same as the Enter path: commit, then clear. The caller keeps the
+                            // composer mounted, so leaving the committed text in the input would
+                            // invite a second Enter writing the same task again.
+                            if (trimmed) {
+                                props.onCommit(trimmed)
+                                setText('')
+                            } else props.onCancel()
+                        }}
+                    />
+                </div>
+                <div
+                    class={styles.destination}
+                    data-testid="task-cell-composer-destination"
+                    onMouseDown={() => {
+                        if (targets().length > 1) picking = true
+                    }}
+                >
+                    <Show
+                        when={targets().length > 1}
+                        fallback={
+                            <Show
+                                when={props.destination}
+                                fallback={
+                                    <Text
+                                        as="span"
+                                        inherit
+                                        class={`${styles.destinationText} ${styles.unset}`}
+                                        data-testid="task-cell-composer-destination-text"
+                                    >
+                                        → no destination note // set one in settings
+                                    </Text>
+                                }
+                            >
                                 <Text
                                     as="span"
                                     inherit
-                                    class={`${styles.destinationText} ${styles.unset}`}
+                                    class={styles.destinationText}
+                                    title={props.destination}
                                     data-testid="task-cell-composer-destination-text"
                                 >
-                                    → no destination note // set one in settings
+                                    → {props.destination}
                                 </Text>
-                            }
-                        >
-                            <Text
-                                as="span"
-                                inherit
-                                class={styles.destinationText}
-                                title={props.destination}
-                                data-testid="task-cell-composer-destination-text"
-                            >
-                                → {props.destination}
-                            </Text>
-                        </Show>
-                    }
-                >
-                    <Text as="span" inherit class={styles.destinationLabel}>
-                        →
-                    </Text>
-                    <Select
-                        value={props.target ?? ''}
-                        options={targets().map(t => ({
-                            value: t.id,
-                            label: t.label,
-                        }))}
-                        onChange={id => {
-                            props.onTargetChange?.(id)
-                            backToInput()
-                        }}
-                        onDismiss={backToInput}
-                        class={styles.targetSelect}
-                        triggerClass={styles.targetTrigger}
-                        caretClass={styles.targetCaret}
-                    />
-                </Show>
+                            </Show>
+                        }
+                    >
+                        <Text as="span" inherit class={styles.destinationLabel}>
+                            →
+                        </Text>
+                        <Select
+                            value={props.target ?? ''}
+                            options={targets().map(t => ({
+                                value: t.id,
+                                label: t.label,
+                            }))}
+                            onChange={id => {
+                                props.onTargetChange?.(id)
+                                backToInput()
+                            }}
+                            onDismiss={backToInput}
+                            class={styles.targetSelect}
+                            triggerClass={styles.targetTrigger}
+                            caretClass={styles.targetCaret}
+                        />
+                    </Show>
+                </div>
             </div>
-        </div>
+        </TabScope>
     )
 }
 

@@ -45,7 +45,7 @@ export const Default: Story = {
         const canvas = within(canvasElement)
         await expect(canvas.getByText('morning-brief')).toBeInTheDocument()
         // `[ run ]` is hidden at rest and reveals on that row's own :focus-within.
-        const row = canvasElement.querySelector<HTMLElement>('[tabindex="0"]')!
+        const row = canvasElement.querySelector<HTMLElement>('[role="button"]')!
         const actionsBox = row.querySelector<HTMLElement>('[class*="actions"]')!
         await expect(getComputedStyle(actionsBox).opacity).toBe('0')
         row.focus()

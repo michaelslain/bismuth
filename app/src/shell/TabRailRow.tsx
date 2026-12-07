@@ -118,6 +118,7 @@ export function TabRailRow(props: {
             >
                 <TextInput
                     plain
+                    tabindex={-1}
                     class={styles['tab-rename']}
                     value={props.label}
                     // No onInput handler is wired: the field's value only ever commits on

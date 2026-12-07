@@ -5,6 +5,7 @@
 // Code mode also carries the ai answer (PreviewView: `editor.findAsksAi`): a muted `↵ ask` hint after
 // a `no results` count, and the answer as a row UNDER the field, part of the bar and its width — the
 // preview twin of the note find bar's `.bismuth-find-answer` (editor/findPanel.ts).
+import { isPlainTab } from '../ui/focusStops'
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import IconButton from '../ui/IconButton'
@@ -57,7 +58,9 @@ const CodeFindBar: Component<CodeFindBarProps> = props => {
                 [styles['preview-find-note']]: props.mode === 'pdf',
                 [styles['preview-find-asks']]: props.mode !== 'pdf' && !!props.canAsk,
             }}
-            onKeyDown={e => e.stopPropagation()}
+            onKeyDown={e => {
+                if (!isPlainTab(e)) e.stopPropagation()
+            }}
         >
             <Show
                 when={props.mode !== 'pdf'}

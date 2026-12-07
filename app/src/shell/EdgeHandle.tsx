@@ -115,7 +115,7 @@ function EdgeHandle(props: EdgeHandleProps) {
             role="separator"
             aria-orientation="vertical"
             aria-label={view().label}
-            tabIndex={0}
+            tabIndex={-1}
             data-edge-handle
             data-dragging={dragging() ? 'true' : undefined}
             onPointerDown={onPointerDown}
@@ -123,7 +123,7 @@ function EdgeHandle(props: EdgeHandleProps) {
             onPointerUp={e => finish(e, false)}
             onPointerCancel={e => finish(e, true)}
             // A click must not FOCUS the strip: the rail's `:focus-within` would then hold it open
-            // after a click that just unpinned it. Keyboard focus (Tab) still reaches it.
+            // after a click that just unpinned it. Reached by keybinding, never by Tab.
             onMouseDown={e => e.preventDefault()}
             onKeyDown={onKeyDown}
         >

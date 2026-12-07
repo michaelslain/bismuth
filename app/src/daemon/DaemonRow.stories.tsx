@@ -246,7 +246,7 @@ export const ActionsRevealOnRowFocus: Story = {
     play: async ({ canvasElement }) => {
         const actionsBox = canvasElement.querySelector<HTMLElement>('[class*="actions"]')!
         await expect(getComputedStyle(actionsBox).opacity).toBe('0')
-        const row = canvasElement.querySelector<HTMLElement>('[tabindex="0"]')!
+        const row = canvasElement.querySelector<HTMLElement>('[role="button"]')!
         row.focus()
         await waitFor(() => expect(getComputedStyle(actionsBox).opacity).toBe('1'))
     },

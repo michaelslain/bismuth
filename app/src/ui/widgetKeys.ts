@@ -58,6 +58,6 @@ export function isActivateKey(e: KeyboardEvent): boolean {
 
 /** Is this the Tab key? The platform's focus key, not a rebindable command — for a widget that
  *  accepts a suggestion as focus leaves it (SuggestInput). */
-export function isTabKey(e: KeyboardEvent): boolean {
+export function isTabKey(e: Pick<KeyboardEvent, 'key'>): boolean {
     return e.key === 'Tab'
 }

@@ -263,7 +263,7 @@ export function KanbanCard(props: {
         <div
             class={styles.kbCardFace}
             classList={{ [styles.kbFaceEditable]: props.editable }}
-            tabIndex={props.editable ? 0 : undefined}
+            tabIndex={props.editable ? -1 : undefined}
             role={props.editable ? 'button' : undefined}
             aria-label={props.editable ? `Edit ${title()}` : undefined}
             onPointerDown={onDown}

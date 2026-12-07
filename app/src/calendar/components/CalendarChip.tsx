@@ -48,7 +48,7 @@ const CalendarChip: Component<CalendarChipProps> = props => {
             }}
             class={`${styles.chip} ${own.class ?? ''}`.trim()}
             role="button"
-            tabindex={0}
+            tabindex={-1}
             aria-label={own.label}
             onClick={e => {
                 e.stopPropagation()

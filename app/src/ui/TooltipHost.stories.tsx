@@ -11,6 +11,7 @@ import IconTextButton from './IconTextButton'
 import SectionLabel from './SectionLabel'
 import { settings, setSettings } from '../settings'
 import type { KeybindingId } from '../../../core/src/keybindings'
+import { TabScopeContext } from './tabScopeContext'
 
 const meta = {
     title: 'UI/TooltipHost',
@@ -135,7 +136,10 @@ export const Disabled: Story = {
 /** Keyboard focus-visible shows the bubble with no delay. */
 export const Keyboard: Story = {
     render: () => (
-        <Pinned style={{ top: '40%', left: '50%' }} tip="close tab" />
+        // buttons are Tab stops only inside a form scope
+        <TabScopeContext.Provider value={true}>
+            <Pinned style={{ top: '40%', left: '50%' }} tip="close tab" />
+        </TabScopeContext.Provider>
     ),
     play: async ({ canvasElement }) => {
         await userEvent.tab()
@@ -150,7 +154,12 @@ const gone = () => waitFor(() => expect(bubble()).toBeNull())
 
 /** Every way a pointer-opened bubble closes: Escape, pointerdown, pointer leaving, blur. */
 export const Dismisses: Story = {
-    render: () => <Pinned style={{ top: '40%', left: '50%' }} tip="Zoom out" />,
+    // buttons are Tab stops only inside a form scope
+    render: () => (
+        <TabScopeContext.Provider value={true}>
+            <Pinned style={{ top: '40%', left: '50%' }} tip="Zoom out" />
+        </TabScopeContext.Provider>
+    ),
     play: async ({ canvasElement }) => {
         const btn = canvasElement.querySelector('button')!
         await hover(canvasElement)
@@ -197,7 +206,13 @@ export const SwapsWithoutDelay: Story = {
 
 /** A focus-sourced bubble closes when its button is removed from the DOM. */
 export const HidesWhenHolderRemoved: Story = {
-    render: () => <Pinned style={{ top: '40%', left: '50%' }} tip="close tab" />,
+    // buttons are Tab stops only inside a form scope
+    render: () => (
+        <TabScopeContext.Provider value={true}>
+            <SectionLabel>the button below is removed while its bubble shows</SectionLabel>
+            <Pinned style={{ top: '40%', left: '50%' }} tip="close tab" />
+        </TabScopeContext.Provider>
+    ),
     play: async ({ canvasElement }) => {
         const btn = canvasElement.querySelector('button')!
         await userEvent.tab()

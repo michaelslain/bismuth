@@ -9,6 +9,7 @@
 // primitive rather than a special case of the label button.
 import { For, Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
+import { useTabStop } from './tabScopeContext'
 import styles from './OptionRow.module.css'
 
 export type OptionRowProps = {
@@ -23,33 +24,42 @@ export type OptionRowProps = {
     danger?: boolean
     onClick: () => void
     class?: string
+    /** Wins over the scope default (0 inside a TabScope, -1 outside). */
+    tabindex?: number
 }
 
-const OptionRow: Component<OptionRowProps> = props => (
-    <button
-        type="button"
-        class={styles['option-row']}
-        classList={{
-            [styles['danger']!]: !!props.danger,
-            [props.class ?? '']: !!props.class,
-        }}
-        onClick={() => props.onClick()}
-    >
-        <span class={styles['option-ic']}>
-            <Icon value={props.icon} />
-        </span>
-        <span class={styles['option-lab']}>{props.label}</span>
-        <Show when={props.sublabel}>
-            {s => <span class={styles['option-sub']}>{s()}</span>}
-        </Show>
-        <For each={props.cells ?? []}>
-            {c => (
-                <span class={styles['option-cell']} style={{ 'flex-basis': `${c.ch}ch` }}>
-                    {c.text}
-                </span>
-            )}
-        </For>
-    </button>
-)
+const OptionRow: Component<OptionRowProps> = props => {
+    const tabStop = useTabStop()
+    return (
+        <button
+            type="button"
+            tabindex={props.tabindex ?? tabStop()}
+            class={styles['option-row']}
+            classList={{
+                [styles['danger']!]: !!props.danger,
+                [props.class ?? '']: !!props.class,
+            }}
+            onClick={() => props.onClick()}
+        >
+            <span class={styles['option-ic']}>
+                <Icon value={props.icon} />
+            </span>
+            <span class={styles['option-lab']}>{props.label}</span>
+            <Show when={props.sublabel}>
+                {s => <span class={styles['option-sub']}>{s()}</span>}
+            </Show>
+            <For each={props.cells ?? []}>
+                {c => (
+                    <span
+                        class={styles['option-cell']}
+                        style={{ 'flex-basis': `${c.ch}ch` }}
+                    >
+                        {c.text}
+                    </span>
+                )}
+            </For>
+        </button>
+    )
+}
 
 export default OptionRow

@@ -14,6 +14,7 @@ import { FlashcardsView } from './FlashcardsView'
 import { buildQueue, saveSession, shuffleQueue } from './flashcardsQueue'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
 import { settings, setSettings } from '../settings'
+import { TabScopeContext } from '../ui/tabScopeContext'
 
 const meta = {
     title: 'Bases/FlashcardsView',
@@ -499,10 +500,13 @@ export const HiddenFaceIsInert: Story = {
  *  the deck's own rebindable `flashcard-flip` key (KeyboardDefaultsRevealAndGrade below), so Enter
  *  is what proves the native button semantics. No focus ring is drawn. */
 export const FlipCardRevealsOnEnter: Story = {
+    // buttons are Tab stops only inside a form scope
     render: () => (
-        <Pane w="1100px">
-            <FlashcardsView rows={DECK} config={config} onReviewed={() => {}} />
-        </Pane>
+        <TabScopeContext.Provider value={true}>
+            <Pane w="1100px">
+                <FlashcardsView rows={DECK} config={config} onReviewed={() => {}} />
+            </Pane>
+        </TabScopeContext.Provider>
     ),
     play: async ({ canvasElement }) => {
         const card = canvasElement.querySelector(

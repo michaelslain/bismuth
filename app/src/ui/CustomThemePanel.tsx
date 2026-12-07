@@ -17,6 +17,7 @@ import Badge from './Badge'
 import Swatch from './Swatch'
 import Field from './Field'
 import TextInput from './TextInput'
+import TabScope from './TabScope'
 import styles from './CustomThemePanel.module.css'
 
 export type CustomThemePanelProps = {
@@ -46,114 +47,116 @@ const CustomThemePanel: Component<CustomThemePanelProps> = props => {
             (a, b) => (ORDER.get(a[0]) ?? 1e9) - (ORDER.get(b[0]) ?? 1e9),
         )
     return (
-        <div class={`${styles.panel} ${props.className ?? ''}`} style={vars()}>
-            <Heading level={2}>{props.theme.label}</Heading>
-            <Text size="micro" tone="faint">
-                {`bg ${props.theme.colors.background} // fg ${props.theme.colors.foreground} // accent ${props.theme.colors.accent}`}
-            </Text>
-            <Field label="title">
-                <TextInput value="Evening notes" onInput={() => {}} />
-            </Field>
+        <TabScope>
+            <div class={`${styles.panel} ${props.className ?? ''}`} style={vars()}>
+                <Heading level={2}>{props.theme.label}</Heading>
+                <Text size="micro" tone="faint">
+                    {`bg ${props.theme.colors.background} // fg ${props.theme.colors.foreground} // accent ${props.theme.colors.accent}`}
+                </Text>
+                <Field label="title">
+                    <TextInput value="Evening notes" onInput={() => {}} />
+                </Field>
 
-            <Section title="text // fg muted faint">
-                <div class={styles.tiers}>
-                    <Text as="span" size="ui">
-                        fg
-                    </Text>
-                    <Text as="span" size="ui" tone="muted">
-                        muted
-                    </Text>
-                    <Text as="span" size="ui" tone="faint">
-                        faint
-                    </Text>
-                </div>
-            </Section>
-
-            <Section title="surfaces // 1 2 3">
-                <div class={styles.surfaces}>
-                    <div class={`${styles.surface} ${styles.surface1}`}>
-                        <Text size="micro" tone="faint">
-                            surface-1
+                <Section title="text // fg muted faint">
+                    <div class={styles.tiers}>
+                        <Text as="span" size="ui">
+                            fg
+                        </Text>
+                        <Text as="span" size="ui" tone="muted">
+                            muted
+                        </Text>
+                        <Text as="span" size="ui" tone="faint">
+                            faint
                         </Text>
                     </div>
-                    <div class={`${styles.surface} ${styles.surface2}`}>
-                        <Text size="micro" tone="faint">
-                            surface-2
-                        </Text>
+                </Section>
+
+                <Section title="surfaces // 1 2 3">
+                    <div class={styles.surfaces}>
+                        <div class={`${styles.surface} ${styles.surface1}`}>
+                            <Text size="micro" tone="faint">
+                                surface-1
+                            </Text>
+                        </div>
+                        <div class={`${styles.surface} ${styles.surface2}`}>
+                            <Text size="micro" tone="faint">
+                                surface-2
+                            </Text>
+                        </div>
+                        <div class={`${styles.surface} ${styles.surface3}`}>
+                            <Text size="micro" tone="faint">
+                                surface-3
+                            </Text>
+                        </div>
+                        <div class={`${styles.surface} ${styles.hairline}`}>
+                            <Text size="micro" tone="faint">
+                                border-soft
+                            </Text>
+                        </div>
                     </div>
-                    <div class={`${styles.surface} ${styles.surface3}`}>
-                        <Text size="micro" tone="faint">
-                            surface-3
-                        </Text>
+                </Section>
+
+                <Section title="accent + status // accent danger">
+                    <div class={styles.accentRow}>
+                        <ChipToggle selected>accent</ChipToggle>
+                        <ChipToggle>unselected</ChipToggle>
+                        <TextButton danger>danger</TextButton>
+                        <TextButton>apply</TextButton>
+                        <IconTextButton icon="plus">add</IconTextButton>
                     </div>
-                    <div class={`${styles.surface} ${styles.hairline}`}>
-                        <Text size="micro" tone="faint">
-                            border-soft
-                        </Text>
-                    </div>
-                </div>
-            </Section>
+                </Section>
 
-            <Section title="accent + status // accent danger">
-                <div class={styles.accentRow}>
-                    <ChipToggle selected>accent</ChipToggle>
-                    <ChipToggle>unselected</ChipToggle>
-                    <TextButton danger>danger</TextButton>
-                    <TextButton>apply</TextButton>
-                    <IconTextButton icon="plus">add</IconTextButton>
-                </div>
-            </Section>
-
-            <Section title="category hues // 6">
-                <div class={styles.row}>
-                    <For each={HUES}>
-                        {hue => (
-                            <Badge variant="solid" hue={hue}>
-                                {hue}
-                            </Badge>
-                        )}
-                    </For>
-                </div>
-            </Section>
-
-            <Section title="graph palette // --graph-0..4">
-                <div class={styles.graphRow}>
-                    <For each={GRAPH_SLOTS}>
-                        {i => (
-                            <div class={styles.swatchCell}>
-                                <Swatch
-                                    static
-                                    class={styles.swatch}
-                                    color={`var(--graph-${i})`}
-                                    label={`graph-${i}`}
-                                />
-                                <Label tone="muted">{`graph-${i}`}</Label>
-                            </div>
-                        )}
-                    </For>
-                </div>
-            </Section>
-
-            <Show when={overrides().length > 0}>
-                <Section title={`overrides // ${overrides().length}`}>
-                    <div class={styles.overrides}>
-                        <For each={overrides()}>
-                            {([key, value], i) => (
-                                <>
-                                    <Show when={i() > 0}>
-                                        <Label tone="muted">//</Label>
-                                    </Show>
-                                    <div class={styles.override}>
-                                        <Label tone="muted">{key}</Label>
-                                        <Label tone="default">{value}</Label>
-                                    </div>
-                                </>
+                <Section title="category hues // 6">
+                    <div class={styles.row}>
+                        <For each={HUES}>
+                            {hue => (
+                                <Badge variant="solid" hue={hue}>
+                                    {hue}
+                                </Badge>
                             )}
                         </For>
                     </div>
                 </Section>
-            </Show>
-        </div>
+
+                <Section title="graph palette // --graph-0..4">
+                    <div class={styles.graphRow}>
+                        <For each={GRAPH_SLOTS}>
+                            {i => (
+                                <div class={styles.swatchCell}>
+                                    <Swatch
+                                        static
+                                        class={styles.swatch}
+                                        color={`var(--graph-${i})`}
+                                        label={`graph-${i}`}
+                                    />
+                                    <Label tone="muted">{`graph-${i}`}</Label>
+                                </div>
+                            )}
+                        </For>
+                    </div>
+                </Section>
+
+                <Show when={overrides().length > 0}>
+                    <Section title={`overrides // ${overrides().length}`}>
+                        <div class={styles.overrides}>
+                            <For each={overrides()}>
+                                {([key, value], i) => (
+                                    <>
+                                        <Show when={i() > 0}>
+                                            <Label tone="muted">//</Label>
+                                        </Show>
+                                        <div class={styles.override}>
+                                            <Label tone="muted">{key}</Label>
+                                            <Label tone="default">{value}</Label>
+                                        </div>
+                                    </>
+                                )}
+                            </For>
+                        </div>
+                    </Section>
+                </Show>
+            </div>
+        </TabScope>
     )
 }
 

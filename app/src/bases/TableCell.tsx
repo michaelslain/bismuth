@@ -23,6 +23,7 @@ import { nextCheckboxValue } from './checkboxCycle'
 import { PropertyValueEditor } from './PropertyValueEditor'
 import PlainButton from '../ui/PlainButton'
 import { pushFailureToast } from '../ui/toastStore'
+import { isPlainTab } from '../ui/focusStops'
 import styles from './TableCell.module.css'
 
 export type TableCellProps = {
@@ -135,6 +136,12 @@ const TableCell: Component<TableCellProps> = props => {
                 <div
                     class={styles.editor}
                     onClick={ev => ev.stopPropagation()}
+                    // Tab commits as before: the field blurs, the router leaves a handled Tab alone.
+                    onKeyDown={ev => {
+                        if (!isPlainTab(ev)) return
+                        ev.preventDefault()
+                        ;(ev.target as HTMLElement).blur()
+                    }}
                     // Focus the editor ourselves: PropertyValueEditor's text control leans on the
                     // `autofocus` attribute, which a browser honours ONCE per page — the first cell
                     // opened focused, every later one opened with focus left on <body>, so typing

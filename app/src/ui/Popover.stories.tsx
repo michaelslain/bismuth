@@ -135,8 +135,8 @@ export const Tones: Story = {
     play: async ({ canvasElement }) => {
         const doc = canvasElement.ownerDocument
         const canvas = within(canvasElement)
-        const menu = canvas.getByTestId('tone-menu').firstElementChild as HTMLElement
-        const panel = canvas.getByTestId('tone-panel').firstElementChild as HTMLElement
+        const menu = canvas.getByTestId('tone-menu').querySelector('[data-popover]') as HTMLElement
+        const panel = canvas.getByTestId('tone-panel').querySelector('[data-popover]') as HTMLElement
         await expect(getComputedStyle(menu).backgroundColor).toBe(
             resolved(doc, 'background-color', '--menu-bg'),
         )
@@ -184,7 +184,7 @@ export const Elevations: Story = {
         const doc = canvasElement.ownerDocument
         const canvas = within(canvasElement)
         const shadow = (id: string) =>
-            getComputedStyle(canvas.getByTestId(id).firstElementChild as HTMLElement).boxShadow
+            getComputedStyle(canvas.getByTestId(id).querySelector('[data-popover]') as HTMLElement).boxShadow
         await expect(shadow('lift')).toBe(resolved(doc, 'box-shadow', '--lift'))
         await expect(shadow('lift-start')).toBe(resolved(doc, 'box-shadow', '--lift-start'))
         await expect(shadow('lift')).not.toBe(shadow('lift-start'))

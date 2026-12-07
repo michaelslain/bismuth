@@ -25,6 +25,7 @@ import { computeAnchorRect } from './anchorPosition'
 import { isDismissKey } from './widgetKeys'
 import styles from './AnchoredPopover.module.css'
 import { motionSurface } from './leaveGhost'
+import TabScope from './TabScope'
 
 export type AnchoredPopoverProps = {
     /** The element to anchor under (or above) — a getter so the caller can hand back
@@ -143,17 +144,19 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
                     class={`${styles.backdrop}${props.backdropClass ? ` ${props.backdropClass}` : ''}`}
                     {...(props.backdropAttrs ?? {})}
                 />
-                <div
-                    ref={onPanelMount}
-                    class={`${styles.panel}${props.class ? ` ${props.class}` : ''}`}
-                    style={{
-                        top: `${pos()?.top ?? 0}px`,
-                        left: `${pos()?.left ?? 0}px`,
-                    }}
-                    {...(props.panelAttrs ?? {})}
-                >
-                    {resolved()}
-                </div>
+                <TabScope>
+                    <div
+                        ref={onPanelMount}
+                        class={`${styles.panel}${props.class ? ` ${props.class}` : ''}`}
+                        style={{
+                            top: `${pos()?.top ?? 0}px`,
+                            left: `${pos()?.left ?? 0}px`,
+                        }}
+                        {...(props.panelAttrs ?? {})}
+                    >
+                        {resolved()}
+                    </div>
+                </TabScope>
             </Portal>
         </Show>
     )

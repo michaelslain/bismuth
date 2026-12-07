@@ -227,6 +227,18 @@ Two ids stand in for all of them: `ui-dismiss` (default `Escape`) closes or canc
 
 Some panels keep their own local Enter and Escape handling and do not follow these two ids. If rebinding does nothing in one place, that panel is one of them.
 
+## Where Tab goes
+
+Tab never lands on the app's chrome: the window strip, the sidebar and its file tree, the tab rail, a pane's toolbar, the status bar and the edge handles are reached by the pointer, a keybinding or the command palette, never by Tab. Where Tab goes depends on what holds focus.
+
+| focus is in | Tab and Shift+Tab |
+|---|---|
+| a text editor (a note, the chat composer, the terminal) | belong to the editor: indent and outdent, accept a completion. In a read-only note Tab does nothing; focus stays in the note |
+| a form (a dialog, a popover, a context menu, base settings, the export options, the feedback page, a question card, the task composer in a calendar cell) | move through that form's fields and buttons in reading order and wrap from the last to the first; focus never leaves the form |
+| anywhere else (nothing focused, a toolbar button just clicked, the find field, a tab's rename field) | moves focus to the focused pane's main surface: the note's text, the chat composer, the terminal, a PDF or book's pages, a drawing, a sheet, a code file, a chart. A pane with no main surface, such as the graph, keeps focus where it is |
+
+An open dialog takes Tab even when focus sits behind it, for example on the page after a click outside the dialog. A table cell being edited in a base commits its value on Tab. Items inside a pane, such as kanban cards, calendar chips, task checkboxes, bookmark and outline rows, are clicked rather than tabbed to; once one has focus, its own arrow and Enter keys work as before.
+
 ## Shortcuts that are not rebindable
 
 Some keys are part of how a control works rather than named commands, and have no id:
@@ -259,6 +271,10 @@ Entries marked `PENDING SWEEP` are surfaces whose local Enter or Escape handling
 `eventToCombo` turns a key press into a combo string for the recorder: it writes `Mod` when Cmd or Ctrl is held, then `Alt`, `Shift`, and the physical key. It returns `null` for a bare modifier, which keeps the recorder listening.
 The recorder (`recordShortcut` in `app/src/editor/settingsComplete.ts`) is scoped to the settings editor and tears down on Escape, blur or a 3-second timeout.
 
+### Tab focus
+
+Every focusable `ui/` primitive renders `tabindex={props.tabindex ?? useTabStop()}`: `useTabStop()` (`app/src/ui/tabScopeContext.ts`) is `0` inside a `TabScope` and `-1` everywhere else, so an explicit `tabindex` from the caller always wins. `TabScope` (`app/src/ui/TabScope.tsx`) renders a layout-neutral `<div data-tab-scope>` and cycles a plain Tab among the stops `tabStopsIn` finds under it (`app/src/ui/focusStops.ts`). A window keydown listener in `App.tsx`, registered in the bubble phase so an editor keymap and a `TabScope` see the key first, asks `routeTab` (`app/src/tabRouter.ts`) what to do with any plain Tab nobody handled: focus the open dialog's scope, focus the `[data-tab-home]` element inside the focused `[data-pane-leaf]`, or keep focus where it is. A surface that wants Tab to land on it marks its key-receiving element `data-tab-home` with `tabindex={-1}`. A component that captures keydown with `stopPropagation` lets a plain Tab through, or the router never sees it. `app/src/ui/tabStops.test.ts` fails on a literal `tabindex={0}` in app source, and `bun bench/tabWalk.ts` presses Tab in a running app.
+
 ### Add a keybinding
 
 1. Add `{ id, label, default, doc }` to `KEYBINDING_CATALOG`. The schema field, autocomplete, lint and default follow.
@@ -273,4 +289,4 @@ An element with only the keybinding attribute still opens a bubble holding the s
 
 Both the catalog and the matcher are pure; `app/src/keybindings.test.ts` holds the canonical examples.
 
-Source: `core/src/keybindings.ts`, `app/src/keybindings.ts`, `app/src/keybindings.test.ts`, `app/src/ui/widgetKeys.ts`, `app/src/keybindingCoverage.test.ts`, `core/src/schema/settingsSchema.ts`, `app/src/editor/settingsComplete.ts`, `app/src/editor/settingsKeymap.ts`, `app/src/App.tsx`, `app/src/Editor.tsx`, `app/src/ui/TooltipHost.tsx`, `app/src/ui/tooltipContent.ts`, `app/src/commandKeybindings.ts`
+Source: `core/src/keybindings.ts`, `app/src/keybindings.ts`, `app/src/keybindings.test.ts`, `app/src/ui/widgetKeys.ts`, `app/src/keybindingCoverage.test.ts`, `core/src/schema/settingsSchema.ts`, `app/src/editor/settingsComplete.ts`, `app/src/editor/settingsKeymap.ts`, `app/src/App.tsx`, `app/src/Editor.tsx`, `app/src/ui/TooltipHost.tsx`, `app/src/ui/tooltipContent.ts`, `app/src/commandKeybindings.ts`, `app/src/tabRouter.ts`, `app/src/ui/TabScope.tsx`, `app/src/ui/tabScopeContext.ts`, `app/src/ui/focusStops.ts`

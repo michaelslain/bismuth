@@ -167,7 +167,7 @@ export const LongDestination: Story = {
         )
         // (c) the composer itself never grew past its 220px column
         const composer = destination.parentElement!
-        const container = composer.parentElement!
+        const container = composer.closest('[data-tab-scope]')!.parentElement!
         expect(composer.getBoundingClientRect().right).toBeLessThanOrEqual(
             container.getBoundingClientRect().right + 1,
         )
@@ -196,7 +196,7 @@ export const NarrowColumn: Story = {
 
         // the destination line truncates rather than pushing the composer wider
         const composer = destination.parentElement!
-        const container = composer.parentElement!
+        const container = composer.closest('[data-tab-scope]')!.parentElement!
         expect(composer.getBoundingClientRect().right).toBeLessThanOrEqual(
             container.getBoundingClientRect().right + 1,
         )

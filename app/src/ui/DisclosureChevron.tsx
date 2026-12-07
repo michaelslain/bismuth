@@ -3,6 +3,7 @@
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import PlainButton from './PlainButton'
+import { useTabStop } from './tabScopeContext'
 import styles from './DisclosureChevron.module.css'
 
 export type DisclosureChevronProps = {
@@ -12,13 +13,14 @@ export type DisclosureChevronProps = {
     onToggle?: () => void
     /** Accessible name of the button form. */
     label?: string
-    /** Tab order of the button form; `-1` for a host that is itself one tab stop. */
+    /** Tab order of the button form; defaults to a stop only inside a TabScope. */
     tabindex?: number
     /** Merged onto the root, so a caller can adjust one instance without forking the component. */
     class?: string
 }
 
 const DisclosureChevron: Component<DisclosureChevronProps> = props => {
+    const tabStop = useTabStop()
     const glyph = () => (
         <span
             class={`${styles.chevron} ${props.open ? styles.open : ''}`}
@@ -42,7 +44,7 @@ const DisclosureChevron: Component<DisclosureChevronProps> = props => {
                 aria-expanded={props.open}
                 aria-label={props.label}
                 title={props.label}
-                tabindex={props.tabindex}
+                tabindex={props.tabindex ?? tabStop()}
                 onClick={() => props.onToggle?.()}
             >
                 {glyph()}

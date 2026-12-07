@@ -9,6 +9,7 @@ import { expect, userEvent } from 'storybook/test'
 import { createSignal, For } from 'solid-js'
 import SegmentedToggle from './SegmentedToggle'
 import { Icon } from '../icons/Icon'
+import { TabScopeContext } from './tabScopeContext'
 
 const meta = {
     title: 'UI/SegmentedToggle',
@@ -42,17 +43,20 @@ export const TwoWay: Story = {
 export const MultiWay: Story = {
     render: () => {
         const [v, setV] = createSignal('table')
+        // buttons are Tab stops only inside a form scope
         return (
-            <SegmentedToggle
-                value={v()}
-                onChange={setV}
-                options={[
-                    { id: 'table', label: 'table' },
-                    { id: 'cards', label: 'cards' },
-                    { id: 'kanban', label: 'kanban' },
-                    { id: 'list', label: 'list' },
-                ]}
-            />
+            <TabScopeContext.Provider value={true}>
+                <SegmentedToggle
+                    value={v()}
+                    onChange={setV}
+                    options={[
+                        { id: 'table', label: 'table' },
+                        { id: 'cards', label: 'cards' },
+                        { id: 'kanban', label: 'kanban' },
+                        { id: 'list', label: 'list' },
+                    ]}
+                />
+            </TabScopeContext.Provider>
         )
     },
     play: async ({ canvasElement }) => {

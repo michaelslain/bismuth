@@ -4,6 +4,7 @@ import { Icon } from '../icons/Icon'
 import Text from './Text'
 import BracketToggle from './BracketToggle'
 import { isConfirmKey } from './widgetKeys'
+import { useTabStop } from './tabScopeContext'
 import styles from './ToggleRow.module.css'
 
 export type ToggleRowProps = {
@@ -22,6 +23,8 @@ export type ToggleRowProps = {
     icon?: string
     /** Secondary text under the label row; wraps. The switch row (label + toggle) stays one line. */
     description?: JSX.Element
+    /** Tab order; defaults to a stop only inside a TabScope. A locked row is never a stop. */
+    tabindex?: number
     class?: string
 }
 
@@ -29,6 +32,7 @@ export type ToggleRowProps = {
  *  `description` the root becomes a column — the label row on top (still one line), the wrapping
  *  description below — and the whole root stays the click/keyboard target. */
 const ToggleRow: Component<ToggleRowProps> = props => {
+    const tabStop = useTabStop()
     const toggle = () => {
         if (!props.locked) props.onToggle?.()
     }
@@ -44,7 +48,7 @@ const ToggleRow: Component<ToggleRowProps> = props => {
             role="switch"
             aria-checked={props.checked}
             aria-disabled={props.locked ? 'true' : undefined}
-            tabindex={props.locked ? -1 : 0}
+            tabindex={props.locked ? -1 : (props.tabindex ?? tabStop())}
             data-testid="toggle-row"
             class={[
                 styles.row,

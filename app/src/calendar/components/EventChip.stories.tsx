@@ -387,7 +387,7 @@ export const OpensFromTheKeyboard: Story = {
         showEventModal.value = null
         const chip = within(canvasElement).getByTestId('event-chip')
         expect(chip.getAttribute('role')).toBe('button')
-        expect(chip.tabIndex).toBe(0)
+        expect(chip.tabIndex).toBe(-1) // content item: focusable by click, never a Tab stop
         chip.focus()
         await userEvent.keyboard('{Enter}')
         expect(modalId()).toBe('l1')

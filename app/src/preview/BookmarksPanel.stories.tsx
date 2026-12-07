@@ -501,12 +501,12 @@ export const Default: Story = {
         // 8. A dead outline node (no resolvable destination) still shows a page cell: `p.?`.
         await expect(findByText(brokenRow, /^p\.\?$/)).toBeTruthy()
 
-        // 2. Outline keyboard tree: ONE tab stop (the `role="tree"` container), roving tabindex
-        //    (every row is tabindex="-1"), and the full WAI-ARIA tree-view arrow-key map.
+        // 2. Outline keyboard tree: reached by click, never by Tab; rows are roving -1,
+        //    plus the full WAI-ARIA tree-view arrow-key map.
         const outlineTreeEl = canvasElement.querySelector(
             '[role="tree"]',
         ) as HTMLElement
-        await expect(outlineTreeEl.getAttribute('tabindex')).toBe('0')
+        await expect(outlineTreeEl.getAttribute('tabindex')).toBe('-1')
         await expect(
             outlineRows(canvasElement).every(
                 r => r.getAttribute('tabindex') === '-1',

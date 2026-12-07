@@ -77,7 +77,7 @@ const ChatAgentPeek: Component<ChatAgentPeekProps> = props => {
                         <div
                             class={styles.slot}
                             role="listitem"
-                            tabIndex={0}
+                            tabIndex={-1}
                             aria-label={`${agent.agentType} ${agent.description} ${agent.status}`}
                             data-open={open() === agent.id ? '' : undefined}
                             onPointerEnter={() => setOpen(agent.id)}

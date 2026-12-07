@@ -6,6 +6,7 @@
 import { For, type Component } from 'solid-js'
 import { isActivateKey } from '../widgetKeys'
 import { ancestorsLastOf, treePrefix } from './treePrefix'
+import { useTabStop } from '../tabScopeContext'
 import styles from './AsciiTree.module.css'
 
 export type AsciiTreeRow = {
@@ -23,6 +24,8 @@ export type AsciiTreeProps = {
     rows: AsciiTreeRow[]
     activeId?: string
     onSelect?: (id: string) => void
+    /** Tab order of every row; defaults to a stop only inside a TabScope. */
+    tabindex?: number
     class?: string
 }
 
@@ -34,8 +37,9 @@ export type AsciiTreeProps = {
  * from the flat rows' own `depth`/`last`, so callers pass nothing extra.
  */
 const AsciiTree: Component<AsciiTreeProps> = props => {
+    const tabStop = useTabStop()
     const ancestors = () => ancestorsLastOf(props.rows)
-    // The row is a treeitem with a real keyboard path: Tab reaches it, Enter/Space selects it —
+    // The row is a treeitem with a real keyboard path: Tab reaches it inside a TabScope, Enter/Space selects it —
     // the native button pair (isActivateKey), not a rebindable command. (Nothing draws a focus
     // ring — DESIGN.md's focus rule.)
     const onKeyDown = (e: KeyboardEvent, id: string) => {
@@ -57,7 +61,7 @@ const AsciiTree: Component<AsciiTreeProps> = props => {
                         }}
                         role="treeitem"
                         aria-selected={r.id === props.activeId}
-                        tabindex={0}
+                        tabindex={props.tabindex ?? tabStop()}
                         onClick={() => props.onSelect?.(r.id)}
                         onKeyDown={e => onKeyDown(e, r.id)}
                     >

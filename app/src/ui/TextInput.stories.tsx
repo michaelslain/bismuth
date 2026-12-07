@@ -8,6 +8,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, type JSX } from 'solid-js'
 import { expect } from 'storybook/test'
 import TextInput from './TextInput'
+import { TabScopeContext } from './tabScopeContext'
 
 const meta = {
     title: 'UI/TextInput',
@@ -249,4 +250,36 @@ export const Gallery: Story = {
             </Field>
         </div>
     ),
+}
+
+/** Inside a TabScope the field is a Tab stop (0); an explicit tabindex still wins. */
+export const TabScoped: Story = {
+    render: () => (
+        <TabScopeContext.Provider value={true}>
+            <div style={{ display: 'flex', gap: '8px', width: '420px' }}>
+                <TextInput value="" onInput={() => {}} data-testid="ts-default" />
+                <TextInput
+                    value=""
+                    onInput={() => {}}
+                    tabindex={-1}
+                    data-testid="ts-explicit"
+                />
+                <TextInput
+                    value=""
+                    onInput={() => {}}
+                    tabIndex={-1}
+                    data-testid="ts-camel"
+                />
+            </div>
+        </TabScopeContext.Provider>
+    ),
+    play: async ({ canvasElement }) => {
+        const q = (id: string) =>
+            canvasElement.querySelector<HTMLInputElement>(
+                `[data-testid="${id}"]`,
+            )!
+        await expect(q('ts-default').getAttribute('tabindex')).toBe('0')
+        await expect(q('ts-explicit').getAttribute('tabindex')).toBe('-1')
+        await expect(q('ts-camel').getAttribute('tabindex')).toBe('-1')
+    },
 }

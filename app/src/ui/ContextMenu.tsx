@@ -18,6 +18,7 @@ import { placeBelowOrAbove, placeRightOrLeft } from './popover/placeAnchored'
 import { createBoxSize, createViewportSize } from './popover/createBoxSize'
 import { registerActiveMenu } from '../activeMenu'
 import { createOutsidePress } from './outsidePress'
+import { isPlainTab } from './focusStops'
 
 export type MenuItem = PopoverRow & {
     /** Run when the row is picked. Optional for rows that only open a `submenu`. */
@@ -123,6 +124,13 @@ export function ContextMenu(props: {
     // Single document keydown owner. When a submenu is open it takes Up/Down/Enter/Escape
     // and Left closes it; otherwise the parent nav drives and Right opens a submenu.
     const onKeyDown = (e: KeyboardEvent) => {
+        // Tab cycles the open level's rows like Down / Up, wrapping; focus never leaves the menu.
+        if (isPlainTab(e)) {
+            e.preventDefault()
+            const level = sub() ? subNav : nav
+            level.move(e.shiftKey ? -1 : 1)
+            return
+        }
         if (sub()) {
             if (e.key === 'ArrowLeft') {
                 e.preventDefault()

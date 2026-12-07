@@ -167,9 +167,8 @@ export function NoteTitle(props: {
                 value={draft()}
                 spellcheck={false}
                 readOnly={props.readOnly}
-                // Out of the tab order when display-only: a field that cannot be changed should
-                // not take a keyboard stop on the way to the body.
-                tabIndex={props.readOnly ? -1 : undefined}
+                // Never a Tab stop: reached by click; Tab from it goes to the note (the pane home).
+                tabindex={-1}
                 onInput={setDraft}
                 onFocus={() => {
                     done = false

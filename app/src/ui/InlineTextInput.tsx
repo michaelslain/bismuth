@@ -9,6 +9,7 @@
 import styles from './InlineTextInput.module.css'
 import { isConfirmKey, isDismissKey } from './widgetKeys'
 import { gestureStops } from './stopGestures'
+import { useTabStop } from './tabScopeContext'
 
 export type InlineTextInputProps = {
     /** The starting text. Read once — the input owns the value while it is being edited. */
@@ -23,10 +24,13 @@ export type InlineTextInputProps = {
      *  dialog's preset name), where a stray click elsewhere must not save. Default false: a rename
      *  keeps what was typed when focus leaves. */
     blurCancels?: boolean
+    /** Tab order; defaults to a stop only inside a TabScope. */
+    tabindex?: number
     class?: string
 }
 
 function InlineTextInput(props: InlineTextInputProps) {
+    const tabStop = useTabStop()
     let inputRef: HTMLInputElement | undefined
     const initial = props.value
     // Committing usually unmounts the input, which fires blur → a second commit. `settled` makes
@@ -54,6 +58,7 @@ function InlineTextInput(props: InlineTextInputProps) {
             }}
             value={initial}
             aria-label={props.label}
+            tabindex={props.tabindex ?? tabStop()}
             class={[styles['inline-input'], props.class]
                 .filter(Boolean)
                 .join(' ')}

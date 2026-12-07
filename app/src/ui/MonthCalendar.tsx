@@ -12,6 +12,7 @@ import { todayISO } from '../../../core/src/dates'
 import IconButton from './IconButton'
 import Text from './Text'
 import { isActivateKey, isConfirmKey } from './widgetKeys'
+import { useTabStop } from './tabScopeContext'
 import {
     calendarCells,
     monthLabel,
@@ -56,6 +57,7 @@ const MonthCalendar: Component<MonthCalendarProps> = props => {
     const cells = createMemo(() => calendarCells(view(), !!props.mondayFirst))
     const heads = createMemo(() => weekdayHeads(!!props.mondayFirst))
     // The roving tab stop: the focused day when it is on screen, else the month's first day.
+    const scopeStop = useTabStop()
     const tabStop = createMemo(() => {
         const c = cells()
         return c.some(x => x.iso === focused()) ? focused() : c.find(x => x.inMonth)!.iso
@@ -118,7 +120,7 @@ const MonthCalendar: Component<MonthCalendarProps> = props => {
                         <div
                             role="gridcell"
                             data-iso={cell.iso}
-                            tabIndex={cell.iso === tabStop() ? 0 : -1}
+                            tabIndex={cell.iso === tabStop() ? scopeStop() : -1}
                             aria-selected={cell.iso === props.value}
                             aria-current={cell.iso === today() ? 'date' : undefined}
                             classList={{

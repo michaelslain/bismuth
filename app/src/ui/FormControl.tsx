@@ -1,4 +1,5 @@
 import { splitProps, type JSX } from 'solid-js'
+import { useTabStop } from './tabScopeContext'
 import styles from './FormControl.module.css'
 
 export type FormControlProps =
@@ -29,6 +30,15 @@ export type FormControlProps =
  */
 function FormControl(props: FormControlProps) {
     const [local, rest] = splitProps(props, ['as', 'class', 'children'])
+    const tabStop = useTabStop()
+    // An explicit `tabindex` from the caller wins; otherwise a stop only inside a TabScope.
+    const stop = () => {
+        const r = rest as {
+            tabindex?: number | string
+            tabIndex?: number | string
+        }
+        return r.tabindex ?? r.tabIndex ?? tabStop()
+    }
     const cls = () => `${styles['ui-input']} ${local.class ?? ''}`.trim()
     if (local.as === 'textarea') {
         return (
@@ -36,6 +46,7 @@ function FormControl(props: FormControlProps) {
                 class={cls()}
                 data-control={local.as}
                 {...(rest as JSX.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+                tabindex={stop()}
             />
         )
     }
@@ -56,6 +67,7 @@ function FormControl(props: FormControlProps) {
                 class={cls()}
                 data-control={local.as}
                 {...(rest as JSX.ButtonHTMLAttributes<HTMLButtonElement>)}
+                tabindex={stop()}
             >
                 {local.children}
             </button>
@@ -66,6 +78,7 @@ function FormControl(props: FormControlProps) {
             class={cls()}
             data-control={local.as}
             {...(rest as JSX.InputHTMLAttributes<HTMLInputElement>)}
+            tabindex={stop()}
         />
     )
 }

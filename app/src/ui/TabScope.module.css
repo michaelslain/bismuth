@@ -1,0 +1,4 @@
+/* Layout-neutral: the scope only owns Tab, never a box. */
+.tab-scope {
+    display: contents;
+}

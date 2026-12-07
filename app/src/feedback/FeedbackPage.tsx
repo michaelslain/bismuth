@@ -9,6 +9,7 @@ import { Match, Show, Switch, type Component, type JSX } from 'solid-js'
 import ViewBar, { Crumb } from '../ui/ViewBar'
 import SegmentedToggle from '../ui/SegmentedToggle'
 import Text from '../ui/Text'
+import TabScope from '../ui/TabScope'
 import TextButton from '../ui/TextButton'
 import FeedbackDraftForm, { type FeedbackSendState } from './FeedbackDraftForm'
 import type { FeedbackDraft, FeedbackMode } from './feedbackLogic'
@@ -66,47 +67,49 @@ const FeedbackPage: Component<FeedbackPageProps> = props => {
                 }
             />
             <div class={styles.stage}>
-                <Switch>
-                    <Match when={props.mode === 'write'}>
-                        <div class={styles.column}>
-                            <Text size="ui" tone="muted">
-                                tell bismuth's developer what works, what doesn't and what is missing
-                            </Text>
-                            {form()}
-                        </div>
-                    </Match>
-                    <Match when={props.interviewView === 'review'}>
-                        <div class={styles.column}>
-                            <div class={styles.reviewHead}>
+                <TabScope>
+                    <Switch>
+                        <Match when={props.mode === 'write'}>
+                            <div class={styles.column}>
                                 <Text size="ui" tone="muted">
-                                    {props.persona}'s draft // edit it, then send
+                                    tell bismuth's developer what works, what doesn't and what is missing
                                 </Text>
-                                <TextButton onClick={() => props.onInterviewView('chat')}>
-                                    back to interview
-                                </TextButton>
+                                {form()}
                             </div>
-                            {form()}
-                        </div>
-                    </Match>
-                    <Match when={true}>
-                        <div class={`${styles.column} ${styles.interviewColumn}`}>
-                            <div class={styles.interview}>{props.interview}</div>
-                            <Show when={props.draftReady}>
-                                <div class={styles.ready}>
+                        </Match>
+                        <Match when={props.interviewView === 'review'}>
+                            <div class={styles.column}>
+                                <div class={styles.reviewHead}>
                                     <Text size="ui" tone="muted">
-                                        draft ready
+                                        {props.persona}'s draft // edit it, then send
                                     </Text>
-                                    <TextButton
-                                        primary
-                                        onClick={() => props.onInterviewView('review')}
-                                    >
-                                        open draft
+                                    <TextButton onClick={() => props.onInterviewView('chat')}>
+                                        back to interview
                                     </TextButton>
                                 </div>
-                            </Show>
-                        </div>
-                    </Match>
-                </Switch>
+                                {form()}
+                            </div>
+                        </Match>
+                        <Match when={true}>
+                            <div class={`${styles.column} ${styles.interviewColumn}`}>
+                                <div class={styles.interview}>{props.interview}</div>
+                                <Show when={props.draftReady}>
+                                    <div class={styles.ready}>
+                                        <Text size="ui" tone="muted">
+                                            draft ready
+                                        </Text>
+                                        <TextButton
+                                            primary
+                                            onClick={() => props.onInterviewView('review')}
+                                        >
+                                            open draft
+                                        </TextButton>
+                                    </div>
+                                </Show>
+                            </div>
+                        </Match>
+                    </Switch>
+                </TabScope>
             </div>
         </div>
     )

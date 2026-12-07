@@ -29,6 +29,7 @@ bun run verify --port 6312 --prefix ui-modal        # the one-shot proof for a t
 | `bun bench/moduleClassCheck.ts` | `bench/moduleClassCheck.ts` | Catch a stale class-name literal after a CSS Modules change |
 | `bun bench/coreFreeze.ts --vault <dir> --core-port <n> --vite-port <n>` | `bench/coreFreeze.ts` | Boot core and the app with a headless window on a vault, report core's longest event-loop stall and how fast it exits on SIGTERM, as one JSON line |
 | `bun bench/cspProbe.ts [--no-build]` | `bench/cspProbe.ts` | Serve the production build under the desktop app's content security policy and fail on any violation across the note, base, sheet, terminal, chat, PDF, graph and export surfaces |
+| `bun bench/tabWalk.ts --base <app url> --scenario <name>` | `bench/tabWalk.ts` | Press Tab in the running app and fail when focus lands on chrome, leaves a dialog or leaves an editor |
 
 `bench/coreFreeze.ts` runs core on a throwaway `BISMUTH_HOME` it deletes on exit unless `--home` names one, and it refuses the real `~/.bismuth`. `--daemon-bundle <dir>` must point at a stand-in bundle whose `bin/bismuth-daemon` is a stub script, never the app's own bundle: core runs that binary with `--ensure-installed`, which against a real install reloads the machine's daemon.
 
@@ -281,6 +282,32 @@ The sources beyond `'self'` and why each is there:
 - `font-src data:`: the ASCII renderer's inline faces. `worker-src blob:`: harper's linter worker.
 - `frame-src` and `media-src` `http://localhost:*`: embedded pages, video and audio from core.
 - `style-src 'unsafe-inline'`: CodeMirror, xterm and Univer inject `<style>` tags, and note HTML carries style attributes.
+
+### `bench/tabWalk.ts`: where Tab goes
+
+`tabWalk.ts` presses Tab in the running app (not Storybook) in headless Chrome and prints one line per press: the focused element and its region. A region is `chrome`, `home` (inside a `[data-tab-home]` element), `scope` (inside a `[data-tab-scope]` or an open dialog) or `body`. Regions come from attributes, never class names. It writes nothing to the vault.
+
+```bash
+bun bench/tabWalk.ts --base http://localhost:1420 --scenario note
+```
+
+| Flag | Meaning |
+|---|---|
+| `--base <url>` | The app's Vite URL (required) |
+| `--scenario <name>` | `graph`, `note`, `note-readonly`, `chat`, `book`, `palette`, `base-settings` or `toolbar-click` (required) |
+| `--presses <n>` | Tab presses to make, 20 by default; a scope scenario makes at least one more than its stop count so the walk wraps |
+| `--click <label>` | `toolbar-click` only: the label of the toolbar button to click, the first non-destructive button by default |
+
+The last line is `chrome-stops: N  left-scope: N  left-editor: N`. The tool exits 1 when any count is non-zero, when a scenario check fails (a `check:` line) or when the page logs a console error. The scenarios start from these states:
+
+- `graph`: nothing focused; the first press stays on the body (the graph has no home).
+- `chat`, `book`: nothing focused; the first press lands on the pane's home.
+- `note`: the note's text focused; the first line is indented by the presses and focus never leaves the editor.
+- `note-readonly`: the editor made non-editable in the page; the text must not change.
+- `palette`, `base-settings`: a dialog open; the first lap of presses visits every stop in it once.
+- `toolbar-click`: a toolbar button clicked with the mouse; the first press lands on the note's home.
+
+`book` prints `SKIP` when the vault's file tree has no `.pdf`. `SKIP` is not a pass.
 
 ### Performance and measurement tools
 

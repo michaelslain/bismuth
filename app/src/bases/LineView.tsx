@@ -197,7 +197,8 @@ export function LineView(props: ChartViewProps) {
                 bare
                 class={styles.linePlot}
                 ref={preRef}
-                tabIndex={0}
+                tabIndex={-1}
+                data-tab-home=""
                 role="group"
                 aria-label="line chart: arrow keys move between points, Enter opens the notes behind one"
                 onPointerMove={onMove}

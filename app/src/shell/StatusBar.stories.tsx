@@ -76,10 +76,10 @@ const base = {
 export const Default: Story = {
     render: () => <StatusBar {...base} />,
     play: async ({ canvasElement }) => {
-        // The location is a real button, so it is a keyboard stop with the path as its name — it used
-        // to be a Label with an onClick that only a pointer could reach.
+        // The location is a real button named by its path. Chrome is never a Tab stop, so outside a
+        // TabScope it renders tabindex -1: reachable by pointer and by name, not by Tab.
         const location = within(canvasElement).getByRole('button', { name: base.location })
-        expect(location.tabIndex).toBe(0)
+        expect(location.tabIndex).toBe(-1)
         // The bar is a compact ui/Band: one --row-h line, a hairline on its TOP edge, and the band's own
         // --sp-5 side padding — so its text starts where the toolbars above it do, not 4px further in.
         const bar = location.parentElement as HTMLElement

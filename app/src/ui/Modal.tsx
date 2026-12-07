@@ -4,6 +4,7 @@ import styles from './Modal.module.css'
 import { isDismissKey } from './widgetKeys'
 import { createOutsidePress } from './outsidePress'
 import { motionSurface } from './leaveGhost'
+import TabScope from './TabScope'
 
 export type ModalProps = {
     onClose: () => void
@@ -77,7 +78,8 @@ const modalStack: symbol[] = []
  *
  * All four pieces are here rather than at the ~20 call sites deliberately: every one of them
  * would otherwise reimplement it, which is exactly how the Escape handling this component already
- * absorbed got duplicated four ways.
+ * absorbed got duplicated four ways. The trap is the `<TabScope>` around the children: Tab cycles
+ * the dialog's stops and wraps, and the app's Tab router pulls focus back in from behind it.
  */
 function Modal(props: ModalProps) {
     let panelEl: HTMLDivElement | undefined
@@ -104,8 +106,8 @@ function Modal(props: ModalProps) {
     )
 
     const handleKey = (e: KeyboardEvent) => {
-        // Only the topmost modal acts: Escape and the Tab trap belong to it alone. Without this,
-        // the outer of two sibling-portaled modals (listener registered first) handled Escape
+        // Only the topmost modal acts: Escape belongs to it alone (Tab is held by its TabScope).
+        // Without this, the outer of two sibling-portaled modals (listener registered first) handled Escape
         // first and closed itself under the inner one.
         if (modalStack[modalStack.length - 1] !== token) return
         // A widget inside (or above) us that already consumed the dismiss key — a popover, an
@@ -115,31 +117,6 @@ function Modal(props: ModalProps) {
             e.preventDefault()
             e.stopPropagation()
             props.onClose()
-            return
-        }
-        if (e.key !== 'Tab' || !panelEl) return
-        const items = focusables()
-        // No stops inside the panel: keep focus on the panel itself rather than letting Tab escape
-        // to the page behind the scrim.
-        if (!items.length) {
-            e.preventDefault()
-            panelEl.focus()
-            return
-        }
-        const first = items[0]!
-        const last = items[items.length - 1]!
-        const active = document.activeElement as HTMLElement | null
-        // Wrap at both ends, and pull focus back in if it has escaped the panel entirely (a
-        // backdrop click, or a caller that moved focus itself).
-        if (!panelEl.contains(active)) {
-            e.preventDefault()
-            ;(e.shiftKey ? last : first).focus()
-        } else if (e.shiftKey && active === first) {
-            e.preventDefault()
-            last.focus()
-        } else if (!e.shiftKey && active === last) {
-            e.preventDefault()
-            first.focus()
         }
     }
 
@@ -296,7 +273,7 @@ function Modal(props: ModalProps) {
                         props.panelRef?.(el)
                     }}
                 >
-                    {props.children}
+                    <TabScope>{props.children}</TabScope>
                 </div>
             </div>
         </Portal>

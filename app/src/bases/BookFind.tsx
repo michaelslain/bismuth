@@ -1,6 +1,7 @@
 // app/src/bases/BookFind.tsx — BookFind.tsx is the ONLY importer of BookFind.module.css.
 // The find row at the top of a book reader: the compact find field, the count, previous / next
 // match, close. The caller owns the matches (`total`, `current`) and what a step does.
+import { isPlainTab } from '../ui/focusStops'
 import type { Component } from 'solid-js'
 import CloseButton from '../ui/CloseButton'
 import IconButton from '../ui/IconButton'
@@ -40,7 +41,7 @@ const BookFind: Component<BookFindProps> = props => {
                     e.preventDefault()
                     props.onClose()
                 }
-                e.stopPropagation()
+                if (!isPlainTab(e)) e.stopPropagation()
             }}
         >
             <SearchBar

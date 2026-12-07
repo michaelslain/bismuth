@@ -22,7 +22,8 @@ const CodePane: Component<CodePaneProps> = props => (
     <CodeBlock
         bare
         class={styles['preview-code']}
-        tabindex={0}
+        tabindex={-1}
+        data-tab-home=""
         ref={el => props.codeRef?.(el)}
     >
         <Show when={props.segments} fallback={props.code}>

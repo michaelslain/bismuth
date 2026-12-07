@@ -441,8 +441,9 @@ export const KeyboardReach: Story = {
             if (!el) throw new Error('plot not mounted yet')
             return el
         })
-        expect(pre.tabIndex).toBe(0)
-        await userEvent.tab()
+        expect(pre.tabIndex).toBe(-1) // pane home: reached by Tab routing and click, never by plain DOM Tab order
+        expect(pre.hasAttribute('data-tab-home')).toBe(true)
+        pre.focus()
         expect(document.activeElement).toBe(pre)
 
         await userEvent.keyboard('{ArrowRight}')

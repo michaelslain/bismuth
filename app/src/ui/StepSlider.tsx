@@ -1,6 +1,7 @@
 import { For, Show, type Component } from 'solid-js'
 import Text from './Text'
 import { nearestStop, stepAction, stepIndex } from './stepSliderLogic'
+import { useTabStop } from './tabScopeContext'
 import styles from './StepSlider.module.css'
 
 export type StepSliderProps = {
@@ -10,6 +11,8 @@ export type StepSliderProps = {
     onChange: (id: string) => void
     /** aria-label */
     label: string
+    /** Tab order; defaults to a stop only inside a TabScope. */
+    tabindex?: number
     class?: string
 }
 
@@ -19,6 +22,7 @@ export type StepSliderProps = {
  *  A trailing `custom` slot (no track into it) lights up when no stop matches; it is a readout, so a
  *  press on it is not a pick. */
 const StepSlider: Component<StepSliderProps> = props => {
+    const tabStop = useTabStop()
     const index = () => props.stops.findIndex(s => s.id === props.value)
     const select = (i: number) => {
         const stop = props.stops[i]
@@ -37,7 +41,7 @@ const StepSlider: Component<StepSliderProps> = props => {
     return (
         <div
             role="slider"
-            tabindex={0}
+            tabindex={props.tabindex ?? tabStop()}
             aria-label={props.label}
             aria-valuemin={0}
             aria-valuemax={props.stops.length - 1}

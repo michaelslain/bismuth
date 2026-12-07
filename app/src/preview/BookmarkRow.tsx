@@ -46,7 +46,7 @@ function BookmarkRow(props: BookmarkRowProps) {
                 .filter(Boolean)
                 .join(' ')}
             role="listitem"
-            tabindex="0"
+            tabindex="-1"
             aria-label={`Jump to ${props.bookmark.label}, ${props.unit === 'chapter' ? 'chapter' : 'page'} ${props.bookmark.page + 1}`}
             data-bookmark-id={props.bookmark.id}
             onClick={() => {

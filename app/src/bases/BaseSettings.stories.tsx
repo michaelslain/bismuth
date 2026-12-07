@@ -16,6 +16,8 @@ import { fakeTransport } from '../ui/_fakeTransport'
 import type { Transport } from '../api'
 import type { ViewConfig } from '../../../core/src/bases/types'
 import { parseBaseFile } from '../../../core/src/bases/parse'
+import { tabStopsIn } from '../ui/focusStops'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'Bases/BaseSettings',
@@ -667,5 +669,51 @@ export const Saving: Story = {
         await userEvent.click(save)
         await expect(await body.findByText('saving…')).toBeInTheDocument()
         await expect(save.disabled).toBe(true)
+    },
+}
+
+/** Tab walks every stop of the settings form in reading (DOM) order, wraps from the last stop to
+ *  the first, and Shift+Tab is the reverse. The panel is one TabScope (via Modal), so focus never
+ *  leaves it by Tab. */
+export const TabOrder: Story = {
+    render: () => (
+        <>
+            {/* a real stop behind the dialog: Tab must never reach it */}
+            <TextButton tabindex={0}>behind</TextButton>
+            <BaseSettings
+                type="table"
+                config={sampleBaseConfig({ view: { type: 'table' } })}
+                basePath="projects/roadmap.md"
+                rows={SAMPLE_ROWS}
+                onClose={noop}
+                onSaved={noop}
+            />
+        </>
+    ),
+    play: async ({ canvasElement }) => {
+        const behind = [...canvasElement.querySelectorAll('button')].find(b =>
+            b.textContent?.includes('behind'),
+        )!
+        const panel = (await within(document.body).findByRole(
+            'dialog',
+        )) as HTMLElement
+        const scope = panel.querySelector<HTMLElement>('[data-tab-scope]')
+        await expect(scope).not.toBeNull()
+        const stops = tabStopsIn(scope!)
+        await expect(stops.length).toBeGreaterThan(4)
+        stops[0]!.focus()
+        await expect(document.activeElement).toBe(stops[0])
+        for (let i = 1; i < stops.length; i++) {
+            await userEvent.tab()
+            await expect(document.activeElement).toBe(stops[i])
+        }
+        await userEvent.tab()
+        await expect(document.activeElement).toBe(stops[0])
+        await userEvent.tab({ shift: true })
+        await expect(document.activeElement).toBe(stops[stops.length - 1])
+        await userEvent.tab({ shift: true })
+        await expect(document.activeElement).toBe(stops[stops.length - 2])
+        await expect(behind.tabIndex).toBe(0)
+        await expect(document.activeElement).not.toBe(behind)
     },
 }

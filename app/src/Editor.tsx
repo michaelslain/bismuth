@@ -1783,6 +1783,8 @@ export function Editor(props: {
                 selection: initialSelection,
                 extensions: [
                     ...extensions,
+                    // Where Tab lands from outside the pane (tabRouter.ts).
+                    EditorView.contentAttributes.of({ 'data-tab-home': '' }),
                     EditorView.domEventHandlers({
                         focus: (_e, v) => {
                             registerEditor(v)

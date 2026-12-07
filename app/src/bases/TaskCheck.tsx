@@ -82,7 +82,7 @@ const TaskCheck: Component<TaskCheckProps> = props => (
                   : 'false'
         }
         aria-readonly={props.readOnly ? 'true' : undefined}
-        tabIndex={props.readOnly ? undefined : 0}
+        tabIndex={props.readOnly ? undefined : -1}
         aria-keyshortcuts={props.readOnly ? undefined : 'Space Enter Shift+F10'}
         onClick={e => {
             if (!props.readOnly) props.onToggle(e)

@@ -8,6 +8,7 @@ import { expect } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import ToggleRow from './ToggleRow'
 import RowList from './RowList'
+import { TabScopeContext } from './tabScopeContext'
 
 const meta = {
     title: 'UI/ToggleRow',
@@ -226,5 +227,40 @@ export const Interactive: Story = {
         expect(
             rows[2]!.getBoundingClientRect().height,
         ).toBeGreaterThan(rows[0]!.getBoundingClientRect().height)
+    },
+}
+
+/** Tab order: outside a TabScope the row is clickable but not a Tab stop (`tabindex=-1`); inside
+ *  one it is (`tabindex=0`); a locked row is never a stop; an explicit `tabindex` wins. */
+export const TabStops: Story = {
+    render: () => (
+        <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+            <div data-case="outside">
+                <ToggleRow label="Outside a scope" checked={false} />
+            </div>
+            <TabScopeContext.Provider value={true}>
+                <div data-case="inside">
+                    <ToggleRow label="Inside a scope" checked={false} />
+                </div>
+                <div data-case="locked">
+                    <ToggleRow label="Locked in a scope" checked locked />
+                </div>
+                <div data-case="explicit">
+                    <ToggleRow label="Explicit tabindex" checked={false} tabindex={-1} />
+                </div>
+            </TabScopeContext.Provider>
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const idx = (c: string) =>
+            canvasElement.querySelector(`[data-case="${c}"] [role="switch"]`)!.getAttribute('tabindex')
+        expect(idx('outside')).toBe('-1')
+        expect(idx('inside')).toBe('0')
+        expect(idx('locked')).toBe('-1')
+        expect(idx('explicit')).toBe('-1')
+        // still focusable by click outside a scope
+        const out = canvasElement.querySelector('[data-case="outside"] [role="switch"]') as HTMLElement
+        out.focus()
+        expect(document.activeElement).toBe(out)
     },
 }

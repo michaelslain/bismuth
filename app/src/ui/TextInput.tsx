@@ -1,5 +1,6 @@
 import { splitProps, type JSX } from 'solid-js'
 import FormControl from './FormControl'
+import { useTabStop } from './tabScopeContext'
 import styles from './TextInput.module.css'
 
 export type TextInputProps = {
@@ -45,6 +46,14 @@ function TextInput(props: TextInputProps) {
         'plain',
         'class',
     ])
+    const tabStop = useTabStop()
+    const stop = () => {
+        const r = rest as {
+            tabindex?: number | string
+            tabIndex?: number | string
+        }
+        return r.tabindex ?? r.tabIndex ?? tabStop()
+    }
     if (local.plain) {
         const cls = () => `${styles['ui-input-plain']} ${local.class ?? ''}`
         if (local.multiline) {
@@ -54,6 +63,7 @@ function TextInput(props: TextInputProps) {
                     value={local.value}
                     onInput={e => local.onInput(e.currentTarget.value)}
                     {...(rest as JSX.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+                    tabindex={stop()}
                 />
             )
         }
@@ -63,6 +73,7 @@ function TextInput(props: TextInputProps) {
                 value={local.value}
                 onInput={e => local.onInput(e.currentTarget.value)}
                 {...(rest as JSX.InputHTMLAttributes<HTMLInputElement>)}
+                tabindex={stop()}
             />
         )
     }

@@ -566,7 +566,8 @@ const PagedBook: Component<PagedBookProps> = props => {
         <div
             ref={rootEl}
             class={[styles.root, props.className].filter(Boolean).join(' ')}
-            tabindex="0"
+            tabindex="-1"
+            data-tab-home=""
             onPointerDown={() => rootEl.focus({ preventScroll: true })}
             data-paged-book=""
             data-paged-ready={ready() ? '' : undefined}

@@ -867,6 +867,8 @@ function PdfPages(props: PdfPagesProps) {
                     <div
                         class={styles['pdf-scroll']}
                         ref={setScrollRef}
+                        tabindex={-1}
+                        data-tab-home=""
                         onScroll={e => {
                             // A detached element's late scroll (see setScrollRef's cleanup) is not
                             // this document's offset — not even for the visible-range signal. This

@@ -275,7 +275,8 @@ export const Renaming: Story = {
             clientX: 150,
             clientY: 120,
         })
-        await userEvent.click(await canvas.findByText('Rename'))
+        // The context menu renders through a Portal into the body, outside the canvas.
+        await userEvent.click(await within(document.body).findByText('Rename'))
         await waitFor(() => canvas.getByDisplayValue('Housing'))
     },
 }
@@ -322,7 +323,8 @@ export const RenameBlocksRowDrag: Story = {
             clientX: 150,
             clientY: 120,
         })
-        await userEvent.click(await canvas.findByText('Rename'))
+        // The context menu renders through a Portal into the body, outside the canvas.
+        await userEvent.click(await within(document.body).findByText('Rename'))
         const input = await canvas.findByDisplayValue('Housing')
 
         // A press placing the caret inside the open rename input must not register as a row-drag.

@@ -64,10 +64,10 @@ export const AllStates: Story = {
         expect(glyphs[STATES.indexOf('cancelled')]).toBe('"-"')
         expect(['"x"', '"/"', '"-"']).not.toContain(glyphs[STATES.indexOf('todo')])
 
-        // `role="checkbox"` promises a keyboard path: the mark is tabbable, Space and Enter
+        // `role="checkbox"` promises a keyboard path: the mark takes focus by click (not a Tab stop), Space and Enter
         // toggle, Shift+F10 opens the status menu with real coordinates to anchor it at.
         keyCalls.length = 0
-        await userEvent.tab()
+        boxes[0].focus()
         expect(document.activeElement).toBe(boxes[0])
         await userEvent.keyboard(' ')
         expect(keyCalls).toEqual(['toggle:keydown'])

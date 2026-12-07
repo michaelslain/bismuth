@@ -193,7 +193,7 @@ export function CardsView(props: {
                                                             }
                                                             tabindex={
                                                                 cardActive(row)
-                                                                    ? 0
+                                                                    ? -1
                                                                     : undefined
                                                             }
                                                             onClick={e => {

@@ -12,6 +12,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent } from 'storybook/test'
 import OptionRow from './OptionRow'
 import RowList from './RowList'
+import { TabScopeContext } from './tabScopeContext'
 
 const meta = {
     title: 'UI/OptionRow',
@@ -203,16 +204,19 @@ export const HoverAndPressed: Story = {
  *  does not satisfy `:focus-visible` in Chrome, so that would prove nothing about the keyboard. */
 export const Focused: Story = {
     render: () => (
-        <div style={shell}>
-            <RowList>
-                <OptionRow
-                    icon="CircleCheck"
-                    label="this event"
-                    sublabel="Aug 12, 2026"
-                    onClick={() => {}}
-                />
-            </RowList>
-        </div>
+        // buttons are Tab stops only inside a form scope
+        <TabScopeContext.Provider value={true}>
+            <div style={shell}>
+                <RowList>
+                    <OptionRow
+                        icon="CircleCheck"
+                        label="this event"
+                        sublabel="Aug 12, 2026"
+                        onClick={() => {}}
+                    />
+                </RowList>
+            </div>
+        </TabScopeContext.Provider>
     ),
     play: async ({ canvasElement }) => {
         const row = canvasElement.querySelector('button') as HTMLElement

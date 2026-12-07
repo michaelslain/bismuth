@@ -327,3 +327,29 @@ export const TryItSeveralQuestions: Story = {
         ).toBeInTheDocument()
     },
 }
+
+/** Tab walks the options, the other field and skip (submit is disabled until answered), then wraps;
+ *  nothing leaves the card. */
+export const TabWalk: Story = {
+    render: args => (
+        <div style={{ width: '600px' }}>
+            <ChatQuestionCard part={singlePart} onAnswer={args.onAnswer} />
+        </div>
+    ),
+    args: { onAnswer: fn() },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const first = canvas.getByText('app').closest('button') as HTMLElement
+        first.focus()
+        const seen: HTMLElement[] = [first]
+        for (let i = 0; i < 3; i++) {
+            await userEvent.tab()
+            seen.push(document.activeElement as HTMLElement)
+        }
+        await expect(seen[1]).toBe(canvas.getByText('core').closest('button'))
+        await expect(seen[2]).toBe(canvas.getByPlaceholderText('other…'))
+        await expect(seen[3]).toBe(canvas.getByRole('button', { name: 'skip' }))
+        await userEvent.tab()
+        await expect(document.activeElement).toBe(first)
+    },
+}

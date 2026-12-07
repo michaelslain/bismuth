@@ -1,4 +1,5 @@
 import { splitProps, type Component } from 'solid-js'
+import { useTabStop } from './tabScopeContext'
 import styles from './FilePicker.module.css'
 
 export type FilePickerProps = {
@@ -28,9 +29,12 @@ const FilePicker: Component<FilePickerProps> = props => {
         'class',
         'ref',
     ])
+    const tabStop = useTabStop()
     return (
         <input
             type="file"
+            // A caller's `tabindex` (in `rest`, spread last) wins.
+            tabindex={tabStop()}
             ref={local.ref}
             class={`${styles['file-picker']} ${local.class ?? ''}`}
             accept={local.accept}

@@ -8,6 +8,7 @@
 // `static` swatch (a decorative colour dot with no action of its own — e.g. ExportView's theme
 // indicator) may omit both and renders `aria-hidden` unless `label` is given.
 import { type Component, Show } from 'solid-js'
+import { useTabStop } from './tabScopeContext'
 import styles from './Swatch.module.css'
 
 export type SwatchProps = (
@@ -21,44 +22,50 @@ export type SwatchProps = (
     /** "md" (--h-control, a picker option, default) | "sm" (--row-h, the row's current-colour chip). */
     size?: 'sm' | 'md'
     class?: string
+    /** Wins over the scope default (0 inside a TabScope, -1 outside). */
+    tabindex?: number
 }
 
-const Swatch: Component<SwatchProps> = props => (
-    <Show
-        when={!props.static}
-        fallback={
-            <div
+const Swatch: Component<SwatchProps> = props => {
+    const tabStop = useTabStop()
+    return (
+        <Show
+            when={!props.static}
+            fallback={
+                <div
+                    class={styles['swatch']}
+                    classList={{
+                        [styles['sm']!]: props.size === 'sm',
+                        [styles['selected']!]: !!props.selected,
+                        [styles['empty']!]: !props.color,
+                        [styles['static']!]: true,
+                        [props.class ?? '']: !!props.class,
+                    }}
+                    style={{ background: props.color || undefined }}
+                    aria-label={props.label}
+                    aria-hidden={props.label ? undefined : 'true'}
+                    title={props.label}
+                />
+            }
+        >
+            <button
+                type="button"
+                tabindex={props.tabindex ?? tabStop()}
                 class={styles['swatch']}
                 classList={{
                     [styles['sm']!]: props.size === 'sm',
                     [styles['selected']!]: !!props.selected,
                     [styles['empty']!]: !props.color,
-                    [styles['static']!]: true,
                     [props.class ?? '']: !!props.class,
                 }}
                 style={{ background: props.color || undefined }}
                 aria-label={props.label}
-                aria-hidden={props.label ? undefined : 'true'}
+                aria-pressed={props.selected ? 'true' : undefined}
                 title={props.label}
+                onClick={() => props.onClick?.()}
             />
-        }
-    >
-        <button
-            type="button"
-            class={styles['swatch']}
-            classList={{
-                [styles['sm']!]: props.size === 'sm',
-                [styles['selected']!]: !!props.selected,
-                [styles['empty']!]: !props.color,
-                [props.class ?? '']: !!props.class,
-            }}
-            style={{ background: props.color || undefined }}
-            aria-label={props.label}
-            aria-pressed={props.selected ? 'true' : undefined}
-            title={props.label}
-            onClick={() => props.onClick?.()}
-        />
-    </Show>
-)
+        </Show>
+    )
+}
 
 export default Swatch

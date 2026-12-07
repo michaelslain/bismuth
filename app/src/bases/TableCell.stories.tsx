@@ -65,15 +65,18 @@ export const EditInPlace: Story = {
                     .textContent,
             ).toBe('F. Herbert'),
         )
+        // Tab commits too: the field blurs and the cell closes its editor.
         input = await open()
         await userEvent.clear(input)
-        await userEvent.type(input, 'Frank Herbert{Enter}')
+        await userEvent.type(input, 'Frank Herbert')
+        await userEvent.tab()
         await waitFor(() =>
             expect(
                 canvasElement.querySelector('[data-testid="cell-value"]')!
                     .textContent,
             ).toBe('Frank Herbert'),
         )
+        expect(canvasElement.querySelector('input')).toBeNull()
     },
 }
 

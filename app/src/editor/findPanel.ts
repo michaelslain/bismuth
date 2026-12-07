@@ -178,6 +178,7 @@ const ICONS = {
 function iconButton(svgPath: string, label: string): HTMLButtonElement {
     const b = document.createElement('button')
     b.type = 'button'
+    b.tabIndex = -1
     b.className = 'bismuth-find-btn'
     b.title = label
     b.setAttribute('aria-label', label)
@@ -193,7 +194,10 @@ export function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefin
     dom.className = 'bismuth-find'
     // Keys typed in the bar are the bar's business — don't let them bubble to the
     // editor's keymap or App.tsx's global shortcut handler.
-    dom.addEventListener('keydown', e => e.stopPropagation())
+    dom.addEventListener('keydown', e => {
+        // Tab is left to bubble so the app's Tab router can send it to the pane home.
+        if (e.key !== 'Tab') e.stopPropagation()
+    })
     dom.addEventListener('mousedown', e => e.stopPropagation())
 
     const field = document.createElement('div')
@@ -226,6 +230,7 @@ export function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefin
     // the `[` `]` (global.css `.bismuth-find-case`), so the two can never disagree.
     const caseBtn = document.createElement('button')
     caseBtn.type = 'button'
+    caseBtn.tabIndex = -1
     caseBtn.className = 'bismuth-find-case'
     caseBtn.textContent = 'Aa'
     caseBtn.title = 'Match case'
@@ -237,6 +242,7 @@ export function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefin
     // the brackets generated around it.
     const closeBtn = document.createElement('button')
     closeBtn.type = 'button'
+    closeBtn.tabIndex = -1
     closeBtn.className = 'bismuth-find-close'
     closeBtn.title = 'Close (Esc)'
     closeBtn.setAttribute('aria-label', 'Close (Esc)')

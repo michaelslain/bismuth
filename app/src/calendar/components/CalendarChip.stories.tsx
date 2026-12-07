@@ -45,7 +45,7 @@ export const OpensFromPointerAndKeyboard: Story = {
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
         const chip = c.getByRole('button', { name: 'Design review' })
-        expect(chip.tabIndex).toBe(0)
+        expect(chip.tabIndex).toBe(-1) // content item: focusable by click, never a Tab stop
         await userEvent.click(chip)
         expect(c.getByTestId('opened').textContent).toBe('1')
         chip.focus()

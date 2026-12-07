@@ -6,9 +6,11 @@
 // supply a representative dialog panel (styled from theme tokens) to show it in context.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, type JSX } from 'solid-js'
-import { expect, waitFor } from 'storybook/test'
+import { expect, userEvent, waitFor } from 'storybook/test'
+import TextInput from './TextInput'
 import Modal from './Modal'
 import Button from './Button'
+import TextButton from './TextButton'
 import { settings, setSettings } from '../settings'
 
 const meta = {
@@ -252,7 +254,7 @@ const pressKey = (key: string, init: KeyboardEventInit = {}) => {
 const dialogs = () => document.querySelectorAll('[role="dialog"]')
 
 /** Two modals portaled as SIBLINGS (the second is opened from the first's body, but Portal mounts
- *  both under <body>). Only the topmost owns Escape and the Tab trap: Escape closes the second and
+ *  both under <body>). Only the topmost owns Escape, and Tab stays in its own scope: Escape closes the second and
  *  leaves the first, a second Escape closes the first, and Tab wraps inside the top modal. */
 export const StackedEscape: Story = {
     render: () => {
@@ -295,13 +297,13 @@ export const StackedEscape: Story = {
         ) as HTMLElement
         open.click()
         await waitFor(() => expect(dialogs().length).toBe(2))
-        // Tab trap belongs to the TOP modal: from its last stop, Tab wraps to its first stop.
+        // Tab stays in the TOP modal's scope: from its last stop, Tab wraps to its first stop.
         const stops = [
             ...dialogs()[1]!.querySelectorAll('button'),
         ] as HTMLElement[]
         const first = stops[0]!
         stops[stops.length - 1]!.focus()
-        pressKey('Tab')
+        await userEvent.tab()
         await waitFor(() => expect(document.activeElement).toBe(first))
         await expect(dialogs()[1]!.contains(document.activeElement)).toBe(true)
         // Escape closes only the top modal.
@@ -313,5 +315,55 @@ export const StackedEscape: Story = {
         // A second Escape closes the one underneath.
         pressKey('Escape')
         await waitFor(() => expect(dialogs().length).toBe(0))
+    },
+}
+
+/** A modal with two fields and two buttons: Tab walks every stop in reading order (the close
+ *  button first, it comes first in the panel), wraps from the last stop to the first, and
+ *  Shift+Tab is the reverse. Tab is held by the panel's TabScope, never by Modal itself. */
+export const TabOrder: Story = {
+    render: () => (
+        <>
+            {/* a real stop behind the modal: Tab must never reach it */}
+            <TextButton tabindex={0}>behind</TextButton>
+            <Modal label="tab order" onClose={noop}>
+                <DialogPanel>
+                    <TextInput value="" onInput={noop} aria-label="name" />
+                    <TextInput value="" onInput={noop} aria-label="notes" />
+                    <Button kind="text">cancel</Button>
+                    <Button kind="text">save</Button>
+                </DialogPanel>
+            </Modal>
+        </>
+    ),
+    play: async ({ canvasElement }) => {
+        const behind = [...canvasElement.querySelectorAll('button')].find(
+            b => b.textContent?.includes('behind'),
+        )!
+        await waitFor(() => expect(dialogs().length).toBe(1))
+        const panel = dialogs()[0]!
+        expect(panel.querySelector('[data-tab-scope]')).not.toBeNull()
+        const stops = [
+            ...panel.querySelectorAll<HTMLElement>('input, button'),
+        ].filter(el => el.tabIndex >= 0)
+        expect(stops.length).toBeGreaterThanOrEqual(4)
+        const names = (el: Element | null) =>
+            el?.getAttribute('aria-label') ?? el?.textContent
+        // Initial focus is Modal's own pick: the first body control.
+        await waitFor(() => expect(document.activeElement).toBe(stops[0]))
+        for (let i = 1; i < stops.length; i++) {
+            await userEvent.tab()
+            expect(names(document.activeElement)).toBe(names(stops[i]!))
+        }
+        // Last stop wraps to the first.
+        await userEvent.tab()
+        expect(document.activeElement).toBe(stops[0])
+        // Shift+Tab is the reverse: first wraps to last, then back up.
+        await userEvent.tab({ shift: true })
+        expect(document.activeElement).toBe(stops[stops.length - 1])
+        await userEvent.tab({ shift: true })
+        expect(document.activeElement).toBe(stops[stops.length - 2])
+        expect(behind.tabIndex).toBe(0)
+        expect(document.activeElement).not.toBe(behind)
     },
 }

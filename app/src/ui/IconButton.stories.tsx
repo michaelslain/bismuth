@@ -9,6 +9,7 @@ import IconButton from './IconButton'
 import IconBar from './IconBar'
 import CloseButton from './CloseButton'
 import { Row } from './_storyKit'
+import { TabScopeContext } from './tabScopeContext'
 
 const meta = {
     title: 'UI/IconButton',
@@ -121,10 +122,13 @@ export const IconSize: Story = {
  *  is `none` (the other property a stray ring could hide behind). */
 export const NoFocusRing: Story = {
     render: () => (
-        <Row wrap={false} gap="var(--bar-icon-gap)">
-            <IconButton icon="Star" label="Star" />
-            <IconButton icon="Settings" label="Settings" />
-        </Row>
+        // buttons are Tab stops only inside a form scope
+        <TabScopeContext.Provider value={true}>
+            <Row wrap={false} gap="var(--bar-icon-gap)">
+                <IconButton icon="Star" label="Star" />
+                <IconButton icon="Settings" label="Settings" />
+            </Row>
+        </TabScopeContext.Provider>
     ),
     play: async ({ canvasElement }) => {
         const buttons = [

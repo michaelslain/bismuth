@@ -7,6 +7,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect, fn, userEvent } from 'storybook/test'
+import { TabScopeContext } from '../tabScopeContext'
 import AsciiTree, { type AsciiTreeRow } from './AsciiTree'
 import { Row } from '../_storyKit'
 
@@ -166,14 +167,17 @@ export const MetaColumn: Story = {
     },
 }
 
-/** Keyboard: Tab reaches each row, Enter and Space select it. */
+/** Keyboard: inside a TabScope Tab reaches each row, Enter and Space select it. (Outside a scope
+ *  rows are not Tab stops, so the story wraps the tree in the scope context.) */
 export const Keyboard: Story = {
     render: () => {
         const onSelect = fn()
         ;(window as unknown as { __treeSelect?: typeof onSelect }).__treeSelect = onSelect
         return (
             <Row label="Keyboard">
-                <AsciiTree rows={vaultRows} onSelect={onSelect} />
+                <TabScopeContext.Provider value={true}>
+                    <AsciiTree rows={vaultRows} onSelect={onSelect} />
+                </TabScopeContext.Provider>
             </Row>
         )
     },
