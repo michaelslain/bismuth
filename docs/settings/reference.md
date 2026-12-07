@@ -342,6 +342,26 @@ embeddings:
 
 ---
 
+## `app`
+
+The `app` section holds what the Bismuth app itself does on this machine.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `openAtLogin` | boolean | `false` | Open the Bismuth window when you log in to your Mac. Off means logging in starts only the background daemon. |
+
+The app applies the key when it starts and whenever `.settings` changes, by adding or removing Bismuth as a login item.
+A login item belongs to the machine, not the vault, so with several vaults the one whose setting changed last decides.
+Turning Bismuth off in System Settings → General → Login Items & Extensions wins over the key: the app leaves it off.
+The key does nothing on Linux, or in a dev build.
+
+```yaml
+app:
+  openAtLogin: true
+```
+
+---
+
 ## `update`
 
 | Key | Type | Default | Effect |
@@ -720,4 +740,4 @@ Lint and autocomplete read the same schema.
 
 `DEFAULTS` is `deriveDefaults(SETTINGS_SCHEMA)`: every leaf's `default`, recursively. Free-form map sections (`properties`, `schemas`, `folderSchemas`, `folderIcons`, `folderVisibility`, `chatVisibility`) materialize to `{}`. The settings overview describes [how defaults and wrong values behave](overview.md#what-happens-to-a-wrong-value).
 
-Source: `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/settingsSerialize.ts`, `core/src/theme/tokens.ts`, `core/src/theme/fontFamilies.ts`, `core/src/keybindings.ts`, `core/src/commands.ts`, `core/src/agentBackends/catalog.ts`
+Source: `core/src/schema/settingsSchema.ts`, `core/src/openAtLogin.ts`, `core/src/schema/types.ts`, `core/src/settingsSerialize.ts`, `core/src/theme/tokens.ts`, `core/src/theme/fontFamilies.ts`, `core/src/keybindings.ts`, `core/src/commands.ts`, `core/src/agentBackends/catalog.ts`

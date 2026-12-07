@@ -733,6 +733,13 @@ export const SETTINGS_SCHEMA: Schema = {
     }),
     // Bismuth-app self-update. The bundled app can git-pull + rebuild + swap itself
     // (see core/src/selfUpdate.ts); by default that's manual via the update banner.
+    app: object({
+        openAtLogin: {
+            type: 'boolean',
+            default: false,
+            doc: 'Open the Bismuth window when you log in to your Mac. Off (the default): logging in starts only the background daemon. A login item belongs to the machine, so the vault whose setting changed last decides. macOS only; turning Bismuth off in System Settings → Login Items wins over this setting.',
+        },
+    }),
     update: object({
         autoUpdate: {
             type: 'boolean',

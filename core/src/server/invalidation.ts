@@ -25,6 +25,7 @@ import {
     flushDelayMs,
 } from '../changeClassifier'
 import { loadAppConfig, type AppConfig } from '../settings'
+import { syncOpenAtLogin } from '../openAtLogin'
 import { invalidateSearchIndex, updateSearchIndex } from '../search'
 import { invalidateBrain } from '../brain'
 import { invalidateRecallDenyPlans } from '../memoryRecall'
@@ -201,6 +202,8 @@ export function createInvalidation(deps: InvalidationDeps) {
                 void loadAppConfig(cfg.vault)
                     .then(c => {
                         deps.setAppConfig(c)
+                        // `app.openAtLogin` may have changed: register or unregister the app.
+                        void syncOpenAtLogin(c)
                         // Enabling the daemon for this vault triggers the one-time copy-only migration of
                         // any legacy ~/.claude-bot brain into <vault>/.daemon (machine-marker-gated).
                         if (c.daemon?.enabled) migrateDaemonState(cfg.vault)

@@ -161,6 +161,9 @@ export interface Settings {
         enabled: boolean // embedding search for memory recall + vault-note search: loads a ~35MB model into a helper on first use, unloaded after 10 min idle; off = keyword-only
         describeImages: boolean // Claude writes each new or changed image's description into its companion note (one Haiku request per image)
     }
+    app: {
+        openAtLogin: boolean // macOS opens the Bismuth window at login (off = only the daemon starts)
+    }
     update: {
         autoUpdate: boolean // auto-apply Bismuth app updates on launch (auto-relaunch when ready)
     }

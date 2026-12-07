@@ -21,8 +21,9 @@ test('the bundle carries the agent plist where SMAppService looks', () => {
     )
     const helper = read('service', 'main.swift')
     expect(helper).toContain(`"${AGENT_PLIST}"`)
-    // Only the daemon starts at login: SMAppService.mainApp would open the app window too.
-    expect(helper).not.toContain('mainApp')
+    // The daemon's agent is registered on its own; SMAppService.mainApp (the app window at login)
+    // is reached only through the explicit `app` target, for the app.openAtLogin setting.
+    expect(helper).toContain('target == "app" ? SMAppService.mainApp : SMAppService.agent(')
     expect(conf.bundle.externalBin).toContain('binaries/bismuth-service')
 })
 

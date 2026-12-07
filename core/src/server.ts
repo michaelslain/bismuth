@@ -41,6 +41,7 @@ import { imageDescribeDeps, syncImageDescriptions } from './imageDescribe'
 import { migrateDaemonState, daemonIdentityName, registerVaultRoot } from './daemon'
 import { installDaemonFromBundle } from './daemonInstall'
 import { recordNotifierPath } from './notifierPointer'
+import { syncOpenAtLogin } from './openAtLogin'
 import { withCors, type Handler, type RouteContext } from './routes/context'
 import { default as agentsRoutes } from './routes/agents'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
@@ -315,6 +316,9 @@ export function createServer(cfg: CoreConfig) {
         .then(c => {
             const prevDaemon = appConfig.daemon?.enabled ?? false
             appConfig = c
+            // Boot-time: make Bismuth.app a login item or not, per `app.openAtLogin`. No-op in
+            // dev (no BISMUTH_APP_PATH) and off macOS.
+            void syncOpenAtLogin(c)
             // First boot after upgrade: if this vault's daemon is enabled, copy any legacy
             // ~/.claude-bot brain into <vault>/.daemon (copy-only — never deletes the source).
             // Machine-marker-gated, so it lands in exactly one vault. Runs before the cache

@@ -21,6 +21,8 @@ bismuth daemon setup              # (re)register the service
 
 An app installed in `/Applications` or `~/Applications` registers the daemon as its own background item, so macOS shows it as **Bismuth**, with the app's icon, in System Settings → General → Login Items & Extensions and in the "Background Items Added" notice. Turning Bismuth off there stops the daemon, and the app leaves it off at every launch until you turn it back on. Any other macOS install (a copied daemon, a build outside `/Applications`) uses a plist in `~/Library/LaunchAgents`, which macOS lists as `bismuth-daemon`.
 
+Logging in starts the daemon and never opens the Bismuth window. To open the window at login too, set [`app.openAtLogin`](../settings/reference.md#app) to `true`; the app then adds itself as a second login item, also listed as Bismuth.
+
 ## Where the service files and logs are
 
 | Item | macOS (launchd) | Linux (systemd) |
@@ -71,6 +73,8 @@ The bundled plist (`app/src-tauri/launchd/com.bismuth.daemon.plist`, placed by `
 | `enabled` and current | nothing |
 
 A bundled plist is static, so the per-machine parts a written plist carries are applied by the daemon. `--ensure-installed` writes the widened `PATH` to `~/.bismuth/daemon/daemon.path`. A daemon started with `BISMUTH_DAEMON_AGENT=app` runs `adoptAgentEnv` first: it changes to the machine directory, takes that `PATH`, and reopens file descriptors 1 and 2 onto the two log files, so its children's output lands there too.
+
+`bismuth-service <register|unregister|status> app` acts on `SMAppService.mainApp`, Bismuth.app itself, instead of the agent. Core's `syncOpenAtLogin` (`core/src/openAtLogin.ts`) runs it at boot and after every `.settings` reload: it reads the app's status, then registers when `app.openAtLogin` is on and the app is not registered, unregisters when the key is off and the app is registered (`enabled` or `requires-approval`), and otherwise does nothing. Only the bundled `bismuth-core` sidecar with `BISMUTH_APP_PATH` set runs it, so a test or a terminal that inherited the app's environment never changes the user's login items.
 
 `BISMUTH_DAEMON_LABEL` replaces the service id `com.bismuth.daemon` for the daemon binary, so a probe of a built app can run its own service beside the installed one.
 
@@ -128,4 +132,4 @@ A crash or `SIGKILL` leaves `daemon.pid` behind. Liveness checks therefore send 
 
 Core reads `~/.bismuth/daemon/daemon.pid` and signals the pid (`isDaemonAlive` in `core/src/daemonState.ts`) to fill `running` in `GET /daemon/status` and the snapshot. The daemon page and `bismuth daemon status` use that. See [the overview](overview.md#how-the-app-reads-the-daemon).
 
-Source: `daemon/src/daemon/index.ts`, `daemon/src/lib/{appAgent,config,platform,safeTick,stampConsole}.ts`, `core/src/{daemonInstall,daemonState,serviceUnit}.ts`, `cli/src/commands/daemon.ts`, `app/src-tauri/service/main.swift`, `app/src-tauri/launchd/com.bismuth.daemon.plist`
+Source: `daemon/src/daemon/index.ts`, `daemon/src/lib/{appAgent,config,platform,safeTick,stampConsole}.ts`, `core/src/{daemonInstall,daemonState,serviceUnit,openAtLogin}.ts`, `cli/src/commands/daemon.ts`, `app/src-tauri/service/main.swift`, `app/src-tauri/launchd/com.bismuth.daemon.plist`
