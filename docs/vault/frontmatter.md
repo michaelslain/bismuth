@@ -55,11 +55,28 @@ If the YAML does not parse (duplicate keys, a stray `:`), Bismuth treats the pro
 | `tags` | A list or a comma-separated string. Each tag becomes a graph tag node. See [Wikilinks and tags](wikilinks-tags.md#which-tag-forms-are-supported). |
 | `icon` | The note's sidebar icon: a Lucide icon name or an emoji. |
 | `aliases`, `cssclasses` | Declared as string lists, so the editor does not flag them as unknown. |
+| `spellcheck` | `false` hides the note's red spelling squiggles; `true` checks the note even when `editor.spellcheck` is off. See [Turn off spell check in one note](#turn-off-spell-check-in-one-note). |
 | `visibility` | `chat-only` or `hidden` limits what the daemon and chat can read. See [Visibility controls](visibility.md). |
 | `type: base` | Makes the note a base. See [Bases overview](../bases/overview.md). |
 | `schema` | Names the [named schemas](#hold-notes-to-a-named-schema) the note follows: one name, a comma-separated string or a list. |
 
 Every other key is yours. It is available in Bases as `note.<key>`; declare it under `properties:` (below) to get autocomplete and lint for it.
+
+## Turn off spell check in one note
+
+Set `spellcheck: false` in a note's frontmatter and the editor stops drawing red spelling squiggles in that note; every other note keeps them.
+
+```yaml
+---
+spellcheck: false
+---
+```
+
+- From the editor, right-click a red-underlined word and pick **Spell check off for this note**, which writes the key for you.
+- From the CLI, run `bismuth prop set "notes/Krebs cycle.md" spellcheck false`.
+- `spellcheck: true` checks the note even when `editor.spellcheck` is off in `.settings`. Delete the key to follow `editor.spellcheck` again.
+- The key covers spelling only: grammar lines follow `editor.grammarCheck`.
+- A value that is not a boolean (`spellcheck: off`, `spellcheck: "no"`) is underlined as `expected true or false`, and until it is fixed the note follows `editor.spellcheck`.
 
 ## How do I set or delete a property from the CLI?
 
@@ -118,7 +135,7 @@ The registry silently reading a typo as `string` is the main reason a declared t
 
 ### What do the built-in properties look like?
 
-`tags`, `aliases` and `cssclasses` are string lists and `icon` is an icon, with no declaration needed. An entry of your own with the same name overrides the built-in one.
+`tags`, `aliases` and `cssclasses` are string lists, `icon` is an icon and `spellcheck` is a boolean, with no declaration needed. An entry of your own with the same name overrides the built-in one.
 
 ### How severe are the lint diagnostics?
 
@@ -303,4 +320,4 @@ The `list` type accepts a comma-separated string through `parseList` in `core/sr
 `resolveCompanionTarget` in `app/src/App.tsx`, shared by `openFile` and `openTool`, swaps a companion path for its binary when the sidebar still lists that binary.
 `listTree` in `core/src/files.ts` does the hiding.
 
-Source: `core/src/frontmatter.ts`, `core/src/schema/registry.ts`, `core/src/schema/namedSchemas.ts`, `core/src/schema/cronSchema.ts`, `app/src/propertyRegistry.ts`, `core/src/schema/validate.ts`, `core/src/schema/suggest.ts`, `core/src/schema/coerce.ts`, `core/src/schema/types.ts`, `core/src/settings.ts`, `core/src/basesData.ts`, `core/src/fileKinds.ts`, `core/src/scratchNotes.ts`, `core/src/routes/vault.ts`, `cli/src/commands/prop.ts`, `app/src/editor/yamlSchema.ts`, `app/src/preview/companionDoc.ts`, `app/src/preview/createCompanionStore.ts`, `app/src/preview/frontmatterSummary.ts`, `app/src/App.tsx`
+Source: `core/src/frontmatter.ts`, `core/src/schema/registry.ts`, `core/src/schema/namedSchemas.ts`, `core/src/schema/cronSchema.ts`, `app/src/propertyRegistry.ts`, `core/src/schema/validate.ts`, `core/src/schema/suggest.ts`, `core/src/schema/coerce.ts`, `core/src/schema/types.ts`, `core/src/settings.ts`, `core/src/basesData.ts`, `core/src/fileKinds.ts`, `core/src/scratchNotes.ts`, `core/src/routes/vault.ts`, `cli/src/commands/prop.ts`, `app/src/editor/yamlSchema.ts`, `app/src/editor/noteSpellcheck.ts`, `app/src/editor/harper.ts`, `app/src/preview/companionDoc.ts`, `app/src/preview/createCompanionStore.ts`, `app/src/preview/frontmatterSummary.ts`, `app/src/App.tsx`

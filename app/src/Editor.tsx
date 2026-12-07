@@ -1725,18 +1725,16 @@ export function Editor(props: {
                             }),
                         ]
                       : []),
-                  // Harper spell + grammar check. Runs whenever either category is enabled;
-                  // it filters lints by kind so editor.spellcheck and editor.grammarCheck
-                  // toggle independently (default: spelling on, grammar off).
-                  ...(ed.spellcheck || ed.grammarCheck
-                      ? [
-                            harperSpellcheck({
-                                getBodyRange: frontmatterBodyRange,
-                                spelling: ed.spellcheck,
-                                grammar: ed.grammarCheck,
-                            }),
-                        ]
-                      : []),
+                  // Harper spell + grammar check. Always mounted, because a note's own
+                  // `spellcheck:` frontmatter key overrides editor.spellcheck either way; it
+                  // filters lints by kind so spelling and editor.grammarCheck toggle
+                  // independently (default: spelling on, grammar off), and lints nothing when
+                  // both are off for this note.
+                  harperSpellcheck({
+                      getBodyRange: frontmatterBodyRange,
+                      spelling: ed.spellcheck,
+                      grammar: ed.grammarCheck,
+                  }),
               ]
 
         // Decide the initial scroll BEFORE creating the view so it can be applied via CodeMirror's

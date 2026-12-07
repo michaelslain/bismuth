@@ -36,7 +36,12 @@ import {
 import { fakeTransport } from './ui/_fakeTransport'
 import { addDaysISO, todayISO } from '../../core/src/dates'
 import { syntheticBaseFile } from '../../core/src/bases/types'
-import { onCleanup } from 'solid-js'
+import { createSignal, onCleanup, onMount, Show } from 'solid-js'
+import { ContextMenu } from './ui/ContextMenu'
+import {
+    registerContextMenuEvents,
+    type EditorMenuState,
+} from './app/registerContextMenuEvents'
 import { setPropertySchemas } from './propertyRegistry'
 import { loadSchemaSet } from '../../core/src/schema/namedSchemas'
 import {
@@ -3740,5 +3745,119 @@ export const ChartQueryBlocksTight: Story = {
         await chartNotePlay(canvasElement)
         const bars = canvasElement.querySelectorAll('[data-viewbar]')
         for (const bar of bars) expect(bar.querySelector('[data-bar-overflow]')).not.toBeNull()
+    },
+}
+
+// ── Per-note spell check (`spellcheck:` frontmatter) ──────────────────────────────────────────
+
+const SPELLING_TEXT = [
+    '---',
+    'tags: [demo]',
+    '---',
+    '',
+    'Lecture notes on the Krebs cycel: acetyl-CoA enters, NADH comes out, and the',
+    'oxaloacetate is regenrated so the cyle can turn agian.',
+    '',
+].join('\n')
+
+/** The editor plus the app's own right-click menu host, so a right-click on a squiggle opens
+ *  the real menu (App renders it from the same `bismuth-context-menu` event). */
+function EditorWithMenu(props: { path: string; text: string }) {
+    const [menu, setMenu] = createSignal<EditorMenuState | null>(null)
+    onMount(() =>
+        registerContextMenuEvents({
+            setEditorMenu: setMenu,
+            runEmojiLibrary: async () => {},
+        }),
+    )
+    return (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <Editor
+                path={props.path}
+                initialText={props.text}
+                onSaved={noop}
+                noteNames={() => NOTE_NAMES}
+                memoryNames={() => MEMORY_NAMES}
+                tagNames={() => TAG_NAMES}
+            />
+            <Show when={menu()}>
+                {m => (
+                    <ContextMenu
+                        x={m().x}
+                        y={m().y}
+                        items={m().items}
+                        quickActions={m().quickActions}
+                        onClose={() => setMenu(null)}
+                    />
+                )}
+            </Show>
+        </div>
+    )
+}
+
+/** Spelling diagnostics in the view right now. */
+function spellingMarks(view: EditorView): { from: number; to: number }[] {
+    const out: { from: number; to: number }[] = []
+    forEachDiagnostic(view.state, (d, from, to) => {
+        if (d.markClass === 'spell-mark') out.push({ from, to })
+    })
+    return out
+}
+
+/** Try it: right-click a red-underlined word and pick "Spell check off for this note". The
+ *  frontmatter gains `spellcheck: false` and every red squiggle in the note goes. Delete the line
+ *  (or set it to true) and they come back. */
+export const SpellcheckOffForThisNote: Story = {
+    render: () => {
+        setTransport(
+            fakeTransport({ files: { 'Krebs cycle.md': SPELLING_TEXT } }),
+        )
+        return <EditorWithMenu path="Krebs cycle.md" text={SPELLING_TEXT} />
+    },
+}
+
+/** The same note, driven: right-click a misspelled word, pick the menu row, and the note is
+ *  written `spellcheck: false` with no spelling marks left. */
+export const SpellcheckOffForThisNoteFromMenu: Story = {
+    render: () => {
+        setTransport(
+            fakeTransport({ files: { 'Krebs cycle 2.md': SPELLING_TEXT } }),
+        )
+        return <EditorWithMenu path="Krebs cycle 2.md" text={SPELLING_TEXT} />
+    },
+    play: async ({ canvasElement }) => {
+        const view = schemaView(canvasElement)
+        await waitFor(
+            () => expect(spellingMarks(view).length).toBeGreaterThan(0),
+            { timeout: 15000 },
+        )
+        const mark = spellingMarks(view)[0]
+        const at = view.coordsAtPos(mark.from + 1)
+        if (!at) throw new Error('misspelled word is not on screen')
+        view.contentDOM.dispatchEvent(
+            new MouseEvent('contextmenu', {
+                bubbles: true,
+                cancelable: true,
+                clientX: at.left + 1,
+                clientY: (at.top + at.bottom) / 2,
+            }),
+        )
+        const row = await waitFor(() => {
+            const el = [
+                ...document.querySelectorAll<HTMLElement>('[data-popover-row]'),
+            ].find(e => e.textContent?.includes('Spell check off for this note'))
+            expect(el).toBeTruthy()
+            return el!
+        })
+        row.click()
+        await waitFor(
+            () => {
+                expect(view.state.doc.toString()).toContain(
+                    'tags: [demo]\nspellcheck: false\n---',
+                )
+                expect(spellingMarks(view)).toEqual([])
+            },
+            { timeout: 5000 },
+        )
     },
 }

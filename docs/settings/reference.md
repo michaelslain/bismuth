@@ -122,7 +122,7 @@ Note editor behaviour.
 | `livePreview` | boolean | `true` | | Render markdown inline as you type. |
 | `lineNumbers` | boolean | `false` | | Show line numbers. |
 | `lineWrapping` | boolean | `true` | | Wrap long lines. |
-| `spellcheck` | boolean | `true` | | Spell-check the note body. |
+| `spellcheck` | boolean | `true` | | Spell-check the note body. A note's own `spellcheck:` frontmatter key overrides it for that note ([Frontmatter](../vault/frontmatter.md#turn-off-spell-check-in-one-note)). |
 | `grammarCheck` | boolean | `false` | | Grammar and style check the note body, independent of spellcheck. |
 | `findAsksAi` | boolean | `false` | | In the find bar, `Enter` on a query with no literal match asks it as a question about the note, or about the code or text file a preview shows, sending its text to the `chat.provider` agent. The first-run privacy slide turns it on unless you switch it off there. |
 | `autoSaveDelay` | number | `800` | 200 to 3000 | Milliseconds of idle before a note saves. |

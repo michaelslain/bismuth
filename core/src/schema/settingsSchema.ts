@@ -347,7 +347,7 @@ export const SETTINGS_SCHEMA: Schema = {
         spellcheck: {
             type: 'boolean',
             default: true,
-            doc: 'Spell check the note body (Harper).',
+            doc: 'Spell check the note body (Harper). A note\'s own `spellcheck:` frontmatter key overrides this for that note.',
         },
         findAsksAi: {
             type: 'boolean',

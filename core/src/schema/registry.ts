@@ -12,6 +12,10 @@ export const BUILTIN_PROPERTIES: Schema = {
         type: 'icon',
         doc: 'Icon for this note (a Lucide icon name like "House" or an emoji).',
     },
+    spellcheck: {
+        type: 'boolean',
+        doc: 'Spell check this note: false hides its red squiggles, true checks it even when editor.spellcheck is off. Absent follows editor.spellcheck.',
+    },
 }
 
 /** Scalar property types a user may declare for a frontmatter property, in display

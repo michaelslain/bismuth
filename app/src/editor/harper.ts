@@ -26,6 +26,7 @@ import {
 } from './harperStore'
 import { relintNeedsRefresh } from './relint'
 import { relintAllEditors } from '../editorRegistry'
+import { spellingOn, spellcheckKeyChange } from './noteSpellcheck'
 
 // markClass per Harper diagnostic, chosen by lint kind: spelling vs grammar. Drives
 // the squiggle color (red vs blue, styled in livePreview's theme).
@@ -36,8 +37,9 @@ export interface HarperOpts {
     // Returns the document char range of the prose body (frontmatter skipped).
     getBodyRange: (doc: string) => { from: number; to: number }
     // Lint-category gates, toggled independently by editor.spellcheck /
-    // editor.grammarCheck. Spelling lints surface iff `spelling`; everything else
-    // Harper flags (grammar/style/agreement) surfaces iff `grammar`.
+    // editor.grammarCheck. Spelling lints surface iff `spelling` (overridden per note by
+    // its `spellcheck:` frontmatter key); everything else Harper flags
+    // (grammar/style/agreement) surfaces iff `grammar`.
     spelling: boolean
     grammar: boolean
 }
@@ -216,6 +218,17 @@ function lintToDiagnostic(
             })()
         },
     })
+    // Spell check off for the whole note: writes `spellcheck: false` into its frontmatter,
+    // and the doc change re-lints it clean.
+    if (isSpelling) {
+        actions.push({
+            name: 'Spell check off for this note',
+            apply(v: EditorView) {
+                const change = spellcheckKeyChange(v.state.doc.toString(), false)
+                if (change) v.dispatch({ changes: change })
+            },
+        })
+    }
 
     return {
         from,
@@ -250,11 +263,14 @@ function inBlockquote(view: EditorView, from: number, to: number): boolean {
 }
 
 export function harperSpellcheck(opts: HarperOpts): Extension {
-    prewarmOnIdle()
+    if (opts.spelling || opts.grammar) prewarmOnIdle()
     return linter(
         async (view): Promise<Diagnostic[]> => {
-            await ensureSetup()
             const doc = view.state.doc.toString()
+            // The note's own `spellcheck:` key overrides editor.spellcheck for this note.
+            const spelling = spellingOn(doc, opts.spelling)
+            if (!spelling && !opts.grammar) return []
+            await ensureSetup()
             const { from, to } = opts.getBodyRange(doc)
             if (to <= from) return []
             const bodyText = doc.slice(from, to)
@@ -264,7 +280,7 @@ export function harperSpellcheck(opts: HarperOpts): Extension {
             // Surface only the categories the user enabled — spelling and grammar
             // toggle independently (editor.spellcheck / editor.grammarCheck).
             const visible = lints.filter(l =>
-                isSpellingLint(l) ? opts.spelling : opts.grammar,
+                isSpellingLint(l) ? spelling : opts.grammar,
             )
             // Drop diagnostics inside Markdown blockquotes (`> …`): quoted prose isn't the
             // user's own writing, so spell/grammar squiggles there are noise (always on).
