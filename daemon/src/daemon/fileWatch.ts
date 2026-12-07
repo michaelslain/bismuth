@@ -12,8 +12,16 @@
 // memory, session state) is never watchable, so the daemon's own writes can never self-trigger a
 // file-change cron. Debouncing (default 2s) also means an editing session firing many rapid
 // autosaves collapses to ONE fire, not one per keystroke.
+//
+// The same burst also feeds the inbox-page announcer (pageNotices.ts): `.daemon/**` paths never
+// fire a cron, but a burst touching `.daemon/pages/` checks for a new page to announce.
 import { watch as fsWatch, type FSWatcher } from 'node:fs'
-import { loadCronJobs, fireFileChangeCron } from './cron.ts'
+import {
+    loadCronJobs,
+    fireFileChangeCron,
+    announceVaultPages,
+} from './cron.ts'
+import { isPagesPath } from './pageNotices.ts'
 import type { VaultContext } from '../lib/config.ts'
 import { invalidateBrain } from '../lib/coreBrain.js'
 
@@ -71,12 +79,13 @@ export function createFileWatcher(
     opts: {
         debounceMs?: number
         onBatch: (paths: string[]) => void
-        /** Runs at the end of EVERY debounced burst, including one made only of `.daemon/**` paths. */
-        onFlush?: () => void
+        /** Runs at the end of EVERY debounced burst with all of its paths, `.daemon/**` included. */
+        onFlush?: (paths: string[]) => void
     },
 ): FileWatcher | null {
     const debounceMs = opts.debounceMs ?? FILE_WATCH_DEBOUNCE_MS
     const pending = new Set<string>()
+    const burst = new Set<string>()
     let timer: ReturnType<typeof setTimeout> | null = null
 
     let watcher: FSWatcher
@@ -86,13 +95,16 @@ export function createFileWatcher(
             const rel = toPosix(filename)
             // Internal churn is never batched (loop guard) but still ends in an onFlush, so a
             // `.settings` / `.daemon/` change cannot leave a stale cache behind.
+            burst.add(rel)
             if (!isDaemonInternalPath(rel)) pending.add(rel)
             if (timer !== null) clearTimeout(timer)
             timer = setTimeout(() => {
                 timer = null
                 const paths = [...pending]
                 pending.clear()
-                opts.onFlush?.()
+                const all = [...burst]
+                burst.clear()
+                opts.onFlush?.(all)
                 if (paths.length > 0) opts.onBatch(paths)
             }, debounceMs)
         })
@@ -127,12 +139,17 @@ export function startFileWatch(
     ctx: VaultContext,
     debounceMs: number = FILE_WATCH_DEBOUNCE_MS,
     invalidate: (vaultDir: string) => void = invalidateBrain,
+    announce: (ctx: VaultContext) => Promise<unknown> = announceVaultPages,
 ): void {
     if (watchers.has(ctx.root)) return
     const fw = createFileWatcher(ctx.root, {
         debounceMs,
         // Folder visibility lives in `.settings`, so the cached brain map is dropped on every burst.
-        onFlush: () => invalidate(ctx.root),
+        // A change under `.daemon/pages/` may be a new inbox page, however it was filed.
+        onFlush: all => {
+            invalidate(ctx.root)
+            if (all.some(isPagesPath)) void announce(ctx).catch(() => {})
+        },
         onBatch: paths => {
             void flush(ctx, paths)
         },

@@ -29,7 +29,11 @@ const execFileAsync = promisify(execFile)
 // Moved to cronPrompt.ts; re-exported so every cron.ts export stays.
 export { buildCronPrompt, substituteNowFacts, cronMemoryInstruction }
 import { notify } from '../lib/platform'
-import { readVaultSettingsDoc } from '../lib/vaultSettings'
+import {
+    announceNewPages,
+    notificationsEnabled,
+    seedPageNotices,
+} from './pageNotices'
 import { parseFrontmatter } from '../lib/frontmatter'
 import { enqueueWrite } from '../lib/writeQueue'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
@@ -1145,47 +1149,6 @@ export function agendaPending(
     return key !== null && key !== lastKey
 }
 
-/** Slugs (file stems) of the inbox pages currently in `.daemon/pages/`. Never throws. */
-export async function listPageSlugs(pagesDir: string): Promise<Set<string>> {
-    try {
-        const names = await readdir(pagesDir)
-        return new Set(
-            names.filter(n => n.endsWith('.md')).map(n => n.slice(0, -3)),
-        )
-    } catch {
-        return new Set()
-    }
-}
-
-/** Title for a page notification: frontmatter `title`, else the slug. */
-export async function pageNoticeTitle(
-    pagesDir: string,
-    slug: string,
-): Promise<string> {
-    try {
-        const { frontmatter } = parseFrontmatter(
-            await readFile(join(pagesDir, `${slug}.md`), 'utf-8'),
-        )
-        return frontmatter.title?.trim() || slug
-    } catch {
-        return slug
-    }
-}
-
-/** settings.daemon.notifications, read straight from the vault's `.settings` at send time so a
- *  toggle reaches the very next notice. Only an explicit `true` is on: absent, malformed or
- *  unreadable is off. */
-export async function notificationsEnabled(root: string): Promise<boolean> {
-    try {
-        const doc = (await readVaultSettingsDoc(root)) as {
-            daemon?: Record<string, unknown>
-        } | null
-        return doc?.daemon?.notifications === true
-    } catch {
-        return false
-    }
-}
-
 /** {@link notify}, unless this vault turned desktop notifications off. */
 async function notifyVault(
     ctx: VaultContext,
@@ -1195,45 +1158,21 @@ async function notifyVault(
     if (await notificationsEnabled(ctx.root)) notify(title, body)
 }
 
-/** Pages already announced, keyed `${root}::${slug}`, so two crons running at once in one vault
- *  (each diffing against its own before-set) never announce the same page twice. */
-const announcedPages = new Set<string>()
-
-/** Does this cron's run announce the inbox pages it filed? Not when it is `notify: true` — that
- *  cron already sends its own per-run notice, and a second one per page is noise. */
-export function announcesNewPages(job: Pick<CronJob, 'notify'>): boolean {
-    return !job.notify
+/** True when the vault's cron `file` posts its own per-run notice (`notify: true`), so a page it
+ *  files names it in `source` and is not announced a second time. */
+export async function cronNotifiesItself(
+    ctx: VaultContext,
+    file: string,
+): Promise<boolean> {
+    const jobs = await loadCronJobs(ctx).catch(() => [] as CronJob[])
+    return jobs.some(j => j.file === file && j.notify)
 }
 
-/** One OS notification per inbox page created since `before`. The daemon, not the model, decides
- *  this: a run that filed nothing is silent. A page whose frontmatter `source` names a DIFFERENT
- *  cron is left to that cron's run; with no `source` it is announced. */
-export async function notifyNewPages(
-    ctx: VaultContext,
-    before: Set<string>,
-    send: (title: string, body: string) => void = notify,
-    jobFile?: string,
-): Promise<void> {
-    if (!(await notificationsEnabled(ctx.root))) return
-    const after = await listPageSlugs(ctx.pagesDir)
-    for (const slug of [...after].sort()) {
-        if (before.has(slug)) continue
-        const key = `${ctx.root}::${slug}`
-        if (announcedPages.has(key)) continue
-        let title = slug
-        try {
-            const { frontmatter } = parseFrontmatter(
-                await readFile(join(ctx.pagesDir, `${slug}.md`), 'utf-8'),
-            )
-            const source = frontmatter.source
-            if (jobFile && typeof source === 'string' && source.trim()) {
-                if (source.trim() !== `cron:${jobFile}`) continue
-            }
-            title = frontmatter.title?.trim() || slug
-        } catch {}
-        announcedPages.add(key)
-        send(`${ctx.name}: ${title}`, 'New in your inbox')
-    }
+/** {@link announceNewPages} with this vault's self-notifying crons left to their own notice. */
+export function announceVaultPages(ctx: VaultContext): Promise<string[]> {
+    return announceNewPages(ctx, {
+        selfNotifyingCron: file => cronNotifiesItself(ctx, file),
+    })
 }
 
 /**
@@ -1353,7 +1292,8 @@ async function startJob(
         ownCronContent = await readFile(ownCronFile, 'utf-8')
     } catch {}
     const procSnap = await snapshotDir(ctx.processesDir)
-    const pagesBefore = await listPageSlugs(ctx.pagesDir)
+    // Seeded before the run, so a page the run files is new to the announcer however it got there.
+    await seedPageNotices(ctx)
 
     // Run the actual session in the background (not awaited by caller)
     const sessionPromise = (async () => {
@@ -1513,16 +1453,9 @@ async function startJob(
                 ).catch(() => {})
             }
         } finally {
-            // Inbox pages filed during the run notify whatever the outcome - a failed run's page
-            // would otherwise be in every later run's "before" set and never announced. Skipped
-            // for notify:true crons: those already send their own per-run notice.
-            if (announcesNewPages(job))
-                await notifyNewPages(
-                    ctx,
-                    pagesBefore,
-                    undefined,
-                    job.file,
-                ).catch(() => {})
+            // Inbox pages filed during the run notify whatever the outcome. The vault's file watcher
+            // usually got there first; the shared seen set keeps it to one notice per page.
+            await announceVaultPages(ctx).catch(() => {})
             // Restore the running cron's own definition if it self-modified.
             // Other crons + external edits are NOT reverted (previous bug).
             if (ownCronContent !== null) {

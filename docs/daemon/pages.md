@@ -80,25 +80,25 @@ While `daemon.enabled` is on, the app reads the inbox at launch, every 30 second
 ## How you are told a page exists
 
 - In the app. A toast reads "N pages ready for review" (or the page's title when there is one) with a **Review** action that opens the daemon page, and a badge on the inbox toolbar button counts due pages. The inbox never opens by itself at launch.
-- From the OS. When a cron run ends and a page file exists that did not exist when it started, the daemon posts one notification titled `<daemon name>: <page title>` with the text `New in your inbox`. A cron with `notify: true` already sends its own notification and gets no per-page one. A page whose `source` names a different cron is left to that cron's run.
+- From the OS, once you turn desktop notifications on. Every new page gets one notification titled `<daemon name>: <page title>` with the text `New in your inbox`, however it was filed: by a cron, by `bismuth page create`, by an email reply, or by an agent writing the file. The daemon posts it within a few seconds of the file appearing, with the app open or closed. A page whose `source` is `cron:<file>` for a cron with `notify: true` gets no per-page notification, since that cron sends its own.
 
 - By email, when the vault has `daemon.email.enabled` on. You answer by replying in your own words; see [inbox by email](email.md).
 
-The notification comes from the daemon, not from the model, so a cron needs no instruction to send it.
+The notification comes from the daemon, not from the model, so no cron or agent needs an instruction to send it. Pages already in the inbox when the daemon starts, and pages filed while notifications are off, are never announced. A page filed while the daemon is not running gets no notification.
 
 On macOS the notification shows Bismuth's name and icon, and Bismuth gets its own entry in System Settings → Notifications. The first one asks you to allow Bismuth. Two cases show it under Script Editor instead: the installed app has never been launched, so the daemon does not know where the app is, or the permission prompt went unanswered for six hours. If you deny Bismuth, the daemon posts nothing for that notice.
 
-### Turn desktop notifications off
+### Turn desktop notifications on
 
-Set `daemon.notifications` to `false` in the vault's `.settings`:
+Desktop notifications are off by default. Set `daemon.notifications` to `true` in the vault's `.settings`:
 
 ```yaml
 # .settings
 daemon:
-  notifications: false
+  notifications: true
 ```
 
-The daemon reads the key each time it would post, so the change applies to the next notice. Off silences both the per-page notification and the per-run one from a cron with `notify: true`. The in-app toast and the inbox badge still appear.
+The daemon reads the key each time it would post, so the change applies to the next page. On covers both the per-page notification and the per-run one from a cron with `notify: true`; with the key absent or `false`, the daemon posts neither. The in-app toast and the inbox badge appear either way. Set the key back to `false` to turn them off.
 
 ## Approve, dismiss or retry
 
@@ -152,7 +152,7 @@ A non-owner device deletes the trigger without acting. Execution is runtime code
 
 ### Desktop notifications
 
-`notifyNewPages` in `daemon/src/daemon/cron.ts` diffs the pages folder after each cron run and sends one notice per new page. It and the `notify: true` per-run notice go through `notifyVault`, which checks `daemon.notifications` (`notificationsEnabled`) before calling `notify` in `daemon/src/lib/platform.ts`.
+`announceNewPages` in `daemon/src/daemon/pageNotices.ts` lists the pages folder and sends one notice per slug it has not seen. Each vault's seen set is seeded when its brain starts (`seedPageNotices` in `startVault`), and a slug joins it before any await, so two checks racing on one page announce it once. A slug that appears while `daemon.notifications` is off joins the set unannounced. Two callers run the check through `announceVaultPages` in `cron.ts`, which skips a page whose `source` names a `notify: true` cron (`cronNotifiesItself`): the vault's file watcher (`startFileWatch` in `fileWatch.ts`) after any debounced burst that touches `.daemon/pages/`, and every cron run as it ends. The `notify: true` per-run notice goes through `notifyVault` in `cron.ts`. Both check `daemon.notifications` (`notificationsEnabled`) at send time before calling `notify` in `daemon/src/lib/platform.ts`.
 
 On macOS, `notify` runs `bismuth-notify`, a Swift helper (`app/src-tauri/notifier/main.swift`) that ships as a Tauri `externalBin` and so sits in `Bismuth.app/Contents/MacOS`. A process there resolves to the app's bundle, which is what gives the notification Bismuth's identity and icon. macOS also requires the helper's code-signing identifier to equal the bundle id, so `app/scripts/build-notifier.ts` embeds `app/src-tauri/notifier/Info.plist` (`CFBundleIdentifier` `com.bismuth.app`) in the binary, and `codesign` takes the identifier from it. With any other identifier every request is refused as not allowed, with no prompt. A copied daemon runs outside the bundle and cannot find it, so core writes the helper's absolute path to `~/.bismuth/notifier` on every launch (`recordNotifierPath`, `core/src/notifierPointer.ts`).
 
@@ -169,4 +169,4 @@ The helper exits `0` once posted, `2` when the user denied Bismuth, and `1` on a
 
 A `type: daemon-page` note opens in `InboxPageView` (`app/src/InboxPageView.tsx`), one scrolling column holding the subject, `InboxMessageHeader` (the `InboxMessageHead` ruled line `InboxThread` uses per message), the standard editor with `fitContent`, `hideTitle` and `readOnly` so it grows to its text and scrolls with the replies, `InboxThread`, and `InboxActionBar` (the chips, then `InboxReplyField`, the prompt). The inbox box on the daemon page is `DaemonInbox`, a flat list of due pages, then failed, then scheduled. The sidebar toolbar button `open-inbox` is hidden while the daemon is off.
 
-Source: `core/src/daemonPages.ts`, `core/src/routes/daemon.ts`, `core/src/notifierPointer.ts`, `daemon/src/daemon/{pages,pageReply,pagesGuide,cron,triggers}.ts`, `daemon/src/lib/platform.ts`, `app/src-tauri/notifier/main.swift`, `cli/src/commands/page.ts`, `app/src/{InboxPageView,InboxMessageHeader,InboxMessageHead,InboxActionBar,InboxThread,InboxReplyField,inboxPageMeta}.ts*`, `app/src/daemon/{DaemonInbox,InboxRow,daemonInboxApi,daemonInboxLogic}.ts*`
+Source: `core/src/daemonPages.ts`, `core/src/routes/daemon.ts`, `core/src/notifierPointer.ts`, `daemon/src/daemon/{pages,pageNotices,pageReply,pagesGuide,cron,fileWatch,triggers}.ts`, `daemon/src/lib/platform.ts`, `app/src-tauri/notifier/main.swift`, `cli/src/commands/page.ts`, `app/src/{InboxPageView,InboxMessageHeader,InboxMessageHead,InboxActionBar,InboxThread,InboxReplyField,inboxPageMeta}.ts*`, `app/src/daemon/{DaemonInbox,InboxRow,daemonInboxApi,daemonInboxLogic}.ts*`

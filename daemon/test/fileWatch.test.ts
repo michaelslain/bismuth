@@ -14,6 +14,13 @@ import {
     stopFileWatch,
     type FileWatcher,
 } from '../src/daemon/fileWatch.ts'
+import {
+    announceNewPages,
+    forgetPageNotices,
+    seedPageNotices,
+} from '../src/daemon/pageNotices.ts'
+import { createDaemonPage } from '../../core/src/daemonPages.ts'
+import type { VaultContext } from '../src/lib/config.ts'
 
 // ── Pure functions ───────────────────────────────────────────────────────────
 
@@ -239,6 +246,50 @@ test(
             expect(new Set(calls)).toEqual(new Set([root]))
         } finally {
             stopFileWatch(ctx)
+        }
+    },
+    TEST_MS,
+)
+
+test(
+    'startFileWatch announces a page filed outside a cron run (bismuth page create, email, a hand-written file)',
+    async () => {
+        root = mkdtempSync(join(tmpdir(), 'bismuth-filewatch-'))
+        const pagesDir = join(root, '.daemon', 'pages')
+        mkdirSync(pagesDir, { recursive: true })
+        writeFileSync(join(root, '.settings'), 'daemon:\n  notifications: true\n')
+        writeFileSync(join(pagesDir, 'already.md'), '---\ntitle: "Already"\n---\nx')
+        const ctx = { root, name: 'v', pagesDir } as unknown as VaultContext
+        await seedPageNotices(ctx)
+        const sent: string[] = []
+        let checks = 0
+        startFileWatch(
+            ctx,
+            DEBOUNCE_MS,
+            () => {},
+            c => {
+                checks++
+                return announceNewPages(c, { send: t => void sent.push(t) })
+            },
+        )
+        try {
+            // A dot file under pages/ is no page; rewriting it until a check runs waits for the watch.
+            const deadline = Date.now() + WAIT_MS
+            while (checks === 0) {
+                if (Date.now() > deadline)
+                    throw new Error('a .daemon/pages/ change never ran a check')
+                writeFileSync(join(pagesDir, '.probe'), String(Date.now()))
+                await sleep(probeEvery(DEBOUNCE_MS))
+            }
+            expect(sent).toEqual([])
+            createDaemonPage(root, { slug: 'from-cli', title: 'From the CLI' })
+            writeFileSync(join(pagesDir, 'by-hand.md'), '---\ntitle: "By hand"\n---\nx')
+            await until(() => sent.length >= 2, 'both new pages announced')
+            await sleep(probeEvery(DEBOUNCE_MS))
+            expect(sent.sort()).toEqual(['v: By hand', 'v: From the CLI'])
+        } finally {
+            stopFileWatch(ctx)
+            forgetPageNotices(ctx)
         }
     },
     TEST_MS,

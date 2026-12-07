@@ -352,7 +352,7 @@ function osascriptNotify(title: string, body: string): void {
  *  name and icon; osascript (which shows Script Editor's) is the fallback when the app has not
  *  recorded the helper. Fire-and-forget: the helper's first run waits on the permission prompt,
  *  which must never block a cron. Whether to notify at all is the caller's call
- *  (settings.daemon.notifications, read in cron.ts). */
+ *  (settings.daemon.notifications, read in pageNotices.ts). */
 export function notify(title: string, message: string): void {
     try {
         const body = message.replace(/\s+/g, ' ').trim().slice(0, 200)

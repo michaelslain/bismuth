@@ -40,7 +40,7 @@ restart: on-failure
 | `watch` | path or glob, relative to the vault | none | Required with `on: file-change` |
 | `enabled` | `false` to disable | on | Only the exact text `false` disables; `False` does not |
 | `catchup` | `false` to turn off | on | Whether a missed schedule fires late. Schedule crons only |
-| `notify` | `true` | off | An OS notification per run, with the result |
+| `notify` | `true` | off | An OS notification per run, with the result, when the vault's `daemon.notifications` is on |
 | `model` | model name | `haiku` | The session's model |
 | `effort` | `low`, `high`, any other value | the SDK default | `low` and `high` pass through; any other value becomes `medium` |
 | `tier` | `fast`, `balanced`, `deep` | none | Picks the model and effort for the vault's backend. An explicit `model` or `effort` in the same file wins over the tier |
@@ -202,7 +202,7 @@ Crons and processes are read by `daemon/src/lib/frontmatter.ts`, which is not a 
 
 1. When the body contains `{{brainReport}}`, build the report and its agenda fingerprint (`resolveBrainAgenda` in `daemon/src/daemon/brainReport.ts`). For an incremental cron, resolve the checkpoint plan, passing whether the agenda is pending (`agendaPending`). A skip records the result and returns before any bookkeeping.
 2. Add the job to the in-memory running set, write it to `.running.json`, and log `started` with `cronStartDetail`'s line: the caller's `FireReason` and the cron's model.
-3. Snapshot the cron's own file and the processes folder, and list the existing inbox pages.
+3. Snapshot the cron's own file and the processes folder, and seed the vault's inbox-page announcer if it has not been seeded.
 4. Replace `{{brainReport}}` in the body with the report built in step 1, and `{{nowFacts}}` with the block `nowFacts` (`daemon/src/daemon/nowFacts.ts`) builds, build the prompt with `buildCronPrompt` (`daemon/src/daemon/cronPrompt.ts`, which appends the memory and result-marker instructions), and call `sendMessage` with `newSession: true`, the cron's `model`, `effort`, `tier` and `timeout`. The session measures `timeout` with `startAwakeTimeout` (`daemon/src/daemon/awakeTimeout.ts`), which polls every 5 seconds and counts a gap longer than the poll plus 30 seconds as a suspend that adds nothing.
 5. If `waitFor` is set, poll `pgrep -f` every 5 seconds until it stops matching or the time runs out.
 6. Parse the last result marker with `parseCronResult` (a `FAILURE` marker's same-line text is the reason), write `.last-fired.json` with the agenda fingerprint, log `finished` with the report line (`lastReportLine`) and `cronResultDetail`'s reason, advance the incremental bookmarks on success, and send the `notify` notification.

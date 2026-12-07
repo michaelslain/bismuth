@@ -59,6 +59,7 @@ import {
 } from '../lib/config.ts'
 import stampConsole from '../lib/stampConsole'
 import { startEmailBridge, stopEmailBridge } from './emailBridge'
+import { seedPageNotices, forgetPageNotices } from './pageNotices'
 
 // ONE machine process, many brains. Machine-level identity/runtime state lives in
 // MACHINE_DIR; each enabled vault's brain (crons, processes, session) is booted
@@ -187,6 +188,8 @@ async function startVault(
     // Start the ONE file watcher for this vault (fans debounced changes out across every
     // `on: file-change` cron — see fileWatch.ts). Safe to (re)start on every startVault call;
     // startFileWatch no-ops if this vault already has a live watcher.
+    // Pages already in the inbox are seen, not new: only pages filed from here on are announced.
+    await seedPageNotices(ctx)
     startFileWatch(ctx)
 
     // Recover crons interrupted by the previous shutdown BEFORE the scheduler runs
@@ -211,6 +214,7 @@ async function stopVault(ctx: VaultContext): Promise<void> {
     stopProcessTriggersForVault(ctx)
     await stopProcessesForVault(ctx)
     stopFileWatch(ctx)
+    forgetPageNotices(ctx)
     activeVaults.delete(ctx.root)
 }
 

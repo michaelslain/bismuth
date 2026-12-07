@@ -7,7 +7,6 @@ import {
     mkdtempSync,
     rmSync,
     writeFileSync,
-    mkdirSync,
     readdirSync,
     readFileSync,
 } from 'node:fs'
@@ -30,10 +29,6 @@ import {
     getIntervalMs,
     buildCronPrompt,
     lastReportLine,
-    notifyNewPages,
-    notificationsEnabled,
-    announcesNewPages,
-    listPageSlugs,
     fireFileChangeCron,
     type FailureCause,
     type LastFiredEntry,
@@ -1129,102 +1124,6 @@ test('nextLastFired: an environment failure keeps the previous agenda pending; a
     expect(agendaPending('B', job.agenda)).toBe(false)
     const ok = nextLastFired(prev, { result: 'success', agenda: 'B' })
     expect(ok.agenda).toBe('B')
-})
-
-test('notifyNewPages: one notification per NEW page, titled from frontmatter else slug; none when nothing new', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'bismuth-pages-'))
-    try {
-        const pagesDir = join(root, 'pages')
-        mkdirSync(pagesDir)
-        writeFileSync(join(root, '.settings'), 'daemon:\n  notifications: true\n')
-        writeFileSync(join(pagesDir, 'old.md'), '---\ntitle: "Old"\n---\nx')
-        const pctx = { pagesDir, name: 'm', root } as unknown as VaultContext
-        const before = await listPageSlugs(pagesDir)
-        const calls: [string, string][] = []
-        const send = (t: string, b: string) => void calls.push([t, b])
-
-        await notifyNewPages(pctx, before, send)
-        expect(calls).toEqual([])
-
-        writeFileSync(join(pagesDir, 'foo.md'), '---\ntitle: "Bar"\n---\nbody')
-        writeFileSync(join(pagesDir, 'untitled.md'), 'no frontmatter')
-        await notifyNewPages(pctx, before, send)
-        expect(calls).toEqual([
-            ['m: Bar', 'New in your inbox'],
-            ['m: untitled', 'New in your inbox'],
-        ])
-    } finally {
-        rmSync(root, { recursive: true, force: true })
-    }
-})
-
-test('notifyNewPages: a page is announced once across concurrent runs; another cron\'s page is skipped', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'bismuth-pages-'))
-    try {
-        const pagesDir = join(root, 'pages')
-        mkdirSync(pagesDir)
-        writeFileSync(join(root, '.settings'), 'daemon:\n  notifications: true\n')
-        const pctx = {
-            pagesDir,
-            name: 'm',
-            root,
-        } as unknown as VaultContext
-        const before = await listPageSlugs(pagesDir)
-        const calls: [string, string][] = []
-        const send = (t: string, b: string) => void calls.push([t, b])
-        writeFileSync(
-            join(pagesDir, 'mine.md'),
-            '---\ntitle: "Mine"\nsource: cron:dream\n---\nx',
-        )
-        writeFileSync(
-            join(pagesDir, 'theirs.md'),
-            '---\ntitle: "Theirs"\nsource: cron:other\n---\nx',
-        )
-        await notifyNewPages(pctx, before, send, 'dream')
-        await notifyNewPages(pctx, before, send, 'dream')
-        expect(calls).toEqual([['m: Mine', 'New in your inbox']])
-    } finally {
-        rmSync(root, { recursive: true, force: true })
-    }
-})
-
-test('notificationsEnabled: on only for an explicit daemon.notifications: true', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'bismuth-notify-'))
-    try {
-        expect(await notificationsEnabled(root)).toBe(false) // no .settings file
-        writeFileSync(join(root, '.settings'), 'daemon:\n  other: 1\n')
-        expect(await notificationsEnabled(root)).toBe(false) // absent key
-        writeFileSync(join(root, '.settings'), 'daemon: [unclosed\n  : : {')
-        expect(await notificationsEnabled(root)).toBe(false) // malformed
-        writeFileSync(join(root, '.settings'), 'daemon:\n  notifications: false\n')
-        expect(await notificationsEnabled(root)).toBe(false)
-        writeFileSync(join(root, '.settings'), 'daemon:\n  notifications: true\n')
-        expect(await notificationsEnabled(root)).toBe(true)
-    } finally {
-        rmSync(root, { recursive: true, force: true })
-    }
-})
-
-test('notifyNewPages: a vault with daemon.notifications: false announces nothing', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'bismuth-pages-'))
-    try {
-        const pagesDir = join(root, 'pages')
-        mkdirSync(pagesDir)
-        writeFileSync(join(root, '.settings'), 'daemon:\n  notifications: false\n')
-        const pctx = { pagesDir, name: 'm', root } as unknown as VaultContext
-        const before = await listPageSlugs(pagesDir)
-        const calls: [string, string][] = []
-        writeFileSync(join(pagesDir, 'quiet.md'), '---\ntitle: "Quiet"\n---\nx')
-        await notifyNewPages(pctx, before, (t, b) => void calls.push([t, b]))
-        expect(calls).toEqual([])
-    } finally {
-        rmSync(root, { recursive: true, force: true })
-    }
-})
-
-test('announcesNewPages: a notify:true cron leaves page announcements to its own notice', () => {
-    expect(announcesNewPages({ notify: true })).toBe(false)
-    expect(announcesNewPages({ notify: false })).toBe(true)
 })
 
 test('loadCronJobs reads a `tier` key as a trimmed string, and an absent one stays undefined', async () => {
