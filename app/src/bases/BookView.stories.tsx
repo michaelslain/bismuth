@@ -1374,7 +1374,8 @@ export const PdfMergeVersion: Story = {
     beforeEach: () => {
         const restore = serveFixtures(0)
         mergeCalls = []
-        const original = { pages: api.pdfPages, plan: api.pdfMergePlan }
+        const original = { pages: api.pdfPages, plan: api.pdfMergePlan, progress: api.pdfMergeProgress }
+        api.pdfMergeProgress = async () => ({ done: 0, total: 0 })
         api.pdfMergePlan = async () => {
             const n = mergePages
             return {
@@ -1395,6 +1396,7 @@ export const PdfMergeVersion: Story = {
             restore()
             api.pdfPages = original.pages
             api.pdfMergePlan = original.plan
+            api.pdfMergeProgress = original.progress
         }
     },
     render: () => {
@@ -1451,6 +1453,167 @@ export const PdfMergeVersion: Story = {
             { with: n + 2 },
         ])
         await expect((mergeCalls[0]!.with as { name: string }).name).toBe('lecture v2.pdf')
+    },
+}
+
+/** A newer copy being compared: the server draws every page of both and matches them, so the sorter's
+ *  head says how far it is (here a sixth more a poll, about a second and a half in all) beside moving dots,
+ *  and the time left once there is a pace; at the end the sorter lays the newer page out after the
+ *  others. `cancel` stops it on the server and closes the sorter; a plan that comes back after that
+ *  lays out nothing. */
+let compareStops: string[] = []
+let finishCompare: () => void = () => {}
+export const PdfMergeComparing: Story = {
+    name: 'PDF merge comparing',
+    beforeEach: () => {
+        const restore = serveFixtures(0)
+        compareStops = []
+        const original = { plan: api.pdfMergePlan, progress: api.pdfMergeProgress, stop: api.pdfMergeStop }
+        let polls = 0
+        api.pdfMergeProgress = async () => {
+            polls++
+            const done = Math.min(12, Math.max(0, polls - 1) * 2)
+            if (done === 12) finishCompare()
+            return { done, total: polls > 1 ? 12 : 0 }
+        }
+        api.pdfMergeStop = async (id: string) => {
+            compareStops.push(id)
+            return { ok: true as const }
+        }
+        // the plan comes back once the count has reached the end (or when a play() lets it go)
+        api.pdfMergePlan = () => {
+            polls = 0
+            return new Promise(resolve => {
+                finishCompare = () => resolve({ steps: [{ kind: 'keep' as const, page: 0, from: 0 }, { kind: 'add' as const, from: 1 }], pages: 2, kept: 1, updated: 0, added: 1, only: 0 })
+            })
+        }
+        return () => {
+            restore()
+            api.pdfMergePlan = original.plan
+            api.pdfMergeProgress = original.progress
+            api.pdfMergeStop = original.stop
+        }
+    },
+    render: () => {
+        const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+        return (
+            <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
+                <div data-testid="book-bar">
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                </div>
+                <div style={{ flex: 1, 'min-height': 0 }}>
+                    <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
+                </div>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        const doc = new jsPDF()
+        doc.text('page 1', 20, 60)
+        doc.addPage()
+        doc.text('page 2', 20, 60)
+        const file = new File([doc.output('arraybuffer')], 'lecture v2.pdf', { type: 'application/pdf' })
+        await userEvent.upload(canvasElement.querySelector<HTMLInputElement>('input[type=file][accept="application/pdf,.pdf"]')!, file)
+        // the share climbs as the polls come back, and the dots move beside it
+        await waitFor(() => expect(c.getByText(/^comparing pages with lecture v2\.pdf \/\/ \d+%/)).toBeTruthy(), { timeout: 8000 })
+        await expect(c.getByRole('status')).toBeTruthy()
+        await expect(c.getByRole('button', { name: 'save' })).toBeDisabled()
+        await userEvent.click(c.getByRole('button', { name: 'cancel' }))
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull())
+        await expect(compareStops.length).toBe(1)
+        // the plan arriving after the cancel opens nothing
+        finishCompare()
+        await new Promise(r => setTimeout(r, 300))
+        await expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull()
+        // picked again and left to run, it counts to the end and lays the merge out
+        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await userEvent.upload(canvasElement.querySelector<HTMLInputElement>('input[type=file][accept="application/pdf,.pdf"]')!, file)
+        await waitFor(() => expect(c.getByText('merging lecture v2.pdf // 0 updated // 1 new')).toBeTruthy(), { timeout: 10000 })
+        await expect(c.queryByRole('status')).toBeNull()
+        await expect(c.getByText('2 // new')).toBeTruthy()
+    },
+}
+
+/** Saving a reorder rewrites the pdf, so its pages are counted again and the book holds one stand-in
+ *  page meanwhile. A prefetch of the spreads either side, queued before the save and run while idle,
+ *  must not ask that one-page book for its old pages. The idle callbacks are held here and let go
+ *  just after the save, the moment that once threw `reading 'ref'`. */
+let heldIdle: (() => void)[] = []
+let idleRejections: string[] = []
+export const PdfSaveWhilePrefetchWaits: Story = {
+    name: 'PDF save while a prefetch waits',
+    beforeEach: () => {
+        // six pages, so there are spreads either side to prefetch
+        const doc = new jsPDF()
+        for (let p = 1; p <= 6; p++) {
+            if (p > 1) doc.addPage()
+            doc.setFontSize(40)
+            doc.text(`page ${p}`, 20, 60)
+        }
+        const url = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' }))
+        const originalAsset = api.assetUrl
+        api.assetUrl = (target: string) => (target === PDF_PATH ? url : originalAsset(target))
+        const restore = () => {
+            api.assetUrl = originalAsset
+            URL.revokeObjectURL(url)
+        }
+        heldIdle = []
+        idleRejections = []
+        const originalIdle = window.requestIdleCallback
+        window.requestIdleCallback = cb => {
+            heldIdle.push(() => cb({ didTimeout: true, timeRemaining: () => 0 }))
+            return 0
+        }
+        const onRejection = (e: PromiseRejectionEvent) => idleRejections.push(String(e.reason))
+        window.addEventListener('unhandledrejection', onRejection)
+        const original = api.pdfPages
+        api.pdfPages = async (_file: string, order: unknown[]) => {
+            // runs once the save has cleared the page count, before the pdf is counted again
+            setTimeout(() => {
+                const run = heldIdle
+                heldIdle = []
+                for (const cb of run) cb()
+            }, 0)
+            return { pages: order.length }
+        }
+        return () => {
+            restore()
+            api.pdfPages = original
+            window.requestIdleCallback = originalIdle
+            window.removeEventListener('unhandledrejection', onRejection)
+        }
+    },
+    render: () => {
+        const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+        return (
+            <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
+                <div data-testid="book-bar">
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                </div>
+                <div style={{ flex: 1, 'min-height': 0 }}>
+                    <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
+                </div>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const pages = 6
+        await waitFor(() => expect(readout(canvasElement)).toBe(`p. 1 / ${pages}`), { timeout: 8000 })
+        // the spreads either side are waiting for an idle moment
+        await waitFor(() => expect(heldIdle.length).toBeGreaterThan(0), { timeout: 8000 })
+        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile]').length).toBe(pages))
+        within(canvasElement.querySelectorAll<HTMLElement>('[data-book-edit-tile]')[0]).getByRole('button', { name: 'remove page' }).click()
+        await userEvent.click(c.getByRole('button', { name: 'save' }))
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull(), { timeout: 8000 })
+        // the book is counted again and shows its first page, and nothing threw on the way
+        await waitFor(() => expect(readout(canvasElement)).toBe(`p. 1 / ${pages}`), { timeout: 8000 })
+        await new Promise(r => setTimeout(r, 300))
+        await expect(idleRejections).toEqual([])
     },
 }
 

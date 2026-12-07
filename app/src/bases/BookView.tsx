@@ -57,6 +57,7 @@ import { addBookmark, removeBookmark, renameBookmark } from '../../../core/src/d
 import type { PageText, TranscribeEngine, TranscriptEngine } from '../../../core/src/transcript'
 import { looksLikeMath } from '../../../core/src/mathDetect'
 import { createFaceLoader, decodeEpubEntry, defaultFaceDeps, faceDeps, forgetPdf, holdPdfBytes, releasePdfBytes, type Face, type RegionRequest } from './bookFaces'
+import { compareEtaMs, compareReadout, type CompareProgress, type CompareSample } from './mergeProgress'
 import { darkenPixels } from './darkPage'
 import { drawPhotos, photosIn } from '../preview/pdfDarkImages'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
@@ -170,6 +171,8 @@ const whenIdle = (fn: () => void) => {
 }
 
 const PAD = 32
+/** How often the page sorter asks how far a merge's comparison is. */
+const COMPARE_POLL_MS = 250
 const NO_PAGE_PICTURES = 'an epub has no page pictures'
 /** Turns that may wait behind the one running; presses past it are dropped. */
 const MAX_WAITING = 4
@@ -623,18 +626,19 @@ const BookView: Component<BookViewProps> = props => {
         [s.left, s.right]
             .map(i => (i === undefined ? '-' : `${leaves()[i]?.ref.file}#${leaves()[i]?.pdfPage ?? 0}`))
             .join('|')
+    // A spread worked out against an older page list (one queued before a save rewrote the pages)
+    // can name a leaf the book no longer has: that side loads as no page rather than throwing.
     const loadSpread = async (s: Spread): Promise<Faces> => {
         const l = leaves()
-        const [left, right] = await Promise.all([
-            s.left === undefined ? undefined : loader.face(l[s.left]),
-            s.right === undefined ? undefined : loader.face(l[s.right]),
-        ])
-        noteShape(s.left === undefined ? undefined : l[s.left], left)
-        noteShape(s.right === undefined ? undefined : l[s.right], right)
+        const at = (i: number | undefined) => (i === undefined ? undefined : l[i])
+        const [left, right] = await Promise.all([at(s.left) && loader.face(at(s.left)!), at(s.right) && loader.face(at(s.right)!)])
+        noteShape(at(s.left), left)
+        noteShape(at(s.right), right)
         return { left: shade(left), right: shade(right) }
     }
     const peekSpread = (s: Spread): Faces | null => {
         const l = leaves()
+        if ((s.left !== undefined && !l[s.left]) || (s.right !== undefined && !l[s.right])) return null
         const left = s.left === undefined ? undefined : loader.peek(l[s.left])
         const right = s.right === undefined ? undefined : loader.peek(l[s.right])
         if ((s.left !== undefined && !left) || (s.right !== undefined && !right)) return null
@@ -656,9 +660,12 @@ const BookView: Component<BookViewProps> = props => {
         const lay = layout()
         const n = count()
         const key = keyOf(s)
+        // every run retires the prefetch the last one queued, even one that loads nothing: a save
+        // that rewrote the pages leaves a single stand-in page until they are counted again, and a
+        // prefetch still holding the old count would ask for pages past it
+        const token = ++loadToken
         if (n === 0) return setShown(undefined)
         if (!counted()) return
-        const token = ++loadToken
         // The spreads either side load once the browser is idle, so the turn that just ended and
         // the pages on screen never wait behind them (a text page is drawn on the main thread).
         const prefetch = () =>
@@ -1542,14 +1549,25 @@ const BookView: Component<BookViewProps> = props => {
     type Merging = { key: string; name: string; data: string; matched: number }
     const [merging, setMerging] = createSignal<Merging | null>(null)
     let mergeSeq = 0
-    // the name of the pdf being compared with this one, while its plan is worked out
-    const [comparing, setComparing] = createSignal<string | null>(null)
+    // the pdf being compared with this one while its plan is worked out, and how far that is: the
+    // server draws every page of both, which takes a few seconds a dozen pages
+    const [comparing, setComparing] = createSignal<{ name: string; id: string } | null>(null)
+    const [compared, setCompared] = createSignal<CompareProgress | undefined>()
+    let compareFirst: CompareSample | undefined
+    /** Stop the comparison running now, if any: its plan is dropped when it comes back. */
+    const stopComparing = () => {
+        const c = comparing()
+        if (!c) return
+        setComparing(null)
+        void api.pdfMergeStop(c.id).catch(() => {})
+    }
     const endMerge = () => {
         const m = merging()
         if (m) releasePdfBytes(m.key)
         setMerging(null)
     }
     const closePageEditor = () => {
+        stopComparing()
         for (const id of undoToasts) dismissToast(id)
         undoToasts = []
         endMerge()
@@ -1616,7 +1634,10 @@ const BookView: Component<BookViewProps> = props => {
     let beforeMerge: Staged[] = []
     const mergeNote = createMemo(() => {
         const c = comparing()
-        if (c) return `comparing pages with ${c}`
+        if (c) {
+            const p = compared()
+            return compareReadout(c.name, p, p && compareEtaMs(compareFirst, Date.now(), p))
+        }
         const m = merging()
         if (!m) return undefined
         const list = staged() ?? []
@@ -1629,10 +1650,27 @@ const BookView: Component<BookViewProps> = props => {
         const file = pdfFile()
         if (!file || savingPages() || comparing()) return
         if (!/\.pdf$/i.test(f.name)) return pushToast('only a pdf can be merged in')
-        setComparing(f.name)
+        const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+        setComparing({ name: f.name, id })
+        setCompared(undefined)
+        compareFirst = undefined
+        const stillComparing = () => comparing()?.id === id
+        const poll = setInterval(() => {
+            void api.pdfMergeProgress(id).then(
+                p => {
+                    if (!stillComparing()) return
+                    if (p.total > 0 && !compareFirst) compareFirst = { at: Date.now(), done: p.done }
+                    setCompared(p)
+                },
+                // a missed poll is caught up by the next one
+                () => {},
+            )
+        }, COMPARE_POLL_MS)
         try {
             const data = await base64Of(f)
-            const plan = await api.pdfMergePlan(file, { data, name: f.name })
+            const plan = await api.pdfMergePlan(file, { data, name: f.name }, id)
+            // cancelled while it ran: the sorter has closed, or another comparison owns it
+            if (!stillComparing()) return
             beforeMerge = staged() ?? []
             endMerge()
             const key = `::merge/${++mergeSeq}/${f.name}`
@@ -1649,9 +1687,10 @@ const BookView: Component<BookViewProps> = props => {
                 ),
             )
         } catch (e) {
-            pushFailureToast((e as Error).message, e)
+            if (stillComparing()) pushFailureToast((e as Error).message, e)
         } finally {
-            setComparing(null)
+            clearInterval(poll)
+            if (stillComparing()) setComparing(null)
         }
     }
     const undoMerge = () => {

@@ -4,6 +4,7 @@ import { createSignal } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
 import type { Face } from './bookFaces'
+import { compareReadout, type CompareProgress } from './mergeProgress'
 
 const meta = {
     title: 'Bases/BookPageEditor',
@@ -305,5 +306,79 @@ export const MergeOffered: Story = {
     ),
     play: async ({ canvasElement }) => {
         await expect(within(canvasElement).getByRole('button', { name: 'merge a new version' })).toBeEnabled()
+    },
+}
+
+/** The sorter while a picked newer version is compared, as BookView drives it: the head names the
+ *  file, then says how far the server's comparison is, then the time left; moving dots
+ *  sit beside it the whole time. Every control waits but `cancel`, which stops the comparison. */
+function Comparing(props: { progress?: CompareProgress; etaMs?: number; width?: number }) {
+    const [cancelled, setCancelled] = createSignal(false)
+    return (
+        <div style={{ width: `${props.width ?? 1000}px`, height: '400px', display: 'flex' }}>
+            <BookPageEditor
+                tiles={tiles(3)}
+                canBlank
+                canMerge
+                note={cancelled() ? undefined : compareReadout('notebook v2.pdf', props.progress, props.etaMs)}
+                waiting={!cancelled()}
+                dirty={false}
+                onMove={() => {}}
+                onRemove={() => {}}
+                onAddFiles={() => {}}
+                onSave={() => {}}
+                onCancel={() => setCancelled(true)}
+            />
+        </div>
+    )
+}
+
+const expectComparing = async (root: HTMLElement, text: string) => {
+    const c = within(root)
+    await expect(c.getByText(text)).toBeTruthy()
+    await expect(c.getByRole('status', { name: text })).toBeTruthy()
+    await expect(c.getByRole('button', { name: 'merge a new version' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: '+ blank page' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'save' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'cancel' })).toBeEnabled()
+}
+
+/** Just picked: the pdfs are still opening, so the head names the newer one with the dots moving. */
+export const ComparingOpening: Story = {
+    name: 'Comparing, opening',
+    render: () => <Comparing />,
+    play: async ({ canvasElement }) => {
+        await expectComparing(canvasElement, 'comparing pages with notebook v2.pdf')
+    },
+}
+
+/** `cancel` while comparing stops it: the dots go and the head is the sorter's own again. */
+export const ComparingCancel: Story = {
+    name: 'Comparing, cancel',
+    render: () => <Comparing progress={{ done: 46, total: 123 }} etaMs={14_000} />,
+    play: async ({ canvasElement }) => {
+        await userEvent.click(within(canvasElement).getByRole('button', { name: 'cancel' }))
+        await expect(within(canvasElement).queryByRole('status')).toBeNull()
+        await expect(within(canvasElement).getByText('drag a page to move it')).toBeTruthy()
+    },
+}
+
+/** Mid-comparison: 37% of the way, about 15 s left. */
+export const ComparingCounted: Story = {
+    name: 'Comparing, counted',
+    render: () => <Comparing progress={{ done: 46, total: 123 }} etaMs={14_000} />,
+    play: async ({ canvasElement }) => {
+        await expectComparing(canvasElement, 'comparing pages with notebook v2.pdf // 37% // about 15 s left')
+    },
+}
+
+/** A narrow pane: the readout wraps under itself and the actions keep their line. */
+export const ComparingNarrow: Story = {
+    name: 'Comparing, narrow',
+    render: () => <Comparing progress={{ done: 46, total: 123 }} etaMs={14_000} width={620} />,
+    play: async ({ canvasElement }) => {
+        await expectComparing(canvasElement, 'comparing pages with notebook v2.pdf // 37% // about 15 s left')
+        const head = canvasElement.querySelector<HTMLElement>('[data-book-page-editor]')!.firstElementChild as HTMLElement
+        await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth)
     },
 }

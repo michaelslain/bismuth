@@ -555,6 +555,11 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'POST /pdf/merge/plan':
                 // the pages are drawn with pdf.js and a native canvas, which the iPad's core has not
                 throw new AppError('MERGE_UNAVAILABLE', 'merging a newer version needs the desktop app', 503)
+            // no plan ever runs here, so there is nothing to report or stop
+            case 'POST /pdf/merge/progress':
+                return { done: 0, total: 0 }
+            case 'POST /pdf/merge/stop':
+                return { ok: true }
             // ---- epubs: read from the zip with pure JS (fflate), so the iPad serves them like the desktop ----
             case 'GET /epub/info': {
                 const path = epubPath(q('path'))

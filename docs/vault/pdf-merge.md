@@ -10,13 +10,13 @@ bismuth pdf merge "self/notebook.pdf" "incoming/notebook v2.pdf" --vault ~/vault
 {"steps":[{"kind":"keep","page":0,"from":0},{"kind":"keep","page":1,"from":1},{"kind":"update","page":2,"from":2},{"kind":"add","from":3}],"pages":4,"kept":2,"updated":1,"added":1,"only":0}
 ```
 
-Without `--write` the command prints the plan and changes nothing. With `--write` it writes the plan into `self/notebook.pdf`.
+Without `--write` the command prints the plan and changes nothing. With `--write` it writes the plan into `self/notebook.pdf`. In a terminal it shows `comparing pages 37%` on its error stream while it compares; piped, it prints only the JSON.
 
 ## Merge from the page sorter
 
 In the app, open the PDF on its own, switch to the book reader, and open the page sorter (`edit pages`). Then:
 
-1. Press `merge a new version` and pick the newer PDF. The sorter lays out the merged pages. Nothing is written yet.
+1. Press `merge a new version` and pick the newer PDF. While the pages are compared, the head reads `comparing pages with notebook v2.pdf // 37% // about 15 s left` beside moving dots, and every control but `cancel` waits. `cancel` stops the comparison and closes the sorter with nothing changed. When the comparison ends, the sorter lays out the merged pages. Nothing is written yet.
 2. Read the head line, such as `merging notebook v2.pdf // 1 updated // 2 new`, and the captions under the pages: `6 // updated` marks a page that replaces the old one, and `7 // new` marks a page added from the newer copy.
 3. Drag, remove or add pages as in any sorter. If the merge is wrong, press `undo merge`: the pages return to how they were before it, and the sorter stays open.
 4. Press `save` to write the merge, or `cancel` to leave the PDF as it was.
@@ -67,6 +67,8 @@ After a merge is written, this prints `"kept"` plus `"only"` equal to `"pages"`:
 
 The write is `rewritePdfPages` in `core/src/pdfPages.ts` with order entries `{with, marksOf?, textOf?}`, which take pages from the newer PDF given as `with`. `marksOf` names the old page whose ink, bookmarks and highlights the page takes, and `textOf` the old page whose transcript it keeps; without `textOf` the transcript is dropped. `mergeOrder` turns a plan into that order, and `mergePdf` plans and writes in one call.
 
-The routes are `POST /pdf/merge/plan` and `POST /pdf/pages` in `core/src/routes/transcribe.ts` ([HTTP reference](../api/http-reference.md)). The iPad's in-process backend in `core/src/localBackend.ts` writes a merge order but refuses the plan. In the app, `BookView` lays out the plan in `BookPageEditor`, applies the staged pages through `saveBookRows` (`app/src/bases/book/saveBookRows.ts`) and reads the picked file's pages through `holdPdfBytes` in `app/src/bases/bookFaces.ts`. `bench/pdfMergeE2E.ts` drives the whole flow in a headless browser, on real files with `--old` and `--new`.
+The plan reports each step through `onProgress` (each page of both PDFs drawn, then each page of the vault's PDF matched against the newer ones) and asks `stopped` before each one. It hands the event loop a turn after every step: pdf.js draws on the server's thread, so without one the server answers no other request until the plan ends. `core/src/pdfMergeRuns.ts` keeps the runs in memory by the `id` the app sends, for `POST /pdf/merge/progress` and `POST /pdf/merge/stop`. The app polls the progress every 250 ms while the sorter says `comparing`; `compareReadout` and `compareEtaMs` in `app/src/bases/mergeProgress.ts` word it, the time left extended from the pace since the first counted poll.
 
-Source: `core/src/pdfMerge.ts`, `core/src/pdfMergePlan.ts`, `core/src/drawing/pdfHighlightText.ts`, `core/src/pdfPages.ts`, `core/src/routes/transcribe.ts`, `core/src/localBackend.ts`, `cli/src/commands/pdf.ts`, `app/src/bases/BookView.tsx`, `app/src/bases/book/saveBookRows.ts`, `app/src/bases/BookPageEditor.tsx`, `app/src/bases/bookFaces.ts`
+The routes are `POST /pdf/merge/plan`, `POST /pdf/merge/progress`, `POST /pdf/merge/stop` and `POST /pdf/pages` in `core/src/routes/transcribe.ts` ([HTTP reference](../api/http-reference.md)). The iPad's in-process backend in `core/src/localBackend.ts` writes a merge order but refuses the plan. In the app, `BookView` lays out the plan in `BookPageEditor`, applies the staged pages through `saveBookRows` (`app/src/bases/book/saveBookRows.ts`) and reads the picked file's pages through `holdPdfBytes` in `app/src/bases/bookFaces.ts`. `bench/pdfMergeE2E.ts` drives the whole flow in a headless browser, on real files with `--old` and `--new`.
+
+Source: `core/src/pdfMerge.ts`, `core/src/pdfMergePlan.ts`, `core/src/pdfMergeRuns.ts`, `app/src/bases/mergeProgress.ts`, `core/src/drawing/pdfHighlightText.ts`, `core/src/pdfPages.ts`, `core/src/routes/transcribe.ts`, `core/src/localBackend.ts`, `cli/src/commands/pdf.ts`, `app/src/bases/BookView.tsx`, `app/src/bases/book/saveBookRows.ts`, `app/src/bases/BookPageEditor.tsx`, `app/src/bases/bookFaces.ts`

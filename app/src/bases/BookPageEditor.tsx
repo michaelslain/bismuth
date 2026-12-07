@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import FilePicker from '../ui/FilePicker'
+import LoadingDots from '../ui/LoadingDots'
 import RemoveRowButton from '../ui/RemoveRowButton'
 import RowActions from '../ui/RowActions'
 import Text from '../ui/Text'
@@ -41,7 +42,8 @@ export type BookPageEditorProps = {
     dirty: boolean
     /** A save is running: the controls wait. */
     busy?: boolean
-    /** Something else is running (a merge being compared): the controls wait, the save keeps its label. */
+    /** Something else is running (a merge being compared): the note shows moving dots, the controls
+     *  wait but `cancel`, which stops it, and the save keeps its label. */
     waiting?: boolean
     onMove: (from: number, to: number) => void
     onRemove: (index: number) => void
@@ -233,7 +235,14 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
     return (
         <div ref={root} class={`${styles.editor} ${props.className ?? ''}`} data-book-page-editor>
             <div class={styles.head}>
-                <Text tone="muted">{props.note ?? 'drag a page to move it'}</Text>
+                <Text tone="muted">
+                    {props.note ?? 'drag a page to move it'}
+                    {/* inline, so the dots follow the last word however the line wraps */}
+                    <Show when={props.waiting}>
+                        {' '}
+                        <LoadingDots label={props.note ?? 'working'} />
+                    </Show>
+                </Text>
                 <div class={styles.actions}>
                     <Show when={props.onUndoMerge}>
                         <TextButton disabled={held()} title="put the pages back as they were before the merge" onClick={() => props.onUndoMerge?.()}>
@@ -254,7 +263,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
                             + blank page
                         </TextButton>
                     </Show>
-                    <TextButton disabled={held()} onClick={() => props.onCancel()}>
+                    <TextButton disabled={props.busy} onClick={() => props.onCancel()}>
                         cancel
                     </TextButton>
                     <TextButton primary disabled={held() || !props.dirty} onClick={() => props.onSave()}>

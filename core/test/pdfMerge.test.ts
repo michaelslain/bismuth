@@ -15,6 +15,7 @@ import { makeVault, tempDir } from './helpers'
 import { createServer } from '../src/server'
 import { createLocalBackend } from '../src/localBackend'
 import { readRunRecords } from '../src/runRegistry'
+import { mergeRunProgress, startMergeRun, stopMergeRun } from '../src/pdfMergeRuns'
 import { pdfOfBars, pdfOfWidths, type BarPage } from './pdfFixtures'
 
 process.env.BISMUTH_RUN_DIR ??= tempDir('bismuth-pdfmerge-run-')
@@ -116,6 +117,39 @@ describe('mergePdf', () => {
     })
 })
 
+describe('progress and stopping', () => {
+    test('the plan counts each page of both pdfs drawn, then each old page matched, the total once both are open', async () => {
+        const v = await vault([{ id: 1 }, { id: 2 }], [{ id: 1 }, { id: 2 }, { id: 3 }])
+        const seen: { done: number; total: number }[] = []
+        await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { onProgress: p => seen.push(p) })
+        // 2 + 3 pages drawn, then 2 old pages matched
+        expect(seen.at(-1)).toEqual({ done: 7, total: 7 })
+        expect(seen.map(p => p.done)).toEqual([...seen.map(p => p.done)].sort((a, b) => a - b))
+        expect(seen.filter(p => p.total > 0).every(p => p.total === 7)).toBe(true)
+    })
+
+    test('a run asked to stop ends with MERGE_STOPPED before drawing every page', async () => {
+        const v = await vault([{ id: 1 }, { id: 2 }, { id: 3 }], [{ id: 1 }, { id: 2 }, { id: 3 }])
+        const run = startMergeRun('r1')
+        let drawn = 0
+        const err = await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, {
+            onProgress: p => {
+                run.onProgress(p)
+                drawn = p.done
+                if (p.done === 1) stopMergeRun('r1')
+            },
+            stopped: run.stopped,
+        }).catch(e => e)
+        expect((err as AppError).code).toBe('MERGE_STOPPED')
+        expect(drawn).toBeLessThan(9)
+        expect(mergeRunProgress('r1').done).toBe(drawn)
+    })
+
+    test('an unknown run reads as nothing drawn', () => {
+        expect(mergeRunProgress('nope')).toEqual({ done: 0, total: 0 })
+    })
+})
+
 describe('routes', () => {
     test('POST /pdf/merge/plan plans, POST /pdf/pages with the bytes writes it, a hidden newer file is refused', async () => {
         const v = await vault([{ id: 1 }, { id: 2 }], [{ id: 1 }, { id: 2, extra: true }, { id: 3 }])
@@ -135,6 +169,11 @@ describe('routes', () => {
             expect(res.status).toBe(200)
             const plan = (await res.json()) as { steps: unknown[]; updated: number; added: number }
             expect([plan.updated, plan.added]).toEqual([1, 1])
+            // a run with an id is forgotten once its plan returns; stopping an unknown run is harmless
+            expect(await call('/pdf/merge/plan', { file: 'n.pdf', with: w, id: 'run-1' }).then(r => r.status)).toBe(200)
+            expect(await (await call('/pdf/merge/progress', { id: 'run-1' })).json()).toEqual({ done: 0, total: 0 })
+            expect((await call('/pdf/merge/stop', { id: 'run-1' })).status).toBe(200)
+            expect((await call('/pdf/merge/progress', {})).status).toBe(400)
             expect((await call('/pdf/merge/plan', { file: 'n.pdf', with: { file: 'secret.pdf' } }, true)).status).toBe(403)
             expect((await call('/pdf/merge/plan', { file: 'n.pdf', with: { file: 'n.pdf.md' } })).status).toBe(400)
 
@@ -153,6 +192,23 @@ describe('routes', () => {
         const be = createLocalBackend({ vault: v } as Parameters<typeof createLocalBackend>[0])
         const err = await be.dispatch('POST', '/pdf/merge/plan', { file: 'n.pdf', with: { file: 'n2.pdf' } }).catch(e => e)
         expect((err as AppError).code).toBe('MERGE_UNAVAILABLE')
+        expect(await be.dispatch('POST', '/pdf/merge/progress', { id: 'x' })).toEqual({ done: 0, total: 0 })
         expect(await be.dispatch('POST', '/pdf/pages', { file: 'n.pdf', order: [{ page: 1 }, { with: 2 }], with: { file: 'n2.pdf' } })).toEqual({ pages: 2 })
+    })
+})
+
+describe('the server while a plan runs', () => {
+    test('a request due after the first page is drawn is answered before the last one', async () => {
+        const v = await vault([{ id: 1 }, { id: 2 }, { id: 3 }], [{ id: 1 }, { id: 2 }, { id: 3 }])
+        let doneWhenAnswered = -1
+        let done = 0
+        await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, {
+            onProgress: p => {
+                done = p.done
+                if (p.done === 1) setTimeout(() => (doneWhenAnswered = done), 0)
+            },
+        })
+        expect(doneWhenAnswered).toBeGreaterThan(0)
+        expect(doneWhenAnswered).toBeLessThan(9)
     })
 })

@@ -759,12 +759,17 @@ export const api = {
     /** Rewrite a pdf's pages to exactly `order`; ink, highlights and transcript follow their page. */
     pdfPages: (file: string, order: PageSource[], withPdf?: WithPdf) =>
         postJson<{ pages: number }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}) }),
-    /** Which pages a newer version of the pdf keeps, updates and adds; writes nothing. */
-    pdfMergePlan: (file: string, withPdf: WithPdf) =>
+    /** Which pages a newer version of the pdf keeps, updates and adds; writes nothing. With `id`, the
+     *  plan's progress is read and the plan stopped by that id while it runs. */
+    pdfMergePlan: (file: string, withPdf: WithPdf, id?: string) =>
         postJson<{ steps: MergeStep[]; pages: number; kept: number; updated: number; added: number; only: number }>(
             '/pdf/merge/plan',
-            { file, with: withPdf },
+            { file, with: withPdf, ...(id ? { id } : {}) },
         ),
+    /** Pages of both pdfs a running merge plan has drawn so far; `total` is 0 until both are open. */
+    pdfMergeProgress: (id: string) => postJson<{ done: number; total: number }>('/pdf/merge/progress', { id }),
+    /** Stop a running merge plan at its next page; it then fails with `MERGE_STOPPED`. */
+    pdfMergeStop: (id: string) => postJson<{ ok: true }>('/pdf/merge/stop', { id }),
     /** The page's text lines with boxes as page fractions, recognised on demand. */
     transcriptLines: (file: string, pages?: number[]) =>
         postJson<{ pages: { page: number; lines: TextLine[] }[] }>(

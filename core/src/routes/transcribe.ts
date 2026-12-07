@@ -26,6 +26,7 @@ import {
 import type { TranscribeJobRequest } from '../transcribeJobTypes'
 import { error, ok, requireQueryParam, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { endMergeRun, mergeRunProgress, startMergeRun, stopMergeRun } from '../pdfMergeRuns'
 
 /** Both page file and its companion must be visible to the caller; a hidden one reads as forbidden. */
 async function visible(ctx: RouteContext, req: Request, file: string): Promise<boolean> {
@@ -72,20 +73,36 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
             }
         },
         // Which pages a newer version of a pdf keeps, updates and adds. Writes nothing: the app shows
-        // the plan in the page sorter and saves it through POST /pdf/pages.
+        // the plan in the page sorter and saves it through POST /pdf/pages. With an `id`, how far the
+        // plan is can be read and the plan stopped by that id while it runs.
         'POST /pdf/merge/plan': async req => {
-            const body = (await req.json()) as { file: string; with: WithPdf }
+            const body = (await req.json()) as { file: string; with: WithPdf; id?: unknown }
+            const id = typeof body.id === 'string' && body.id ? body.id : undefined
             try {
                 if (typeof body.file !== 'string' || !isPdfPath(body.file)) return error('file must be a pdf', 400)
                 if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
                 const other = (body.with as { file?: unknown } | undefined)?.file
                 if (typeof other === 'string' && !(await visible(ctx, req, other))) return error('forbidden', 403)
                 const { planPdfMerge } = await import('../pdfMerge')
-                return ok(await planPdfMerge(ctx.cfg.vault, body.file, body.with))
+                return ok(await planPdfMerge(ctx.cfg.vault, body.file, body.with, id ? startMergeRun(id) : {}))
             } catch (e) {
                 if (e instanceof AppError) return error(e.message, e.statusCode)
                 throw e
+            } finally {
+                if (id) endMergeRun(id)
             }
+        },
+        'POST /pdf/merge/progress': async req => {
+            const body = (await req.json()) as { id?: unknown }
+            if (typeof body.id !== 'string') return error('id must be a string', 400)
+            return ok(mergeRunProgress(body.id))
+        },
+        // Stopping writes nothing: the plan was going to be shown, never saved, so it simply ends.
+        'POST /pdf/merge/stop': async req => {
+            const body = (await req.json()) as { id?: unknown }
+            if (typeof body.id !== 'string') return error('id must be a string', 400)
+            stopMergeRun(body.id)
+            return ok({ ok: true })
         },
     }
 }

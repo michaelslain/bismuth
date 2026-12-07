@@ -112,6 +112,8 @@ const EXPECTED = [
     'POST /pdf/highlights',
     'POST /pdf/highlights/migrate',
     'POST /pdf/merge/plan',
+    'POST /pdf/merge/progress',
+    'POST /pdf/merge/stop',
     'POST /pdf/pages',
     'POST /relay/session',
     'POST /relay/session/end',

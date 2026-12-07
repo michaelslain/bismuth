@@ -57,7 +57,16 @@ export const commands: CommandMap = {
             const w = { file: newer }
             // pdf.js and the native canvas load only when a merge runs, not on every CLI start
             const { mergePdf, planPdfMerge } = await import('../../../core/src/pdfMerge')
-            out(bool(args, 'write') ? await mergePdf(vault, file, w) : await planPdfMerge(vault, file, w), args)
+            // drawing every page of both takes a while, so a terminal sees the count; a pipe gets only the json
+            const tty = process.stderr.isTTY
+            const opts = {
+                onProgress: (p: { done: number; total: number }) => {
+                    if (tty && p.total > 0) process.stderr.write(`\rcomparing pages ${Math.floor((100 * p.done) / p.total)}%`)
+                },
+            }
+            const plan = bool(args, 'write') ? await mergePdf(vault, file, w, opts) : await planPdfMerge(vault, file, w, opts)
+            if (tty) process.stderr.write('\r\x1b[K')
+            out(plan, args)
         },
     },
 }

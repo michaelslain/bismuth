@@ -9,7 +9,8 @@ import { getFileAccess } from './fileAccess'
 import { isPdfPath } from './fileKinds'
 import { loadPdfjs, PdfjsCanvasFactory } from './drawing/pdfHighlightText'
 import { rewritePdfPages, type PageSource, type WithPdf } from './pdfPages'
-import { INK_H, INK_W, pageMatch, planMerge, type MergeStep } from './pdfMergePlan'
+import { INK_H, INK_W, pageMatch, planMerge, type MergeStep, type PageMatch } from './pdfMergePlan'
+import type { MergeRunProgress } from './pdfMergeRuns'
 
 /** Width a page is drawn at before it is averaged down to its ink map: five pixels a cell. */
 const DRAW_W = 200
@@ -25,9 +26,22 @@ type PdfjsPage = {
     cleanup(): void
 }
 
+/** What a page drawing reports: the page count once the PDF is open, then each page as it is drawn;
+ *  `stopped` is asked before each page, and true ends the drawing with `MERGE_STOPPED`. */
+export type InkHooks = {
+    opened?: (pages: number) => void
+    drew?: () => void
+    stopped?: () => boolean
+}
+
+/** A turn of the event loop. pdf.js draws on this thread and its awaits settle as microtasks, and
+ *  matching is plain arithmetic, so without one after each step the server answers nothing else
+ *  (the progress poll, other panes) until the whole plan is made. */
+const yieldTurn = () => new Promise(r => setTimeout(r, 0))
+
 /** Every page of `bytes` as an INK_W x INK_H map of ink: how much darker than its paper each area is,
  *  so grey, shaded or cleaned-up scans of one page map alike. The page is stretched to the map. */
-export async function pageInk(bytes: Uint8Array): Promise<Float32Array[]> {
+export async function pageInk(bytes: Uint8Array, hooks: InkHooks = {}): Promise<Float32Array[]> {
     const pdfjs = await loadPdfjs()
     const task = pdfjs.getDocument({
         data: new Uint8Array(bytes),
@@ -39,7 +53,9 @@ export async function pageInk(bytes: Uint8Array): Promise<Float32Array[]> {
     try {
         const doc = (await task.promise) as unknown as { numPages: number; getPage(n: number): Promise<PdfjsPage> }
         const out: Float32Array[] = []
+        hooks.opened?.(doc.numPages)
         for (let n = 1; n <= doc.numPages; n++) {
+            if (hooks.stopped?.()) throw new AppError('MERGE_STOPPED', 'the comparison was stopped', 409)
             const page = await doc.getPage(n)
             const vp = page.getViewport({ scale: DRAW_W / page.getViewport({ scale: 1 }).width })
             const w = Math.max(1, Math.ceil(vp.width))
@@ -69,6 +85,8 @@ export async function pageInk(bytes: Uint8Array): Promise<Float32Array[]> {
             for (let k = 0; k < sum.length; k++) sum[k] = count[k] ? sum[k]! / count[k]! : 0
             out.push(sum)
             page.cleanup()
+            hooks.drew?.()
+            await yieldTurn()
         }
         return out
     } catch (e) {
@@ -125,15 +143,52 @@ async function withBytes(root: string, w: WithPdf): Promise<Uint8Array> {
     return b
 }
 
+export type PlanOptions = {
+    /** Steps done so far, after each one: a page of either PDF drawn, or an old page matched against
+     *  the newer ones; `total` is 0 until both PDFs are open. */
+    onProgress?: (p: MergeRunProgress) => void
+    /** Asked before each page: true stops the plan with `MERGE_STOPPED`. */
+    stopped?: () => boolean
+}
+
 /** Which old page of `rel` each page of the newer version `w` is, kept or updated, and which pages are
  *  added. With no page in common, every old page stays and the newer pages are added after them. */
-export async function planPdfMerge(root: string, rel: string, w: WithPdf): Promise<MergePlan> {
+export async function planPdfMerge(root: string, rel: string, w: WithPdf, opts: PlanOptions = {}): Promise<MergePlan> {
     if (!isPdfPath(rel)) throw new AppError('EINVAL', `not a pdf: ${rel}`, 400)
     const fa = await getFileAccess()
     const mine = await fa.readBinary(root, rel).catch(() => null)
     if (!mine) throw new AppError('ENOENT', `no such file: ${rel}`, 404)
-    const [a, b] = await Promise.all([pageInk(mine), pageInk(await withBytes(root, w))])
-    const steps = planMerge(a.map(g => b.map(h => pageMatch(g, h))), b.length)
+    // The steps are every page of both PDFs drawn (both at once), then each old page matched against
+    // every newer one, which takes about as long as drawing a page; known once both are open.
+    const counts: (number | undefined)[] = [undefined, undefined]
+    let done = 0
+    const report = () => {
+        const total = counts[0] !== undefined && counts[1] !== undefined ? 2 * counts[0] + counts[1] : 0
+        opts.onProgress?.({ done, total })
+    }
+    const hooks = (side: 0 | 1): InkHooks => ({
+        opened: n => {
+            counts[side] = n
+            report()
+        },
+        drew: () => {
+            done++
+            report()
+        },
+        stopped: opts.stopped,
+    })
+    // both files are read before either is drawn, so a drawing that stops early always has a listener
+    const theirs = await withBytes(root, w)
+    const [a, b] = await Promise.all([pageInk(mine, hooks(0)), pageInk(theirs, hooks(1))])
+    const scores: PageMatch[][] = []
+    for (const g of a) {
+        if (opts.stopped?.()) throw new AppError('MERGE_STOPPED', 'the comparison was stopped', 409)
+        scores.push(b.map(h => pageMatch(g, h)))
+        done++
+        report()
+        await yieldTurn()
+    }
+    const steps = planMerge(scores, b.length)
     const count = (k: MergeStep['kind']) => steps.filter(s => s.kind === k).length
     return { steps, pages: steps.length, kept: count('keep'), updated: count('update'), added: count('add'), only: count('only') }
 }
@@ -156,9 +211,9 @@ export async function mergePdf(
     root: string,
     rel: string,
     w: WithPdf,
-    opts: { mark?: (paths: string[]) => void } = {},
+    opts: PlanOptions & { mark?: (paths: string[]) => void } = {},
 ): Promise<MergePlan> {
-    const plan = await planPdfMerge(root, rel, w)
-    await rewritePdfPages(root, rel, mergeOrder(plan.steps), { ...opts, with: w })
+    const plan = await planPdfMerge(root, rel, w, opts)
+    await rewritePdfPages(root, rel, mergeOrder(plan.steps), { mark: opts.mark, with: w })
     return plan
 }
