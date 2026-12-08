@@ -780,3 +780,186 @@ test('readRecallSettingsSync: enabled and midTurn default off, an explicit true 
     expect(read('daemon:\n  recall:\n    enabled: true\n')).toEqual({ enabled: true, midTurn: false })
     expect(read('daemon:\n  recall:\n    enabled: true\n    midTurn: true\n')).toEqual({ enabled: true, midTurn: true })
 })
+
+// Standing rules: preference notes already shown are restated on later prompts.
+const prefNote = (name: string, content: string, description = `rule ${name}`): MemoryNote =>
+    ({ name, content, backlinks: [], frontmatter: { type: 'preference', tags: [], description } }) as unknown as MemoryNote
+const shown = (name: string) => ({
+    type: 'attachment',
+    attachment: {
+        type: 'hook_additional_context',
+        content: [`<bismuth-memory>\n# Memories\n\n## ${name} (preference) []\nrule ${name}\n</bismuth-memory>`],
+    },
+})
+const quiet = (extra = {}): RecallRequest => ({ mode: 'prompt', sessionId: 's', prompt: 'cii: 1', ...extra })
+
+test('a preference shown on prompt 1 is restated on a prompt that matches nothing', async () => {
+    const { svc } = make({ loadNotes: async () => [prefNote('p', 'alpha tidy'), mkNote('b', 'beta two')] })
+    expect((await svc.recall(prompt())).injected).toEqual(['p'])
+    const r = await svc.recall(quiet())
+    expect(r.injected).toEqual([])
+    expect(r.context).toStartWith('<bismuth-memory>\n# Standing rules')
+    expect(r.context).toContain('- [[p]] — rule p')
+    expect(r.context).toEndWith('</bismuth-memory>')
+})
+
+test('the section follows memories and survives the ledger sweep through the transcript', async () => {
+    let t = 1000
+    const { svc } = make({
+        now: () => t,
+        loadNotes: async () => [prefNote('p', 'alpha tidy'), mkNote('b', 'beta two')],
+        readTranscript: async () => [shown('p')] as any,
+    })
+    await svc.recall(prompt('s', { transcriptPath: '/t.jsonl' }))
+    t += 7 * 60 * 60 * 1000
+    const r = await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    expect(r.injected).toEqual([])
+    expect(r.context).toContain('- [[p]] — rule p')
+    // without a transcript the swept ledger has nothing to restate
+    t += 7 * 60 * 60 * 1000
+    expect((await svc.recall(quiet({ sessionId: 'other' }))).context).toBeNull()
+    // after the sweep, a prompt that injects another note puts the section after it
+    const r2 = await svc.recall(prompt('s', { transcriptPath: '/t.jsonl', prompt: 'beta' }))
+    expect(r2.injected).toEqual(['b'])
+    expect(r2.context!.indexOf('b')).toBeLessThan(r2.context!.indexOf('# Standing rules'))
+})
+
+test('a note injected in full now, a non-preference, a deleted note and other modes carry no section', async () => {
+    const { svc, setNotes } = make({
+        readTranscript: async () => [shown('p'), shown('gone')] as any,
+    })
+    setNotes([prefNote('p', 'alpha tidy'), mkNote('f', 'alpha fact')])
+    const withT = (extra = {}) => prompt('s', { transcriptPath: '/t.jsonl', ...extra })
+    // p is injected in full by this prompt: not also restated
+    const r = await svc.recall(withT())
+    expect(r.injected).toEqual(['p', 'f'])
+    expect(r.context).not.toContain('# Standing rules')
+    // 'gone' no longer exists; f is not a preference
+    const q = await svc.recall(withT({ prompt: 'cii: 1' }))
+    expect(q.context).toContain('- [[p]]')
+    expect(q.context).not.toContain('[[gone]]')
+    expect(q.context).not.toContain('[[f]]')
+    // tool and subagent never carry it
+    const tl = await svc.recall({ mode: 'tool', sessionId: 's', toolCalls: [{ tool_name: 'Read', tool_input: 'zzz' }], transcriptPath: '/t.jsonl' })
+    expect(tl.context ?? '').not.toContain('# Standing rules')
+    const sa = await svc.recall({ mode: 'subagent', sessionId: 's', agentId: 'x', prompt: 'zzz', transcriptPath: '/t.jsonl' })
+    expect(sa.context ?? '').not.toContain('# Standing rules')
+})
+
+const jsonlOf = (lines: unknown[]) => Buffer.from(lines.map(l => JSON.stringify(l)).join('\n') + '\n')
+const fromBuffer = (get: () => Buffer, reads: number[]) => async (_p: string, offset: number) => {
+    const buf = get()
+    reads.push(offset)
+    return { bytes: buf.subarray(offset), size: buf.length, ino: 1 }
+}
+
+test('standing rules scan the whole transcript: a block far before EOF survives a swept ledger', async () => {
+    let t = 1000
+    const filler = { type: 'user', message: { role: 'user', content: 'x'.repeat(1000) } }
+    let file = jsonlOf([shown('p'), ...Array.from({ length: 400 }, () => filler)])
+    expect(file.length).toBeGreaterThan(256 * 1024)
+    const reads: number[] = []
+    const { svc } = make({
+        now: () => t,
+        loadNotes: async () => [prefNote('p', 'alpha tidy'), prefNote('q', 'gamma tidy'), mkNote('b', 'beta two')],
+        readTranscript: async () => [] as any, // the tail holds no block
+        readTranscriptFrom: fromBuffer(() => file, reads),
+    })
+    await svc.recall(prompt('s', { transcriptPath: '/t.jsonl' }))
+    t += 7 * 60 * 60 * 1000
+    const r = await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    expect(r.context).toContain('- [[p]] — rule p')
+    // the second prompt reads only the appended bytes
+    const size = file.length
+    file = Buffer.concat([file, jsonlOf([filler]), Buffer.from('{"partial":')])
+    reads.length = 0
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    expect(reads).toEqual([size])
+    // the torn last line is read again once complete, and its new rule joins the section
+    const done = Buffer.concat([file.subarray(0, file.length - '{"partial":'.length), jsonlOf([shown('q')])])
+    file = done
+    reads.length = 0
+    const r3 = await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    expect(reads[0]).toBe(size + jsonlOf([filler]).length)
+    expect(r3.context).toContain('- [[q]] — rule q')
+})
+
+// A reader over a swappable buffer with a chosen inode; `gone` makes it report no such file.
+const swappable = (state: { file: Buffer; ino: number; gone?: boolean; delay?: number }, reads: number[]) =>
+    async (_p: string, offset: number) => {
+        reads.push(offset)
+        if (state.delay) await new Promise(r => setTimeout(r, state.delay))
+        if (state.gone) return null
+        const start = state.file.length < offset ? 0 : offset
+        return { bytes: state.file.subarray(start), size: state.file.length, ino: state.ino }
+    }
+
+const scanSetup = (state: { file: Buffer; ino: number; gone?: boolean; delay?: number }) => {
+    const reads: number[] = []
+    const { svc } = make({
+        loadNotes: async () => [prefNote('p', 'alpha tidy'), prefNote('q', 'gamma tidy'), mkNote('b', 'beta two')],
+        readTranscript: async () => [] as any,
+        readTranscriptFrom: swappable(state, reads),
+    })
+    return { svc, reads }
+}
+
+test('standing rules: a transcript that shrank is rescanned from 0 and holds only its new names', async () => {
+    const state = { file: jsonlOf([shown('p'), { type: 'user', message: { role: 'user', content: 'x'.repeat(200) } }]), ino: 1 }
+    const { svc, reads } = scanSetup(state)
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    const offset = state.file.length
+    state.file = jsonlOf([shown('q')])
+    expect(state.file.length).toBeLessThan(offset)
+    reads.length = 0
+    const r = await svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 's2' }))
+    expect(reads).toEqual([offset, 0])
+    expect(r.context).toContain('- [[q]] — rule q')
+    expect(r.context).not.toContain('[[p]]')
+})
+
+test('standing rules: a replaced transcript (new inode) is rescanned from 0', async () => {
+    const state = { file: jsonlOf([shown('p')]), ino: 1 }
+    const { svc, reads } = scanSetup(state)
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    const offset = state.file.length
+    state.file = jsonlOf([shown('q'), shown('q')])
+    state.ino = 2
+    reads.length = 0
+    const r = await svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 's2' }))
+    expect(reads).toEqual([offset, 0])
+    expect(r.context).toContain('- [[q]] — rule q')
+    expect(r.context).not.toContain('[[p]]')
+})
+
+test('standing rules: a transcript that is gone drops its entry and is read from 0 when it returns', async () => {
+    const state: { file: Buffer; ino: number; gone?: boolean } = { file: jsonlOf([shown('p')]), ino: 1 }
+    const { svc, reads } = scanSetup(state)
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    state.gone = true
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 's2' }))
+    state.gone = false
+    reads.length = 0
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 's3' }))
+    expect(reads).toEqual([0])
+})
+
+test('standing rules: two overlapping prompts on one transcript advance its offset once', async () => {
+    const state: { file: Buffer; ino: number; delay?: number } = { file: jsonlOf([shown('p')]), ino: 1 }
+    const { svc, reads } = scanSetup(state)
+    await svc.recall(quiet({ transcriptPath: '/t.jsonl' }))
+    state.file = Buffer.concat([state.file, jsonlOf([shown('q')])])
+    state.delay = 20
+    reads.length = 0
+    await Promise.all([
+        svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 'a' })),
+        svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 'b' })),
+    ])
+    expect(reads.length).toBe(2)
+    expect(reads[0]).toBe(reads[1]!)
+    state.delay = 0
+    reads.length = 0
+    const r = await svc.recall(quiet({ transcriptPath: '/t.jsonl', sessionId: 'c' }))
+    expect(reads).toEqual([state.file.length])
+    expect(r.context).toContain('- [[q]] — rule q')
+})

@@ -117,6 +117,9 @@ export type RecallDeps = {
     engine?: RecallEngine
     loadNotes?: (dir: string) => Promise<MemoryNote[]>
     readTranscript?: (path: string) => Promise<TranscriptEntry[]>
+    /** Bytes of a transcript from `offset` to EOF, with the file's size and inode; null = no such file.
+     *  Default reads the file; standing rules scan the whole transcript through it, incrementally. */
+    readTranscriptFrom?: (path: string, offset: number) => Promise<TranscriptChunk | null>
     /** Cosine scores per note name for a query, from the embedder. Supplied by the vector store
      *  (Task 8); absent = no semantic channel even when an embedder exists. */
     semanticScores?: (
@@ -187,6 +190,26 @@ export function readRecallSettingsSync(vault: string): RecallSettings {
         }
     } catch {
         return { ...RECALL_SETTINGS_DEFAULTS }
+    }
+}
+
+export type TranscriptChunk = { bytes: Buffer; size: number; ino: number }
+
+async function readTranscriptFromFile(path: string, offset: number): Promise<TranscriptChunk | null> {
+    if (!isAbsolute(path) || !path.endsWith('.jsonl')) return null
+    try {
+        const fh = await open(path, 'r')
+        try {
+            const { size, ino } = await fh.stat()
+            const start = size < offset ? 0 : offset
+            const bytes = Buffer.alloc(size - start)
+            if (bytes.length) await fh.read(bytes, 0, bytes.length, start)
+            return { bytes, size, ino }
+        } finally {
+            await fh.close()
+        }
+    } catch {
+        return null
     }
 }
 
@@ -593,7 +616,7 @@ export function createRecallService(deps: RecallDeps): {
         reason,
     })
 
-    async function recall(req: RecallRequest): Promise<RecallResponse> {
+    async function recallCore(req: RecallRequest): Promise<RecallResponse> {
         // Compaction and /clear drop the injected text from the model's context, so the ledger that
         // says "already shown" is wrong from then on, whether or not recall is currently on.
         if (
@@ -914,6 +937,83 @@ export function createRecallService(deps: RecallDeps): {
             ...(gated ? { reranked: true as const } : {}),
             ...(sourcesNow.length ? { sources: sourcesNow.map(sourceKey) } : {}),
         }
+    }
+
+    // Preference names shown in a transcript, per path: scanned once over the whole file, then only
+    // the appended bytes. Never evicted by the ledger sweep (it must outlive it); an entry goes when
+    // its file is gone, or as least-recently-used past 64: a process serves a handful of live
+    // sessions and an entry is a few names, so 64 is never reached by live work.
+    const SCAN_CAP = 64
+    type Scan = { offset: number; size: number; ino: number; names: string[] }
+    const scans = new Map<string, Scan>()
+    const readFrom = deps.readTranscriptFrom ?? readTranscriptFromFile
+    async function scannedNames(path: string): Promise<string[]> {
+        const st = scans.get(path)
+        const from = st?.offset ?? 0
+        const chunk = await readFrom(path, from)
+        if (!chunk) {
+            scans.delete(path)
+            return []
+        }
+        // a shrunk or replaced file is rescanned from 0
+        if (st && (chunk.size < st.size || chunk.ino !== st.ino)) {
+            const again = await readFrom(path, 0)
+            if (!again) return []
+            return absorb(path, st, undefined, 0, again)
+        }
+        return absorb(path, st, st, from, chunk)
+    }
+    // `seen` is the entry the read started from. A scan of the same path that finished in between
+    // (two prompts overlapping) already moved it, so this chunk is stale and is dropped.
+    function absorb(path: string, seen: Scan | undefined, base: Scan | undefined, from: number, chunk: TranscriptChunk): string[] {
+        const cur = scans.get(path)
+        if (cur !== seen || (base && base.offset !== from)) return cur?.names ?? []
+        const next = base ?? { offset: 0, size: 0, ino: chunk.ino, names: [] }
+        // only complete lines: the offset stops after the last newline, the rest is read again next time
+        const end = chunk.bytes.lastIndexOf(10) + 1
+        const names = new Set(next.names)
+        for (const line of chunk.bytes.subarray(0, end).toString('utf8').split('\n')) {
+            if (!line.includes('<bismuth-memory>')) continue
+            try {
+                for (const n of mem.shownPreferenceNames([JSON.parse(line)])) names.add(n)
+            } catch {
+                /* torn line */
+            }
+        }
+        next.names = [...names]
+        next.offset = from + end
+        next.size = chunk.size
+        next.ino = chunk.ino
+        scans.delete(path)
+        scans.set(path, next)
+        if (scans.size > SCAN_CAP) scans.delete(scans.keys().next().value!)
+        return next.names
+    }
+
+    /** A prompt restates the preference notes the session was already shown as a `# Standing rules`
+     *  section at the end of the block: names come from the injected blocks in the transcript (which
+     *  outlive the ledger's idle sweep and a compaction) and from the ledger, minus what this block
+     *  injects itself. They are not new injections, so `injected` does not list them. */
+    async function recall(req: RecallRequest): Promise<RecallResponse> {
+        const res = await recallCore(req)
+        if (req.mode !== 'prompt' || req.signal?.aborted) return res
+        if (res.reason === 'disabled' || res.reason === 'no-memory') return res
+        const dir = deps.memoryDir()
+        if (!dir) return res
+        const notes = await loadNotes(dir)
+        const prefs = new Map(notes.filter(n => n.frontmatter.type === 'preference').map(n => [n.name, n]))
+        if (!prefs.size) return res
+        const entries = req.transcriptPath ? await readTranscript(req.transcriptPath) : []
+        const ledger = ledgers.get(keyOf(req.sessionId, req.agentId))
+        const fresh = new Set(res.injected)
+        const whole = req.transcriptPath ? await scannedNames(req.transcriptPath) : []
+        const rules = [...new Set([...whole, ...mem.shownPreferenceNames(entries), ...(ledger?.injected.keys() ?? [])])]
+            .filter(name => prefs.has(name) && !fresh.has(name))
+            .map(name => prefs.get(name)!)
+        const section = mem.formatStandingRules(rules)
+        if (!section) return res
+        const { reason: _reason, ...rest } = res
+        return { ...rest, context: mem.withStandingSection(res.context, section)! }
     }
 
     return {
