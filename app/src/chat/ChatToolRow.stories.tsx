@@ -15,6 +15,33 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+/** Every part of the closed row sits on ONE centre line. The words are trimmed to cap top and
+ *  baseline (Monaspace draws its capitals high in the line box, so an untrimmed word centred as a
+ *  box floated ~2.4px over the icons): each word's box is one cap tall, and every part's box —
+ *  chevron, tool icon, name, summary, status mark — centres within 0.5px of the chevron's. */
+const expectOneCentreLine = async (root: HTMLElement, words: string[]) => {
+    const head = root.querySelector('button[aria-expanded]') as HTMLElement
+    const chevron = head.firstElementChild as HTMLElement
+    const line = head.children[1].firstElementChild as HTMLElement
+    const mid = (el: Element) => {
+        const r = el.getBoundingClientRect()
+        return r.y + r.height / 2
+    }
+    const probe = document.createElement('span')
+    probe.style.cssText = `display:block;height:1cap;font:${getComputedStyle(line).font}`
+    root.appendChild(probe)
+    const cap = probe.getBoundingClientRect().height
+    probe.remove()
+    const canvas = within(root)
+    for (const word of words) {
+        const h = canvas.getByText(word).getBoundingClientRect().height
+        await expect(Math.abs(h - cap)).toBeLessThan(0.5)
+    }
+    for (const part of line.children) {
+        await expect(Math.abs(mid(part) - mid(chevron))).toBeLessThan(0.5)
+    }
+}
+
 const okPart: ToolPart = {
     kind: 'tool',
     id: 't1',
@@ -67,6 +94,10 @@ export const ErrorState: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await expect(canvas.getByText('Bash')).toBeInTheDocument()
+        await expectOneCentreLine(canvasElement, [
+            'Bash',
+            'bun test app/src/chat',
+        ])
     },
 }
 
@@ -96,6 +127,10 @@ export const Described: Story = {
             canvas.getByText('Flag settings get output oddity for review'),
         ).toBeInTheDocument()
         await expect(canvas.queryByText(/bismuth settings get/)).toBeNull()
+        await expectOneCentreLine(canvasElement, [
+            'Bash',
+            'Flag settings get output oddity for review',
+        ])
         await userEvent.click(canvas.getByRole('button'))
         await expect(
             canvas.getByText(/bismuth settings get flags --json/),
@@ -130,6 +165,7 @@ export const Pending: Story = {
         const mark = canvas.getByText('…')
         await expect(mark.classList.contains('asc-caret')).toBe(false)
         await expect(getComputedStyle(mark).animationName).toBe('none')
+        await expectOneCentreLine(canvasElement, ['Grep', 'app/src', '…'])
     },
 }
 

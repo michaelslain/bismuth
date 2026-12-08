@@ -394,6 +394,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                     }
                 >
                     <IconButton
+                        // design-system-ignore shapeSource: the stop-generating mark (a media stop square), not a task checkbox
                         icon="Square"
                         label="Stop generating"
                         keybinding="chat-stop"

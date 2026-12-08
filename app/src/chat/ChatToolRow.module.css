@@ -32,16 +32,27 @@
 .chat-tool.error .chat-tool-icon {
     color: var(--danger);
 }
+/* ONE CENTRE LINE. Every part of the row is centred as a box, but Monaspace draws its capitals
+   high in its line box (cap centre ~2.4px above the box centre at --fs-ui), so the words floated
+   over the chevron, icon and status mark. The text parts are trimmed to cap top and baseline, the
+   menu rows' idiom (global.css, .bismuth-popover-label), so centring their boxes centres the
+   capitals on the icons and in the row. */
 .chat-tool-name {
     flex: 0 0 auto;
+    text-box: trim-both cap alphabetic;
 }
+/* The summary clips SIDEWAYS only, for its ellipsis (`overflow-x: clip` lets `overflow-y` stay
+   visible, where `hidden` would turn it into a scroll box): its trimmed box ends at the baseline,
+   and the descenders hang below it unclipped. */
 .chat-tool-summary {
     flex: 0 1 auto;
     min-width: 0;
     max-width: 60%;
     white-space: nowrap;
-    overflow: hidden;
+    overflow-x: clip;
+    overflow-y: visible;
     text-overflow: ellipsis;
+    text-box: trim-both cap alphabetic;
 }
 .chat-tool-detail {
     display: flex;

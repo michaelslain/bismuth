@@ -14,4 +14,7 @@
    underscore read as a stray character after the summary — design #15). */
 .chat-tool-status .chat-tool-pending {
     color: var(--text-muted);
+    /* Trimmed to cap top and baseline like the row's words (ChatToolRow.module.css), so the
+       centred box puts the dots on the words' baseline. */
+    text-box: trim-both cap alphabetic;
 }
