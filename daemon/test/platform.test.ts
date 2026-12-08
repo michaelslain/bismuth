@@ -8,6 +8,8 @@ import {
     generateDaemonConfig,
     notifierHelper,
     notifierFallsBack,
+    describeLaunchdJob,
+    waitForDaemon,
 } from '../src/lib/platform.ts'
 
 describe('notifierHelper', () => {
@@ -294,5 +296,36 @@ describe('unloadDaemon', () => {
             ['--user', 'stop', 'bismuth-daemon'],
             ['--user', 'disable', 'bismuth-daemon'],
         ])
+    })
+})
+
+describe('waitForDaemon', () => {
+    const pidFile = () => join(mkdtempSync(join(tmpdir(), 'wait-daemon-')), 'daemon.pid')
+    test('returns a live pid other than the one being replaced', async () => {
+        const f = pidFile()
+        writeFileSync(f, String(process.pid))
+        expect(await waitForDaemon({ pidFile: f, timeoutMs: 100 })).toBe(process.pid)
+    })
+    test('null when only the replaced pid, a dead pid or no file is there', async () => {
+        const f = pidFile()
+        expect(await waitForDaemon({ pidFile: f, timeoutMs: 100 })).toBe(null)
+        writeFileSync(f, String(process.pid))
+        expect(await waitForDaemon({ pidFile: f, notPid: process.pid, timeoutMs: 100 })).toBe(null)
+        writeFileSync(f, '999999')
+        expect(await waitForDaemon({ pidFile: f, timeoutMs: 100 })).toBe(null)
+    })
+    test('picks up a daemon that starts while it waits', async () => {
+        const f = pidFile()
+        setTimeout(() => writeFileSync(f, String(process.pid)), 300)
+        expect(await waitForDaemon({ pidFile: f, timeoutMs: 3000 })).toBe(process.pid)
+    })
+})
+
+describe('describeLaunchdJob', () => {
+    test('state and last exit code from launchctl print', () => {
+        expect(
+            describeLaunchdJob('\tstate = not running\n\tlast exit code = 78: EX_CONFIG\n'),
+        ).toBe('com.bismuth.daemon is not running, last exit code 78: EX_CONFIG')
+        expect(describeLaunchdJob('')).toBe('com.bismuth.daemon is unknown')
     })
 })

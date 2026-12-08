@@ -32,8 +32,12 @@ import { installStatus, runSetup } from '../../../core/src/daemonInstall'
 // from platform + homedir, no vault or binary path required.
 import {
     daemonConfigPath,
+    pidAlive,
+    readDaemonPid,
     restartDaemon,
+    serviceFailure,
     unloadDaemon,
+    waitForDaemon,
 } from '../../../daemon/src/lib/platform'
 import {
     emailStatus,
@@ -43,10 +47,13 @@ import {
 
 /** `daemon setup` — `daemon update` reuses it (same body, its own summary). */
 const daemonSetup: CommandMap[string] = {
-    summary: 'Run the idempotent, adopt-only daemon setup and print the result',
+    summary:
+        'Run the idempotent, adopt-only daemon setup and print the result; fails unless the daemon is running after it',
     usage: '[--pretty]',
     run: async args => {
-        out(await runSetup(), args)
+        const result = await runSetup()
+        if (result.ok) out(result, args)
+        else outFailing(result, args)
     },
 }
 
@@ -107,10 +114,21 @@ export const commands: CommandMap = {
     },
     'daemon restart': {
         summary:
-            'Restart the running daemon service in place (launchctl kickstart -k / systemctl restart) without rewriting its config',
+            'Restart the running daemon service in place (launchctl kickstart -k / systemctl restart) without rewriting its config; fails unless the daemon comes back',
         usage: '[--pretty]',
-        run: args => {
-            const result = restartDaemon()
+        run: async args => {
+            const pid = readDaemonPid()
+            const before = pid !== null && pidAlive(pid) ? pid : null
+            const restart = restartDaemon()
+            // launchd restarts a job it cannot run without complaint; only a new live pid is ok.
+            const after = restart.ok ? await waitForDaemon({ notPid: before }) : null
+            const result =
+                after !== null
+                    ? { ok: true, pid: after }
+                    : {
+                          ok: false,
+                          error: `${restart.error ?? `the daemon did not come back (${serviceFailure()})`}; run \`bismuth daemon setup\` to register the service again`,
+                      }
             out(result, args)
             if (!result.ok) process.exit(1)
         },

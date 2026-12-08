@@ -10,7 +10,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { daemonSection } from '../../src/doctor/sections/daemon'
+import { daemonSection, launchdLastExit } from '../../src/doctor/sections/daemon'
 import { BISMUTH_DAEMON_UNIT, serviceUnitPath } from '../../src/serviceUnit'
 import { fakeCtx } from './fakeCtx'
 
@@ -225,5 +225,69 @@ describe('daemon section', () => {
         expect(statSync(out).size).toBe(MIB)
         expect(statSync(err).size).toBe(MIB)
         expect(await daemonSection.check(ctx)).toEqual([])
+    })
+
+    test('a written plist launchd has not loaded is a not-loaded error with the setup repair', async () => {
+        const ctx = fakeCtx({
+            exec: async argv =>
+                argv[1] === 'print'
+                    ? { code: 113, stdout: '', stderr: 'Could not find service' }
+                    : { code: 0, stdout: '', stderr: '' },
+        })
+        put(join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
+        const fs = await daemonSection.check(ctx)
+        expect(fs.map(f => f.id)).toEqual(['daemon.not-loaded'])
+        expect(fs[0].severity).toBe('error')
+        expect(fs[0].repair?.risk).toBe('safe')
+    })
+
+    test('an app agent registered in Login Items but not loaded is a not-loaded error', async () => {
+        const ctx = fakeCtx({
+            exec: async argv =>
+                argv[1] === 'print'
+                    ? { code: 113, stdout: '', stderr: '' }
+                    : { code: 0, stdout: 'enabled\n', stderr: '' },
+        })
+        const app = join(ctx.home, 'Bismuth.app')
+        const real = join(app, 'Contents', 'Resources', 'bismuth-daemon')
+        put(real)
+        put(join(app, 'Contents', 'MacOS', 'bismuth-service'))
+        put(join(ctx.bismuthHome, 'bin', '.keep'))
+        symlinkSync(real, join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        expect((await daemonSection.check(ctx)).map(f => f.id)).toEqual(['daemon.not-loaded'])
+    })
+
+    test('a loaded job that keeps exiting with no live daemon is a not-running error', async () => {
+        const print = '\tstate = not running\n\tlast exit code = 78: EX_CONFIG\n'
+        const ctx = fakeCtx({
+            exec: async () => ({ code: 0, stdout: print, stderr: '' }),
+        })
+        put(join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
+        const fs = await daemonSection.check(ctx)
+        expect(fs.map(f => f.id)).toEqual(['daemon.not-running'])
+        expect(fs[0].detail).toContain('78 (EX_CONFIG')
+    })
+
+    test('a loaded job with a live daemon reports nothing', async () => {
+        const print = '\tstate = running\n\tlast exit code = 78: EX_CONFIG\n'
+        const ctx = fakeCtx({
+            exec: async () => ({ code: 0, stdout: print, stderr: '' }),
+            pidAlive: () => true,
+        })
+        put(join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        put(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), '4242')
+        put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
+        expect(await daemonSection.check(ctx)).toEqual([])
+    })
+})
+
+describe('launchdLastExit', () => {
+    test('the numeric code, or null when it never exited or exited 0', () => {
+        expect(launchdLastExit('\tlast exit code = 78: EX_CONFIG\n')).toBe('78')
+        expect(launchdLastExit('\tlast exit code = (never exited)\n')).toBe(null)
+        expect(launchdLastExit('\tlast exit code = 0\n')).toBe(null)
+        expect(launchdLastExit('')).toBe(null)
     })
 })

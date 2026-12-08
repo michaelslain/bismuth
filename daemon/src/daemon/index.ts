@@ -33,6 +33,8 @@ import {
     binarySignature,
     pidAlive,
     readDaemonPid,
+    serviceFailure,
+    waitForDaemon,
 } from '../lib/platform.ts'
 import { augmentPath } from '../lib/childEnv.ts'
 import { logActivity, retainActivityLogs } from '../lib/activityLog'
@@ -43,6 +45,9 @@ import {
     agentPathFile,
     appAgentPaths,
     appOfDaemon,
+    bundleTeamId,
+    canUseAppAgent,
+    launchdLoaded,
     planAppAgent,
     runServiceHelper,
 } from '../lib/appAgent'
@@ -316,8 +321,8 @@ async function main(): Promise<void> {
 
 // ── CLI modes (invoked by core's install-on-boot) ───────────────────────────
 // `--ensure-installed`: install the service that keeps the daemon running while the app is closed.
-// A daemon linked into an installed Bismuth.app registers the bundle's own launchd agent
-// (ensureAppAgent); anything else (re)writes the launchd/systemd unit that runs THIS binary at its
+// A daemon linked into an installed Bismuth.app signed with a Team ID registers the bundle's own
+// launchd agent (ensureAppAgent); anything else (re)writes the launchd/systemd unit that runs THIS binary at its
 // stable installed path (~/.bismuth/bin/bismuth-daemon, via BISMUTH_DAEMON_BIN) and loads it. `--status`: report install + liveness.
 // Anything else runs the daemon loop (the service's normal launch).
 async function ensureInstalled(): Promise<void> {
@@ -331,8 +336,21 @@ async function ensureInstalled(): Promise<void> {
     const envPath = augmentPath(process.env.PATH)
     const app = process.platform === 'darwin' ? appOfDaemon(bin) : null
     const agent = app ? appAgentPaths(app) : null
-    if (agent && existsSync(agent.helper) && existsSync(agent.plist))
-        return ensureAppAgent(bin, agent.helper, envPath)
+    const before = runningPid()
+    if (app && agent) {
+        if (canUseAppAgent(agent, bundleTeamId(app), existsSync))
+            return ensureAppAgent(bin, agent.helper, envPath, before)
+        // A build without a Team ID cannot run the bundled agent (appAgent.ts), so the written
+        // plist runs the daemon. The agent an earlier build registered holds the same label, and
+        // the written plist cannot load until it is gone. Once the plist is written, the label is
+        // its job: SMAppService then reports `enabled` for it, and unregistering would stop it.
+        if (
+            existsSync(agent.helper) &&
+            !existsSync(daemonConfigPath()) &&
+            !dropAppAgent(agent.helper)
+        )
+            return
+    }
     const configPath = daemonConfigPath()
     const config = generateDaemonConfig({
         programArgs: [bin],
@@ -375,9 +393,46 @@ async function ensureInstalled(): Promise<void> {
         console.error(`[daemon] install failed: ${res.error}`)
         process.exit(1)
     }
+    await requireRunning(before)
     console.log(
         `[daemon] service ${plan === 'reload' ? 'reloaded' : 'installed'}: ${configPath} (${LAUNCHD_LABEL})`,
     )
+}
+
+/** The live daemon's pid, or null. */
+function runningPid(): number | null {
+    const pid = readDaemonPid()
+    return pid !== null && pidAlive(pid) ? pid : null
+}
+
+/** Exit 1 unless a daemon other than `before` comes up: launchd accepts a job it cannot start, so
+ *  only a live process proves the service works (platform.ts, waitForDaemon). */
+async function requireRunning(before: number | null): Promise<void> {
+    if ((await waitForDaemon({ notPid: before })) !== null) return
+    console.error(
+        `[daemon] install failed: the service did not start the daemon (${serviceFailure()}); its output is in ${MACHINE_LOGS_DIR}`,
+    )
+    process.exit(1)
+}
+
+/** Unregister the bundled agent an earlier build registered, and boot out its job. Returns false
+ *  when the user turned it off in Login Items: that choice stands, and nothing is installed. */
+function dropAppAgent(helper: string): boolean {
+    const status = runServiceHelper(helper, 'status').status
+    if (status === 'requires-approval') {
+        console.log(
+            `[daemon] app agent is turned off in System Settings → Login Items — leaving it off (${LAUNCHD_LABEL})`,
+        )
+        return false
+    }
+    if (status !== 'enabled') return true
+    runServiceHelper(helper, 'unregister')
+    if (launchdLoaded(LAUNCHD_LABEL))
+        spawnSync('launchctl', ['bootout', `gui/${process.getuid?.() ?? 0}/${LAUNCHD_LABEL}`])
+    console.log(
+        `[daemon] app agent needs a Team ID signature — unregistered it for the written plist (${LAUNCHD_LABEL})`,
+    )
+    return true
 }
 
 /**
@@ -386,7 +441,12 @@ async function ensureInstalled(): Promise<void> {
  * older build wrote. The PATH a written plist carried goes to daemon.path, which the agent reads
  * at start; a changed PATH restarts it like a changed binary does.
  */
-function ensureAppAgent(bin: string, helper: string, envPath: string): void {
+async function ensureAppAgent(
+    bin: string,
+    helper: string,
+    envPath: string,
+    before: number | null,
+): Promise<void> {
     const legacy = daemonConfigPath()
     const pathFile = agentPathFile(MACHINE_DIR)
     let recordedPath = ''
@@ -403,9 +463,11 @@ function ensureAppAgent(bin: string, helper: string, envPath: string): void {
         /* a daemon from before the signature file → treated as changed */
     }
     const status = runServiceHelper(helper, 'status')
+    const loaded = launchdLoaded(LAUNCHD_LABEL)
     const plan = planAppAgent({
         legacyPresent: existsSync(legacy),
         status: status.status,
+        loaded,
         running: isDaemonRunning(),
         binaryChanged: startedSig !== binarySignature(bin),
         pathChanged: recordedPath !== envPath,
@@ -435,6 +497,7 @@ function ensureAppAgent(bin: string, helper: string, envPath: string): void {
             )
             process.exit(1)
         }
+        await requireRunning(before)
         console.log(`[daemon] app agent restarted (${LAUNCHD_LABEL})`)
         return
     }
@@ -443,11 +506,15 @@ function ensureAppAgent(bin: string, helper: string, envPath: string): void {
         spawnSync('launchctl', ['unload', legacy])
         rmSync(legacy, { force: true })
     }
+    // Registered, yet launchd holds no job: an update replaced the bundle under the agent. A
+    // register on top of the old registration does nothing, so it starts from unregistered.
+    if (status.status === 'enabled' && !loaded) runServiceHelper(helper, 'unregister')
     const r = runServiceHelper(helper, 'register')
     if (!r.ok) {
         console.error(`[daemon] install failed: ${r.error}`)
         process.exit(1)
     }
+    await requireRunning(before)
     console.log(
         `[daemon] app agent ${plan === 'migrate' ? 'replaced the legacy plist' : 'registered'}: ${r.status} (${LAUNCHD_LABEL})`,
     )
@@ -472,7 +539,8 @@ function printStatus(): void {
         existsSync(daemonConfigPath()) ||
         (!!helper &&
             existsSync(helper) &&
-            runServiceHelper(helper, 'status').status === 'enabled')
+            runServiceHelper(helper, 'status').status === 'enabled' &&
+            launchdLoaded(LAUNCHD_LABEL))
     console.log(
         JSON.stringify({
             installed,

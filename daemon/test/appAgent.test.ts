@@ -6,6 +6,8 @@ import {
     agentPathFile,
     appAgentPaths,
     appBundleOf,
+    bundleTeamId,
+    canUseAppAgent,
     planAppAgent,
 } from '../src/lib/appAgent'
 
@@ -28,10 +30,34 @@ describe('appBundleOf', () => {
     })
 })
 
+describe('bundleTeamId', () => {
+    const codesign = (stderr: string) =>
+        (() => ({ stderr, stdout: '', status: 0 })) as never
+    test('a Team ID signature names its team', () => {
+        expect(
+            bundleTeamId('/A.app', codesign('Identifier=com.bismuth.app\nTeamIdentifier=ABCDE12345\n')),
+        ).toBe('ABCDE12345')
+    })
+    test('ad hoc, self-signed or unreadable has none', () => {
+        expect(bundleTeamId('/A.app', codesign('TeamIdentifier=not set\n'))).toBe(null)
+        expect(bundleTeamId('/A.app', codesign('code object is not signed at all\n'))).toBe(null)
+    })
+})
+
+describe('canUseAppAgent', () => {
+    const paths = appAgentPaths('/Applications/Bismuth.app')
+    test('needs a Team ID as well as the helper and plist', () => {
+        expect(canUseAppAgent(paths, 'ABCDE12345', () => true)).toBe(true)
+        expect(canUseAppAgent(paths, null, () => true)).toBe(false)
+        expect(canUseAppAgent(paths, 'ABCDE12345', p => p !== paths.helper)).toBe(false)
+    })
+})
+
 describe('planAppAgent', () => {
     const base = {
         legacyPresent: false,
         status: 'enabled' as const,
+        loaded: true,
         running: true,
         binaryChanged: false,
         pathChanged: false,
@@ -45,6 +71,10 @@ describe('planAppAgent', () => {
     test('unregistered or unknown → register', () => {
         for (const status of ['not-registered', 'not-found', 'unknown'] as const)
             expect(planAppAgent({ ...base, status })).toBe('register')
+    })
+    test('registered but not loaded by launchd → register again', () => {
+        expect(planAppAgent({ ...base, loaded: false })).toBe('register')
+        expect(planAppAgent({ ...base, loaded: false, running: false })).toBe('register')
     })
     test('turned off in Login Items stays off', () => {
         expect(planAppAgent({ ...base, status: 'requires-approval' })).toBe('blocked')

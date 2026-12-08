@@ -551,16 +551,22 @@ const platformMock: {
     configPath: string
     unload: (configPath: string) => { ok: boolean; error?: string }
     restart: () => { ok: boolean; error?: string }
+    /** The pid waitForDaemon finds after a restart; null = the daemon never came back. */
+    cameUp: number | null
 } = {
     configPath: '/fake/.bismuth-test/config.plist',
     unload: () => ({ ok: true }),
     restart: () => ({ ok: true }),
+    cameUp: 4242,
 }
 mock.module('../../daemon/src/lib/platform', () => ({
     ...realPlatform,
     daemonConfigPath: () => platformMock.configPath,
     unloadDaemon: (configPath: string) => platformMock.unload(configPath),
     restartDaemon: () => platformMock.restart(),
+    readDaemonPid: () => null,
+    waitForDaemon: async () => platformMock.cameUp,
+    serviceFailure: () => 'com.bismuth.daemon is not running, last exit code 78: EX_CONFIG',
 }))
 const { commands: daemonCommands } = await import('../src/commands/daemon')
 
@@ -649,8 +655,25 @@ test('`daemon restart` calls restartDaemon() and forwards {ok:true}, exit 0', as
     )
 
     expect(restartCalled).toBe(true)
-    expect(JSON.parse(logs[0])).toEqual({ ok: true })
+    expect(JSON.parse(logs[0])).toEqual({ ok: true, pid: 4242 })
     expect(code).toBeUndefined() // success never calls process.exit
+})
+
+test('`daemon restart` fails when the kickstart succeeds but no daemon comes back', async () => {
+    platformMock.restart = () => ({ ok: true })
+    platformMock.cameUp = null
+    try {
+        const { logs, code } = await captureLogsAndExit(() =>
+            daemonCommands['daemon restart'].run([]),
+        )
+        expect(code).toBe(1)
+        expect(JSON.parse(logs[0])).toEqual({
+            ok: false,
+            error: 'the daemon did not come back (com.bismuth.daemon is not running, last exit code 78: EX_CONFIG); run `bismuth daemon setup` to register the service again',
+        })
+    } finally {
+        platformMock.cameUp = 4242
+    }
 })
 
 test('`daemon restart` exits non-zero when restartDaemon() reports {ok:false,error}', async () => {
@@ -666,7 +689,7 @@ test('`daemon restart` exits non-zero when restartDaemon() reports {ok:false,err
     expect(code).toBe(1)
     expect(JSON.parse(logs[0])).toEqual({
         ok: false,
-        error: 'launchctl kickstart failed: boom',
+        error: 'launchctl kickstart failed: boom; run `bismuth daemon setup` to register the service again',
     })
 })
 
@@ -677,7 +700,7 @@ test('`daemon restart --pretty` pretty-prints the JSON result (argument parsing 
         daemonCommands['daemon restart'].run(['--pretty']),
     )
 
-    expect(logs[0]).toBe(JSON.stringify({ ok: true }, null, 2))
+    expect(logs[0]).toBe(JSON.stringify({ ok: true, pid: 4242 }, null, 2))
 })
 
 // --- `daemon logs` (daemon.ts) — the CLI half of the activity log --------------------------------

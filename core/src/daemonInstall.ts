@@ -107,10 +107,11 @@ export interface SetupResult {
 
 let setupInFlight: Promise<SetupResult> | null = null
 
-/** Run the daemon's self-install (`<bin> --ensure-installed`). Idempotent. Never throws.
+/** Run the daemon's self-install (`<bin> --ensure-installed`). Idempotent. Never throws. ok means
+ *  the daemon is running: `--ensure-installed` waits for it and exits 1 when it never comes up.
  *  Concurrent callers (the boot install, a doctor repair, the setup dialog) share one child:
  *  two at once would each reload the service and restart the daemon twice. */
-export function runSetup(timeoutMs: number = 30000): Promise<SetupResult> {
+export function runSetup(timeoutMs: number = 60000): Promise<SetupResult> {
     setupInFlight ??= doRunSetup(timeoutMs).finally(() => {
         setupInFlight = null
     })

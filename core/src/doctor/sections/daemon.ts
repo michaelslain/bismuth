@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { installDaemonFromBundle, runSetup } from '../../daemonInstall'
 import { isOldHomeBismuthPath } from '../../ownership'
 import {
+    appServiceHelper,
     BISMUTH_DAEMON_UNIT,
     removeServiceUnit,
     serviceUnitPath,
@@ -197,6 +198,80 @@ function unitFindings(ctx: DoctorContext): Finding[] {
     ]
 }
 
+/** The setup repair every not-running finding offers: `--ensure-installed` registers the service
+ *  again and fails unless the daemon comes up. */
+const setupRepair: Repair = {
+    risk: 'safe',
+    description: 'register the daemon service again and start it (daemon setup)',
+    apply: async () => {
+        try {
+            const r = await runSetup()
+            return r.ok ? [] : [r.error ?? 'daemon setup failed']
+        } catch (e) {
+            return [`daemon setup failed: ${msg(e)}`]
+        }
+    },
+}
+
+/** The `last exit code` launchd reports for a job, or null when it has not exited yet. PURE. */
+export function launchdLastExit(print: string): string | null {
+    // `last exit code = 78: EX_CONFIG`, or `(never exited)` for a job that has not run
+    const code = /^\s*last exit code = (-?\d+)/m.exec(print)?.[1]
+    return code && code !== '0' ? code : null
+}
+
+/**
+ * Is the service macOS should be running actually running? It is expected when a written plist
+ * exists or the app's bundled agent is registered. Registered but not loaded is the state an
+ * update can leave the bundled agent in (SMAppService still says `enabled`); loaded but exiting
+ * is a job launchd cannot start, e.g. exit 78 for a program path it cannot resolve.
+ */
+async function serviceFindings(ctx: DoctorContext): Promise<Finding[]> {
+    if (ctx.platform !== 'darwin') return []
+    const bin = join(ctx.bismuthHome, 'bin', 'bismuth-daemon')
+    if (!existsSync(bin)) return []
+    const unit = serviceUnitPath(ctx.platform, ctx.home, BISMUTH_DAEMON_UNIT)
+    const written = !!unit && existsSync(unit)
+    let registered = false
+    const helper = appServiceHelper(undefined, bin)
+    if (!written && helper && existsSync(helper)) {
+        const r = await ctx.exec([helper, 'status'])
+        registered = r.stdout.trim().split('\n').pop() === 'enabled'
+    }
+    if (!written && !registered) return []
+    const label = BISMUTH_DAEMON_UNIT.launchdLabel
+    const target = `gui/${process.getuid?.() ?? 0}/${label}`
+    const print = await ctx.exec(['launchctl', 'print', target])
+    const how = written ? `${unit} exists` : 'Bismuth.app registered it in Login Items'
+    if (print.code !== 0)
+        return [
+            {
+                id: 'daemon.not-loaded',
+                severity: 'error',
+                title: 'daemon service is registered but launchd has not loaded it',
+                detail: `${how}, but launchctl print ${target} finds no job, so the daemon is not running`,
+                repair: setupRepair,
+            },
+        ]
+    const exit = launchdLastExit(print.stdout)
+    let pid = NaN
+    try {
+        pid = Number(readFileSync(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), 'utf8').trim())
+    } catch {
+        /* no pid file: not running */
+    }
+    if (!exit || (pid > 0 && ctx.pidAlive(pid))) return []
+    return [
+        {
+            id: 'daemon.not-running',
+            severity: 'error',
+            title: 'daemon service fails on every start',
+            detail: `launchd holds ${label} but the daemon is not running; its last exit code is ${exit}${exit === '78' ? ' (EX_CONFIG: launchd could not find or run its program)' : ''}`,
+            repair: setupRepair,
+        },
+    ]
+}
+
 function skewFindings(ctx: DoctorContext): Finding[] {
     if (!ctx.daemonBundle) return []
     const src = fileStat(join(ctx.daemonBundle, 'bin', 'bismuth-daemon'))
@@ -321,6 +396,7 @@ export const daemonSection: DoctorSection = {
     title: 'daemon',
     check: async ctx => [
         ...unitFindings(ctx),
+        ...(await serviceFindings(ctx)),
         ...skewFindings(ctx),
         ...tempBinaryFindings(ctx),
         ...atomicTmpFindings(ctx),

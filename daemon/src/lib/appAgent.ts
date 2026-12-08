@@ -8,6 +8,12 @@
 //
 // A bundled plist is static, so the per-machine parts a written plist carried (PATH, working
 // directory, log files) are applied by the daemon itself at start: adoptAgentEnv.
+//
+// The bundled agent needs an app signed with an Apple Team ID. macOS ignores a bundled agent's
+// AssociatedBundleIdentifiers for an app without one, and launchd then cannot resolve the plist's
+// relative BundleProgram: every start exits 78 (EX_CONFIG, "Invalid path"), while SMAppService
+// still reports the agent `enabled`. A self-signed or ad-hoc build (docs/overview/install.md)
+// therefore runs the written plist instead (canUseAppAgent).
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -49,6 +55,38 @@ export function appAgentPaths(app: string): AppAgentPaths {
     }
 }
 
+/** The Team ID `app` is signed with, or null for an ad-hoc or self-signed build (codesign prints
+ *  `TeamIdentifier=not set`) or when codesign cannot read it. */
+export function bundleTeamId(
+    app: string,
+    run: typeof spawnSync = spawnSync,
+): string | null {
+    const r = run('codesign', ['-dv', app], { encoding: 'utf8', timeout: 15_000 })
+    const m = /^TeamIdentifier=(.+)$/m.exec(String(r.stderr || ''))
+    const id = m?.[1]?.trim() ?? ''
+    return id && id !== 'not set' ? id : null
+}
+
+/** Can the daemon run as `app`'s bundled agent? Only when the helper and plist ship in it and it is
+ *  signed with a Team ID (see the header). */
+export function canUseAppAgent(
+    paths: AppAgentPaths,
+    teamId: string | null,
+    exists: (p: string) => boolean,
+): boolean {
+    return teamId !== null && exists(paths.helper) && exists(paths.plist)
+}
+
+/** Does launchd hold a job with `label` in this user's GUI domain right now? SMAppService's
+ *  `enabled` says only that the agent is registered; this says launchd actually loaded it. */
+export function launchdLoaded(
+    label: string,
+    uid: number = process.getuid?.() ?? 0,
+    run: typeof spawnSync = spawnSync,
+): boolean {
+    return run('launchctl', ['print', `gui/${uid}/${label}`], { timeout: 15_000 }).status === 0
+}
+
 /** What bismuth-service reports for the agent. `requires-approval` means the user turned Bismuth
  *  off in System Settings → Login Items; `unknown` covers a failed or unparseable run. */
 export type AgentStatus =
@@ -87,7 +125,9 @@ export const runServiceHelper: HelperRun = (helper, command) => {
  * What `--ensure-installed` does for the app agent. PURE, like planEnsureInstalled.
  *
  * - `migrate`: a legacy plist from an older build is loaded; unload and delete it, then register.
- * - `register`: the agent is not registered (first install, or the app moved).
+ * - `register`: the agent is not registered (first install, or the app moved), or it is
+ *   registered but launchd holds no job for it (an update replaced the bundle under it). The
+ *   caller unregisters first in the second case, so the register is a fresh one.
  * - `blocked`: the user turned it off in Login Items. Their choice stands; nothing re-enables it.
  * - `restart`: registered, but the daemon is down, runs an older binary, or its PATH changed.
  * - `skip`: registered, running, current.
@@ -97,13 +137,15 @@ export type AgentPlan = 'migrate' | 'register' | 'blocked' | 'restart' | 'skip'
 export function planAppAgent(opts: {
     legacyPresent: boolean
     status: AgentStatus
+    /** Does launchd hold the agent's job (launchdLoaded)? */
+    loaded: boolean
     running: boolean
     binaryChanged: boolean
     pathChanged: boolean
 }): AgentPlan {
     if (opts.legacyPresent) return 'migrate'
     if (opts.status === 'requires-approval') return 'blocked'
-    if (opts.status !== 'enabled') return 'register'
+    if (opts.status !== 'enabled' || !opts.loaded) return 'register'
     return opts.running && !opts.binaryChanged && !opts.pathChanged
         ? 'skip'
         : 'restart'

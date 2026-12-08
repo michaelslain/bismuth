@@ -93,7 +93,7 @@ Every command prints through one helper.
 | A string | The string as-is, such as `ok` or `wrote out.pdf`. |
 | An object or array | One line of JSON, or two-space indented with `--pretty`. |
 
-Errors print `error: <message>` to stderr and exit `1`. `base validate`, `theme validate`, `daemon stop`, `daemon restart`, `daemon email status`, `daemon email test` and `backends setup-free` also exit `1` when their result reports failure, after printing it.
+Errors print `error: <message>` to stderr and exit `1`. `base validate`, `theme validate`, `daemon setup`, `daemon update`, `daemon stop`, `daemon restart`, `daemon email status`, `daemon email test` and `backends setup-free` also exit `1` when their result reports failure, after printing it.
 
 ## Use the CLI as an AI agent
 
@@ -320,10 +320,10 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 | `daemon devices` | none | Lists heartbeating devices, flagging the owner and this device. | no |
 | `daemon owner` | `[<deviceId>]` | Prints the owner device, or claims `<deviceId>` as owner. | no |
 | `daemon install` | none | Prints install status. Read-only. | no |
-| `daemon setup` | none | Runs the idempotent, adopt-only setup and prints the result. | no |
+| `daemon setup` | none | Runs the idempotent, adopt-only setup and prints the result. Exits `1` unless the daemon is running afterwards. | no |
 | `daemon update` | none | Same body as `setup`: re-registers the bundled service. | no |
 | `daemon stop` | none | Unloads the service (`launchctl unload`, or `systemctl stop` plus `disable`). It does not restart on its own. Exits `1` on failure. | no |
-| `daemon restart` | none | Restarts the service in place without rewriting its config. Exits `1` on failure. | no |
+| `daemon restart` | none | Restarts the service in place without rewriting its config. Exits `1` unless a new daemon process comes up. | no |
 | `daemon graph` | `--vault <dir>` | Prints the vault's daemon graph (daemon hub, crons, processes). | no |
 | `daemon logs` | `--vault <dir> [--limit n] [--kind cron\|process\|daemon\|session\|doctor] [--name <name>] [--since <iso>]` | Prints the activity log, newest first. | no |
 | `daemon errored` | `--reason "<what went wrong>" [--session <id>] [--vault <dir>]` | Marks an agent session as errored for a later debugging review. The session id defaults to `CLAUDE_CODE_SESSION_ID`. | no |

@@ -292,6 +292,53 @@ export function restartDaemon(): { ok: boolean; error?: string } {
     return { ok: true }
 }
 
+// ── Proving the service came up ──────────────────────────────────────────────
+//
+// launchctl and SMAppService report success when a job is submitted, not when it runs: a job whose
+// program cannot be found is "loaded", exits 78 on every start, and `kickstart` still exits 0. So
+// setup and restart wait for a live daemon before saying ok.
+
+/** How long setup and restart wait for the daemon to write its pid. It writes it first thing. */
+export const DAEMON_START_TIMEOUT_MS = 20_000
+
+/** Wait until the pid file names a live process other than `notPid` (the one a restart replaced).
+ *  Returns that pid, or null when none came up within `timeoutMs`. */
+export async function waitForDaemon(
+    opts: { notPid?: number | null; timeoutMs?: number; pidFile?: string } = {},
+): Promise<number | null> {
+    const deadline = Date.now() + (opts.timeoutMs ?? DAEMON_START_TIMEOUT_MS)
+    for (;;) {
+        const pid = readDaemonPid(opts.pidFile)
+        if (pid !== null && pid !== opts.notPid && pidAlive(pid)) return pid
+        if (Date.now() >= deadline) return null
+        await new Promise(r => setTimeout(r, 250))
+    }
+}
+
+/** Why the service is not running, in one line, for a failed setup or restart. macOS reads
+ *  `launchctl print` (no job, or its last exit code); Linux reads `systemctl --user is-active`. */
+export function serviceFailure(uid: number = process.getuid?.() ?? 0): string {
+    if (IS_LINUX) {
+        const r = spawnSync('systemctl', ['--user', 'is-active', SYSTEMD_SERVICE_NAME], {
+            encoding: 'utf8',
+        })
+        return `${SYSTEMD_SERVICE_NAME} is ${String(r.stdout || '').trim() || 'not active'}`
+    }
+    const r = spawnSync('launchctl', ['print', `gui/${uid}/${LAUNCHD_LABEL}`], {
+        encoding: 'utf8',
+        timeout: 15_000,
+    })
+    if (r.status !== 0) return `launchd has no ${LAUNCHD_LABEL} job loaded`
+    return describeLaunchdJob(String(r.stdout || ''))
+}
+
+/** One line from `launchctl print` output: the job's state and last exit code. PURE. */
+export function describeLaunchdJob(print: string): string {
+    const state = /^\s*state = (.+)$/m.exec(print)?.[1]?.trim() ?? 'unknown'
+    const exit = /^\s*last exit code = (.+)$/m.exec(print)?.[1]?.trim()
+    return `${LAUNCHD_LABEL} is ${state}${exit ? `, last exit code ${exit}` : ''}`
+}
+
 // ── Pid liveness ─────────────────────────────────────────────────────────────
 
 /** Is `pid` a live process right now (signal-0 probe)? */
