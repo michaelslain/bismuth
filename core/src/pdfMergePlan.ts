@@ -37,6 +37,15 @@ export type PageMatch = { same: number; added: number }
  *  plans right: its 7 untouched pages show 0.020 to 0.067 added ink, the written one 0.225. */
 export const SAME_MIN = 0.623
 export const ADDED_MIN = 0.091
+/** The likeness at which one page alike, with no second page alike in order beside it, is still the same
+ *  page scanned again: a newer copy holding the pages written since plus one page rescanned after it
+ *  changed. Fit by `bench/pdfMergeFit.ts` over every pair of different pages it measures: each page of
+ *  the scanned notebook against every other page's rescan (up to 0.721, a page with a dark band across
+ *  its foot), and the pocket book pair's different pages; halfway to the lowest same-page likeness
+ *  above that. 1 of the 64 same pages falls under it. Held out, a newer pocket book export of four new
+ *  pages plus one page rescanned with its lines crossed out (likeness 0.768) plans that page as
+ *  updated in place, with a pair of different pages at 0.675 left apart. */
+export const LONE_MIN = 0.731
 
 const N = INK_W * INK_H
 
@@ -237,11 +246,17 @@ export function pageMatch(a: ArrayLike<number>, b: ArrayLike<number>): PageMatch
  *  them the remaining old and new pages pair up by position as updates, extra new pages are added
  *  there, and extra old pages stay after the page they followed. A page left over on both sides that
  *  is the same page moved elsewhere takes its old page at its new place. Fewer than two pages alike
- *  is no page in common: every old page stays and the newer pages are added after them. The order
- *  follows the newer version. */
-export function planMerge(match: PageMatch[][], newCount: number, cuts: { sameMin?: number; addedMin?: number } = {}): MergeStep[] {
+ *  in order is no run of pages in common: only a page alike past `loneMin` takes its old page's
+ *  place, nothing pairs by position, every other old page stays and the other newer pages are added
+ *  after them. The order follows the newer version. */
+export function planMerge(
+    match: PageMatch[][],
+    newCount: number,
+    cuts: { sameMin?: number; addedMin?: number; loneMin?: number } = {},
+): MergeStep[] {
     const sameMin = cuts.sameMin ?? SAME_MIN
     const addedMin = cuts.addedMin ?? ADDED_MIN
+    const loneMin = cuts.loneMin ?? LONE_MIN
     const oldCount = match.length
     const at = (i: number, j: number) => match[i]?.[j] ?? { same: -1, added: 1 }
     const gain = (i: number, j: number) => {
@@ -263,15 +278,32 @@ export function planMerge(match: PageMatch[][], newCount: number, cuts: { sameMi
         else if (best[i + 1]![j]! >= best[i]![j + 1]!) i++
         else j++
     }
-    // One page alike is not a page in common: two half-empty pages with a few lines at the top can look
-    // alike page to page, and a lone match would pull every page around it into place as an update.
-    // Two copies of one notebook share a run of pages.
-    if (anchors.length < 2) anchors = []
+    // One page alike is not a run of pages in common: two half-empty pages with a few lines at the top
+    // can look alike page to page, and a lone match would pull every page around it into place as an
+    // update. Two copies of one notebook share a run of pages. A page alike past `loneMin`, beyond any
+    // two different pages, is still that page: a newer copy of the pages written since that carries
+    // one page rescanned after it changed. It takes its old page's place and pulls nothing with it.
+    const lone: [number, number][] = []
+    if (anchors.length < 2) {
+        anchors = []
+        const strong: [number, number, number][] = []
+        for (let i = 0; i < oldCount; i++)
+            for (let j = 0; j < newCount; j++) if (at(i, j).same >= loneMin) strong.push([at(i, j).same, i, j])
+        strong.sort((a, b) => b[0] - a[0])
+        const takenOld = new Set<number>()
+        const takenNew = new Set<number>()
+        for (const [, i, j] of strong) {
+            if (takenOld.has(i) || takenNew.has(j)) continue
+            takenOld.add(i)
+            takenNew.add(j)
+            lone.push([i, j])
+        }
+    }
 
     const oldOf = new Array<number | null>(newCount).fill(null) // the old page a new page is, matched
     const pairOf = new Array<number | null>(newCount).fill(null) // the old page a new page takes the place of
     const usedOld = new Set<number>()
-    for (const [i, j] of anchors) {
+    for (const [i, j] of [...anchors, ...lone]) {
         oldOf[j] = i
         usedOld.add(i)
     }

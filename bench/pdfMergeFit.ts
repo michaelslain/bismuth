@@ -2,6 +2,8 @@
 // scanned PDFs, then check them on a real pair of versions held out of the fit:
 //   SAME_MIN   the likeness above which two pages can be the same page scanned again
 //   ADDED_MIN  the patch of new ink at which the same page counts as written on
+//   LONE_MIN   the likeness at which one page alike, with no second page alike in order, is still the
+//              same page
 //
 // For every page of the scan given (each page one JPEG, as a phone scanner writes them) it makes:
 //   rescan   the page as a scanner exports it again: cropped 0-4% a side, turned up to 0.8 degrees,
@@ -17,17 +19,23 @@
 // of each other, the fit pair's), since the plan lines pages up in order rather than trusting one
 // score. A pair missed costs more than a pair of different pages over the cut: a missed page is read
 // as written on, or pairs with the wrong page. ADDED_MIN is the added-ink cut with the fewest pages on
-// the wrong side between rescans and one-line pages; ties take the middle of the widest gap.
+// the wrong side between rescans and one-line pages; ties take the middle of the widest gap. LONE_MIN
+// trusts one score alone, so it sits over every pair of different pages measured (each page of the scan
+// against every other page's rescan, wherever it sits, and the fit pair's), halfway to the lowest
+// same-page likeness above them.
+// --twice names pages of the scan that are one page scanned twice (`a:b`, from 1, the second one
+// perhaps written on since): their pairs are the same page, so they count as neither different pages
+// nor rescans.
 // Each held-out check plans another real pair with the fitted cuts and compares the plan with its
 // --expect, one word per merged page (keep update add only), in order; --pair/--expect repeat.
-// Usage: bun bench/pdfMergeFit.ts <scan.pdf> --fit-pair <old.pdf> <new.pdf> --truth "4:2 5:3 3:1? ..."
-//            --pair <old.pdf> <new.pdf> --expect "add add keep ..."
+// Usage: bun bench/pdfMergeFit.ts <scan.pdf> [--twice "11:12 ..."] --fit-pair <old.pdf> <new.pdf>
+//            --truth "4:2 5:3 3:1? ..." --pair <old.pdf> <new.pdf> --expect "add add keep ..."
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type * as Canvas from '@napi-rs/canvas'
 import type * as PdfLib from 'pdf-lib'
 import { pageInk } from '../core/src/pdfMerge'
-import { ADDED_MIN, INK_H, INK_W, pageMatch, planMerge, SAME_MIN } from '../core/src/pdfMergePlan'
+import { ADDED_MIN, INK_H, INK_W, LONE_MIN, pageMatch, planMerge, SAME_MIN } from '../core/src/pdfMergePlan'
 
 // both live in core's dependencies, not the repo root's
 const fromCore = createRequire(join(import.meta.dir, '../core/package.json'))
@@ -42,7 +50,7 @@ const truthAt = argv.indexOf('--truth')
 const file = argv[0]
 if (!file || file.startsWith('--') || !argv.includes('--pair') || !argv.includes('--expect') || fitAt < 0 || truthAt < 0) {
     console.error(
-        'usage: bun bench/pdfMergeFit.ts <scan.pdf> --fit-pair <old.pdf> <new.pdf> --truth "4:2 5:3 3:1? ..." --pair <old.pdf> <new.pdf> --expect "add add keep ..."',
+        'usage: bun bench/pdfMergeFit.ts <scan.pdf> [--twice "11:12 ..."] --fit-pair <old.pdf> <new.pdf> --truth "4:2 5:3 3:1? ..." --pair <old.pdf> <new.pdf> --expect "add add keep ..."',
     )
     process.exit(2)
 }
@@ -63,6 +71,20 @@ const truth = argv[truthAt + 1]!
         if (!m) throw new Error(`--truth: ${t} is not old:new`)
         return { old: +m[1]! - 1, new: +m[2]! - 1, past: !!m[3] }
     })
+
+// pages of the scan that are one page scanned twice, 0-based, both ways round
+const twiceAt = argv.indexOf('--twice')
+const twice = new Set(
+    (twiceAt < 0 ? '' : argv[twiceAt + 1]!)
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .flatMap(t => {
+            const m = /^(\d+):(\d+)$/.exec(t)
+            if (!m) throw new Error(`--twice: ${t} is not a:b`)
+            return [`${+m[1]! - 1}:${+m[2]! - 1}`, `${+m[2]! - 1}:${+m[1]! - 1}`]
+        }),
+)
 
 /** The cut between `low` (should fall under it) and `high` (should reach it) with the fewest values on
  *  the wrong side; among equal ones, the middle of the widest gap. */
@@ -198,8 +220,14 @@ const roomy = base.map((_, i) => bands(i).under !== null)
 const oneLine = lines.flatMap((g, i) => (roomy[i] ? [pageMatch(base[i]!, g)] : []))
 const lineIndex = roomy.flatMap((r, i) => (r ? [i] : []))
 const different: number[] = []
+const anyDifferent: number[] = []
 for (let a = 0; a < base.length; a++)
-    for (let b = 0; b < base.length; b++) if (a !== b && Math.abs(a - b) <= 3) different.push(pageMatch(base[a]!, rescans[b]!).same)
+    for (let b = 0; b < base.length; b++)
+        if (a !== b && !twice.has(`${a}:${b}`)) {
+            const s = pageMatch(base[a]!, rescans[b]!).same
+            anyDifferent.push(s)
+            if (Math.abs(a - b) <= 3) different.push(s)
+        }
 
 const [fa, fb] = await Promise.all([
     pageInk(new Uint8Array(await Bun.file(fitOld).arrayBuffer())),
@@ -218,6 +246,10 @@ const addedMin = fewestWrong(
     rescan.map(m => m.added),
     oneLine.map(m => m.added),
 ).cut
+const allSame = [...rescan.map(m => m.same), ...fitSame]
+const mostDifferent = Math.max(...anyDifferent, ...fitDifferent)
+const sameOver = allSame.filter(v => v > mostDifferent)
+const loneMin = sameOver.length ? (mostDifferent + Math.min(...sameOver)) / 2 : mostDifferent
 const rescanWrong = rescan.flatMap((m, i) => (m.added >= addedMin ? [`p${i + 1}`] : []))
 const lineWrong = oneLine.flatMap((m, k) => (m.added < addedMin ? [`p${lineIndex[k]! + 1}`] : []))
 const r2 = (x: number) => x.toFixed(2)
@@ -240,6 +272,9 @@ console.log(
 )
 console.log(`fit: SAME_MIN ${sameMin.toFixed(3)} (code has ${SAME_MIN}), ADDED_MIN ${addedMin.toFixed(3)} (code has ${ADDED_MIN})`)
 console.log(
+    `  LONE_MIN ${loneMin.toFixed(3)} (code has ${LONE_MIN}): different pages anywhere reach ${r2(mostDifferent)}; ${allSame.length - sameOver.length} of ${allSame.length} same pages fall under it`,
+)
+console.log(
     `  on the wrong side of ADDED_MIN: rescans read as written on ${rescanWrong.join(' ') || 'none'}; one-line pages read as untouched ${lineWrong.join(' ') || 'none'}`,
 )
 let ok = true
@@ -250,7 +285,7 @@ for (const h of heldOut) {
         pageInk(new Uint8Array(await Bun.file(h.new).arrayBuffer())),
     ])
     const match = a.map(g => b.map(n => pageMatch(g, n)))
-    const steps = planMerge(match, b.length, { sameMin, addedMin })
+    const steps = planMerge(match, b.length, { sameMin, addedMin, loneMin })
     const got = steps.map(s => s.kind)
     const pass = got.join(' ') === h.expected.join(' ')
     ok &&= pass

@@ -2,7 +2,7 @@
 // written on), the rest paired by position, new pages where the newer version has them, old-only
 // pages kept; pageMatch's likeness and added ink.
 import { describe, expect, test } from 'bun:test'
-import { ADDED_MIN, INK_H, INK_W, pageMatch, planMerge, SAME_MIN, type MergeStep, type PageMatch } from '../src/pdfMergePlan'
+import { ADDED_MIN, INK_H, INK_W, LONE_MIN, pageMatch, planMerge, SAME_MIN, type MergeStep, type PageMatch } from '../src/pdfMergePlan'
 
 /** Pages named by letters: the same letter is the same page, `A'` is A written on. */
 function matrix(old: string[], next: string[]): PageMatch[][] {
@@ -72,9 +72,26 @@ describe('planMerge', () => {
         expect(plan(['A', 'B', 'C'], ['X'])).toEqual(['~0', '~1', '~2', '+0'])
     })
 
-    test('one page alike is not a page in common: a newer copy of only new pages goes after the old ones', () => {
+    test('one page alike under LONE_MIN is not a page in common: a newer copy of only new pages goes after the old ones', () => {
         // the newer copy's last page, a half-empty one, looks like old page C; nothing is replaced
-        expect(plan(['A', 'B', 'C', 'D'], ['X', 'Y', 'C'])).toEqual(['~0', '~1', '~2', '~3', '+0', '+1', '+2'])
+        const m = matrix(['A', 'B', 'C', 'D'], ['X', 'Y', 'Z'])
+        m[2]![2] = { same: (SAME_MIN + LONE_MIN) / 2, added: 0.02 }
+        expect(show(planMerge(m, 3))).toEqual(['~0', '~1', '~2', '~3', '+0', '+1', '+2'])
+    })
+
+    test('one page alike past LONE_MIN takes its old page, the rest go after the old ones', () => {
+        // a newer copy of the pages written since, carrying old page D rescanned with its lines crossed
+        // out: D is updated in place, X goes before it and Y, Z after, and no old page is paired by position
+        const m = matrix(['A', 'B', 'C', 'D'], ['X', 'D', 'Y', 'Z'])
+        m[3]![1] = { same: LONE_MIN + 0.03, added: 0.24 }
+        expect(show(planMerge(m, 4))).toEqual(['~0', '~1', '~2', '+0', '3>1', '+2', '+3'])
+    })
+
+    test('a lone match pulls no other page into place: a pair alike under LONE_MIN stays apart', () => {
+        const m = matrix(['A', 'B', 'C', 'D'], ['X', 'D', 'Y', 'Z'])
+        m[3]![1] = { same: LONE_MIN + 0.03, added: 0.01 }
+        m[1]![3] = { same: LONE_MIN - 0.05, added: 0.02 } // a different page that looks like B
+        expect(show(planMerge(m, 4))).toEqual(['~0', '~1', '~2', '+0', '=3', '+2', '+3'])
     })
 
     test('every old page is used once, every new page appears once, in order', () => {
