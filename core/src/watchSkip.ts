@@ -30,14 +30,25 @@ export const isDaemonMemoryNoise = (p: string): boolean => {
     return rest !== '' && isHidden(rest)
 }
 
+/** `.mods/` is dot-prefixed but its contents ARE meaningful (personal mods): the mod folders, their
+ *  files and `.mods/.faults.json`. A dot-segment below it other than the faults file (a stray
+ *  `.DS_Store`) is noise. */
+export const isModPath = (p: string): boolean => {
+    if (p === '.mods') return true
+    if (!p.startsWith('.mods/')) return false
+    const rest = p.slice('.mods/'.length)
+    return rest === '.faults.json' || !isHidden(rest)
+}
+
 /**
  * Should the watcher's catch-up walk skip the directory `rel`? Hidden directories are skipped
- * (`.git`, `.trash`) EXCEPT the system folders the tree shows (`.daemon/**`) and `.themes`
- * itself, whose yaml files are meaningful: a theme written while the watch was still starting
+ * (`.git`, `.trash`) EXCEPT the system folders the tree shows (`.daemon/**`), `.themes` and
+ * `.mods/**`, whose yaml files are meaningful: a theme written while the watch was still starting
  * must be caught up like any note.
  */
 export const skipWatchWalk = (rel: string): boolean =>
     isDaemonMemoryNoise(rel) ||
     (isWatchIgnored(rel) &&
         !isSystemFolderPath(`${rel}/`) &&
-        rel !== '.themes')
+        rel !== '.themes' &&
+        !isModPath(rel))

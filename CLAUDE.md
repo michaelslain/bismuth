@@ -229,6 +229,7 @@ They override framework habits, and most violations compile, render and pass tes
 | ` ```button ` fences in notes and chat replies, `bismuth button`, `.daemon/buttons/` | `docs/editor/buttons.md` |
 | comments in notes (`%%…%%`, `==words==%%…%%`), the margin cards, what chat turns carry of them, `bismuth comment` | `docs/editor/comments.md` |
 | importing an Obsidian vault (`bismuth import obsidian`, its report, the app's first-run Obsidian import) | `docs/guides/converting-obsidian-to-bismuth.md` |
+| personal mods (`.mods/<id>/`, `bismuth mod`, the mods page, writing one) | `docs/guides/mods.md` |
 | mobile | `docs/mobile/overview.md` |
 | on-disk layout | `docs/overview/storage.md` |
 

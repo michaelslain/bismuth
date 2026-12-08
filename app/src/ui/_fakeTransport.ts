@@ -19,6 +19,8 @@
 // An unmapped GET throws
 // instead of guessing a shape, since a silently-wrong response is worse than a loud "add a case
 // here" error.
+import type { ModListEntry } from '../../../core/src/mods/types'
+import { MODS_FIXTURE } from './_modsFixtures'
 import type {
     ChatScope,
     ChatSearchHit,
@@ -96,6 +98,8 @@ export function sampleOpencodeLocal(): Pick<OpencodeProviderList, 'local' | 'sav
 }
 
 export interface FakeTransportSeed {
+    /** GET /mods and POST /mods/switch: the mods page's rows. Defaults to MODS_FIXTURE. Copied once, so a switch sticks. */
+    mods?: ModListEntry[]
     /** GET /feedback/errors — the device's saved errors a feedback report can attach. Defaults to
      *  `SAVED_ERRORS`; `[]` poses a device with none. */
     feedbackErrors?: FeedbackError[]
@@ -354,6 +358,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         session: { ...h.session },
         frames: h.frames,
     }))
+    const modRows = (seed.mods ?? MODS_FIXTURE).map(m => ({ ...m }))
     const chatTrash = new Map<string, (typeof chatRows)[number]>()
     let chatDefault: ChatVisibility = seed.chatVisibilityDefault ?? 'all'
     /** A session as GET /chat/sessions sends it: the resolved `visibility` plus its own entry. */
@@ -647,6 +652,8 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                     thisDeviceId: 'story-device',
                 }) as unknown as T
             }
+            if (pathname === '/mods')
+                return modRows.map(m => ({ ...m })).sort((a, b) => a.id.localeCompare(b.id)) as unknown as T
             if (pathname === '/daemon/pages')
                 return (seed.daemonPages ?? []) as unknown as T
             if (pathname === '/daemon/snapshot')
@@ -739,6 +746,18 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         },
         postJson: async <T>(path: string, body: unknown): Promise<T> => {
             const { pathname } = splitPath(path)
+            if (pathname === '/mods/switch') {
+                const { id, on } = body as { id: string; on: boolean }
+                const m = modRows.find(r => r.id === id)
+                if (!m) throw new Error(`no mod named ${id} in .mods/`)
+                if (on && !m.valid) throw new Error(`${id} has problems`)
+                m.enabled = on
+                if (on) {
+                    m.lastFault = null
+                    m.state = 'on'
+                } else m.state = 'off'
+                return { ...m } as unknown as T
+            }
             if (pathname === '/transcribe') {
                 const { file, engine, onlyMissing } = body as { file: string; engine?: string; onlyMissing?: boolean }
                 // the server skips a file whose companion is already stamped when asked only for the missing

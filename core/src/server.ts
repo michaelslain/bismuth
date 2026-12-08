@@ -42,7 +42,7 @@ import { migrateDaemonState, daemonIdentityName, registerVaultRoot } from './dae
 import { installDaemonFromBundle } from './daemonInstall'
 import { recordNotifierPath } from './notifierPointer'
 import { syncOpenAtLogin } from './openAtLogin'
-import { withCors, type Handler, type RouteContext } from './routes/context'
+import { error, withCors, type Handler, type RouteContext } from './routes/context'
 import { default as agentsRoutes } from './routes/agents'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
 import { default as transcribeRoutes, transcribeMutatingRoutes } from './routes/transcribe'
@@ -53,6 +53,7 @@ import { default as gcalRoutes, gcalMutatingRoutes } from './routes/gcal'
 import { default as graphRoutes } from './routes/graph'
 import { default as relayRoutes } from './routes/relay'
 import { default as settingsRoutes, settingsMutatingRoutes } from './routes/settings'
+import { default as modsRoutes, modsMutatingRoutes } from './routes/mods'
 import { default as systemRoutes } from './routes/system'
 import { default as tasksRoutes, tasksMutatingRoutes } from './routes/tasks'
 import { default as vaultRoutes, vaultMutatingRoutes } from './routes/vault'
@@ -63,6 +64,7 @@ import { startWatchers } from './server/watchers'
 import { startGcalTicker } from './server/gcalTicker'
 import { handleUpgrade, createWebsocketHandlers, type WsData, type WsDeps } from './server/websocket'
 import { dispatchRoute } from './server/dispatch'
+import { MOD_FETCH_HEADER } from './mods/modFetch'
 import { runStandalone } from './server/cli'
 
 export interface CoreConfig {
@@ -491,6 +493,7 @@ export function createServer(cfg: CoreConfig) {
         ...gcalRoutes(ctx),
         ...graphRoutes(ctx),
         ...memoryRoutes(ctx),
+        ...modsRoutes(ctx),
         ...relayRoutes(ctx),
         ...settingsRoutes(ctx),
         ...systemRoutes(ctx),
@@ -502,6 +505,7 @@ export function createServer(cfg: CoreConfig) {
         ...transcribeMutatingRoutes(ctx),
         ...daemonMutatingRoutes(ctx),
         ...gcalMutatingRoutes(ctx),
+        ...modsMutatingRoutes(ctx),
         ...settingsMutatingRoutes(ctx),
         ...tasksMutatingRoutes(ctx),
         ...vaultMutatingRoutes(ctx),
@@ -639,6 +643,9 @@ export function createServer(cfg: CoreConfig) {
         async fetch(req, server) {
             const url = new URL(req.url)
             if (req.method === 'OPTIONS') return withCors(new Response(null))
+            // A mod's `bismuth.fetch` never reaches a Bismuth core, whatever address led here.
+            if (req.headers.has(MOD_FETCH_HEADER))
+                return withCors(error('a mod cannot fetch from the app itself', 403))
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade

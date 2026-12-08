@@ -5,6 +5,7 @@ import {
     isSystemFolderPath,
     isDaemonMemoryPath,
     isDaemonMemoryNoise,
+    isModPath,
     skipWatchWalk,
 } from '../src/watchSkip'
 
@@ -47,4 +48,22 @@ test('skipWatchWalk: hidden dirs are skipped except .daemon, .themes and their o
     expect(skipWatchWalk('.daemon/memory')).toBe(false)
     expect(skipWatchWalk('notes')).toBe(false)
     expect(skipWatchWalk('notes/sub')).toBe(false)
+})
+
+test('isModPath: the mods folder, its mods and the faults file are meaningful, other dot-segments are noise', () => {
+    expect(isModPath('.mods')).toBe(true)
+    expect(isModPath('.mods/hello')).toBe(true)
+    expect(isModPath('.mods/hello/mod.json')).toBe(true)
+    expect(isModPath('.mods/.faults.json')).toBe(true)
+    expect(isModPath('.mods/.DS_Store')).toBe(false)
+    expect(isModPath('.mods/hello/.DS_Store')).toBe(false)
+    expect(isModPath('.modsx/a')).toBe(false)
+    expect(isModPath('notes/.mods/a')).toBe(false)
+})
+
+test('skipWatchWalk: .mods and its mod folders are walked, their dot-dirs are not', () => {
+    expect(skipWatchWalk('.mods')).toBe(false)
+    expect(skipWatchWalk('.mods/hello')).toBe(false)
+    expect(skipWatchWalk('.mods/hello/lib')).toBe(false)
+    expect(skipWatchWalk('.mods/hello/.cache')).toBe(true)
 })

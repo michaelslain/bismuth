@@ -30,7 +30,8 @@ export type PropertyType =
     // `token` is the registry key (the CSS custom property name without `--`).
     | { kind: 'token'; token: string }
     | { kind: 'list'; item?: PropertyType }
-    | { kind: 'object'; fields: Schema }
+    // `values`: an open map (empty `fields`) whose every value is checked against this type.
+    | { kind: 'object'; fields: Schema; values?: PropertyType }
 
 export interface SchemaEntry {
     type: PropertyType

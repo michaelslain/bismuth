@@ -16,9 +16,57 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         openCreateMenu: () => calls.push('create-menu'),
         setMode: m => calls.push(`mode:${m}`),
         openDailyNote: id => calls.push(`daily:${id}`),
-        openFolder: () => calls.push('open-folder'),
-        newWindow: () => calls.push('new-window'),
+        openFolder: () => void calls.push('open-folder'),
+        newWindow: () => void calls.push('new-window'),
         exportActive: () => calls.push('export'),
+        openMods: () => calls.push('mods'),
+        runModCommand: id => calls.push(`mod:${id}`),
+        openSearch: () => {},
+        newSpreadsheet: () => {},
+        newDrawing: () => {},
+        openGraph: () => {},
+        toggleGraphLocal: () => {},
+        openDaemon: () => {},
+        openFeedback: () => {},
+        equalizePanes: () => {},
+        splitPaneRight: () => {},
+        splitPaneDown: () => {},
+        closeFocusedPane: () => {},
+        focusPaneLeft: () => {},
+        focusPaneRight: () => {},
+        focusPaneUp: () => {},
+        focusPaneDown: () => {},
+        toggleSidebar: () => {},
+        toggleTabRail: () => {},
+        moveSidebarSide: () => {},
+        moveTabRailSide: () => {},
+        toggleStatusBar: () => {},
+        togglePdfDarkMode: () => {},
+        newTab: () => {},
+        closeActiveTab: () => {},
+        reopenClosedTab: () => {},
+        historyBack: () => {},
+        historyForward: () => {},
+        detectAiActive: () => {},
+        openDaemonOwner: () => {},
+        openDaemonSetup: () => {},
+        updateDaemon: () => {},
+        openBismuthInstall: () => {},
+        openFreeAgentSetup: () => {},
+        updateApp: () => {},
+        cancelAppUpdate: () => {},
+        openEditDictionary: () => {},
+        archiveTasks: () => {},
+        archiveAllTasks: () => {},
+        gcalConnect: () => {},
+        gcalSync: () => {},
+        gcalDisconnect: () => {},
+        openEmojiLibrary: () => {},
+        newChat: () => {},
+        quickAsk: () => {},
+        zoomIn: () => {},
+        zoomOut: () => {},
+        zoomReset: () => {},
     }
     return { handlers, calls }
 }
@@ -95,6 +143,26 @@ describe('bindCommands', () => {
         map.get('new-window')!.action()
         map.get('export')!.action()
         expect(calls).toEqual(['open-folder', 'new-window', 'export'])
+    })
+
+    it('binds open-mods and runs a mod command with its full id', () => {
+        const { handlers, calls } = noopHandlers()
+        const map = bindCommands(handlers, [], [
+            {
+                id: 'mod:quick-capture:add',
+                modId: 'quick-capture',
+                modName: 'Quick capture',
+                label: 'Quick capture: Add',
+                icon: 'Wrench',
+            },
+        ])
+        expect(map.get('open-mods')?.label).toBe('Open mods')
+        map.get('open-mods')!.action()
+        const mc = map.get('mod:quick-capture:add')
+        expect(mc?.label).toBe('Quick capture: Add')
+        mc!.action()
+        expect(calls).toEqual(['mods', 'mod:mod:quick-capture:add'])
+        expect(bindCommands(handlers).get('mod:quick-capture:add')).toBeUndefined()
     })
 
     it('registers a daily-note:<id> command per config', () => {

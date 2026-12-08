@@ -1,0 +1,12 @@
+{
+    "id": "quick-capture",
+    "name": "Quick capture",
+    "description": "Appends a timestamped line to Inbox.md and opens it",
+    "version": "1.0.0",
+    "entry": "index.js",
+    "permissions": ["notes:read", "notes:write", "app"],
+    "adds": {
+        "commands": [{ "id": "add", "label": "add", "icon": "Inbox" }],
+        "toolbar": [{ "command": "add", "bar": "sidebar", "tooltip": "Add to inbox" }]
+    }
+}

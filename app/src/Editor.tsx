@@ -10,6 +10,7 @@ import {
     Show,
     untrack,
 } from 'solid-js'
+import { emitNoteEvent } from './mods/noteEvents'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { EditorState, Compartment, type Line } from '@codemirror/state'
 import {
@@ -956,6 +957,7 @@ export function Editor(props: {
                 view.dispatch(externalReconcileSpec(text, finalText))
             }
         }
+        if (!isConfigBuffer(path)) emitNoteEvent({ kind: 'note-save', path, text: finalText })
         props.onSaved()
         if (settings.vault.backupOnSave) api.backup() // local-git snapshot; no-op when nothing changed
     }
@@ -963,6 +965,8 @@ export function Editor(props: {
     // The current buffer's path, tracked at component scope so the unload handler (added
     // once) can flush whatever buffer is open.
     let activePath: string | null = null
+    // The path whose note-open was last emitted, so a rebuild of the same note does not re-emit.
+    let openEmittedFor: string | null = null
     // The path the view was last BUILT for — distinguishes a real note switch from a
     // settings-driven same-path rebuild inside the view effect (see pathChanged there).
     let prevBuiltPath: string | null = null
@@ -1364,6 +1368,12 @@ export function Editor(props: {
         }
         // Guard: if the path changed while we were awaiting, discard this run.
         if (path !== currentPath()) return
+        // A note's text is in: tell the mods that hook note-open. Once per opened note, not per
+        // rebuild (a settings change rebuilds the view of the same note).
+        if (openEmittedFor !== path) {
+            openEmittedFor = path
+            if (!isConfigBuffer(path)) emitNoteEvent({ kind: 'note-open', path, text })
+        }
 
         // Read editor settings here so this effect re-runs (rebuilding the view) when
         // any of them change — that re-applies live preview / gutter / wrapping toggles.

@@ -122,6 +122,7 @@ const OWNER_TOKEN = resolveOwnerToken(
 )
 
 import type { UiWindowInfo } from '../../core/src/uiControl'
+import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
 import type { PageSource, WithPdf } from '../../core/src/pdfPages'
 import type { MergeStep } from '../../core/src/pdfMergePlan'
@@ -525,6 +526,18 @@ export type CoreConfig = { vault: string; memory: string | null }
 export const api = {
     /** How core was launched (GET /config), through the transport: owner token, boot retry, mobile. */
     config: () => getJson<CoreConfig>('/config'),
+    /** Every mod in `.mods/` with its switch, validity and last fault (GET /mods). */
+    listMods: () => getJson<ModListEntry[]>('/mods'),
+    /** One file of a mod's folder, for the loader (GET /mods/file). */
+    readModFile: (id: string, path: string) =>
+        getText(`/mods/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`),
+    /** Switch a mod on or off in `.settings` (POST /mods/switch). */
+    switchMod: (id: string, on: boolean) => postJson<ModListEntry>('/mods/switch', { id, on }),
+    /** Record a mod's fault; core switches it off (POST /mods/fault). */
+    reportModFault: (id: string, fault: Omit<ModFault, 'at'>) =>
+        postJson<ModListEntry>('/mods/fault', { id, ...fault }),
+    /** A mod's network request, made by core for the worker (POST /mods/fetch). */
+    modFetch: (req: ModFetchRequest) => postJson<ModFetchResponse>('/mods/fetch', req),
     /** The app windows connected to core's control channel (GET /ui/windows), by window id. */
     uiWindows: () => getJson<UiWindowInfo[]>('/ui/windows'),
     /** The bottom bar's evaluated segments (GET /status-bar). */

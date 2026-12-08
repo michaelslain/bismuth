@@ -89,6 +89,7 @@ Before an agent calls any tool, the server hands it a short block of instruction
 | Convert a vault from Obsidian | `bismuth import obsidian <folder>`, then [`guides/converting-obsidian-to-bismuth.md`](../guides/converting-obsidian-to-bismuth.md) to handle its report |
 | Convert a vault to Obsidian | [`guides/converting-bismuth-to-obsidian.md`](../guides/converting-bismuth-to-obsidian.md) |
 | Make or change a colour theme | [`guides/custom-themes.md`](../guides/custom-themes.md) |
+| Make or change a mod (a command, toolbar control, page, sidebar widget or note hook the app does not have) | [`guides/mods.md`](../guides/mods.md), then `bismuth mod check <id>` |
 
 The instructions open by naming the `bismuth` CLI as the way in: run `bismuth <command>` in a shell, or call `bismuth_cli` with the same arguments when there is no shell; no `--vault` is needed inside a vault; `bismuth --help` lists commands; never run anything inside Bismuth.app, because that binary is the app and opens a second window. Every pointer after that names a `bismuth …` command.
 

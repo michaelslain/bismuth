@@ -1,6 +1,9 @@
 // app/src/tabIds.ts
 // Sentinel content ids that aren't real note paths. No real path begins with "::".
 import { previewKind } from './preview/previewKind'
+import { MODS_TAB, MOD_PAGE_PREFIX } from '../../core/src/mods/types'
+
+export { MODS_TAB, MOD_PAGE_PREFIX }
 
 // NOTE: there is no ::search sentinel anymore — search is the Cmd+O switcher takeover (#8:
 // "the search tab and the cmd+o should be the same thing"). Persisted "::search" tabs from
@@ -72,6 +75,17 @@ export function setChatIconProvider(
     chatIconProvider = fn
 }
 
+// Mod page tabs get an injected label + icon provider (same seam as the chat ones): App wires it to
+// the running mods' pages. Undefined falls back to the page id / the Wrench icon.
+let modPageLabelProvider: ((content: string) => string | undefined) | null = null
+export function setModPageLabelProvider(fn: (content: string) => string | undefined): void {
+    modPageLabelProvider = fn
+}
+let modPageIconProvider: ((content: string) => string | undefined) | null = null
+export function setModPageIconProvider(fn: (content: string) => string | undefined): void {
+    modPageIconProvider = fn
+}
+
 // Bare note name from a vault path ("a/b/c.md" -> "c"). Config buffers (.yaml/.yml) and
 // app docs (.draw/.sheet) drop their extension too, so a tab reads as a name, not a file.
 function noteName(path: string): string {
@@ -88,6 +102,9 @@ export function contentLabel(content: string, terminalIndex?: number): string {
     if (content === GRAPH_TAB) return 'New tab' // the graph IS the home/new tab; label reads as such (icon stays Share2)
     if (content === DAEMON_TAB) return 'Daemon'
     if (content === FEEDBACK_TAB) return 'Feedback'
+    if (content === MODS_TAB) return 'mods'
+    if (content.startsWith(MOD_PAGE_PREFIX))
+        return modPageLabelProvider?.(content) ?? content.slice(MOD_PAGE_PREFIX.length).split(':').pop() ?? content
     if (content === EMPTY_PANE) return '' // blank header — an empty pane reads as truly empty
     if (content.startsWith(EXPORT_PREFIX))
         return `Export: ${noteName(content.slice(EXPORT_PREFIX.length))}`
@@ -108,6 +125,9 @@ export function contentIcon(content: string): string | undefined {
     if (content === GRAPH_TAB) return 'Share2'
     if (content === DAEMON_TAB) return 'Bot'
     if (content === FEEDBACK_TAB) return 'Megaphone'
+    if (content === MODS_TAB) return 'Wrench'
+    if (content.startsWith(MOD_PAGE_PREFIX))
+        return modPageIconProvider?.(content) ?? 'Wrench'
     if (content.startsWith(EXPORT_PREFIX)) return 'Download'
     if (content.startsWith(CHAT_PREFIX))
         return chatIconProvider?.(content) ?? 'MessageSquare'

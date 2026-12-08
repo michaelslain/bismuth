@@ -106,6 +106,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | MCP server | The stdio Model Context Protocol server that gives a coding agent the docs and the `bismuth` CLI as tools. | [MCP overview](../mcp/overview.md) |
 | memory | The daemon's store of markdown notes under `<vault>/.daemon/memory`, shown in the graph as `mem:` nodes. | [Memory store](../daemon/memory.md) |
 | mini graph | The graph docked at the bottom of the sidebar. | [Graph overview](../graph/overview.md) |
+| mod | A folder `.mods/<id>/` in the vault holding a `mod.json` and one `.js` file, written by your ai, that adds a command, toolbar control, page, sidebar widget or note hook; the `mods:` setting switches it on. | [Write a mod](../guides/mods.md) |
 | mode | A base's `mode:` key: `normal`, or `tasks`, which draws every row as a task in any layout. | [Bases overview](../bases/overview.md) |
 | note | A markdown (`.md`) file in the vault. | [Vault structure](../vault/structure.md) |
 | opencode agent | A primary agent opencode runs a conversation under: `build`, `plan` or one of your own; the chat shows it as a word in its controls row and `Shift+Tab` cycles it. Not the same as a backend. | [Chat overview](../chat/overview.md) |
@@ -147,7 +148,7 @@ Code keeps its own identifiers; the table maps each term to the name it has in s
 |---|---|
 | layout | the `view:` key; `ViewType` and `VIEW_TYPE_VALUES` (`core/src/bases/types.ts`); `BASE_VIEW_KINDS` (`app/src/baseViews.ts`) |
 | view, collection | a base with a `source`, or none and stored rows (`core/src/bases/source.ts`) |
-| page | a sentinel content id such as `::graph`, `::term:`, `::chat:`, `::daemon`, `::export:`, `::feedback` (`app/src/tabIds.ts`) |
+| page | a sentinel content id such as `::graph`, `::term:`, `::chat:`, `::daemon`, `::mods`, `::mod:`, `::export:`, `::feedback` (`app/src/tabIds.ts`) |
 | toolbar of a pane | `ViewBar` (`app/src/ui/ViewBar.tsx`), or `PaneHeader` when the view draws none; a view returns `ViewBarSlots` |
 | toolbar of the sidebar, mini graph, tab rail | `IconBar` with its `band` look; every toolbar renders through `ui/Band` |
 | sidebar, tab rail | `Sidebar`, `TabRail` in `app/src/shell/`; settings `layout.sidebarSide`, `layout.tabRailSide` |

@@ -1,0 +1,13 @@
+/* app/src/mods/ModFrame.module.css: the mod view's iframe. It fills its parent; the frame's own
+   page paints --bg, so the iframe stays hidden until it has booted and has the theme. */
+.mod-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: transparent;
+}
+
+.mod-frame[data-booted='false'] {
+    visibility: hidden;
+}

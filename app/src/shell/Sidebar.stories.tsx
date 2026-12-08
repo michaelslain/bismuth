@@ -30,14 +30,17 @@
 // 266px grid track with a real <GraphFloater> placed over the graph slot, the only story where the
 // sidebar's border-right can be painted over.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect } from 'storybook/test'
-import { For, onMount } from 'solid-js'
+import { expect, waitFor } from 'storybook/test'
+import { For, onCleanup, onMount } from 'solid-js'
 import sidebarStyles from './Sidebar.module.css'
 import { Sidebar } from './Sidebar'
 import { CommandButton } from './CommandButton'
 import { GraphFloater } from './GraphFloater'
 import { GraphView } from '../GraphView'
 import { sampleGraphData } from '../ui/_graphFixtures'
+import { publishMods, setModViewSource } from '../mods/modHost'
+import { fakeModSource, sampleWidgets } from '../mods/_modFixtures'
+import { EMPTY_CONTRIBUTIONS } from '../../../core/src/mods/types'
 
 const noop = () => {}
 
@@ -431,5 +434,38 @@ export const DockedGraph: Story = {
         expect(floater.getBoundingClientRect().right).toBeLessThanOrEqual(
             borderX,
         )
+    },
+}
+
+/** Two mod widgets published through `modHost`, directly after the file tree: a faint title row,
+ *  then a frame exactly `rows x --row-h` tall. The host is reset on cleanup so no other story
+ *  sees them. */
+export const WithModWidgets: Story = {
+    render: () => {
+        const dock = useDockedGraph()
+        publishMods([], { ...EMPTY_CONTRIBUTIONS, widgets: sampleWidgets })
+        setModViewSource(fakeModSource())
+        onCleanup(() => {
+            publishMods([], EMPTY_CONTRIBUTIONS)
+            setModViewSource(null)
+        })
+        return (
+            <Wrap>
+                <Sidebar
+                    visible={true}
+                    graphCollapsed={false}
+                    graphSlotRef={dock.slotRef}
+                    toolbar={toolbar()}
+                    tree={treeStub}
+                />
+                {dock.floater}
+            </Wrap>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('iframe').length).toBe(2))
+        const rowH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row-h'))
+        const heights = [...canvasElement.querySelectorAll('iframe')].map(f => f.getBoundingClientRect().height)
+        expect(heights).toEqual([rowH * 3, rowH * 5])
     },
 }

@@ -45,6 +45,7 @@ import * as image from './commands/image'
 import * as summary from './commands/summary'
 import * as importCmd from './commands/import'
 import * as comment from './commands/comment'
+import * as mod from './commands/mod'
 
 /** Merge order is load-bearing: a later group's key overwrites an earlier one. */
 const GROUPS: { commands: CommandMap }[] = [
@@ -90,6 +91,7 @@ const GROUPS: { commands: CommandMap }[] = [
     summary,
     importCmd,
     comment,
+    mod,
 ]
 
 export const registry: CommandMap = Object.assign(

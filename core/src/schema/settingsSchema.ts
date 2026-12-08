@@ -991,6 +991,13 @@ export const SETTINGS_SCHEMA: Schema = {
         type: { kind: 'object', fields: {} },
         doc: 'Per-chat AI visibility: map a past chat\'s session id to "all", "chat-only" or "hidden"; the "default" key sets the level of every chat without its own (restricts the daemon + in-app chat, not you).',
     },
+    // Which personal mods (.mods/<id>/) are switched on: `{modId: boolean}`. An absent id is off;
+    // an id naming no mod is ignored. See core/src/mods/.
+    mods: {
+        type: { kind: 'object', fields: {}, values: 'boolean' },
+        default: {},
+        doc: 'Which mods are switched on: map a mod id to true or false. A mod not listed is off.',
+    },
     // Sidebar header bar buttons, in order. Each runs a command-palette command.
     // Seeded with the three built-ins so a fresh install is unchanged.
     toolbar: {
@@ -1003,9 +1010,9 @@ export const SETTINGS_SCHEMA: Schema = {
                         type: {
                             kind: 'enum',
                             values: COMMAND_IDS,
-                            allowPrefixes: ['daily-note:'],
+                            allowPrefixes: ['daily-note:', 'mod:'],
                         },
-                        doc: 'Which command this button runs (a catalog id or daily-note:<id>). Use command: OR commands:, not both.',
+                        doc: 'Which command this button runs (a catalog id, daily-note:<id> or mod:<mod>:<command>). Use command: OR commands:, not both.',
                     },
                     commands: {
                         type: {
@@ -1013,7 +1020,7 @@ export const SETTINGS_SCHEMA: Schema = {
                             item: {
                                 kind: 'enum',
                                 values: COMMAND_IDS,
-                                allowPrefixes: ['daily-note:'],
+                                allowPrefixes: ['daily-note:', 'mod:'],
                             },
                         },
                         doc: 'Multiple commands to run in sequence (alternative to command: field). Use command: OR commands:, not both.',
@@ -1051,9 +1058,9 @@ export const SETTINGS_SCHEMA: Schema = {
                         type: {
                             kind: 'enum',
                             values: COMMAND_IDS,
-                            allowPrefixes: ['daily-note:'],
+                            allowPrefixes: ['daily-note:', 'mod:'],
                         },
-                        doc: 'Which command this button runs (a catalog id or daily-note:<id>). Use command: OR commands:, not both.',
+                        doc: 'Which command this button runs (a catalog id, daily-note:<id> or mod:<mod>:<command>). Use command: OR commands:, not both.',
                     },
                     commands: {
                         type: {
@@ -1061,7 +1068,7 @@ export const SETTINGS_SCHEMA: Schema = {
                             item: {
                                 kind: 'enum',
                                 values: COMMAND_IDS,
-                                allowPrefixes: ['daily-note:'],
+                                allowPrefixes: ['daily-note:', 'mod:'],
                             },
                         },
                         doc: 'Multiple commands to run in sequence (alternative to command: field). Use command: OR commands:, not both.',
@@ -1139,7 +1146,7 @@ export const SETTINGS_SCHEMA: Schema = {
                         type: {
                             kind: 'enum',
                             values: COMMAND_IDS,
-                            allowPrefixes: ['daily-note:'],
+                            allowPrefixes: ['daily-note:', 'mod:'],
                         },
                         doc: 'A command to run when the segment is clicked.',
                     },

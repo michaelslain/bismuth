@@ -194,6 +194,13 @@ export function validateValue(
             const inner = validateEntry(entry, obj[key], ctx)
             if (inner) return { ...inner, path: [key, ...inner.path] }
         }
+        if (type.values) {
+            for (const [key, v] of Object.entries(obj)) {
+                if (Object.hasOwn(type.fields, key)) continue
+                const inner = validateValue(type.values, v, ctx)
+                if (inner) return { ...inner, path: [key, ...inner.path] }
+            }
+        }
         return null
     }
 

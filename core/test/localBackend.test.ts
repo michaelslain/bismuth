@@ -553,3 +553,61 @@ describe('localBackend settings + themes (iPad parity with the desktop server)',
         expect(((await be.dispatch('GET', '/settings')) as any).appearance.theme).toBe('ink')
     })
 })
+
+describe('personal mods', () => {
+    const MOD = JSON.stringify({
+        id: 'hello',
+        name: 'Hello',
+        description: 'says hi',
+        version: '1.0.0',
+        entry: 'main.js',
+        permissions: [],
+        adds: { commands: [{ id: 'hi', label: 'Hi' }] },
+    })
+    const files = {
+        '.mods/hello/mod.json': MOD,
+        '.mods/hello/main.js': 'bismuth.command("hi", () => {})',
+        '.settings': 'mods:\n  hello: true\n',
+    }
+
+    test('GET /mods lists mods, GET /mods/file reads one of their files', async () => {
+        setFileAccess(memVault(files).fa)
+        const be = createLocalBackend({ vault: '/v' })
+        const list = (await be.dispatch('GET', '/mods')) as any[]
+        expect(list.map(m => [m.id, m.state, m.adds])).toEqual([['hello', 'on', ['1 command']]])
+        expect(await be.dispatch('GET', '/mods/file?id=hello&path=main.js')).toContain('bismuth.command')
+        await expect(be.dispatch('GET', '/mods/file?id=hello&path=../hello/main.js')).rejects.toThrow(
+            /inside the mod folder/,
+        )
+    })
+
+    test('POST /mods/fault records the fault and latches the mod off', async () => {
+        const { fa, files: f } = memVault(files)
+        setFileAccess(fa)
+        const be = createLocalBackend({ vault: '/v' })
+        const seen: string[][] = []
+        be.subscribe(e => seen.push(e.paths))
+        const entry = (await be.dispatch('POST', '/mods/fault', {
+            id: 'hello',
+            kind: 'threw',
+            message: 'boom',
+            during: 'load',
+        })) as any
+        expect(entry.state).toBe('crashed')
+        expect(entry.lastFault.message).toBe('boom')
+        expect(JSON.parse(f['.mods/.faults.json']).hello.during).toBe('load')
+        expect(seen).toEqual([['.mods/.faults.json']])
+        expect(((await be.dispatch('GET', '/mods')) as any[])[0].state).toBe('crashed')
+    })
+
+    test('POST /mods/switch and /mods/fetch report NOT_SUPPORTED', async () => {
+        setFileAccess(memVault(files).fa)
+        const be = createLocalBackend({ vault: '/v' })
+        await expect(be.dispatch('POST', '/mods/switch', { id: 'hello', on: false })).rejects.toThrow(
+            /not supported/i,
+        )
+        await expect(
+            be.dispatch('POST', '/mods/fetch', { id: 'hello', url: 'https://example.com' }),
+        ).rejects.toThrow(/not supported/i)
+    })
+})

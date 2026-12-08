@@ -34,9 +34,11 @@ import { server } from '../src/server'
 // Raised 530 → 600 for three lines from errored chats: one read a homework PDF through pdftotext and
 // got garbled matrices, one guessed a quiz time its calendar held, and one told the user quitting
 // the app closes their tabs, which the docs say come back.
+// Raised 600 → 630 for the mod pointer: a mod is code, and an agent asked for a toolbar control or a
+// page the app lacks wrote it as a theme or a button, or edited the app, instead of a `.mods/` folder.
 test('SERVER_INSTRUCTIONS stays terse', () => {
     const words = SERVER_INSTRUCTIONS.trim().split(/\s+/).length
-    expect(words).toBeLessThan(600)
+    expect(words).toBeLessThan(630)
 })
 
 test('SERVER_INSTRUCTIONS sends "when is it" questions to the calendar, with a way to find it', () => {

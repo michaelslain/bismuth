@@ -6,6 +6,7 @@ Bismuth keeps your notes as plain files in your vault folder and everything else
 |---|---|---|
 | `<vault>/` notes, drawings, sheets, attachments | Your content | No |
 | `<vault>/.settings`, `<vault>/.themes/` | Your settings and custom themes | No |
+| `<vault>/.mods/` | Your personal mods and the last fault each one hit | No |
 | `<vault>/.trash/` | Notes and folders you deleted | Yes, if you do not need them back |
 | `<vault>/.git/` | Local snapshot history | Yes; snapshots restart empty |
 | `<vault>/.daemon/` | The daemon's brain for this vault | See [daemon storage](../daemon/storage.md) |
@@ -27,6 +28,8 @@ A vault is any folder you point Bismuth at. The sidebar lists the file types bel
 | Images, PDFs and epubs | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.bmp`, `.ico`, `.svg`, `.heic`, `.heif`, `.tif`, `.tiff`, `.pdf`, `.epub` | Carry tags in a companion note `<file>.md` and ink in a `<file>.draw` sidecar |
 | Settings | `.settings` | One hidden, extensionless YAML file; see [settings](../settings/overview.md) |
 | Custom themes | `.themes/<name>.yaml` | Only top-level YAML files are listed |
+| Personal mods | `.mods/<id>/` | A folder with `mod.json` and one `.js` entry file. Hidden from the sidebar, the graph and search; snapshots include it |
+| Mod faults | `.mods/.faults.json` | The last fault per mod id. Dot-named, so it is never a mod and copying a mod folder never carries it |
 | Attachments | `attachments/` by default | Set by `attachments.folder`; see [attachments](../vault/attachments.md) |
 | Templates | `Templates/` by default | Set by `templates.folder` |
 | Trash | `.trash/<epoch-ms>-<name>` | Deleting moves here; restoring moves back |
@@ -53,7 +56,7 @@ Bismuth keeps a local-only git repository in the vault and commits to it as you 
 - With `vault.backupOnSave` on (the default), each editor save asks for a snapshot. Saves are coalesced: the commit happens about 30 seconds after the last save, and at least every 5 minutes during continuous editing.
 - A snapshot is `git add -A` and one commit named `vault snapshot YYYY-MM-DD HH:MM` (UTC). With nothing changed, no commit is made.
 - A new repository gets the identity `Bismuth <vault@local>`. An existing git repository you use as a vault keeps your identity.
-- `.settings`, `.themes/` and the vault's notes are tracked. Inside `.daemon/`, only `identity.md`, `PAGES.md` and the `.md` definitions in `crons/`, `processes/` and `pages/` are tracked; runtime files and the memory repo are excluded.
+- `.settings`, `.themes/`, `.mods/` and the vault's notes are tracked. Inside `.daemon/`, only `identity.md`, `PAGES.md` and the `.md` definitions in `crons/`, `processes/` and `pages/` are tracked; runtime files and the memory repo are excluded.
 - `.trash/` is not excluded, so deleted items are committed unless you add a `.gitignore`.
 - The 3rd-brain memory directory is its own repository. Memory writes are snapshotted separately with `memory snapshot YYYY-MM-DD HH:MM` messages.
 

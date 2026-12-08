@@ -1,0 +1,9 @@
+{
+    "id": "save-stamp",
+    "name": "Save stamp",
+    "description": "Sets updated: in a note's frontmatter when it is saved",
+    "version": "1.0.0",
+    "entry": "index.js",
+    "permissions": ["notes:read", "notes:write"],
+    "adds": { "hooks": ["note-save"] }
+}

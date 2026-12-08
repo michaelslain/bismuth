@@ -1,0 +1,9 @@
+{
+    "id": "hanger",
+    "name": "Hanger",
+    "description": "Spins forever when its command runs",
+    "version": "1.0.0",
+    "entry": "index.js",
+    "permissions": [],
+    "adds": { "commands": [{ "id": "spin", "label": "spin" }] }
+}

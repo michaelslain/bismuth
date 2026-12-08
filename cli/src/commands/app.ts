@@ -10,9 +10,19 @@
 // `--window <id>` targets a specific window (see `app windows`); omit it and the single open window
 // is used (none → 404, several → 409, both benign "expected" outcomes, not retry conditions).
 import type { CommandMap } from '../types'
-import { flag, positionals, bool, fail, out, BOOLEAN_FLAGS } from '../args'
+import {
+    flag,
+    positionals,
+    bool,
+    fail,
+    out,
+    optionalVault,
+    BOOLEAN_FLAGS,
+} from '../args'
 import { call, resolveCore } from '../http'
 import { uiControlAllowedIds } from '../../../core/src/commands'
+import { listMods } from '../../../core/src/mods/modStore'
+import { modCommandId } from '../../../core/src/mods/types'
 
 /** Wording shown when no running app is reachable at `base`. */
 const unreachable = (base: string) =>
@@ -270,8 +280,20 @@ export const commands: CommandMap = {
     },
     'app commands': {
         summary:
-            'List the command ids `app run` accepts (the command catalog minus the app-control blocklist)',
-        usage: '[--pretty]',
-        run: args => out(uiControlAllowedIds(), args),
+            'List the command ids `app run` accepts: the command catalog minus the app-control blocklist, then the commands and pages of every mod that is on',
+        usage: '[--vault <dir>] [--pretty]',
+        run: async args => {
+            const vault = optionalVault(args)
+            const mods = vault
+                ? (await listMods(vault)).filter(m => m.state === 'on')
+                : []
+            const modIds = mods.flatMap(m =>
+                [
+                    ...(m.manifest?.adds.commands ?? []),
+                    ...(m.manifest?.adds.pages ?? []),
+                ].map(c => modCommandId(m.id, c.id)),
+            )
+            out([...uiControlAllowedIds(), ...modIds], args)
+        },
     },
 }

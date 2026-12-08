@@ -150,6 +150,7 @@ Agents read these before acting; the MCP server's instructions name each one.
 - [Converting an Obsidian vault to Bismuth](guides/converting-obsidian-to-bismuth.md) — `bismuth import obsidian <folder>` and how to handle its report, with topic pages under `guides/converting-obsidian-to-bismuth/`
 - [Converting a Bismuth vault to Obsidian](guides/converting-bismuth-to-obsidian.md) — with topic pages under `guides/converting-bismuth-to-obsidian/`
 - [Make a custom colour theme](guides/custom-themes.md) — the `.themes/<name>.yaml` format and its validate loop
+- [Write a mod](guides/mods.md) — a command, toolbar control, page, sidebar widget or note hook your ai adds, in `.mods/<id>/`
 
 ## Contribute
 

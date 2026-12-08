@@ -27,6 +27,10 @@ type AllowEntry = {
 // report it (see docs/settings/keybindings.md + the task-12 report) instead of allow-listing it.
 const ALLOWED_FILES: AllowEntry[] = [
     {
+        file: 'mods/frameBoot.ts',
+        reason: "runs inside a mod view's sandboxed frame, which has no keybindings and cannot import the app: Enter sends a form's values there, because submit is blocked without allow-forms",
+    },
+    {
         file: 'ui/widgetKeys.ts',
         reason: 'the shared ui-dismiss/ui-confirm matcher itself — literals here ARE the implementation, quoted only in a comment describing what it replaces',
     },
@@ -169,6 +173,10 @@ const ALLOWED_FILES: AllowEntry[] = [
     {
         file: 'ui/ToggleRow.tsx',
         reason: 'Enter now reads isConfirmKey (ui-confirm); Space stays a hardcoded literal — it is this control\'s own activation gesture under the WAI-ARIA switch pattern (role="switch"), not an independently rebindable command',
+    },
+    {
+        file: 'mods/ModRow.tsx',
+        reason: 'Enter reads isConfirmKey (ui-confirm); Space stays a hardcoded literal — it is the row\'s own activation gesture under the WAI-ARIA switch pattern (role="switch"), and its [open] stops both so they never flip the row; same treatment as ui/ToggleRow.tsx',
     },
     {
         file: 'daemon/DaemonRow.tsx',

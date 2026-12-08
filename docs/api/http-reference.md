@@ -390,6 +390,25 @@ A command containing a newline, a carriage return or a bidi control character (U
 `bismuth api` refuses this path for agents as well.
 See [status bar](../settings/status-bar.md).
 
+## Personal mods
+
+A mod is a folder `<vault>/.mods/<id>/` holding `mod.json` and one `.js` entry file. Every mods route is owner only: a request off the owner channel gets `403 forbidden` and nothing runs.
+
+| Route | Request | Response | Access and effects |
+|---|---|---|---|
+| `GET /mods` | none | A `ModListEntry[]` sorted by id: state (`on`, `off`, `crashed` or `invalid`), problems, last fault, permissions, what each mod adds and its parsed `manifest` (`null` when `mod.json` is missing or not JSON). | owner only; none |
+| `GET /mods/file` | `?id=&path=` | The text of a file inside `.mods/<id>/`. `400` when `path` is empty, absolute, holds `..` or resolves outside the folder; `404` when missing. | owner only; none |
+| `POST /mods/switch` | `{id, on}` | The updated `ModListEntry`. `404` for an unknown id. `400 {error, problems}` when turning on a mod whose `mod.json` has problems. | owner only; invalidates `.settings` and `.mods/.faults.json` |
+| `POST /mods/fault` | `{id, kind, message, during}` | The updated `ModListEntry`. `kind` is `threw` or `hung`. Records the fault with the time and sets `mods.<id>` to `false`. `404` for an unknown id. | owner only; invalidates `.settings` and `.mods/.faults.json` |
+| `POST /mods/fetch` | `{id, url, method?, headers?, body?}` | `{status, headers, text}` of the response. `403` unless the mod is `on` and declares `network`. `400` for a url that is not http or https, or a bad method or headers. `403` for a url whose host is, or resolves to, this machine (loopback, unspecified, link-local or one of its own addresses), on any port and any redirect hop. `502` when the request fails. `504` after ten seconds. Bodies are capped at 5 MB. | owner only; none |
+
+Only a boolean `true` under `mods:` in `.settings` turns a mod on. Turning a mod on clears its fault, and a mod with a recorded fault is `crashed` and does not load until it is turned on again.
+`POST /mods/fetch` makes the request from core, so a mod reaches any http or https host on the network or the internet except this machine itself. Headers pass through as given, plus `x-bismuth-mod-fetch: 1`, which no mod can drop; core answers any request carrying that header with `403`, so no Bismuth app is reachable from a mod.
+
+A write under `.mods/` publishes an event carrying its path, so the app refetches `GET /mods`; it never marks the graph or tree dirty, and nothing under `.mods/` appears in the tree, the graph or search.
+
+On the in-process backend for mobile, `GET /mods`, `GET /mods/file` and `POST /mods/fault` work (the fault is recorded without a `.settings` write, which keeps the mod off); `POST /mods/switch` and `POST /mods/fetch` answer `501`.
+
 ## Daemon
 
 The daemon routes read and write the daemon's files.
@@ -730,7 +749,7 @@ A clean close kills the PTY. Any other close keeps it for 30 seconds (`BISMUTH_T
 `createServer` in `core/src/server.ts` builds one `Bun.serve` instance.
 It owns the state: the graph, tree, rows and tasks caches, the file watcher, the SSE registry, the owner token, `version` and the self-write marks.
 It builds a single `RouteContext` and merges per-area route factories from `core/src/routes/`.
-Each area exports a read factory (`vault`, `graph`, `settings`, `bases`, `book`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `system`, `memory`) and, where it writes the vault, a mutating factory.
+Each area exports a read factory (`vault`, `graph`, `settings`, `bases`, `book`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `system`, `memory`, `mods`) and, where it writes the vault, a mutating factory.
 `core/src/server/` holds the pieces `createServer` composes: `dispatch.ts` (request routing), `websocket.ts`, `watchers.ts`, `invalidation.ts`, `mutatingHandler.ts`, `denyMemo.ts` and `gcalTicker.ts`.
 
 The read table holds reads and the writes that do not touch the vault, such as daemon files and credentials.
@@ -743,4 +762,4 @@ With paths it fingerprints the changed notes (wikilinks, tags, icon) to decide w
 The route key set is pinned by `core/test/routes/routeTable.test.ts`, so a route moved between modules cannot appear, vanish or change method unnoticed.
 The in-process backend for mobile (`core/src/localBackend.ts`) answers the same keys without HTTP and refuses the machine-level ones, including doctor, status-bar trust and the daemon cron and process routes, with `501`; see the [mobile overview](../mobile/overview.md).
 
-Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/routes/ownerOnly.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`
+Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/routes/ownerOnly.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`

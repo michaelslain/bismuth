@@ -242,6 +242,7 @@ export interface Settings {
         tooltip?: string
     }>
     statusBar: Array<Record<string, unknown>> // the bottom bar's items (core/src/statusBarItems.ts)
+    mods: Record<string, boolean> // mod id -> on; an absent id is off (core/src/mods)
     homePage: string // note a new tab / first launch opens; '' = the knowledge graph
     dailyNotes: Array<{
         id: string

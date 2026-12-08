@@ -1,0 +1,24 @@
+/* app/src/mods/ModWidgets.module.css: widgets stack in the sidebar after the file tree. The title
+   is one row; the frame below it is sized inline to rows x --row-h. No box of its own. */
+.mod-widgets {
+    display: flex;
+    flex-direction: column;
+}
+
+.widget {
+    display: flex;
+    flex-direction: column;
+}
+
+.title {
+    height: var(--row-h);
+    line-height: var(--row-h);
+    padding: 0 var(--sp-5);
+}
+
+.frame {
+    flex: none;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 0 var(--sp-5);
+}

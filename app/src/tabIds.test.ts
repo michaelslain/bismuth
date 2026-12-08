@@ -13,6 +13,10 @@ import {
     DAEMON_TAB,
     GRAPH_TAB,
     isUnnamedNote,
+    MODS_TAB,
+    MOD_PAGE_PREFIX,
+    setModPageLabelProvider,
+    setModPageIconProvider,
 } from './tabIds'
 
 describe('export tab id', () => {
@@ -120,5 +124,27 @@ describe('isChatSurface', () => {
         expect(isChatSurface('a/note.md')).toBe(false)
         expect(isChatSurface(GRAPH_TAB)).toBe(false)
         expect(isChatSurface(null)).toBe(false)
+    })
+})
+
+describe('mod tabs', () => {
+    test('the mods tab and mod pages are sentinels', () => {
+        expect(isSentinel(MODS_TAB)).toBe(true)
+        expect(isSentinel(MOD_PAGE_PREFIX + 'a:b')).toBe(true)
+    })
+    test('the mods tab reads mods with a Wrench', () => {
+        expect(contentLabel(MODS_TAB)).toBe('mods')
+        expect(contentIcon(MODS_TAB)).toBe('Wrench')
+    })
+    test('a mod page takes its title and icon from the providers', () => {
+        const id = MOD_PAGE_PREFIX + 'clock:main'
+        expect(contentIcon(id)).toBe('Wrench')
+        setModPageLabelProvider(c => (c === id ? 'Clock' : undefined))
+        setModPageIconProvider(c => (c === id ? 'Clock' : undefined))
+        expect(contentLabel(id)).toBe('Clock')
+        expect(contentIcon(id)).toBe('Clock')
+        setModPageLabelProvider(() => undefined)
+        setModPageIconProvider(() => undefined)
+        expect(contentLabel(id)).toBe('main')
     })
 })

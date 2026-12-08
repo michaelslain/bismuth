@@ -28,6 +28,8 @@ export const SERVER_INSTRUCTIONS =
     'handle its report. Converting a vault to Obsidian: first read ' +
     'guides/converting-bismuth-to-obsidian.md. ' +
     'Making or changing a colour theme: first read guides/custom-themes.md. ' +
+    'Making or changing a mod (a command, toolbar control, page, sidebar widget or note hook the ' +
+    'app does not have): first read guides/mods.md, then check it with bismuth mod check <id>. ' +
     'Adding a button: first read editor/buttons.md. ' +
     'Asked about a past conversation ("yesterday", "last time", "what we talked about"): run ' +
     '`bismuth history [words] --on <date>` first; memory holds distilled facts, not what was ' +

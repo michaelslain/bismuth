@@ -14,6 +14,7 @@ import {
     isWatchIgnored,
     isSystemFolderPath,
     isDaemonMemoryPath,
+    isModPath,
 } from '../watchSkip'
 import {
     createChangeTracker,
@@ -131,6 +132,10 @@ export function createInvalidation(deps: InvalidationDeps) {
     ) {
         if (dirty.graph) graphCache.invalidate()
         if (dirty.tree) treeCache.invalidate()
+        // A write under `.mods/` rides the SSE `paths` and nothing else: a mod's files are not notes,
+        // so they never reach the search index, the rows feeds or the embeddings.
+        const ofNotes = paths.filter(p => !isModPath(p))
+        if (paths.length > 0 && ofNotes.length === 0) vaultTouched = false
         // Search index, rows, and tasks are all built purely from vault notes, so a batch that
         // touched only the memory dir (3rd brain, no vault paths) has nothing for them to react
         // to — skip the drop/rebuild entirely so a daemon memory write doesn't force the next
@@ -138,11 +143,11 @@ export function createInvalidation(deps: InvalidationDeps) {
         // The brain block's vault map is built from the notes, so any vault change drops it.
         if (vaultTouched) invalidateBrain(cfg.vault)
         if (vaultTouched)
-            syncVaultEmbeddings(cfg.vault, paths.length > 0 ? paths : undefined)
+            syncVaultEmbeddings(cfg.vault, ofNotes.length > 0 ? ofNotes : undefined)
         if (vaultTouched)
             void syncImageDescriptions(
                 cfg.vault,
-                paths.length > 0 ? paths : undefined,
+                ofNotes.length > 0 ? ofNotes : undefined,
             )
         if (vaultTouched) {
             // The search index covers note bodies (and basenames/headings/tags), so even a content-only edit
@@ -151,8 +156,8 @@ export function createInvalidation(deps: InvalidationDeps) {
             // unknown-extent change) drop the index so the next /search rebuilds from current files. The patch
             // is fire-and-forget: a search landing in the brief window before it resolves can return results one
             // edit stale, which self-heals on the next search; on patch failure we fall back to a full drop.
-            if (paths.length > 0)
-                void updateSearchIndex(cfg.vault, paths).catch(() =>
+            if (ofNotes.length > 0)
+                void updateSearchIndex(cfg.vault, ofNotes).catch(() =>
                     invalidateSearchIndex(cfg.vault),
                 )
             else invalidateSearchIndex(cfg.vault)
@@ -161,16 +166,16 @@ export function createInvalidation(deps: InvalidationDeps) {
             // after I typed" cost). Unlike the search patch this is AWAITED before the SSE publish below,
             // because a base render persists on screen — a client that refetches /rows on the event must
             // see the patched feed, not a one-edit-stale one. Patching reads only the changed notes (~1ms).
-            if (paths.length > 0)
-                await patchVaultRows(cfg.vault, paths, rowsCache).catch(() =>
+            if (ofNotes.length > 0)
+                await patchVaultRows(cfg.vault, ofNotes, rowsCache).catch(() =>
                     rowsCache.invalidate(),
                 )
             else rowsCache.invalidate()
             // Tasks feed: same patch-in-place as the rows feed above, for the same reason —
             // a client refetching POST /rows for a tasks-source base after this event must
             // see the patched feed, not a stale one. Awaited before the SSE publish below.
-            if (paths.length > 0)
-                await patchTaskRows(cfg.vault, paths, tasksCache).catch(() =>
+            if (ofNotes.length > 0)
+                await patchTaskRows(cfg.vault, ofNotes, tasksCache).catch(() =>
                     tasksCache.invalidate(),
                 )
             else tasksCache.invalidate()
@@ -228,6 +233,9 @@ export function createInvalidation(deps: InvalidationDeps) {
                 tree = true
                 continue
             }
+            // .mods/ holds personal mods: dot-hidden but meaningful. The path rides the SSE `paths`
+            // so the app refetches GET /mods itself; it never feeds the tree or the graph.
+            if (isModPath(p)) continue
             // .daemon/memory is the 3rd brain (feeds the graph) AND shows in the sidebar
             // tree, so a memory-file/subfolder change must dirty both — a new/deleted
             // sub-note or sub-folder is structural to the tree the same way an ordinary

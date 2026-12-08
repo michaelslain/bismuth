@@ -869,6 +869,9 @@ export async function setSettingInFile(
         const raw = await readNote(vault, SETTINGS_FILE)
         const doc = parseDocument(raw)
         if (doc.errors.length) return // corrupt — never clobber existing content
+        // a bare `mods:` (null) or a scalar cannot take a child key: replace it with an empty map
+        if (path[0] === 'mods' && path.length > 1 && !isMap(doc.get('mods', true)))
+            doc.set('mods', doc.createNode({}))
         doc.setIn(path, value)
         await writeNote(
             vault,

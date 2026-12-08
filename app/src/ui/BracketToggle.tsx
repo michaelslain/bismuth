@@ -1,8 +1,9 @@
 import type { Component } from 'solid-js'
 import styles from './BracketToggle.module.css'
 
-/** The two marks a task box shows beyond `[ ]` / `[x]`: `[/]` under way, `[-]` cancelled. */
-export type BracketToggleState = 'doing' | 'cancelled'
+/** The marks a box shows beyond `[ ]` / `[x]`: `[/]` under way, `[-]` cancelled (a task's), `[!]`
+ *  blocked: it cannot be switched on as it stands (a broken mod). */
+export type BracketToggleState = 'doing' | 'cancelled' | 'blocked'
 
 export type BracketToggleProps = {
     checked: boolean
@@ -12,7 +13,7 @@ export type BracketToggleProps = {
     class?: string
 }
 
-/** `[ ]` / `[x]` (and `[/]` / `[-]` via `state`). Presentational: the row or label around it owns
+/** `[ ]` / `[x]` (and `[/]` / `[-]` / `[!]` via `state`). Presentational: the row or label around it owns
  *  the click and the ARIA. */
 const BracketToggle: Component<BracketToggleProps> = props => (
     <span

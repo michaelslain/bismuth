@@ -17,3 +17,5 @@
 .toggle.doing { color: var(--bracket-on, var(--accent)); }
 .toggle.doing i::before { content: '/'; }
 .toggle.cancelled i::before { content: '-'; }
+.toggle.blocked { color: var(--danger); }
+.toggle.blocked i::before { content: '!'; }

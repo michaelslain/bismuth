@@ -1,6 +1,8 @@
-import { For, Match, Switch, type JSX } from 'solid-js'
+import { For, Match, Show, Switch, type JSX } from 'solid-js'
 import styles from './Sidebar.module.css'
 import IconBar from '../ui/IconBar'
+import ModWidgets from '../mods/ModWidgets'
+import { modContributions, modList, modViewSource } from '../mods/modHost'
 
 // The sidebar (either side) — toolbar row, file tree, and the docked graph square —
 // lifted out of App.tsx verbatim. Slots over prop-drilling: `toolbar` and `tree` are handed
@@ -34,12 +36,16 @@ import IconBar from '../ui/IconBar'
 // `data-pane-leaf` in PaneTree.tsx); shell/AppFrame.module.css selects `[data-sidebar-toolbar]`, not a class.
 const DEFAULT_SECTIONS: readonly ('toolbar' | 'files' | 'graph')[] = ['toolbar', 'files', 'graph']
 
+const noop = () => {}
+
 export function Sidebar(props: {
     visible: boolean
     graphCollapsed: boolean
     graphSlotRef: (el: HTMLDivElement) => void
     toolbar: JSX.Element
     tree: JSX.Element
+    /** Opens a vault path from a mod widget's HTML. App passes its tab opener; absent: no-op. */
+    onOpenFile?: (path: string) => void
     /** Which window edge the column sits against. Default 'left'. */
     side?: 'left' | 'right'
     /** Already normalized (known ids, unique). Render order top to bottom; absent id = not rendered. */
@@ -76,6 +82,19 @@ export function Sidebar(props: {
                                 above it named the obvious and cost a full 36px band. Removed 2026-08-28
                                 at the user's request. The graph section lost its "GRAPH" eyebrow too. */}
                             <div class={styles['sidebar-files']}>{props.tree}</div>
+                            {/* Mod widgets sit directly after the file tree; nothing when none. */}
+                            <Show when={modContributions().widgets.length > 0}>
+                                <ModWidgets
+                                    widgets={modContributions().widgets}
+                                    source={modViewSource()}
+                                    networkFor={id =>
+                                        modList()
+                                            .find(m => m.id === id)
+                                            ?.permissions.includes('network') ?? false
+                                    }
+                                    onOpen={props.onOpenFile ?? noop}
+                                />
+                            </Show>
                         </Match>
                         <Match when={id === 'graph'}>
                             <div

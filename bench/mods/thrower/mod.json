@@ -1,0 +1,9 @@
+{
+    "id": "thrower",
+    "name": "Thrower",
+    "description": "Throws when its command runs",
+    "version": "1.0.0",
+    "entry": "index.js",
+    "permissions": [],
+    "adds": { "commands": [{ "id": "go", "label": "go" }] }
+}

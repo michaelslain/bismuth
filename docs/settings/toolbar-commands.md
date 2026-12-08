@@ -29,7 +29,7 @@ toolbar:
 
 | Field | Meaning |
 |---|---|
-| `command` | One command id, or `daily-note:<id>` for a daily-note type. |
+| `command` | One command id, `daily-note:<id>` for a daily-note type, or `mod:<mod>:<command>` for a command of a mod. |
 | `commands` | A list of ids; the button runs the first one that resolves. |
 | `icon` | An icon name (any Phosphor icon) or an emoji. Required. |
 | `tooltip` | Hover text. Defaults to the command's label. A command with a keybinding also shows its shortcut there ([hover hints](keybindings.md#see-a-buttons-shortcut-by-hovering-it)). |
@@ -46,7 +46,8 @@ Use `command` or `commands`, not both. If both are present and `commands` is non
 - A button without an `icon` disappears. An item missing a non-empty `icon`, or missing both `command` and `commands`, is dropped when settings load, with no error. An explicit empty list `[]` is honoured and gives an empty bar.
 - The button icon is yours. It replaces the command's default icon on that button.
 - `open-inbox` hides while the daemon is off. It also carries a badge with the due count.
-- An unknown id fails lint. Lint accepts any catalog id and any `daily-note:`-prefixed value, and reports others with the nearest matches. Whether a `daily-note:<id>` exists is only known when the app runs.
+- A `mod:<mod>:<command>` id names a command of a [mod](../guides/mods.md) that is on; it does nothing while the mod is off. `open-mods` (`Open mods`) opens the mods page.
+- An unknown id fails lint. Lint accepts any catalog id and any `daily-note:`- or `mod:`-prefixed value, and reports others with the nearest matches. Whether a `daily-note:<id>` exists is only known when the app runs.
 
 ## Daily-note commands
 
@@ -82,6 +83,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `history-forward` | Forward | `ArrowRight` |  |
 | `open-graph` | Open graph view | `Share2` |  |
 | `open-daemon` | Open daemon | `Bot` |  |
+| `open-mods` | Open mods | `Wrench` |  |
 | `open-inbox` | Open daemon inbox | `Inbox` |  |
 | `give-feedback` | Give feedback… | `Megaphone` |  |
 | `search` | Search | `Search` |  |
@@ -208,7 +210,7 @@ Notes on individual commands:
 ## How it works
 
 `COMMAND_CATALOG` is an ordered list of `CommandSpec` (`id`, `label`, `icon`, optional `interactive`) in `core/src/commands.ts`, with no frontend imports.
-`COMMAND_IDS` is derived from it, and the schema uses that list for the `toolbar.command`, `tabBar.command` and `statusBar.command` enums, with `allowPrefixes: ['daily-note:']`.
+`COMMAND_IDS` is derived from it, and the schema uses that list for the `toolbar.command`, `tabBar.command` and `statusBar.command` enums, with `allowPrefixes: ['daily-note:', 'mod:']`.
 `core/test/commands.test.ts` asserts that ids are unique and that every command has a label and an icon.
 
 `bindCommands(handlers, dailyNotes)` in `app/src/commands.ts` turns the catalog into a `Map<string, BoundCommand>`.

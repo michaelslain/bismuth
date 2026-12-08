@@ -7,6 +7,7 @@
 import { parse } from 'yaml'
 import { COMMAND_IDS, UI_CONTROL_BLOCKLIST } from '../commands'
 import { isRecord } from '../isRecord'
+import { parseModCommandId } from '../mods/types'
 import type {
     ButtonAction,
     ButtonBlock,
@@ -181,7 +182,8 @@ function parseEntry(entry: unknown): ButtonSpec | string {
         if (typeof id !== 'string' || !id.trim()) return 'command must be text'
         if (UI_CONTROL_BLOCKLIST.includes(id))
             return `${id} can't run from a button`
-        if (!COMMAND_IDS.includes(id)) return `unknown command ${id}`
+        if (!COMMAND_IDS.includes(id) && !parseModCommandId(id))
+            return `unknown command ${id}`
         action = { type: 'command', id }
     }
     return { label: label.trim(), kind, action }

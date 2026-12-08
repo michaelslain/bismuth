@@ -1,0 +1,45 @@
+/* app/src/mods/ModRow.module.css: ModRow.tsx is the ONLY importer. One mod as a row of the page's
+   list grid: `subgrid` takes ModsPage's columns (box, name, words, actions), so every row's name and
+   words start at one x down the list. The app's list row height, no fill and no rule between rows. */
+.row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    height: calc(var(--row-h) + 2 * var(--sp-1));
+    min-width: 0;
+    cursor: pointer;
+}
+.row:focus-visible {
+    outline: none;
+}
+.row:focus-visible .name {
+    text-decoration: underline;
+    text-underline-offset: var(--sp-1);
+}
+.cell {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.trouble {
+    display: none;
+}
+/* A broken mod says why only when asked: hover or keyboard focus swaps its words for the reason. */
+.broken:hover .description,
+.broken:focus-visible .description {
+    display: none;
+}
+.broken:hover .trouble,
+.broken:focus-visible .trouble {
+    display: inline;
+}
+/* [ open ] holds its track at rest (no layout shift) and shows on hover or when focus is inside. */
+.actions {
+    visibility: hidden;
+}
+.row:hover .actions,
+.row:focus-within .actions {
+    visibility: visible;
+}

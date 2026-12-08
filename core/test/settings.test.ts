@@ -935,6 +935,23 @@ describe('toolbar serialization', () => {
         ])
     })
 
+    it('a mod command id in the toolbar survives reconcileSettings unchanged', async () => {
+        const vault = freshVault()
+        const yaml = [
+            'toolbar:',
+            '  - command: mod:good:hello',
+            '    icon: Plus',
+            '',
+        ].join('\n')
+        await Bun.write(join(vault, SETTINGS_FILE), yaml)
+        await reconcileSettings(vault)
+        expect(await Bun.file(join(vault, SETTINGS_FILE)).text()).toContain(
+            'command: mod:good:hello',
+        )
+        const out = await serializeSettingsForFrontend(vault)
+        expect(out.toolbar).toEqual([{ command: 'mod:good:hello', icon: 'Plus' }])
+    })
+
     it('honors an explicit empty toolbar', async () => {
         const vault = freshVault()
         await Bun.write(join(vault, SETTINGS_FILE), 'toolbar: []\n')

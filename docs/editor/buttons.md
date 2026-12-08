@@ -35,7 +35,7 @@ A `prompt` button starts a fresh background session on the daemon, the way an ap
 
 A `send` button sends its text as your next message. In a chat reply the text goes into that same conversation, and it queues like a follow-up while a reply is still streaming. In a note it opens the quick-ask popover at the button's line and sends the text as the first message.
 
-A `command` button runs the app command with that id from the command catalog; the ids are listed in [toolbar commands](../settings/toolbar-commands.md). Commands that open windows, update the app or start a chat (`new-window`, `open-folder`, `update-app`, `daemon-update`, `new-claude-chat`, `quick-ask`) are refused, and the fence reads as invalid.
+A `command` button runs the app command with that id from the command catalog; the ids are listed in [toolbar commands](../settings/toolbar-commands.md). A `mod:<mod>:<command>` id names a command of a [mod](../guides/mods.md) that is on, and does nothing while the mod is off. Commands that open windows, update the app or start a chat (`new-window`, `open-folder`, `update-app`, `daemon-update`, `new-claude-chat`, `quick-ask`) are refused, and the fence reads as invalid.
 
 ## Where buttons work
 

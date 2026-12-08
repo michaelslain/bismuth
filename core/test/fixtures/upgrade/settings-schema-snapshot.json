@@ -3459,6 +3459,15 @@
     "max": null,
     "required": false
   },
+  "mods": {
+    "type": {
+      "kind": "object"
+    },
+    "default": {},
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "properties": {
     "type": {
       "kind": "object"

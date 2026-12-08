@@ -152,7 +152,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 |---|---|---|---|
 | `app windows` | `[--api <url>]` | Lists open windows: id, label, active tab, tab count. | yes |
 | `app tabs` | `[--window <id>]` | Lists the open tabs and panes in a window. A pane showing a PDF or image carries `preview`: `page`, `pageCount`, `zoom` (1 is fit width) and `mode`. | yes |
-| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
+| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
 | `app close` | `<tabId> [--window <id>]` | Closes a tab. | yes |
 | `app focus` | `<tabId> [--window <id>]` | Activates a tab. | yes |
 | `app rename` | `<tabId> <name> [--window <id>]` | Sets a custom tab label. | yes |
@@ -162,7 +162,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 | `app scroll` | `[<tabId>] [--pane <leafId>] [--by <px> \| --pages <n> \| --to top\|bottom\|<0-1>] [--window <id>]` | Scrolls a pane in the active tab and prints its position; no motion flag only reads it. | yes |
 | `app zoom` | `[<tabId>] [--pane <leafId>] [--in \| --out \| --fit \| --to <pct>] [--window <id>]` | Zooms the PDF or image preview in a pane of the active tab and prints its page, page count, zoom and reading mode; no motion flag only reads them. `--in` and `--out` step by 1.2, `--to 150` is 150%, `--fit` is fit width (100%). | yes |
 | `app run` | `<commandId> [--window <id>]` | Runs a UI command by id. Chat and heavyweight commands are blocked. | yes |
-| `app commands` | none | Lists the ids `app run` accepts. | no |
+| `app commands` | `[--vault <dir>]` | Lists the ids `app run` accepts, then `mod:<mod>:<command>` for every command and `mod:<mod>:<page>` for every page of a mod that is on in the vault. | no |
 
 The same commands are reachable from the MCP server, covered in [app control](../mcp/app-control.md).
 
@@ -790,6 +790,19 @@ A line number below 1 or past the end fails.
 A line whose date cannot round-trip (such as `2026-02-30`) is rewritten with the date left as description text and listed under `flagged`.
 `--dry-run` reports without writing.
 The app also runs this once when it first opens a vault.
+
+## mod
+
+Manages the personal mods in `<vault>/.mods/<id>/`. Writing one is covered in [write a mod](../guides/mods.md). The commands run on files, so they work without the app; a running app loads or unloads the mod when `.settings` changes.
+
+| Command | Arguments and flags | What it does | Server |
+|---|---|---|---|
+| `mod list` | `[--vault <dir>]` | Lists every mod sorted by id as JSON: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state` (`on`, `off`, `crashed` or `invalid`), `problems`, `lastFault`, `permissions` and `adds`. | no |
+| `mod check` | `<id> [--vault <dir>]` | Validates `mod.json` and the entry file and prints `{ id, valid, problems }`. Exits `1` when there are problems. | no |
+| `mod enable` | `<id> [--vault <dir>]` | Sets `mods.<id>: true` in `.settings`, clears the mod's recorded fault and prints its entry. An invalid mod prints its problems and exits `1`; so does a `.settings` that cannot be edited. | no |
+| `mod disable` | `<id> [--vault <dir>]` | Sets `mods.<id>: false` and prints the entry. | no |
+
+An id with no folder in `.mods/` exits `1` with `no mod named <id> in .mods/`.
 
 ## theme
 

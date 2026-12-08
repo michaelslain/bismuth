@@ -51,6 +51,10 @@ export function serializeSettingsFromText(
                 readFolderIconsFrom(data)
             continue
         }
+        if (section === 'mods') {
+            ;(out as Record<string, unknown>).mods = readModsFrom(data)
+            continue
+        }
         if (section === 'folderVisibility') {
             ;(out as Record<string, unknown>).folderVisibility =
                 readFolderVisibilityFrom(data)
@@ -271,6 +275,19 @@ function readStringMapFrom<V extends string>(
             const entry = accept(k, v)
             if (entry) out[entry[0]] = entry[1]
         }
+    }
+    return out
+}
+
+/** Pull a clean `{modId: boolean}` map out of parsed settings data, dropping non-boolean values. */
+export function readModsFrom(
+    data: Record<string, unknown>,
+): Record<string, boolean> {
+    const raw = data.mods
+    const out: Record<string, boolean> = {}
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        for (const [k, v] of Object.entries(raw as Record<string, unknown>))
+            if (typeof v === 'boolean') out[k] = v
     }
     return out
 }

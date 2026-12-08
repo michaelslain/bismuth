@@ -629,6 +629,18 @@ chatVisibility:
 
 ---
 
+## `mods`
+
+A map from a mod id to `true` or `false`. A mod runs only while its id is `true`; a mod not listed is off, and an id that names no mod is ignored. The mods page and `bismuth mod enable` write this map.
+
+```yaml
+mods:
+  quick-capture: true
+  word-count: false
+```
+
+---
+
 ## `toolbar`
 
 The buttons in the sidebar header, in order. Each button runs a command. [Toolbar and commands](toolbar-commands.md) lists the command ids and explains how a button resolves.

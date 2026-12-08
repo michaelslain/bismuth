@@ -1,0 +1,19 @@
+/* app/src/mods/ModPage.module.css: the pane. View bar on top, the frame fills the rest. */
+.mod-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.body {
+    flex: 1;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 0 var(--sp-5);
+    background: var(--bg);
+}
+
+.off {
+    padding: var(--sp-5) 0;
+}

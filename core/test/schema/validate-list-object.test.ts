@@ -116,3 +116,17 @@ describe('toolbar setting', () => {
         expect(diags.some(d => d.severity === 'error')).toBe(false)
     })
 })
+
+test('an open map checks prototype-chain names like constructor as ordinary keys', () => {
+    const t: PropertyType = {
+        kind: 'object',
+        fields: { known: { type: 'string' } },
+        values: 'number',
+    }
+    for (const key of ['constructor', 'toString']) {
+        const d = validateValue(t, { [key]: 'nope' })
+        expect(d).not.toBeNull()
+        expect(d!.path).toEqual([key])
+    }
+    expect(validateValue(t, { known: 'x' })).toBeNull()
+})

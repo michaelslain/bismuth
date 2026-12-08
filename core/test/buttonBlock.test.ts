@@ -155,3 +155,12 @@ test('an unclosed fence is not reported and an empty fence has an empty body', (
     expect(scanButtonFences('```button\nlabel: a')).toEqual([])
     expect(scanButtonFences('```button\n```')[0]!.body).toBe('')
 })
+
+test('a mod command id is accepted and a malformed one is unknown', () => {
+    const ok = parseButtonBlock('label: add\ncommand: mod:quick-capture:add')
+    expect(ok.error).toBeNull()
+    expect(ok.buttons).toHaveLength(1)
+    expect(parseButtonBlock('label: x\ncommand: mod:Bad Id:x').error).toBe(
+        'unknown command mod:Bad Id:x',
+    )
+})

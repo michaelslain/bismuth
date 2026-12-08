@@ -35,6 +35,7 @@ test('SETTINGS_SCHEMA nests the app sections, calendar, ui, server, folderIcons 
             'layout',
             'localModel',
             'mcp',
+            'mods',
             'properties',
             'reader',
             'schemas',
@@ -466,6 +467,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
             'layout',
             'localModel',
             'mcp',
+            'mods',
             'properties',
             'reader',
             'schemas',
@@ -502,4 +504,22 @@ test('DEFAULTS round-trips clean through validateDocument in settings mode', () 
     })
     const blocking = diags.filter(d => d.severity === 'error')
     expect(blocking).toEqual([])
+})
+
+test('mods is an open map of booleans and mod command ids pass the command enums', () => {
+    const ok = validateDocument(
+        {
+            mods: { 'quick-capture': true, 'word-count': false },
+            toolbar: [{ command: 'mod:quick-capture:add', icon: 'plus' }],
+        },
+        SETTINGS_SCHEMA,
+        { mode: 'settings' },
+    )
+    expect(ok).toEqual([])
+    const bad = validateDocument({ mods: { x: 'yes' } }, SETTINGS_SCHEMA, {
+        mode: 'settings',
+    })
+    expect(bad).toHaveLength(1)
+    expect(bad[0]!.path).toEqual(['mods', 'x'])
+    expect(DEFAULTS.mods).toEqual({})
 })

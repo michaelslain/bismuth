@@ -161,6 +161,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/obsidianImport/` | The Obsidian importer behind `bismuth import obsidian`: one pure step per area (settings, tags, links, bases, tasks, flashcards, scan) over the vault's text, plus the report; `cli/src/obsidianImport.ts` does the copy, writes and validation | `types.ts`, `bases.ts` |
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
 | `core/src/theme/` | Theme tokens, the design-token registry, custom themes, font families | `tokens.ts`, `designTokens.ts` |
+| `core/src/mods/` | Personal mods: the manifest format and protocol types, manifest validation, the store over `.mods/` and its fault record, the network proxy | `types.ts`, `modStore.ts` |
 | `core/src/srs/` | Flashcards: SM-2 scheduler, markdown card parser, row cards | `scheduler.ts` |
 | `core/src/drawing/` | The `.draw` document model, geometry, 2D rendering, export, ink codec | `model.ts` |
 | `core/src/gcal/` | Google Calendar sync: OAuth, client, mapping, sync loop | `sync.ts` |
@@ -209,6 +210,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `calendar/` | Calendar state, `EventStore`, and the calendar and task-calendar components | `state.ts` |
 | `graph/` | The ASCII graph renderer, camera, layers and label selection | `graphRenderer.ts` |
 | `chat/` | The chat UI and `chatSessions.ts`, the registry that keeps each chat's socket and transcript alive | `chatSessions.ts` |
+| `mods/` | The mod runtime: one Web Worker per mod with a watchdog, the permission-gated host API, the frame that draws a mod's pages and widgets, and the mods page | `modRuntime.ts` |
 | `quickAsk/` | The `Mod+K` popover: the chat in a popover beside the caret or at the pane top, one resumable conversation per note, with apply | `QuickAskHost.tsx` |
 | `daemon/` | The daemon page, its docked chat, inbox, crons and processes | `DaemonPageHost.tsx` |
 | `feedback/` | The feedback page: the draft form and the daemon interview | `FeedbackPageHost.tsx` |
@@ -240,7 +242,7 @@ Component files are PascalCase with a colocated `.module.css` and `.stories.tsx`
 
 ## Where do the agent guides live?
 
-The guides an agent reads before a task are plain pages in `docs/`: `docs/bases/authoring.md` with `docs/bases/authoring/<kind>.md` for Bases, `docs/guides/converting-*` for vault conversion, and `docs/guides/custom-themes.md` for themes.
+The guides an agent reads before a task are plain pages in `docs/`: `docs/bases/authoring.md` with `docs/bases/authoring/<kind>.md` for Bases, `docs/guides/converting-*` for vault conversion, `docs/guides/custom-themes.md` for themes, and `docs/guides/mods.md` for mods.
 The trigger to read one is `SERVER_INSTRUCTIONS` in `mcp/src/instructions.ts`, which every MCP client receives before its first tool call; a new guide is a docs page plus one line there.
 `core/test/guides.test.ts` and `cli/test/guideCommands.test.ts` keep the guides honest, as [Testing](testing.md#which-guard-tests-fail-when-a-change-is-incomplete) lists.
 

@@ -20,6 +20,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
     copyFileSync,
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -192,6 +193,9 @@ async function main(): Promise<void> {
         ].join('\n'),
     )
     writeFileSync(join(vault, 'Sheet.sheet'), '')
+    // A mod surface: word-count, switched on, so its worker, frame and view run under the policy.
+    cpSync(join(ROOT, 'bench', 'mods', 'word-count'), join(vault, '.mods', 'word-count'), { recursive: true })
+    writeFileSync(join(vault, '.settings'), 'mods:\n  word-count: true\n')
 
     const token = randomBytes(32).toString('hex')
     const coreProc: ChildProcess = spawn(
@@ -244,13 +248,21 @@ async function main(): Promise<void> {
     const chrome = await launchChrome({ label: 'csp', width: 1500, height: 950 })
     cleanups.push(() => chrome.close())
     const violations = new Map<string, string>()
+    let frameSessions = 0
     const pageErrors: string[] = [] // console errors and uncaught exceptions: context, never a verdict
     const record = (key: string, text: string) => {
         if (!violations.has(key)) violations.set(key, text)
     }
     chrome.ws.addEventListener('message', e => {
         const m = JSON.parse(String(e.data))
-        if (m.method === 'Log.entryAdded') {
+        if (m.method === 'Target.attachedToTarget') {
+            // a sandboxed iframe (a mod frame) and a worker (a mod's code) are their own targets:
+            // enable their logs so their violations count too
+            const type = m.params.targetInfo?.type
+            if (type === 'iframe' || type === 'worker') {
+                chrome.ws.send(JSON.stringify({ id: 900000 + frameSessions++, sessionId: m.params.sessionId, method: 'Log.enable' }))
+            }
+        } else if (m.method === 'Log.entryAdded') {
             const t: string = (m.params.entry.text ?? '').replace(/data:[^'"\s]{40,}/g, 'data:…')
             if (/Content Security Policy|Refused to/i.test(t)) record('log:' + t.slice(0, 200), t)
         } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
@@ -262,6 +274,7 @@ async function main(): Promise<void> {
         }
     })
     await chrome.page('Log.enable')
+    await chrome.page('Target.setAutoAttach', { autoAttach: true, flatten: true, waitForDebuggerOnStart: false })
     await chrome.page('Page.enable')
     await chrome.page('Page.addScriptToEvaluateOnNewDocument', {
         // What Tauri's initialization script sets in the app, plus the violation collector.
@@ -298,6 +311,12 @@ async function main(): Promise<void> {
         { name: 'graph', open: '::graph', mounted: 'canvas', settleMs: 4000 },
         { name: 'export', open: '::export:other.md', mounted: '[class*=export-pdf] canvas, [class*=export-frame], [data-export-sheet]', settleMs: 6000 },
         { name: 'daemon', open: '::daemon', mounted: '#root *' },
+        {
+            name: 'mod page',
+            open: '::mod:word-count:today',
+            mounted: 'iframe[data-testid="mod-frame"][data-booted="true"]',
+            settleMs: 3000,
+        },
     ]
     const results: Array<{ name: string; mounted: boolean; note: string }> = []
     if (!booted) results.push({ name: 'shell', mounted: false, note: 'app never left the boot splash' })

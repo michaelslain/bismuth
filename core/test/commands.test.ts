@@ -178,3 +178,15 @@ describe('interactive commands', () => {
 test('the daemon graph mode is gone from the command catalog', () => {
     expect(COMMAND_CATALOG.some(c => c.id === 'graph-daemon')).toBe(false)
 })
+
+describe('mod command ids', () => {
+    it('allows a well-formed mod command through app control', () => {
+        expect(isUiControlAllowed('mod:quick-capture:add')).toBe(true)
+    })
+    it('refuses a malformed mod command id', () => {
+        expect(isUiControlAllowed('mod:Bad:x')).toBe(false)
+    })
+    it('lists open-mods in the catalog', () => {
+        expect(commandLabel('open-mods')).toBe('Open mods')
+    })
+})

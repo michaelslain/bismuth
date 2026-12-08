@@ -48,6 +48,10 @@ import { keybindingForCommand } from './commandKeybindings'
 import { bindCommands, resolveButtonCommands, type GraphMode } from './commands'
 import { BASE_VIEW_KINDS } from './baseViews'
 import { settings, setSettings, settingsHydrated } from './settings'
+import { MODS_TAB } from '../../core/src/mods/types'
+import { bootMods } from './mods/bootMods'
+import { modContributions, modViewSource } from './mods/modHost'
+import { modCommandTarget } from './mods/modCommandTarget'
 import { customThemesLoaded } from './customThemes'
 import { settingsToCssVars, setCssVars } from './settingsCssVars'
 import { matchesKeybinding, toMenuAccelerator } from './keybindings'
@@ -1432,6 +1436,12 @@ export default function App() {
     // page, so the inbox toast's "Review", the status-bar inbox readout and `open-inbox` land here.
     const openDaemon = () => openTool(DAEMON_TAB)
     const openFeedback = () => openTool(FEEDBACK_TAB)
+    const openMods = () => openTool(MODS_TAB)
+    const runModCommand = (id: string) => {
+        const target = modCommandTarget(modContributions().pages, id)
+        if ('open' in target) openTool(target.open)
+        else modViewSource()?.run(target.run)
+    }
     // Deduped (inflight.ts): mount, the SSE-triggered refresh and the poll interval below can all
     // want a /daemon/pages round trip within the same tick at boot — share one in-flight request.
     const refreshInbox = dedupeInflight(() => refreshDaemonPages(openDaemon))
@@ -1559,6 +1569,8 @@ export default function App() {
                 openGraph,
                 openDaemon,
                 openFeedback,
+                openMods,
+                runModCommand,
                 setMode,
                 toggleGraphLocal,
                 graphLocalOn: graphLocal,
@@ -1607,7 +1619,22 @@ export default function App() {
                 zoomReset,
             },
             settings.dailyNotes,
+            modContributions().commands,
         )
+
+    // Boot the mod runtime once the real settings are in (which mods are on lives in `.settings`).
+    let modsBooted = false
+    createEffect(() => {
+        if (modsBooted || !settingsHydrated()) return
+        modsBooted = true
+        const rt = bootMods({
+            runAppCommand: id => {
+                if (!UI_CONTROL_BLOCKLIST.includes(id)) void commands().get(id)?.action()
+            },
+            openPath: openFile,
+        })
+        onCleanup(() => rt.dispose())
+    })
 
     // Native macOS menu bar (Tauri only) — the "File" menu and friends, wired to the same
     // command handlers as the palette so both surfaces stay in sync. No-op in the browser.
@@ -2972,6 +2999,9 @@ export default function App() {
      *  The RENDERING half of this lives in shell/CommandButton.tsx, which knows nothing about
      *  commands, the daemon, or the inbox — this wrapper does all the resolution and hands it
      *  plain props. */
+    // The toolbar controls the `on` mods declare for one bar, drawn after the user's own buttons.
+    const modToolbar = (bar: 'sidebar' | 'tab-rail') =>
+        modContributions().toolbar.filter(t => t.bar === bar)
     function ToolbarButton(props2: {
         btn: {
             command?: string
@@ -3188,6 +3218,7 @@ export default function App() {
             }
             sidebar={
                 <Sidebar
+                    onOpenFile={openFile}
                     visible={sidebarVisible()}
                     side={sidebarSide()}
                     sections={sidebarSections()}
@@ -3196,9 +3227,14 @@ export default function App() {
                         sidebarSlot = el
                     }}
                     toolbar={
-                        <For each={settings.toolbar}>
-                            {btn => <ToolbarButton btn={btn} />}
-                        </For>
+                        <>
+                            <For each={settings.toolbar}>
+                                {btn => <ToolbarButton btn={btn} />}
+                            </For>
+                            <For each={modToolbar('sidebar')}>
+                                {t => <ToolbarButton btn={t} />}
+                            </For>
+                        </>
                     }
                     tree={
                         <FileTree
@@ -3393,9 +3429,14 @@ export default function App() {
                         }
                         actions={
                             /* Same settings-driven action set as the horizontal strip (tabBar: in .settings). */
-                            <For each={settings.tabBar}>
-                                {btn => <ToolbarButton btn={btn} />}
-                            </For>
+                            <>
+                                <For each={settings.tabBar}>
+                                    {btn => <ToolbarButton btn={btn} />}
+                                </For>
+                                <For each={modToolbar('tab-rail')}>
+                                    {t => <ToolbarButton btn={t} />}
+                                </For>
+                            </>
                         }
                     >
                         <Index each={tabs()}>

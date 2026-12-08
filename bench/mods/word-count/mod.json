@@ -1,0 +1,12 @@
+{
+    "id": "word-count",
+    "name": "Word count",
+    "description": "Lists the notes edited today with their word counts",
+    "version": "1.0.0",
+    "entry": "index.js",
+    "permissions": ["notes:read"],
+    "adds": {
+        "pages": [{ "id": "today", "title": "today" }],
+        "widgets": [{ "id": "total", "title": "words", "rows": 4 }]
+    }
+}

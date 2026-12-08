@@ -25,6 +25,8 @@ const PreviewView = lazy(() =>
 const DaemonPageHost = lazy(() => import('./daemon/DaemonPageHost'))
 // The feedback page (app/src/feedback/). Lazy, like the daemon page.
 const FeedbackPageHost = lazy(() => import('./feedback/FeedbackPageHost'))
+// The mods page (app/src/mods/). Lazy, like the daemon page.
+const ModsPageHost = lazy(() => import('./mods/ModsPageHost'))
 // The chat tab. Lazy: it pulls in the shared markdown renderer (marked + KaTeX). Rendered INLINE —
 // unmounting it on a tab/pane switch is harmless, because the chat's session (WS, transcript,
 // draft, streaming turn) lives in the registry App retains (chat/chatSessions.ts), not in the view.
@@ -48,8 +50,14 @@ import {
     ANNOTATE_PREFIX,
     DAEMON_TAB,
     FEEDBACK_TAB,
+    MODS_TAB,
+    MOD_PAGE_PREFIX,
     isSentinel,
 } from './tabIds'
+import ModPage from './mods/ModPage'
+import { offModPage } from './mods/offModPage'
+import { modContributions, modList, modViewSource } from './mods/modHost'
+import { parseModPageContentId } from '../../core/src/mods/types'
 import { isPreviewPath } from './preview/previewKind'
 // PaneContent owns its own fallback rules (`.export-fallback`, mirroring ExportView's `.exp` +
 // `.exp-body` shape) rather than importing ExportView.module.css — that would make ExportView.module.css's
@@ -127,6 +135,28 @@ export function PaneContent(props: {
                         tagNames={props.tagNames}
                     />
                 </PaneSuspense>
+            </Match>
+            <Match when={props.path === MODS_TAB}>
+                <PaneSuspense>
+                    <ModsPageHost onOpen={props.onOpen} />
+                </PaneSuspense>
+            </Match>
+            {/* A mod page. A restored tab whose mod is off finds no page: ModPage draws the off line. */}
+            <Match when={props.path.startsWith(MOD_PAGE_PREFIX)}>
+                <ModPage
+                    page={
+                        modContributions().pages.find(p => p.contentId === props.path) ??
+                        offModPage(modList(), props.path)
+                    }
+                    contentId={props.path}
+                    source={modViewSource()}
+                    network={
+                        modList()
+                            .find(m => m.id === parseModPageContentId(props.path)?.modId)
+                            ?.permissions.includes('network') ?? false
+                    }
+                    onOpen={props.onOpen}
+                />
             </Match>
             <Match when={props.path === GRAPH_TAB}>
                 {/* Graph panes show a transparent placeholder. The real WebGL graph lives in

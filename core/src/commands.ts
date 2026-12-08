@@ -3,6 +3,7 @@
 // Lives in core (no frontend imports) so the settings schema can derive the
 // `toolbar.command` enum from it, and the frontend can bind each id to an
 // action (see app/src/commands.ts). Single source of truth for command ids.
+import { parseModCommandId } from './mods/types'
 
 export interface CommandSpec {
     /** Stable id referenced by `.settings`'s `toolbar` entries and the palette. */
@@ -30,6 +31,7 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'history-forward', label: 'Forward', icon: 'ArrowRight' },
     { id: 'open-graph', label: 'Open graph view', icon: 'Share2' },
     { id: 'open-daemon', label: 'Open daemon', icon: 'Bot' },
+    { id: 'open-mods', label: 'Open mods', icon: 'Wrench' },
     { id: 'open-inbox', label: 'Open daemon inbox', icon: 'Inbox' },
     { id: 'give-feedback', label: 'Give feedback…', icon: 'Megaphone' },
     { id: 'open-folder', label: 'Open folder…', icon: 'FolderOpen' },
@@ -180,6 +182,7 @@ export const UI_CONTROL_BLOCKLIST: string[] = [
 
 /** True if a command id may be run via app control (in the catalog and not blocklisted). */
 export function isUiControlAllowed(id: string): boolean {
+    if (parseModCommandId(id)) return true
     return COMMAND_IDS.includes(id) && !UI_CONTROL_BLOCKLIST.includes(id)
 }
 

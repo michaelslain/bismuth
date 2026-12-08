@@ -4,6 +4,7 @@
 // the returned map: the catalog says what each command is, the binding says what
 // it does. App passes its handlers in once.
 import { COMMAND_CATALOG } from '../../core/src/commands'
+import type { ModCommandContribution } from '../../core/src/mods/types'
 import type { DailyNoteConfig } from '../../core/src/dailyNote'
 import { addCommentInLastEditor } from './editor/comments'
 
@@ -37,6 +38,10 @@ export interface CommandHandlers {
     // own tab. The inbox folded into that page, so `open-inbox` routes here too.
     openDaemon: () => void
     openFeedback: () => void
+    // Open the mods page (`::mods`) as its own tab.
+    openMods: () => void
+    // Run one mod command by its full `mod:<mod>:<id>`; a mod that is off runs nothing.
+    runModCommand: (id: string) => void
     setMode: (mode: GraphMode) => void
     openDailyNote: (id: string) => void
     equalizePanes: () => void
@@ -139,6 +144,7 @@ export interface BoundCommand {
 export function bindCommands(
     h: CommandHandlers,
     dailyNotes: DailyNoteConfig[] = [],
+    modCommands: ModCommandContribution[] = [],
 ): Map<string, BoundCommand> {
     // Value type allows `undefined` so a catalog id with no entry below is skipped defensively by
     // the loop's `if (!action) continue` (e.g. a new COMMAND_CATALOG id landing before its binding).
@@ -154,6 +160,7 @@ export function bindCommands(
         'open-daemon': h.openDaemon,
         'open-inbox': h.openDaemon,
         'give-feedback': h.openFeedback,
+        'open-mods': h.openMods,
         'open-folder': h.openFolder,
         'new-window': h.newWindow,
         'create-menu': h.openCreateMenu,
@@ -235,6 +242,16 @@ export function bindCommands(
             label: `Create Daily Note: ${dn.label || dn.id}`,
             icon: dn.icon || 'Calendar',
             action: () => h.openDailyNote(dn.id),
+        })
+    }
+    // Commands the `on` mods declare. Published by the mod runtime, so a mod that is off or
+    // crashed has no entry and its id resolves to nothing, like any unknown id.
+    for (const mc of modCommands) {
+        map.set(mc.id, {
+            id: mc.id,
+            label: mc.label,
+            icon: mc.icon,
+            action: () => h.runModCommand(mc.id),
         })
     }
     return map

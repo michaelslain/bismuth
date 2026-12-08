@@ -6,6 +6,7 @@ import {
     isHidden,
     isWatchIgnored,
     isSystemFolderPath,
+    isModPath,
     skipWatchWalk,
 } from '../watchSkip'
 import { isSettingsPath } from '../changeClassifier'
@@ -43,6 +44,7 @@ export function startWatchers(
                         !isSystemFolderPath(filename) &&
                         !isSettingsPath(filename) &&
                         !isThemePath(filename) &&
+                        !isModPath(filename) &&
                         isWatchIgnored(filename)
                     )
                         return

@@ -28,7 +28,7 @@ The `app` commands need a running app. When none answers they fail with `could n
 | `bismuth app run <commandId> [--window <id>]` | Run a command from the palette's catalog |
 | `bismuth app commands` | List the ids `app run` accepts |
 
-`content` for `app open` is a vault-relative path such as `reading/x.md` or `papers/y.pdf`, or a page by its id: `::graph`, `::daemon` or `::term:<uuid>`. `.settings` opens as text in the editor. An absolute path inside the vault is accepted and opened as its vault-relative path, and a path with no extension that names a note opens that note (`reading/x` opens `reading/x.md`). `app open` picks its pane in this order:
+`content` for `app open` is a vault-relative path such as `reading/x.md` or `papers/y.pdf`, or a page by its id: `::graph`, `::daemon`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`. `.settings` opens as text in the editor. An absolute path inside the vault is accepted and opened as its vault-relative path, and a path with no extension that names a note opens that note (`reading/x` opens `reading/x.md`). `app open` picks its pane in this order:
 
 - `--pane <leafId>` (a pane id from `app tabs`, in any tab) shows the file in that pane, replacing what it showed, and makes that tab active.
 - Otherwise, when the active tab's focused pane is empty, as right after `app run split-right`, the file fills it.

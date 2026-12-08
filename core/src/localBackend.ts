@@ -10,7 +10,7 @@
 // search, settings, themes) and content-only writes (file, set/delete-property,
 // row update/delete, tasks/toggle, cards/review, replace). NOT YET COVERED
 // (throw NOT_SUPPORTED): structural fs ops (create/move/delete/restore),
-// folder-icon + set-setting (settings.yaml writer), asset upload, backup/git,
+// folder-icon + set-setting + mods/switch (settings.yaml writer), mods/fetch (no server), asset upload, backup/git,
 // open-folder — these need FileAccess extended with create/move/delete + a
 // settings writer, tracked as the next increment. Also NOT_SUPPORTED: the doctor
 // (GET /doctor, POST /doctor/fix — it works on the machine home) and every
@@ -53,6 +53,8 @@ import { searchVault } from './search'
 import { replaceInVault } from './replace'
 import { todayISO } from './dates'
 import { fileBasename } from './pathUtils'
+import { listMods, readModFile, recordFault } from './mods/modStore'
+import { FAULTS_FILE } from './mods/types'
 import { parse as parseYaml } from 'yaml'
 import { AppError } from './error'
 import { normalizeStatusBar } from './statusBarItems'
@@ -579,6 +581,30 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     throw new AppError('ENOENT', 'entry not found', 404)
                 return found
             }
+            // ---- personal mods: listing, a mod's own files and fault reports work in-process; switching
+            // needs a .settings writer and fetch needs a server, so both answer 501 below ----
+            case 'GET /mods':
+                return listMods(vault)
+            case 'GET /mods/file':
+                return readModFile(vault, q('id'), q('path'))
+            case 'POST /mods/fault': {
+                if (
+                    typeof b.id !== 'string' ||
+                    (b.kind !== 'threw' && b.kind !== 'hung') ||
+                    typeof b.message !== 'string' ||
+                    typeof b.during !== 'string'
+                )
+                    throw new AppError('EINVAL', 'id, kind, message and during are required', 400)
+                // Recorded without a settings write: the fault latches the mod off, since a mod loads
+                // only with no fault recorded.
+                const entry = await recordFault(vault, b.id, {
+                    kind: b.kind,
+                    message: b.message,
+                    during: b.during,
+                })
+                emit([FAULTS_FILE])
+                return entry
+            }
             case 'GET /transcribe/job':
                 return null
             case 'POST /transcribe/job': {
@@ -637,6 +663,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'POST /restore':
             case 'POST /create':
             case 'POST /set-setting':
+            case 'POST /mods/switch':
+            case 'POST /mods/fetch':
             case 'POST /folder-icon':
             case 'POST /daily-note':
             case 'POST /backup':
