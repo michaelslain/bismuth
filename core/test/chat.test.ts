@@ -315,7 +315,11 @@ describe('unstreamedAssistantFrames (BUG #19: slash-command output de-dupe)', ()
     test('nothing streamed → emit the assistant text block (the /context case)', () => {
         const msg = asstMsg([{ type: 'text', text: '## Context Usage\n2%' }])
         expect(unstreamedAssistantFrames(msg, 0, 0)).toEqual([
-            { type: 'assistant-text', text: '## Context Usage\n2%' },
+            {
+                type: 'assistant-text',
+                text: '## Context Usage\n2%',
+                start: true,
+            },
         ])
     })
 

@@ -47,8 +47,10 @@ export type ChatFrame =
      *  `images` carries any persisted image attachments as data: URLs so an image(-only) turn
      *  survives replay instead of vanishing. */
     | { type: 'user-message'; text: string; images?: string[] }
-    /** A delta of assistant prose (markdown). Streamed live from `content_block_delta` text deltas. */
-    | { type: 'assistant-text'; text: string }
+    /** A delta of assistant prose (markdown). Streamed live from `content_block_delta` text deltas.
+     *  `start` marks the first delta of a new text block: the transcript opens a new text part for
+     *  it rather than joining it onto the one before, so a block that ends in a code fence closes. */
+    | { type: 'assistant-text'; text: string; start?: true }
     /** A delta of extended-thinking text. Streamed live from `content_block_delta` thinking deltas. */
     | { type: 'thinking'; text: string }
     /** Claude invoked a tool (an assistant `tool_use` content block).

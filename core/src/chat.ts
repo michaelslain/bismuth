@@ -53,6 +53,7 @@ import {
     commandMetaFrom,
     withLocalSlashCommands,
     formatMcpStatus,
+    streamEventFrame,
 } from './chat/translate'
 import { resolveChatOrigin } from './chat/history'
 import { captureToMemory } from './chat/memoryCapture'
@@ -722,6 +723,8 @@ async function drain(session: ChatSession): Promise<void> {
     // tool-loop turn accounts per message.
     let streamedTextLen = 0
     let streamedThinkingLen = 0
+    // Whether the next text delta opens a new text block (see streamEventFrame).
+    const textBlock = { starting: false }
     // The last session_id we told the client about, so we emit a `session` frame only when it's first
     // learned or actually changes (a resume can hand us a new id), not on every message.
     let sentSessionId = session.sessionId
@@ -833,33 +836,12 @@ async function drain(session: ChatSession): Promise<void> {
 
             if (msg.type === 'stream_event') {
                 // Live deltas (only present with includePartialMessages). Prefer these for streaming.
-                const ev = msg.event as {
-                    type?: string
-                    delta?: { type?: string; text?: string; thinking?: string }
-                }
-                if (ev?.type === 'content_block_delta' && ev.delta) {
-                    if (
-                        ev.delta.type === 'text_delta' &&
-                        typeof ev.delta.text === 'string' &&
-                        ev.delta.text.length
-                    ) {
-                        streamedTextLen += ev.delta.text.length
-                        emit(session, {
-                            type: 'assistant-text',
-                            text: ev.delta.text,
-                        })
-                    } else if (
-                        ev.delta.type === 'thinking_delta' &&
-                        typeof ev.delta.thinking === 'string' &&
-                        ev.delta.thinking.length
-                    ) {
-                        streamedThinkingLen += ev.delta.thinking.length
-                        emit(session, {
-                            type: 'thinking',
-                            text: ev.delta.thinking,
-                        })
-                    }
-                }
+                const frame = streamEventFrame(msg.event, textBlock)
+                if (frame?.type === 'assistant-text')
+                    streamedTextLen += frame.text.length
+                else if (frame?.type === 'thinking')
+                    streamedThinkingLen += frame.text.length
+                if (frame) emit(session, frame)
                 continue
             }
 

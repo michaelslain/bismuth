@@ -169,10 +169,13 @@ function appendStream(
     transcript: TurnItem[],
     kind: 'text' | 'thinking',
     text: string,
+    /** The first delta of a new block: never joined onto the part before, so a text block that
+     *  ends in a code fence still closes it. */
+    start = false,
 ): void {
     withAssistant(transcript, a => {
         const tail = a.parts[a.parts.length - 1]
-        if (tail && tail.kind === kind) tail.text += text
+        if (!start && tail && tail.kind === kind) tail.text += text
         // `{ kind, text }` widens `kind` to "text"|"thinking", which isn't assignable to the
         // discriminated AssistantPart union — the cast (sound: it IS a TextPart|ThinkingPart) keeps it
         // a one-liner without the narrowing ternary.
@@ -212,7 +215,7 @@ export function applyChatFrame(
             return true
 
         case 'assistant-text':
-            appendStream(transcript, 'text', frame.text)
+            appendStream(transcript, 'text', frame.text, frame.start === true)
             return true
 
         case 'thinking':

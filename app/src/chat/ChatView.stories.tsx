@@ -366,6 +366,98 @@ export const SlashCommandReply: Story = {
     },
 }
 
+/** A reply whose text block ends in a code block, then a second text block with nothing visible
+ *  between them (an empty thinking block streams no delta), then tool calls. The second block's
+ *  `start` keeps it its own bubble, so the fence closes and the sentence reads as prose. */
+export const CodeBlockThenText: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketChat
+                chatId="story-chat-code-then-text"
+                frames={[
+                    ...SESSION_OPEN,
+                    {
+                        type: 'user-message',
+                        text: 'Make the essay prompt list for the final.',
+                    },
+                    {
+                        type: 'assistant-text',
+                        text: 'The prompt list is saved:\n\n```\nschool/classes/ECON 1/study/Final Essay Prompts.md\n',
+                        start: true,
+                    },
+                    { type: 'assistant-text', text: '```' },
+                    {
+                        type: 'assistant-text',
+                        text: 'The DATA C100 final set is done. ',
+                        start: true,
+                    },
+                    {
+                        type: 'assistant-text',
+                        text: 'Checking the note, the files and a sample of the circled pages.',
+                    },
+                    {
+                        type: 'tool-use',
+                        id: 'b1',
+                        name: 'Bash',
+                        kind: 'execute',
+                        input: {
+                            command: 'ls "school/classes/DATA C100/final"',
+                        },
+                    },
+                    {
+                        type: 'tool-result',
+                        id: 'b1',
+                        content: 'circled-pages.pdf\nfinal-set.md\n',
+                        isError: false,
+                    },
+                    {
+                        type: 'tool-use',
+                        id: 'r1',
+                        name: 'Read',
+                        kind: 'read',
+                        input: {
+                            file_path:
+                                'school/classes/DATA C100/final/final-set.md',
+                        },
+                    },
+                    {
+                        type: 'tool-result',
+                        id: 'r1',
+                        content:
+                            '# DATA C100 final set\n\n1. Bootstrap the median.\n',
+                        isError: false,
+                    },
+                    {
+                        type: 'result',
+                        isError: false,
+                        numTurns: 3,
+                        costUsd: 0.0421,
+                    },
+                    { type: 'done' },
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        // Messages are note views that mount as they near the viewport.
+        const bubbles = await waitFor(() => {
+            const all = [
+                ...canvasElement.querySelectorAll('[data-chat-bubble]'),
+            ]
+            if (!all.some(b => b.textContent?.includes('final set is done')))
+                throw new Error('second text part not rendered yet')
+            return all
+        })
+        // The code block and the sentence after it are two bubbles: the fence closes in the first,
+        // and the sentence reads as prose in the second.
+        const code = bubbles.find(b =>
+            b.textContent?.includes('Final Essay Prompts.md'),
+        )
+        await expect(code).toBeDefined()
+        await expect(code!.textContent).not.toContain('final set is done')
+    },
+}
+
 /** A failed turn: the `error` frame drives ChatView's inline turn-error notice (signal state — the
  *  transcript itself is deliberately untouched by error frames, see chatTranscript.ts's SCOPE
  *  note), so the completed prose above it stays readable instead of being replaced. */

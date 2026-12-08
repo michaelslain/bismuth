@@ -278,7 +278,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | Frame | Meaning |
 |-------|---------|
 | `manifest` | Per-turn `{model, permissionMode, slashCommands, tools, mcpServers, commandDetails?, commandHints?}` from each SDK `init`; drives `/` autocomplete and the MCP-down readout. `commandDetails` and `commandHints` map a command name to its description and argument hint |
-| `assistant-text`, `thinking` | Streamed deltas |
+| `assistant-text`, `thinking` | Streamed deltas; an `assistant-text` with `start: true` opens a new text block, which the transcript renders as its own bubble |
 | `user-message` | A past user turn, sent only during history replay; carries persisted images as `data:` URLs |
 | `tool-use` | `{id, name, kind?, input}`; `name` labels the chip and the optional `kind` (`read`, `edit`, `search`, `execute`, from ACP) picks its icon |
 | `tool-result` | `{id, content, isError}` |
@@ -298,6 +298,8 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 `visibility-refused` carries a count of restricted notes and never their names. `no-binary` names a missing Codex or ACP CLI; the chat session maps all three missing-binary codes to the setup screen.
 
 Assistant prose and thinking stream from `content_block_delta` events (`includePartialMessages: true`). When the final `assistant` message arrives, the loop skips blocks already streamed and emits only its `tool_use` blocks.
+`streamEventFrame` turns each stream event into a frame, and a text block's `content_block_start` marks that block's first delta with `start: true`; history replay marks every text block the same way.
+The transcript joins deltas into the trailing text part only until a `start` arrives, so two text blocks with nothing visible between them (an empty thinking block streams no delta) never merge, and a block ending in a code fence still closes it.
 The single `translateSdkMessage(msg, { live })` function serves both the live loop (`live: true`) and history replay (`live: false`), so a replayed conversation renders like a live one.
 
 ### Private conversations

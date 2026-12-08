@@ -104,6 +104,31 @@ describe('applyChatFrame — streamed assistant prose', () => {
         expect(parts[2]).toEqual({ kind: 'text', text: 'It says hello.' })
     })
 
+    it('starts a NEW text part for a frame marked start, so a closing code fence still closes', () => {
+        // The 12-07 reply: a text block ending in a fence, an empty thinking block (no delta), then the
+        // next text block. Joined, the sentence landed inside the code block.
+        const t: TurnItem[] = []
+        applyChatFrame(t, {
+            type: 'assistant-text',
+            text: 'Path:\n```\nschool/Final Essay Prompts.md\n',
+            start: true,
+        })
+        applyChatFrame(t, { type: 'assistant-text', text: '```' })
+        applyChatFrame(t, {
+            type: 'assistant-text',
+            text: 'The set is done.',
+            start: true,
+        })
+        applyChatFrame(t, { type: 'assistant-text', text: ' Checking it.' })
+        expect(assistantTail(t).parts).toEqual([
+            {
+                kind: 'text',
+                text: 'Path:\n```\nschool/Final Essay Prompts.md\n```',
+            },
+            { kind: 'text', text: 'The set is done. Checking it.' },
+        ])
+    })
+
     it('starts a fresh assistant turn when the previous item is a user turn', () => {
         const t: TurnItem[] = []
         applyChatFrame(t, { type: 'assistant-text', text: 'first reply' })

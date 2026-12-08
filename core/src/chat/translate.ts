@@ -154,7 +154,11 @@ export function translateSdkMessage(
                         typeof b.text === 'string' &&
                         b.text.length
                     ) {
-                        frames.push({ type: 'assistant-text', text: b.text })
+                        frames.push({
+                            type: 'assistant-text',
+                            text: b.text,
+                            start: true,
+                        })
                     } else if (
                         b.type === 'thinking' &&
                         typeof b.thinking === 'string' &&
@@ -236,6 +240,51 @@ export function translateSdkMessage(
 }
 
 /**
+ * The frame a live `stream_event` carries, or null. A text or thinking delta becomes an
+ * `assistant-text` or `thinking` frame. A text block's `content_block_start` sets `block.starting`,
+ * and that block's first delta carries `start: true` and clears it. Without the mark two text blocks
+ * with nothing visible between them (an empty thinking block streams no delta) join into one
+ * markdown string, and a block ending in a code fence swallows the text after it.
+ */
+export function streamEventFrame(
+    event: unknown,
+    block: { starting: boolean },
+): ChatFrame | null {
+    const ev = event as {
+        type?: string
+        content_block?: { type?: string }
+        delta?: { type?: string; text?: string; thinking?: string }
+    } | null
+    if (
+        ev?.type === 'content_block_start' &&
+        ev.content_block?.type === 'text'
+    ) {
+        block.starting = true
+        return null
+    }
+    if (ev?.type !== 'content_block_delta' || !ev.delta) return null
+    const d = ev.delta
+    if (
+        d.type === 'text_delta' &&
+        typeof d.text === 'string' &&
+        d.text.length
+    ) {
+        const start = block.starting
+        block.starting = false
+        return start
+            ? { type: 'assistant-text', text: d.text, start: true }
+            : { type: 'assistant-text', text: d.text }
+    }
+    if (
+        d.type === 'thinking_delta' &&
+        typeof d.thinking === 'string' &&
+        d.thinking.length
+    )
+        return { type: 'thinking', text: d.thinking }
+    return null
+}
+
+/**
  * The assistant text/thinking frames that must be emitted DIRECTLY from a final `assistant` message
  * because they never arrived as `stream_event` deltas (BUG #19). A normal streamed reply produces
  * deltas first (streamedTextLen/streamedThinkingLen > 0), so the live drain loop skips its final
@@ -262,7 +311,11 @@ export function unstreamedAssistantFrames(
             typeof b.text === 'string' &&
             b.text.length
         ) {
-            frames.push({ type: 'assistant-text', text: b.text })
+            frames.push({
+                type: 'assistant-text',
+                text: b.text,
+                start: true,
+            })
         } else if (
             streamedThinkingLen === 0 &&
             b.type === 'thinking' &&

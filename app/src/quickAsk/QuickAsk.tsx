@@ -346,7 +346,10 @@ const QuickAsk: Component<QuickAskProps> = props => {
         const t = props.session?.transcript
         const last = t?.[t.length - 1]
         if (last?.role !== 'assistant') return ''
-        return last.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
+        // Parts apart by a blank line, so a part ending in a code fence still closes it.
+        return last.parts
+            .flatMap(p => (p.kind === 'text' ? [p.text] : []))
+            .join('\n\n')
     }
     // Offered only in a note, and only once there is a reply to apply.
     const canApply = () =>
