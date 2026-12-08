@@ -31,9 +31,28 @@ import { server } from '../src/server'
 // conversion, and an agent that only reads the guide converts by hand what the command already does.
 // Raised 500 → 530 for the calendar pointer: chats read and edited calendar files with grep and
 // awk, and wrote categories the CLI then stored wrong, instead of using `bismuth calendar`.
+// Raised 530 → 600 for three lines from errored chats: one read a homework PDF through pdftotext and
+// got garbled matrices, one guessed a quiz time its calendar held, and one told the user quitting
+// the app closes their tabs, which the docs say come back.
 test('SERVER_INSTRUCTIONS stays terse', () => {
     const words = SERVER_INSTRUCTIONS.trim().split(/\s+/).length
-    expect(words).toBeLessThan(530)
+    expect(words).toBeLessThan(600)
+})
+
+test('SERVER_INSTRUCTIONS sends "when is it" questions to the calendar, with a way to find it', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('Asked when something is')
+    expect(SERVER_INSTRUCTIONS).toContain('bismuth calendar bases')
+    expect(SERVER_INSTRUCTIONS).toContain('bismuth calendar day <base> <date>')
+})
+
+test('SERVER_INSTRUCTIONS offers reading a PDF directly over a text dump', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('opening it with your file-reading tool')
+    expect(SERVER_INSTRUCTIONS).toContain('pdftotext')
+})
+
+test('SERVER_INSTRUCTIONS points claims about app behaviour at the docs', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('Before saying what the app does')
+    expect(SERVER_INSTRUCTIONS).toContain('bismuth docs search <words>')
 })
 
 test('SERVER_INSTRUCTIONS sends calendar reads and edits to bismuth calendar and its docs', () => {

@@ -15,8 +15,14 @@ export const SERVER_INSTRUCTIONS =
     'docs. Never run anything inside Bismuth.app: that binary is the app and opens a second window. ' +
     'EVERY time you create, edit or debug a Bismuth base (a `.base.jsonl` file, a `type: base` note, or a ```query ' +
     'block), first run `bismuth docs read bases/authoring.md`, then bases/authoring/<layout>.md ' +
-    'for the layout you are writing. Reading or changing calendar events: `bismuth calendar day`, ' +
-    '`range`, `search`, `add` and `move` do it (calendar/overview.md), never grep or edit the file. ' +
+    'for the layout you are writing. Asked when something is (a class, quiz, exam) or planning the ' +
+    "user's day, you can check the calendar rather than ask or guess: `bismuth calendar bases` finds it; " +
+    '`bismuth calendar day <base> <date>`, `range`, `search`, `add` and `move` read and change events ' +
+    '(calendar/overview.md), never grep or edit the file. ' +
+    'You can read a PDF by opening it with your file-reading tool, which sees each page; pdftotext ' +
+    'garbles math and tables. ' +
+    'Before saying what the app does (what a quit, update or setting keeps), you can check ' +
+    '`bismuth docs search <words>`. ' +
     'Converting a vault from Obsidian: run ' +
     '`bismuth import obsidian <folder>`, then read guides/converting-obsidian-to-bismuth.md to ' +
     'handle its report. Converting a vault to Obsidian: first read ' +
