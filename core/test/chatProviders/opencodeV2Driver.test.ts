@@ -67,6 +67,7 @@ beforeAll(() => {
 })
 
 afterAll(async () => {
+    oc.resetOpencode()
     process.env.PATH = savedPath
     // The fake server stops with this process anyway; killing it now also clears the driver's
     // shared-server handle for any later file in the same run.

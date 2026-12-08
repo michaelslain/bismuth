@@ -86,6 +86,7 @@ import {
     ensureOpencodeServer,
     OPENCODE_STREAM_CLOSED,
     registerOpencodeServerListener,
+    stopAllOpencodeServers,
     type OpencodeProfile,
     type OpencodeServerHandle,
 } from './opencodeServer'
@@ -2917,3 +2918,28 @@ function shutdownAll(): void {
     for (const id of Array.from(sessions.keys())) closeChat(id)
 }
 process.on('exit', shutdownAll)
+
+/** Close every chat, stop every `opencode serve` and forget all learned state (limits, windows,
+ *  model and agent lists, compact picks), so the next open starts as a fresh process would. Tests
+ *  that run several opencode files in one `bun test` process call it in `afterAll`. */
+export function resetOpencode(): void {
+    for (const id of Array.from(sessions.keys())) closeChat(id)
+    sessions.clear()
+    stopAllOpencodeServers()
+    dropOpenInfo()
+    commandsCache = null
+    openInfoKey = null
+    openInfoServer = null
+    refreshInFlight = null
+    openChain = Promise.resolve()
+    mcpMemoryDirs.clear()
+    providerSources = new Map()
+    injectedWindows = new Map()
+    injectedNames = {}
+    providerInfos = []
+    rememberedLimits = []
+    liveInput = null
+    compactModels.clear()
+    delete observedBases.default
+    delete observedBases.compact
+}

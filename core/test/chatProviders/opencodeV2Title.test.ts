@@ -72,6 +72,7 @@ beforeAll(() => {
 })
 
 afterAll(async () => {
+    oc.resetOpencode()
     process.env.PATH = savedPath
     let pid = 0
     try {

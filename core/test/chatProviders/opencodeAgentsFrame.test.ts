@@ -58,6 +58,7 @@ beforeAll(() => {
 })
 
 afterAll(async () => {
+    oc.resetOpencode()
     process.env.PATH = savedPath
     lm.stop(true)
     let pid = 0

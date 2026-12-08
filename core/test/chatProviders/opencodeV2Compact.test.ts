@@ -135,6 +135,7 @@ beforeAll(() => {
 })
 
 afterAll(async () => {
+    oc.resetOpencode()
     process.env.PATH = savedPath
     lm.stop(true)
     second.stop(true)

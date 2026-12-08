@@ -53,6 +53,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+    oc.resetOpencode()
     process.env.PATH = savedPath
 })
 
