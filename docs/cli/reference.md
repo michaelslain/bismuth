@@ -152,7 +152,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 |---|---|---|---|
 | `app windows` | `[--api <url>]` | Lists open windows: id, label, active tab, tab count. | yes |
 | `app tabs` | `[--window <id>]` | Lists the open tabs and panes in a window. A pane showing a PDF or image carries `preview`: `page`, `pageCount`, `zoom` (1 is fit width) and `mode`. | yes |
-| `app open` | `<content> [--new-tab] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon` or `::term:<uuid>` in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
+| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
 | `app close` | `<tabId> [--window <id>]` | Closes a tab. | yes |
 | `app focus` | `<tabId> [--window <id>]` | Activates a tab. | yes |
 | `app rename` | `<tabId> <name> [--window <id>]` | Sets a custom tab label. | yes |
@@ -748,7 +748,7 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `settings get` | `[--key a.b.c]` | Prints the merged settings, or one dotted path. | no |
+| `settings get` | `[<key.path> \| --key <key.path>]` | Prints the merged settings with defaults filled in, or the value at one dotted path (`settings get transcription.engine`). | no |
 | `settings set` | `<key.path> <value>` | Sets a value at a dotted path, keeping comments and key order. The value is parsed as JSON, else kept as a string. | no |
 | `settings schema` | none | Prints the vault's property and validation schema. | no |
 | `settings deny-list` | `[--channel chat\|daemon]` | Prints the visibility deny plan for a channel; default `daemon`. | no |
@@ -756,7 +756,7 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 | `folder-icon` | `<folder> <icon> [--clear]` | Sets or clears a folder's icon. | no |
 | `folder-visibility` | `<folder> <chat-only\|hidden> [--clear]` | Sets or clears a folder's AI visibility. | no |
 
-`settings get --key` returns nothing for a path that does not exist.
+`settings get` with a path that names no setting exits `1` with `no setting "<path>"`.
 `settings deny-list` returns the full path list to the owner, and only `{channel, determined, count}` to an agent, so it cannot be used to list hidden paths.
 When the plan cannot be determined it returns `{channel, determined: false, reason}`.
 

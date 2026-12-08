@@ -132,7 +132,9 @@ export interface UiReply {
  *  `{ok:true}` or `{ok:false, error}` (an unknown `tabId` is the one failure mode), same shape as
  *  `close-tab`/`focus-tab`. `scroll-pane` takes `{tabId?, leafId?, op?}` (a `UiScrollOp`; none
  *  only reads the position) and replies a `UiScrollPosition`. `zoom-pane` takes `{tabId?, leafId?, op?}` (a
- *  `UiZoomOp`; none only reads) and replies a `UiZoomResult`. `split-pane` takes `{content, tabId?,
+ *  `UiZoomOp`; none only reads) and replies a `UiZoomResult`. `open-tab` takes `{content, newTab?, leafId?}`: `leafId` names the pane the content fills (else a
+ *  focused empty pane is filled, else it opens like any file) and the reply's result is
+ *  `{opened, tabId?, leafId?}`. `split-pane` takes `{content, tabId?,
  *  leafId?, side?, size?}` (a `UiSplitSide`, default right; `size` the new pane's share, 0-1) and
  *  replies a `UiSplitResult`. */
 export interface UiCommandFrame {

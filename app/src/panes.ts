@@ -76,6 +76,37 @@ export function findNewTab(tabs: Tab[]): Tab | undefined {
     return tabs.find(isNewTab)
 }
 
+// Where an app-control open (`bismuth app open`) lands. `leafId` names a pane (any tab): the
+// content fills that pane ("fill"). Without one, a focused EMPTY pane of the active tab is filled,
+// so `app run split-right` then `app open <file>` shows the file in the split it just made.
+// Otherwise it opens like any file (decideOpen). The app's own opens never fill a pane this way:
+// an empty pane fills from its own buttons.
+export type ControlOpenDecision =
+    | OpenDecision
+    | { kind: 'fill'; tabId: string; leafId: string }
+    | { kind: 'error'; error: string }
+
+export function decideControlOpen(
+    tabs: Tab[],
+    activeTab: Tab | null,
+    content: string,
+    leafId?: string,
+): ControlOpenDecision {
+    if (leafId) {
+        const tab = tabs.find(t => leaves(t.root).some(l => l.id === leafId))
+        if (!tab) return { kind: 'error', error: `no pane "${leafId}"` }
+        return { kind: 'fill', tabId: tab.id, leafId }
+    }
+    if (activeTab) {
+        const focused = leaves(activeTab.root).find(
+            l => l.id === activeTab.focusId,
+        )
+        if (focused?.content === EMPTY_PANE)
+            return { kind: 'fill', tabId: activeTab.id, leafId: focused.id }
+    }
+    return decideOpen(tabs, activeTab, content)
+}
+
 export function decideOpen(
     tabs: Tab[],
     activeTab: Tab | null,

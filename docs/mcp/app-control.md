@@ -16,7 +16,7 @@ The `app` commands need a running app. When none answers they fail with `could n
 |---|---|
 | `bismuth app windows` | List open windows: id, label, active tab, tab count |
 | `bismuth app tabs [--window <id>]` | List a window's tabs and the panes in each |
-| `bismuth app open <content> [--new-tab] [--window <id>]` | Open a vault file of any type, or a page such as `::graph`, in its own tab, and print `{"opened": "<content>"}` |
+| `bismuth app open <content> [--pane <leafId>] [--window <id>]` | Open a vault file of any type, or a page such as `::graph`, in a pane or its own tab, and print `{"opened": "<content>"}` |
 | `bismuth app close <tabId> [--window <id>]` | Close a tab and its panes |
 | `bismuth app focus <tabId> [--window <id>]` | Make a tab active |
 | `bismuth app rename <tabId> <name> [--window <id>]` | Give a tab a custom label |
@@ -28,7 +28,13 @@ The `app` commands need a running app. When none answers they fail with `could n
 | `bismuth app run <commandId> [--window <id>]` | Run a command from the palette's catalog |
 | `bismuth app commands` | List the ids `app run` accepts |
 
-`content` for `app open` is a vault-relative path such as `reading/x.md` or `papers/y.pdf`, or a page by its id: `::graph`, `::daemon` or `::term:<uuid>`. `.settings` opens as text in the editor. An absolute path inside the vault is accepted and opened as its vault-relative path, and a path with no extension that names a note opens that note (`reading/x` opens `reading/x.md`). Opening a file always opens its own tab, and `--new-tab` is accepted without effect.
+`content` for `app open` is a vault-relative path such as `reading/x.md` or `papers/y.pdf`, or a page by its id: `::graph`, `::daemon` or `::term:<uuid>`. `.settings` opens as text in the editor. An absolute path inside the vault is accepted and opened as its vault-relative path, and a path with no extension that names a note opens that note (`reading/x` opens `reading/x.md`). `app open` picks its pane in this order:
+
+- `--pane <leafId>` (a pane id from `app tabs`, in any tab) shows the file in that pane, replacing what it showed, and makes that tab active.
+- Otherwise, when the active tab's focused pane is empty, as right after `app run split-right`, the file fills it.
+- Otherwise the file opens as a click in the sidebar opens it: a tab already showing it is focused, else it opens in its own tab.
+
+The reply names the pane it filled: `{"opened": "<content>", "tabId": "<id>", "leafId": "<id>"}`. An unknown pane fails with `no pane "<id>"`. To open a file in a new pane beside another, use `app split`. `--new-tab` is accepted without effect.
 
 A path that names no file fails with exit code 1 and `404: no file "<path>" in the vault`, and no tab opens. `app open` opens the whole file: a `#page=` or `#heading` suffix is not a jump target, so `papers/y.pdf#page=12` is refused as a missing file. Search is the Cmd+O switcher inside the window, so there is no page id for it. Tab ids come from `app tabs`.
 
@@ -144,7 +150,7 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 | Action | `args` |
 |---|---|
 | `list-tabs` | none. Replies `{tabs: [{tabId, label, active, leaves: [{leafId, content, label, icon?, active, preview?}]}], activeTabId}`; `preview` is `{page, pageCount, zoom, mode}` on a pane showing a PDF or image |
-| `open-tab` | `{content, newTab?}` |
+| `open-tab` | `{content, newTab?, leafId?}`. Replies `{opened, tabId?, leafId?}` as `result`, the ids set when a pane was filled |
 | `close-tab`, `focus-tab` | `{tabId}` |
 | `rename-tab` | `{tabId, name}` |
 | `pin-tab` | `{tabId, pinned}` |
@@ -156,7 +162,7 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 
 `scroll-pane` searches the pane's element for its main scroller, the largest descendant that overflows vertically and is styled to scroll, and sets its `scrollTop`; every view listens to its scroller's own scroll event, so this drives it the way a wheel does (`app/src/paneScroll.ts`). A terminal's xterm sits in an overlay above its pane, marked `data-terminal-overlay`, so the search starts there.
 
-Before dispatching `open-tab` or `split-pane`, the route resolves `content` against the vault with `resolveOpenTarget` (`core/src/openTarget.ts`) and sends the window the vault-relative result; a path that names no file returns 404 without reaching the window. The two refusals run twice, in the route before dispatch and again in the window's handler. The window splits the pane with `splitBeside` in `app/src/panes.ts`. `UI_CONTROL_BLOCKLIST` in `core/src/commands.ts` holds the blocked command ids, and the commands that only open a dialog carry `interactive: true` in `COMMAND_CATALOG` in the same file.
+Before dispatching `open-tab` or `split-pane`, the route resolves `content` against the vault with `resolveOpenTarget` (`core/src/openTarget.ts`) and sends the window the vault-relative result; a path that names no file returns 404 without reaching the window. The two refusals run twice, in the route before dispatch and again in the window's handler. The window splits the pane with `splitBeside` in `app/src/panes.ts`, and picks the pane `open-tab` fills with `decideControlOpen` in the same file. `UI_CONTROL_BLOCKLIST` in `core/src/commands.ts` holds the blocked command ids, and the commands that only open a dialog carry `interactive: true` in `COMMAND_CATALOG` in the same file.
 
 ## Zoom a preview
 

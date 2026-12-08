@@ -69,18 +69,19 @@ export const commands: CommandMap = {
     },
     'app open': {
         summary:
-            'Open a vault file (vault-relative path, any type) or sentinel (::graph/::daemon/.settings/::term:<uuid>) in its own tab',
-        usage: '<content> [--new-tab] [--window <id>]',
+            'Open a vault file (vault-relative path, any type) or sentinel (::graph/::daemon/.settings/::term:<uuid>): into the pane --pane names (see `app tabs`), else into the focused pane when it is empty (as after `app run split-right`), else its own tab. `app split` opens one in a new pane beside another',
+        usage: '<content> [--pane <leafId>] [--window <id>]',
         run: async args => {
             const [content] = positionals(args)
             if (!content)
                 fail(
-                    'usage: bismuth app open <content> [--new-tab] [--window <id>]',
+                    'usage: bismuth app open <content> [--pane <leafId>] [--window <id>]',
                 )
             out(
                 await command(args, 'open-tab', {
                     content,
                     newTab: bool(args, 'new-tab'),
+                    leafId: flag(args, 'pane'),
                 }),
                 args,
             )

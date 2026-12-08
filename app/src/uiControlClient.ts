@@ -31,10 +31,12 @@ export type { UiTabsSnapshot, RunCommandResult }
  *  caught and reported as `{ok:false}`. */
 export interface UiControlHandlers {
     listTabs(): UiTabsSnapshot
-    openTab(args: { content: string; newTab?: boolean }): {
+    openTab(args: { content: string; newTab?: boolean; leafId?: string }): {
         ok: boolean
         error?: string
         opened?: string
+        tabId?: string
+        leafId?: string
     }
     closeTab(args: { tabId: string }): { ok: boolean; error?: string }
     focusTab(args: { tabId: string }): { ok: boolean; error?: string }
@@ -149,15 +151,29 @@ export function connectUiControl(
                             ok: false,
                             error: 'opening chat tabs via app control is disabled',
                         }
-                    // `opened` rides in `result` (the wire reply carries only {ok,result,error}), so
-                    // `bismuth app open` prints which content id the window opened.
+                    const leafId = args?.leafId
+                    if (
+                        leafId !== undefined &&
+                        (typeof leafId !== 'string' || !leafId)
+                    )
+                        return {
+                            ok: false,
+                            error: 'open-tab leafId must be a pane id',
+                        }
+                    // `opened` (and the pane it filled, if any) rides in `result` (the wire reply
+                    // carries only {ok,result,error}), so `bismuth app open` prints where it landed.
                     const r = handlers.openTab({
                         content,
                         newTab: args?.newTab === true,
+                        leafId,
                     })
-                    return r.ok
-                        ? { ok: true, result: { opened: r.opened ?? content } }
-                        : r
+                    if (!r.ok) return { ok: false, error: r.error }
+                    const result: Record<string, string> = {
+                        opened: r.opened ?? content,
+                    }
+                    if (r.tabId) result.tabId = r.tabId
+                    if (r.leafId) result.leafId = r.leafId
+                    return { ok: true, result }
                 }
                 case 'close-tab': {
                     const tabId = args?.tabId

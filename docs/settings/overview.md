@@ -66,12 +66,12 @@ Some actions in the app write `.settings` directly, one key at a time:
 The `bismuth` CLI reads and writes `.settings` without the app running:
 
 ```bash
-bismuth settings get --key appearance.theme --vault ~/vault
+bismuth settings get appearance.theme --vault ~/vault
 bismuth settings set appearance.theme paper --vault ~/vault
 bismuth settings schema --vault ~/vault --pretty
 ```
 
-`settings set` takes a dotted key path and a value parsed as JSON, falling back to a plain string. It merges that one key into the file. The [CLI reference](../cli/reference.md) lists the options.
+`settings get` with no key prints every setting, defaults included; with a dotted key path it prints that one value. `settings set` takes a dotted key path and a value parsed as JSON, falling back to a plain string. It merges that one key into the file. The [CLI reference](../cli/reference.md) lists the options.
 
 ## How it works
 

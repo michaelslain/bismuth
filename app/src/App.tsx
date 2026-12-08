@@ -199,6 +199,7 @@ import {
     sortPinned,
     setTabPinned,
     decideOpen,
+    decideControlOpen,
     isNewTab,
     findNewTab,
     hasRestorableContent,
@@ -1865,9 +1866,10 @@ export default function App() {
     onMount(() => {
         const handle = connectUiControl(resolveWindowId(), {
             listTabs: () => listTabsSnapshot(),
-            openTab: ({ content }) => {
-                // `newTab` is accepted for compatibility and ignored — opening a file never
-                // replaces a pane any more (#56), so there is no other behaviour left to pick.
+            openTab: ({ content, leafId }) => {
+                // `newTab` is accepted for compatibility and ignored: an implicit open never
+                // replaces a pane with content (#56). Only a named pane (`--pane`) or a focused
+                // empty one is filled (decideControlOpen).
                 if (typeof content !== 'string' || !content)
                     return { ok: false, error: 'missing content' }
                 // A retired sentinel from an old script (`app open ::inbox`) lands on its modern
@@ -1878,6 +1880,19 @@ export default function App() {
                         ok: false,
                         error: 'opening chat tabs via app control is disabled',
                     }
+                const target = resolveCompanionTarget(id)
+                const d = decideControlOpen(tabs(), activeTab(), target, leafId)
+                if (d.kind === 'error') return { ok: false, error: d.error }
+                if (d.kind === 'fill') {
+                    if (!fillPane(d.tabId, d.leafId, target))
+                        return { ok: false, error: `no pane "${d.leafId}"` }
+                    return {
+                        ok: true,
+                        opened: target,
+                        tabId: d.tabId,
+                        leafId: d.leafId,
+                    }
+                }
                 openFile(id)
                 return { ok: true, opened: id }
             },

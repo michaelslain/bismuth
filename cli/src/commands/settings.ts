@@ -44,13 +44,23 @@ function walkPath(obj: unknown, path: string): unknown {
 export const commands: CommandMap = {
     'settings get': {
         summary:
-            'Print the merged settings feed; pass --key a.b.c to read one dotted path',
-        usage: '[--key a.b.c]',
+            'Print the merged settings feed (defaults filled in), or the value at one dotted path',
+        usage: '[<key.path> | --key <key.path>]',
         run: async args => {
             const vault = requireVault(args)
             const all = await serializeSettingsForFrontend(vault)
-            const key = flag(args, 'key')
-            out(key ? walkPath(all, key) : all, args)
+            const [positional, extra] = positionals(args)
+            const keyFlag = flag(args, 'key')
+            if (extra !== undefined || (positional && keyFlag))
+                fail('usage: settings get [<key.path> | --key <key.path>]')
+            const key = positional ?? keyFlag
+            if (!key) {
+                out(all, args)
+                return
+            }
+            const value = walkPath(all, key)
+            if (value === undefined) fail(`no setting "${key}"`)
+            out(value, args)
         },
     },
     'settings set': {
