@@ -910,10 +910,16 @@ const BookView: Component<BookViewProps> = props => {
             return Promise.resolve()
         }
         const startedAt = saveCount
+        const stamp = transcription.stamp()
         return api.storedTranscript(file).then(
             t => {
                 if (startedAt !== saveCount) return loadTranscript(file)
                 setTranscripts(m => new Map(m).set(file, t))
+                transcription.settle(
+                    file,
+                    t.pages.map(p => p.page),
+                    stamp,
+                )
             },
             () => undefined,
         )

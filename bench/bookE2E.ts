@@ -81,8 +81,10 @@ async function main() {
         const r = await cdp('Page.captureScreenshot', { format: 'png' })
         writeFileSync(join(OUT, `${name}.png`), Buffer.from(r.data, 'base64'))
     }
+    // the bar's readout: `p. 1 / 5`, `pp. 2–3 / 5` over page pictures, `pp. 1–2 // ~5` over typeset text
+    const READOUT = /^pp?\. \d+(–\d+)? \/\/? ~?\d+$/
     const readout = () =>
-        ev(`(() => { for (const e of document.querySelectorAll('span,div')) { if (e.children.length === 0 || e.children.length === 1) { const t = e.textContent.trim(); if (/^pages? \\d+(–\\d+)? \\/\\/ \\d+/.test(t)) return t } } return null })()`)
+        ev(`(() => { const re = ${READOUT}; for (const e of document.querySelectorAll('span,div')) { if (e.children.length === 0 || e.children.length === 1) { const t = e.textContent.trim(); if (re.test(t)) return t } } return null })()`)
     const waitFor = async (fn: () => Promise<any>, ms = 15_000) => {
         const end = Date.now() + ms
         let v
@@ -120,6 +122,29 @@ async function main() {
         // the vault lives under a path with a `.claude` folder: that path (tab title, status bar) is not view text
         const hit = await ev(`(() => { const n = s => s.split(${JSON.stringify(ROOT)}).join('').split('.claude/').join(''); const t = n(document.body.innerText); const i = t.toLowerCase().indexOf('claude'); const attrs = [...document.querySelectorAll('[title],[aria-label]')].map(e => n((e.getAttribute('title') ?? '') + ' ' + (e.getAttribute('aria-label') ?? ''))).find(a => /claude/i.test(a)); return i >= 0 ? t.slice(Math.max(0, i - 30), i + 30) : attrs ? 'attr: ' + attrs : null })()`)
         step(`no "claude" in book view text: ${name}`, !hit, hit ? String(hit).replace(/\n/g, ' ') : '')
+    }
+    // the paged reader's pages on screen: laid out, and not the hidden ones kept beside a turn
+    const FLOWS = `[...document.querySelectorAll('[data-page-side] [data-page-flow][data-flow-ready]')].filter(f => !f.closest('[inert]'))`
+    const key = async (k: 'ArrowLeft' | 'ArrowRight') => {
+        const code = k === 'ArrowLeft' ? 37 : 39
+        await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: code })
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: code })
+    }
+    /** Back to the cover (page 1, one.png) in pages view. */
+    const toCover = async () => {
+        for (let i = 0; i < 12 && !((await readout()) ?? '').startsWith('p. 1 /'); i++) {
+            await key('ArrowLeft')
+            await Bun.sleep(600)
+        }
+        return ((await readout()) ?? '').startsWith('p. 1 /')
+    }
+    /** Pick pages / text / side by side from the bar's display panel, then close the panel. */
+    const showView = async (label: 'pages' | 'text' | 'side by side') => {
+        const trigger = `document.querySelector('button[data-bar-settings][aria-label="display"]')`
+        const opened = await waitFor(() => ev(`(() => { const t = ${trigger}; if (!t) return false; if (t.getAttribute('aria-expanded') !== 'true') t.click(); return true })()`), 20_000)
+        const picked = opened && (await waitFor(() => ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)}); if (!b || b.disabled) return false; b.click(); return true })()`), 20_000))
+        await ev(`(() => { const t = ${trigger}; if (t?.getAttribute('aria-expanded') === 'true') t.click() })()`)
+        return !!picked
     }
     const barButton = () => ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => /^transcribe \\d+ pages?$/.test(b.textContent.trim())); return b ? b.textContent.trim() : null })()`)
     const opened = await openBase()
@@ -217,16 +242,15 @@ async function main() {
     const pngFile = uniq.find(n => n.endsWith('.png')) ?? uniq[0]
     const rel = pngFile.replace(/^\/+/, '')
     await guard('7 text mode', async () => {
-        const textOn = await waitFor(() => ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'text'); return !!b && !b.disabled })()`), 20_000)
-        const clicked = textOn && (await clickBtn('text'))
-        const spread = await waitFor(() => ev(`!!document.querySelector('[data-text-spread] [data-text-line]')`), 15_000)
+        const clicked = await showView('text')
+        const spread = await waitFor(() => ev(`${FLOWS}.some(f => f.querySelector('span[data-from]'))`), 15_000)
         await Bun.sleep(800)
         await shot('7-text-mode')
-        const ro = await readout()
-        const domText: string = await ev(`document.querySelector('[data-text-spread]')?.innerText ?? ''`)
+        const ro = await waitFor(async () => (/ \/\/ ~?\d+$/.test((await readout()) ?? '') ? await readout() : null), 10_000)
+        const domText: string = await ev(`${FLOWS}.map(f => f.innerText).join('\\n')`)
         const lowText = domText.toLowerCase()
         const seen = text.split(/\s+/).filter(w => w.length > 3).slice(0, 12).some(w => lowText.includes(w.toLowerCase().replace(/[^a-z]/g, '')))
-        step('7a text mode: readout + transcript words in DOM', !!clicked && !!spread && /^pages? \d+(–\d+)? \/\/ \d+/.test(ro ?? '') && seen, `readout=${ro} dom=${domText.slice(0, 80).replace(/\n/g, ' ')}`)
+        step('7a text mode: paged readout + transcript words on the pages', !!clicked && !!spread && !!ro && seen, `readout=${ro} dom=${domText.slice(0, 80).replace(/\n/g, ' ')}`)
     })
 
     // ── 8: select a word, highlight → companion holds ==word== ──
@@ -234,9 +258,8 @@ async function main() {
         const target = /milk/i.test(text) ? 'milk' : word
         const found = await ev(`(() => {
             const w = ${JSON.stringify(target)}.toLowerCase()
-            const lines = [...document.querySelectorAll('[data-text-spread] [data-text-line]')]
-            for (const line of lines) {
-                const tw = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+            for (const flow of ${FLOWS}) {
+                const tw = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT)
                 let n
                 while ((n = tw.nextNode())) {
                     const i = n.data.toLowerCase().indexOf(w)
@@ -245,34 +268,38 @@ async function main() {
                     r.setStart(n, i); r.setEnd(n, i + w.length)
                     const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r)
                     document.dispatchEvent(new Event('selectionchange'))
-                    return { file: line.dataset.file, text: n.data.slice(i, i + w.length) }
+                    return { text: n.data.slice(i, i + w.length) }
                 }
             }
             return null
         })()`)
         if (!found) return step('8a select word in text mode', false, `no "${target}" in DOM`)
         const hit = await clickBtn('highlight')
-        const file = (found.file as string).replace(/^\/+/, '')
-        const ok = await waitFor(async () => (sidecar(file + '.md').includes('==') ? sidecar(file + '.md') : null), 15_000)
+        // a page of text does not say which file it came from: whichever companion holds the page gains the mark
+        const markRe = new RegExp('==[^=]*' + found.text + '[^=]*==', 'i')
+        const file = await waitFor(async () => uniq.map(f => f.replace(/^\/+/, '')).find(f => markRe.test(sidecar(f + '.md'))) ?? null, 15_000)
         await shot('8-text-highlighted')
-        step('8a highlight → companion holds ==word==', !!hit && !!ok && new RegExp('==[^=]*' + found.text + '[^=]*==', 'i').test(ok ?? ''), `file=${file} word=${found.text} md=${(ok ?? sidecar(file + '.md')).slice(0, 160).replace(/\n/g, ' ')}`)
-        const marked = await waitFor(() => ev(`!!document.querySelector('[data-text-spread] [data-text-mark]')`), 10_000)
-        step('8b marked run renders in text spread', !!marked)
+        step('8a highlight → companion holds ==word==', !!hit && !!file, `file=${file} word=${found.text} mds=${uniq.map(f => (sidecar(f.replace(/^\/+/, '') + '.md').match(/==/g) ?? []).length).join(',')}`)
+        // a marked run is a word span with a highlight background (its class is hashed, so read the paint)
+        const marked = await waitFor(() => ev(`${FLOWS}.some(f => [...f.querySelectorAll('span[data-from]')].some(s => s.textContent.toLowerCase().includes(${JSON.stringify(found.text.toLowerCase())}) && getComputedStyle(s).backgroundColor !== 'rgba(0, 0, 0, 0)'))`), 10_000)
+        step('8b marked run renders on the page of text', !!marked)
         const s2 = cli('search', found.text, '--json')
         step('8c search still returns companion', /\.png\.md/.test(s2.stdout), s2.stdout.slice(0, 120).replace(/\n/g, ' '))
     })
 
     // ── 9: pages mode, armed drag → sidecar highlight ──
     await guard('9 region highlight', async () => {
-        await clickBtn('pages')
+        await showView('pages')
         await waitFor(() => ev(`!!document.querySelector('[data-book-highlights]')`), 15_000)
+        // the box goes on the cover (one.png); step 3 left the book at the pdf's spread
+        if (!(await toCover())) return step('9a turn back to the cover', false, `readout=${await readout()}`)
         await waitFor(() => ev(`document.querySelector('[data-book]')?.hasAttribute('data-book-annotations-ready')`), 20_000)
         await clickBtn('highlight')
         await Bun.sleep(400)
         const mdBefore = ['attachments/one.png.md', 'attachments/two.png.md'].map(f => sidecar(f))
         const dim = spawnSync('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', fx], { encoding: 'utf8' }).stdout
         const aspect = Number(dim.match(/pixelHeight: (\d+)/)?.[1]) / Number(dim.match(/pixelWidth: (\d+)/)?.[1])
-        // the box covers line 2 (Tuesday notebook): line 1 holds step 8's mark and a marked span is not re-wrapped
+        // the box covers line 2 (Tuesday notebook), apart from the word step 8 marked on line 1
         // cover leaf is the right half of the highlight layer; the image is centred in it, fit to its width
         const lay = await ev(`(() => { const r = document.querySelector('[data-book-highlights]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top, w: r.width / 2, h: r.height } })()`)
         const ih = Math.min(lay.w * aspect, lay.h)
@@ -342,12 +369,14 @@ async function main() {
         await waitFor(async () => ((await barButton()) === 'transcribe 1 page' ? true : null), 30_000)
         const one = await barButton()
         step('11a auto off: bar shows "transcribe 1 page"', one === 'transcribe 1 page', String(one))
-        await waitFor(() => ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'text'); return !!b && !b.disabled })()`), 20_000)
-        await clickBtn('text')
-        const ph = await waitFor(() => ev(`(() => { const t = document.querySelector('[data-text-spread]')?.innerText ?? ''; return /page \\d+ isn't transcribed yet/.test(t) ? t : null })()`), 15_000)
+        // page 1 is the one without text: open text view from the cover so it is the page on screen
+        await showView('pages')
+        await toCover()
+        await showView('text')
+        const ph = await waitFor(() => ev(`(() => { const s = ${FLOWS}.map(f => f.querySelector('[data-page-status="empty"]')).find(Boolean); return s ? s.innerText : null })()`), 15_000)
         await Bun.sleep(500)
         await shot('11-placeholder')
-        step('11b text mode shows the "page N isn\'t transcribed yet" placeholder', !!ph, String(ph).replace(/\n/g, ' ').slice(0, 100))
+        step('11b text view shows the page as "not transcribed"', /not transcribed/.test(String(ph)), String(ph).replace(/\n/g, ' ').slice(0, 100))
         await noClaude('placeholder text mode')
     })
 
@@ -376,8 +405,9 @@ async function main() {
         }
         console.log(`ON-DEVICE CONFIDENCE (ai step page): ${conf}`)
         if (!backend) return step('13 ai redo', false, `no image-capable backend installed; installed=${JSON.stringify(installed)} capable=${JSON.stringify(capable)}`)
-        await clickBtn('pages')
+        await showView('pages')
         await waitFor(() => ev(`!!document.querySelector('[data-book-highlights]')`), 15_000)
+        await toCover()
         await Bun.sleep(800)
         // the cover leaf (page 1 = one.png) is the right half of the book box
         const pt = await ev(`(() => { const r = document.querySelector('[data-book-highlights]').getBoundingClientRect(); return { x: r.left + r.width * 0.75, y: r.top + r.height / 2 } })()`)
@@ -388,10 +418,13 @@ async function main() {
         const rows = await waitFor(() => ev(`(() => { const r = [...document.querySelectorAll('[data-popover-row]')].map(e => e.textContent.trim()); return r.length ? r : null })()`), 8_000)
         await shot('13-redo-menu')
         console.log('DIAG13', JSON.stringify(await ev(`({ cm: window.__cm, readout: document.body.innerText.match(/pages? \\d+(–\\d+)? \\/\\/ \\d+/)?.[0], armed: document.querySelector('[data-book-highlights]')?.hasAttribute('data-armed'), pt: ${JSON.stringify(pt)} })`)))
-        step('13a right-click menu has the single row "transcribe again with ai"', JSON.stringify(rows) === JSON.stringify(['transcribe again with ai']), JSON.stringify(rows))
+        // inside a pane the page's rows lead the pane's own menu (split, close)
+        const READ_AGAIN = ['read again on-device', 'read again with the math reader', 'read again with ai']
+        const menuOk = JSON.stringify((rows ?? []).slice(0, 3)) === JSON.stringify(READ_AGAIN)
+        step('13a right-click menu leads with the three "read again" rows', menuOk, JSON.stringify(rows))
         await noClaude('redo menu open')
         const before = sidecar(firstFile + '.md')
-        if (JSON.stringify(rows) === JSON.stringify(['transcribe again with ai'])) await ev(`document.querySelector('[data-popover-row]')?.click()`)
+        if (menuOk) await ev(`[...document.querySelectorAll('[data-popover-row]')].find(e => e.textContent.trim() === 'read again with ai')?.click()`)
         else {
             // the menu did not open, so send the request the row sends, to still measure the real ai turn
             await ev(`document.querySelector('[data-popover-row]') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)

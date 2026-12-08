@@ -346,3 +346,53 @@ test('the whole-document menu and its question name the pages', () => {
     expect(replaceBody(59, 'with ai', true)).toBe('all 59 pages are read again with ai, one turn a page. what they hold now goes, including anything you typed.')
     expect(replaceBody(1, 'on-device', false)).toBe('the page is read again on-device. what it holds now goes, including anything you typed.')
 })
+
+test('a done page whose stored text went away reads as not transcribed until it is read again', async () => {
+    const f = fakeClient()
+    const { t } = make(f)
+    const early = t.stamp()
+    t.start('a.png', { pages: [1] })
+    await flush()
+    f.advance()
+    await t.tick()
+    expect(t.pageState('a.png', 1)?.status).toBe('done')
+    // a read that started before the page was done cannot speak for it
+    t.settle('a.png', [], early)
+    expect(t.pageState('a.png', 1)?.status).toBe('done')
+    // a read after it that holds the page keeps it
+    t.settle('a.png', [1], t.stamp())
+    expect(t.pageState('a.png', 1)?.status).toBe('done')
+    // a read after it without the page: the companion was deleted
+    t.settle('a.png', [], t.stamp())
+    expect(t.pageState('a.png', 1)).toBeUndefined()
+    // reading the page again speaks for it once more
+    t.start('a.png', { pages: [1] })
+    await flush()
+    expect(t.pageState('a.png', 1)?.status).toBe('queued')
+    f.advance()
+    await t.tick()
+    expect(t.pageState('a.png', 1)?.status).toBe('done')
+    t.dispose()
+})
+
+test('an adopted finished job is settled by the reload its adoption starts', async () => {
+    const f = fakeClient()
+    const first = make(f)
+    first.t.start('a.png', { pages: [1] })
+    await flush()
+    f.advance()
+    first.t.dispose()
+    const { t } = make(f)
+    const mount = t.stamp()
+    const reloads: number[] = []
+    t.onWrote(() => reloads.push(t.stamp()))
+    t.adopt('a.png')
+    await flush()
+    expect(reloads.length).toBe(1)
+    // the mount's own read predates the adoption and is ignored; the reload it fired is not
+    t.settle('a.png', [], mount)
+    expect(t.pageState('a.png', 1)?.status).toBe('done')
+    t.settle('a.png', [], reloads[0])
+    expect(t.pageState('a.png', 1)).toBeUndefined()
+    t.dispose()
+})

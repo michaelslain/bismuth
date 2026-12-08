@@ -31,6 +31,11 @@ export type Transcription = {
     chooseMath(choice: 'careful' | 'fast' | 'ai', remember: boolean): void
     /** fires after a job wrote pages, so the reader reloads that file's transcript */
     onWrote(fn: (file: string) => void): () => void
+    /** taken when a read of a file's stored transcript starts; hand it back to `settle` */
+    stamp(): number
+    /** the stored transcript of `file`, read from `stamp`, holds `pages`: a done page it lacks lost its
+     *  text after the job wrote it (its companion deleted or emptied), so the page is not transcribed */
+    settle(file: string, pages: readonly number[], stamp: number): void
     dispose(): void
 }
 
@@ -104,13 +109,34 @@ export function createTranscription(opts: TranscriptionOptions): TranscriptionCo
     let batchChoice: 'careful' | 'fast' | 'ai' | undefined
 
     const running = () => [...jobs().values()].filter(j => j.state === 'running')
+    // a page's text is saved before its job calls it done, so a stored read that starts after the job's
+    // last done page and lacks a done page means the text went away: those pages are `gone`
+    let seq = 0
+    const doneAt = new Map<string, number>()
+    const [gone, setGone] = createSignal<ReadonlyMap<string, ReadonlySet<number>>>(new Map())
+    const setGoneOf = (file: string, pages: ReadonlySet<number>) =>
+        setGone(m => {
+            const next = new Map(m)
+            if (pages.size) next.set(file, pages)
+            else next.delete(file)
+            return next
+        })
 
     function apply(state: TranscribeJobState) {
         const prev = jobs().get(state.file)
         if (state.state === 'running') batch.add(state.file)
         setJobs(m => new Map(m).set(state.file, state))
+        // a new job, or a page read again, speaks for the page once more
+        const was = gone().get(state.file)
+        if (was) {
+            const still = prev?.startedAt === state.startedAt ? new Set([...was].filter(n => state.pages.find(p => p.page === n)?.status === 'done')) : new Set<number>()
+            if (still.size !== was.size) setGoneOf(state.file, still)
+        }
         if (!prev || doneCount(state) > doneCount(prev)) {
-            if (doneCount(state) > (prev ? doneCount(prev) : 0)) wrote.forEach(fn => fn(state.file))
+            if (doneCount(state) > (prev ? doneCount(prev) : 0)) {
+                doneAt.set(state.file, ++seq)
+                wrote.forEach(fn => fn(state.file))
+            }
         }
         if (prev?.state === 'running' && state.state === 'failed')
             recordError(
@@ -210,6 +236,7 @@ export function createTranscription(opts: TranscriptionOptions): TranscriptionCo
 
     return {
         pageState: (file, page) => {
+            if (gone().get(file)?.has(page)) return undefined
             const j = jobs().get(file)
             const p = j?.pages.find(x => x.page === page)
             // a stopped or failed job leaves the pages it never read as not transcribed
@@ -254,6 +281,16 @@ export function createTranscription(opts: TranscriptionOptions): TranscriptionCo
                 s => setLocalMissing(!s.installed),
                 () => setLocalMissing(false),
             )
+        },
+        stamp: () => seq,
+        settle(file, pages, stamp) {
+            if ((doneAt.get(file) ?? 0) > stamp) return
+            const j = jobs().get(file)
+            if (!j) return
+            const lost = j.pages.filter(p => p.status === 'done' && !pages.includes(p.page)).map(p => p.page)
+            const was = gone().get(file) ?? new Set<number>()
+            if (lost.length === was.size && lost.every(n => was.has(n))) return
+            setGoneOf(file, new Set(lost))
         },
         adopt(file) {
             void client.transcribeJob(file).then(

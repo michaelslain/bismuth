@@ -129,6 +129,8 @@ Each page's divider shows its own status at the right end:
 | failed | `failed // <reason>` in red, then `[ retry ]` |
 | no text, no run | `not transcribed`, then `[ transcribe ]` |
 
+A page whose text goes away after a run read it (its companion note deleted, or its text removed from outside the book) shows `not transcribed` again, not the reader that read it.
+
 A page that is waiting or being read shows `no text yet` where its text will appear, and the text arrives in place without moving the scroll.
 
 ### Math
