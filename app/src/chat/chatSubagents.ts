@@ -16,3 +16,9 @@ export function upsertSubagent(
 export function settleSubagents(list: ChatSubagent[]): ChatSubagent[] {
     return list.some(a => a.status === 'running') ? list : []
 }
+
+/** What survives a new send, a staged dispatch or Stop: the rows still running. Rows that already
+ *  ended may drop; a running one belongs to work the backend keeps doing. */
+export function keepRunning(list: ChatSubagent[]): ChatSubagent[] {
+    return list.filter(a => a.status === 'running')
+}

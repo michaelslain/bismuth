@@ -627,3 +627,29 @@ describe('markStopped', () => {
         expect(reply.footer).toEqual({ numTurns: 2, costUsd: null })
     })
 })
+
+describe('a reply the backend starts on its own', () => {
+    it('opens a new reply below a closed one instead of appending into it', () => {
+        const t: TurnItem[] = []
+        applyChatFrame(t, { type: 'user-message', text: 'go' })
+        applyChatFrame(t, { type: 'assistant-text', text: 'started' })
+        markStopped(t)
+        applyChatFrame(t, { type: 'result', isError: false, numTurns: 1, costUsd: null })
+        applyChatFrame(t, { type: 'assistant-text', text: 'the subagent found it' })
+        applyChatFrame(t, { type: 'result', isError: false, numTurns: 1, costUsd: null })
+        expect(t.map(i => i.role)).toEqual(['user', 'assistant', 'assistant'])
+        const [first, second] = [t[1], t[2]] as AssistantItem[]
+        expect(first.parts).toEqual([{ kind: 'text', text: 'started' }])
+        expect(first.stopped).toBe(true)
+        expect(second.parts).toEqual([{ kind: 'text', text: 'the subagent found it' }])
+        expect(second.stopped).toBeUndefined()
+        expect(second.footer).not.toBeNull()
+    })
+    it('a second result for the same reply overwrites its footer, no empty reply', () => {
+        const t: TurnItem[] = []
+        applyChatFrame(t, { type: 'assistant-text', text: 'x' })
+        applyChatFrame(t, { type: 'result', isError: false, numTurns: 1, costUsd: null })
+        applyChatFrame(t, { type: 'result', isError: false, numTurns: 2, costUsd: null })
+        expect(t).toHaveLength(1)
+    })
+})

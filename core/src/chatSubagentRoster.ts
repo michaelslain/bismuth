@@ -78,7 +78,12 @@ export function newSubagentRoster(): SubagentRoster {
             if (!SUBAGENT_TOOLS.has(name) || !id) return []
             const i = obj(input)
             if (i.run_in_background === true) background.add(id)
-            return add(id, str(i.subagent_type), str(i.description))
+            // Claude names the type `subagent_type`; opencode's `task` names it `agent`.
+            return add(
+                id,
+                str(i.subagent_type) || str(i.agent),
+                str(i.description),
+            )
         },
         toolResult(id, content, isError) {
             if (isError) return set(id, 'failed')

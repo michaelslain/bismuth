@@ -253,6 +253,88 @@ describe('opencode 2 driver', () => {
         oc.closeChat(c.id)
     })
 
+    test('a backgrounded task keeps running after its turn, and its report arrives as a later turn', async () => {
+        const c = await open()
+        oc.sendMessage(c.id, 'BGTASK', vault, c.sink)
+        await c.waitFor(f => f.type === 'done')
+        const rows = () =>
+            c.frames
+                .filter(f => f.type === 'subagent')
+                .map(f => (f as { status: string }).status)
+        // The turn ended while the child still runs: its row has not flipped to done.
+        expect(rows()).toEqual(['running'])
+        c.frames.length = 0
+        await c.waitFor(
+            f => f.type === 'assistant-text' && f.text.includes('CHILD_RESULT'),
+        )
+        await c.waitFor(f => f.type === 'done')
+        expect(c.frames.map(f => f.type)).toEqual([
+            'subagent',
+            'delivered',
+            'assistant-text',
+            'result',
+            'done',
+        ])
+        expect(c.frames[0]).toEqual({
+            type: 'subagent',
+            id: 'call_task',
+            agentType: 'general',
+            description: 'Slow child',
+            status: 'done',
+        })
+        expect(resultOf(c.frames)?.isError).toBe(false)
+        oc.closeChat(c.id)
+    })
+
+    test('a report taken during the user turn still reaches the chat as its own turn', async () => {
+        const c = await open()
+        oc.sendMessage(c.id, 'BGTASK_LATE', vault, c.sink)
+        await c.waitFor(f => f.type === 'done')
+        oc.sendMessage(c.id, 'LONG', vault, c.sink)
+        await c.waitFor(f => f.type === 'assistant-text' && f.text === 'word ')
+        // The report lands at 250 ms, inside this turn; the run it triggers starts at 700 ms.
+        await c.waitFor(f => f.type === 'subagent' && f.status === 'done')
+        oc.abortTurn(c.id)
+        await c.waitFor(
+            f =>
+                f.type === 'done' &&
+                c.frames.filter(x => x.type === 'done').length === 2,
+        )
+        await c.waitFor(
+            f => f.type === 'assistant-text' && f.text.includes('CHILD_RESULT'),
+        )
+        await c.waitFor(
+            f =>
+                f.type === 'done' &&
+                c.frames.filter(x => x.type === 'done').length === 3,
+        )
+        oc.closeChat(c.id)
+    })
+
+    test('Stop after a backgrounded task interrupts only the parent session', async () => {
+        const c = await open()
+        oc.sendMessage(c.id, 'BGTASK', vault, c.sink)
+        await c.waitFor(f => f.type === 'done')
+        oc.sendMessage(c.id, 'LONG', vault, c.sink)
+        await c.waitFor(f => f.type === 'assistant-text' && f.text === 'word ')
+        oc.abortTurn(c.id)
+        await c.waitFor(
+            f =>
+                f.type === 'done' &&
+                c.frames.filter(x => x.type === 'done').length === 2,
+        )
+        const log = await journal()
+        expect(
+            log.some(e => e.path === `/api/session/${c.sessionId}/interrupt`),
+        ).toBe(true)
+        expect(
+            log.some(e => e.path.includes('ses_child1') && e.method !== 'GET'),
+        ).toBe(false)
+        // The child is still on the roster: its report still lands.
+        await c.waitFor(f => f.type === 'subagent' && f.status === 'done')
+        oc.closeChat(c.id)
+    })
+
     test('a provider that keeps failing is stopped with its error, not retried forever', async () => {
         const c = await open()
         oc.sendMessage(c.id, 'FAIL', vault, c.sink)

@@ -124,12 +124,20 @@ export type TurnItem = UserItem | AssistantItem | SystemItem
 function withAssistant(
     transcript: TurnItem[],
     fn: (a: AssistantItem) => void,
+    /** A reply whose footer is set is closed: output after it opens a new reply, so a turn the
+     *  backend starts on its own (a subagent's report-back) never lands in the one that ended.
+     *  The `result` frame itself passes false: it only sets the footer. */
+    openNew = true,
 ): void {
     // A message still waiting to be read sits below the reply that is running, so that reply's
     // output keeps landing above it: everything under a sent message answers it.
     const at = waitingTail(transcript)
     let last: TurnItem | undefined = transcript[at - 1]
-    if (!last || last.role !== 'assistant') {
+    if (
+        !last ||
+        last.role !== 'assistant' ||
+        (openNew && last.footer)
+    ) {
         const a: AssistantItem = { role: 'assistant', parts: [], footer: null }
         transcript.splice(at, 0, a)
         last = a
@@ -152,7 +160,7 @@ export function waitingTail(transcript: readonly TurnItem[]): number {
 /** The reply that was running was stopped: it is marked (opening an empty one when nothing had come
  *  back yet) and its footer reads `stopped`, above any message still waiting. */
 export function markStopped(transcript: TurnItem[]): void {
-    withAssistant(transcript, a => (a.stopped = true))
+    withAssistant(transcript, a => (a.stopped = true), false)
 }
 
 /** Append a prose/thinking delta into the assistant turn's trailing part of that kind, or start a
@@ -296,9 +304,16 @@ export function applyChatFrame(
         case 'result':
             // The turn's muted footer (turns + cost). The `isError` flag ALSO raises ChatView's inline
             // turn-error notice, which is signal state, not transcript state — handled by the caller.
-            withAssistant(transcript, a => {
-                a.footer = { numTurns: frame.numTurns, costUsd: frame.costUsd }
-            })
+            withAssistant(
+                transcript,
+                a => {
+                    a.footer = {
+                        numTurns: frame.numTurns,
+                        costUsd: frame.costUsd,
+                    }
+                },
+                false,
+            )
             return true
 
         // ── Frames with NO transcript effect ────────────────────────────────────────────────────

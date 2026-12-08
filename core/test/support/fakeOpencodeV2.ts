@@ -10,6 +10,11 @@
 //   "OVERFLOW"  the turn fails with LM Studio's context-overflow message unless this server carries
 //               the compact profile (OPENCODE_CONFIG_CONTENT denies `opencode_*`); "OVERFLOW_ALWAYS"
 //               fails on either profile
+//   "BGTASK"  launch a `task` subagent that runs on in its own child session (the call returns at
+//             once), end the turn, then 250 ms later report the child back: a synthetic inbox item
+//             and an UNPROMPTED turn of the parent (text delta, succeeded), as opencode 2.3 does
+//   "BGTASK_LATE"  as BGTASK, but the report's inbox item comes at 250 ms and the unprompted turn
+//             only at 700 ms, so a user's turn can be running when the report arrives
 //   else    two text deltas, one tool call, one step costing $0.01, succeeded
 // `run` journals to FAKE_OPENCODE_RUN_LOG (`session …` to FAKE_OPENCODE_SESSION_LOG) and prints one NDJSON turn in the
 // `-s` session or a new one; FAKE_OPENCODE_NO_SERVE=1 makes
@@ -227,6 +232,59 @@ async function runPrompt(sid: string, text: string) {
             sessionID: sid,
             reason: 'user',
         })
+        return
+    }
+    if (text.includes('BGTASK')) {
+        send('session.tool.input.started', {
+            sessionID: sid,
+            assistantMessageID: msg,
+            id: 'call_task',
+            name: 'task',
+        })
+        send('session.tool.called', {
+            sessionID: sid,
+            assistantMessageID: msg,
+            id: 'call_task',
+            input: { agent: 'general', description: 'Slow child', prompt: 'wait' },
+        })
+        send('session.tool.success', {
+            sessionID: sid,
+            assistantMessageID: msg,
+            id: 'call_task',
+            content: [
+                {
+                    type: 'text',
+                    text: 'The subagent is working in the background (sessionID: ses_child1). You will receive a <subagent> message.',
+                },
+            ],
+        })
+        send('session.execution.succeeded', { sessionID: sid })
+        const late = text.includes('BGTASK_LATE')
+        const startFollow = () => {
+            const follow = `msg_${uid()}`
+            send('session.execution.started', { sessionID: sid })
+            send('session.text.delta', {
+                sessionID: sid,
+                assistantMessageID: follow,
+                ordinal: 0,
+                delta: 'Child said CHILD_RESULT.',
+            })
+            send('session.execution.succeeded', { sessionID: sid })
+        }
+        setTimeout(() => {
+            send('session.inbox.enqueued', {
+                sessionID: sid,
+                inboxID: `inb_${uid()}`,
+                item: {
+                    type: 'synthetic',
+                    payload: {
+                        text: '<subagent sessionID="ses_child1" state="completed" description="Slow child">\nCHILD_RESULT\n</subagent>',
+                    },
+                },
+            })
+            if (!late) startFollow()
+        }, 250)
+        if (late) setTimeout(startFollow, 700)
         return
     }
     if (text.includes('PERM')) {

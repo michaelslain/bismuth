@@ -1525,3 +1525,251 @@ describe('buildAskUserQuestionAnswer (host answer → canUseTool PermissionResul
         expect(ASK_USER_QUESTION_TOOL).toBe('AskUserQuestion')
     })
 })
+
+// Stop with subagents running must not interrupt(): that kills them. It backgrounds each running
+// subagent call and pushes STOP_NOTICE at `now` priority instead.
+describe('abortTurn with a fake Query', () => {
+    async function run(withAgent: boolean) {
+        const sdk = await import('@anthropic-ai/claude-agent-sdk')
+        const originalExports = { ...sdk }
+        const calls: string[] = []
+        const pushed: Record<string, unknown>[] = []
+        let release: () => void = () => {}
+        const gate = new Promise<void>(r => (release = r))
+        mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+            ...originalExports,
+            query: (args: { prompt: AsyncIterable<Record<string, unknown>> }) => {
+                async function* stream() {
+                    const inbox = args.prompt[Symbol.asyncIterator]()
+                    await inbox.next() // the user's first turn
+                    if (withAgent)
+                        yield {
+                            type: 'assistant',
+                            message: {
+                                role: 'assistant',
+                                content: [
+                                    {
+                                        type: 'tool_use',
+                                        id: 'toolu_agent1',
+                                        name: 'Agent',
+                                        input: { description: 'sleeper' },
+                                    },
+                                ],
+                            },
+                            parent_tool_use_id: null,
+                        }
+                    const next = await Promise.race([
+                        inbox.next(),
+                        gate.then(() => null),
+                    ])
+                    if (next && !next.done) pushed.push(next.value)
+                }
+                return Object.assign(stream(), {
+                    supportedModels: async () => [],
+                    initializationResult: async () => ({ commands: [] }),
+                    mcpServerStatus: async () => [],
+                    setModel: () => Promise.resolve(),
+                    setPermissionMode: () => Promise.resolve(),
+                    interrupt: () => {
+                        calls.push('interrupt')
+                        return Promise.resolve()
+                    },
+                    backgroundTasks: (id: string) => {
+                        calls.push(`background:${id}`)
+                        return Promise.resolve(true)
+                    },
+                    close: () => {},
+                })
+            },
+        }))
+        const vault = tempDir('bismuth-chat-softstop-')
+        const chatId = newChatId()
+        const frames: Record<string, unknown>[] = []
+        try {
+            await openSession(chatId, vault, f => frames.push(f as never))
+            sendMessage(chatId, 'go', vault, f => frames.push(f as never))
+            const want = withAgent ? 'subagent' : 'tool-use'
+            for (let i = 0; i < 100 && withAgent && !frames.some(f => f.type === want); i++)
+                await new Promise(r => setTimeout(r, 20))
+            abortTurn(chatId)
+            for (let i = 0; i < 100 && !pushed.length && withAgent; i++)
+                await new Promise(r => setTimeout(r, 20))
+            return { calls: [...calls], pushed: [...pushed] }
+        } finally {
+            release()
+            closeChat(chatId)
+            mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)
+            await rm(vault, { recursive: true, force: true })
+        }
+    }
+
+    test('a running subagent: backgroundTasks + notice at now priority, no interrupt', async () => {
+        const { calls, pushed } = await run(true)
+        expect(calls).toEqual(['background:toolu_agent1'])
+        expect(pushed).toHaveLength(1)
+        expect(pushed[0]).toMatchObject({ priority: 'now' })
+        expect(JSON.stringify(pushed[0])).toContain('STOP NOTICE')
+    })
+    test('no subagent running: interrupt, as before', async () => {
+        const { calls, pushed } = await run(false)
+        expect(calls).toEqual(['interrupt'])
+        expect(pushed).toHaveLength(0)
+    })
+})
+
+describe('init after a soft Stop and a self-started turn', () => {
+    test('soft-stop init delivers nothing; report-back init marks the client busy', async () => {
+        const sdk = await import('@anthropic-ai/claude-agent-sdk')
+        const originalExports = { ...sdk }
+        let step: (m: Record<string, unknown>) => void = () => {}
+        const queue: Record<string, unknown>[] = []
+        let wake: () => void = () => {}
+        step = m => {
+            queue.push(m)
+            wake()
+        }
+        mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+            ...originalExports,
+            query: (args: { prompt: AsyncIterable<Record<string, unknown>> }) => {
+                async function* stream() {
+                    const inbox = args.prompt[Symbol.asyncIterator]()
+                    await inbox.next()
+                    yield {
+                        type: 'assistant',
+                        message: {
+                            role: 'assistant',
+                            content: [
+                                {
+                                    type: 'tool_use',
+                                    id: 'toolu_agent1',
+                                    name: 'Agent',
+                                    input: { description: 'sleeper' },
+                                },
+                            ],
+                        },
+                        parent_tool_use_id: null,
+                    }
+                    for (;;) {
+                        while (queue.length) yield queue.shift()
+                        await new Promise<void>(r => (wake = r))
+                    }
+                }
+                return Object.assign(stream(), {
+                    supportedModels: async () => [],
+                    initializationResult: async () => ({ commands: [] }),
+                    mcpServerStatus: async () => [],
+                    setModel: () => Promise.resolve(),
+                    setPermissionMode: () => Promise.resolve(),
+                    interrupt: () => Promise.resolve(),
+                    backgroundTasks: () => Promise.resolve(true),
+                    getContextUsage: async () => ({ percentage: 0, totalTokens: 0, maxTokens: 1 }),
+                    close: () => {},
+                })
+            },
+        }))
+        const vault = tempDir('bismuth-chat-softstop-init-')
+        const chatId = newChatId()
+        const frames: Record<string, unknown>[] = []
+        const wait = async (ok: () => boolean) => {
+            for (let i = 0; i < 100 && !ok(); i++)
+                await new Promise(r => setTimeout(r, 20))
+        }
+        try {
+            await openSession(chatId, vault, f => frames.push(f as never))
+            sendMessage(chatId, 'go', vault, f => frames.push(f as never))
+            await wait(() => frames.some(f => f.type === 'subagent'))
+            abortTurn(chatId)
+            // a message queued while the soft-stopped turn runs
+            const qid = '11111111-1111-4111-8111-111111111111'
+            sendMessage(chatId, 'two plus two', vault, f => frames.push(f as never), undefined, undefined, qid)
+            const delivered = () =>
+                frames.filter(f => f.type === 'delivered' && (f.ids as string[]).includes(qid))
+            step({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0, session_id: 's' })
+            step({ type: 'system', subtype: 'init', session_id: 's' })
+            await new Promise(r => setTimeout(r, 150))
+            expect(delivered()).toHaveLength(0)
+            step({ type: 'user', isReplay: true, uuid: qid, message: { role: 'user', content: 'two plus two' }, parent_tool_use_id: null, session_id: 's' })
+            await wait(() => delivered().length > 0)
+            expect(delivered()).toHaveLength(1)
+            // a turn the backend starts by itself
+            step({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0, session_id: 's' })
+            await new Promise(r => setTimeout(r, 100))
+            const before = frames.filter(f => f.type === 'delivered' && !(f.ids as string[]).length).length
+            step({ type: 'system', subtype: 'init', session_id: 's' })
+            await wait(() => frames.filter(f => f.type === 'delivered' && !(f.ids as string[]).length).length > before)
+            expect(
+                frames.filter(f => f.type === 'delivered' && !(f.ids as string[]).length).length,
+            ).toBe(before + 1)
+        } finally {
+            closeChat(chatId)
+            mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)
+            await rm(vault, { recursive: true, force: true })
+        }
+    })
+})
+
+describe('a claude child that exits with a subagent running', () => {
+    test('ends the running row failed', async () => {
+        const sdk = await import('@anthropic-ai/claude-agent-sdk')
+        const originalExports = { ...sdk }
+        let exit: () => void = () => {}
+        mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+            ...originalExports,
+            query: (args: { prompt: AsyncIterable<Record<string, unknown>> }) => {
+                async function* stream() {
+                    const inbox = args.prompt[Symbol.asyncIterator]()
+                    await inbox.next()
+                    yield {
+                        type: 'assistant',
+                        message: {
+                            role: 'assistant',
+                            content: [
+                                {
+                                    type: 'tool_use',
+                                    id: 'toolu_dead1',
+                                    name: 'Agent',
+                                    input: { subagent_type: 'general-purpose', description: 'sleeper' },
+                                },
+                            ],
+                        },
+                        parent_tool_use_id: null,
+                    }
+                    // the child exits: the stream ends with the subagent still running
+                    await new Promise<void>(r => (exit = r))
+                }
+                return Object.assign(stream(), {
+                    supportedModels: async () => [],
+                    initializationResult: async () => ({ commands: [] }),
+                    mcpServerStatus: async () => [],
+                    setModel: () => Promise.resolve(),
+                    setPermissionMode: () => Promise.resolve(),
+                    interrupt: () => Promise.resolve(),
+                    backgroundTasks: () => Promise.resolve(true),
+                    getContextUsage: async () => ({ percentage: 0, totalTokens: 0, maxTokens: 1 }),
+                    close: () => {},
+                })
+            },
+        }))
+        const vault = tempDir('bismuth-chat-dead-child-')
+        const chatId = newChatId()
+        const frames: Record<string, unknown>[] = []
+        const wait = async (ok: () => boolean) => {
+            for (let i = 0; i < 100 && !ok(); i++)
+                await new Promise(r => setTimeout(r, 20))
+        }
+        const rows = () => frames.filter(f => f.type === 'subagent' && f.id === 'toolu_dead1')
+        try {
+            await openSession(chatId, vault, f => frames.push(f as never))
+            sendMessage(chatId, 'go', vault, f => frames.push(f as never))
+            await wait(() => rows().length > 0)
+            expect(rows().at(-1)?.status).toBe('running')
+            exit()
+            await wait(() => rows().at(-1)?.status === 'failed')
+            expect(rows().at(-1)?.status).toBe('failed')
+        } finally {
+            closeChat(chatId)
+            mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)
+            await rm(vault, { recursive: true, force: true })
+        }
+    })
+})

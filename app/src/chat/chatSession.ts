@@ -40,7 +40,7 @@ import {
 import { createStore, produce } from 'solid-js/store'
 import type { ChatFrame } from '../../../core/src/chat'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
-import { settleSubagents, upsertSubagent } from './chatSubagents'
+import { keepRunning, settleSubagents, upsertSubagent } from './chatSubagents'
 import { api, wsBase } from '../api'
 import { flushEditorByPath } from '../editorRegistry'
 import {
@@ -897,8 +897,8 @@ export function createChatSession(
         )
             return
         setQueuedTurns(q.slice(1))
-        // A staged turn starting is the next reply; the strip starts over.
-        setSubagents([])
+        // A staged turn starting is the next reply; rows still running stay.
+        setSubagents(keepRunning)
         setTranscript(
             produce(m => {
                 for (const item of m) {
@@ -1363,8 +1363,8 @@ export function createChatSession(
             return false
         }
         setTurnError(null)
-        // Sent and not joining a running turn: this is the next reply, so the strip starts over.
-        setSubagents([])
+        // Sent and not joining a running turn: this is the next reply; rows still running stay.
+        setSubagents(keepRunning)
         if (messageId) undelivered = [...undelivered, messageId]
         setTranscript(
             produce(

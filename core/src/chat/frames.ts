@@ -306,6 +306,7 @@ export function makeUserMessage(
     text: string,
     images?: ChatImage[],
     uuid?: string,
+    opts?: { priority?: 'now' | 'next' | 'later' },
 ): SDKUserMessage {
     const content = (
         images && images.length
@@ -329,5 +330,7 @@ export function makeUserMessage(
         session_id: '',
         // The SDK echoes this back (replay-user-messages) when it takes the message up.
         ...(uuid ? { uuid: uuid as SDKUserMessage['uuid'] } : {}),
+        // 'now' makes the CLI read it at once instead of at the next step boundary.
+        ...(opts?.priority ? { priority: opts.priority } : {}),
     }
 }

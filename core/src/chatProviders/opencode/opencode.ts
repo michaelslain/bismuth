@@ -62,6 +62,7 @@ import type {
     ChatImage,
     ChatSink,
 } from '../../chat'
+import type { ChatSubagent } from '../../chatSubagentTypes'
 import { recallServiceFor, recallWithin } from '../../memoryRecall'
 import {
     detachSessionSink,
@@ -210,6 +211,15 @@ interface OpencodeSession {
     /** The in-flight turn's child process (run mode only; killed by abortTurn/closeChat). */
     proc: ReturnType<typeof Bun.spawn> | null
     turnActive: boolean
+    /** opencode 2 `task` subagents still running in their own child sessions, by child session id.
+     *  Stop never ends them: the server runs the child on and, when it finishes, starts a turn on
+     *  this session by itself that reports it back (see armFollowUp). */
+    bgSubagents: Map<string, ChatSubagent>
+    /** Drops the listener that carries that unprompted turn; null while none is armed. */
+    followUpOff: (() => void) | null
+    /** A child's report was taken during a user's turn: opencode may still run it as a separate
+     *  execution, so a listener stays armed for it even with no child left on the roster. */
+    reportDue: boolean
     /** Set by abortTurn right before killing/cancelling the turn, so the completion handler reports a
      *  deliberate Stop (isError:false), mirroring ChatSession.aborting. */
     aborting: boolean
@@ -1127,6 +1137,9 @@ async function getOrCreateSession(
         memoryDir,
         proc: null,
         turnActive: false,
+        bgSubagents: new Map(),
+        followUpOff: null,
+        reportDue: false,
         aborting: false,
         queue: [],
         turnCount: 0,
@@ -1540,6 +1553,154 @@ function endServerTurn(
     if (next) void runTurn(s, next.text, next.images)
 }
 
+/** opencode 2's `task` returns at once ("working in the background (sessionID: ses_…)") while the
+ *  child session runs on. The roster would mark that row done on the spot, so rows of such calls are
+ *  held `running` until the server's own `<subagent … state="completed">` report arrives. */
+const V2_BACKGROUND_TASK =
+    /working in the background \(sessionID:\s*(ses_[A-Za-z0-9]+)/
+
+/** `frames` with the rows of backgrounded `task` calls kept running; the child session ids are
+ *  noted on `s.bgSubagents`. `rows` remembers every subagent row seen, by its tool call id. */
+export function keepBackgroundSubagents(
+    s: Pick<OpencodeSession, 'bgSubagents'>,
+    rows: Map<string, ChatSubagent>,
+    frames: ChatFrame[],
+): ChatFrame[] {
+    const held = new Set<string>()
+    for (const f of frames) {
+        if (f.type === 'subagent') {
+            const { type: _t, ...row } = f
+            rows.set(f.id, row)
+        }
+    }
+    for (const f of frames) {
+        if (f.type !== 'tool-result' || f.isError) continue
+        const child = V2_BACKGROUND_TASK.exec(f.content)?.[1]
+        const row = rows.get(f.id)
+        if (!child || !row) continue
+        held.add(f.id)
+        s.bgSubagents.set(child, { ...row, status: 'running' })
+    }
+    return held.size
+        ? frames.filter(
+              f =>
+                  !(
+                      f.type === 'subagent' &&
+                      held.has(f.id) &&
+                      f.status !== 'running'
+                  ),
+          )
+        : frames
+}
+
+/** The child a server `<subagent sessionID="…" state="…">` report names, from a
+ *  `session.inbox.enqueued` event; null for any other event. */
+export function parseSubagentReport(
+    ev: unknown,
+): { sessionId: string; state: string } | null {
+    const e = ev as {
+        type?: unknown
+        data?: { item?: { type?: unknown; payload?: { text?: unknown } } }
+    }
+    if (e?.type !== 'session.inbox.enqueued') return null
+    const item = e.data?.item
+    const text = item?.type === 'synthetic' ? item.payload?.text : null
+    if (typeof text !== 'string') return null
+    const m = /^<subagent sessionID="([^"]+)" state="([^"]+)"/.exec(text)
+    return m ? { sessionId: m[1], state: m[2] } : null
+}
+
+/** After a turn ends with `task` subagents still running, keep listening on the session. A Stop
+ *  ends only the parent's turn (measured on opencode 2.3.0: the child keeps running, even while
+ *  the parent's own tool is killed), and when the child finishes the server starts a turn on the
+ *  parent unprompted to report it. That turn streams to the chat like any other: its rows flip to
+ *  done, its text arrives, then `result` + `done`. A message the user sends meanwhile queues behind
+ *  it like behind any turn. The listener is dropped when a turn of the user's starts (that turn
+ *  owns the session's events) and re-armed when it ends. */
+function armFollowUp(s: OpencodeSession, profile: OpencodeProfile): void {
+    s.followUpOff?.()
+    s.followUpOff = null
+    const sessionId = s.sessionId
+    if (
+        (s.bgSubagents.size === 0 && !s.reportDue) ||
+        !sessionId ||
+        sessions.get(s.id) !== s
+    )
+        return
+    const rows = new Map<string, ChatSubagent>()
+    let state = newOpencodeV2TurnState()
+    let active = false
+    const finish = (message: string | null) => {
+        const wasAborted = s.aborting
+        s.aborting = false
+        active = false
+        let isError = false
+        if (message && !wasAborted) {
+            isError = true
+            emit(s, { type: 'error', code: 'error', message })
+        }
+        const cost = state.costUsd
+        state = newOpencodeV2TurnState()
+        endServerTurn(s, '', isError, cost)
+        if (s.turnActive) return
+        if (s.bgSubagents.size > 0 || s.reportDue) armFollowUp(s, profile)
+        else disarm()
+    }
+    const disarm = () => {
+        off()
+        if (s.followUpOff === off) s.followUpOff = null
+    }
+    const handler = (ev: unknown) => {
+        if ((ev as { type?: unknown }).type === OPENCODE_STREAM_CLOSED) {
+            if (active) finish('Lost connection to the opencode server.')
+            else disarm()
+            return
+        }
+        const report = parseSubagentReport(ev)
+        const row = report ? s.bgSubagents.get(report.sessionId) : undefined
+        if (report && row) {
+            s.bgSubagents.delete(report.sessionId)
+            s.reportDue = true
+            emit(s, {
+                type: 'subagent',
+                ...row,
+                status: report.state === 'completed' ? 'done' : 'failed',
+            })
+        }
+        const type = (ev as { type?: unknown }).type
+        if (!active) {
+            // Only a turn nobody asked for: while one of the user's runs it owns this listener slot.
+            if (type !== 'session.execution.started' || s.turnActive) return
+            active = true
+            s.reportDue = false
+            s.turnActive = true
+            emit(s, { type: 'delivered', ids: [] })
+            s.lastActivityAt = Date.now()
+            state = newOpencodeV2TurnState()
+            return
+        }
+        for (const f of keepBackgroundSubagents(
+            s,
+            rows,
+            translateOpencodeV2Event(ev, state),
+        ))
+            emit(s, f)
+        const outcome = state.outcome
+        if (!outcome) return
+        finish(
+            outcome.kind === 'failed'
+                ? outcome.message
+                : outcome.kind === 'interrupted' &&
+                    !state.declined &&
+                    outcome.reason !== 'user'
+                  ? `opencode stopped the turn (${outcome.reason || 'interrupted'}).`
+                  : null,
+        )
+    }
+    const off = registerOpencodeServerListener(sessionId, handler, profile)
+    s.followUpOff = disarm
+}
+
 /** A chat image as an opencode 2 prompt file: a `data:` URI the server inlines. Pure. */
 export function opencodeV2Files(
     images: ChatImage[] | undefined,
@@ -1667,6 +1828,9 @@ async function v2Attempt(
     }
     const sessionId = s.sessionId as string
     const state = att.state
+    s.followUpOff?.()
+    s.followUpOff = null
+    const rows = new Map<string, ChatSubagent>()
 
     let ended!: () => void
     const whenEnded = new Promise<void>(resolve => (ended = resolve))
@@ -1703,7 +1867,23 @@ async function v2Attempt(
                 ended()
                 return
             }
-            for (const frame of translateOpencodeV2Event(ev, state)) out(frame)
+            const report = parseSubagentReport(ev)
+            const done = report ? s.bgSubagents.get(report.sessionId) : undefined
+            if (report && done) {
+                s.bgSubagents.delete(report.sessionId)
+                s.reportDue = true
+                out({
+                    type: 'subagent',
+                    ...done,
+                    status: report.state === 'completed' ? 'done' : 'failed',
+                })
+            }
+            for (const frame of keepBackgroundSubagents(
+                s,
+                rows,
+                translateOpencodeV2Event(ev, state),
+            ))
+                out(frame)
             const asked = parseOpencodeV2PermissionAsk(ev)
             if (asked && autoAnswered(s, asked)) {
                 // Answered by the chat's mode: no card.
@@ -1954,6 +2134,7 @@ async function runTurnServerV2(
         })
     }
     endServerTurn(s, text, isError, att.state.costUsd)
+    if (!s.turnActive) armFollowUp(s, profile)
 }
 
 /** Emit a terminal error+result+done for a turn that never ran (a visibility refusal, a lost
@@ -2628,6 +2809,8 @@ export function closeChat(chatId: string): void {
     if (!s) return
     sessions.delete(chatId)
     if (s.closeTimer) clearTimeout(s.closeTimer)
+    s.followUpOff?.()
+    s.followUpOff = null
     s.queue = []
     s.pendingPermissions.clear()
     const proc = s.proc

@@ -27,6 +27,7 @@ import {
     rebindSessionSink,
     scheduleSessionClose,
 } from './chatProviders/sessionSink'
+import { STOP_NOTICE, planStop } from './chatSoftStop'
 import {
     fromSubagent,
     newSubagentRoster,
@@ -510,6 +511,15 @@ export function invalidateChatVisibility(): void {
  * is gone, so the next turn will surface the error; we clear the dirty flag regardless to avoid a
  * respawn loop.
  */
+/** The `claude` child that ran this session's subagents is gone, and its subagents with it: end
+ *  every row still running as `failed`, so the faces leave and a later Stop takes the plain
+ *  interrupt path instead of telling the model dead subagents keep running. */
+function endRunningSubagents(session: ChatSession): void {
+    for (const sub of session.subagents.running())
+        emit(session, { ...sub, status: 'failed' })
+    session.subagents = newSubagentRoster()
+}
+
 async function respawnSession(session: ChatSession): Promise<void> {
     session.visibilityDirty = false
     // The respawn exists because the vault's visibility changed; if the new state cannot be
@@ -547,6 +557,7 @@ async function respawnSession(session: ChatSession): Promise<void> {
     } catch {
         /* */
     }
+    endRunningSubagents(session)
     // Respawn against the same conversation (resume) with the fresh gate, then re-drain.
     if (spawnChatQuery(session, denyEntries, session.sessionId ?? undefined))
         void drain(session)
@@ -747,7 +758,16 @@ async function drain(session: ChatSession): Promise<void> {
 
             if (msg.type === 'system' && msg.subtype === 'init') {
                 // A turn starts by taking up everything pushed so far (a slash command never echoes).
-                deliverPending(session)
+                if (session.softStopInit) session.softStopInit = false
+                else {
+                    // A turn the backend starts by itself (a subagent's report-back) has no client
+                    // send behind it: tell the client it is busy so Stop and queueing work.
+                    if (!session.turnActive) {
+                        session.turnActive = true
+                        emit(session, { type: 'delivered', ids: [] })
+                    }
+                    deliverPending(session)
+                }
                 // "none" => the user is on a Claude subscription login (no API key), so the reported cost
                 // is notional and we hide it. Read from Claude Code's own init — the app doesn't decide this.
                 session.apiKeySource =
@@ -970,6 +990,7 @@ async function drain(session: ChatSession): Promise<void> {
                 }
             }
             session.pending.clear()
+            endRunningSubagents(session)
             cancelPendingDialogs(session) // settle any parked AskUserQuestion dialog so it can't dangle
             try {
                 session.input.close()
@@ -1141,6 +1162,26 @@ export function abortTurn(chatId: string): void {
     // Mark this turn as a deliberate Stop BEFORE interrupting — the drain loop's `result` handler
     // reads this to keep the SDK's error-shaped interrupt result from surfacing as a chat error.
     s.aborting = true
+    // interrupt() stops every running subagent, so with any running a Stop is soft: background each
+    // in-flight subagent call, then tell the model to end the reply (see chatSoftStop.ts).
+    const plan = planStop(s.subagents.running())
+    if (plan.kind === 'soft') {
+        if (!s.turnActive) {
+            // No main turn to end: leave the subagents running and the session quiet.
+            s.aborting = false
+            return
+        }
+        for (const id of plan.background) {
+            try {
+                s.q.backgroundTasks(id)?.catch(() => {})
+            } catch {
+                /* already background / closed */
+            }
+        }
+        s.softStopInit = true
+        s.input.push(STOP_NOTICE, undefined, undefined, { priority: 'now' })
+        return
+    }
     try {
         s.q.interrupt()?.catch(() => {})
     } catch {

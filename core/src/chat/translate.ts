@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { SDKMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ChatFrame } from './frames'
+import { STOP_NOTICE } from '../chatSoftStop'
 
 /** Coerce a tool_result `content` (string | block array | other) into a sensible display string. */
 export function stringifyToolContent(content: unknown): string {
@@ -174,6 +175,13 @@ export function translateSdkMessage(
         // as a user-message bubble; an image-only turn (no text blocks) must not vanish from replay.
         if (!opts.live) {
             const text = userMessageText(content)
+            // A subagent's report-back is the app's own input, never the user's words: it opens
+            // its own reply instead of a bubble.
+            if (text.trimStart().startsWith('<task-notification>')) {
+                return [
+                    { type: 'result', isError: false, numTurns: 1, costUsd: null },
+                ]
+            }
             const images: string[] = []
             if (Array.isArray(content)) {
                 for (const block of content) {
@@ -194,7 +202,8 @@ export function translateSdkMessage(
                 }
             }
             // Pure tool_result carrier messages have neither — keep skipping those (no empty bubbles).
-            if (text.length || images.length)
+            // STOP_NOTICE is the app's own message to the model, never the user's words.
+            if ((text.length && text !== STOP_NOTICE) || images.length)
                 frames.push({
                     type: 'user-message',
                     text,

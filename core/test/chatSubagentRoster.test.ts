@@ -41,6 +41,15 @@ describe('subagent roster', () => {
         ])
     })
 
+    test("opencode's task call names its type in `agent`", () => {
+        const r = newSubagentRoster()
+        const [row] = observeSubagentFrame(
+            r,
+            use('t9', 'task', { agent: 'general', description: 'slow child' }),
+        )
+        expect(row).toMatchObject({ agentType: 'general', status: 'running' })
+    })
+
     test('the older Task tool name works and defaults fill in', () => {
         const r = newSubagentRoster()
         expect(observeSubagentFrame(r, use('t1', 'Task', {}))).toEqual([

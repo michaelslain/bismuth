@@ -43,7 +43,12 @@ export interface PendingDialog {
  * promise that push()/close() later settles.
  */
 export interface InputQueue extends AsyncIterable<SDKUserMessage> {
-    push(text: string, images?: ChatImage[], uuid?: string): void
+    push(
+        text: string,
+        images?: ChatImage[],
+        uuid?: string,
+        opts?: { priority?: 'now' | 'next' | 'later' },
+    ): void
     close(): void
 }
 
@@ -53,9 +58,9 @@ export function makeInputQueue(): InputQueue {
     let closed = false
 
     return {
-        push(text: string, images?: ChatImage[], uuid?: string) {
+        push(text, images, uuid, opts) {
             if (closed) return
-            const msg = makeUserMessage(text, images, uuid)
+            const msg = makeUserMessage(text, images, uuid, opts)
             if (waiting) {
                 const resolve = waiting
                 waiting = null
@@ -166,6 +171,9 @@ export interface ChatSession {
      *  Read by rebindSink: a reconnect that finds NO active turn pushes a synthetic `done` so a
      *  terminating frame lost to a dead socket can't wedge the client's streaming state forever. */
     turnActive: boolean
+    /** Set by a soft Stop: the next `system/init` is the stop-notice turn, which must not deliver
+     *  the queued messages (the CLI reads them in a later turn; their echo delivers them). */
+    softStopInit?: boolean
     /** Client message ids pushed into the input queue that the SDK has not taken up yet. Each leaves
      *  as a `delivered` frame — on its replay echo, or when the next turn starts. */
     pendingIds: string[]

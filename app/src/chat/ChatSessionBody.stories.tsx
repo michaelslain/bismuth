@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
 import ChatSessionBody from './ChatSessionBody'
 import { makeStubChatSession } from './_stubChatSession'
-import { CONVERSATION_ITEMS } from './_transcriptFixtures'
+import { CONVERSATION_ITEMS, QUEUED_ITEMS } from './_transcriptFixtures'
 import ChatTurnColumn from './ChatTurnColumn'
 import EmptyState from '../ui/EmptyState'
 
@@ -252,6 +252,43 @@ export const PaneWithSubagents: Story = {
                     box.getBoundingClientRect().left,
             ),
         ).toBeLessThan(1)
+    },
+}
+
+/** A running row survives a send: the strip keeps it beside a queued message, and the finished
+ *  row is the only one a send drops. */
+export const PaneRunningRowSurvivesSend: Story = {
+    render: () => {
+        const session = makeStubChatSession({
+            transcript: [...QUEUED_ITEMS],
+            streaming: true,
+            subagents: SUBAGENTS,
+        })
+        session.sendText('Also check the daemon logs for errors.')
+        return (
+            <Host>
+                <ChatSessionBody
+                    variant="pane"
+                    session={session}
+                    placeholder="Message Claude"
+                    persona="Claude"
+                    empty={greeting()}
+                    noteNames={noNames}
+                    memoryNames={noNames}
+                    tagNames={noNames}
+                />
+            </Host>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await expect(
+            c.getByLabelText(/find every caller of deliver/),
+        ).toBeTruthy()
+        await expect(c.queryByLabelText(/map the chat transcript/)).toBeNull()
+        await expect(
+            c.getByText('Also check the daemon logs for errors.'),
+        ).toBeTruthy()
     },
 }
 

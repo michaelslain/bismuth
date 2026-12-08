@@ -5,6 +5,7 @@
 // — the signals need a live reactive root, and Bun resolves solid-js to its server build outside one.
 import { createFakeHistoryData } from './_chatHistoryState'
 import { createSignal } from 'solid-js'
+import { keepRunning } from './chatSubagents'
 import type { TurnItem } from './chatTranscriptLogic'
 import type { ChatAgentOption, ChatManifest } from '../../../core/src/chat'
 import type {
@@ -256,8 +257,15 @@ export function makeStubChatSession(
             init.slashCommandUses?.[name] ?? 0,
         historyEntries,
         persona,
-        send: () => log('send')(),
-        sendText: text => log('sendText')(text),
+        // A send starts the next reply: like the real session, only the running rows survive it.
+        send: () => {
+            setSubagents(keepRunning)
+            log('send')()
+        },
+        sendText: text => {
+            setSubagents(keepRunning)
+            log('sendText')(text)
+        },
         stop: () => log('stop')(),
         answerPermission: (id, behavior, always) =>
             log('answerPermission')(id, behavior, always),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
-import { settleSubagents, upsertSubagent } from './chatSubagents'
+import { keepRunning, settleSubagents, upsertSubagent } from './chatSubagents'
 
 const a = (id: string, status: ChatSubagent['status']): ChatSubagent => ({
     id,
@@ -41,5 +41,17 @@ describe('settleSubagents', () => {
     })
     test('a late done frame for a cleared row does not bring the faces back', () => {
         expect(settleSubagents(upsertSubagent([], a('1', 'done')))).toEqual([])
+    })
+})
+
+describe('keepRunning', () => {
+    test('keeps running rows and drops ended ones, in order', () => {
+        const list = [a('1', 'done'), a('2', 'running'), a('3', 'failed'), a('4', 'running')]
+        expect(keepRunning(list).map(x => x.id)).toEqual(['2', '4'])
+    })
+    test('a finish frame after the send updates the kept row once', () => {
+        const kept = keepRunning([a('1', 'running')])
+        const after = settleSubagents(upsertSubagent(kept, a('1', 'done')))
+        expect(after).toEqual([])
     })
 })
