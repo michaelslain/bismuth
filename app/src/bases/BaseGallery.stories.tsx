@@ -291,11 +291,13 @@ async function allTilesResolved({ canvasElement }: { canvasElement: HTMLElement 
     })
     const calendar = within(canvas.getByTestId('gallery-calendar'))
     await waitFor(() => expect(calendar.getByText('Roadmap review')).toBeInTheDocument())
-    // The stat tile's KaTeX expression only paints after the lazy katex module resolves.
+    // The line tile's KaTeX definition only paints after the lazy katex module resolves.
     await whenMathReady()
     await waitFor(() => {
         const stat = canvas.getByTestId('gallery-stat')
-        expect(stat.querySelector('.katex')).toBeInTheDocument()
+        // Each stat tile shows its metric as written (StatTile's `formula` footer), as plain text.
+        for (const source of ['sum(priority)', 'avg(priority)'])
+            expect(within(stat).getByText(source)).toBeInTheDocument()
         const values = Array.from(stat.querySelectorAll('[class*="statValue"]'))
         expect(values.length).toBeGreaterThan(0)
         for (const v of values) expect(v.textContent?.trim()).not.toBe('—')

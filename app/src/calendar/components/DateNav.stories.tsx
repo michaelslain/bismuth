@@ -197,8 +197,10 @@ export const ClickDateJumpsToToday: Story = {
 export const ClickTodayJumpsToToday: Story = {
     render: () => navClickToToday(),
     play: async ({ canvasElement }) => {
+        // The hover name is `data-tooltip` (TooltipHost), not a native `title`: IconTextButton
+        // moves its `title` prop there.
         const today = canvasElement.querySelector<HTMLButtonElement>(
-            '[title="Today"]',
+            '[data-tooltip="Today"]',
         )!
         // TODAY is a BarTwin: this first match is the worded half (icon + the word `today`), at a
         // width above the late tier, with its bare twin hidden.
