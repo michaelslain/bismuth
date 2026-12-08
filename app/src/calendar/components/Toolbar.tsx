@@ -2,8 +2,7 @@ import { Show } from 'solid-js'
 import {
     showCategoryPanel,
     showEventModal,
-    currentView,
-    currentDate,
+    fallbackNav,
     CalendarNavContext,
     type CalendarNav,
 } from '../state'
@@ -61,7 +60,7 @@ export interface CalendarSlotsCtx {
  * remember.
  */
 export function calendarSlots(ctx?: CalendarSlotsCtx): ViewBarSlots {
-    const nav = ctx?.nav ?? { view: currentView, date: currentDate }
+    const nav = ctx?.nav ?? fallbackNav
     return {
         locus: (
             // The slots are built in BaseView, outside the calendar's own tree, so DateNav gets the

@@ -9,12 +9,16 @@ import styles from './CalendarFrame.module.css'
 
 export type CalendarFrameProps = {
     class?: string
+    /** The frame's root element, for a caller that measures the calendar's width. */
+    ref?: (el: HTMLDivElement) => void
     children: JSX.Element
 }
 
 const CalendarFrame: Component<CalendarFrameProps> = props => {
     return (
-        <div class={[styles.frame, props.class ?? ''].filter(Boolean).join(' ')}>
+        <div
+            ref={el => props.ref?.(el)}
+            class={[styles.frame, props.class ?? ''].filter(Boolean).join(' ')}>
             {props.children}
         </div>
     )

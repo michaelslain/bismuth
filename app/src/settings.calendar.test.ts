@@ -4,7 +4,7 @@ import { DEFAULTS, mergeServerSettings } from './settings'
 
 describe('settings.calendar section', () => {
     it('DEFAULTS carries the 3 calendar settings', () => {
-        expect(DEFAULTS.calendar.defaultView).toBe('week')
+        expect(DEFAULTS.calendar.defaultView).toBe('auto')
         expect(DEFAULTS.calendar.weekStartsOnMonday).toBe(true)
         expect(DEFAULTS.calendar.militaryTime).toBe(false)
     })

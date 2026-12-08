@@ -56,9 +56,9 @@ const ICON_NAMES = [
     'radial-graph',
     'node-rings',
 ]
-// CALENDAR_VIEWS must stay in sync with `ViewType` in app/src/calendar/types.ts
-// (currently 'month' | 'week' | '3day' | 'day'). If ViewType changes, update here.
-const CALENDAR_VIEWS = ['month', 'week', '3day', 'day']
+// CALENDAR_DEFAULT_VIEWS must stay in sync with `DefaultView` in app/src/calendar/types.ts
+// ('auto' plus every `ViewType`). If ViewType changes, update here.
+const CALENDAR_DEFAULT_VIEWS = ['auto', 'month', 'week', '3day', 'day']
 // The chat-provider enum is sourced from the agent-backend catalog
 // (core/src/agentBackends/catalog.ts) — the same source the router, the frontend picker and the
 // capability gating read, so adding a backend never needs a schema edit. catalog.ts is import-free
@@ -427,11 +427,11 @@ export const SETTINGS_SCHEMA: Schema = {
         },
     }),
     calendar: object({
-        // defaultView enum is coupled to ViewType in app/src/calendar/types.ts.
+        // defaultView enum is coupled to DefaultView in app/src/calendar/types.ts.
         defaultView: {
-            type: enumType(CALENDAR_VIEWS),
-            default: 'week',
-            doc: 'Default calendar view.',
+            type: enumType(CALENDAR_DEFAULT_VIEWS),
+            default: 'auto',
+            doc: 'Grid a calendar opens on. auto picks day, 3 day or week from the calendar\'s width when it opens; a grid name always opens on that grid.',
         },
         weekStartsOnMonday: {
             type: 'boolean',

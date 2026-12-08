@@ -172,9 +172,9 @@ test('calendar section mirrors the calendar defaults', () => {
     const cal = objectFields(SETTINGS_SCHEMA.calendar)
     expect(cal.defaultView.type).toEqual({
         kind: 'enum',
-        values: ['month', 'week', '3day', 'day'],
+        values: ['auto', 'month', 'week', '3day', 'day'],
     })
-    expect(cal.defaultView.default).toBe('week')
+    expect(cal.defaultView.default).toBe('auto')
     expect(cal.weekStartsOnMonday.default).toBe(true)
     expect(cal.militaryTime.default).toBe(false)
 })
@@ -489,7 +489,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
     expect(d.graph.viewMode).toBeUndefined() // 2D/3D is transient UI state, not a setting
     expect(d.editor.autoSaveDelay).toBe(800)
     expect(d.vault.backupOnSave).toBe(true)
-    expect(d.calendar.defaultView).toBe('week')
+    expect(d.calendar.defaultView).toBe('auto')
     expect(d.server.fileWatchDebounceMs).toBe(250)
     expect(d.properties).toEqual({})
     expect(d.folderIcons).toEqual({})

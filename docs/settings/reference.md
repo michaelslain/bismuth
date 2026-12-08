@@ -176,7 +176,7 @@ Defaults for the Bases calendar view. Per-view settings are in [the calendar vie
 
 | Key | Type | Default | Values / bounds | Effect |
 |---|---|---|---|---|
-| `defaultView` | enum | `week` | `month`, `week`, `3day`, `day` | View a calendar opens in. |
+| `defaultView` | enum | `auto` | `auto`, `month`, `week`, `3day`, `day` | Grid a calendar opens on. `auto` picks day, 3 day or week from the calendar's width when it opens. |
 | `weekStartsOnMonday` | boolean | `true` | | Start the week on Monday. |
 | `militaryTime` | boolean | `false` | | Use 24-hour time. |
 | `monthCellMinHeight` | number | `80` | 50 to 160 | Minimum day-cell height in month view, in px. |

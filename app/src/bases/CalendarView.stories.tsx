@@ -18,11 +18,13 @@
 // module" rule — every DOM query below goes through a `data-testid` (a fixed, shared contract —
 // `day-header`/`month-cell`/`month-day-name`/etc., defined once by the component that owns each
 // element) or a computed style, never a class name.
-import { createSignal, onCleanup, onMount } from 'solid-js'
+import { createSignal, onCleanup, onMount, Show } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { CalendarView } from './CalendarView'
-import { currentDate, currentView, events, categories } from '../calendar/state'
+import { currentDate, currentView, events, categories, createCalendarNav } from '../calendar/state'
+import { fitGrid } from '../calendar/gridFit'
+import { settings, setSettings } from '../settings'
 import type { CalendarEvent, Category } from '../calendar/types'
 import type { Row, ViewResult, BaseConfig, ViewConfig } from '../../../core/src/bases/types'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
@@ -684,5 +686,114 @@ export const TasksCommitsTaskLineInTaskFile: Story = {
         expect(text).toContain('- [ ] existing')
         // description FIRST and non-empty, day appended — the "jank" this plan fixes.
         expect(text).toMatch(/- \[ \] buy milk \[scheduled \d{4}-\d{2}-\d{2}\]/)
+    },
+}
+
+// ---- the `auto` default view --------------------------------------------------------------
+
+const GRID_DAYS: Record<string, number> = { day: 1, '3day': 3, week: 7 }
+const AUTO_PATH = 'Auto Grid Calendar.md'
+
+/** A calendar frame width, in px, whose day columns `fitGrid` maps to each grid: the middle of
+ *  that grid's range, found by scanning, so the story follows the measured table. */
+function frameWidthsByGrid(): Record<string, number> {
+    const css = getComputedStyle(document.documentElement)
+    const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0
+    const chrome = px('--time-gutter-width') + px('--sp-3')
+    const seen: Record<string, number[]> = {}
+    for (let w = 120; w <= 1400; w++) (seen[fitGrid(w - chrome)] ??= []).push(w)
+    const mid = (ws: number[]) => ws[Math.floor(ws.length / 2)]
+    return { day: mid(seen.day), '3day': mid(seen['3day']), week: Math.min(mid(seen.week), 1000) }
+}
+
+/** Three calendars on the `auto` default view, each opened at a width that fits one grid.
+ *  [ widen ] makes every pane the full row's width without reopening, so each keeps the grid it
+ *  opened on; [ reopen ] mounts them again at their current width, so each refits. */
+function AutoGridStory() {
+    const prevDefault = settings.calendar.defaultView
+    setSettings('calendar', 'defaultView', 'auto')
+    const widths = frameWidthsByGrid()
+    const [wide, setWide] = createSignal(false)
+    const [opening, setOpening] = createSignal(0)
+    const today = todayISO()
+    const row = (id: string, title: string, date: string, start: string, end: string, category: string) =>
+        `| ${id} | ${title} | ${date} | ${start} | ${end} |  |  |  | ${category} |  |`
+    setTransport(
+        fakeTransport({
+            files: {
+                [AUTO_PATH]: [
+                    '---',
+                    'type: base',
+                    'view: calendar',
+                    'categories:',
+                    '  - name: Class',
+                    '    color: "#6E86E6"',
+                    '  - name: Health',
+                    '    color: "#5FBE7E"',
+                    '---',
+                    '',
+                    '| id | title | date | startTime | endTime | location | link | description | category | recurrence |',
+                    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+                    row('auto-1', 'Linear Algebra Lecture', today, '09:00', '10:30', 'Class'),
+                    row('auto-2', 'Dentist Appointment', today, '11:00', '12:00', 'Health'),
+                    row('auto-3', 'Study group', addDaysISO(today, 1), '10:00', '11:00', 'Class'),
+                    row('auto-4', 'Run', addDaysISO(today, 2), '08:00', '09:00', 'Health'),
+                ].join('\n'),
+            },
+        }),
+    )
+    onCleanup(() => setSettings('calendar', 'defaultView', prevDefault))
+    const pane = (grid: string) => (
+        <div
+            data-testid={`auto-pane-${grid}`}
+            style={{ width: wide() ? '100%' : `${widths[grid]}px`, height: '420px', border: '1px solid var(--border)' }}
+        >
+            <CalendarView basePath={AUTO_PATH} nav={createCalendarNav()} />
+        </div>
+    )
+    return (
+        <div style={{ display: 'flex', 'flex-direction': 'column', gap: 'var(--sp-5)' }}>
+            <div style={{ display: 'flex', gap: 'var(--sp-5)' }}>
+                <TextButton data-testid="auto-widen" onClick={() => setWide(w => !w)}>
+                    {wide() ? 'narrow' : 'widen'}
+                </TextButton>
+                <TextButton data-testid="auto-reopen" onClick={() => setOpening(n => n + 1)}>
+                    reopen
+                </TextButton>
+            </div>
+            <Show when={opening() + 1} keyed>
+                {_opening => (
+                    <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: 'var(--sp-5)', 'align-items': 'flex-start' }}>
+                        {pane('day')}
+                        {pane('3day')}
+                        {pane('week')}
+                    </div>
+                )}
+            </Show>
+        </div>
+    )
+}
+
+const daysShown = (root: HTMLElement, grid: string) =>
+    root.querySelector(`[data-testid="auto-pane-${grid}"]`)!.querySelectorAll('[data-testid="day-header"]').length
+
+/** `auto` opens each calendar on the grid its width fits; resizing an open calendar keeps its
+ *  grid; opening it again at the new width refits it. */
+export const OpensOnTheGridThatFits: Story = {
+    render: () => <AutoGridStory />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        for (const grid of ['day', '3day', 'week'])
+            await waitFor(() => expect(daysShown(canvasElement, grid), `${grid} pane`).toBe(GRID_DAYS[grid]))
+        await waitFor(() => expect(canvas.getAllByText('Dentist Appointment')).toHaveLength(3))
+        await userEvent.click(canvas.getByTestId('auto-widen'))
+        await new Promise(r => setTimeout(r, 100))
+        for (const grid of ['day', '3day', 'week'])
+            expect(daysShown(canvasElement, grid), `${grid} pane after a resize`).toBe(GRID_DAYS[grid])
+        await userEvent.click(canvas.getByTestId('auto-reopen'))
+        for (const grid of ['day', '3day', 'week'])
+            await waitFor(() => expect(daysShown(canvasElement, grid), `${grid} pane reopened wide`).toBe(7))
+        await userEvent.click(canvas.getByTestId('auto-widen'))
+        await userEvent.click(canvas.getByTestId('auto-reopen'))
     },
 }

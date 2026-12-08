@@ -40,8 +40,12 @@ export interface EventsFile {
 
 export type ViewType = 'month' | 'week' | '3day' | 'day'
 
+/** The `defaultView` setting: a grid, or `auto` for the grid that fits the calendar's width when
+ *  it opens (`gridFit.ts`). */
+export type DefaultView = ViewType | 'auto'
+
 export interface CalendarSettings {
-    defaultView: ViewType
+    defaultView: DefaultView
     weekStartsOnMonday: boolean
     militaryTime: boolean
 }

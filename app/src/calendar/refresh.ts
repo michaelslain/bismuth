@@ -5,7 +5,7 @@ import { todayISO } from '../../../core/src/dates'
 
 export async function refreshEvents(
     store: EventStore,
-    nav: CalendarNav,
+    nav: Pick<CalendarNav, 'view' | 'date'>,
 ): Promise<void> {
     const d = nav.date.value
     const v = nav.view.value

@@ -98,7 +98,7 @@ export interface Settings {
         naming: string // filename template for pasted clipboard images
     }
     calendar: {
-        defaultView: 'month' | 'week' | '3day' | 'day'
+        defaultView: 'auto' | 'month' | 'week' | '3day' | 'day'
         weekStartsOnMonday: boolean
         militaryTime: boolean
         monthCellMinHeight: number // px

@@ -106,7 +106,7 @@ test('initializeSettings writes a sparse file — no keys, every setting reads a
     expect((merged.appearance as Record<string, unknown>).theme).toBe('ink')
     expect((merged.graph as Record<string, unknown>).nodeSize).toBe(6)
     expect((merged.calendar as Record<string, unknown>).defaultView).toBe(
-        'week',
+        'auto',
     )
 })
 

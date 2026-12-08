@@ -1,6 +1,7 @@
 import { createContext, createSignal, useContext } from 'solid-js'
 import { CalendarEvent, Category, ViewType, CalendarSettings } from './types'
 import { settings as appSettings, setSettings } from '../settings'
+import { fitGrid } from './gridFit'
 
 function createBox<T>(initial: T) {
     const [get, set] = createSignal<T>(initial)
@@ -41,24 +42,36 @@ export const settings = {
  *
  *  `view` reads the saved `defaultView` until this calendar picks one, then keeps its own pick.
  *  Settings hydrate asynchronously, so a calendar opened before the hydration lands still ends
- *  up on the saved default rather than the DEFAULTS seed. */
+ *  up on the saved default rather than the DEFAULTS seed.
+ *
+ *  A `defaultView` of `auto` reads the grid `opened` last fitted to the calendar's width. The
+ *  calendar calls `opened` once each time it mounts, never on a resize, so an open calendar keeps
+ *  its grid while its pane is resized. */
 export type CalendarNav = {
     view: { value: ViewType }
     date: { value: Date }
+    /** The calendar just opened with `columnsWidth` px for its day columns. */
+    opened: (columnsWidth: number) => void
 }
+
+/** The grid `auto` shows before the calendar has measured its width. */
+const AUTO_UNMEASURED: ViewType = 'week'
 
 export function createCalendarNav(): CalendarNav {
     const [picked, setPicked] = createSignal<ViewType | undefined>()
+    const [fitted, setFitted] = createSignal<ViewType | undefined>()
     return {
         view: {
             get value() {
-                return picked() ?? settings.value.defaultView
+                const saved = settings.value.defaultView
+                return picked() ?? (saved === 'auto' ? fitted() ?? AUTO_UNMEASURED : saved)
             },
             set value(v: ViewType) {
                 setPicked(() => v)
             },
         },
         date: createBox<Date>(new Date()),
+        opened: columnsWidth => setFitted(() => fitGrid(columnsWidth)),
     }
 }
 
@@ -78,7 +91,7 @@ export function calendarNavFor(path: string): CalendarNav {
 
 /** The nav a calendar reads when no base supplies one: stories and fixtures render a calendar on
  *  its own and seed it through `currentView` / `currentDate`. */
-const fallbackNav = createCalendarNav()
+export const fallbackNav = createCalendarNav()
 export const currentView = fallbackNav.view
 export const currentDate = fallbackNav.date
 

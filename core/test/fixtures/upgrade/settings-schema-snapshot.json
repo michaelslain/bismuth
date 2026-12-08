@@ -2259,12 +2259,13 @@
       "kind": "enum",
       "values": [
         "3day",
+        "auto",
         "day",
         "month",
         "week"
       ]
     },
-    "default": "week",
+    "default": "auto",
     "min": null,
     "max": null,
     "required": false

@@ -1,4 +1,4 @@
-import { Show } from 'solid-js'
+import { Show, onCleanup, onMount } from 'solid-js'
 import type { ViewResult, BaseConfig } from '../../../core/src/bases/types'
 import { viewMode } from '../../../core/src/bases/types'
 import CalendarFrame from '../calendar/components/CalendarFrame'
@@ -44,9 +44,28 @@ export function CalendarView(props: {
 
     const nav = props.nav ?? useCalendarNav()
 
+    // The `auto` default view fits the grid to the calendar's width once, as it opens: the first
+    // layout that gives the frame a width (a pane in a background tab has none until it shows).
+    // The day columns share that width less the hour gutter and the grid's right edge
+    // (TimeGrid.module.css's `--sp-3`). Resizing an open calendar never refits it.
+    let frame: HTMLDivElement | undefined
+    onMount(() => {
+        if (!frame) return
+        const el = frame
+        const ro = new ResizeObserver(() => {
+            if (el.clientWidth <= 0) return
+            ro.disconnect()
+            const css = getComputedStyle(el)
+            const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0
+            nav.opened(el.clientWidth - px('--time-gutter-width') - px('--sp-3'))
+        })
+        ro.observe(el)
+        onCleanup(() => ro.disconnect())
+    })
+
     return (
         <CalendarNavContext.Provider value={nav}>
-            <CalendarFrame>
+            <CalendarFrame ref={el => (frame = el)}>
                 {/* No <Toolbar /> here any more — the calendar contributes SLOTS to the host's
                     <ViewBar> regions (see `calendarSlots()` in calendar/components/Toolbar.tsx), so a
                     calendar base shows one bar instead of two stacked ones. The import stays gone rather
