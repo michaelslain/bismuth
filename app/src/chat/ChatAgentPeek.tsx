@@ -1,10 +1,11 @@
 // app/src/chat/ChatAgentPeek.tsx — ChatAgentPeek.module.css is the ONLY importer.
-// The subagents the current reply dispatched, as little daemon faces peeking over the top edge of
+// The subagents running now, as little busy daemon faces peeking over the top edge of
 // the chat composer: each face is hidden from its baseline down, behind the box, with its side dots
 // (the face's "hands") resting on the box's edge. Hovering or focusing a face pops its head up and
 // opens a typed, mechanical bubble: a `> type :: status` line and the task, in a panel framed with
-// the typed edges a table uses, with a `V` tail pointing at the face. A failed agent's bubble is
-// --danger. Renders nothing for an empty list (the session clears it once none is running).
+// the typed edges a table uses, with a `V` tail pointing at the face. The session's list holds
+// only running agents (chatSubagents.ts), so a face leaves when its agent ends. Renders nothing for
+// an empty list.
 import { createSignal, For, Show, type Component } from 'solid-js'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 import DaemonFace from '../daemon/DaemonFace'
@@ -19,44 +20,31 @@ export type ChatAgentPeekProps = {
     class?: string
 }
 
-const FACE = { running: 'busy', done: 'idle', failed: 'hurt' } as const
-
 type BubbleProps = { agent: ChatSubagent }
 
 const Bubble: Component<BubbleProps> = props => {
     const lines = () =>
         promptLines(props.agent.agentType, props.agent.description, props.agent.status)
-    const failed = () => props.agent.status === 'failed'
     const last = () => lines().body.length - 1
     return (
         <div class={styles.bubble} role="tooltip">
-            <div class={`${styles.panel} ${failed() ? styles.panelFailed : ''}`}>
+            <div class={styles.panel}>
                 <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
-                <Text as="div" size="ui" tone={failed() ? 'danger' : 'faint'} class={styles.line}>
+                <Text as="div" size="ui" tone="faint" class={styles.line}>
                     {lines().head}
                 </Text>
                 <For each={lines().body}>
                     {(b, i) => (
-                        <Text
-                            as="div"
-                            size="ui"
-                            tone={failed() ? 'danger' : 'default'}
-                            class={styles.line}
-                        >
+                        <Text as="div" size="ui" tone="default" class={styles.line}>
                             {b}
-                            <Show when={props.agent.status === 'running' && i() === last()}>
+                            <Show when={i() === last()}>
                                 <Caret />
                             </Show>
                         </Text>
                     )}
                 </For>
             </div>
-            <Text
-                as="div"
-                size="ui"
-                tone={failed() ? 'danger' : 'inherit'}
-                class={`${styles.tail} ${failed() ? '' : styles.frame}`}
-            >
+            <Text as="div" size="ui" tone="inherit" class={`${styles.tail} ${styles.frame}`}>
                 {'V'}
             </Text>
         </div>
@@ -90,7 +78,7 @@ const ChatAgentPeek: Component<ChatAgentPeekProps> = props => {
                             </Show>
                             <div class={styles.window}>
                                 <DaemonFace
-                                    mood={FACE[agent.status]}
+                                    mood="busy"
                                     size="peek"
                                     label={agent.agentType}
                                     class={styles.face}

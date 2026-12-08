@@ -73,15 +73,11 @@
     white-space: pre;
 }
 
-/* The panel: the typed table edges (AsciiCellEdges hosts on this box) in its default ink. A failed
-   agent's frame is --danger at full strength (--ascii-edge is AsciiCellEdges' ink knob). */
+/* The panel: the typed table edges (AsciiCellEdges hosts on this box) in its default ink. */
 .panel {
     position: relative;
     padding: var(--sp-2) var(--sp-4);
     background: var(--bg);
-}
-.panelFailed {
-    --ascii-edge: var(--danger);
 }
 
 .tail {

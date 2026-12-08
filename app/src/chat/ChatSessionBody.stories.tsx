@@ -8,6 +8,8 @@ import { makeStubChatSession } from './_stubChatSession'
 import { CONVERSATION_ITEMS, QUEUED_ITEMS } from './_transcriptFixtures'
 import ChatTurnColumn from './ChatTurnColumn'
 import EmptyState from '../ui/EmptyState'
+import TextButton from '../ui/TextButton'
+import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 
 const meta = {
     title: 'Chat/ChatSessionBody',
@@ -206,7 +208,7 @@ const SUBAGENTS = [
         id: 'a1',
         agentType: 'Explore',
         description: 'map the chat transcript pipeline',
-        status: 'done' as const,
+        status: 'running' as const,
     },
     {
         id: 'a2',
@@ -255,8 +257,7 @@ export const PaneWithSubagents: Story = {
     },
 }
 
-/** A running row survives a send: the strip keeps it beside a queued message, and the finished
- *  row is the only one a send drops. */
+/** A send leaves the faces alone: both running agents stay beside the queued message. */
 export const PaneRunningRowSurvivesSend: Story = {
     render: () => {
         const session = makeStubChatSession({
@@ -285,10 +286,75 @@ export const PaneRunningRowSurvivesSend: Story = {
         await expect(
             c.getByLabelText(/find every caller of deliver/),
         ).toBeTruthy()
-        await expect(c.queryByLabelText(/map the chat transcript/)).toBeNull()
+        await expect(c.getByLabelText(/map the chat transcript/)).toBeTruthy()
         await expect(
             c.getByText('Also check the daemon logs for errors.'),
         ).toBeTruthy()
+    },
+}
+
+const JOBS = [
+    ['Explore', 'map the chat transcript pipeline'],
+    ['general-purpose', 'find every caller of deliver'],
+    ['Plan', 'draft the migration'],
+    ['Explore', 'survey the composer bar and its stories'],
+    ['general-purpose', 'list the tokens the chat column reads'],
+    ['Explore', 'check which panes host a chat transcript'],
+] as const
+
+/** Faces track the agents running now. Four agents from two replies are running; send a message in
+ *  the composer and they all stay. `[ finish oldest ]` ends the longest-running agent and only its
+ *  face leaves; `[ dispatch agent ]` starts another. Each button feeds the backend's own frame. */
+export const PaneFacesTrackRunningAgents: Story = {
+    render: () => {
+        let next = 0
+        const start = (): ChatSubagent => {
+            const [agentType, description] = JOBS[next % JOBS.length]!
+            return { id: `a${next++}`, agentType, description, status: 'running' }
+        }
+        const session = makeStubChatSession({
+            transcript: [...CONVERSATION_ITEMS],
+            subagents: [start(), start(), start(), start()],
+        })
+        const finishOldest = () => {
+            const oldest = session.subagents()[0]
+            if (oldest) session.subagentFrame({ ...oldest, status: 'done' })
+        }
+        return (
+            <div>
+                <div style={{ display: 'flex', gap: 'var(--sp-3)', padding: 'var(--sp-3)' }}>
+                    <TextButton onClick={finishOldest}>finish oldest</TextButton>
+                    <TextButton onClick={() => session.subagentFrame(start())}>
+                        dispatch agent
+                    </TextButton>
+                </div>
+                <Host>
+                    <ChatSessionBody
+                        variant="pane"
+                        session={session}
+                        placeholder="Message Claude"
+                        persona="Claude"
+                        empty={greeting()}
+                        noteNames={noNames}
+                        memoryNames={noNames}
+                        tagNames={noNames}
+                    />
+                </Host>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const faces = () =>
+            within(c.getByRole('list', { name: 'subagents' })).getAllByRole('listitem')
+        await expect(faces().length).toBe(4)
+        c.getByRole('button', { name: /finish oldest/ }).click()
+        await expect(faces().length).toBe(3)
+        await expect(c.queryByLabelText(/map the chat transcript/)).toBeNull()
+        await expect(c.getByLabelText(/find every caller of deliver/)).toBeTruthy()
+        c.getByRole('button', { name: /dispatch agent/ }).click()
+        await expect(faces().length).toBe(4)
+        await expect(c.getByLabelText(/list the tokens the chat column reads/)).toBeTruthy()
     },
 }
 

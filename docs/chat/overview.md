@@ -167,11 +167,11 @@ An agent's reply can end with a row of bracket chips such as `[open daemon] [sum
 
 ## What are the faces over the message box?
 
-When a reply dispatches subagents, each one appears as a little daemon face peeking over the top edge of the message box, hidden from the eyes' baseline down, with its side dots resting on the edge like hands. The face scans while the agent runs, rests when it is done and winces when it failed.
+Each subagent running in the chat appears as a little daemon face peeking over the top edge of the message box, hidden from the eyes' baseline down, with its side dots resting on the edge like hands. The face scans while its agent runs.
 
-Hover a face, or tab to it, and its head pops up and a typed bubble opens over it: a dim `> Explore :: running` line with the agent's type and status, then its task on one or two `> ` lines, with a blinking `_` while it runs. The bubble is framed with the same typed edges as a table and points down at the face with a `V`; its own background reaches a little past the frame on every side, so the transcript behind never runs up to the edges. A failed agent's bubble, frame and text, is red. A task longer than two lines is cut with `...`.
+Hover a face, or tab to it, and its head pops up and a typed bubble opens over it: a dim `> Explore :: running` line with the agent's type and status, then its task on one or two `> ` lines, with a blinking `_`. The bubble is framed with the same typed edges as a table and points down at the face with a `V`; its own background reaches a little past the frame on every side, so the transcript behind never runs up to the edges. A task longer than two lines is cut with `...`.
 
-Faces appear as the agents are dispatched and change as each one finishes; a background subagent stays running until it actually finishes. While any agent still runs, finished and failed faces stay beside it; once none is running, every face leaves. Starting a new chat or opening one from `history` clears them; sending a message drops only finished and failed faces, so an agent still running keeps its face. A reload or reconnect keeps the face of every agent still running. A reply with no subagents shows no faces.
+The faces show exactly the subagents running now, whichever reply dispatched them. A face appears when its agent is dispatched and leaves the moment that agent finishes or fails, while the others stay; a background subagent stays until it actually finishes. Sending a message, a queued message starting, and Stop leave the faces alone. A reload or reconnect keeps the face of every agent still running. Starting a new chat or opening one from `history` clears them. With no subagent running, there are no faces.
 
 Claude Code and opencode report their subagents. Codex and the ACP agents send no subagent events to a chat, so their chats never show the faces.
 
@@ -443,7 +443,7 @@ The chat's rules sit in pure modules under `app/src/chat/`, each unit-tested, wi
 | `chatComposerKeys.ts` | `classifyComposerKey`: slash popover first, then Escape-to-stop, then send, then history recall, else pass to CodeMirror |
 | `chatHistory.ts` | Prompt-history cursor that stashes the draft on the first Up |
 | `chatVisibility.ts` | Which level the history row menu writes and checks (picking visible under a restricting default writes `all`), and the undo toast's wording |
-| `chatSubagents.ts` | `upsertSubagent` folds a `subagent` frame into the session's list in dispatch order |
+| `chatSubagents.ts` | `applySubagentFrame` folds a `subagent` frame into the session's list of running subagents: a `running` frame adds or updates its row in dispatch order, a `done` or `failed` frame removes it |
 | `chatQueueRestore.ts` | Stop restores held messages into the composer |
 | `chatTurnGate.ts` | When a `done` ends the busy state: delivery tracking for mid-turn backends, the stale-`done` count after a Stop for the rest |
 | `chatPermissionMode.ts` | Mode values, the Bypass default, `reconcilePermissionMode` so a re-reported spawn default does not revert your pick |

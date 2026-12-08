@@ -26,10 +26,10 @@ const agent = (
     status: ChatSubagent['status'],
 ): ChatSubagent => ({ id, agentType, description, status })
 
-const MIXED: ChatSubagent[] = [
+const RUNNING: ChatSubagent[] = [
     agent('1', 'Explore', 'map the chat transcript pipeline and where subagent frames land', 'running'),
-    agent('2', 'general-purpose', 'find every caller of deliver', 'done'),
-    agent('3', 'Plan', 'draft the migration', 'failed'),
+    agent('2', 'general-purpose', 'find every caller of deliver', 'running'),
+    agent('3', 'Plan', 'draft the migration', 'running'),
 ]
 
 const noNames = () => []
@@ -94,9 +94,9 @@ const focusFace = async (canvasElement: HTMLElement, index: number) => {
     await expect(within(canvasElement).getByRole('tooltip')).toBeTruthy()
 }
 
-/** Running, done and failed faces at rest: no bubble until one is hovered or focused. */
-export const Mixed: Story = {
-    args: { agents: MIXED },
+/** Running faces at rest: no bubble until one is hovered or focused. */
+export const Running: Story = {
+    args: { agents: RUNNING },
     render: args => <Host agents={args.agents} />,
     play: async ({ canvasElement }) => {
         await expect(within(canvasElement).queryByRole('tooltip')).toBeNull()
@@ -105,23 +105,16 @@ export const Mixed: Story = {
 
 /** A running agent's bubble: dim header, the task, a blinking caret, a hairline frame. */
 export const RunningOpen: Story = {
-    args: { agents: MIXED },
+    args: { agents: RUNNING },
     render: args => <Host agents={args.agents} />,
     play: async ({ canvasElement }) => focusFace(canvasElement, 0),
-}
-
-/** A failed agent's bubble: frame and lines in --danger. */
-export const FailedOpen: Story = {
-    args: { agents: MIXED },
-    render: args => <Host agents={args.agents} />,
-    play: async ({ canvasElement }) => focusFace(canvasElement, 2),
 }
 
 /** A crowd: eight agents on the box's edge at the composer's width. */
 export const Crowd: Story = {
     args: {
         agents: Array.from({ length: 8 }, (_, i) =>
-            agent(String(i), 'Explore', `survey part ${i + 1} of the vault`, i === 5 ? 'failed' : 'running'),
+            agent(String(i), 'Explore', `survey part ${i + 1} of the vault`, 'running'),
         ),
     },
     render: args => <Host agents={args.agents} />,

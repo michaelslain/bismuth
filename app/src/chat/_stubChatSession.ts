@@ -5,7 +5,6 @@
 // — the signals need a live reactive root, and Bun resolves solid-js to its server build outside one.
 import { createFakeHistoryData } from './_chatHistoryState'
 import { createSignal } from 'solid-js'
-import { keepRunning } from './chatSubagents'
 import type { TurnItem } from './chatTranscriptLogic'
 import type { ChatAgentOption, ChatManifest } from '../../../core/src/chat'
 import type {
@@ -20,6 +19,7 @@ import type {
 import type { ChatProviderChoice } from './chatProvider'
 import type { ChatSearchHit, ChatSessionInfo, ChatScope } from '../api'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
+import { applySubagentFrame } from './chatSubagents'
 import type { FileCandidate } from '../editor/atMention'
 
 export type StubChatSessionInit = Partial<{
@@ -72,6 +72,8 @@ export type StubChatSessionInit = Partial<{
 export type StubChatSession = ChatSession & {
     /** Drive the subagent faces from a play(). */
     setSubagents: (list: ChatSubagent[]) => void
+    /** Feed one backend `subagent` frame through the real session's fold. */
+    subagentFrame: (frame: ChatSubagent) => void
     /** Every action call, keyed by method name, for play() assertions. */
     calls: Record<string, unknown[][]>
 }
@@ -233,6 +235,8 @@ export function makeStubChatSession(
         awaitingReply,
         subagents,
         setSubagents,
+        subagentFrame: frame =>
+            setSubagents(list => applySubagentFrame(list, frame)),
         manifest,
         setupError,
         gateRefusal,
@@ -257,15 +261,9 @@ export function makeStubChatSession(
             init.slashCommandUses?.[name] ?? 0,
         historyEntries,
         persona,
-        // A send starts the next reply: like the real session, only the running rows survive it.
-        send: () => {
-            setSubagents(keepRunning)
-            log('send')()
-        },
-        sendText: text => {
-            setSubagents(keepRunning)
-            log('sendText')(text)
-        },
+        // Like the real session, a send leaves the subagent faces alone.
+        send: () => log('send')(),
+        sendText: text => log('sendText')(text),
         stop: () => log('stop')(),
         answerPermission: (id, behavior, always) =>
             log('answerPermission')(id, behavior, always),

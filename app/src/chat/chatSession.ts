@@ -46,12 +46,7 @@ import {
     sessionGoneAction,
     transcriptAfterHistory,
 } from './chatReconnect'
-import {
-    keepRunning,
-    settleSubagents,
-    subagentsFromHistory,
-    upsertSubagent,
-} from './chatSubagents'
+import { applySubagentFrame, subagentsFromHistory } from './chatSubagents'
 import { api, wsBase } from '../api'
 import { flushEditorByPath } from '../editorRegistry'
 import {
@@ -242,8 +237,9 @@ export type ChatSession = {
     addMention: (path: string, noteIds: string[]) => void
     streaming: Accessor<boolean>
     awaitingReply: Accessor<boolean>
-    /** The subagents the current reply dispatched, in dispatch order; cleared once none is running,
-     *  and when the user sends the next turn. Feeds the subagent faces over the composer. */
+    /** The subagents running now, in dispatch order, whichever turn dispatched them: a sent message
+     *  keeps them, and each leaves when its own agent ends. Feeds the subagent faces over the
+     *  composer. */
     subagents: Accessor<ChatSubagent[]>
     manifest: Accessor<ChatManifest | null>
     setupError: Accessor<ChatProviderChoice | null>
@@ -792,9 +788,7 @@ export function createChatSession(
                 applyFrameToTranscript(frame)
                 break
             case 'subagent':
-                setSubagents(list =>
-                    settleSubagents(upsertSubagent(list, frame)),
-                )
+                setSubagents(list => applySubagentFrame(list, frame))
                 break
             case 'result':
                 // Don't clobber the specific message an earlier `error` frame already set.
@@ -965,8 +959,6 @@ export function createChatSession(
         )
             return
         setQueuedTurns(q.slice(1))
-        // A staged turn starting is the next reply; rows still running stay.
-        setSubagents(keepRunning)
         setTranscript(
             produce(m => {
                 for (const item of m) {
@@ -1451,8 +1443,6 @@ export function createChatSession(
             return false
         }
         setTurnError(null)
-        // Sent and not joining a running turn: this is the next reply; rows still running stay.
-        setSubagents(keepRunning)
         if (messageId) undelivered = [...undelivered, messageId]
         setTranscript(
             produce(
