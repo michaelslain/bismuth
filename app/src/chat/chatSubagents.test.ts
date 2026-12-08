@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
-import { keepRunning, settleSubagents, upsertSubagent } from './chatSubagents'
+import type { ChatFrame } from '../../../core/src/chat/frames'
+import {
+    keepRunning,
+    settleSubagents,
+    subagentsFromHistory,
+    upsertSubagent,
+} from './chatSubagents'
 
 const a = (id: string, status: ChatSubagent['status']): ChatSubagent => ({
     id,
@@ -53,5 +59,25 @@ describe('keepRunning', () => {
         const kept = keepRunning([a('1', 'running')])
         const after = settleSubagents(upsertSubagent(kept, a('1', 'done')))
         expect(after).toEqual([])
+    })
+})
+
+describe('subagentsFromHistory', () => {
+    const sub = (id: string, status: ChatSubagent['status']) =>
+        ({ type: 'subagent', ...a(id, status) }) as ChatFrame
+    test('a reload redraws the subagents still running, at their latest status', () => {
+        const frames = [
+            { type: 'user-message', text: 'go' } as ChatFrame,
+            sub('1', 'running'),
+            sub('2', 'running'),
+            sub('1', 'done'),
+        ]
+        expect(subagentsFromHistory(frames).map(x => [x.id, x.status])).toEqual([
+            ['1', 'done'],
+            ['2', 'running'],
+        ])
+    })
+    test('a history whose subagents all ended draws no strip', () => {
+        expect(subagentsFromHistory([sub('1', 'running'), sub('1', 'done')])).toEqual([])
     })
 })

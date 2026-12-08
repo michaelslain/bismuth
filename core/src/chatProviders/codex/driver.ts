@@ -57,7 +57,9 @@ import {
     emit,
     reattachSessionSink,
     rebindSessionSink,
+    recordUserMessage,
     scheduleSessionClose,
+    seedLog,
 } from '../sessionSink'
 import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import type { ChatBackend, ChatTurnContext } from '../backends'
@@ -123,6 +125,9 @@ interface CodexSession {
     jsonFlag: JsonFlag
     translateState: CodexTranslateState
     turnActive: boolean
+    log: ChatFrame[]
+    /** Unanswered permission/question frames (sessionSink.ts). */
+    prompts?: Map<string, ChatFrame>
     /** Set by abortTurn right before kill(); cleared once the turn settles (so its resulting
      *  non-zero exit is reported as a deliberate Stop, not a turn error) — mirrors opencode.ts's
      *  `aborting`. */
@@ -357,6 +362,7 @@ function createSession(
         jsonFlag: '--json',
         translateState: newCodexTranslateState(resumeId ?? null),
         turnActive: false,
+        log: [],
         aborting: false,
         proc: null,
         queue: [],
@@ -473,6 +479,7 @@ async function runTurn(
 ): Promise<void> {
     if (!useFallbackFlag && !condensed) {
         s.history.push({ role: 'user', text })
+        recordUserMessage(s, text, images)
         s.turnStart = s.history.length
         s.turnTools = []
     }
@@ -853,10 +860,14 @@ export function scheduleClose(chatId: string, ms: number): void {
     scheduleSessionClose(s, ms, () => closeChat(chatId))
 }
 
-export function rebindSink(chatId: string, sink: ChatSink): boolean {
+export function rebindSink(
+    chatId: string,
+    sink: ChatSink,
+    replayed = false,
+): boolean {
     const s = sessions.get(chatId)
     if (!s) return false
-    rebindSessionSink(s, sink)
+    rebindSessionSink(s, sink, replayed)
     return true
 }
 
@@ -883,6 +894,18 @@ export const codexBackend: ChatBackend = {
     resumeSession: (c: ChatTurnContext & { sessionId: string }) =>
         resumeSession(c.chatId, c.sessionId, c.cwd, c.sink),
     sessionHistoryFrames,
+    liveSessionId: (chatId: string) =>
+        sessions.get(chatId)?.threadId ?? undefined,
+    transcriptLog: (chatId: string) => {
+        const s = sessions.get(chatId)
+        return s
+            ? { frames: s.log, turnActive: s.turnActive, prompts: [] }
+            : undefined
+    },
+    seedTranscript: (chatId: string, frames: ChatFrame[]) => {
+        const s = sessions.get(chatId)
+        if (s) seedLog(s, frames)
+    },
     abortTurn,
     setModel,
     closeChat,

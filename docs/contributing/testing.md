@@ -349,8 +349,8 @@ It resolves that binary by its installed path.
 Never use `bunx llmock` or `npx llmock`: an unrelated npm package has the same name, and a bare-name lookup can silently start it.
 Per-backend environment wiring (base-URL variables, config files) lives in `backendMockEnv()` in `core/test/support/backendEnv.ts`, and each case's comments say how far it was verified.
 
-A **fake ACP agent** (`core/test/support/fakeAcpAgent.ts`) covers behaviour no single installed CLI can show: both model shapes of `session/new`, an authentication gate, a held prompt with a permission round trip, session-load rejection, tool calls, crashes, noisy output and split chunks.
-Each is an opt-in mode selected by an environment variable (`FAKE_ACP_MODEL_SHAPE`, `FAKE_ACP_AUTH_GATE`, `FAKE_ACP_PROMPT_HOLD`, `FAKE_ACP_REJECT_SESSION_LOAD`, `FAKE_ACP_TOOL_CALL`, `FAKE_ACP_CRASH_AFTER`, `FAKE_ACP_NOISE`, `FAKE_ACP_CHUNK_SPLIT`).
+A **fake ACP agent** (`core/test/support/fakeAcpAgent.ts`) covers behaviour no single installed CLI can show: both model shapes of `session/new`, an authentication gate, a held prompt with a permission round trip, session-load rejection, tool calls, crashes, noisy output and split chunks, a slow reply and a replay on load.
+Each is an opt-in mode selected by an environment variable (`FAKE_ACP_SLOW_REPLY=<chunks>:<ms>`, `FAKE_ACP_REPLAY_ON_LOAD`, `FAKE_ACP_MODEL_SHAPE`, `FAKE_ACP_AUTH_GATE`, `FAKE_ACP_PROMPT_HOLD`, `FAKE_ACP_REJECT_SESSION_LOAD`, `FAKE_ACP_TOOL_CALL`, `FAKE_ACP_CRASH_AFTER`, `FAKE_ACP_NOISE`, `FAKE_ACP_CHUNK_SPLIT`).
 With none set, the fake behaves as a plain agent.
 The `acp*FakeAgent.test.ts` and `clineAuthFakeAgent.test.ts` files write the fake as a stub binary on `PATH`, so they need no real CLI.
 

@@ -24,8 +24,11 @@ import {
     detachSessionSink,
     emit,
     reattachSessionSink,
+    recordUserMessage,
+    seedLog,
     rebindSessionSink,
     scheduleSessionClose,
+    settlePrompt,
 } from './chatProviders/sessionSink'
 import { STOP_NOTICE, planStop } from './chatSoftStop'
 import {
@@ -34,6 +37,7 @@ import {
     observeSubagentFrame,
 } from './chatSubagentRoster'
 import {
+    type ChatFrame,
     type ChatManifest,
     type ChatSink,
     type ChatImage,
@@ -164,12 +168,15 @@ export function newChatId(): string {
  * (including the mid-turn queued-message dispatch, which fires on `done`) needs no special case.
  * Deliberately bypasses the real input queue/session transcript: this is introspection of already-
  * live session state, not a conversational turn, so turnCount/context-usage/title are left untouched
- * and a resumed session replay simply won't show it (like emitInitManifest's own synthetic manifest).
+ * and a replay from the CLI's own store won't show it; the live transcript log does, for a reload.
  */
 async function answerMcpCommand(
     session: ChatSession,
+    command: string,
     messageId?: string,
 ): Promise<void> {
+    // Its reply is logged like any turn's, so a reload shows the question above it.
+    recordUserMessage(session, command)
     session.turnActive = true
     if (messageId) emit(session, { type: 'delivered', ids: [messageId] })
     let text: string
@@ -227,7 +234,7 @@ export async function sendMessage(
         // BUG #39: "/mcp" is answered locally instead of forwarded — see isMcpCommand/answerMcpCommand.
         // (images.length guard mirrors ChatView's own "slash commands can't carry images" send-time rule.)
         if (isMcpCommand(text) && !images?.length) {
-            await answerMcpCommand(existing, messageId)
+            await answerMcpCommand(existing, text, messageId)
             return
         }
         pushTurn(existing, text, images, messageId)
@@ -245,7 +252,7 @@ export async function sendMessage(
 
     // BUG #39: same local "/mcp" interception for a chat's very FIRST turn.
     if (isMcpCommand(text) && !images?.length) {
-        await answerMcpCommand(session, messageId)
+        await answerMcpCommand(session, text, messageId)
         return
     }
 
@@ -263,6 +270,7 @@ function pushTurn(
     images: ChatImage[] | undefined,
     messageId: string | undefined,
 ): void {
+    recordUserMessage(session, text, images)
     const id = messageId && UUID_RE.test(messageId) ? messageId : undefined
     if (id) session.pendingIds.push(id)
     session.turnActive = true
@@ -464,6 +472,7 @@ async function createSession(
         pendingIds: [],
         detached: false,
         buffer: [],
+        log: [],
         memoryDir,
         turnCount: 0,
         lastActivityAt: Date.now(),
@@ -972,6 +981,7 @@ async function drain(session: ChatSession): Promise<void> {
                 }
             }
             session.pending.clear()
+            session.prompts?.clear()
             endRunningSubagents(session)
             cancelPendingDialogs(session) // settle any parked AskUserQuestion dialog so it can't dangle
             try {
@@ -987,7 +997,7 @@ async function drain(session: ChatSession): Promise<void> {
                           type: 'error',
                           code: 'exit',
                           message:
-                              'The Claude Code session ended — send another message to start a new one.',
+                              'The chat ended — send another message to start a new one.',
                       },
             )
         }
@@ -1011,6 +1021,7 @@ export function respondQuestion(
     const pending = s.pendingDialogs.get(id)
     if (!pending) return
     s.pendingDialogs.delete(id)
+    settlePrompt(s, id)
     pending.resolve(buildAskUserQuestionAnswer(pending.toolInput, answers))
 }
 
@@ -1025,6 +1036,7 @@ function denyAllPending(s: ChatSession): void {
         }
     }
     s.pending.clear()
+    s.prompts?.clear()
     cancelPendingDialogs(s)
 }
 
@@ -1035,6 +1047,7 @@ function denyAllPending(s: ChatSession): void {
 function cancelPendingDialogs(s: ChatSession): void {
     for (const [id, pending] of Array.from(s.pendingDialogs.entries())) {
         s.pendingDialogs.delete(id)
+        settlePrompt(s, id)
         try {
             pending.resolve({
                 behavior: 'deny',
@@ -1058,6 +1071,7 @@ export function respondPermission(
     const resolve = s.pending.get(id)
     if (!resolve) return
     s.pending.delete(id)
+    settlePrompt(s, id)
     resolve({ behavior, always })
 }
 
@@ -1241,12 +1255,24 @@ export function scheduleClose(chatId: string, ms: number): void {
  *  the SAME session and its in-flight frames flow to the new socket — without this, the drain loop
  *  keeps writing to the dead socket and the turn's tail (incl. `done`) is lost, wedging the UI.
  *  Returns true if a session existed for `chatId` (the reconnect rebound it). */
-export function rebindSink(chatId: string, sink: ChatSink): boolean {
+export function rebindSink(
+    chatId: string,
+    sink: ChatSink,
+    replayed = false,
+): boolean {
     const s = sessions.get(chatId)
     if (!s) return false
-    rebindSessionSink(s, sink)
-    // A reloaded window starts with an empty strip: redraw the subagents still running.
-    for (const sub of s.subagents.running()) emit(s, sub)
+    rebindSessionSink(s, sink, replayed)
+    // A reloaded window starts with an empty strip: redraw the subagents still running. Straight to
+    // the socket, never through emit: the log already holds them, and a re-record duplicates them.
+    if (!replayed)
+        for (const sub of s.subagents.running()) {
+            try {
+                s.sink(sub)
+            } catch {
+                /* the sink swallows its own write errors */
+            }
+        }
     return true
 }
 
@@ -1269,6 +1295,33 @@ export function chatSessionCount(): number {
  *  (core/src/chatProviders/index.ts) uses it to route verbs to the backend that owns the chat. */
 export function hasSession(chatId: string): boolean {
     return sessions.has(chatId)
+}
+
+/** The durable `claude` session id for this chat's live session, once the CLI named it. */
+export function liveSessionId(chatId: string): string | undefined {
+    return sessions.get(chatId)?.sessionId ?? undefined
+}
+
+/** The live session's transcript log and whether its turn is still running. */
+export function transcriptLog(
+    chatId: string,
+):
+    | { frames: ChatFrame[]; turnActive: boolean; prompts: ChatFrame[] }
+    | undefined {
+    const s = sessions.get(chatId)
+    return s
+        ? {
+              frames: s.log,
+              turnActive: s.turnActive,
+              prompts: Array.from(s.prompts?.values() ?? []),
+          }
+        : undefined
+}
+
+/** Replace the live session's transcript log, e.g. with a resumed conversation's disk history. */
+export function seedTranscript(chatId: string, frames: ChatFrame[]): void {
+    const s = sessions.get(chatId)
+    if (s) seedLog(s, frames)
 }
 
 // Tear down every chat session (kills the spawned `claude` children) so headless runs don't outlive

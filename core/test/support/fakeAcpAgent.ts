@@ -636,6 +636,12 @@ const noiseMode = !!process.env.FAKE_ACP_NOISE
  */
 const chunkSplitMode = !!process.env.FAKE_ACP_CHUNK_SPLIT
 
+/** SLOW-REPLY MODE knob: `FAKE_ACP_SLOW_REPLY=<chunks>:<ms>`; see the prompt handler. */
+const slowReply = (() => {
+    const m = /^(\d+):(\d+)$/.exec(process.env.FAKE_ACP_SLOW_REPLY ?? '')
+    return m ? { chunks: Number(m[1]), ms: Number(m[2]) } : null
+})()
+
 /** Distinct from every other mode's own marker text (FAKE_TURN_TEXT, FAKE_QUEUE_TURN_PREFIX, …) so
  *  a test can never mistake one mode's output for another's. */
 const NOISE_TEXT_A = 'fake-acp noise-mode message A'
@@ -915,6 +921,24 @@ function handleSessionPrompt(id: number | string, params: unknown): void {
         void runChunkSplitUpdate(id, sessionId)
         return
     }
+    if (slowReply) {
+        // SLOW-REPLY MODE: FAKE_ACP_SLOW_REPLY=<chunks>:<ms> streams `tok1 tok2 …` one chunk every
+        // <ms>, then ends the turn, so a bench can act mid-reply. Unset, nothing changes.
+        void (async () => {
+            for (let i = 1; i <= slowReply.chunks; i++) {
+                notify('session/update', {
+                    sessionId,
+                    update: {
+                        sessionUpdate: 'agent_message_chunk',
+                        content: { type: 'text', text: `tok${i} ` },
+                    },
+                })
+                await new Promise(r => setTimeout(r, slowReply.ms))
+            }
+            respond(id, { stopReason: 'end_turn' })
+        })()
+        return
+    }
     if (toolCallMode) {
         // See toolCallMode's own doc comment above ("TOOL-CALL MODE"). Synchronous — nothing is
         // withheld, unlike held-prompt mode's runners: announce the call, resolve it, THEN keep
@@ -1061,7 +1085,28 @@ function handleLine(raw: string): void {
                         rejectSessionLoadCode,
                         rejectSessionLoadMessage,
                     )
-                else respond(id, {})
+                else {
+                    // REPLAY-ON-LOAD MODE (FAKE_ACP_REPLAY_ON_LOAD=1): like a conforming agent, replay the
+                    // stored conversation as session/update frames before answering the load. Unset: unchanged.
+                    if (process.env.FAKE_ACP_REPLAY_ON_LOAD) {
+                        const sid = (params as { sessionId?: string })?.sessionId
+                        notify('session/update', {
+                            sessionId: sid,
+                            update: {
+                                sessionUpdate: 'user_message_chunk',
+                                content: { type: 'text', text: 'prior question' },
+                            },
+                        })
+                        notify('session/update', {
+                            sessionId: sid,
+                            update: {
+                                sessionUpdate: 'agent_message_chunk',
+                                content: { type: 'text', text: 'prior answer' },
+                            },
+                        })
+                    }
+                    respond(id, {})
+                }
             }
             return
         default:

@@ -134,11 +134,35 @@ export function resumeSession(
     memoryDir: string | undefined,
     provider: BackendId,
 ): void {
+    const chosen = CHAT_BACKENDS[resolveBackendId(provider)]
+    // The chat id's live session already IS this conversation (a reload or reconnect re-sending its
+    // remembered resume): keep it, no teardown, so a turn still running keeps running. Rebind its sink
+    // and answer with the server's own transcript log, which holds the reply so far.
+    if (
+        chosen.liveSessionId?.(chatId) === sessionId &&
+        chosen.transcriptLog
+    ) {
+        const log = chosen.transcriptLog(chatId)
+        if (log) {
+            // History first: it carries the subagent frames the app rebuilds its strip from, so the
+            // rebind drops the buffered copies. Unanswered prompts are not transcript frames; re-send
+            // them last.
+            sink({
+                type: 'history',
+                frames: log.frames.slice(),
+                turnActive: log.turnActive,
+            })
+            chosen.rebindSink(chatId, sink, true)
+            for (const p of log.prompts) sink(p)
+            keptTails.delete(`${chatId}:${sessionId}`)
+            return
+        }
+        chosen.rebindSink(chatId, sink)
+    }
     // A resume is a deliberate re-bind — the REQUESTED provider wins (the session id belongs to that
     // provider's store). Tear down any OTHER backend's session for this chat id, but only once the
     // gate allows: a refused resume must leave the user's live session untouched. The chosen backend
     // tears down its own (each driver's resumeSession is idempotent).
-    const chosen = CHAT_BACKENDS[resolveBackendId(provider)]
     withVisibilityGate(chosen.id, cwd, sink, () => {
         for (const b of CHAT_BACKEND_LIST)
             if (b !== chosen && b.hasSession(chatId)) b.closeChat(chatId)
@@ -149,7 +173,58 @@ export function resumeSession(
             sink,
             memoryDir,
         })
+        void sendDiskHistory(chosen, chatId, sessionId, cwd, sink)
     })
+}
+
+/** Exactly one `history` frame for a resume that had to start a session: the stored conversation
+ *  from disk, seeded into the new session's log so a later reload replays it. Sent only once the
+ *  resumed session exists (drivers start it asynchronously), so the session's own frames precede
+ *  any new turn; a session that never appears still gets its history so the client is not left
+ *  waiting. */
+async function sendDiskHistory(
+    b: ChatBackend,
+    chatId: string,
+    sessionId: string,
+    cwd: string,
+    sink: ChatSink,
+): Promise<void> {
+    let frames: ChatFrame[] = []
+    try {
+        frames = await b.sessionHistoryFrames(sessionId, cwd)
+    } catch {
+        /* an unreadable store is an empty history, not a failed resume */
+    }
+    // A backend with no disk history: the tail kept when its idle session closed is the transcript.
+    const kept = keptTails.get(`${chatId}:${sessionId}`)
+    keptTails.delete(`${chatId}:${sessionId}`)
+    if (!frames.length && kept) frames = kept
+    if (b.seedTranscript) {
+        const deadline = Date.now() + 10_000
+        while (!b.hasSession(chatId) && Date.now() < deadline)
+            await new Promise(r => setTimeout(r, 25))
+        // An ACP agent replays the conversation while loading: wait for setup so the replay is in
+        // the log before it is read (a non-replaying agent leaves it empty).
+        if (b.whenReady && b.hasSession(chatId)) {
+            let t: ReturnType<typeof setTimeout> | undefined
+            await Promise.race([
+                b.whenReady(chatId),
+                new Promise(r => (t = setTimeout(r, 15_000))),
+            ])
+            clearTimeout(t)
+        }
+        // The new session may already have logged a user message while history loaded: keep it.
+        const cur = b.transcriptLog?.(chatId)
+        const merged = [...frames, ...(cur?.frames ?? [])]
+        b.seedTranscript(chatId, merged)
+        sink({
+            type: 'history',
+            frames: merged,
+            turnActive: cur?.turnActive ?? false,
+        })
+        return
+    }
+    sink({ type: 'history', frames, turnActive: false })
 }
 
 /** Replay a past session as ChatFrames — dispatched by the id's PROVIDER (each backend's store is
@@ -204,11 +279,23 @@ export function setAgent(chatId: string, agent: string): void {
     fallbackBackend(chatId).setAgent?.(chatId, agent)
 }
 
+/** Chat ids marked private: their transcript is never kept past the session. */
+const privateChats = new Set<string>()
+
+/** Transcript tails of sessions closed by the idle grace, keyed `${chatId}:${liveSessionId}`: a
+ *  backend with no disk history (ACP) answers the next resume from here, so a reply that finished
+ *  while the socket was down is not cut where it dropped. Bounded, oldest evicted, deleted on read. */
+const keptTails = new Map<string, ChatFrame[]>()
+const MAX_KEPT_TAILS = 8
+
 export function setPrivate(chatId: string, on: boolean): void {
+    if (on) privateChats.add(chatId)
+    else privateChats.delete(chatId)
     fallbackBackend(chatId).setPrivate(chatId, on)
 }
 
 export function closeChat(chatId: string): void {
+    privateChats.delete(chatId)
     // Every backend that holds this id, not just the first owner: a resume can leave a torn-down
     // session behind, and closing twice is a no-op per driver.
     for (const b of CHAT_BACKEND_LIST)
@@ -216,7 +303,27 @@ export function closeChat(chatId: string): void {
 }
 
 export function scheduleClose(chatId: string, ms: number): void {
-    fallbackBackend(chatId).scheduleClose(chatId, ms)
+    const b = fallbackBackend(chatId)
+    // Keep the transcript just before the grace closes the session. This timer is armed first with
+    // the same delay, so it fires first; a turn still running re-arms both in step.
+    if (b.transcriptLog && b.liveSessionId && !privateChats.has(chatId)) {
+        const keep = (): void => {
+            const id = b.liveSessionId?.(chatId)
+            const log = b.transcriptLog?.(chatId)
+            if (!id || !log || privateChats.has(chatId)) return
+            if (log.turnActive) {
+                setTimeout(keep, ms).unref?.()
+                return
+            }
+            const key = `${chatId}:${id}`
+            keptTails.delete(key)
+            keptTails.set(key, log.frames.slice())
+            while (keptTails.size > MAX_KEPT_TAILS)
+                keptTails.delete(keptTails.keys().next().value as string)
+        }
+        setTimeout(keep, ms).unref?.()
+    }
+    b.scheduleClose(chatId, ms)
 }
 
 export function rebindSink(chatId: string, sink: ChatSink): boolean {

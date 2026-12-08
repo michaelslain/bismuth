@@ -180,10 +180,16 @@ export type ChatFrame =
               | 'spawn'
               | 'exit'
               | 'error'
+              | 'session-gone'
           message: string
           binary?: string
           restrictedCount?: number
       }
+
+    /** The conversation so far, sent once in answer to every `resume`: from the live session's
+     *  transcript log when that session is still running, from disk otherwise. The client replaces
+     *  its transcript with these frames; `turnActive` says whether a reply is still streaming. */
+    | { type: 'history'; frames: ChatFrame[]; turnActive: boolean }
 
 export type ChatSink = (frame: ChatFrame) => void
 

@@ -65,7 +65,7 @@ The chat session maps all of them to one setup screen that names the missing age
 
 `core/src/chatProviders/index.ts` is the router.
 It resolves a provider with `resolveBackendId(requested, settingsDefault, installed)`, runs the visibility gate (`resolveVisibilityGate`) before any backend spawns, and dispatches each verb (open, send, resume, stop, set model, set effort, permission replies, close) to a `ChatBackend` from `core/src/chatProviders/backends.ts`.
-The Claude driver is `core/src/chat.ts`, with its spawn options in `core/src/chat/spawn.ts`. `sessionSink.ts` holds the sink-buffering and rebind logic every driver shares for reconnects.
+The Claude driver is `core/src/chat.ts`, with its spawn options in `core/src/chat/spawn.ts`. `sessionSink.ts` holds the sink-buffering, rebind, transcript-log and grace-teardown logic every driver shares for reconnects.
 
 ### The opencode driver
 

@@ -69,7 +69,10 @@ import {
     emit,
     reattachSessionSink,
     rebindSessionSink,
+    recordUserMessage,
     scheduleSessionClose,
+    seedLog,
+    settlePrompt,
 } from '../sessionSink'
 import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import { titleFromPrompt } from '../titleFromPrompt'
@@ -212,6 +215,9 @@ interface OpencodeSession {
     /** The in-flight turn's child process (run mode only; killed by abortTurn/closeChat). */
     proc: ReturnType<typeof Bun.spawn> | null
     turnActive: boolean
+    log: ChatFrame[]
+    /** Unanswered permission/question frames (sessionSink.ts). */
+    prompts?: Map<string, ChatFrame>
     /** opencode 2 `task` subagents still running in their own child sessions, by child session id.
      *  Stop never ends them: the server runs the child on and, when it finishes, starts a turn on
      *  this session by itself that reports it back (see armFollowUp). */
@@ -563,6 +569,30 @@ function overflowText(
         window: injectedWindows.get(model ?? '') ?? null,
         kind: providerSources.get(provider)?.kind ?? null,
     })
+}
+
+export function liveSessionId(chatId: string): string | undefined {
+    return sessions.get(chatId)?.sessionId ?? undefined
+}
+
+export function transcriptLog(
+    chatId: string,
+):
+    | { frames: ChatFrame[]; turnActive: boolean; prompts: ChatFrame[] }
+    | undefined {
+    const s = sessions.get(chatId)
+    return s
+        ? {
+              frames: s.log,
+              turnActive: s.turnActive,
+              prompts: Array.from(s.prompts?.values() ?? []),
+          }
+        : undefined
+}
+
+export function seedTranscript(chatId: string, frames: ChatFrame[]): void {
+    const s = sessions.get(chatId)
+    if (s) seedLog(s, frames)
 }
 
 export function hasSession(chatId: string): boolean {
@@ -1138,6 +1168,7 @@ async function getOrCreateSession(
         memoryDir,
         proc: null,
         turnActive: false,
+        log: [],
         bgSubagents: new Map(),
         followUpOff: null,
         reportDue: false,
@@ -1549,6 +1580,7 @@ function endServerTurn(
     }
     s.turnActive = false
     s.pendingPermissions.clear()
+    s.prompts?.clear()
     s.lastActivityAt = Date.now()
     const next = s.queue.shift()
     if (next) void runTurn(s, next.text, next.images)
@@ -2157,6 +2189,7 @@ function refuseTurn(
     emit(s, { type: 'done' })
     s.turnActive = false
     s.pendingPermissions.clear()
+    s.prompts?.clear()
     s.lastActivityAt = Date.now()
     const next = s.queue.shift()
     if (next) void runTurn(s, next.text, next.images)
@@ -2413,6 +2446,7 @@ async function runTurnLegacy(
     }
     s.turnActive = false
     s.pendingPermissions.clear()
+    s.prompts?.clear()
     s.lastActivityAt = Date.now()
 
     // Dispatch the next staged turn, if any (the exit handler is the serialization point).
@@ -2436,6 +2470,7 @@ async function runTurn(
     text: string,
     images?: ChatImage[],
 ): Promise<void> {
+    recordUserMessage(s, text, images)
     if (s.modelPick) await s.modelPick
     if (s.mode === 'run') return runTurnLegacy(s, text)
 
@@ -2628,6 +2663,7 @@ export function abortTurn(chatId: string): void {
     s.queue = []
     // A card left open by the stopped turn must not hold the next turn's silence timer.
     s.pendingPermissions.clear()
+    s.prompts?.clear()
     void ensureOpencodeServer(s.bin, undefined, s.turnProfile ?? 'default')
         .then(async server => {
             if (server?.version === 2)
@@ -2661,6 +2697,7 @@ export function respondPermission(
     )
         return
     s.pendingPermissions.delete(id)
+    settlePrompt(s, id)
     sendPermissionReply(s, id, opencodePermissionResponse(behavior, always))
 }
 
@@ -2814,6 +2851,7 @@ export function closeChat(chatId: string): void {
     s.followUpOff = null
     s.queue = []
     s.pendingPermissions.clear()
+    s.prompts?.clear()
     const proc = s.proc
     if (proc) {
         try {
@@ -2895,10 +2933,14 @@ export function scheduleClose(chatId: string, ms: number): void {
 /** Re-point a live session's sink at a reconnected socket, flushing frames buffered while
  *  detached; a between-turns rebind pushes a synthetic `done` so a terminating frame lost to the
  *  dead socket can't wedge the streaming state. Mirrors chat.ts. */
-export function rebindSink(chatId: string, sink: ChatSink): boolean {
+export function rebindSink(
+    chatId: string,
+    sink: ChatSink,
+    replayed = false,
+): boolean {
     const s = sessions.get(chatId)
     if (!s) return false
-    rebindSessionSink(s, sink)
+    rebindSessionSink(s, sink, replayed)
     return true
 }
 

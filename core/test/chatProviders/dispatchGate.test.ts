@@ -100,3 +100,65 @@ describe('resume teardown waits for the gate', () => {
         expect(calls).toEqual(['claude.close', 'cline.resume'])
     })
 })
+
+describe('resume answers', () => {
+    const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+    test('a refused resume sends no history frame', async () => {
+        verdict = { allowed: false, restrictedCount: 1, message: 'no' }
+        resumeSession('c1', 's1', '/v', sink, undefined, 'cline')
+        await wait(50)
+        expect(frames.map(f => f.type)).toEqual(['error'])
+    })
+
+    test('an unreadable stored conversation answers with an empty history', async () => {
+        CHAT_BACKENDS.cline.seedTranscript = undefined
+        CHAT_BACKENDS.cline.sessionHistoryFrames = async () => {
+            throw new Error('store unreadable')
+        }
+        resumeSession('c1', 's1', '/v', sink, undefined, 'cline')
+        await wait(50)
+        expect(calls).toEqual(['cline.resume'])
+        expect(frames).toEqual([{ type: 'history', frames: [], turnActive: false }])
+    })
+
+    test("the live session's own id: history, then a replayed rebind, then the unanswered prompts", async () => {
+        const order: string[] = []
+        const prompt = { type: 'permission', id: 'p1', toolName: 'Bash', input: {} } as ChatFrame
+        CHAT_BACKENDS.cline.liveSessionId = () => 's1'
+        CHAT_BACKENDS.cline.transcriptLog = () => ({
+            frames: [{ type: 'user-message', text: 'hi' }],
+            turnActive: true,
+            prompts: [prompt],
+        })
+        CHAT_BACKENDS.cline.rebindSink = (_id, _sink, replayed) => {
+            order.push(`rebind:${replayed}`)
+            return true
+        }
+        const seen = (f: ChatFrame) => {
+            order.push(f.type)
+            frames.push(f)
+        }
+        resumeSession('c1', 's1', '/v', seen, undefined, 'cline')
+        await wait(50)
+        expect(order).toEqual(['history', 'rebind:true', 'permission'])
+        expect(calls).toEqual([]) // no teardown, no new session
+    })
+
+    test('a different id than the live one resumes it, without the live rebind', async () => {
+        let rebinds = 0
+        CHAT_BACKENDS.cline.liveSessionId = () => 'live-1'
+        CHAT_BACKENDS.cline.transcriptLog = () => ({ frames: [], turnActive: false, prompts: [] })
+        CHAT_BACKENDS.cline.rebindSink = () => {
+            rebinds++
+            return true
+        }
+        CHAT_BACKENDS.cline.seedTranscript = undefined
+        CHAT_BACKENDS.cline.sessionHistoryFrames = async () => []
+        resumeSession('c1', 's2', '/v', sink, undefined, 'cline')
+        await wait(50)
+        expect(rebinds).toBe(0)
+        expect(calls).toEqual(['cline.resume'])
+        expect(frames.filter(f => f.type === 'history').length).toBe(1)
+    })
+})

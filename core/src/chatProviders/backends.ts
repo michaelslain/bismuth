@@ -67,7 +67,8 @@ export interface ChatBackend {
     setModel(chatId: string, model: string): void
     closeChat(chatId: string): void
     scheduleClose(chatId: string, ms: number): void
-    rebindSink(chatId: string, sink: ChatSink): boolean
+    /** `replayed`: a `history` frame just carried the transcript, so buffered copies are dropped. */
+    rebindSink(chatId: string, sink: ChatSink, replayed?: boolean): boolean
     /** Identity-guarded (see sessionSink.ts's detachSessionSink): a stale close event from an OLD
      *  socket that already lost a reconnect race must not re-detach a session that's live under a
      *  DIFFERENT (newer) sink. Returns whether the detach actually happened — the caller MUST use this
@@ -101,6 +102,21 @@ export interface ChatBackend {
     /** Mark the conversation private (or not). A private conversation is erased from the agent's own
      *  store when it ends and never captured to memory (privateErase.ts). Every backend has it. */
     setPrivate(chatId: string, on: boolean): void
+
+    // --- reconnect: the live session's transcript, so a reload replays the reply so far ---------
+    /** The backend's own session id for this chat id's live session, once the backend named it. */
+    liveSessionId?(chatId: string): string | undefined
+    /** The live session's transcript log (sessionSink.ts) and whether its turn is still running. */
+    transcriptLog?(
+        chatId: string,
+    ):
+        | { frames: ChatFrame[]; turnActive: boolean; prompts: ChatFrame[] }
+        | undefined
+    /** Settles true once the chat's session finished setup (a resume's replay is then in the log),
+     *  false if it closed first. */
+    whenReady?(chatId: string): Promise<boolean>
+    /** Replace the live session's transcript log, e.g. with a resumed conversation's disk history. */
+    seedTranscript?(chatId: string, frames: ChatFrame[]): void
 }
 
 /** The module-level surface claude (chat.ts) and opencode (opencode/opencode.ts) both export. */
@@ -145,6 +161,9 @@ type BackendExtras = Pick<
     | 'setPermissionMode'
     | 'setEffort'
     | 'setAgent'
+    | 'liveSessionId'
+    | 'transcriptLog'
+    | 'seedTranscript'
 >
 
 /** Build a ChatBackend from a module exposing the shared positional signatures: the open, send and
@@ -190,6 +209,9 @@ const moduleBackend = (
 
 /** Claude Code — core/src/chat.ts (one long-lived Agent-SDK `query()` per chat). */
 const claudeBackend = moduleBackend('claude', claude, {
+    liveSessionId: claude.liveSessionId,
+    transcriptLog: claude.transcriptLog,
+    seedTranscript: claude.seedTranscript,
     respondPermission: claude.respondPermission,
     respondQuestion: claude.respondQuestion,
     setPermissionMode: claude.setPermissionMode,
@@ -204,6 +226,9 @@ const claudeBackend = moduleBackend('claude', claude, {
  *  asks the driver answers itself (permissionModes:true). No respondQuestion: opencode has no
  *  AskUserQuestion equivalent. */
 const opencodeBackend = moduleBackend('opencode', opencode, {
+    liveSessionId: opencode.liveSessionId,
+    transcriptLog: opencode.transcriptLog,
+    seedTranscript: opencode.seedTranscript,
     respondPermission: opencode.respondPermission,
     setPermissionMode: opencode.setPermissionMode,
     setEffort: opencode.setEffort,

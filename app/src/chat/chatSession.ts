@@ -40,7 +40,18 @@ import {
 import { createStore, produce } from 'solid-js/store'
 import type { ChatFrame } from '../../../core/src/chat'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
-import { keepRunning, settleSubagents, upsertSubagent } from './chatSubagents'
+import {
+    reconnectResumeId,
+    resumableSessionId,
+    sessionGoneAction,
+    transcriptAfterHistory,
+} from './chatReconnect'
+import {
+    keepRunning,
+    settleSubagents,
+    subagentsFromHistory,
+    upsertSubagent,
+} from './chatSubagents'
 import { api, wsBase } from '../api'
 import { flushEditorByPath } from '../editorRegistry'
 import {
@@ -652,6 +663,12 @@ export function createChatSession(
         }
     }
     // A resume requested before the socket was OPEN — flushed on the next onopen.
+    // onopen sent a `resume` for this reconnect; a session-gone that follows needs no second one
+    let resumeSentOnOpen = false
+    /** A resume is out and its `history` has not landed yet. */
+    let awaitingHistory = false
+    /** An error arrived while waiting for that history (a failed spawn): the history must not wipe it. */
+    let errorBeforeHistory = false
     let pendingResume: string | null = null
     // True while the current binding RESUMES a conversation: its first manifest's model is adopted,
     // never overridden by the tab/global fallback (Bug #89).
@@ -847,12 +864,62 @@ export function createChatSession(
                     maxTokens: frame.maxTokens,
                 })
                 break
+            case 'history': {
+                resumeSentOnOpen = false // the answer to onopen's reconnect resume has landed
+                // The server's answer to `resume`: the whole conversation so far. It supersedes
+                // anything already streamed to this socket, so the transcript is rebuilt from it (an empty history keeps a held transcript)
+                // (manifest, model, mode and provider stay), through the same applier live frames use.
+                setTranscript(prev =>
+                    transcriptAfterHistory(prev, frame.frames),
+                )
+                // The strip is rebuilt from the subagent frames the history carries.
+                setSubagents(subagentsFromHistory(frame.frames))
+                setQueuedTurns([])
+                if (!errorBeforeHistory) setTurnError(null)
+                errorBeforeHistory = awaitingHistory = false
+                hasTurn = true
+                staleDones = gateError() // the history replaces the transcript: no stale `done` can still arrive
+                undelivered = []
+                setRetryNote(null)
+                setStreaming(frame.turnActive)
+                emitAppend(true)
+                break
+            }
             case 'error':
                 setRetryNote(null)
                 staleDones = gateError() // an error ends the turn with no `done`; nothing stale can still arrive
                 releaseUndelivered()
                 setStreaming(false)
-                if (frame.code === 'no-claude') setSetupError('claude')
+                if (frame.code === 'session-gone') {
+                    // The next session this socket spawns is a fresh one: it needs mode, effort,
+                    // agent and the private flag pushed again by its first manifest.
+                    modeEnforced = false
+                    agentEnforced = false
+                    // The chat ended while the app was disconnected: carry on silently where possible.
+                    const action = sessionGoneAction({
+                        lastSessionId: resumableSessionId(
+                            lastSessionId,
+                            hasTurn,
+                        ),
+                        isPrivate: isPrivate(),
+                    })
+                    resumedSession = agentResumed = action.kind === 'resume'
+                    // onopen already sent this resume for the reconnect; the server answers it from disk
+                    const alreadyResumed = resumeSentOnOpen
+                    resumeSentOnOpen = false
+                    if (action.kind === 'resume') {
+                        if (!alreadyResumed) {
+                            awaitingHistory = true
+                            sendJson({
+                                type: 'resume',
+                                sessionId: action.sessionId,
+                                provider: provider(),
+                            })
+                        }
+                    } else if (action.kind === 'open')
+                        sendJson({ type: 'open', provider: provider() })
+                    else setTurnError(action.message)
+                } else if (frame.code === 'no-claude') setSetupError('claude')
                 else if (frame.code === 'no-opencode') setSetupError('opencode')
                 // codex + the ACP drivers: the active backend's CLI is missing → the setup screen
                 else if (frame.code === 'no-binary') setSetupError(provider())
@@ -867,6 +934,7 @@ export function createChatSession(
                         frame.message || 'Something went wrong.',
                     )
                     setTurnError(frame.message || 'Something went wrong.')
+                    if (awaitingHistory) errorBeforeHistory = true
                     // The session ended — a queued follow-up still gets dispatched on a fresh one.
                     dispatchQueued()
                 }
@@ -944,14 +1012,34 @@ export function createChatSession(
         )
         ws.onopen = () => {
             reconnectAttempt = 0
+            resumeSentOnOpen = false
+            awaitingHistory = errorBeforeHistory = false
             setTurnError(null)
             if (pendingResume) {
                 const sid = pendingResume
                 pendingResume = null
                 rememberProvider(provider())
+                awaitingHistory = true
                 sendJson({
                     type: 'resume',
                     sessionId: sid,
+                    provider: provider(),
+                })
+            } else if (
+                isReconnect &&
+                reconnectResumeId({
+                    hasTurn,
+                    lastSessionId,
+                    isPrivate: isPrivate(),
+                })
+            ) {
+                // A sleep leaves the old socket half-open, so frames sent into it are lost: replay
+                // the whole conversation from the server (its `history` replaces the transcript).
+                resumeSentOnOpen = true
+                awaitingHistory = true
+                sendJson({
+                    type: 'resume',
+                    sessionId: lastSessionId,
                     provider: provider(),
                 })
             } else if (!isReconnect) {
@@ -1725,7 +1813,7 @@ export function createChatSession(
     }
 
     /** Resume a past session: clean reconnect FIRST (so no stray frame from the abandoned turn lands),
-     *  then replay its history frames through onFrame; the new socket's onopen flushes the resume. */
+     *  the new socket's onopen sends the resume and the server's `history` frame fills the transcript. */
     const resumeSession = async (sessionId: string) => {
         // A chat from another backend's store resumes on that backend: switch first, so the resume
         // and the replay below go to the store that holds it.
@@ -1744,21 +1832,13 @@ export function createChatSession(
         setHistoryOpen(false)
         resetTranscript()
         hasTurn = true // a resumed conversation already has turns on disk
+        lastSessionId = sessionId // the conversation this tab is bound to; session-gone resumes it
         emitFocusRequest()
         reconnectOn(activeChatId())
         pendingResume = sessionId // set AFTER reconnectOn — the new socket's onopen flushes it
         resumedSession = true
         agentResumed = true
-        const gen = bindGen
-        let frames: ChatFrame[] = []
-        try {
-            frames = await api.chatSessionMessages(sessionId, provider())
-        } catch {
-            frames = []
-        }
-        if (disposed || gen !== bindGen) return
-        for (const frame of frames) onFrame(frame)
-        emitAppend(true) // jump to the latest turn of the resumed conversation
+        // The socket's `history` frame answers the resume and fills the transcript.
     }
 
     /** Quote `text` as a markdown blockquote prefixed onto the draft (ChatView replyToMessage). */

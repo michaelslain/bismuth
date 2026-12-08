@@ -58,7 +58,9 @@ const reattachGraceMs = (): number =>
 // How long a CHAT session survives an ABNORMAL websocket close (reload, network drop) before being
 // torn down — the window in which a reconnecting client can rebind by chatId and keep its
 // conversation, mid-turn frames and all. Clean closes (code 1000) tear down immediately, so this
-// never delays teardown of a deliberately-closed chat tab.
+// never delays teardown of a deliberately-closed chat tab. The grace counts only while the session
+// is idle: a turn still running keeps its session alive past it, and the timer re-arms until the turn
+// ends.
 //
 // Overridable via BISMUTH_CHAT_GRACE_MS, exactly as reattachGraceMs() is for terminals above and
 // for the same reason: the close path's behaviour — "was a teardown armed, or correctly NOT armed?"
@@ -275,9 +277,9 @@ export function createWebsocketHandlers(
                 if (!rebound && rebind) {
                     const frame = {
                         type: 'error',
-                        code: 'exit',
+                        code: 'session-gone',
                         message:
-                            'The Claude Code session ended while disconnected — send a message to start a new one.',
+                            'The chat ended while the app was disconnected.',
                     }
                     try {
                         ws.send(JSON.stringify(frame))

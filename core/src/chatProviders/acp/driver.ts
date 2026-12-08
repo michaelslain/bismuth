@@ -48,9 +48,14 @@ import type { ChatFrame, ChatImage, ChatSink } from '../../chat'
 import {
     detachSessionSink,
     emit,
+    isTranscriptFrame,
     reattachSessionSink,
     rebindSessionSink,
+    recordFrame,
+    recordUserMessage,
     scheduleSessionClose,
+    seedLog,
+    settlePrompt,
 } from '../sessionSink'
 import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import type { ChatBackend, ChatTurnContext } from '../backends'
@@ -356,6 +361,9 @@ interface AcpSession {
     modelShape: AcpModelShapeInfo
     translateState: AcpTranslateState
     turnActive: boolean
+    log: ChatFrame[]
+    /** Unanswered permission/question frames (sessionSink.ts). */
+    prompts?: Map<string, ChatFrame>
     /** Whether this process already sent the chat instructions (chatInstructions.ts) into the
      *  session. ACP has no system-prompt field, so they lead the first prompt it sends. */
     instructed?: boolean
@@ -391,6 +399,9 @@ interface AcpSession {
     modeIds: string[]
     /** True for a session opened by session/load or session/resume: its reply may omit `modes`. */
     resumed: boolean
+    /** True while `session/load` runs: the agent replays the stored conversation as session/update
+     *  frames, which are logged (so the resume's history is the replay) but never sent live. */
+    loading?: boolean
     /** Set when an adapter gave up retrying the model server during the current turn. */
     turnError?: string
     /** What the current turn has shown so far: the reply text and how many tool calls. */
@@ -598,6 +609,27 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                     !s.modeIds.includes(upd.currentModeId)
                 )
                     s.modeIds.push(upd.currentModeId)
+                if (s.loading) {
+                    // A load replay: build the transcript, send nothing (history carries it).
+                    const u = params.update as
+                        | { sessionUpdate?: unknown; content?: unknown }
+                        | undefined
+                    if (u?.sessionUpdate === 'user_message_chunk') {
+                        const c = u.content as { text?: unknown } | undefined
+                        if (typeof c?.text === 'string' && c.text)
+                            recordFrame(s, {
+                                type: 'user-message',
+                                text: c.text,
+                            })
+                        return
+                    }
+                    for (const frame of translateSessionUpdate(
+                        params.update,
+                        s.translateState,
+                    ))
+                        if (isTranscriptFrame(frame)) recordFrame(s, frame)
+                    return
+                }
                 for (const frame of translateSessionUpdate(
                     params.update,
                     s.translateState,
@@ -674,7 +706,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 const message = `${agent.label} exited unexpectedly.`
                 for (const [, p] of s.pendingCalls) p.reject(new Error(message))
                 s.pendingCalls.clear()
-                s.pendingPermissions.clear() // the pipe is gone — nothing left to reply to
+                s.pendingPermissions.clear()
+                s.prompts?.clear() // the pipe is gone — nothing left to reply to
                 if (s.turnActive) {
                     s.turnActive = false
                     emit(s, {
@@ -885,6 +918,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             queue: [],
             detached: false,
             buffer: [],
+            log: [],
             titleSent: false,
             lastActivityAt: Date.now(),
             startedAt: Date.now(),
@@ -935,6 +969,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         try {
             let result: unknown
             if (resumeId) {
+                s.loading = true
                 try {
                     result = await call(s, 'session/load', {
                         sessionId: resumeId,
@@ -951,6 +986,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                         ...(sessionKey && { _meta: { sessionKey } }),
                     })
                 }
+                s.loading = false
                 s.sessionId = resumeId
             } else {
                 const created = (await call(s, 'session/new', {
@@ -988,6 +1024,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             s.modeIds = modeIdsOf(result)
             applyMode(s)
         } catch (e) {
+            s.loading = false
             emit(s, {
                 type: 'error',
                 code: 'error',
@@ -1114,6 +1151,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         }
         await s.configChain
         if (sessions.get(s.id) !== s) return
+        recordUserMessage(s, text, images)
         const prompt: AcpOutboundContentBlock[] = acpInstructionBlocks(
             s.cwd,
             !s.instructed,
@@ -1147,6 +1185,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                             }),
                         )
                     s.pendingPermissions.clear()
+                    s.prompts?.clear()
                     reject(new Error(message))
                 }
             })
@@ -1203,6 +1242,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 emit(s, { type: 'title', title })
             }
         }
+        // A Stop mid-permission must not leave a dead card for a reload to re-show. The agent's own
+        // request stays in pendingPermissions, so a late answer still reaches it.
+        s.prompts?.clear()
         s.turnActive = false
         s.lastActivityAt = Date.now()
         const next = s.queue.shift()
@@ -1220,6 +1262,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         for (const [, p] of s.pendingCalls) p.reject(new Error('chat closed'))
         s.pendingCalls.clear()
         s.pendingPermissions.clear()
+        s.prompts?.clear()
         if (s.private) {
             void closePrivate(s)
             return
@@ -1264,6 +1307,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         id: agentId,
 
         hasSession: chatId => sessions.has(chatId),
+
+        whenReady: (chatId: string) =>
+            sessions.get(chatId)?.ready ?? Promise.resolve(false),
 
         setPrivate: (chatId: string, on: boolean) => {
             const s = sessions.get(chatId)
@@ -1316,6 +1362,27 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // ACP has no transcript-export method — historyReplay
         // is declared false in the catalog; this only satisfies the ChatBackend interface.
         sessionHistoryFrames: async () => [],
+
+        liveSessionId: (chatId: string) => {
+            const s = sessions.get(chatId)
+            return s ? (s.sessionKey ?? s.sessionId ?? undefined) : undefined
+        },
+
+        transcriptLog: (chatId: string) => {
+            const s = sessions.get(chatId)
+            return s
+                ? {
+                      frames: s.log ?? [],
+                      turnActive: s.turnActive,
+                      prompts: Array.from(s.prompts?.values() ?? []),
+                  }
+                : undefined
+        },
+
+        seedTranscript: (chatId: string, frames: ChatFrame[]) => {
+            const s = sessions.get(chatId)
+            if (s) seedLog(s, frames)
+        },
 
         abortTurn: (chatId: string) => {
             const s = sessions.get(chatId)
@@ -1404,10 +1471,10 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             scheduleSessionClose(s, ms, () => closeChat(chatId))
         },
 
-        rebindSink: (chatId: string, sink: ChatSink) => {
+        rebindSink: (chatId: string, sink: ChatSink, replayed?: boolean) => {
             const s = sessions.get(chatId)
             if (!s) return false
-            rebindSessionSink(s, sink)
+            rebindSessionSink(s, sink, replayed)
             return true
         },
 
@@ -1428,6 +1495,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             const pending = s.pendingPermissions.get(id)
             if (!pending) return
             s.pendingPermissions.delete(id)
+            settlePrompt(s, id)
             const optionId = choosePermissionOption(pending.options, {
                 behavior,
                 always,

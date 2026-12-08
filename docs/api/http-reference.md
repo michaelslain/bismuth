@@ -678,7 +678,7 @@ A failed upgrade is `400 upgrade failed`; success is the Bun-managed `101`.
 
 `GET /chat` drives the chat driver over JSON text frames.
 `chatId` is a stable id that lets a reconnect resume the same conversation; if absent the server generates one.
-`rebind=1` marks a reconnect, so the server can send an error frame when the session it expects has already ended instead of silently starting fresh.
+`rebind=1` marks a reconnect. When the session it expects has already been torn down, the server sends `{type: "error", code: "session-gone"}` instead of silently starting fresh.
 
 Client to server frames, discriminated by `type`:
 
@@ -686,7 +686,7 @@ Client to server frames, discriminated by `type`:
 |---|---|
 | `{type: "open", provider?}` | Starts the session without a turn, so the header manifest, models and permission mode stream back first. A no-op when a session exists. |
 | `{type: "user", text, images?, provider?}` | Runs a turn. `images` is `[{media_type, data}]` in base64; only `image/png`, `image/jpeg`, `image/gif` and `image/webp` with non-empty data are kept. |
-| `{type: "resume", sessionId, provider?}` | Binds the socket to an existing session; the next `user` frame continues it. |
+| `{type: "resume", sessionId, provider?}` | Binds the socket to an existing session; the next `user` frame continues it. The server answers with exactly one `{type: "history", frames, turnActive}` frame holding the conversation so far. |
 | `{type: "permission_response", id, behavior, always?}` | Answers a permission frame. `behavior` is `allow` or `deny`. |
 | `{type: "question_response", id, answers?, cancelled?}` | Answers a question frame. `answers` maps each question's text to the chosen string. |
 | `{type: "set_permission_mode", mode}` | Switches permission mode live. |
@@ -699,7 +699,7 @@ A frame that is not valid JSON, or whose fields do not match, is ignored.
 The server streams `ChatFrame` JSON back, the same shape `GET /chat/session-messages` replays.
 A reconnect with the same `chatId` mid-turn re-points the running session to the new socket, so the rest of the turn arrives there.
 
-A clean close (code 1000) ends the session at once. Any other close keeps it alive for a grace period of 30 seconds (`BISMUTH_CHAT_GRACE_MS`), so a reload resumes the same conversation.
+A clean close (code 1000) ends the session at once. Any other close keeps it alive for a grace period of 30 seconds (`BISMUTH_CHAT_GRACE_MS`), and the grace restarts while a turn is still running, so a reply survives a sleep, a reload or a dropped socket. After a resume of the live conversation, unanswered permission and question frames are sent again after the `history` frame.
 
 ### GET /ui
 

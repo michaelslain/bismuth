@@ -445,7 +445,7 @@ describeOrSkipSlow(
             expect(elapsedMs).toBeLessThan(graceMs)
         }, 30_000)
 
-        test('an ABNORMAL close arms the grace teardown; reconnecting with rebind=1 after it fired gets the explicit exit frame', async () => {
+        test('an ABNORMAL close arms the grace teardown; reconnecting with rebind=1 after it fired gets the session-gone frame', async () => {
             process.env.BISMUTH_CHAT_GRACE_MS = '500'
             const { wsBase } = await boot()
             const chatId = `chat-ws-expired-${Date.now()}`
@@ -472,13 +472,191 @@ describeOrSkipSlow(
                 f => f.type === 'error',
                 'the reconnect-too-late error frame',
             )
-            expect(err.code).toBe('exit')
-            expect(err.message).toContain('session ended while disconnected')
+            expect(err.code).toBe('session-gone')
+            expect(err.message).toBe(
+                'The chat ended while the app was disconnected.',
+            )
             await sleep(300) // settle before counting — see the rebind count's comment in the test above
             // And no synthetic `done` — there was nothing to rebind, so the rebind path never ran.
             expect(ws2.frames.filter(f => f.type === 'done').length).toBe(0)
             expect(ws2.frames.filter(f => f.type === 'error').length).toBe(1)
             await ws2.close(1000, 'done')
+        }, 30_000)
+
+        test('a turn still running when its socket drops survives several grace windows and finishes on the rebound socket', async () => {
+            process.env.BISMUTH_CHAT_GRACE_MS = '400'
+            // The fake agent holds each prompt open this long before replying and settling.
+            process.env.FAKE_ACP_PROMPT_HOLD = 'queue'
+            process.env.FAKE_ACP_QUEUE_HOLD_MS = '2500'
+            try {
+                const { wsBase } = await boot()
+                const chatId = `chat-ws-turn-${Date.now()}`
+                const ws1 = await openLiveChat(wsBase, chatId)
+                ws1.send({
+                    type: 'user',
+                    text: 'long one',
+                    provider: 'cline',
+                    computerUse: false,
+                })
+                await sleep(300) // the prompt has reached the agent and is being held
+                await ws1.close(4001, 'network drop')
+
+                // Three grace windows pass while the turn is still running: it must not be torn down.
+                await sleep(1300)
+                expect(CHAT_BACKENDS.cline.hasSession(chatId)).toBe(true)
+
+                const ws2 = await openChatWs(wsBase, chatId, { rebind: true })
+                const reply = await ws2.waitFor(
+                    f =>
+                        f.type === 'assistant-text' &&
+                        String(f.text).includes('long one'),
+                    'the rest of the turn on the rebound socket',
+                    10_000,
+                )
+                expect(reply.text).toContain('queued-turn echo')
+                await ws2.waitFor(
+                    f => f.type === 'done',
+                    'the turn done on the rebound socket',
+                    10_000,
+                )
+                expect(ws2.frames.some(f => f.type === 'error')).toBe(false)
+                await ws2.close(1000, 'done')
+            } finally {
+                delete process.env.FAKE_ACP_PROMPT_HOLD
+                delete process.env.FAKE_ACP_QUEUE_HOLD_MS
+            }
+        }, 30_000)
+
+        test("resume with the live session's own id keeps the session and answers with exactly one history frame holding the prior turn", async () => {
+            process.env.BISMUTH_CHAT_GRACE_MS = '1000'
+            const { wsBase } = await boot()
+            const chatId = `chat-ws-live-resume-${Date.now()}`
+            const ws = await openLiveChat(wsBase, chatId)
+            const sid = ws.frames.find(f => f.type === 'session')
+                ?.sessionId as string
+            const liveBefore = CHAT_BACKENDS.cline.liveSessionId?.(chatId)
+            expect(liveBefore).toBeTruthy()
+            ws.send({
+                type: 'user',
+                text: 'first words',
+                provider: 'cline',
+                computerUse: false,
+            })
+            await ws.waitFor(f => f.type === 'done', 'the first turn done')
+
+            ws.send({ type: 'resume', sessionId: liveBefore, provider: 'cline' })
+            await ws.waitFor(f => f.type === 'history', 'the history frame')
+            await sleep(300)
+            const histories = ws.frames.filter(f => f.type === 'history')
+            expect(histories.length).toBe(1)
+            const frames = histories[0].frames as Frame[]
+            expect(
+                frames.some(
+                    f => f.type === 'user-message' && f.text === 'first words',
+                ),
+            ).toBe(true)
+            expect(
+                frames.some(
+                    f => f.type === 'assistant-text' && f.text === FAKE_TURN_TEXT,
+                ),
+            ).toBe(true)
+            expect(histories[0].turnActive).toBe(false)
+
+            // No teardown: the very same session serves the next turn.
+            expect(CHAT_BACKENDS.cline.liveSessionId?.(chatId)).toBe(liveBefore)
+            const doneBefore = ws.frames.filter(f => f.type === 'done').length
+            ws.send({
+                type: 'user',
+                text: 'second',
+                provider: 'cline',
+                computerUse: false,
+            })
+            await waitForCondition(
+                () =>
+                    ws.frames.filter(f => f.type === 'done').length >
+                    doneBefore,
+                10_000,
+                'the second turn done',
+            )
+            expect(CHAT_BACKENDS.cline.liveSessionId?.(chatId)).toBe(liveBefore)
+            expect(sid).toBeTruthy()
+            await ws.close(1000, 'done')
+        }, 30_000)
+
+        test('a turn waiting on a permission survives a reload: history then the permission frame, and answering completes the turn', async () => {
+            process.env.BISMUTH_CHAT_GRACE_MS = '5000'
+            process.env.FAKE_ACP_PROMPT_HOLD = 'permission'
+            try {
+                const { wsBase } = await boot()
+                const chatId = `chat-ws-perm-resume-${Date.now()}`
+                const ws1 = await openLiveChat(wsBase, chatId)
+                const liveId = CHAT_BACKENDS.cline.liveSessionId?.(chatId)
+                expect(liveId).toBeTruthy()
+                ws1.send({
+                    type: 'user',
+                    text: 'needs approval',
+                    provider: 'cline',
+                    computerUse: false,
+                })
+                const perm = await ws1.waitFor(
+                    f => f.type === 'permission',
+                    'the permission frame on the first socket',
+                    10_000,
+                )
+                await ws1.close(4001, 'reload')
+
+                const ws2 = await openChatWs(wsBase, chatId, {})
+                ws2.send({
+                    type: 'resume',
+                    sessionId: liveId,
+                    provider: 'cline',
+                })
+                await ws2.waitFor(
+                    f => f.type === 'permission',
+                    'the permission frame re-sent on the new socket',
+                    10_000,
+                )
+                const hist = ws2.frames.findIndex(f => f.type === 'history')
+                const again = ws2.frames.findIndex(f => f.type === 'permission')
+                expect(hist).toBeGreaterThanOrEqual(0)
+                expect(again).toBeGreaterThan(hist)
+                expect(ws2.frames[again].id).toBe(perm.id)
+                expect(ws2.frames[hist].turnActive).toBe(true)
+
+                ws2.send({
+                    type: 'permission_response',
+                    id: perm.id,
+                    behavior: 'allow',
+                })
+                await ws2.waitFor(
+                    f => f.type === 'done',
+                    'the turn done after answering',
+                    10_000,
+                )
+                await ws2.close(1000, 'done')
+            } finally {
+                delete process.env.FAKE_ACP_PROMPT_HOLD
+            }
+        }, 30_000)
+
+        test('resume of a stored conversation with no live session answers with exactly one history frame, from disk', async () => {
+            process.env.BISMUTH_CHAT_GRACE_MS = '1000'
+            const { wsBase } = await boot()
+            const chatId = `chat-ws-disk-resume-${Date.now()}`
+            chatIds.push(chatId)
+            const ws = await openChatWs(wsBase, chatId)
+            expect(CHAT_BACKENDS.cline.hasSession(chatId)).toBe(false)
+            ws.send({
+                type: 'resume',
+                sessionId: 'stored-conversation-1',
+                provider: 'cline',
+            })
+            await ws.waitFor(f => f.type === 'history', 'the history frame')
+            await sleep(500)
+            expect(ws.frames.filter(f => f.type === 'history').length).toBe(1)
+            // The history was sent once the resumed session existed.
+            expect(CHAT_BACKENDS.cline.hasSession(chatId)).toBe(true)
+            await ws.close(1000, 'done')
         }, 30_000)
 
         test("message verbs dispatch over the socket: {type:'set_model'} reaches the agent's wire method", async () => {
@@ -558,6 +736,58 @@ describeOrSkipSlow(
             )
             expect(assistant.text).toBe(FAKE_TURN_TEXT)
             await ws.close(1000, 'done')
+        }, 45_000)
+
+        test('a reply that finishes while the socket is down past the grace is whole in the next resume history', async () => {
+            // The session closes at the idle grace and an ACP agent has no stored history, so the tail
+            // kept at close is the only copy of the reply.
+            process.env.BISMUTH_CHAT_GRACE_MS = '500'
+            process.env.FAKE_ACP_SLOW_REPLY = '6:300'
+            try {
+                const { wsBase } = await boot()
+                const chatId = `chat-ws-tail-${Date.now()}`
+                const ws1 = await openLiveChat(wsBase, chatId)
+                const sid = CHAT_BACKENDS.cline.liveSessionId?.(chatId)
+                expect(sid).toBeTruthy()
+                ws1.send({
+                    type: 'user',
+                    text: 'slow one',
+                    provider: 'cline',
+                    computerUse: false,
+                })
+                await ws1.waitFor(
+                    f => f.type === 'assistant-text',
+                    'the first reply chunk',
+                )
+                await ws1.close(4001, 'drop mid-reply')
+                // The turn ends while detached, then the idle grace closes the session.
+                await waitForCondition(
+                    () => CHAT_BACKENDS.cline.hasSession(chatId) === false,
+                    15_000,
+                    'the grace close after the reply finished',
+                )
+
+                const ws2 = await openChatWs(wsBase, chatId)
+                ws2.send({ type: 'resume', sessionId: sid, provider: 'cline' })
+                await ws2.waitFor(f => f.type === 'history', 'the history frame')
+                await sleep(300)
+                const histories = ws2.frames.filter(f => f.type === 'history')
+                expect(histories.length).toBe(1)
+                const frames = histories[0].frames as Frame[]
+                expect(
+                    frames.some(
+                        f => f.type === 'user-message' && f.text === 'slow one',
+                    ),
+                ).toBe(true)
+                const text = frames
+                    .filter(f => f.type === 'assistant-text')
+                    .map(f => f.text)
+                    .join('')
+                expect(text).toBe('tok1 tok2 tok3 tok4 tok5 tok6 ')
+                await ws2.close(1000, 'done')
+            } finally {
+                delete process.env.FAKE_ACP_SLOW_REPLY
+            }
         }, 45_000)
     },
 )

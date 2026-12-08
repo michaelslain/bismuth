@@ -10,7 +10,7 @@
 // independent slice of that lifecycle — the generic pieces every driver held verbatim —
 // parameterized over the session object via structural typing, so each provider keeps its own
 // registry + provider-specific teardown (closeChat) at the call site.
-import type { ChatFrame, ChatSink } from '../chat'
+import type { ChatFrame, ChatImage, ChatSink } from '../chat'
 
 /** Cap on frames buffered while detached — enough for any realistic turn's tail. A runaway turn
  *  during a long outage evicts its OLDEST buffered frame first (FIFO) rather than growing
@@ -29,6 +29,13 @@ export interface SessionSink {
     buffer: ChatFrame[]
     turnActive: boolean
     closeTimer?: ReturnType<typeof setTimeout>
+    /** Whether the grace timer last fired mid-turn: the turn's end then earns a full idle grace. */
+    graceSawTurn?: boolean
+    /** The conversation's transcript frames, for a reload to replay (see recordFrame). */
+    log?: ChatFrame[]
+    /** Permission and question frames the user has not answered yet, by frame id. They are not
+     *  transcript frames, so a reload re-sends them from here (see transcriptLog). */
+    prompts?: Map<string, ChatFrame>
 }
 
 /** Route a frame to the session's sink, or into the reconnect buffer while detached. Every frame
@@ -37,12 +44,49 @@ export interface SessionSink {
  *  pushed, so a long outage keeps the most recent tail (where result/done/permission live) instead
  *  of a stale head. */
 export function emit(session: SessionSink, frame: ChatFrame): void {
+    if (isTranscriptFrame(frame)) recordFrame(session, frame)
+    if (frame.type === 'permission' || frame.type === 'question') {
+        if (!session.prompts) session.prompts = new Map()
+        session.prompts.set(frame.id, frame)
+    }
     if (session.detached) {
-        if (session.buffer.length >= MAX_BUFFERED_FRAMES) session.buffer.shift()
-        session.buffer.push(frame)
+        coalescePush(session.buffer, frame)
+        if (session.buffer.length > MAX_BUFFERED_FRAMES) session.buffer.shift()
         return
     }
     session.sink(frame)
+}
+
+const TRANSCRIPT_TYPES = new Set<ChatFrame['type']>([
+    'user-message',
+    'assistant-text',
+    'thinking',
+    'tool-use',
+    'tool-result',
+    'subagent',
+    'result',
+    'error',
+])
+
+/** The frames a reload replays: the conversation itself. Manifest, models, context, done and the
+ *  other session chrome are re-sent live and never enter the log. */
+export function isTranscriptFrame(f: ChatFrame): boolean {
+    return TRANSCRIPT_TYPES.has(f.type)
+}
+
+/** Push `f` onto `list`; an assistant-text or thinking delta merges into an immediately preceding
+ *  frame of the same type, so a long reply is one frame, not one per token. */
+export function coalescePush(list: ChatFrame[], f: ChatFrame): void {
+    const last = list[list.length - 1]
+    if (
+        last &&
+        (f.type === 'assistant-text' || f.type === 'thinking') &&
+        last.type === f.type
+    ) {
+        list[list.length - 1] = { type: f.type, text: last.text + f.text }
+        return
+    }
+    list.push(f)
 }
 
 /** Re-point a live session's frame sink and flush everything buffered while detached, in order —
@@ -84,7 +128,20 @@ export function reattachSessionSink(s: SessionSink, sink: ChatSink): void {
  *  attempting it against a genuinely dead sink costs nothing, while skipping it recreates the exact
  *  wedge the synthetic `done` exists to prevent. Provider wrappers do the `sessions.get(chatId)`
  *  lookup and return whether a session existed. */
-export function rebindSessionSink(s: SessionSink, sink: ChatSink): void {
+export function rebindSessionSink(
+    s: SessionSink,
+    sink: ChatSink,
+    replayed = false,
+): void {
+    // A `history` frame just carried the log and the unanswered prompts: flushing their buffered
+    // copies too would show every frame produced while away twice.
+    if (replayed)
+        s.buffer = s.buffer.filter(
+            f =>
+                !isTranscriptFrame(f) &&
+                f.type !== 'permission' &&
+                f.type !== 'question',
+        )
     reattachSessionSink(s, sink)
     if (!s.turnActive) {
         try {
@@ -122,5 +179,51 @@ export function scheduleSessionClose(
     close: () => void,
 ): void {
     if (s.closeTimer) clearTimeout(s.closeTimer)
-    s.closeTimer = setTimeout(close, ms)
+    s.graceSawTurn = false
+    s.closeTimer = setTimeout(() => {
+        // A turn outlives its socket: close only once detached AND idle for a full grace. A timer
+        // that fired mid-turn re-arms once more after the turn ends, so the idle span is a full grace.
+        if (s.turnActive || s.graceSawTurn) {
+            const sawTurn = s.turnActive
+            scheduleSessionClose(s, ms, close)
+            s.graceSawTurn = sawTurn
+            return
+        }
+        s.closeTimer = undefined
+        close()
+    }, ms)
+}
+
+/** Drop an answered or denied prompt from the session's unanswered set. */
+export function settlePrompt(s: SessionSink, id: string): void {
+    s.prompts?.delete(id)
+}
+
+/** Append a frame to the session's transcript log without sending it (the user's own live message,
+ *  which the client already shows). */
+export function recordFrame(s: SessionSink, frame: ChatFrame): void {
+    if (!s.log) s.log = []
+    coalescePush(s.log, frame)
+}
+
+/** Replace the session's transcript log with `frames` (a resumed conversation's disk history). */
+export function seedLog(s: SessionSink, frames: ChatFrame[]): void {
+    const log: ChatFrame[] = []
+    for (const f of frames) coalescePush(log, f)
+    s.log = log
+}
+
+/** Log the user's own message (the client already shows it live), images as data URLs. */
+export function recordUserMessage(
+    s: SessionSink,
+    text: string,
+    images?: ChatImage[],
+): void {
+    recordFrame(s, {
+        type: 'user-message',
+        text,
+        ...(images?.length
+            ? { images: images.map(im => `data:${im.media_type};base64,${im.data}`) }
+            : {}),
+    })
 }

@@ -182,6 +182,10 @@ export interface ChatSession {
      *  analogue of terminal.ts's PTY detach/attach output buffering. */
     detached: boolean
     buffer: ChatFrame[]
+    /** The conversation's transcript frames, for a reload to replay (sessionSink.ts recordFrame). */
+    log: ChatFrame[]
+    /** Unanswered permission/question frames (sessionSink.ts). */
+    prompts?: Map<string, ChatFrame>
     /** Once-per-session latches: the supported-models list is static per login (fetched EAGERLY on
      *  spawn, so the picker is usable before the first turn — see emitSupportedModels); the title
      *  latches only when a NON-EMPTY summary exists (a brand-new session has none on turn 1, so the

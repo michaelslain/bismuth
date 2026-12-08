@@ -28,7 +28,7 @@ function makeSession(overrides: Partial<SessionSink> = {}): SessionSink {
 }
 
 function textFrame(i: number): ChatFrame {
-    return { type: 'assistant-text', text: `f${i}` }
+    return { type: 'user-message', text: `f${i}` }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -435,7 +435,11 @@ describe('detachSessionSink — identity guard', () => {
         // The counterpart to the test above — proves the `if` gate doesn't ALSO accidentally suppress a
         // LEGITIMATE close (the ordinary case: no reconnect ever happened before this socket closed).
         const sinkA: ChatSink = () => {}
-        const s = makeSession({ detached: false, sink: sinkA })
+        const s = makeSession({
+            detached: false,
+            sink: sinkA,
+            turnActive: false,
+        })
 
         let closed = false
         if (detachSessionSink(s, sinkA)) {
@@ -453,7 +457,7 @@ describe('detachSessionSink — identity guard', () => {
 describe('scheduleSessionClose / timer cancellation', () => {
     test('control: fires close() after the delay when nothing cancels it', async () => {
         let closed = false
-        const s = makeSession()
+        const s = makeSession({ turnActive: false })
 
         scheduleSessionClose(s, 10, () => {
             closed = true
@@ -481,7 +485,7 @@ describe('scheduleSessionClose / timer cancellation', () => {
 
     test('scheduling a new close cancels a previously pending one (only the latest fires)', async () => {
         const fired: string[] = []
-        const s = makeSession()
+        const s = makeSession({ turnActive: false })
 
         scheduleSessionClose(s, 10, () => fired.push('first'))
         scheduleSessionClose(s, 20, () => fired.push('second'))
