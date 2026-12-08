@@ -166,7 +166,7 @@ An agent's reply can end with a row of bracket chips such as `[open daemon] [sum
 
 When a reply dispatches subagents, each one appears as a little daemon face peeking over the top edge of the message box, hidden from the eyes' baseline down, with its side dots resting on the edge like hands. The face scans while the agent runs, rests when it is done and winces when it failed.
 
-Hover a face, or tab to it, and its head pops up and a typed bubble opens over it: a dim `> Explore :: running` line with the agent's type and status, then its task on one or two `> ` lines, with a blinking `_` while it runs. The bubble is framed with the same typed edges as a table and points down at the face with a `V`. A failed agent's bubble, frame and text, is red. A task longer than two lines is cut with `...`.
+Hover a face, or tab to it, and its head pops up and a typed bubble opens over it: a dim `> Explore :: running` line with the agent's type and status, then its task on one or two `> ` lines, with a blinking `_` while it runs. The bubble is framed with the same typed edges as a table and points down at the face with a `V`; its own background reaches a little past the frame on every side, so the transcript behind never runs up to the edges. A failed agent's bubble, frame and text, is red. A task longer than two lines is cut with `...`.
 
 Faces appear as the agents are dispatched and change as each one finishes; a background subagent stays running until it actually finishes. While any agent still runs, finished and failed faces stay beside it; once none is running, every face leaves. Sending a new message, starting a new chat or opening one from `history` clears them too. A reply with no subagents shows no faces.
 

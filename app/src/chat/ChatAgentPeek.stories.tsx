@@ -3,6 +3,7 @@
 // text. Hover a face to open its bubble; the `*Open` stories focus one so it shows without a pointer.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
+import { For } from 'solid-js'
 import ChatAgentPeek from './ChatAgentPeek'
 import ChatComposerBar from './ChatComposerBar'
 import { makeStubChatSession } from './_stubChatSession'
@@ -33,6 +34,20 @@ const MIXED: ChatSubagent[] = [
 
 const noNames = () => []
 
+/** A full transcript: rows run right down to the faces, so an open bubble is seen over text. */
+const TRANSCRIPT = [
+    "I'll split this up: one agent maps the transcript pipeline, one finds the callers of deliver,",
+    'and one drafts the migration.',
+    'Agent Explore map the chat transcript pipeline and where subagent frames land',
+    'Agent general-purpose find every caller of deliver',
+    'Agent Plan draft the migration',
+    'Agent Explore survey the composer bar and its stories',
+    'Agent general-purpose list the tokens the chat column reads',
+    'Agent Explore find where the peek row sits above the composer',
+    'Agent general-purpose check which panes host a chat transcript',
+    'Agent Plan order the migration steps by risk',
+]
+
 /** The bottom of a chat column: transcript text, the faces, the real composer box. */
 function Host(props: { agents: ChatSubagent[] }) {
     const session = makeStubChatSession({ subagents: props.agents })
@@ -44,18 +59,21 @@ function Host(props: { agents: ChatSubagent[] }) {
                 'justify-content': 'flex-end',
                 gap: 'var(--sp-3)',
                 width: '560px',
-                height: '280px',
+                height: '360px',
+                overflow: 'hidden',
                 'box-sizing': 'border-box',
                 padding: 'var(--sp-4)',
                 background: 'var(--bg)',
                 color: 'var(--fg)',
             }}
         >
-            <Text size="body" tone="muted">
-                I'll split this up: one agent maps the transcript pipeline, one finds the callers of
-                deliver, and one drafts the migration.
-            </Text>
-            <div style={{ flex: '1 1 auto' }} />
+            <For each={TRANSCRIPT}>
+                {line => (
+                    <Text size="body" tone="muted">
+                        {line}
+                    </Text>
+                )}
+            </For>
             <div>
                 <ChatAgentPeek agents={props.agents} />
                 <ChatComposerBar

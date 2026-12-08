@@ -48,11 +48,20 @@
     transform: translateY(-0.3em);
 }
 
-/* ---- the bubble: typed on the character grid, opaque over the transcript ---- */
+/* ---- the bubble: typed on the character grid, opaque over the transcript ----
+   The bubble is one opaque --bg block around the panel and its tail, so transcript text behind
+   never shows between the dashes or runs up to them. The typed edges' ink sits ON the panel's box
+   edge (AsciiCellEdges centres each glyph on it), so one padding measures the same clear space from
+   the dashes on top as from the `|`s at the sides: the top is not padded by the glyph tile's empty
+   upper half on top of it. The left offset subtracts the padding, so the panel sits where it would
+   unpadded; the bottom stays unpadded and --sp-2 above the slot, clear of the popped-up face. */
 .bubble {
+    --bubble-pad: calc(var(--ascii-corner-w, 1ch) / 2 + var(--sp-2));
     position: absolute;
     bottom: calc(100% + var(--sp-2));
-    left: calc(-1 * var(--sp-2));
+    left: calc(-1 * var(--sp-2) - var(--bubble-pad));
+    padding: var(--bubble-pad) var(--bubble-pad) 0;
+    background: var(--bg);
     z-index: 3;
     font-size: var(--fs-ui);
     line-height: var(--lh-ui);
