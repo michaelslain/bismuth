@@ -46,10 +46,15 @@ import {
     topFor,
     type ChatScrollSpot,
 } from './chatScrollMemory'
+import { easeFromCss, glideMs, glideTop } from './chatJump'
 import styles from './ChatTranscript.module.css'
 
 /** Input that means the person is scrolling the transcript themselves. */
 const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+
+const reducedMotion = () =>
+    typeof window !== 'undefined' &&
+    !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 export type ChatTranscriptProps = {
     items: readonly TurnItem[]
@@ -142,13 +147,62 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         items: MenuItem[]
     } | null>(null)
 
-    const scrollToBottom = (force = false) => {
+    // The "latest" glide: nonzero while the list animates down to the live tail. Its frames move
+    // the list, so scroll events during it do not judge `following`; an append during it is left to
+    // the glide, which re-reads the bottom every frame.
+    let glide = 0
+    const endGlide = () => {
+        if (!glide) return false
+        cancelAnimationFrame(glide)
+        glide = 0
+        for (const ev of INPUT_EVENTS) list.removeEventListener(ev, takeOver)
+        return true
+    }
+    // The person scrolls mid-glide: stop, and let where they leave it decide `following`.
+    const takeOver = () => {
+        if (endGlide()) onListScroll()
+    }
+    onCleanup(endGlide)
+
+    /** Animate the list down to the live tail (the "latest" pill). Instant under reduced motion. */
+    const glideToBottom = () => {
+        endGlide()
+        const cs = getComputedStyle(list)
+        const duration = glideMs(
+            cs.getPropertyValue('--dur-pop'),
+            reducedMotion(),
+        )
+        const bottom = () => list.scrollHeight - list.clientHeight
+        if (duration <= 0) {
+            list.scrollTop = list.scrollHeight
+            return
+        }
+        const ease = easeFromCss(cs.getPropertyValue('--ease'))
+        const from = list.scrollTop
+        const start = performance.now()
+        for (const ev of INPUT_EVENTS)
+            list.addEventListener(ev, takeOver, { passive: true })
+        const tick = (now: number) => {
+            const step = glideTop(from, bottom(), now - start, duration, ease)
+            list.scrollTop = step.top
+            if (!step.done) glide = requestAnimationFrame(tick)
+            else if (endGlide()) onListScroll()
+        }
+        glide = requestAnimationFrame(tick)
+    }
+
+    const scrollToBottom = (force = false, smooth = false) => {
         // A forced jump (the pill, a sent message) wins over a restore still holding its spot.
         if (force) {
             endRestore()
             setFollowing(true)
         }
         if (!following()) return
+        if (smooth) return glideToBottom()
+        // New text mid-glide: the glide already lands on the moving tail. A sent message or a
+        // notice still jumps at once.
+        if (glide && !force) return
+        endGlide()
         queueMicrotask(() => {
             if (list) list.scrollTop = list.scrollHeight
         })
@@ -248,7 +302,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     )
 
     const onListScroll = () => {
-        if (!list || restoring || list.clientHeight === 0) return
+        if (!list || restoring || glide || list.clientHeight === 0) return
         setFollowing(
             list.scrollHeight - list.scrollTop - list.clientHeight <
                 BOTTOM_SLACK,
@@ -394,7 +448,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                     <IconTextButton
                         icon="ArrowDown"
                         class={styles['chat-jump-bottom']}
-                        onClick={() => scrollToBottom(true)}
+                        onClick={() => scrollToBottom(true, true)}
                     >
                         latest
                     </IconTextButton>

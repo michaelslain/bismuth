@@ -749,6 +749,67 @@ export const ShortConversation: Story = {
     play: LongConversation.play,
 }
 
+/** Scroll a long chat up and press the floating "latest" pill: the list glides down to the live
+ *  tail rather than jumping, and lands on it even while a reply keeps streaming in. Scroll up and
+ *  press it again to watch. */
+export const JumpToLatest: Story = {
+    render: () => <LongStream turns={60} />,
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement, 1)
+        await frames(60) // the mount-time restore lets go
+        const list = listIn(canvasElement)
+        list.scrollTop = 0
+        list.dispatchEvent(new Event('scroll'))
+        const pill = await within(canvasElement).findByText('latest')
+        const stream = (
+            window as unknown as { __chatStream: (t: string) => void }
+        ).__chatStream
+        const start = list.scrollTop
+        await userEvent.click(pill)
+        const seen: number[] = []
+        for (let i = 0; i < 40; i++) {
+            if (i % 3 === 0) stream(`glide token ${i} `)
+            await frames(1)
+            seen.push(list.scrollTop)
+        }
+        const end = list.scrollHeight - list.clientHeight
+        // Several frames sat strictly between where it started and the bottom: a glide, not a jump.
+        const between = seen.filter(t => t > start + 1 && t < end - 1)
+        await expect(between.length).toBeGreaterThan(3)
+        await expect(end - list.scrollTop).toBeLessThan(2)
+        await waitFor(() =>
+            expect(within(canvasElement).queryByText('latest')).toBeNull(),
+        )
+    },
+}
+
+/** The same press under prefers-reduced-motion: the list is at the bottom on the next frame. */
+export const JumpToLatestReducedMotion: Story = {
+    render: () => <LongStream turns={60} />,
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement, 1)
+        await frames(60)
+        const list = listIn(canvasElement)
+        list.scrollTop = 0
+        list.dispatchEvent(new Event('scroll'))
+        const pill = await within(canvasElement).findByText('latest')
+        const real = window.matchMedia.bind(window)
+        window.matchMedia = (q: string) =>
+            q.includes('prefers-reduced-motion')
+                ? ({ ...real(q), matches: true } as MediaQueryList)
+                : real(q)
+        try {
+            await userEvent.click(pill)
+            await frames(1)
+            await expect(
+                list.scrollHeight - list.scrollTop - list.clientHeight,
+            ).toBeLessThan(2)
+        } finally {
+            window.matchMedia = real
+        }
+    },
+}
+
 /** A long chat shown and hidden by a toggle, as a tab switch unmounts the transcript and mounts a
  *  fresh one on return. `chatId` is what keys the remembered spot. */
 const LeaveAndReturn: Component<{ chatId: string }> = props => {
