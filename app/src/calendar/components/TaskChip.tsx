@@ -198,7 +198,6 @@ const TaskChip: Component<TaskChipProps> = props => {
                     <Portal>
                         <DragGhost
                             label={g().label}
-                            pane={false}
                             x={g().x + GHOST_OFFSET}
                             y={g().y + GHOST_OFFSET}
                             width={GHOST_WIDTH}

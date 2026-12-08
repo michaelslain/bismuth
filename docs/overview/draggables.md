@@ -46,7 +46,7 @@ Where a drag starts does not change what it does. Dragging out of Finder while F
 - **The quick ask popover** (`Mod+K`, see [quick ask](../chat/overview.md#how-do-i-ask-a-quick-question)) accepts everything a chat tab does. It floats over a note, and a drop on the popover goes to its chat, never to the note underneath.
 - **The daemon page** has no chat session until a person arms it, and a drop arms it: a drop is a real user gesture that app control cannot forge. The dropped item waits until the session exists. A disabled daemon (`daemon.enabled: false`) accepts no drops. See [daemon setup](../daemon/setup.md).
 - **Terminal tabs** accept an OS or browser file drop: the file is uploaded into the attachment folder and its shell-quoted absolute path is typed at the prompt.
-- **The tab rail** reorders tabs. While a tab is dragged over the rail, the other tabs slide apart to open a dashed slot where it lands, and the drop puts it there; a dragged tab stays on its own side of the pinned tabs. A pane dropped on the rail becomes its own tab at that slot, and a sidebar note opens as a tab there.
+- **The tab rail** reorders tabs. While a tab is dragged over the rail, the other tabs slide apart to open a slot, drawn as a typed box, where it lands, and the drop puts it there; a dragged tab stays on its own side of the pinned tabs. A pane dropped on the rail becomes its own tab at that slot, and a sidebar note opens as a tab there.
 - **A Bases card** accepts an image file, which is uploaded and embedded in the card; see [Kanban](../bases/views/kanban.md).
 
 ## How it works

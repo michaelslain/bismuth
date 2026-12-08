@@ -3616,7 +3616,6 @@ export default function App() {
                     <Show when={drag().active && drag().descriptor}>
                         <DragGhost
                             label={drag().descriptor?.label ?? ''}
-                            pane={drag().descriptor?.kind === 'pane'}
                             x={
                                 drag().x -
                                 Math.min(

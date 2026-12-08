@@ -30,6 +30,7 @@ import TextInput from '../ui/TextInput'
 import { isDismissKey, isConfirmKey } from '../ui/widgetKeys'
 import styles from './TabRailRow.module.css'
 import CloseButton from '../ui/CloseButton'
+import DropCue from '../ui/DropCue'
 
 export function TabRailRow(props: {
     label: string
@@ -88,6 +89,11 @@ export function TabRailRow(props: {
             onDblClick={() => props.onDblClick()}
             onContextMenu={props.onContextMenu}
         >
+            <DropCue
+                active={props.dragging}
+                className={styles['drop-cue']}
+                edges={['top', 'bottom']}
+            />
             {/* Every rail row shows an icon (fall back to a generic doc) so the
         collapsed icon-column is never empty for an unnamed note. */}
             {/* The active mark is ui/IconBrackets, anchored: the brackets hang outside the icon's box so

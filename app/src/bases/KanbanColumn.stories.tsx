@@ -96,50 +96,63 @@ type Story = StoryObj<typeof meta>
 /** A lane with its cards, the colour underline and the `add a card` affordance. */
 export const Default: Story = { args: base }
 
-/** True when some element under `root` draws the named drop recipe: `dashed` is its border /
- *  outline style, and the colour is the accent (not transparent). */
-const drawsDrop = (root: HTMLElement, side: 'border' | 'outline') =>
+/** The typed accent boxes under `root`: every drop cue and open slot draws `+ - - +` (a four-edge
+ *  AsciiCellEdges overlay) in `--accent`, never a CSS `dashed` border or outline. */
+const typedDrops = (root: HTMLElement) => {
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--accent)'
+    root.appendChild(probe)
+    const accent = getComputedStyle(probe).color
+    probe.remove()
+    return [...root.querySelectorAll<HTMLElement>('[data-edges="top right bottom left"]')].filter(
+        el => getComputedStyle(el).backgroundColor === accent,
+    ).length
+}
+/** Whether a drop wash is laid over the lane. */
+const washed = (root: HTMLElement) => {
+    const cue = [...root.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].find(
+        el => getComputedStyle(el).position === 'absolute' && getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    )
+    if (!cue) return false
+    const a = cue.getBoundingClientRect(), b = cue.parentElement!.getBoundingClientRect()
+    return Math.abs(a.left - b.left) < 1 && Math.abs(a.right - b.right) < 1
+}
+const dashedAnywhere = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('*')].some(el => {
         const cs = getComputedStyle(el)
-        return side === 'border'
-            ? cs.borderTopStyle === 'dashed' &&
-                  parseFloat(cs.borderTopWidth) > 0 &&
-                  cs.borderTopColor !== 'rgba(0, 0, 0, 0)'
-            : cs.outlineStyle === 'dashed' &&
-                  parseFloat(cs.outlineWidth) > 0 &&
-                  cs.outlineColor !== 'rgba(0, 0, 0, 0)'
+        return cs.borderTopStyle === 'dashed' || cs.outlineStyle === 'dashed'
     })
 
-/** A card is being dragged over this lane: the lane takes the drop (`ui/DropCue`'s dashed
- *  `--rule-drop` ring + wash) and the open drop slot above card 1 is outlined in the same
- *  recipe. The cue is the story's whole point, so it asserts both are actually drawn. */
+/** A card is being dragged over this lane: the lane keeps the background colour and has no border;
+ *  the open drop slot above card 1 is the one typed accent box. */
 export const DropTarget: Story = {
     args: { ...base, over: true, overIndex: 1 },
     play: async ({ canvasElement }) => {
-        expect(drawsDrop(canvasElement, 'border')).toBe(true)
-        expect(drawsDrop(canvasElement, 'outline')).toBe(true)
+        expect(typedDrops(canvasElement)).toBe(1)
+        expect(washed(canvasElement)).toBe(false)
+        expect(dashedAnywhere(canvasElement)).toBe(false)
     },
 }
 
-/** Another COLUMN is being dragged over this lane (a reorder target): the same `DropCue` ring,
- *  and no card slot is open. */
+/** Another COLUMN is being dragged over this lane (a reorder target): no box, no tint, and no card
+ *  slot is open. */
 export const ReorderTarget: Story = {
     args: { ...base, reorderTarget: true, overIndex: null },
     play: async ({ canvasElement }) => {
-        expect(drawsDrop(canvasElement, 'border')).toBe(true)
-        expect(drawsDrop(canvasElement, 'outline')).toBe(false)
+        expect(typedDrops(canvasElement)).toBe(0)
+        expect(washed(canvasElement)).toBe(false)
+        expect(dashedAnywhere(canvasElement)).toBe(false)
     },
 }
 
-/** The lane being dragged: the pressed fill, never a dimmed lane. */
+/** The lane being dragged: it keeps the background colour and full opacity; the drag ghost under the
+ *  pointer is the cue. */
 export const Dragging: Story = {
     args: { ...base, dragging: true, overIndex: null },
     play: async ({ canvasElement }) => {
         const col = canvasElement.querySelector<HTMLElement>('[data-kbcol]')!
         expect(getComputedStyle(col).opacity).toBe('1')
-        expect(getComputedStyle(col).backgroundColor).not.toBe(
-            'rgba(0, 0, 0, 0)',
-        )
+        expect(getComputedStyle(col).backgroundColor).toBe('rgba(0, 0, 0, 0)')
     },
 }
 

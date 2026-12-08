@@ -20,6 +20,7 @@ import { createSignal, For, Show, type Component } from 'solid-js'
 import MonthCalendar from '../ui/MonthCalendar'
 import TimeField from '../ui/TimeField'
 import TextButton from '../ui/TextButton'
+import DashRule from '../ui/DashRule'
 import { settings } from '../settings'
 import styles from './DatePicker.module.css'
 
@@ -126,10 +127,10 @@ const DatePicker: Component<DatePickerProps> = props => {
                     </Show>
                 </div>
             </Show>
-            {/* the menu family's divider (global.css .bismuth-popover-sep): the time field's
-                underline already divides a datetime picker */}
+            {/* the menu family's divider (ui/DashRule, inset by global.css .bismuth-popover-sep): the
+                time field's underline already divides a datetime picker */}
             <Show when={props.kind !== 'datetime'}>
-                <div class={`bismuth-popover-sep ${styles.sep}`} />
+                <DashRule class="bismuth-popover-sep" />
             </Show>
             <div class={styles.list}>
                 <For each={props.options}>

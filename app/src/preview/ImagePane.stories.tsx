@@ -67,6 +67,26 @@ export const Plain: Story = {
     },
 }
 
+/** A 1600x900 picture that is transparent outside one disc, so the checker shows around it. */
+const TRANSPARENT = `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><circle cx="800" cy="450" r="300" fill="#e0a458"/></svg>`,
+)}`
+
+/** A transparent image: the ground grid's checker, in --grid-ink at --grid-pitch, shows through
+ *  every transparent pixel. */
+export const TransparentImage: Story = {
+    args: { ...base, src: TRANSPARENT, name: 'logo.png', scratch: false },
+    render: args => (
+        <Body>
+            <ImagePane {...args} />
+        </Body>
+    ),
+    play: async ({ canvasElement }) => {
+        const img = canvasElement.querySelector('img')!
+        await expect(getComputedStyle(img).backgroundImage).toContain('linear-gradient')
+    },
+}
+
 /** Scratch on: the same `<img>`, absolutely placed at its measured rect inside the stage host, with
  *  the strip beside it on the right. */
 export const Scratch: Story = {

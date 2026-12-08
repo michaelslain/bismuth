@@ -115,11 +115,10 @@ export const Interactive: Story = {
     play: async ({ canvasElement }) => {
         const ths = canvasElement.querySelectorAll('th')
         expect(getComputedStyle(ths[0]).cursor).toBe('grab')
-        // The header the drag is over takes the drop: `ui/DropCue`'s dashed ring, inside that <th> only.
+        // The header the drag is over takes the drop: `ui/DropCue`'s typed box, inside that <th> only.
         const ring = (th: Element) =>
-            [...th.querySelectorAll('*')].some(
-                el => getComputedStyle(el).borderTopStyle === 'dashed',
-            )
+            th.querySelector<HTMLElement>(':scope > div[aria-hidden="true"] > [data-edges]')?.dataset
+                .edges === 'top right bottom left'
         expect(ring(ths[1])).toBe(true)
         expect(ring(ths[0])).toBe(false)
         expect(getComputedStyle(ths[0]).textTransform).toBe('none')

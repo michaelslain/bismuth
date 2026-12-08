@@ -15,9 +15,11 @@
 .swatch:hover { transform: translateY(-1px); }
 .swatch.sm { width: var(--row-h); height: var(--row-h); border: var(--rule-soft, 1px solid var(--border-soft)); transition: filter var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
 .swatch.sm:hover { filter: brightness(1.1); }
-/* No colour chosen: an empty dashed box reads as "nothing here", never as a swatch of some hue
+/* No colour chosen: an empty typed `+ - - +` box reads as "nothing here", never as a swatch of some hue
    (it used to paint solid accent — identical to a chosen teal). No fill, so no inline background. */
-.swatch.empty { background: transparent; border: var(--rule-dashed); }
+.swatch.empty { position: relative; background: transparent; border: none; }
+/* An 18px host has no room for side dashes (corner tiles are a full row tall), so the empty sm chip grows to the md box. */
+.swatch.empty.sm { width: var(--h-control); height: var(--h-control); }
 /* `.cat-chip.open` and `.cat-sw.on` were both EMPTY rules, so the selected swatch was
    indistinguishable from the rest. An accent rim reads at this size where a border would not. */
 .swatch.selected { box-shadow: 0 0 0 var(--sp-1) var(--surface-1), 0 0 0 calc(var(--sp-1) * 1.5) var(--accent); }

@@ -326,12 +326,18 @@ function install(retried = false): void {
             ctx.rect(x, y + g.dashVOffset, cx, g.dashV)
             ctx.clip()
             ctx.fillText('|', x + pipeL - pipe.left, y + pipeY)
+        } else if (glyph === '-') {
+            // the `-` as one solid CSS pixel, centred on the glyph's stroke: the glyph's own
+            // antialiased stroke smears across extra half-lit rows, and every lone dashed line
+            // (ui/DashRule) is a crisp 1px
+            ctx.restore()
+            const t = Math.max(1, Math.round(dpr))
+            return ctx.fillRect(x + d0, y + baseY + dash.top + Math.floor((dash.h - t) / 2), g.dash, t)
         } else {
-            // a `-` is naturally one dash long; an `=` is held to the same length (both strokes)
-            const ink = glyph === '=' ? heavy : dash
+            // an `=` is held to the dash's length (both strokes)
             ctx.rect(x + d0, y, g.dash, cy)
             ctx.clip()
-            ctx.fillText(glyph, x + Math.floor((pitch - ink.w) / 2) - ink.left, y + baseY)
+            ctx.fillText(glyph, x + Math.floor((pitch - heavy.w) / 2) - heavy.left, y + baseY)
         }
         ctx.restore()
     }
@@ -366,7 +372,7 @@ function install(retried = false): void {
     root.setProperty('--ascii-corner-w', `${g.cssCornerW}px`)
     root.setProperty('--ascii-tile-h', `${g.cssH}px`)
     root.setProperty('--ascii-pitch', `${g.cssPitch}px`)
-    // the `-` ink's length: a menu divider (global.css `.bismuth-popover-sep`) repeats it at
+    // the `-` ink's length: ui/DashRule (menu dividers and every lone dashed line) repeats it at
     // --ascii-pitch so it reads exactly like a table's dashes
     root.setProperty('--ascii-dash', `${g.dash / dpr}px`)
     // the shortest typed row: two corner halves + one dash pitch — a row this tall gets exactly one

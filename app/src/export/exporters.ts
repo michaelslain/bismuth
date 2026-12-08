@@ -247,7 +247,7 @@ const RAW_FILE_CSS = `<style>pre.exp-rawfile { white-space: pre; word-break: nor
 // forced break when the exported file is printed).
 function previewPagesCss(p: ThemePalette): string {
     return `
-  .bismuth-preview-page { border: 1px dashed ${p.border}; border-radius: 8px;
+  .bismuth-preview-page { border: 1px solid ${p.border}; border-radius: 8px;
     padding: 1.1rem 1.4rem 1.3rem; margin: 0 0 1.6rem; }
   .bismuth-preview-page:last-child { margin-bottom: 0; }
   .bismuth-preview-pagelabel { font-size: 10.5px; font-weight: 600;

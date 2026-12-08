@@ -657,7 +657,7 @@ export const UndoDeleteRestoresFile: Story = {
 }
 
 /** Dropping on the vault ROOT (the empty space below the last row): `dropHighlight` names `''`, and
- *  the tree draws the one shared drop cue (ui/DropCue — the `--rule-drop` dashed accent ring) over
+ *  the tree draws the one shared drop cue (ui/DropCue, the typed accent box) over
  *  itself. Before this the root class had no rule at all, so the drop showed nothing. */
 export const DropTargetRoot: Story = {
     render: () => {
@@ -678,7 +678,7 @@ export const DropTargetRoot: Story = {
             if (!el) throw new Error('tree root not rendered yet')
             return el
         })
-        // The cue is the root's only aria-hidden absolutely-positioned child: a dashed ring.
+        // The cue is the root's only aria-hidden absolutely-positioned child: a typed box.
         const cue = await waitFor(() => {
             const el = root.querySelector<HTMLElement>(':scope > div[aria-hidden="true"]')
             if (!el) throw new Error('root drop cue not drawn')
@@ -686,7 +686,7 @@ export const DropTargetRoot: Story = {
         })
         const cs = getComputedStyle(cue)
         expect(cs.position).toBe('absolute')
-        expect(cs.borderTopStyle).toBe('dashed')
+        expect(cue.querySelector<HTMLElement>('[data-edges]')?.dataset.edges).toBe('top right bottom left')
     },
 }
 

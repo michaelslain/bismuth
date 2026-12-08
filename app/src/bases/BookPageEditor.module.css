@@ -82,22 +82,21 @@
 }
 
 .blank {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     width: 128px;
     height: 100%;
     padding: var(--sp-3);
-    border: 1px dashed var(--border);
     text-align: center;
     overflow-wrap: anywhere;
 }
 
-/* The add tile: a page-sized dashed outline holding `[+]`, the shape of a page still to come. */
+/* The add tile: a page-sized typed `+ - - +` box holding `[+]`, the shape of a page still to come. */
 .add {
     width: 128px;
     margin: 0 auto;
-    border: 1px dashed var(--border);
 }
 
 /* The [x] sits on the page's top-right corner, not along a row's end. */

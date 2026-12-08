@@ -21,9 +21,9 @@
 .cards-row { display: grid; grid-template-columns: var(--cards-num-w) 1fr 1fr var(--cards-act-w); gap: var(--sp-5); align-items: stretch; padding: var(--sp-2); border-top: 1px solid var(--border-soft); position: relative; }
 .cards-row:first-of-type { border-top: 0; }
 .cards-row[data-dragging] { background: var(--state-active-bg); }
-.cards-row[data-drop="before"]::before,
-.cards-row[data-drop="after"]::after { content: ""; position: absolute; left: var(--cards-num-w); right: calc(var(--cards-act-w) / 2 + var(--sp-2)); top: -1px; height: 0; border-top: var(--rule-drop); pointer-events: none; }
-.cards-row[data-drop="after"]::after { top: auto; bottom: -1px; }
+/* The drop line spans the row edge to edge, so its dashes keep the draft rule's phase. */
+.cards-drop-line { position: absolute; left: 0; right: 0; top: -1px; height: 1px; pointer-events: none; }
+.cards-drop-line.after { top: auto; bottom: -1px; }
 
 /* The `#` handle is a PlainButton (a real, focusable control that also drags). Doubled so it out-ranks
    PlainButton's own reset regardless of stylesheet order. No focus ring, by decision. */
@@ -36,6 +36,7 @@
 .cards-del { display: flex; align-items: flex-start; justify-content: flex-end; gap: var(--sp-2); padding-top: var(--sp-2); }
 .cards-addrow { display: flex; justify-content: flex-end; align-items: center; padding: var(--sp-4) var(--sp-2) var(--sp-3); }
 
-/* Draft row: same underline field as every other row — no dashed placeholder box. Doubling is
-   unconditionally correct (higher specificity always wins, regardless of declaration order). */
-.cards-draft.cards-draft { border-top: var(--rule-dashed); margin-top: var(--sp-3); padding-top: var(--sp-5); }
+/* Draft row: same underline field as every other row. Its top rule is a ui/DashRule laid before
+   the row (the grid's dash, not a CSS dashed border); the row takes the gap below it. */
+.cards-draft-rule { margin-top: var(--sp-3); }
+.cards-draft.cards-draft { border-top: 0; padding-top: var(--sp-5); }

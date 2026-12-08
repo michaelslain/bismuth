@@ -29,7 +29,6 @@
     "--map-sea": "#272A33",
     "--map-land": "#20222A",
     "--map-coast": "color-mix(in srgb, #93BDB0 45%, #20222A)",
-    "--map-grid": "color-mix(in srgb, #E8E3D6 12%, transparent)",
     "--accent-purple": "#A190C4",
     "--accent-soft": "rgba(147,189,176,0.12)",
     "--on-accent": "#15161A",

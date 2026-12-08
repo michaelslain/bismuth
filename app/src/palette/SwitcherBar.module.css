@@ -116,18 +116,20 @@
 }
 /* The CTA variant is a real <button> — strip its chrome and make the whole block a hit target. */
 .search-empty-cta {
-  width: 100%;
-  /* Dashed = "this takes an action" (the loading and error panels beside it are read-only). A
+  /* The typed edges overhang the box by half a tile each side: inset it so none is clipped. */
+  width: calc(100% - var(--ascii-corner-w, 1ch));
+  margin: calc(var(--ascii-tile-h, var(--cell-h)) / 2) calc(var(--ascii-corner-w, 1ch) / 2);
+  /* A typed box = "this takes an action" (the loading and error panels beside it are read-only). A
      clickable row paints no hover background, so the cue is the edge turning accent. */
-  border: var(--rule-dashed);
+  position: relative;
+  border: none;
   border-radius: var(--r-0);
   background: transparent;
   cursor: pointer;
   font: inherit;
-  transition: border-color calc(0.12s * var(--motion-scale)) var(--ease-std);
 }
 .search-empty-cta:hover {
-  border-color: var(--accent);
+  --ascii-edge: var(--accent);
 }
 .search-empty-icon { color: var(--accent); }
 .search-empty-title { font-size: var(--fs-body-lg); color: var(--fg); font-weight: var(--fw-medium); line-height: var(--lh-tight); }

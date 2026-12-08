@@ -55,8 +55,11 @@ function drawBackground(
     ctx.strokeStyle = paperLineColor(t)
     for (const l of paperLines(paper.bg, w, h)) {
         ctx.beginPath()
-        ctx.moveTo(l.x1, l.y1 + 0.5)
-        ctx.lineTo(l.x2, l.y2 + 0.5)
+        // a 1px stroke on a whole coordinate straddles two pixels; offset across the line's axis
+        const ox = l.x1 === l.x2 ? 0.5 : 0
+        const oy = l.y1 === l.y2 ? 0.5 : 0
+        ctx.moveTo(l.x1 + ox, l.y1 + oy)
+        ctx.lineTo(l.x2 + ox, l.y2 + oy)
         ctx.stroke()
     }
     ctx.fillStyle = paperDotColor(t)

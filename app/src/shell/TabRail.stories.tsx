@@ -609,7 +609,6 @@ export const DragReorder: Story = {
                 <Show when={drag().active && drag().descriptor}>
                     <DragGhost
                         label={drag().descriptor?.label ?? ''}
-                        pane={false}
                         x={drag().x - Math.min(drag().grabDX, 200)}
                         y={drag().y - drag().grabDY}
                         width={Math.min(drag().descriptor?.width ?? 0, 200)}

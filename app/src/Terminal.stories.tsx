@@ -256,12 +256,14 @@ export const DropAffordance: Story = {
         // over may claim the drop).
         fire({ type: 'over', paths: [], ...outside })
         await expect(host.classList.contains('term-drop-active')).toBe(false)
+        await expect(host.querySelector('.xterm')).not.toBeNull()
 
         // Re-enter, then drop → ring clears again (the drop path always drives it back to false).
         fire({ type: 'over', paths: [], ...inside })
         await expect(host.classList.contains('term-drop-active')).toBe(true)
         fire({ type: 'drop', paths: ['/tmp/dropped.txt'], ...inside })
         await expect(host.classList.contains('term-drop-active')).toBe(false)
+        await expect(host.querySelector('.xterm')).not.toBeNull()
     },
 }
 
@@ -277,6 +279,41 @@ export const DropAffordance: Story = {
  *  this assertion runs — nothing enforces that, so on a warm font cache or a faster machine it
  *  could flip and fail for a reason unrelated to the defect it guards. Holding fonts pending makes
  *  ".xterm has not mounted" a fact instead of a race won by luck. */
+/** A file held over the terminal, fonts loaded, the drag still in flight: the typed accent drop cue
+ *  over the live terminal, left on screen so it can be looked at. */
+export const DropActive: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketTerminal id="story-terminal-drop-active" frames={[PROMPT]} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const host = canvasElement.querySelector('.term-host')
+        if (!(host instanceof HTMLElement)) throw new Error('.term-host not found')
+        await document.fonts.ready
+        await waitFor(() => {
+            if (!host.querySelector('.xterm')) throw new Error('xterm has not mounted yet')
+        })
+        const rect = host.getBoundingClientRect()
+        window.dispatchEvent(
+            new CustomEvent('bismuth-native-drag', {
+                detail: {
+                    type: 'enter',
+                    paths: ['/tmp/dropped.txt'],
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                } satisfies NativeDragDetail,
+            }),
+        )
+        await waitFor(() =>
+            expect(host.querySelector('[data-edges]')?.getAttribute('data-edges')).toBe(
+                'top right bottom left',
+            ),
+        )
+        await expect(host.querySelector('.xterm')).not.toBeNull()
+    },
+}
+
 export const DropAffordanceBeforeFontLoad: Story = (() => {
     let handles: { resolveFonts: () => void; sent: Uint8Array[] } | undefined
     return {

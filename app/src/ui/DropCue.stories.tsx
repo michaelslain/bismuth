@@ -1,7 +1,7 @@
 // Visual spec for <DropCue> — the drag-over affordance a drop host (chat pane, daemon page) lays over
-// itself while a draggable is over it. Props: active, className.
+// itself while a draggable is over it. Props: active, className, edges.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect } from 'storybook/test'
+import { expect, waitFor } from 'storybook/test'
 import DropCue from './DropCue'
 
 const meta = {
@@ -13,8 +13,10 @@ const meta = {
         <div
             style={{
                 position: 'relative',
-                width: '320px',
-                height: '180px',
+                // a whole number of pitches between the corner tiles, so the typed edges' dashes
+                // sit at the exact pitch instead of stretching to fill the box
+                width: 'calc(2 * var(--ascii-corner-w, 1ch) + 20 * var(--ascii-pitch, 2ch))',
+                height: 'calc(2 * var(--ascii-tile-h, var(--cell-h)) + 10 * var(--ascii-pitch, 2ch))',
                 background: 'var(--bg)',
                 border: '1px solid var(--border)',
             }}
@@ -27,7 +29,24 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Active: Story = {}
+/** The typed accent box on all four edges over an accent wash. */
+export const Active: Story = {
+    play: async ({ canvasElement }) => {
+        const edges = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('[data-edges]')
+            if (!el) throw new Error('drop cue not drawn')
+            return el
+        })
+        expect(edges.dataset.edges).toBe('top right bottom left')
+        // the box's glyphs paint in the accent ink, read back from the same token
+        const probe = document.createElement('div')
+        probe.style.color = 'var(--accent)'
+        document.body.append(probe)
+        const accent = getComputedStyle(probe).color
+        probe.remove()
+        expect(getComputedStyle(edges).backgroundColor).toBe(accent)
+    },
+}
 /** `active: false` paints NOTHING: the cue is not mounted at all (no hidden element, no zero-opacity
  *  ring). The frame is therefore the bare host box by design, and the play proves that emptiness
  *  rather than leaving it to be mistaken for a render failure. */
@@ -38,5 +57,25 @@ export const Inactive: Story = {
         expect(host).not.toBeNull()
         expect(host!.children.length).toBe(0)
         expect(canvasElement.querySelector('[aria-hidden="true"]')).toBeNull()
+    },
+}
+
+/** A one-row host (tab rail row, file tree row) types only top and bottom: an 18px box has no room for side dashes. */
+export const RowCue: Story = {
+    render: args => (
+        <div
+            style={{
+                position: 'relative',
+                width: '240px',
+                height: 'var(--row-h)',
+                background: 'var(--bg)',
+            }}
+        >
+            <DropCue {...args} edges={['top', 'bottom']} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const edges = canvasElement.querySelector<HTMLElement>('[data-edges]')
+        expect(edges?.dataset.edges).toBe('top bottom')
     },
 }

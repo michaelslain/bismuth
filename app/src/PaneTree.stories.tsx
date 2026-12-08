@@ -234,7 +234,6 @@ function LivePanes() {
             <Show when={drag().active}>
                 <DragGhost
                     label={drag().descriptor?.label ?? ''}
-                    pane={true}
                     x={drag().x - Math.min(drag().grabDX, 200)}
                     y={drag().y - drag().grabDY}
                     width={Math.min(drag().descriptor?.width ?? 0, 200)}

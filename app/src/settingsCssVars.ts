@@ -158,7 +158,6 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         '--map-sea': a.surface2,
         '--map-land': a.surface,
         '--map-coast': mix(a.accent, 45, a.surface),
-        '--map-grid': mix(a.foreground, 12, 'transparent'),
         '--accent-purple': accentPurple,
         // Accent tint background (selected tab / row) + text color on a solid accent fill.
         '--accent-soft':

@@ -16,6 +16,7 @@ import { ensureContrast } from './terminalAnsi'
 import { terminalLineHeight } from './terminalMetrics'
 import { terminalLinkHandler, terminalWebLinkActivate } from './terminalLinks'
 import { openExternalUrl } from './appWindow'
+import DropCue from './ui/DropCue'
 
 // --- ANSI palette, DERIVED from the live theme tokens (never hand-authored) -------------
 // xterm.js wants 16 named colors. Rather than author 64 hex values across the four ASCII
@@ -973,6 +974,10 @@ export function TerminalTab(props: {
             ref={container!}
             class="term-host"
             classList={{ 'term-drop-active': dropActive() }}
-        />
+        >
+            <div class="term-drop-layer">
+                <DropCue active={dropActive()} />
+            </div>
+        </div>
     )
 }

@@ -32,8 +32,8 @@ export function paperLineColor(t: ThemeColors): string {
     return t.borderSoft
 }
 
-/** Dot paper color = the theme's border token (bismuth-design/ascii-extended's dot ground reads
- *  `--border`, not `--border-soft`, unlike grid/ruled). */
+/** Dot paper color = the same ground-grid ink as the lines (`--grid-ink`, the soft-border
+ *  token): every ground grid shares one ink. */
 export function paperDotColor(t: ThemeColors): string {
-    return t.border
+    return t.borderSoft
 }

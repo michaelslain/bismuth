@@ -3,7 +3,7 @@
 // table, calendar month/week) is built from. See DESIGN.md's Typed Grid Rule.
 //
 // Props: edges? (default ['top','left']), weight? ('rule' `-` | 'heavy' `=`), edgeWeight?
-// ({ top?, bottom? } per-edge override), ink? ('soft' --border-soft | 'firm' --border), class?.
+// ({ top?, bottom? } per-edge override), ink? ('edge' --table-edge | 'firm' --border | 'accent' --accent), class?.
 //
 // The mini-grid stories build a 4x3 grid with the ownership rule exactly as a caller would, at
 // two container widths that are NOT a whole number of `ch`, and `play()` checks the geometry
@@ -65,7 +65,7 @@ const meta = {
     parameters: { layout: 'centered' },
     argTypes: {
         weight: { control: 'inline-radio', options: ['rule', 'heavy'] },
-        ink: { control: 'inline-radio', options: ['soft', 'firm'] },
+        ink: { control: 'inline-radio', options: ['edge', 'firm', 'accent'] },
     },
 } satisfies Meta<typeof AsciiCellEdges>
 
@@ -131,14 +131,14 @@ export const TopLeftBottom: Story = single(['top', 'left', 'bottom'])
 /** All four edges: a lone cell, or the bottom-right cell of a grid. */
 export const AllFour: Story = single(['top', 'right', 'bottom', 'left'])
 
-/** `-` (rule) vs `=` (heavy), and --border-soft (soft) vs --border (firm). */
+/** `-` (rule) vs `=` (heavy), and --table-edge (the default edge ink) vs --border (firm) vs --accent. */
 export const WeightsAndInks: Story = {
     render: () => (
-        <Row label="rule / heavy x soft / firm">
+        <Row label="rule / heavy x edge / firm / accent">
             <Host
                 edges={{ edges: ['top', 'right', 'bottom', 'left'] }}
             >
-                rule soft
+                rule edge
             </Host>
             <Host
                 edges={{
@@ -146,7 +146,7 @@ export const WeightsAndInks: Story = {
                     weight: 'heavy',
                 }}
             >
-                heavy soft
+                heavy edge
             </Host>
             <Host
                 edges={{
@@ -165,9 +165,36 @@ export const WeightsAndInks: Story = {
             >
                 heavy firm
             </Host>
+            <Host
+                edges={{
+                    edges: ['top', 'right', 'bottom', 'left'],
+                    ink: 'accent',
+                }}
+            >
+                rule accent
+            </Host>
         </Row>
     ),
-    play: onePitchPlay,
+    play: async ctx => {
+        await onePitchPlay(ctx)
+        // the default ink IS --table-edge, firm is --border, accent is --accent: resolved off the
+        // painted element's own background-color, against a probe that resolves each token
+        const resolve = (token: string) => {
+            const probe = document.createElement('i')
+            probe.style.color = `var(${token})`
+            ctx.canvasElement.appendChild(probe)
+            const c = getComputedStyle(probe).color
+            probe.remove()
+            return c
+        }
+        const overlays = [...ctx.canvasElement.querySelectorAll<HTMLElement>('[data-edges]')]
+        const inks = overlays.map(el => getComputedStyle(el).backgroundColor)
+        await expect(inks[0]).toBe(resolve('--table-edge'))
+        await expect(inks[1]).toBe(resolve('--table-edge'))
+        await expect(inks[2]).toBe(resolve('--border'))
+        await expect(inks[3]).toBe(resolve('--border'))
+        await expect(inks[4]).toBe(resolve('--accent'))
+    },
 }
 
 /** A header cell: `edgeWeight={{ bottom: 'heavy' }}` types the `=` underline in firm ink while

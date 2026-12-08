@@ -16,6 +16,7 @@ import { Show } from 'solid-js'
 import styles from './PaneDropZone.module.css'
 import { Icon } from './icons/Icon'
 import Text from './ui/Text'
+import DropCue from './ui/DropCue'
 import type { Zone } from './dnd/geometry'
 
 type PaneDropZoneProps =
@@ -37,10 +38,13 @@ export function PaneDropZone(props: PaneDropZoneProps) {
                             ? `${styles['pane-dropzone']} ${styles[props.zone]}`
                             : styles['pane-dropzone']
                     }
-                />
+                >
+                    <DropCue active />
+                </div>
             }
         >
             <div class={styles['pane-drop-reference']}>
+                <DropCue active />
                 <Text
                     as="span"
                     inherit

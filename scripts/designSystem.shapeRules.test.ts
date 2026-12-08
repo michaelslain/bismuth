@@ -28,7 +28,7 @@ export const KanbanColumn = props => (
 const NEW_COLUMN_TSX = OLD_COLUMN_TSX.replace("'note'}\n", "'note'}\n        typed\n")
 
 const OLD_HEADER_CSS = `.header {\n  border-bottom: 1px solid var(--kb-col-color, var(--border-soft));\n}\n`
-const NEW_HEADER_CSS = `.header {\n  position: relative;\n}\n.placeholder { outline: var(--rule-drop); }\n`
+const NEW_HEADER_CSS = `.header {\n  position: relative;\n}\n`
 
 const OLD_MENU_TSX = `export const OPTIONS = [\n    { char: 'x', label: 'Done', icon: 'SquareCheck' },\n]\n`
 const NEW_MENU_TSX = `export const OPTIONS = [\n    { char: 'x', label: 'done' },\n]\n`
@@ -39,7 +39,7 @@ describe('design system shape rules', () => {
         expect(shapeFindings('app/src/bases/KanbanColumn.tsx', NEW_COLUMN_TSX)).toHaveLength(0)
     })
 
-    it('flags a drawn border in a kanban stylesheet, and passes the drop cue outline', () => {
+    it('flags a drawn border in a kanban stylesheet, and passes a stylesheet without one', () => {
         expect(shapeFindings('app/src/bases/KanbanColumnHeader.module.css', OLD_HEADER_CSS)).toHaveLength(1)
         expect(shapeFindings('app/src/bases/KanbanColumnHeader.module.css', NEW_HEADER_CSS)).toHaveLength(0)
     })

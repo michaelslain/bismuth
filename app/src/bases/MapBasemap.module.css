@@ -6,8 +6,9 @@
   display: block;
 }
 .mapSea { fill: var(--map-sea); }
-.mapGrid { stroke: var(--map-grid); stroke-width: 0.75; opacity: 0.7; }
-.mapGridBold { stroke: var(--map-coast); stroke-width: 1.25; opacity: 0.85; }
+/* the map's ground is a lighter surface, so its graticule takes the ink one step above --grid-ink */
+.mapGrid { stroke: var(--border); stroke-width: 0.75; }
+.mapGridBold { stroke: color-mix(in srgb, var(--map-coast) 85%, transparent); stroke-width: 1.25; }
 .mapLand {
   fill: var(--map-land);
   stroke: var(--map-coast);

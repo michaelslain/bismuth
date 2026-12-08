@@ -9,6 +9,7 @@ import { matchesKeybinding } from '../keybindings'
 import { isDismissKey } from '../ui/widgetKeys'
 import { edgeScrollStep, moveTarget, pastThreshold, slotForTile } from './pageSortDrag'
 import CardCell from './CardCell'
+import DashRule from '../ui/DashRule'
 import styles from './CardsListEditor.module.css'
 
 export type CardsListEditorProps = {
@@ -164,6 +165,16 @@ const CardsListEditor: Component<CardsListEditorProps> = props => {
                         data-dragging={dragFrom() === i() ? '' : undefined}
                         class={styles['cards-row']}
                     >
+                        <Show when={dropAt() === i()}>
+                            <div class={styles['cards-drop-line']}>
+                                <DashRule tone="accent" />
+                            </div>
+                        </Show>
+                        <Show when={dropAt() === i() + 1 && i() === props.cards.length - 1}>
+                            <div class={`${styles['cards-drop-line']} ${styles['after']}`}>
+                                <DashRule tone="accent" />
+                            </div>
+                        </Show>
                         <PlainButton
                             class={styles['cards-num']}
                             title="Drag to reorder, or press Up / Down"
@@ -205,6 +216,7 @@ const CardsListEditor: Component<CardsListEditorProps> = props => {
                 )}
             </For>
 
+            <DashRule class={styles['cards-draft-rule']} />
             <div
                 data-testid="draft-row"
                 data-card-draft

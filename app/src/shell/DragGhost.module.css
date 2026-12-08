@@ -2,14 +2,6 @@
    2026-08). Class names here are HASHED at build time: they are reachable only through the imported
    `styles` object, never as a string literal. Nothing outside DragGhost.tsx may target them.
 
-   `pane` HASHES TOO, as a co-riding state class on `.drag-ghost` (dashed border for a dragged pane
-   vs. solid for a dragged tab). DragGhost.tsx reaches it via `classList={{ [styles['pane']]:
-   props.pane }}` — a bare "pane" literal in classList would still compile and match nothing.
-   Verified via `bench/moduleClassCheck.ts --verbose`: no OTHER stylesheet declares a bare `.pane`
-   (only `.pane-*`-prefixed classes elsewhere), so it is not flagged as ambiguous — the `Pane` story
-   is still the only thing exercising it, since it is a co-riding state class rather than a
-   `:hover`-only rule.
-
    Nothing here is `:hover`-only, so `bench/cssBaseline.ts`'s resting-state recording covers all
    three rules in full. */
 
@@ -26,20 +18,17 @@
   position: fixed; z-index: var(--z-modal); pointer-events: none;
   display: flex; align-items: center; gap: var(--sp-3);
   /* One control tall (--h-control). It was --sp-3 padding around an 18px line = 32px, a height nothing
-     else in the app uses; the border is inside the height (border-box) so the number stays exact. */
+     else in the app uses; box-sizing is border-box so the number stays exact. */
   box-sizing: border-box; height: var(--h-control); padding: 0 var(--sp-5); font-size: var(--fs-ui);
   max-width: 280px;
   background: var(--panel); color: var(--fg);
-  /* No shadow, no radius (visual-unification §9.2/§9.3) — this was the least ascii-native
-     element in the app: a 6px-radius, drop-shadowed floating card. The accent border alone
-     (kept, it's what marks the ghost as a drop-target affordance rather than a shape) is enough
-     separation against the cursor's surroundings; a drag cursor doesn't need to float. */
-  border: 1px solid var(--accent); border-radius: var(--r-0);
+  /* No shadow, no radius: the typed accent box (AsciiCellEdges, drawn by DragGhost.tsx) is the
+     ghost's frame and its separation from what is under the cursor. */
+  border-radius: var(--r-0);
   /* No `opacity` and no `transform: scale(...)`: a 1.02 scale resamples the label's glyphs onto a
      fractional grid (the text goes soft while it is being dragged), and a 0.96 opacity is a state
-     shown by opacity for no reader's benefit. The ghost is already told apart by its accent border. */
+     shown by opacity for no reader's benefit. The ghost is already told apart by its accent box. */
 }
-.drag-ghost.pane { border-style: dashed; }
 .drag-ghost-label {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }

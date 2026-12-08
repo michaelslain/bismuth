@@ -303,23 +303,18 @@
   --r-mark: 1px;
   --r-dot: 50%; /* status dots, colour dots, pager dots */
 
-  /* ── Rule / border — --rule/--rule-soft moved verbatim from ui.css:56-57 (values unchanged:
-     both already read var(--border)/var(--border-soft), so nothing about how a hairline renders
-     changes). --rule-accent/--rule-dashed are NEW (§2.2) — no consumer yet; they exist so a
-     later wave can replace the hand-written `1px solid var(--accent)` / ad-hoc dashed drop-cues
-     (PaneTree.module.css, Terminal.css, ChatHeader.module.css) with a named rule instead of a
-     literal. Dashed edges read --rule-dashed (or --rule-drop for a drop cue), never a
-     hand-written `1.5px dashed`. */
+  /* ── Rule / border — --rule/--rule-soft/--rule-accent are the solid hairlines. A dashed line is
+     ui/DashRule and a dashed box is a typed box (ui/ascii/AsciiCellEdges, ui/DropCue for a drop
+     cue), never a hand-written dashed border. */
   --rule: 1px solid var(--border);
   --rule-soft: 1px solid var(--border-soft);
   --rule-accent: 1px solid var(--accent);
-  --rule-dashed: 1px dashed var(--border);
-  /* The outline of a place that takes the drop (a pane edge, a card, a drop cue). One spelling
-     instead of four hand-written `1.5px dashed` rules. */
-  --rule-drop: 1.5px dashed var(--accent);
-  /* --rule-soft-dashed: NEW (modal redesign Task 3) — a disabled field's underline: the
-     --rule-soft border color, but dashed, so "disabled" reads distinctly from "resting". */
-  --rule-soft-dashed: 1px dashed var(--border-soft);
+  /* The ground grid: the ONE ink and ONE free pitch of every background grid pattern (drawing
+     stage backdrop, drawing paper lines/grid/dots, image transparency checker, map graticule).
+     The pitch equals core/src/drawing/paper.ts' GRID_GAP. Opacity is carried by the ink alone,
+     never a second `opacity` or alpha on top. */
+  --grid-ink: var(--border-soft);
+  --grid-pitch: 14px;
 
   /* ── Motion — RECONCILED 2026-08-27 (visual-unification audit §7 wave 2, "shared chrome" —
      the wave that owns nav-chrome motion, per wave 0's own deferral note below). Wave 0 moved
@@ -664,7 +659,7 @@
   --popover-radius: var(--r-0);
   /* A menu row is a CELL, one --row-h tall like a file-tree row: its letters (trimmed to cap top and
      baseline, `text-box: trim-both cap alphabetic`, .bismuth-popover-label below) sit centred in
-     it, a highlight fills the whole cell, and a divider lies on the line between two cells. The
+     it, a highlight fills the whole cell, and a divider has one gap above and below it. The
      box adds nothing above the first cell or below the last, so a highlighted first or last row
      meets the hairline. --popover-gap is what the centring leaves above the capitals and below the
      baseline, so the letters' sides get the same: every gap around the letters is one number.
@@ -917,8 +912,6 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monas
 .bismuth-table {
   border-collapse: separate;
   border-spacing: 0;
-  /* AsciiCellEdges' ink hook: a table's grid takes --table-edge, readable at 3:1 */
-  --ascii-edge: var(--table-edge);
 }
 .bismuth-table th,
 .bismuth-table td {
@@ -2076,21 +2069,15 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   overflow: hidden;
 }
 
-/* Dragging a file over the terminal — inset accent ring + faint wash to signal the
-   drop inserts the file's path at the prompt. inset so it reads inside the padding. */
-.term-host.term-drop-active::after {
-  content: "";
-  position: absolute;
-  inset: 4px;
-  border: var(--rule-drop);
-  border-radius: var(--r-0);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  pointer-events: none;
-  z-index: 6; /* local: the drop ring over xterm's canvas inside .term-host, nothing outside it */
-}
+/* Dragging a file over the terminal: Terminal.tsx lays ui/DropCue over the host to signal the
+   drop inserts the file's path at the prompt. */
 
 /* Let xterm's own viewport sit transparently on the host bg so the padding
    shows the deep terminal surface, not xterm's default fill. */
+.term-host > .term-drop-layer {
+  display: contents;
+}
+
 .term-host .xterm,
 .term-host .xterm-viewport,
 .term-host .xterm-screen {
@@ -2300,10 +2287,19 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 /* The text parts are trimmed to cap top and baseline (see --popover-gap), so centring them in the
    cell leaves equal space over the capitals and under the baseline in every row, descenders or
    not. The parts with no text (icon, prefix swatch, chevron) are held to the same 1cap box,
-   centred, so a glyph centres on the capitals. */
+   centred, so a glyph centres on the capitals.
+   A label or detail is one box of the capitals as they PAINT, its trimmed line at the bottom
+   (`align-content: end`), so the baseline sits on the box bottom in every engine (WebKit trims to
+   a cap 0.4px shorter than `1cap`, which centred alone set its letters that much high). The box is
+   `1cap + .3px`: a cap top that falls mid-pixel paints 0.3px taller than `1cap` (Monaspace Xenon at
+   --fs-ui on a 2x screen, measured in WKWebView: 8.69px of ink for 8.39px of 1cap), while the
+   baseline lands on a pixel and gains nothing. Centring the metric left 4.3px over the capitals and
+   5px under the baseline in the app. */
 .bismuth-popover-label,
 .bismuth-popover-detail,
 .bismuth-popover-shortcut > * { text-box: trim-both cap alphabetic; }
+.bismuth-popover-label,
+.bismuth-popover-detail { box-sizing: content-box; height: calc(1cap + .3px); align-content: end; }
 .bismuth-popover-icon,
 .bismuth-popover-prefix,
 .bismuth-popover-chev { height: 1cap; align-items: center; }
@@ -2341,22 +2337,22 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 /* Right-side chevron on a row that opens a nested submenu (label flex pushes it right). */
 .bismuth-popover-chev { display: inline-flex; flex-shrink: 0; color: var(--faint); margin-left: var(--sp-2); }
 
-/* The table's own divider: the `-` ink (--ascii-dash, measured from the UI font by
-   asciiGlyphTiles.ts) in --table-edge, so it reads like a table's `- - - -`. `space` pins the first
-   dash to the row content's start and the last to its end, spreading the rest evenly at about the
-   table's pitch. It lies on the line between two cells, adding only its own pixel. */
-.bismuth-popover-sep {
-  --sep-dash: var(--ascii-dash, .7ch);
-  --sep-pitch: var(--ascii-pitch, 2ch);
-  height: 1px;
-  /* each tile is one pitch: the dash, then its gap. The line runs one gap past the content's end
-     on the right, so the last tile's trailing gap falls outside and its dash ends in line. */
-  margin: 0 calc(var(--popover-row-pad-x) - (var(--sep-pitch) - var(--sep-dash)))
-    0 var(--popover-row-pad-x);
-  background: linear-gradient(90deg, var(--table-edge) var(--sep-dash), transparent 0)
-    0 0 / var(--sep-pitch) 1px;
-  background-repeat: space no-repeat;
+/* The menu divider is ui/DashRule (the typed grid's dash, whole dashes from the start edge, see
+   DashRule.module.css) between two cells. Between two rows of a menu it takes one --popover-gap above
+   and below, so baseline to dash and dash to the next capitals are each the same gap as baseline to
+   capitals between two rows. It takes the row content's side inset; the width is a whole number of
+   pitches of what is left, so the last dash is never cut. Scoped under .bismuth-popover so it
+   outranks DashRule's own width whatever the stylesheet order. */
+.bismuth-popover-row + .bismuth-popover-sep { margin-block: var(--popover-gap); }
+.bismuth-popover .bismuth-popover-sep {
+  margin-inline: var(--popover-row-pad-x);
+  width: calc(round(down, (100% - 2 * var(--popover-row-pad-x)) + (var(--ascii-pitch, 2ch) - var(--ascii-dash, .7ch)), var(--ascii-pitch, 2ch)) - (var(--ascii-pitch, 2ch) - var(--ascii-dash, .7ch)));
 }
+
+/* A tooltip from the control that opened a menu would paint over the menu's first row (the create
+   menu hangs right under its [+] button, where the bubble also opens). While any menu is open, no
+   name bubble shows. `data-tooltip-bubble` is TooltipHost's runtime hook. */
+body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
 
 /* When an .bismuth-popover is hosted inside a CodeMirror hover tooltip (the YAML
    quick-fix on hover), strip CM's default tooltip chrome so the border/background

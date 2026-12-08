@@ -8,6 +8,7 @@
 // `static` swatch (a decorative colour dot with no action of its own — e.g. ExportView's theme
 // indicator) may omit both and renders `aria-hidden` unless `label` is given.
 import { type Component, Show } from 'solid-js'
+import AsciiCellEdges from './ascii/AsciiCellEdges'
 import { useTabStop } from './tabScopeContext'
 import styles from './Swatch.module.css'
 
@@ -16,7 +17,7 @@ export type SwatchProps = (
     | { static: true; label?: string; onClick?: never }
 ) & {
     /** Any CSS colour — a resolved value, or a `var(--token)` reference. `''` is "no colour": it
-     *  paints an empty dashed box, never a swatch of some default hue. */
+     *  paints an empty typed box, never a swatch of some default hue. */
     color: string
     selected?: boolean
     /** "md" (--h-control, a picker option, default) | "sm" (--row-h, the row's current-colour chip). */
@@ -45,7 +46,11 @@ const Swatch: Component<SwatchProps> = props => {
                     aria-label={props.label}
                     aria-hidden={props.label ? undefined : 'true'}
                     title={props.label}
-                />
+                >
+                    <Show when={!props.color}>
+                        <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
+                    </Show>
+                </div>
             }
         >
             <button
@@ -63,7 +68,11 @@ const Swatch: Component<SwatchProps> = props => {
                 aria-pressed={props.selected ? 'true' : undefined}
                 title={props.label}
                 onClick={() => props.onClick?.()}
-            />
+            >
+                <Show when={!props.color}>
+                    <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
+                </Show>
+            </button>
         </Show>
     )
 }

@@ -39,21 +39,16 @@
    pointer-based card drag mid-gesture). */
 .kbBlock a { -webkit-user-drag: none; }
 
-/* A property's key: its name on a typed `- - -` rule running toward the card's edge, the card's own
-   grid idiom. Muted name, and the dashes in the soft hairline ink, a step quieter than the card's
-   border, so a key never reads as the card's own edge. The rule stops one tile short of the card's
-   content edge (two from the border), and its dashes are set from the right, so every rule on a
-   card ends on a whole dash in the same column whatever its key's length. */
+/* A property's key: its name, then a `ui/DashRule` leader running toward the card's edge: the
+   typed grid's dash at its pitch, the same as the card's own edges. Muted name. The leader is
+   right-aligned in its slot: its last dash ends within one gap of the card's content edge, and any
+   slack (the slot is not a whole number of pitches) falls at the label end. */
 .kbKey {
-  display: flex; gap: 1ch; min-width: 0; overflow: hidden; white-space: nowrap;
-  padding-right: var(--ascii-tile-w, 1ch);
+  display: flex; align-items: center; gap: 1ch; min-width: 0; overflow: hidden; white-space: nowrap;
   font-size: var(--fs-ui); line-height: var(--lh-snug); color: var(--text-muted);
 }
-.kbKey::after {
-  content: '- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -';
-  flex: 1; min-width: 0; overflow: hidden; color: var(--border);
-  direction: rtl; /* overflow clips at the left, by the key, never at the right end */
-}
+.kbName { flex: none; }
+.kbLeader { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 
 /* The card's fold triangle sits in the card's own left padding, one tile wide, instead of the
    note gutter's 22px box, which would cross the card's border. */

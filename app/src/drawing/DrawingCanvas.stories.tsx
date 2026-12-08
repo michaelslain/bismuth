@@ -8,6 +8,7 @@
 // what strokeOutline()/perfect-freehand consume. Verified structurally in a scratch script
 // (see the task report) rather than asserted here — this file only renders it.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { expect, waitFor } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import { DrawingCanvas, type ToolState } from './DrawingCanvas'
 import type { DrawingDoc } from '../../../core/src/drawing/model'
@@ -114,5 +115,44 @@ export const BlankPage: Story = {
                 />
             </div>
         )
+    },
+}
+
+/** A dots-paper page (bg: "dots", no strokes): the dot grid in the ground-grid ink, one dot per
+ *  grid crossing. The play proves the dots paint: a blank canvas has the same DOM. */
+export const DotsPaper: Story = {
+    render: () => {
+        const [doc] = createSignal<DrawingDoc>({
+            v: 1,
+            kind: 'drawing',
+            paper: { bg: 'dots' },
+            pages: [{ strokes: [] }],
+        })
+        const [tools] = createSignal(DEFAULT_TOOLS)
+        return (
+            <div style={{ width: '420px' }}>
+                <DrawingCanvas
+                    doc={doc}
+                    pageIndex={0}
+                    tools={tools}
+                    theme={() => 'dark'}
+                    onCommit={() => {}}
+                    onEraseStroke={() => {}}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            const c = canvasElement.querySelector('canvas')
+            if (!c || !c.width) throw new Error('page canvas not sized')
+            const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+            // the page background is the first pixel; dots are pixels that differ from it
+            const [r, g, b] = [data[0]!, data[1]!, data[2]!]
+            let dots = 0
+            for (let i = 0; i < data.length; i += 4)
+                if (Math.abs(data[i]! - r) + Math.abs(data[i + 1]! - g) + Math.abs(data[i + 2]! - b) > 6) dots++
+            expect(dots, 'dot pixels painted').toBeGreaterThan(50)
+        })
     },
 }

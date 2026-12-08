@@ -1,0 +1,38 @@
+/* app/src/ui/DashRule.module.css — the lone dashed line. Sole importer: DashRule.tsx.
+
+   THE app's dash: the typed grid's `-` (its ink length --ascii-dash, measured from the UI font by
+   asciiGlyphTiles.ts) repeated at --ascii-pitch (the --ascii-dash-pitch token, a dash then a
+   blank tile), 1px thick. The first dash starts at the start edge (the gap from the edge to it is 0)
+   and the run is the most whole dashes that fit, so it ends exactly on a dash's end (the remainder
+   stays under one pitch): no dash is ever cut. The tile is one pitch, the dash then
+   its gap, so the ink never leaves the tile and rounds exactly. */
+
+.rule {
+    --dash: var(--ascii-dash, .7ch);
+    --pitch: var(--ascii-pitch, 2ch);
+    --ink: var(--table-edge);
+    flex: none;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.horizontal {
+    width: calc(round(down, 100% + (var(--pitch) - var(--dash)), var(--pitch)) - (var(--pitch) - var(--dash)));
+    height: 1px;
+    background: linear-gradient(90deg, var(--ink) var(--dash), transparent 0) 0 0 / var(--pitch) 1px repeat-x;
+}
+
+.vertical {
+    width: 1px;
+    height: calc(round(down, 100% + (var(--pitch) - var(--dash)), var(--pitch)) - (var(--pitch) - var(--dash)));
+    background: linear-gradient(180deg, var(--ink) var(--dash), transparent 0) 0 0 / 1px var(--pitch) repeat-y;
+}
+
+.accent {
+    --ink: var(--accent);
+}
+
+/* disabled states: the soft hairline ink */
+.muted {
+    --ink: var(--border);
+}

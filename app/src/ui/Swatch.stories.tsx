@@ -100,7 +100,7 @@ export const Palette: Story = {
     },
 }
 
-/** No colour chosen (`color=""`): an empty dashed box, visibly NOT a swatch of some hue — it used
+/** No colour chosen (`color=""`): an empty typed `+ - - +` box, visibly NOT a swatch of some hue — it used
  *  to paint solid accent, identical to a chosen teal. Sat beside a real swatch for contrast. */
 export const Empty: Story = {
     render: () => (
@@ -116,7 +116,9 @@ export const Empty: Story = {
         for (const l of ['Empty', 'Empty small']) {
             const cs = getComputedStyle(at(l))
             expect(cs.backgroundColor).toBe('rgba(0, 0, 0, 0)')
-            expect(cs.borderStyle).toBe('dashed')
+            expect(cs.borderStyle).not.toBe('dashed')
+            const edges = at(l).querySelector<HTMLElement>('[data-edges]')
+            expect(edges?.dataset.edges, `${l} draws a typed box`).toBe('top right bottom left')
         }
         expect(getComputedStyle(at('Chosen')).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
     },

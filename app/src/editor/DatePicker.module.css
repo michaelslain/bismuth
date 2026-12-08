@@ -2,7 +2,7 @@
    The date/datetime frontmatter property popover (DatePicker.tsx). The container reuses the
    shared `.bismuth-popover` chrome (global.css's `ui/popover/popover.css` section, a permanent
    global — vanilla DOM code stamps that literal class onto elements the bundler never sees), so
-   only the layout of the month grid, the time row and the relative list separator are styled here. */
+   only the layout of the month grid, the time row and the relative list are styled here. */
 
 .root {
     display: flex;
@@ -42,16 +42,9 @@
     margin-left: auto;
 }
 
-/* relative-date quick options, divided from the grid above */
-/* The menu divider between the grid and the presets. The grid's last row already holds space
-   under its digits (its cell padding and untrimmed line box), so the divider adds none above
-   itself, and half a gap below, since the panel's own flex gap does the rest: it sits midway
-   between the digits and the first preset's letters. Scoped under .root so it outranks the shared
-   .bismuth-popover-sep margin whatever the stylesheet order. */
-.root .sep {
-    margin-top: 0;
-    margin-bottom: var(--popover-pad);
-}
+/* relative-date quick options. The divider between the grid and the presets is the menu family's
+   (DashRule + .bismuth-popover-sep): the grid's last row already holds space under its digits, and
+   the divider adds only its own pixel, with the panel's flex gap on each side. */
 
 /* The presets under the grid. A date-only picker divides them from the grid with the menu divider
    (DatePicker.tsx); a datetime picker's time field underline already divides them. */

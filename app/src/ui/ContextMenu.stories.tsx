@@ -6,8 +6,10 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, onMount } from 'solid-js'
 import { expect, waitFor } from 'storybook/test'
 import Modal from './Modal'
+import IconButton from './IconButton'
 import { ToastHost, pushToast, dismissToast, toasts } from './ToastHost'
 import { ContextMenu, type MenuItem } from './ContextMenu'
+import { whenAsciiGlyphTilesInstalled } from './ascii/asciiGlyphTiles'
 
 const meta = {
     title: 'UI/ContextMenu',
@@ -490,5 +492,157 @@ export const GrowsAfterOpen: Story = {
         )
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
         await expectOnScreen()
+    },
+}
+
+/** The sidebar [+] chooser (App.tsx `openCreateMenu`): six rows (one opening a submenu), a divider,
+ *  then the daily-note rows. */
+const CREATE_ITEMS: MenuItem[] = [
+    { label: 'New note', icon: 'FilePlus', onSelect: noop },
+    { label: 'New folder', icon: 'FolderPlus', onSelect: noop },
+    {
+        label: 'New base',
+        icon: 'Database',
+        submenu: [
+            { label: 'Table', onSelect: noop },
+            { label: 'Kanban', onSelect: noop },
+        ],
+    },
+    { label: 'New spreadsheet', icon: 'Table', onSelect: noop },
+    { label: 'New drawing', icon: 'PenTool', onSelect: noop },
+    { label: 'New chat', icon: 'MessageSquare', onSelect: noop },
+    { label: 'Create Daily Note: Journal', icon: 'BookOpen', separatorBefore: true, onSelect: noop },
+    { label: 'Create Daily Note: Dream', icon: 'Sparkles', onSelect: noop },
+]
+
+/** Where a row's capitals sit, from the rendered layout: the label's content box is the capitals as
+ *  they paint (global.css `.bismuth-popover-label`) inside `padding-block`, its trimmed line at the
+ *  bottom. `baseline` is where the text sits, read off a zero-height inline-block on it. */
+const capsOf = (row: HTMLElement) => {
+    const label = row.querySelector<HTMLElement>('.bismuth-popover-label')!
+    const r = label.getBoundingClientRect()
+    const cs = getComputedStyle(label)
+    const mark = document.createElement('span')
+    mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'
+    label.appendChild(mark)
+    const baseline = mark.getBoundingClientRect().top
+    mark.remove()
+    return { top: r.top + parseFloat(cs.paddingTop), bottom: r.bottom - parseFloat(cs.paddingBottom), baseline }
+}
+
+/** Every gap in a menu, in px, measured off the rendered boxes: above the first row's capitals,
+ *  below the last row's baseline, between two rows' capitals (halved: the distance from a row's
+ *  letters to the cell line it shares with its neighbour), and on each side of each divider (whole:
+ *  baseline to dash and dash to capitals each equal baseline to capitals between two rows). */
+const menuGaps = (menu: HTMLElement) => {
+    const mr = menu.getBoundingClientRect()
+    const mcs = getComputedStyle(menu)
+    const innerTop = mr.top + parseFloat(mcs.borderTopWidth)
+    const innerBottom = mr.bottom - parseFloat(mcs.borderBottomWidth)
+    const rows = [...menu.querySelectorAll<HTMLElement>('[data-popover-row]')]
+    const caps = rows.map(capsOf)
+    const gaps: Record<string, number> = {
+        top: caps[0]!.top - innerTop,
+        bottom: innerBottom - caps[caps.length - 1]!.bottom,
+    }
+    const seps = [...menu.querySelectorAll<HTMLElement>('[data-dash-rule]')]
+    seps.forEach((sep, n) => {
+        const sr = sep.getBoundingClientRect()
+        const above = rows.findLast(r => r.getBoundingClientRect().bottom <= sr.top + 0.01)!
+        const below = rows.find(r => r.getBoundingClientRect().top >= sr.bottom - 0.01)!
+        gaps[`sepAbove${n}`] = sr.top - caps[rows.indexOf(above)]!.bottom
+        gaps[`sepBelow${n}`] = caps[rows.indexOf(below)]!.top - sr.bottom
+    })
+    rows.slice(0, -1).forEach((row, i) => {
+        const next = rows[i + 1]!
+        const between = seps.some(s => {
+            const t = s.getBoundingClientRect().top
+            return t >= row.getBoundingClientRect().bottom - 0.01 && t <= next.getBoundingClientRect().top
+        })
+        if (!between) gaps[`row${i}`] = (caps[i + 1]!.top - caps[i]!.bottom) / 2
+    })
+    return gaps
+}
+
+export const CreateMenu: Story = {
+    render: () => <ContextMenu x={40} y={44} items={CREATE_ITEMS} onClose={noop} />,
+    play: async () => {
+        await waitFor(() => expect(document.querySelector('.bismuth-popover')).not.toBeNull())
+        await document.fonts.ready
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+        const gaps = menuGaps(document.querySelector<HTMLElement>('.bismuth-popover')!)
+        const want = gaps.top!
+        // the one number is the menu's own --popover-gap, resolved against a row's font
+        const probe = document.createElement('div')
+        probe.style.cssText = 'position:fixed;visibility:hidden;font:inherit;height:var(--popover-gap)'
+        document.querySelector('.bismuth-popover')!.appendChild(probe)
+        const token = probe.getBoundingClientRect().height
+        probe.remove()
+        await expect(Math.abs(want - token), 'top gap is --popover-gap').toBeLessThanOrEqual(0.5)
+        // the text sits ON the cap box's bottom edge, so centring the box centres the letters
+        for (const row of document.querySelectorAll<HTMLElement>('.bismuth-popover [data-popover-row]')) {
+            const c = capsOf(row)
+            await expect(Math.abs(c.baseline - c.bottom), `${row.textContent} baseline`).toBeLessThanOrEqual(0.1)
+        }
+        for (const [name, v] of Object.entries(gaps)) {
+            const target = name.startsWith('sep') ? 2 * want : want
+            await expect(Math.abs(v - target), `${name} ${v.toFixed(2)}px vs ${target.toFixed(2)}px`).toBeLessThanOrEqual(0.5)
+        }
+        // the divider holds the most whole dashes that fit between its side insets, ending within one gap
+        await whenAsciiGlyphTilesInstalled()
+        const root = getComputedStyle(document.documentElement)
+        const dash = parseFloat(root.getPropertyValue('--ascii-dash'))
+        const pitch = parseFloat(root.getPropertyValue('--ascii-pitch'))
+        for (const sep of document.querySelectorAll<HTMLElement>('.bismuth-popover [data-dash-rule]')) {
+            const pcs = getComputedStyle(sep.parentElement!)
+            const scs = getComputedStyle(sep)
+            const room =
+                sep.parentElement!.clientWidth -
+                parseFloat(pcs.paddingLeft) - parseFloat(pcs.paddingRight) -
+                parseFloat(scs.marginLeft) - parseFloat(scs.marginRight)
+            const w = sep.getBoundingClientRect().width
+            const n = Math.floor((room + pitch - dash + 0.01) / pitch)
+            await expect(Math.abs(w - ((n - 1) * pitch + dash)), `separator ${n} dashes`).toBeLessThanOrEqual(0.5)
+            await expect(room - w, 'separator ends within one gap').toBeLessThanOrEqual(pitch - dash + 0.5)
+        }
+        // two sides of the one divider, and the six row pairs that do not straddle it
+        await expect(Object.keys(gaps).filter(k => k.startsWith('sep')).length).toBe(2)
+        await expect(Object.keys(gaps).filter(k => k.startsWith('row')).length).toBe(6)
+    },
+}
+
+/** The control that opened a menu shows no name bubble over it: hovering the [+] with the menu
+ *  closed shows "Create new…", and once the menu is open the bubble is hidden, so the menu's first
+ *  row is the hit-test winner where the bubble would sit. */
+export const NoTooltipOverOpenMenu: Story = {
+    render: () => {
+        const [open, setOpen] = createSignal(false)
+        return (
+            <>
+                <div style={{ padding: '12px' }}>
+                    <IconButton label="Create new…" icon="Plus" onClick={() => setOpen(true)} />
+                </div>
+                {open() && <ContextMenu x={12} y={44} items={CREATE_ITEMS} onClose={() => setOpen(false)} />}
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const btn = canvasElement.querySelector<HTMLElement>('[data-tooltip]')!
+        const r = btn.getBoundingClientRect()
+        const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true }
+        document.dispatchEvent(new PointerEvent('pointermove', at))
+        const bubble = () => document.querySelector<HTMLElement>('[data-tooltip-bubble]')
+        await waitFor(() => expect(bubble()).not.toBeNull(), { timeout: 3000 })
+        await expect(getComputedStyle(bubble()!).display).not.toBe('none')
+        btn.click()
+        await waitFor(() => expect(document.querySelector('.bismuth-popover')).not.toBeNull())
+        // the pointer wanders off and back onto the button while the menu is open
+        document.dispatchEvent(new PointerEvent('pointermove', { ...at, clientX: 300, clientY: 300 }))
+        document.dispatchEvent(new PointerEvent('pointermove', at))
+        await new Promise(r => setTimeout(r, 600))
+        if (bubble()) await expect(getComputedStyle(bubble()!).display).toBe('none')
+        const first = document.querySelector<HTMLElement>('[data-popover-row]')!.getBoundingClientRect()
+        const hit = document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2)
+        await expect(document.querySelector('.bismuth-popover')!.contains(hit)).toBe(true)
     },
 }

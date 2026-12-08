@@ -61,6 +61,7 @@ import {
 } from './switcherModel'
 import type { SearchResult } from '../searchOpts'
 import { plural } from '../plural'
+import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
 import switcherStyles from './SwitcherBar.module.css'
 
 type Props = {
@@ -484,6 +485,7 @@ export function SwitcherBar(props: Props) {
                                     <Kbd combo="Enter" /> to ask Bismuth AI about your
                                     vault
                                 </Text>
+                                <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
                             </PlainButton>
                         </Show>
                     </Show>

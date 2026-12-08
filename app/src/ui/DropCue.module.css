@@ -2,8 +2,8 @@
    ancestor; never takes the pointer, so the drop still lands on the surface below. */
 .cue {
   position: absolute;
-  inset: var(--sp-2);
-  border: 1.5px dashed var(--accent);
+  /* half a tile in, so the typed edges' overhang lands on the host's own edge, never outside it */
+  inset: calc(var(--ascii-tile-h, var(--cell-h)) / 2) calc(var(--ascii-corner-w, 1ch) / 2);
   border-radius: var(--r-0);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   pointer-events: none;

@@ -5,6 +5,7 @@ import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import CardsListEditor from './CardsListEditor'
+import { expectGridDash } from '../ui/ascii/_dashProbe'
 import { insertAt, moveItem, removeAt } from './cardsEdit'
 
 const meta = {
@@ -62,6 +63,12 @@ export const Default: Story = {
     play: async ({ canvasElement }) => {
         expect(fronts(canvasElement)).toEqual(CARDS.map(c => c.front))
         expect(canvasElement.querySelector('[data-testid="draft-row"]')).not.toBeNull()
+        // the draft row's top rule is the grid's dash
+        await expectGridDash(
+            canvasElement.querySelector<HTMLElement>('[data-testid="draft-row"]')!
+                .previousElementSibling as HTMLElement,
+            'draft top rule',
+        )
     },
 }
 

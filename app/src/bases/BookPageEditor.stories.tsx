@@ -186,6 +186,10 @@ export const WithAddedPages: Story = {
     render: () => <Live n={4} pending />,
     play: async ({ canvasElement }) => {
         await expect(within(canvasElement).getAllByText('scan-0412.jpg').length).toBeGreaterThan(0)
+        // the add tile and every new page are framed by the typed box, never a CSS dashed border
+        await expect(
+            canvasElement.querySelector('[data-book-edit-add] [data-edges="top right bottom left"]'),
+        ).not.toBeNull()
         await expect(within(canvasElement).getByRole('button', { name: 'save' })).toBeEnabled()
     },
 }

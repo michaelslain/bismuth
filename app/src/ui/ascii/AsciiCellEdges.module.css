@@ -43,7 +43,7 @@
     right: calc(var(--ascii-corner-w, 1ch) / -2);
     pointer-events: none;
     /* --ascii-edge / --ascii-edge-firm: an ancestor on a lighter fill (a callout) raises the edges */
-    background-color: var(--ascii-edge, var(--border-soft));
+    background-color: var(--ascii-edge, var(--table-edge));
     -webkit-mask-box-image-source: linear-gradient(transparent, transparent);
     -webkit-mask-box-image-slice: var(--ascii-slice-y, 1) var(--ascii-slice-x, 1);
     -webkit-mask-box-image-width: var(--ascii-tile-h, var(--cell-h)) var(--ascii-corner-w, 1ch);
@@ -53,6 +53,11 @@
 
 .firm {
     background-color: var(--ascii-edge-firm, var(--border));
+}
+
+/* a drop cue: the same typed box in the accent ink (--ascii-edge is not honoured: it is a state) */
+.accent {
+    background-color: var(--accent);
 }
 
 /* `backdrop`: an opaque --bg RING over the glyph overhang (the half tile outside the host on every
@@ -126,9 +131,10 @@
    table's --table-edge) reaches these engines too. */
 @supports not (-webkit-mask-box-image-source: none) {
     .edges,
-    .firm {
+    .firm,
+    .accent {
         --none: linear-gradient(transparent, transparent);
-        --ink: var(--ascii-edge, var(--border-soft));
+        --ink: var(--ascii-edge, var(--table-edge));
         --tw: var(--ascii-corner-w, 1ch);
         --th: var(--ascii-tile-h, var(--cell-h));
         --p: var(--ascii-pitch, 2ch);
@@ -143,6 +149,7 @@
         background-color: transparent;
     }
     .firm { --ink: var(--ascii-edge-firm, var(--border)); }
+    .accent { --ink: var(--accent); }
     .edges::before,
     .edges::after {
         content: '';

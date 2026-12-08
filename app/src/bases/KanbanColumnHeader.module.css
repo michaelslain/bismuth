@@ -6,9 +6,8 @@
      holds the glyph overhang inside the lane. The dot sits 1ch in, over the cards' text inset.
      The words are `ui/GroupHeader`'s (micro size, eyebrow tracking, the lane colour on dot and
      name, a muted `// N`), the same group header every other grouped layout draws. The underline
-     is AsciiCellEdges in `--table-edge`. `--kb-col-color` is set inline on the column
+     is AsciiCellEdges in its default ink. `--kb-col-color` is set inline on the column
      (KanbanColumn.tsx). */
-  --ascii-edge: var(--table-edge);
   margin: 0 var(--ascii-tile-w, 1ch);
   padding: 0 var(--ascii-tile-w, 1ch);
   height: calc(var(--ascii-tile-h, var(--row-h, 18px)) + 2 * var(--ascii-pitch, 2ch));

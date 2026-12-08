@@ -78,8 +78,8 @@
 .ft-row.active { background: var(--state-selected-bg); color: var(--accent); text-shadow: var(--glow-text); }
 .ft-row.active .ft-icon { color: var(--accent); }
 .ft-row:active { background: var(--state-active-bg); }
-/* Drop cue: ui/DropCue (the one "takes the drop" recipe, --rule-drop) laid over a folder row. The
-   primitive insets itself by --sp-2, which in an 18px row leaves a sliver — so the row's cue fills
+/* Drop cue: ui/DropCue (the one "takes the drop" recipe) laid over a folder row. The
+   primitive insets itself by half a glyph tile, which in an 18px row leaves a sliver — so the row's cue fills
    the row instead. `.ft-row .ft-row-cue` is (0,2,0) against the primitive's (0,1,0). */
 .ft-row .ft-row-cue { inset: 0; }
 /* Folder children slide open/closed: a grid row animates 0fr→1fr (i.e. 0→content

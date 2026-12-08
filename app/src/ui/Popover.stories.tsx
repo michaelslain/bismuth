@@ -9,6 +9,7 @@ import { expect, within } from 'storybook/test'
 import { createSignal, Show } from 'solid-js'
 import Popover from './Popover'
 import TextButton from './TextButton'
+import PopoverList from './popover/PopoverList'
 
 const meta = {
     title: 'UI/Popover',
@@ -50,30 +51,21 @@ export const Default: Story = {
     ),
 }
 
-/** A representative menu list inside the surface, and a caller `class` composed alongside the
- *  primitive's own — proves `class` merges onto the root rather than replacing it. */
+/** A menu inside the surface: PopoverList, the equal-cell rows every popover menu renders. */
 export const WithMenuItems: Story = {
-    render: () => (
-        <Backdrop>
-            <Popover class="story-popover-menu">
-                <div
-                    style={{
-                        display: 'flex',
-                        'flex-direction': 'column',
-                        'min-width': '160px',
-                        'font-family': 'var(--ui-font-stack)',
-                        'font-size': 'var(--fs-ui)',
-                    }}
-                >
-                    {['Rename', 'Duplicate', 'Delete'].map(label => (
-                        <div style={{ padding: '8px 12px', color: 'var(--fg)' }}>
-                            {label}
-                        </div>
-                    ))}
-                </div>
-            </Popover>
-        </Backdrop>
-    ),
+    render: () => {
+        const [active, setActive] = createSignal<number | undefined>(undefined)
+        return (
+            <Backdrop>
+                <PopoverList
+                    items={[{ label: 'Rename' }, { label: 'Duplicate' }, { label: 'Delete', danger: true }]}
+                    active={active()}
+                    onActivate={setActive}
+                    onHover={setActive}
+                />
+            </Backdrop>
+        )
+    },
 }
 
 /** What a token resolves to on this page, as the browser serialises it — the probe the plays

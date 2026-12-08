@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'
 import { Portal } from 'solid-js/web'
+import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
 import FilePicker from '../ui/FilePicker'
 import LoadingDots from '../ui/LoadingDots'
 import RemoveRowButton from '../ui/RemoveRowButton'
@@ -86,6 +87,7 @@ const Thumb: Component<{ tile: EditTile; shade?: BookPageEditorProps['shade'] }>
                     <Text size="micro" tone="faint">
                         {props.tile.pending ? 'new' : face()?.kind === 'missing' ? 'missing' : ''}
                     </Text>
+                    <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
                 </div>
             }
         >
@@ -323,6 +325,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
                         <TextButton disabled={held()} aria-label="add pages" title="add images or PDFs" onClick={() => picker?.click()}>
                             +
                         </TextButton>
+                        <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
                     </div>
                     <Text as="div" size="micro" tone="faint" class={styles.caption}>
                         add pages
@@ -332,7 +335,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
             <Show when={ghost()}>
                 {g => (
                     <Portal>
-                        <DragGhost label={g().label} pane={false} x={g().x + GHOST_OFFSET} y={g().y + GHOST_OFFSET} width={GHOST_WIDTH} />
+                        <DragGhost label={g().label} x={g().x + GHOST_OFFSET} y={g().y + GHOST_OFFSET} width={GHOST_WIDTH} />
                     </Portal>
                 )}
             </Show>

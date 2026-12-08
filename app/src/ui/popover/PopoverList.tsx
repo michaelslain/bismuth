@@ -7,6 +7,7 @@
 // list DOM) — it matches via the shared tokens in popover.css instead.
 import { For, type JSX } from 'solid-js'
 import Popover from '../Popover'
+import DashRule from '../DashRule'
 import MenuRow from './MenuRow'
 
 export type PopoverRow = {
@@ -58,7 +59,7 @@ function PopoverList(props: {
                 {(item, i) => (
                     <>
                         {item.separatorBefore && (
-                            <div class="bismuth-popover-sep" />
+                            <DashRule class="bismuth-popover-sep" />
                         )}
                         <MenuRow
                             label={item.label}

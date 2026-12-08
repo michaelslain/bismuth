@@ -163,7 +163,6 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `map-sea` | color | `#272A33` | Bases offline map: water. |
 | `map-land` | color | `#20222A` | Bases offline map: land. |
 | `map-coast` | color | `color-mix(in srgb, #93BDB0 45%, #20222A)` | Bases offline map: coastline. |
-| `map-grid` | color | `color-mix(in srgb, #E8E3D6 12%, transparent)` | Bases offline map: graticule. |
 
 ### category
 
@@ -354,9 +353,8 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `rule` | border | `1px solid var(--border)` | The standard line. |
 | `rule-soft` | border | `1px solid var(--border-soft)` | A hairline. |
 | `rule-accent` | border | `1px solid var(--accent)` | An accent line. (no consumer yet) |
-| `rule-dashed` | border | `1px dashed var(--border)` | A dashed line. Dashed edges read this, or rule-drop for a drop cue, never a hand-written 1.5px dashed. |
-| `rule-drop` | border | `1.5px dashed var(--accent)` | The outline of a place that takes the drop. |
-| `rule-soft-dashed` | border | `1px dashed var(--border-soft)` | A dashed hairline. |
+| `grid-ink` | color | `var(--border-soft)` | The ink of the ground grids drawn in CSS: the drawing stage backdrop and the image transparency checker. Drawing paper (lines, grid, dots) takes the theme's border-soft, and the map graticule takes border because its ground is the lighter sea. Opacity lives in the ink, never a second alpha. |
+| `grid-pitch` | length | `14px` | The repeat of a ground grid where the spacing is free: equal to the drawing paper grid gap. |
 | `accent-edge` | border | `2px solid var(--accent)` | The accent bar on the edge of a selected block. |
 
 ### motion

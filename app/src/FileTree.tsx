@@ -1428,6 +1428,7 @@ function Level(props: {
                             <DropCue
                                 active={props.dropHighlight() === child.path}
                                 className={styles['ft-row-cue']}
+                                edges={['top', 'bottom']}
                             />
                             <Text as="span" inherit class={styles['ft-prefix']}>
                                 {prefixFor(i()).trimEnd()}

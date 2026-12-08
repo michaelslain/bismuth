@@ -52,7 +52,18 @@
    reading a permanent accent line was the reason that branch dropped the accent). Applies to
    every `.ui-input`, so Select's trigger (which composes this same class) gets it for free. */
 .ui-input:focus, .ui-input:focus-within { border-bottom: var(--rule); }
-.ui-input:disabled { color: var(--faint); border-bottom: var(--rule-soft-dashed); }
+.ui-input:disabled { color: var(--faint); border-bottom-color: transparent; }
+/* A disabled field's underline is the grid's dash (ui/DashRule's recipe: --ascii-dash at --ascii-pitch,
+   first dash at the left edge, a whole number of dashes, none cut) painted as the control's own
+   bottom-edge background, so the control keeps one DOM shape and one layout box enabled or not. */
+.ui-input:disabled {
+  background-image: repeating-linear-gradient(90deg, var(--border) 0 var(--ascii-dash, .7ch), transparent 0 var(--ascii-pitch, 2ch));
+  background-size: calc(round(down, 100% + (var(--ascii-pitch, 2ch) - var(--ascii-dash, .7ch)), var(--ascii-pitch, 2ch)) - (var(--ascii-pitch, 2ch) - var(--ascii-dash, .7ch))) 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  background-clip: border-box;
+}
 /* Multiline: the SAME underline sits under the last line, not a box around the whole field —
    `border` stays `none`/`border-bottom` only, exactly as the single-line branch above.
    `resize: none` is the ONE place the UA's drag grip is removed — a grip is a native control

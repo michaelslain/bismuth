@@ -1079,6 +1079,26 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.grid-ink": {
+    "type": {
+      "kind": "token",
+      "token": "grid-ink"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.grid-pitch": {
+    "type": {
+      "kind": "token",
+      "token": "grid-pitch"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.h-band": {
     "type": {
       "kind": "token",
@@ -1283,16 +1303,6 @@
     "type": {
       "kind": "token",
       "token": "map-coast"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
-  "appearance.tokens.map-grid": {
-    "type": {
-      "kind": "token",
-      "token": "map-grid"
     },
     "default": null,
     "min": null,
@@ -1739,40 +1749,10 @@
     "max": null,
     "required": false
   },
-  "appearance.tokens.rule-dashed": {
-    "type": {
-      "kind": "token",
-      "token": "rule-dashed"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
-  "appearance.tokens.rule-drop": {
-    "type": {
-      "kind": "token",
-      "token": "rule-drop"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
   "appearance.tokens.rule-soft": {
     "type": {
       "kind": "token",
       "token": "rule-soft"
-    },
-    "default": null,
-    "min": null,
-    "max": null,
-    "required": false
-  },
-  "appearance.tokens.rule-soft-dashed": {
-    "type": {
-      "kind": "token",
-      "token": "rule-soft-dashed"
     },
     "default": null,
     "min": null,

@@ -194,11 +194,10 @@ governance:
   shape:
     typedGridBox:
       # The typed grid draws a box with glyphs (`+ - |`), never with a CSS border or outline.
-      # CardFrame.module.css is not listed: its default variant is CardsView's drawn card. The drop
-      # cue `var(--rule-drop)` is the app's one drop outline, not a grid box, so it does not match.
+      # CardFrame.module.css is not listed: its default variant is CardsView's drawn card.
       files: ["app/src/bases/Kanban*.module.css"]
       exclude: ["**/*.stories.*"]
-      pattern: "(?<![\w-])(?:border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline)\s*:(?!\s*(?:none|0)\s*(?:;|}|$))(?!\s*var\(--rule-drop\))\s*[^;}\n]+"
+      pattern: "(?<![\w-])(?:border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline)\s*:(?!\s*(?:none|0)\s*(?:;|}|$))\s*[^;}\n]+"
       flags: "m"
       reason: "the typed grid draws edges as glyphs, not a CSS border or outline (DESIGN.md, The Typed Grid Rule)"
     typedKanbanCard:
@@ -455,8 +454,8 @@ borders, not shadows. Nothing in the app is blurred. Things that genuinely float
 ## Shapes
 
 Every corner is square (`--r-0`), whether chip, control, card, panel, modal or popover. The only
-curve is a genuine circle (status dots, at 50%). Lines are one of four named rules: `--rule`
-(structure), `--rule-soft` (list-row and band hairline; never a table or calendar grid line, which is typed), `--rule-accent`, `--rule-dashed` (drop cues). A 2px
+curve is a genuine circle (status dots, at 50%). Lines are one of three named rules: `--rule`
+(structure), `--rule-soft` (list-row and band hairline; never a table or calendar grid line, which is typed) and `--rule-accent`. A dashed line is `DashRule`, a dashed box is a typed box (`AsciiCellEdges`, `DropCue` for a drop cue). A ground grid (drawing stage dots, the image checker) is `--grid-ink` at `--grid-pitch`, its faintness in the ink, never a second opacity. A 2px
 accent left edge (`--accent-edge`) marks exactly two things: the frontmatter block and a
 callout/proposal.
 
@@ -698,7 +697,7 @@ the accent. An outline appears only when it means something.
   running edge to edge: the letters (trimmed to cap top and baseline) sit centred in the cell, a
   highlight fills the whole cell, and the box adds no inset, so a highlighted first or last row
   meets the hairline. `--popover-gap` is what that centring leaves above the capitals and below the
-  baseline, and the letters' sides get the same, so every gap around the letters is one number. A divider lies on the line between two cells; it is a table's dashes (the `-` ink in
+  baseline, and the letters' sides get the same, so every gap around the letters is one number. A divider between two rows has one `--popover-gap` above and below it, so baseline to dash and dash to capitals each equal the gap between two rows' letters; it is a table's dashes (the `-` ink in
   `--table-edge`, spaced evenly at about `--ascii-pitch`), with the first and last dash in line
   with the row content. A quick-action box beside a menu uses square cells of the same height. Selection is `--state-selected-bg` with accent text.
 

@@ -197,13 +197,13 @@
 /* Tab drag: rows ease to the slot they take once the drop lands (the inline translateY), the way
    kanban cards slide apart; same 180ms curve as the kanban FLIP. The transition exists only while
    the drag is live, so the drop's reorder and the offsets clearing land in one frame with no ease
-   back. The dragged row is the drop slot: its content hidden, the one drop-outline recipe
-   (--rule-drop) around it, like a kanban drop placeholder. */
+   back. The dragged row is the drop slot: its content hidden, the one drop cue
+   (ui/DropCue, the typed accent box) around it, like a kanban drop placeholder. */
 .tab-rail-row.sliding {
   transition: transform calc(180ms * var(--motion-scale)) cubic-bezier(.2, .7, .2, 1);
 }
 .tab-rail-row.dragging {
-  outline: var(--rule-drop); outline-offset: -1.5px;
   background: transparent; z-index: 1;
 }
 .tab-rail-row.dragging > * { visibility: hidden; }
+.tab-rail-row.dragging > .drop-cue { visibility: visible; inset: 0; }

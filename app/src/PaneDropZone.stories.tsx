@@ -13,6 +13,7 @@
 // SIZED WRAPPER: both shapes are `position: absolute; inset: …`, so every story wraps in a
 // `position: relative` box with real dimensions.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { expect, waitFor } from 'storybook/test'
 import { PaneDropZone } from './PaneDropZone'
 import type { Zone } from './dnd/geometry'
 
@@ -39,12 +40,23 @@ const Wrap = (props: { children: unknown }) => (
     </div>
 )
 
+/** Every zone draws the typed accent box (ui/DropCue) on all four edges. */
+const typedBox = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const edges = await waitFor(() => {
+        const el = canvasElement.querySelector<HTMLElement>('[data-edges]')
+        if (!el) throw new Error('drop zone cue not drawn')
+        return el
+    })
+    expect(edges.dataset.edges).toBe('top right bottom left')
+}
+
 const zoneStory = (zone: Zone): Story => ({
     render: () => (
         <Wrap>
             <PaneDropZone zone={zone} />
         </Wrap>
     ),
+    play: typedBox,
 })
 
 /** The left-edge split highlight. */
@@ -67,4 +79,8 @@ export const Reference: Story = {
             <PaneDropZone reference={true} />
         </Wrap>
     ),
+    play: async args => {
+        await typedBox(args)
+        expect(args.canvasElement.textContent).toContain('Drop to reference')
+    },
 }

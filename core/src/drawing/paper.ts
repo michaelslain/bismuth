@@ -1,8 +1,7 @@
 import type { PaperBg } from './model'
 
-// Paper-ground pitch: matches the ASCII redesign's 14px grid/dot/ruled spacing
-// (bismuth-design/ascii-extended/PORTING.md §2c) so the drawing surface aligns with the rest
-// of the app's paper grounds.
+// Paper-ground pitch: 14px, twin of the `--grid-pitch` CSS token (app/src/global.css), so the
+// drawing surface aligns with the rest of the app's ground grids.
 export const GRID_GAP = 14
 
 export interface Line {

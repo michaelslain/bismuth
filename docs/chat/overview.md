@@ -147,7 +147,7 @@ The popover is the chat itself, in a smaller box. The header shows the daemon's 
 
 - **Pick the model** from the controls row under the composer (`model // mode // history // new chat`), exactly as in a chat tab.
 - **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command.
-- **Drag things in.** A file from the sidebar, a tab or a pane mentions it in the chat; a file, image or link from outside the app attaches it. The popover shows the dashed drop cue while a drag is over it. Paste, `@` mentions, `[[` links and `/` commands work in the composer.
+- **Drag things in.** A file from the sidebar, a tab or a pane mentions it in the chat; a file, image or link from outside the app attaches it. The popover shows the drop cue, an accent typed box, while a drag is over it. Paste, `@` mentions, `[[` links and `/` commands work in the composer.
 - **Pick up where you left off.** Each note keeps its own quick-ask conversation: press `Mod+K` again in the same note (or over the same file in another pane) and the popover reopens on that conversation. A popover you close without sending anything is not kept.
 - **Start over** with `[ new chat ]` in the controls row; `[ history ]` opens an older conversation in the same popover.
 

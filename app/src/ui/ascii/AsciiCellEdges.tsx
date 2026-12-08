@@ -21,8 +21,10 @@ export type AsciiCellEdgesProps = {
     weight?: AsciiEdgeWeight
     /** Per-edge override of `weight`, e.g. { bottom: 'heavy' } for a header cell. */
     edgeWeight?: Partial<Record<'top' | 'bottom', AsciiEdgeWeight>>
-    /** 'soft' = --border-soft ink (the hairline the grid replaced), 'firm' = --border ink (structural). Default 'soft'. */
-    ink?: 'soft' | 'firm'
+    /** 'edge' = --table-edge ink (the one typed-grid ink, 3:1 on every surface; an ancestor's
+     *  --ascii-edge still overrides it), 'firm' = --border ink (structural), 'accent' = --accent (a
+     *  drop cue). Default 'edge'. */
+    ink?: 'edge' | 'firm' | 'accent'
     /** Paint an opaque `--bg` ring over this cell's glyph overhang, for cells in a sticky header, so
      *  content scrolling beneath never shows through. With no `top` edge the ring skips its top band
      *  (the cell above owns that line). Default false. */
@@ -54,7 +56,7 @@ const AsciiCellEdges: Component<AsciiCellEdgesProps> = props => {
                 aria-hidden="true"
                 data-edges={attrs().edges}
                 data-heavy={attrs().heavy}
-                class={`${styles.edges} ${props.ink === 'firm' ? styles.firm : ''} ${props.class ?? ''}`}
+                class={`${styles.edges} ${props.ink === 'firm' ? styles.firm : props.ink === 'accent' ? styles.accent : ''} ${props.class ?? ''}`}
             />
         </>
     )

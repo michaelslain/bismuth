@@ -19,6 +19,7 @@ import { isActivateKey } from '../ui/widgetKeys'
 import { CardEditModal } from './CardEditModal'
 import BooleanValue from './BooleanValue'
 import Text from '../ui/Text'
+import DashRule from '../ui/DashRule'
 import styles from './KanbanCard.module.css'
 import PropertyDisplay from './PropertyDisplay'
 import FoldButton from '../ui/FoldButton'
@@ -160,8 +161,13 @@ export function KanbanCard(props: {
         )
     }
     const label = (id: string) => (
-        <Text as="span" inherit class={styles.kbKey}>
-            {columnLabel(id, props.config)}
+        <Text as="div" inherit class={styles.kbKey} data-kb-key>
+            <Text as="span" inherit class={styles.kbName}>
+                {columnLabel(id, props.config)}
+            </Text>
+            <Text as="div" inherit class={styles.kbLeader}>
+                <DashRule />
+            </Text>
         </Text>
     )
     const showKey = (id: string) =>

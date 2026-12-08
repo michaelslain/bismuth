@@ -9,6 +9,7 @@ import { KanbanCard } from './KanbanCard'
 import { sampleBaseConfig, SAMPLE_ROWS } from '../ui/_baseFixtures'
 import { roadmapBase } from '../ui/_roadmapBoard'
 import { cardFoldKey, setCardFolded } from './cardFold'
+import { expectGridDash } from '../ui/ascii/_dashProbe'
 
 const meta = {
     title: 'Bases/KanbanCard',
@@ -48,6 +49,28 @@ export const Default: Story = {
             siblingValues={() => []}
         />
     ),
+    play: async ({ canvasElement }) => {
+        // a property's `label - - -` leader is the grid's dash
+        const rules = canvasElement.querySelectorAll<HTMLElement>('[data-dash-rule]')
+        expect(rules.length).toBeGreaterThan(0)
+        const root = getComputedStyle(document.documentElement)
+        const dash = parseFloat(root.getPropertyValue('--ascii-dash'))
+        const pitch = parseFloat(root.getPropertyValue('--ascii-pitch'))
+        for (const r of rules) {
+            await expectGridDash(r, 'label leader')
+            // the leader runs to the card's content edge: its last dash ends within one gap of it,
+            // and the rule holds whole dashes: its width plus one gap is a whole number of pitches
+            // (slack falls at the label end)
+            const rect = r.getBoundingClientRect()
+            const key = r.closest<HTMLElement>('[data-kb-key]')!.getBoundingClientRect()
+            const lastDashEnd = rect.right - (pitch - dash)
+            expect(key.right - lastDashEnd, 'last dash ends at the content edge').toBeLessThanOrEqual(
+                pitch - dash + 0.5,
+            )
+            const whole = (rect.width + pitch - dash) / pitch
+            expect(Math.abs(whole - Math.round(whole))).toBeLessThan(0.5 / pitch)
+        }
+    },
 }
 
 const LONG_KEY = 'quarterly planning review owner'

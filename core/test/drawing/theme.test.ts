@@ -35,7 +35,7 @@ test("makeColorResolver maps 'fg' to theme ink and passes hex through", () => {
     expect(r('#e23b3b')).toBe('#e23b3b')
 })
 
-test("paperLineColor/paperDotColor read the theme's border-soft / border hairline tokens", () => {
+test("paperLineColor/paperDotColor both read the theme's border-soft hairline token", () => {
     const t = {
         bg: '#0e0e11',
         fg: '#e8e8ea',
@@ -43,5 +43,5 @@ test("paperLineColor/paperDotColor read the theme's border-soft / border hairlin
         borderSoft: '#222222',
     }
     expect(paperLineColor(t)).toBe('#222222')
-    expect(paperDotColor(t)).toBe('#333333')
+    expect(paperDotColor(t)).toBe('#222222')
 })
