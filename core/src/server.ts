@@ -636,6 +636,11 @@ export function createServer(cfg: CoreConfig) {
     }
     const server = Bun.serve<WsData>({
         port: cfg.port ?? 4321,
+        // Loopback only: every client (the app, the CLI, the relay, the Tauri shell) runs on this
+        // machine, and Bun's default of every interface would let any device on the same network
+        // call these routes. `localhost` would bind only ::1 here; 127.0.0.1 also answers
+        // `http://localhost:…`, which every client uses.
+        hostname: '127.0.0.1',
         // Bun's default idleTimeout is 10s, which would drop a connection mid-request for the
         // few slow handlers we have (notably long export/GCal-sync requests). 255s is Bun's
         // max; long enough for those, harmless for everything else.

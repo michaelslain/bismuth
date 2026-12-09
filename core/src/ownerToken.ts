@@ -13,10 +13,10 @@
 // HTTP surface can never see more than the tool-level gate does.
 //
 // This is still an HONESTY boundary, not a hardened auth system (see docs/vault/visibility.md):
-// the token is compared with `===`, not a constant-time compare, and the server still binds to
-// every interface Bun.serve does by default. The threat model is "Bismuth's own agent process
-// reads more than its tool gate allows" (co-resident on the same machine), not "a remote network
-// attacker" — see the module doc in visibility.ts for the full scope.
+// the token is compared with `===`, not a constant-time compare. The server binds to 127.0.0.1
+// only (server.ts), so the callers it sees are processes on this machine; the threat model is
+// "Bismuth's own agent process reads more than its tool gate allows" — see the module doc in
+// visibility.ts for the full scope.
 import { randomBytes } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'

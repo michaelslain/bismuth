@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { renameLayoutIds } from '../layout-cache'
 import {
     listTemplates,
@@ -15,6 +15,7 @@ import { commitVault, scheduleBackup, snapshotMessage } from '../backup'
 import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
 import { ownerOnly } from './ownerOnly'
+import { isOwnerWriteArea, normalizeVaultRel } from '../writeGate'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
@@ -93,6 +94,43 @@ export default function vaultRoutes(
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
             throw e
         }
+    }
+    /** The vault-relative path `rel` really writes to once symlinks resolve: the realpath of its
+     *  nearest existing ancestor, with the rest of `rel` appended. Null when that lands outside
+     *  the vault or nothing on the way can be resolved. */
+    const resolvedVaultRel = (rel: string): string | null => {
+        try {
+            const root = realpathSync(cfg.vault)
+            let probe = resolveInVault(cfg.vault, rel)
+            const tail: string[] = []
+            for (;;) {
+                let real: string
+                try {
+                    real = realpathSync(probe)
+                } catch {
+                    const parent = dirname(probe)
+                    if (parent === probe) return null
+                    tail.unshift(basename(probe))
+                    probe = parent
+                    continue
+                }
+                const out = relative(root, join(real, ...tail))
+                return out === '..' || out.startsWith(`..${sep}`) || isAbsolute(out) ? null : out
+            }
+        } catch {
+            return null
+        }
+    }
+    /** Whether an agent channel's `PUT /file` to `rel` is refused: an owner-guarded area, or a
+     *  path hidden from that channel, by the path as given or as it resolves through symlinks. */
+    const agentWriteRefused = async (req: Request, rel: string): Promise<boolean> => {
+        const denied = await denyEntriesForRequest(req)
+        const forms = [normalizeVaultRel(rel)]
+        const real = resolvedVaultRel(rel)
+        if (real !== null) forms.push(real)
+        return forms.some(
+            form => isOwnerWriteArea(form) || isDeniedPath(denied, form),
+        )
     }
     return {
         'GET /templates': async (_, __) => {
@@ -238,6 +276,14 @@ export default function vaultRoutes(
                 contents: string
                 baseText?: string
             }
+            if (typeof path !== 'string') return error('path is required', 400)
+            // An agent channel writes only what it may read, and never a config area an owner-only
+            // route guards (writeGate.ts). Checked before the concurrency guard, which reads the file.
+            if (
+                requestChannel(req) !== 'owner' &&
+                (await agentWriteRefused(req, path))
+            )
+                return error('forbidden', 403)
             if (baseText !== undefined) {
                 const onDisk = await readNoteOrEmpty(cfg.vault, path)
                 if (onDisk !== baseText) {

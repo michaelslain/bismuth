@@ -33,7 +33,8 @@ A key with no handler returns `404` with the body `not found`.
 The WebSocket upgrades `GET /chat`, `GET /ui` and `GET /terminal` are matched before the route tables.
 An `OPTIONS` request to any path returns an empty response with the CORS headers.
 
-Startup takes `--vault` (required), `--memory` (optional) and `--port` (default `4321`). A route handler runs under a 255-second idle timeout, the longest Bun allows, so slow routes such as `POST /daemon/setup` are not cut off.
+Startup takes `--vault` (required), `--memory` (optional) and `--port` (default `4321`).
+The server listens on `127.0.0.1` only, so no other device on the network can reach it; `http://localhost:<port>` still answers. A route handler runs under a 255-second idle timeout, the longest Bun allows, so slow routes such as `POST /daemon/setup` are not cut off.
 
 ### How errors look
 
@@ -93,10 +94,11 @@ Routes use four access rules. The tables below name the rule in the access colum
 | filtered | `200`, with restricted notes dropped from the result. Nothing in the response says a note was left out. |
 | path-gated | `403` with the body `forbidden` when the requested path (or its resolved path) is restricted. |
 | owner only | `403` for every non-owner request, because the route runs commands, changes credentials, deletes data or returns content with no single path to check. |
+| write-gated | `403` with the body `forbidden`, and nothing written, when the path (as given or as it resolves through symlinks) is restricted for the channel or sits in `.settings`, `.daemon/` or `.mods/`. |
 
 `GET /relay/snapshot` is the one route that redacts a field instead of refusing: it drops each subagent's `lastMessage` for non-owners.
 
-An owner-only refusal is the plain body `forbidden`, except for the opencode and free-agent routes, which answer `{"error":"forbidden"}`. `GET /tree` annotates every entry with its resolved visibility but never hides one, because a file's existence is not treated as secret. Writes are not filtered.
+An owner-only refusal is the plain body `forbidden`, except for the opencode and free-agent routes, which answer `{"error":"forbidden"}`. `GET /tree` annotates every entry with its resolved visibility but never hides one, because a file's existence is not treated as secret. `PUT /file` is the one write-gated route; the other writes are not filtered.
 
 If the server cannot determine what is restricted (an unreadable folder, a `.settings` that fails to parse), a gated route returns `500` instead of an unfiltered result.
 
@@ -107,7 +109,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /file` | `?path=` required | The file's raw text. A missing file is an empty body with `200`. | path-gated; none |
-| `PUT /file` | `{path, contents, baseText?}` | `ok`. | invalidates `path` |
+| `PUT /file` | `{path, contents, baseText?}` | `ok`. | write-gated; invalidates `path` |
 | `GET /meta` | `?path=` required | The note's parsed frontmatter object. `{}` when the file is missing. | path-gated; none |
 | `GET /tree` | none | `TreeEntry[]`: `{path, kind, icon?, visibility?, ownVisibility?, isSystemFolder?, label?}`. | open; none |
 | `GET /vault-data` | none | `Row[]`, one `{file, note}` row per note. | filtered; none |
@@ -133,6 +135,10 @@ These routes read, write and organise notes. Paths are vault-relative.
 When the body also carries `baseText`, the write proceeds only if the file still holds exactly that text.
 On a mismatch nothing is written and the response is `409` with the JSON body `{current}`, the file's text on disk, so the caller can merge.
 Without `baseText` the write is unconditional.
+
+A request without the owner token is refused `403` before anything is read or written when its path is restricted for its channel, or when it sits in `.settings`, `.daemon/` or `.mods/`, the areas the owner-only settings, daemon and mods routes guard.
+The check runs on the path as given and on where it resolves through symlinks, and it ignores case, so `.SETTINGS` and a link into `.daemon/` are refused too.
+An ordinary note stays writable without the token.
 
 A `GET /file` for `.settings` first fills in any missing defaults, so a vault that never had settings returns a seeded file instead of an empty editor.
 
@@ -762,4 +768,4 @@ With paths it fingerprints the changed notes (wikilinks, tags, icon) to decide w
 The route key set is pinned by `core/test/routes/routeTable.test.ts`, so a route moved between modules cannot appear, vanish or change method unnoticed.
 The in-process backend for mobile (`core/src/localBackend.ts`) answers the same keys without HTTP and refuses the machine-level ones, including doctor, status-bar trust and the daemon cron and process routes, with `501`; see the [mobile overview](../mobile/overview.md).
 
-Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/routes/ownerOnly.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`
+Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/routes/ownerOnly.ts`, `core/src/writeGate.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`

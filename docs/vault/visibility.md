@@ -325,6 +325,8 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   A per-boot random owner token (`core/src/ownerToken.ts`), sent as `X-Bismuth-Token`, identifies the app and CLI.
   A request without it resolves to a channel (`X-Bismuth-Channel: chat`, else `daemon`) and gets the same per-path filter as Claude's own tools.
   Content routes drop restricted rows and nodes.
+  `PUT /file` refuses to write a restricted path, or anything in `.settings`, `.daemon/` or `.mods/`, without the token.
+  The server listens on `127.0.0.1` only, so its callers are processes on this machine.
   The transcript routes `GET /chat/sessions`, `GET /chat/session-messages` and `POST /chat/search` have no per-path filter and are owner-only.
 - The token file.
   `~/.bismuth/run/<vault>.json` holds the token at mode `0600`, which does not stop an agent running as the same user.

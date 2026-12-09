@@ -507,9 +507,14 @@ test('writing a .daemon/pages/*.md page bumps dirty.tree (the DAEMON_PAGE_RE noi
         // Without the DAEMON_PAGE_RE fix, isDaemonRuntimeNoise would swallow this as .daemon/**
         // runtime churn — no tree dirty, no SSE-worthy signal (same failure mode crons/processes
         // definitions had before DAEMON_DEF_RE).
+        // The app writes a page as the owner: an agent channel may not write into .daemon/.
+        const token = readRunRecords().find(r => r.vault === vault)?.token
         await fetch(`${base}/file`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Bismuth-Token': token!,
+            },
             body: JSON.stringify({
                 path: '.daemon/pages/reply-drafts.md',
                 contents: '---\ntype: daemon-page\ntitle: Hi\n---\n\nbody',
@@ -1767,10 +1772,14 @@ test('editing settings.yaml refreshes GET /schema without restart', async () => 
         expect(before.due.type).toBe('date')
         expect(before.rating).toBeUndefined()
 
-        // Rewrite via PUT /file (the path the frontend uses) then poll the schema.
+        // Rewrite via PUT /file (the path the frontend uses, as the owner) then poll the schema.
+        const token = readRunRecords().find(r => r.vault === vault)?.token
         await fetch(`${base}/file`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Bismuth-Token': token!,
+            },
             body: JSON.stringify({
                 path: '.settings',
                 contents: 'properties:\n  rating: number\n',
