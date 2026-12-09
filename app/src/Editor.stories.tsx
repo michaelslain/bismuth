@@ -34,7 +34,7 @@ import {
     DEFAULT_CODE_SCALE,
 } from './settings'
 import { fakeTransport } from './ui/_fakeTransport'
-import { addDaysISO, todayISO } from '../../core/src/dates'
+import { addDaysISO, binKey, todayISO } from '../../core/src/dates'
 import { syntheticBaseFile } from '../../core/src/bases/types'
 import { createSignal, onCleanup, onMount, Show } from 'solid-js'
 import { ContextMenu } from './ui/ContextMenu'
@@ -3637,7 +3637,10 @@ export const DrawModeExitCancelsStroke: Story = {
 // `query` tag, the base name, the x/y/agg/bin pickers dropping into [≡]) and the stat card's
 // layout can be judged where they actually live: inside note prose.
 const SCORE_BASE_PATH = 'elo/Score History.base.jsonl'
-const SCORE_DAYS = [-2, -1, 0].map(d => addDaysISO(todayISO(), d))
+const SCORE_WEEK = binKey(todayISO(), 'week')
+const SCORE_DAYS = [-2, -1, 0]
+    .map(d => addDaysISO(todayISO(), d))
+    .map(day => (day < SCORE_WEEK ? SCORE_WEEK : day))
 const SCORE_VALUES = [10.1, 17.7, 17.7]
 const SCORE_BASE =
     '{"type":"base","view":"line","x":"date","y":"score"}\n' +
