@@ -1,27 +1,21 @@
 // app/src/appWindow.ts
 // Open a URL in a new OS window. window.open() works in a browser, but Tauri's
-// WKWebView silently swallows it — so under Tauri we create a WebviewWindow instead.
-// Both "New window" and "Open folder" go through here (the URL already carries the
-// ?api= that pins the new window to its backend).
+// WKWebView silently swallows it — so under Tauri the shell builds the window (lib.rs
+// `open_app_window`), injecting its backend and owner token. Both "New window" and
+// "Open folder" go through here (the URL already carries the ?api= that pins the new
+// window to its backend).
 import { isTauri } from './platform'
 import { pushFailureToast } from './ui/ToastHost'
-import { isMacPlatform } from './platform'
 import { withWindowId } from './windowId'
 
-// A window opened here (New window / Open folder) must match the SAME chrome as lib.rs's
-// build_main_window: on macOS an Overlay titlebar with the title hidden (App.tsx's own `.top-strip`
-// renders the wordmark + traffic-light gutter), on Windows/Linux fully undecorated with the typed
-// `[-] [+] [x]` controls. Without this, a new window got Tauri's DEFAULT chrome — a normal
-// native titlebar — stacked ABOVE the app's own top-strip, which still reserved gutter space
-// for traffic lights that were no longer there: a duplicate title bar and an offset wordmark.
 // PickResult/classifyPickResult live in their own module (pickResult.ts) — it has zero
 // `.tsx` imports, so a unit test of the pure classifier never has to load a Solid component.
 // Re-exported here so existing callers can keep importing them from "./appWindow".
 import { classifyPickResult, type PickResult } from './pickResult'
 export { classifyPickResult, type PickResult }
-import { windowChromeOptions } from './windowChrome'
 import { recordError } from './recordError'
-export { windowChromeOptions }
+import { appWindowArgs } from './appWindowArgs'
+import { apiBase } from './api'
 
 /**
  * Native OS folder picker (Tauri only). Returns a three-valued result so callers can tell a
@@ -151,43 +145,27 @@ export async function revealPath(absPath: string): Promise<boolean> {
 }
 
 /** Returns true if a window was opened (or creation was kicked off in Tauri). */
-export async function openAppWindow(
-    url: string,
-    title = 'Bismuth',
-): Promise<boolean> {
+export async function openAppWindow(url: string): Promise<boolean> {
     // Stamp a fresh per-window id so the new window persists its tabs independently. Without
     // it every window shares the one origin-wide localStorage tab blob and they mirror/clobber
     // each other (see windowId.ts). Only added if the URL doesn't already carry a `?w=`.
     url = withWindowId(url, crypto.randomUUID(), globalThis.location?.href)
     if (isTauri()) {
         try {
-            // `url` is relative (pathname + search), not an absolute tauri://localhost/… URL.
-            // Tauri's WebviewWindow treats an absolute custom-protocol URL as an external
-            // navigation rather than the app's own embedded asset, which drops the query string
-            // that pins the new window to its backend (?api=) — github issue #5. Resolving a
-            // relative url against the app's own origin keeps the query string intact.
-            const { WebviewWindow } =
-                await import('@tauri-apps/api/webviewWindow')
-            const label = `bismuth-${crypto.randomUUID()}`
-            const w = new WebviewWindow(label, {
-                url,
-                title,
-                width: 1200,
-                height: 800,
-                ...windowChromeOptions(isMacPlatform()),
-            })
-            // Creation is async; a missing capability / nav block surfaces as an error event
-            // rather than a throw — surface it instead of failing silently.
-            w.once('tauri://error', e => {
-                console.error('WebviewWindow error', e)
-                recordError('WebviewWindow error', e)
-                pushFailureToast(`Couldn't open window: ${typeof e?.payload === 'string' ? e.payload : 'see console'}`, e?.payload ?? e)
-            })
+            // Built by the shell (lib.rs `open_app_window`), never with the JS `WebviewWindow`
+            // API: only the Rust builder runs an initialization script, which is what hands the
+            // window its owner token and the app's own chrome. `url` stays relative (pathname +
+            // search) so the shell joins it onto the app's origin with the query intact.
+            const { invoke } = await import('@tauri-apps/api/core')
+            await invoke(
+                'open_app_window',
+                appWindowArgs(url, crypto.randomUUID(), apiBase()),
+            )
             return true
         } catch (e) {
-            console.error('WebviewWindow failed', e)
-            recordError('WebviewWindow failed', e)
-            return false
+            console.error('open_app_window failed', e)
+            recordError('open_app_window failed', e)
+            return false // the caller toasts
         }
     }
     return !!window.open(url, '_blank')

@@ -96,19 +96,10 @@ export const wsBase = (): string => apiBase().replace(/^http/, 'ws')
 // that could be logged, screenshotted, or pasted into a bug report — it only ever rides as a
 // header, which every transport call below attaches.
 //
-// KNOWN GAP (verified, not fixed here): this value is resolved once per WINDOW, at module load.
-// The bundled app's Tauri shell only runs its `window.__BISMUTH_OWNER_TOKEN__`-injecting
-// initialization script for the FIRST window (`build_main_window` in lib.rs) — a window opened
-// afterwards via "New window" or "Open folder" (`appWindow.ts`'s `openAppWindow`, which
-// constructs a `WebviewWindow` directly from JS) has no equivalent hook: Tauri v2's JS-side
-// `WebviewWindow` API has no per-window `initializationScript` option, only the Rust builder
-// does. So a SECOND window's requests present as the (filtered) "daemon" channel, and the owner
-// will see hidden/chat-only notes 403 in that window specifically, even though the FIRST window
-// works correctly. Dev mode's "New window" is unaffected (VITE_OWNER_TOKEN is baked into the one
-// JS bundle every window loads), but dev's "Open folder" spawns a genuinely separate core
-// process with its OWN freshly-minted token and has the identical gap. Fixing this needs a new
-// Tauri command that builds the window in Rust (so `.initialization_script()` is reachable) —
-// out of scope for this pass; flagged here rather than silently left for someone to rediscover.
+// Every window gets it, not only the first: "New window" and "Open folder" windows are built by
+// the shell (lib.rs `open_app_window`, called from appWindow.ts), which injects the same token, and
+// an Open folder backend is spawned answering to that same token (core/src/openFolder.ts). In dev
+// every window loads the one bundle that carries VITE_OWNER_TOKEN.
 export function resolveOwnerToken(
     envToken: string | undefined,
     injected: string | undefined,

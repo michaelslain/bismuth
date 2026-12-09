@@ -95,29 +95,34 @@ export function settingsMutatingRoutes(
 ): Record<string, Handler> {
     const { mutatingHandler, cfg } = ctx
     return {
-        'POST /set-setting': mutatingHandler(
-            async req => {
-                // The single backend write path for settings.yaml: merge one value at `path`
-                // in place (preserving comments + the properties registry + unknown keys).
-                // Frontend toggles call this instead of rewriting the whole file.
-                const body = (await req.json()) as {
-                    path?: unknown
-                    value?: unknown
-                }
-                if (
-                    !Array.isArray(body.path) ||
-                    !body.path.every(s => typeof s === 'string')
-                ) {
-                    return error('bad path', 400)
-                }
-                await setSettingInFile(
-                    cfg.vault,
-                    body.path as string[],
-                    body.value,
-                )
-                return ok({ ok: true })
-            },
-            () => SETTINGS_FILE, // invalidate settings.yaml so subscribers re-hydrate
+        // Owner-only: `.settings` holds the visibility rules that decide what an agent may read,
+        // so an agent channel must never rewrite it (PUT /file refuses `.settings` the same way).
+        'POST /set-setting': ownerOnly(
+            ctx,
+            mutatingHandler(
+                async req => {
+                    // The single backend write path for settings.yaml: merge one value at `path`
+                    // in place (preserving comments + the properties registry + unknown keys).
+                    // Frontend toggles call this instead of rewriting the whole file.
+                    const body = (await req.json()) as {
+                        path?: unknown
+                        value?: unknown
+                    }
+                    if (
+                        !Array.isArray(body.path) ||
+                        !body.path.every(s => typeof s === 'string')
+                    ) {
+                        return error('bad path', 400)
+                    }
+                    await setSettingInFile(
+                        cfg.vault,
+                        body.path as string[],
+                        body.value,
+                    )
+                    return ok({ ok: true })
+                },
+                () => SETTINGS_FILE, // invalidate settings.yaml so subscribers re-hydrate
+            ),
         ),
     }
 }

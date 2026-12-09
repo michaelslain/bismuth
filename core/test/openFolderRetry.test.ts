@@ -13,6 +13,7 @@ const base = {
     memory,
     serverEntry: '/nonexistent/server.ts',
     waitMs: 2000,
+    ownerToken: 'opener-token',
 }
 
 /** A child that dies immediately — stands in for "another process took the port". */
@@ -94,5 +95,27 @@ describe('spawnVaultBackend port-collision retry', () => {
         expect(n).toBe(1)
         expect(spawned.pid).toBe(500)
         expect(spawned.vault).toBe(vault)
+    })
+
+    it("hands the child the opener's owner token, so the opening window is its owner", async () => {
+        const envs: Record<string, string | undefined>[] = []
+        await spawnVaultBackend({
+            ...base,
+            spawn: (_cmd, _cwd, env) => {
+                envs.push(env)
+                return liveChild(600)
+            },
+            probe: async () => true,
+        })
+        expect(envs).toHaveLength(1)
+        expect(envs[0]!.BISMUTH_OWNER_TOKEN).toBe('opener-token')
+        // The rest of the environment (BISMUTH_APP_PID, bundle paths) still reaches the child.
+        expect(envs[0]!.PATH).toBe(process.env.PATH)
+    })
+
+    it('refuses to spawn without an owner token', async () => {
+        await expect(
+            spawnVaultBackend({ ...base, ownerToken: '' }),
+        ).rejects.toThrow(/owner token/)
     })
 })

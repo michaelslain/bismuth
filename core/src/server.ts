@@ -482,6 +482,7 @@ export function createServer(cfg: CoreConfig) {
         readNoteOrEmpty,
         readNoteOrNull,
         requestChannel,
+        ownerToken,
         denyEntriesForRequest,
         mutatingHandler,
     }

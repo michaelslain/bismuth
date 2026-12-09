@@ -85,6 +85,10 @@ export interface SpawnOptions {
     serverEntry: string
     /** Working dir for the child (defaults to the server entry's dir). */
     cwd?: string
+    /** The owner token the child serves (`BISMUTH_OWNER_TOKEN`, see ownerToken.ts). The caller
+     *  passes its own, so the window that asked for the folder already holds the token the new
+     *  backend answers to as owner. */
+    ownerToken: string
     /** How long to wait for the child to answer /version before giving up. */
     waitMs?: number
     /** How many children to try before giving up. Each attempt gets a FRESH port, because
@@ -94,7 +98,8 @@ export interface SpawnOptions {
      *  lets us detect a child that dies before it ever becomes ready. */
     spawn?: (
         cmd: string[],
-        cwd?: string,
+        cwd: string | undefined,
+        env: Record<string, string | undefined>,
     ) => { pid: number; kill: () => void; exited?: Promise<number> }
     /** Injectable readiness probe (tests) — defaults to fetching /version. */
     probe?: (url: string) => Promise<boolean>
@@ -102,10 +107,17 @@ export interface SpawnOptions {
 
 function defaultSpawn(
     cmd: string[],
-    cwd?: string,
+    cwd: string | undefined,
+    env: Record<string, string | undefined>,
 ): { pid: number; kill: () => void; exited: Promise<number> } {
     // process.execPath is the bun binary — more robust than relying on "bun" in PATH.
-    const proc = Bun.spawn({ cmd, cwd, stdout: 'inherit', stderr: 'inherit' })
+    const proc = Bun.spawn({
+        cmd,
+        cwd,
+        env,
+        stdout: 'inherit',
+        stderr: 'inherit',
+    })
     return { pid: proc.pid, kill: () => proc.kill(), exited: proc.exited }
 }
 
@@ -131,6 +143,11 @@ export async function spawnVaultBackend(
 ): Promise<SpawnedBackend> {
     const vault = validateVaultFolder(opts.folder)
     if (!opts.memory) throw createError('EINVAL', 'no memory dir configured')
+    if (!opts.ownerToken)
+        throw createError('EINVAL', 'no owner token for the folder backend')
+    // The child inherits this process's environment (BISMUTH_APP_PID and the bundle paths among
+    // it) with the owner token set explicitly, never left to whatever the parent was started with.
+    const env = { ...process.env, BISMUTH_OWNER_TOKEN: opts.ownerToken }
     const spawn = opts.spawn ?? defaultSpawn
     const probe = opts.probe ?? defaultProbe
     const attempts = Math.max(1, opts.attempts ?? 3)
@@ -155,6 +172,7 @@ export async function spawnVaultBackend(
         const child = spawn(
             coreLaunchArgv(opts.serverEntry, vault, opts.memory, port),
             cwd,
+            env,
         )
 
         let exitCode: number | null = null

@@ -126,7 +126,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `POST /delete-property` | `{path, key}` | `ok`. `404 note not found`. | invalidates `path` |
 | `POST /set-properties` | `{writes: [{path, key, value}]}` | `{skipped: string[]}`: paths that did not exist. | invalidates every written path |
 | `POST /backup` | none | `{scheduled: true}`. | none |
-| `POST /open-folder` | `{folder, memory?}` | `{url, vault}` of a new core for that folder. `400` when no memory directory is configured. | none |
+| `POST /open-folder` | `{folder, memory?}` | `{url, vault}` of a new core for that folder, which answers to the same owner token. `400` when no memory directory is configured. | owner only; none |
 | `POST /list-dir` | `{path?, only?: "dir"\|"file"}` | `{entries: [{path, kind}]}` for a partial filesystem path, used for path-valued settings. | none |
 
 ### PUT /file and the `baseText` guard
@@ -342,7 +342,7 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | `GET /schema` | none | The property registry from `.settings`. | open; none |
 | `GET /property-schemas` | none | `{properties, schemas, folderSchemas}`: the registry over the built-ins, the named schemas, and each bound folder's schema names. | open; none |
 | `GET /status-bar` | none | `{segments}` from the `statusBar:` setting. | owner only; none |
-| `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. | invalidates `.settings` |
+| `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. | owner only; invalidates `.settings` |
 | `POST /folder-icon` | `{path, icon?}` | `ok`. An empty or null `icon` clears it. | invalidates `.settings` |
 | `POST /folder-visibility` | `{path, visibility?}` | `ok`. | invalidates `.settings` |
 | `POST /status-bar/trust` | `{command}` | `{ok: true}` | owner only; none |

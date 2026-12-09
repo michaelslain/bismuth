@@ -51,6 +51,7 @@ describe('spawnVaultBackend', () => {
                 folder: missing(),
                 memory: tmp(),
                 serverEntry: 'server.ts',
+                ownerToken: 't',
                 spawn: () => {
                     spawned = true
                     return { pid: 1, kill() {} }
@@ -67,6 +68,7 @@ describe('spawnVaultBackend', () => {
                 folder: tmp(),
                 memory: '',
                 serverEntry: 'server.ts',
+                ownerToken: 't',
                 spawn: () => ({ pid: 1, kill() {} }),
                 probe: async () => true,
             }),
@@ -79,6 +81,7 @@ describe('spawnVaultBackend', () => {
             folder: dir,
             memory: dir,
             serverEntry: 'server.ts',
+            ownerToken: 't',
             spawn: () => ({ pid: 42, kill() {} }),
             probe: async () => true,
         })
@@ -94,6 +97,7 @@ describe('spawnVaultBackend', () => {
             folder: dir,
             memory: dir,
             serverEntry: '/abs/server.ts',
+            ownerToken: 't',
             spawn: c => {
                 cmd = c
                 return { pid: 1, kill() {} }
@@ -114,6 +118,7 @@ describe('spawnVaultBackend', () => {
             folder: dir,
             memory: dir,
             serverEntry: '/abs/server.ts',
+            ownerToken: 't',
             cwd: '/no/such/$bunfs/root', // virtual path that doesn't exist on disk
             spawn: (_c, c) => {
                 passedCwd = c
@@ -131,6 +136,7 @@ describe('spawnVaultBackend', () => {
             folder: dir,
             memory: dir,
             serverEntry: '/abs/server.ts',
+            ownerToken: 't',
             cwd: dir, // a real directory
             spawn: (_c, c) => {
                 passedCwd = c
@@ -150,6 +156,7 @@ describe('spawnVaultBackend', () => {
                 folder: dir,
                 memory: dir,
                 serverEntry: 'server.ts',
+                ownerToken: 't',
                 waitMs: 5000, // long timeout — the early-exit detection should beat it
                 attempts: 1, // pin the single-attempt give-up path; multi-attempt retry is covered
                 // separately by openFolderRetry.test.ts, and would otherwise let this case pass
@@ -173,6 +180,7 @@ describe('spawnVaultBackend', () => {
                 folder: dir,
                 memory: dir,
                 serverEntry: 'server.ts',
+                ownerToken: 't',
                 waitMs: 250,
                 spawn: () => ({
                     pid: 7,

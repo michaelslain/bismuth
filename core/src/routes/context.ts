@@ -42,6 +42,9 @@ export type RouteContext = {
     readNoteOrEmpty: (vault: string, path: string) => Promise<string>
     readNoteOrNull: (vault: string, path: string) => Promise<string | null>
     requestChannel: (req: Request) => RequestChannel
+    /** This boot's owner token. Only POST /open-folder reads it, to hand the same token to the
+     *  sibling backend it spawns (openFolder.ts). */
+    ownerToken: string
     denyEntriesForRequest: (req: Request) => Promise<DenyEntry[]>
     mutatingHandler: (
         run: (req: Request, url: URL) => Promise<Response> | Response,

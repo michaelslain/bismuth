@@ -575,35 +575,10 @@ fn start_backend(app: &tauri::AppHandle, vault: &str, memory: &str) -> Option<(u
 // `window.__BISMUTH_FIRST_RUN__`, telling index.tsx to render the intro instead of App (there's
 // no backend yet — the intro's CTA picks the vault and relaunches).
 fn build_main_window(app: &tauri::AppHandle, injected: Option<(String, String, String)>, first_run: bool, has_vault: bool) -> tauri::Result<()> {
-    // NOTE: we intentionally KEEP Tauri v2's native file drag-drop handler ENABLED (its default).
-    // It is the ONLY source of a dragged OS file's REAL absolute path — a browser/webview `drop`
-    // DataTransfer exposes only a basename. The frontend's nativeDrop.ts subscribes to it and
-    // re-broadcasts dropped paths + cursor position as a `bismuth-native-drag` DOM event, which the
-    // terminal (insert the real path at the prompt, B20) and the editor (embed the real file) handle
-    // by hit-testing the cursor against their own element. Internal drags are POINTER drags
-    // (`app/src/dnd/viewDrag.ts`) or block-reorder drags, never OS file drops, so they keep working
-    // untouched.
-    let mut builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
-        .title("Bismuth")
-        .inner_size(1200.0, 800.0);
-    // Custom chrome for the ASCII redesign's 40px top strip (bismuth-design/ascii/README.md "App
-    // shell" §1): macOS keeps its native traffic lights but floats them over the strip (an
-    // Overlay titlebar with no native title text — App.tsx's `.top-strip` renders its own
-    // "bismuth" wordmark underneath and marks itself `data-tauri-drag-region`); Windows/Linux
-    // run fully undecorated instead, and the frontend renders typed `[-] [+] [x]` controls
-    // wired to the Tauri window API (getCurrentWindow().minimize/toggleMaximize/close).
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        builder = builder.decorations(false);
-    }
+    let mut builder = app_window_builder(app, "main", tauri::WebviewUrl::default());
     let mut script = String::new();
     if let Some((api, token, vault)) = injected {
-        script.push_str(&format!("window.__BISMUTH_API__={api:?};"));
-        script.push_str(&format!("window.__BISMUTH_OWNER_TOKEN__={token:?};"));
+        script.push_str(&owner_script(&api, Some(&token)));
         // The vault this window is bound to. Purely an IDENTITY for client-side caches: the
         // sidebar-tree / graph boot seeds are namespaced per vault, and they used to be keyed
         // by __BISMUTH_API__ — which is a FREE PORT picked afresh on every launch
@@ -626,6 +601,82 @@ fn build_main_window(app: &tauri::AppHandle, injected: Option<(String, String, S
     let _window = builder.build()?;
     #[cfg(target_os = "macos")]
     unlock_webview_fps(&_window);
+    Ok(())
+}
+
+// Every app window's builder: size and chrome. The main window and the windows `open_app_window`
+// opens share it, so a second window never gets Tauri's default native titlebar stacked above the
+// app's own top strip.
+fn app_window_builder<'a>(
+    app: &'a tauri::AppHandle,
+    label: &str,
+    url: tauri::WebviewUrl,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    // NOTE: we intentionally KEEP Tauri v2's native file drag-drop handler ENABLED (its default).
+    // It is the ONLY source of a dragged OS file's REAL absolute path — a browser/webview `drop`
+    // DataTransfer exposes only a basename. The frontend's nativeDrop.ts subscribes to it and
+    // re-broadcasts dropped paths + cursor position as a `bismuth-native-drag` DOM event, which the
+    // terminal (insert the real path at the prompt, B20) and the editor (embed the real file) handle
+    // by hit-testing the cursor against their own element. Internal drags are POINTER drags
+    // (`app/src/dnd/viewDrag.ts`) or block-reorder drags, never OS file drops, so they keep working
+    // untouched.
+    let mut builder = tauri::WebviewWindowBuilder::new(app, label, url)
+        .title("Bismuth")
+        .inner_size(1200.0, 800.0);
+    // Custom chrome for the 40px top strip: macOS keeps its native traffic lights but floats them
+    // over the strip (an Overlay titlebar with no native title text — App.tsx's `.top-strip`
+    // renders its own "bismuth" wordmark underneath and marks itself `data-tauri-drag-region`);
+    // Windows/Linux run fully undecorated instead, and the frontend renders typed `[-] [+] [x]`
+    // controls wired to the Tauri window API (getCurrentWindow().minimize/toggleMaximize/close).
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.decorations(false);
+    }
+    builder
+}
+
+// The initialization script that points a window at its backend and marks it as the owner
+// (core/src/ownerToken.ts): `window.__BISMUTH_API__` and `window.__BISMUTH_OWNER_TOKEN__`, set
+// before any app JS runs. No token (dev, where the shell spawned no core) injects the API only;
+// dev windows carry VITE_OWNER_TOKEN in their bundle instead (app/scripts/dev.ts).
+fn owner_script(api: &str, token: Option<&str>) -> String {
+    let mut script = format!("window.__BISMUTH_API__={api:?};");
+    if let Some(token) = token {
+        script.push_str(&format!("window.__BISMUTH_OWNER_TOKEN__={token:?};"));
+    }
+    script
+}
+
+// This boot's owner token, kept so every later window gets the one the main window got.
+// Open folder backends are spawned by core with the SAME token (core/src/openFolder.ts), so one
+// token serves a New window and an Open folder window alike. None in dev and before a backend
+// starts.
+struct OwnerToken(Mutex<Option<String>>);
+
+// New window and Open folder (app/src/appWindow.ts's `openAppWindow`). Built here rather than
+// with the JS `WebviewWindow` API because only the Rust builder can run an initialization script,
+// and without one the window sends no owner token and core treats it as an agent. `url` is the
+// app-relative path + query (`/?api=…&w=…`), which Tauri joins onto the app's own origin with the
+// query intact; `api` is the backend that query pins. The label must sit under the `bismuth-*`
+// pattern the default capability grants.
+#[tauri::command]
+fn open_app_window(app: tauri::AppHandle, label: String, url: String, api: String) -> Result<(), String> {
+    if !label.starts_with("bismuth-") {
+        return Err(format!("window label must start with bismuth-: {label}"));
+    }
+    let token = app.state::<OwnerToken>().0.lock().unwrap().clone();
+    let window = app_window_builder(&app, &label, tauri::WebviewUrl::App(url.into()))
+        .initialization_script(&owner_script(&api, token.as_deref()))
+        .build()
+        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    unlock_webview_fps(&window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
     Ok(())
 }
 
@@ -1051,7 +1102,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .manage(Backend(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![greet, quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf])
+        .manage(OwnerToken(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![greet, quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf])
         .setup(|app| {
             // One-time: carry an existing user's saved vault config across the bundle-id
             // rename. Must run before any config read below (the config dir is id-keyed).
@@ -1072,8 +1124,10 @@ pub fn run() {
                 None // intro renders standalone; no backend until the user enters a vault
             } else {
                 valid.and_then(|(vault, memory)| {
-                    start_backend(&app.handle(), &vault, &memory)
-                        .map(|(p, token)| (format!("http://localhost:{p}"), token, vault))
+                    start_backend(&app.handle(), &vault, &memory).map(|(p, token)| {
+                        app.state::<OwnerToken>().0.lock().unwrap().replace(token.clone());
+                        (format!("http://localhost:{p}"), token, vault)
+                    })
                 })
             };
             build_main_window(&app.handle(), injected, first_run, has_vault)?;

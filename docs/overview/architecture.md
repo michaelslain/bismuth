@@ -51,7 +51,7 @@ The backend listens on port 4321 by default. The app resolves the backend URL at
 3. the `VITE_API_BASE` build variable
 4. `http://localhost:4321`
 
-Requests carry an owner token in the `X-Bismuth-Token` header. The dev script and the bundled app mint one token per launch and hand it to both core and the app; without it, content routes return 403 or silently filter notes a vault marks `chat-only` or `hidden`. The CLI reads the same token from a `0600` run record under `~/.bismuth/run`, over loopback only. The [install guide](install.md) covers dev ports and the bundled app's sidecar; the [HTTP reference](../api/http-reference.md) lists every route.
+Requests carry an owner token in the `X-Bismuth-Token` header. The dev script and the bundled app mint one token per launch and hand it to both core and every app window, and a folder opened with Open folder gets a backend that answers to the same token; without it, content routes return 403 or silently filter notes a vault marks `chat-only` or `hidden`. The CLI reads the same token from a `0600` run record under `~/.bismuth/run`, over loopback only. The [install guide](install.md) covers dev ports and the bundled app's sidecar; the [HTTP reference](../api/http-reference.md) lists every route.
 
 On iPad and iOS the HTTP server cannot run, so the app runs the same core logic in-process through a swappable transport. See [Mobile](../mobile/overview.md).
 

@@ -604,7 +604,9 @@ export default function vaultRoutes(
         // frontend opens a window with `?api=<url>`. Read-only w.r.t. THIS vault (it only
         // launches a new process), so it lives in routes, not mutatingRoutes. The new
         // backend reuses this server's memory dir unless one is supplied.
-        'POST /open-folder': async (req, _url) => {
+        // Owner-only: it starts a server, and the server it starts answers to this boot's owner
+        // token, so the window that asked can open the folder as its owner.
+        'POST /open-folder': ownerOnly(ctx, async (req, _url) => {
             const { folder, memory } = (await req.json()) as {
                 folder: string
                 memory?: string
@@ -615,11 +617,14 @@ export default function vaultRoutes(
             const spawned = await spawnVaultBackend({
                 folder,
                 memory: mem,
-                serverEntry: import.meta.path,
-                cwd: import.meta.dir,
+                // The server's own entry, not this module: in dev the child is `bun run <entry>`
+                // (a compiled binary re-execs itself and ignores it, openFolder.ts).
+                serverEntry: join(import.meta.dir, '..', 'server.ts'),
+                cwd: join(import.meta.dir, '..'),
+                ownerToken: ctx.ownerToken,
             })
             return ok({ url: spawned.url, vault: spawned.vault })
-        },
+        }),
 
         // Vault full-text search (Omnisearch-style ranking). Read-only despite POST
         // (the body carries the query + toggles), so it lives in routes, not mutatingRoutes.

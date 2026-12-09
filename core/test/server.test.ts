@@ -2149,6 +2149,37 @@ test('POST /rows notes source serves cached vault rows that a file edit invalida
     }
 }, 20000) // until()'s own timeout (15000) must fire before Bun's per-test one does
 
+/** JSON headers carrying the owner token of the server running on `vault` (its run record). */
+const ownerJsonHeaders = (vault: string) => ({
+    'Content-Type': 'application/json',
+    'X-Bismuth-Token': readRunRecords().find(r => r.vault === vault)?.token ?? '',
+})
+
+test('POST /set-setting and POST /open-folder refuse a request without the owner token', async () => {
+    const { vault } = await makeSampleVault()
+    await writeNote(vault, '.settings', 'appearance:\n  theme: ink\n')
+    const server = createServer({ vault, port: 0 })
+    const base = `http://localhost:${server.port}`
+    try {
+        const post = (path: string, body: unknown) =>
+            fetch(`${base}${path}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+        const set = await post('/set-setting', {
+            path: ['appearance', 'theme'],
+            value: 'light',
+        })
+        expect(set.status).toBe(403)
+        expect(await readNote(vault, '.settings')).toContain('theme: ink')
+        const open = await post('/open-folder', { folder: vault })
+        expect(open.status).toBe(403)
+    } finally {
+        server.stop(true)
+    }
+})
+
 test('POST /set-setting merges one key and preserves the rest of settings.yaml', async () => {
     const { vault } = await makeSampleVault()
     // Seed a settings.yaml with a comment + a custom key + the properties registry.
@@ -2162,7 +2193,7 @@ test('POST /set-setting merges one key and preserves the rest of settings.yaml',
     try {
         const res = await fetch(`${base}/set-setting`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: ownerJsonHeaders(vault),
             body: JSON.stringify({
                 path: ['appearance', 'uiFont'],
                 value: 'Monaspace Neon',
@@ -2190,7 +2221,7 @@ test('POST /set-setting rejects a non-array path with 400', async () => {
     try {
         const res = await fetch(`${base}/set-setting`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: ownerJsonHeaders(vault),
             body: JSON.stringify({ path: 'appearance.theme', value: 'light' }),
         })
         expect(res.status).toBe(400)
@@ -2414,7 +2445,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
         const requests = [
             fetch(`${base}/set-setting`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
                     path: ['appearance', 'theme'],
                     value: 'cathode',
@@ -2422,7 +2453,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
             }),
             fetch(`${base}/set-setting`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
                     path: ['appearance', 'uiFont'],
                     value: 'Monaspace Neon',
@@ -2430,7 +2461,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
             }),
             fetch(`${base}/set-setting`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
                     path: ['graph', 'nodeSize'],
                     value: 10,
