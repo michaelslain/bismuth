@@ -10,7 +10,7 @@
 // `pools` writes `<out>/pools.jsonl` in the shape of bench/searchReplay.ts, so `searchReplay.ts rerank` and
 // `score` run on it unchanged; folds group the written cases by page and the real ones by session. Docs
 // are public, so only the real prompts are private: keep `--out` out of the repo.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, appendFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Glob } from 'bun'

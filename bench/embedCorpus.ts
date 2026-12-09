@@ -150,6 +150,8 @@ type Kept = { doc: Omit<CorpusDoc, 'text'>; texts: string[] }
 function reader(name: string, seed: number, seenText: Set<string>) {
     const venv = process.env.BISMUTH_FT_VENV ?? join(homedir(), '.cache', 'bismuth-finetune', 'venv')
     const proc = Bun.spawn([join(venv, 'bin', 'python'), '-I', join(import.meta.dir, 'embedCorpus.py'), '--source', name, '--dataset', DATASETS[name]!, '--seed', String(seed), '--fraction', String(FRACTION[name] ?? 1)], { stdout: 'pipe', stderr: 'inherit' })
+    let seen = 0
+    let killed = false
     const lines = (async function* () {
         const dec = new TextDecoder()
         let buf = ''
@@ -166,8 +168,6 @@ function reader(name: string, seed: number, seenText: Set<string>) {
         const code = await proc.exited
         if (code !== 0 && !killed) throw new Error(`embedCorpus.py --source ${name} exited ${code} after ${seen} documents`)
     })()
-    let seen = 0
-    let killed = false
     const ids = new Set<string>()
     return {
         kill: () => {

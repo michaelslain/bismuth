@@ -51,7 +51,7 @@ bun install                     # repo root, all workspaces
 cd app && bun run dev:browser   # core on :4321 + Vite on :1420, on a generated .dev-vault/
 cd app && bun run dev:app       # the same + the Tauri window, in one process group
 cd app && bun run storybook     # :6006, the visual-verification surface
-bun run typecheck               # tsc per workspace
+bun run typecheck               # tsc per workspace + scripts/, bench/, services/
 bun test core                   # one workspace; pass an exact file path for one file
 bun run gate                    # what pre-commit runs: typecheck + the fast tests the change can reach
 bun run gate:tree               # typecheck + fast tests for HEAD's tree, skipped once it passed: verify a merge

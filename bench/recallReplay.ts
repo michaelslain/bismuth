@@ -395,13 +395,13 @@ const summary = {
     },
     precision: {
         all: precisionOf(lab.map(r => ({ ...r, injected: r.injected.filter(k => sectionOf(k) !== 'chats') }))),
-        ...Object.fromEntries(SECTIONS.map(sec => [sec, precisionOf(lab, sec)])),
+        ...(Object.fromEntries(SECTIONS.map(sec => [sec, precisionOf(lab, sec)])) as Record<Section, ReturnType<typeof precisionOf>>),
     },
     judge: judge
         ? {
               errors: judgeErrors,
               all: junkStats(verdictsOf(rows)),
-              ...Object.fromEntries(SECTIONS.map(sec => [sec, junkStats(verdictsOf(rows, sec))])),
+              ...(Object.fromEntries(SECTIONS.map(sec => [sec, junkStats(verdictsOf(rows, sec))])) as Record<Section, ReturnType<typeof junkStats>>),
               digest: junkStats(rows.flatMap(r => (r.verdicts.digest === 'relevant' || r.verdicts.digest === 'irrelevant' ? [r.verdicts.digest] : []))),
               quietJunkCases: rows.filter(r => r.set === 'quiet' && r.items.length > 0 && !r.items.some(i => r.verdicts[i.key] === 'relevant')).length,
           }

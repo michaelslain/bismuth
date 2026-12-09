@@ -24,7 +24,7 @@
 // case writes the full before/after transcripts (JSON) under .claude/run/chat-sleep-resume/ and fails when
 // any user message or assistant reply from before the drop is missing after it.
 import { spawn, type Subprocess } from 'bun'
-import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchChrome, type Cdp } from './chromeSession'
 import { arg } from './args'
@@ -43,7 +43,6 @@ const SLOW_MS = 500 // a 20 s reply: still streaming when the socket has been do
 const TOKEN = 'bench-owner-token'
 
 const procs: Subprocess[] = []
-const log = (s: string) => console.error(`[bench] ${s}`)
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** Poll `f` until it returns truthy, or throw naming `what` once `ms` has passed. */

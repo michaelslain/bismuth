@@ -15,7 +15,7 @@ import { composeBrain, invalidateBrain } from '../core/src/brain'
 import { createRecallService } from '../core/src/memoryRecall'
 import { buildVaultMap, formatVaultMap } from '../core/src/vaultMap'
 import { buildDenyPaths } from '../core/src/visibility'
-import { applyBrainReport, resolveBrainReport } from '../daemon/src/daemon/brainReport'
+import { resolveBrainAgenda, substituteBrainReport } from '../daemon/src/daemon/brainReport'
 import { buildCronPrompt, loadCronJobs } from '../daemon/src/daemon/cron'
 import { DEFAULT_CRONS } from '../daemon/src/daemon/defaultCrons'
 import { CHANGED_SINCE_PLACEHOLDER, applyIncrementalPlaceholder } from '../daemon/src/daemon/incrementalCron'
@@ -186,12 +186,12 @@ async function main(): Promise<void> {
             const job = (await loadCronJobs(ctx)).find(j => j.name === 'dream')
             if (!job) check(5, 'stock dream prompt has no unresolved placeholders', false, 'stock dream did not parse')
             else {
-                const withReport = await applyBrainReport(ctx, job.prompt)
+                const report = (await resolveBrainAgenda(ctx)).text
+                const withReport = substituteBrainReport(job.prompt, report)
                 const resolved = applyIncrementalPlaceholder(withReport, `Vault notes changed since 2026-01-01:\n- example.md`)
                 const prompt = buildCronPrompt({ jobName: job.name, body: resolved, memoryDir, notify: job.notify })
                 const left = ['{{brainReport}}', CHANGED_SINCE_PLACEHOLDER].filter(p => prompt.includes(p))
                 const hadBoth = job.prompt.includes('{{brainReport}}') && job.prompt.includes(CHANGED_SINCE_PLACEHOLDER)
-                const report = await resolveBrainReport(ctx)
                 const unavailable = report.startsWith('brain report unavailable')
                 check(
                     5,

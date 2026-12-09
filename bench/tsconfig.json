@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // pdf-lib and @napi-rs/canvas are core's dependencies, which bench tools load through core
+    // at run time (createRequire from core/package.json, or a core/node_modules path).
+    "paths": {
+      "pdf-lib": ["../core/node_modules/pdf-lib"],
+      "@napi-rs/canvas": ["../core/node_modules/@napi-rs/canvas"]
+    }
+  },
+  // core's ambient module declarations, needed by the core source bench imports.
+  "include": [".", "../core/src/*.d.ts"]
+}

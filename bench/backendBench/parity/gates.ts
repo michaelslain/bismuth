@@ -43,7 +43,7 @@ export function watchedModel(target: BenchTarget): Applies {
 
 /** The models a switch can safely pick: opencode on a mock also lists the machine's own models,
  *  and one of those would reach a real provider; every other backend sends any name to the mock. */
-export const switchableModels = (t: BenchTarget, all: { value: string }[]) =>
+export const switchableModels = <M extends { value: string }>(t: BenchTarget, all: M[]): M[] =>
     t.backend === 'opencode' && t.source.kind === 'mock'
         ? all.filter(m => m.value.startsWith('mock/'))
         : all

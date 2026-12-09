@@ -94,7 +94,7 @@ export function referencesBlock(paths: string[], byPath: Map<string, string>, va
         .filter(p => byPath.has(p))
         .map((p, i) => {
             const text = byPath.get(p)!
-            return { kind: 'note' as const, id: p, score: 1 - i * 0.001, excerpt: text.replace(/\s+/g, ' ').trim(), title: titleOf(text) }
+            return { kind: 'note' as const, id: p, score: 1 - i * 0.001, excerpt: text.replace(/\s+/g, ' ').trim(), title: titleOf(text), hash: '' }
         })
     const packed = packSources(hits, 'prompt', 1_000_000, vaultDir)
     return { text: packed.text, given: packed.injected.map(h => h.id) }

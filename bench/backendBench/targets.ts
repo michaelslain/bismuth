@@ -148,7 +148,7 @@ const cleanStateDirs = (home: string) => ({
  *  `moveOpenclawGateway`. */
 export function freePort(): number {
     const srv = Bun.serve({ port: 0, fetch: () => new Response('') })
-    const port = srv.port
+    const port = srv.port!
     srv.stop(true)
     return port
 }

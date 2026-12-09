@@ -52,6 +52,8 @@ import {
     type Selection,
 } from './testGraph'
 
+/** Every directory the typecheck runs `tsc` in: the workspaces, plus the root tooling folders
+ *  (`scripts`, `bench`, `services`), which no workspace's tsconfig reaches. */
 export const WORKSPACES = [
     'core',
     'app',
@@ -60,6 +62,9 @@ export const WORKSPACES = [
     'relay',
     'memory',
     'daemon',
+    'scripts',
+    'bench',
+    'services',
 ] as const
 
 const CODE_CHANGE = /\.(ts|tsx|js|jsx|mjs|cjs|json|css)$/

@@ -325,7 +325,7 @@ describe('selection to summary, with fake runners', () => {
     })
     const cases = [mkCase(1, 's1', false), mkCase(2, 's1', false), mkCase(3, 's2', false), mkCase(4, 's2', true), mkCase(5, 's3', true)]
     const usage = { input_tokens: 10, output_tokens: 5 }
-    const run = (answer: string, tools: RunResult['tools']): RunResult => ({ status: 'ok', answer, toolCalls: tools.length, turns: 2, tools, denied: 0, denials: [], usage, tokens: 100, tokensAll: 120, costUsd: 0, durationMs: 5, model: 'fake' })
+    const run = (answer: string, tools: RunResult['tools']): RunResult => ({ status: 'ok', answer, toolCalls: tools.length, turns: 2, tools, denied: 0, denials: [], usage, tokens: 100, tokensAll: 120, costUsd: 0, durationMs: 5, model: 'fake', searches: 0, searchFallbacks: 0 })
     const calls = { agent: 0, ask: 0 }
     const runner: Runner = {
         async agent(c) {

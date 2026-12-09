@@ -101,7 +101,7 @@ export async function runBasesPerfBench(
     })
     const viewStart = performance.now()
     for (let i = 0; i < VIEW_LOOP_COUNT; i++) {
-        runView(calendarConfig, calendarRows, 0)
+        runView(calendarConfig, calendarRows)
     }
     results.push({
         label: `runView x${VIEW_LOOP_COUNT} (calendar base, same resolved rows)`,

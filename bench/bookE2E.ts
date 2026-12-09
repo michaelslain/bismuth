@@ -239,8 +239,6 @@ async function main() {
     // ── 7: text mode ──
     const clickBtn = (label: string) =>
         ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute('aria-label') === ${JSON.stringify(label)}); if (!b || b.disabled) return false; b.click(); return true })()`)
-    const pngFile = uniq.find(n => n.endsWith('.png')) ?? uniq[0]
-    const rel = pngFile.replace(/^\/+/, '')
     await guard('7 text mode', async () => {
         const clicked = await showView('text')
         const spread = await waitFor(() => ev(`${FLOWS}.some(f => f.querySelector('span[data-from]'))`), 15_000)
@@ -326,7 +324,7 @@ async function main() {
         const mdsNow = async () => ['attachments/one.png.md', 'attachments/two.png.md'].map(f => sidecar(f))
         const changed = await waitFor(async () => { const n = await mdsNow(); return n.some((t, i) => t !== mdBefore[i]) ? n : null }, 12_000)
         const mds = changed ?? (await mdsNow())
-        step('9b transcript gains marks under the box (mac vision)', !!changed, 'marks before/after: ' + mdBefore.map(t => (t.match(/==/g) ?? []).length).join(',') + ' -> ' + mds.map(t => (t.match(/==/g) ?? []).length).join(','))
+        step('9b transcript gains marks under the box (mac vision)', !!changed, 'marks before/after: ' + mdBefore.map(t => (t.match(/==/g) ?? []).length).join(',') + ' -> ' + mds.map((t: string) => (t.match(/==/g) ?? []).length).join(','))
         await clickBtn('highlight') // disarm
     })
 

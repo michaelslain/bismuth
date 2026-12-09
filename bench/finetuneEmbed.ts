@@ -24,7 +24,7 @@
 // <out>/tuned` then reports the held-out difference. `recall` does the same for three
 // `bench/recallReplay.ts --out` runs (each with `BISMUTH_EMBED_MODEL=ft:<name>`): did recall inject a label,
 // and was one in the sources' raw top 10, with 95% intervals over sessions. `--out` holds vault text, so keep it out of the repo.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileKey } from './recallReplayCases'

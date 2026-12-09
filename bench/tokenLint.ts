@@ -166,7 +166,7 @@ const COLOR_EXEMPT_FILES = new Set<string>([])
  *  themeGuard.test.ts enforces that match already, so this tool would just re-litigate a decision
  *  already guarded elsewhere). Computed from the banners rather than hardcoded line numbers so it
  *  tracks the file if content is ever inserted above it. */
-const COLOR_EXEMPT_RANGES: Record<string, Array<[number, number]>> = (() => {
+const COLOR_EXEMPT_RANGES = ((): Record<string, Array<[number, number]>> => {
     const rel = 'global.css'
     let raw: string
     try {

@@ -277,7 +277,7 @@ describe('harness fixes from the first matrix', () => {
         expect(o.verdict).toBe('pass')
     })
     test('tool-bismuth: allows the permission a shell tool asks', async () => {
-        let allowed: string | null = null
+        let allowed = null as string | null
         const driver = {
             frames: [],
             open: async () => {},

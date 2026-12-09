@@ -35,6 +35,8 @@
     "tokens:bless": "bun bench/tokenLint.ts --bless"
   },
   "devDependencies": {
+    "@types/bun": "1.4.2",
+    "@types/node": "^25",
     "emojilib": "^4.0.3",
     "typescript": "5.6.3",
     "unicode-emoji-json": "^0.9.0"

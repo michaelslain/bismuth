@@ -37,10 +37,16 @@ describe('paneGrid', () => {
         const g = paneGrid(['a', 'b', 'c'])
         expect(g.kind === 'split' && g.ratio).toBeCloseTo(2 / 3)
         const ids: string[] = []
-        const walk = (n: GridNode) => (ids.push(n.id), n.kind === 'split' && (walk(n.a), walk(n.b)))
+        const walk = (n: GridNode): void => {
+            ids.push(n.id)
+            if (n.kind === 'split') {
+                walk(n.a)
+                walk(n.b)
+            }
+        }
         walk(g)
         expect(new Set(ids).size).toBe(ids.length)
-        expect(firstLeafId(g)).toBe(ids.find(i => i.startsWith('l')))
+        expect(firstLeafId(g)).toBe(ids.find(i => i.startsWith('l'))!)
     })
 
     it('makes one pane a lone leaf', () => {

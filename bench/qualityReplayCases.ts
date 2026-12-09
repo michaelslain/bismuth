@@ -124,6 +124,7 @@ export function sourcesBlock(items: { cand: Cand; date?: string }[], vaultCopy: 
             excerpt: titled && nl > 0 ? cand.text.slice(nl + 1) : cand.text,
             ...(titled ? { title } : {}),
             ...(prefix === 'chat' && date ? { date } : {}),
+            hash: '', // recall's ledger reads it; packSources does not
         }
     })
     return packSources(hits, 'prompt', 1_000_000, vaultCopy).text

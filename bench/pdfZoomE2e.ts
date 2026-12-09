@@ -86,7 +86,8 @@ const zoomOn = async (content: string, ...flags: string[]): Promise<Pv> => {
 
 /** A 66-page PDF with text on every page, when the real slide deck is not on this machine. */
 async function generatePdf(path: string) {
-    const { PDFDocument, StandardFonts } = await import('pdf-lib')
+    // pdf-lib is core's dependency, not the repo root's
+    const { PDFDocument, StandardFonts } = (await import(join(ROOT, 'core/node_modules/pdf-lib'))) as typeof import('pdf-lib')
     const doc = await PDFDocument.create()
     const font = await doc.embedFont(StandardFonts.Helvetica)
     for (let i = 1; i <= PAGES; i++) {
