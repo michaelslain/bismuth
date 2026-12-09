@@ -141,7 +141,11 @@ import { decideSseReconcile } from './editor/sseReconcile'
 import { mapReaderAnchor } from './editor/readerAnchor'
 import { keepaliveSaveInit } from './editor/keepaliveSave'
 import { noteLinkClicks } from './editor/linkClicks'
-import { fitContentTheme, noteProseTheme } from './editor/noteProseTheme'
+import {
+    fitContentTheme,
+    hideTrailingBlankLineTheme,
+    noteProseTheme,
+} from './editor/noteProseTheme'
 import { cursor } from './editor/cursorTheme'
 import { recordError } from './recordError'
 
@@ -1716,6 +1720,7 @@ export function Editor(props: {
                   // A machine-owned note (a daemon page) hides its frontmatter; display only.
                   ...(props.hideFrontmatter ? [hideFrontmatter()] : []),
                   ...(props.fitContent ? [fitContentTheme] : []),
+                  ...(props.fitContent && props.readOnly ? [hideTrailingBlankLineTheme] : []),
                   notePathFacet.of(path),
                   // Note candidates so a wikilink clicked inside a table cell resolves to its real vault
                   // path and opens (#33). A getter, not a snapshot, so it never goes stale.

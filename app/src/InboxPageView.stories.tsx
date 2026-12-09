@@ -175,6 +175,29 @@ function Pane(props: { w: string; children: any }) {
 /** The reply prompt and the draft's head line must start where the body text starts (its first
  *  glyph, within 2px) — everything shares the editor's centred reading column (`--note-column`)
  *  — and the prompt must follow the draft directly, with no pinned-dock gap. */
+/** The page's buttons start under the draft's last line of text, never over it: the gap from that
+ *  line's bottom to the chips' top is the tail's own `--sp-4`, whether or not the file ends in a
+ *  newline. Measured on the last `.cm-line` that holds text (CodeMirror's own unhashed class). */
+async function assertChipsClearText(canvasElement: HTMLElement) {
+    const { textBottom, chipsTop } = await waitFor(() => {
+        const lines = [...canvasElement.querySelectorAll('.cm-content .cm-line')].filter(
+            l => l.textContent?.trim(),
+        )
+        const chip = canvasElement.querySelector(
+            '[data-testid="inbox-page-actions"] button',
+        )
+        expect(lines.length).toBeGreaterThan(0)
+        expect(chip).not.toBeNull()
+        return {
+            textBottom: lines[lines.length - 1].getBoundingClientRect().bottom,
+            chipsTop: (chip as HTMLElement).getBoundingClientRect().top,
+        }
+    })
+    const gap = chipsTop - textBottom
+    await expect(gap).toBeGreaterThanOrEqual(6)
+    await expect(gap).toBeLessThanOrEqual(12)
+}
+
 async function assertActionsAlignToText(canvasElement: HTMLElement) {
     const content = canvasElement.querySelector('.cm-content')
     const bar = canvasElement.querySelector(
@@ -257,6 +280,7 @@ export const Pending: Story = {
         const barTop = (bar as HTMLElement).getBoundingClientRect().top
         await expect(barTop).toBeGreaterThan(bodyTop)
         await assertActionsAlignToText(canvasElement)
+        await assertChipsClearText(canvasElement)
         await assertFrontmatterHidden(canvasElement)
         // The draft is read-only like every other message; it changes by replying.
         await expect(
@@ -267,6 +291,37 @@ export const Pending: Story = {
 
 /** Same as `Pending`, at a 900px pane width — the bar's content must still track the editor's
  *  centred column once it narrows, not just at the default (1280px) viewport. */
+/** A page file written WITHOUT a closing newline (an agent's Write call can leave one off): the
+ *  draft ends on its text line, and the buttons still start below it, the same gap as `Pending`. */
+const NO_CLOSING_NEWLINE_TEXT = REPLY_DRAFTS_TEXT.trimEnd()
+export const NoClosingNewline: Story = {
+    render: () => {
+        const base = pagesTransport()
+        const files = fakeTransport({
+            files: { ...PAGE_FILES, [REPLY_DRAFTS_PATH]: NO_CLOSING_NEWLINE_TEXT },
+        })
+        setTransport({
+            ...files,
+            getJson: async <T,>(path: string): Promise<T> =>
+                path === '/daemon/pages' ? base.getJson<T>(path) : files.getJson<T>(path),
+        })
+        void refreshDaemonPages()
+        return (
+            <InboxPageView
+                path={REPLY_DRAFTS_PATH}
+                initialText={NO_CLOSING_NEWLINE_TEXT}
+                onSaved={noop}
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await assertChipsClearText(canvasElement)
+    },
+}
+
 export const PendingNarrowPane: Story = {
     render: () => {
         setTransport(pagesTransport())

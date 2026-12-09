@@ -156,12 +156,12 @@ export function InboxPageView(props: {
                 />
                 <Show when={page()?.thread?.length}>
                     <InboxThread
-                        class={`${styles.column} ${styles['after-draft']}`}
+                        class={styles.column}
                         entries={page()?.thread ?? []}
                     />
                 </Show>
                 <InboxActionBar
-                    class={`${styles.column} ${styles.tail} ${page()?.thread?.length ? '' : styles['after-draft']}`}
+                    class={`${styles.column} ${styles.tail}`}
                     page={page()}
                     notOwner={notOwner()}
                     stuck={stuck()}

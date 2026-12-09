@@ -45,14 +45,16 @@ const BASE_BODY = '---\ntype: base\nviews:\n  - type: table\n---\n'
 // `refreshDaemonPages()`), not from the file's own frontmatter, so the seeded page record and
 // the file at this path have to agree.
 const DAEMON_PAGE_PATH = '.daemon/pages/reply-drafts.md'
+// As a page is on disk: the title in frontmatter, a plain body under it (no H1, which would
+// repeat the subject the view already heads the page with).
 const DAEMON_PAGE_BODY = [
     '---',
     'type: daemon-page',
+    'title: 3 reply drafts ready',
     '---',
     '',
-    '# 3 reply drafts ready',
-    '',
     'Drafted replies to 3 unread emails from the last hour. Review before sending.',
+    '',
 ].join('\n')
 
 /** No special frontmatter: reads as an ordinary note, mounted in the CodeMirror `Editor`. */

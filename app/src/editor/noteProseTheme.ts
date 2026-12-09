@@ -55,3 +55,11 @@ export const fitContentTheme = Prec.highest(
         },
     }),
 )
+
+// A read-only `fitContent` view (a daemon page's draft) shows no empty last line. A file written
+// with a closing newline ends in one, a file written without it does not, and a host that spaced
+// what follows by pulling it up over that row covered real text on the second kind. Hiding the
+// row makes both end on their last line of text, so the host spaces from there.
+export const hideTrailingBlankLineTheme = EditorView.theme({
+    '.cm-line:last-child:has(> br:only-child)': { display: 'none' },
+})
