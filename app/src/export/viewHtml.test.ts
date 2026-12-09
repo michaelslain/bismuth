@@ -37,7 +37,7 @@ function vr(
     view: Partial<ViewConfig> = {},
 ): ViewResult {
     return {
-        view: { type: 'cards', name: 'V', ...view },
+        view: { type: 'cards', ...view },
         columns,
         groups,
         summaries: {},

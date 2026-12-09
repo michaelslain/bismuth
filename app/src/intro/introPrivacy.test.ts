@@ -53,9 +53,9 @@ describe('introPrivacy', () => {
         const writes = privacyWrites(DEFAULT_PRIVACY)
         expect(writes).toEqual(
             PRIVACY_OPTIONS.map(o =>
-                o.cron
-                    ? { cron: o.cron, value: DEFAULT_PRIVACY[o.id] }
-                    : { path: o.path, value: DEFAULT_PRIVACY[o.id] },
+                o.cron === undefined
+                    ? { path: o.path, value: DEFAULT_PRIVACY[o.id] }
+                    : { cron: o.cron, value: DEFAULT_PRIVACY[o.id] },
             ),
         )
         expect(writes).toContainEqual({ cron: 'dream', value: false })

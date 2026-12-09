@@ -49,6 +49,7 @@ const stub: Transport = {
     },
     writeFileChecked: () => Promise.reject(new Error('not stubbed')),
     uploadAsset: () => Promise.reject(new Error('not stubbed')),
+    fetchAsset: () => Promise.reject(new Error('not stubbed')),
     convertHeic: () => Promise.reject(new Error('not stubbed')),
     stageTmpFile: () => Promise.reject(new Error('not stubbed')),
     assetUrl: (t: string) => t,

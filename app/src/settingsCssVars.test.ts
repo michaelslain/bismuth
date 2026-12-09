@@ -153,31 +153,31 @@ describe('light themes read their own explicit ASCII scope values, not a derived
     })
 
     it("text on a solid accent fill uses each theme's own explicit on-accent token", () => {
-        expect(lightVars['--on-accent']).toBe(t.onAccent)
-        expect(darkVars['--on-accent']).toBe(THEMES.ink.onAccent)
+        expect(lightVars['--on-accent']).toBe(t.onAccent!)
+        expect(darkVars['--on-accent']).toBe(THEMES.ink.onAccent!)
     })
 
     it("the rail is the theme's explicit --rail value, not a derived mix", () => {
-        expect(lightVars['--rail']).toBe(t.rail)
+        expect(lightVars['--rail']).toBe(t.rail!)
         expect(lightVars['--rail']).not.toBe(lightVars['--bg'])
     })
 
     it("the modal scrim uses the theme's explicit scrimBg token", () => {
-        expect(lightVars['--scrim-bg']).toBe(t.scrimBg)
-        expect(darkVars['--scrim-bg']).toBe(THEMES.ink.scrimBg)
+        expect(lightVars['--scrim-bg']).toBe(t.scrimBg!)
+        expect(darkVars['--scrim-bg']).toBe(THEMES.ink.scrimBg!)
     })
 
     it("category swatches use the theme's own explicit category tokens on both light and dark", () => {
         // Preset category swatches read the theme's explicit categoryX field so a category that
         // stores one of these tokens auto-recolors when the theme changes (only custom hex stays fixed).
-        expect(lightVars['--green']).toBe(t.categoryGreen)
-        expect(lightVars['--gold']).toBe(t.categoryGold)
-        expect(lightVars['--rose']).toBe(t.categoryRose)
+        expect(lightVars['--green']).toBe(t.categoryGreen!)
+        expect(lightVars['--gold']).toBe(t.categoryGold!)
+        expect(lightVars['--rose']).toBe(t.categoryRose!)
         // Dark tracks its own theme's explicit tokens the same way.
         const td = THEMES.ink
-        expect(darkVars['--green']).toBe(td.categoryGreen)
-        expect(darkVars['--gold']).toBe(td.categoryGold)
-        expect(darkVars['--rose']).toBe(td.categoryRose)
+        expect(darkVars['--green']).toBe(td.categoryGreen!)
+        expect(darkVars['--gold']).toBe(td.categoryGold!)
+        expect(darkVars['--rose']).toBe(td.categoryRose!)
     })
 })
 

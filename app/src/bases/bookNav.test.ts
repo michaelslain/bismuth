@@ -4,7 +4,6 @@ import {
     sectionTitle,
     pageCountsKnown,
     PAGE_MIN_W,
-    TEXT_PAGE_ASPECT,
     clampAspect,
     fitBook,
     readoutFor,
@@ -73,7 +72,7 @@ describe('retargetLeaf', () => {
 describe('stepFromKey', () => {
     const bindings = { next: 'ArrowRight', prev: 'ArrowLeft' }
     // an injected matcher stands in for matchesKeybinding
-    const match = (e: { key: string }, setting: string) => e.key === setting
+    const match = (e: { key: string }, setting: string | undefined) => e.key === setting
 
     test('maps the next and prev bindings to +1 and -1', () => {
         expect(stepFromKey({ key: 'ArrowRight' }, bindings, match)).toBe(1)

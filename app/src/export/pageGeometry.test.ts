@@ -410,7 +410,7 @@ const BORDER: [number, number, number] = [120, 120, 120]
 const FILL: [number, number, number] = [30, 30, 200]
 
 /** An entirely blank row: every pixel == bg. */
-function blankRow(x: number): [number, number, number] {
+function blankRow(): [number, number, number] {
     return BG
 }
 
@@ -422,7 +422,7 @@ function textRow(x: number): [number, number, number] {
 }
 
 /** A full-width rule: every pixel painted the same non-bg colour, e.g. a table border or <hr>. */
-function ruleRow(x: number): [number, number, number] {
+function ruleRow(): [number, number, number] {
     return BORDER
 }
 
@@ -437,7 +437,7 @@ function borderedRow(x: number): [number, number, number] {
 /** A uniform non-bg fill spanning the whole row — a code block's `p.head` padding, or a callout
  *  background. Every pixel matches every other pixel (uniform), and every pixel differs from bg
  *  (full), simultaneously — this is the shape that makes "uniform" deliberately not "blank". */
-function fillRow(x: number): [number, number, number] {
+function fillRow(): [number, number, number] {
     return FILL
 }
 

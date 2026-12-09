@@ -414,8 +414,9 @@ describe('#41 tags in table cells', () => {
 describe('#43 right-click does not word-select', () => {
     // End the right-button gesture the way a real click does, so the widget's onEnd runs finalize
     // and removes the document-level selectstart guard (no cross-test leak on the shared document).
-    const endGesture = (): void =>
+    const endGesture = (): void => {
         document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    }
 
     test('right mousedown on a cell is prevented (suppresses native word-select) and keeps a selection', () => {
         const view = mount('| A | B |\n| - | - |\n| hello world | y |')
@@ -1356,7 +1357,7 @@ describe('#49 gallery-open defers the cell blur teardown', () => {
 // the live table DOM (no widget rebuild). Driven here through the real shift-select + context-menu
 // path, asserting on the rendered colspan/rowspan the user sees.
 describe('#71 merge/unmerge participates in undo history', () => {
-    const shiftClick = (cell: HTMLElement): void =>
+    const shiftClick = (cell: HTMLElement): void => {
         cell.dispatchEvent(
             new MouseEvent('mousedown', {
                 button: 0,
@@ -1365,6 +1366,7 @@ describe('#71 merge/unmerge participates in undo history', () => {
                 cancelable: true,
             }),
         )
+    }
 
     test('merge a 2×2 block, Cmd+Z unmerges to the exact prior state, Cmd+Shift+Z re-merges', () => {
         const view = mount(

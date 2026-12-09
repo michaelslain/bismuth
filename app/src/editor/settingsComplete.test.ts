@@ -65,7 +65,10 @@ describe('docInfo', () => {
 })
 
 import { EditorState } from '@codemirror/state'
-import { CompletionContext } from '@codemirror/autocomplete'
+import {
+    CompletionContext,
+    type CompletionResult,
+} from '@codemirror/autocomplete'
 import {
     settingsCompletionSource,
     rankPaths,
@@ -83,16 +86,27 @@ const TEST_TREE: VaultPath[] = [
     { path: 'welcome.md', kind: 'file' },
 ]
 
+// The sources under test answer synchronously; a promise here would be a test bug.
+function sync(
+    res: CompletionResult | Promise<CompletionResult | null> | null,
+): CompletionResult | null {
+    if (res instanceof Promise) throw new Error('source returned a promise')
+    return res
+}
+
 /** Drive the completion source at the end of `doc` (cursor at the last char). */
 function complete(doc: string, explicit = true) {
     const state = EditorState.create({ doc })
     const ctx = new CompletionContext(state, doc.length, explicit)
-    return settingsCompletionSource(
-        () => SETTINGS_SCHEMA,
-        () => ['FilePlus', 'FolderPlus', 'Bug', 'Settings'],
-        () => ['Templates/Journal.md', 'Templates/Meeting.md'],
-        () => TEST_TREE,
-    )(ctx)
+    return sync(
+        settingsCompletionSource(
+            () => SETTINGS_SCHEMA,
+            () => ['FilePlus', 'FolderPlus', 'Bug', 'Settings'],
+            () => ['Templates/Journal.md', 'Templates/Meeting.md'],
+            () => TEST_TREE,
+            async () => [],
+        )(ctx),
+    )
 }
 
 describe('settings completion inside a toolbar list item', () => {

@@ -218,7 +218,7 @@ describe('scaleToSpacing — pure rescale (neighbour ranks preserved)', () => {
 
     it('never mutates the input array', () => {
         const cloud = spiralCloud(30, 5)
-        const snapshot = cloud.map(p => [...p])
+        const snapshot = cloud.map((p): Vec3 => [p[0], p[1], p[2]])
         scaleToSpacing(cloud, 100)
         expect(cloud).toEqual(snapshot)
     })

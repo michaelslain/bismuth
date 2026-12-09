@@ -25,7 +25,7 @@ describe('nearestEdge', () => {
             [50, 8],
             [50, 92],
         ] as const) {
-            expect(nearestEdge(R, x, y)).toBe(dropZoneForPoint(R, x, y))
+            expect(dropZoneForPoint(R, x, y)).toBe(nearestEdge(R, x, y))
         }
     })
 })

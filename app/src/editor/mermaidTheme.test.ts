@@ -81,6 +81,7 @@ describe('mermaidConfig', () => {
             htmlLabels: boolean
             securityLevel: string
             themeVariables: Record<string, unknown>
+            fontSize: unknown
         }
         expect(c.theme).toBe('base')
         expect(c.htmlLabels).toBe(false)
@@ -93,7 +94,7 @@ describe('mermaidConfig', () => {
         expect(v.pie1).toBe(DEFAULT_INKS.ramp[0])
         expect(v.cScale5).toBe(DEFAULT_INKS.ramp[5])
         expect(v.dropShadow).toBe('none')
-        expect((c as { fontSize: unknown }).fontSize).toBe(12)
+        expect(c.fontSize).toBe(12)
     })
 
     test('inksKey changes with any ink', () => {

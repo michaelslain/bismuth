@@ -41,8 +41,10 @@ import {
     LOD_REP_POINTS_K,
     type LodNodeInput,
 } from './lod'
-import { parseHexColor } from './bloomColor'
+import { parseHexColor, type Rgb } from './bloomColor'
 import { THEMES } from '../../../core/src/theme/tokens'
+import type { GraphData, GraphNode } from '../../../core/src/graph'
+import type { GraphConfig } from './graphRenderer'
 
 const DOM_GLOBALS = [
     'document',
@@ -418,8 +420,8 @@ interface Mounted {
 
 function mountRenderer(
     viewMode: '2d' | '3d' = '3d',
-    graph: ReturnType<typeof sampleGraph> = sampleGraph(),
-    cfgOverrides: Partial<typeof CONFIG & { showLodMasses: boolean }> = {},
+    graph: GraphData = sampleGraph(),
+    cfgOverrides: Partial<GraphConfig> = {},
 ): Mounted {
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -1230,7 +1232,7 @@ describe('Task 9 — clusterVisual wiring: community colours are RANK-based, clu
             ]),
             RAMP_FALLBACK,
         )
-        expect(r.getCommunityCentroids().get(0)!.color).toBe(expected.get(0))
+        expect(r.getCommunityCentroids().get(0)!.color).toBe(expected.get(0)!)
         r.destroy()
     })
 
@@ -4049,8 +4051,8 @@ describe('the near band draws only the neighbourhood on screen (Task 19)', () =>
         FAR_X = -600,
         OTHER_X = 600
     function localityGraph() {
-        const nodes: ReturnType<typeof sampleGraph>['nodes'] = []
-        const edges: ReturnType<typeof sampleGraph>['edges'] = []
+        const nodes: GraphNode[] = []
+        const edges: GraphData['edges'] = []
         // [prefix, centre x, member count, TOP-level community] — see the lopsided split above.
         const blobs: [string, number, number, number][] = [
             ['h', HOME_X, 6, 0],
@@ -4159,6 +4161,7 @@ describe('the near band draws only the neighbourhood on screen (Task 19)', () =>
             sx: number
             sy: number
             projValid: boolean
+            onGrid: boolean
         }[]
         colors: string[]
         memberEdgeAlpha: number
@@ -6021,7 +6024,7 @@ describe('interaction', () => {
      *     about extent — magnifies past what the grid can hold.
      */
     function lopsidedGraph() {
-        const nodes = []
+        const nodes: GraphNode[] = []
         const edges = []
         const push = (
             id: string,
@@ -6950,9 +6953,9 @@ describe("the phosphor bloom carries each cluster's own territory colour (Task 2
      *  real function against the real fallback palette, never hand-copied. */
     function expectedSlots(
         sizes: [number, number][],
-    ): Map<number, [number, number, number]> {
+    ): Map<number, Rgb> {
         const hexes = buildColorSlots(new Map(sizes), RAMP_FALLBACK)
-        const out = new Map<number, [number, number, number]>()
+        const out = new Map<number, Rgb>()
         for (const [c, hex] of hexes) out.set(c, parseHexColor(hex)!)
         return out
     }
@@ -7494,8 +7497,7 @@ describe('the animated 2D<->3D morph (modeMorph.ts)', () => {
             const x = (p3[0] - cam.tx) * cam.s,
                 y = (p3[1] - cam.ty) * cam.s,
                 z = (p3[2] - cam.tz) * cam.s
-            const x1 = x * cam.cyr + z * cam.syr,
-                z1 = -x * cam.syr + z * cam.cyr
+            const z1 = -x * cam.syr + z * cam.cyr
             const y2 = y * cam.cxr - z1 * cam.sxr,
                 z2 = y * cam.sxr + z1 * cam.cxr
             const persp = P / Math.max(1, P - (z2 + cam.dolly))
@@ -7632,8 +7634,8 @@ describe('the animated 2D<->3D morph (modeMorph.ts)', () => {
      */
     it("MINOR — the far band's bloom cloud is sized by the SAME blended scale projectEntities() placed the mass at, not the stale arrival-mode-only product", () => {
         function oneMassGraph() {
-            const nodes: ReturnType<typeof sampleGraph>['nodes'] = []
-            const edges: ReturnType<typeof sampleGraph>['edges'] = []
+            const nodes: GraphNode[] = []
+            const edges: GraphData['edges'] = []
             for (let k = 0; k < 16; k++) {
                 const a = (k / 16) * Math.PI * 2
                 nodes.push({

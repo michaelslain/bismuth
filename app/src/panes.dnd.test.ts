@@ -84,7 +84,6 @@ test('splitLeafWithNode grafts a node on side a (nodeFirst=true)', () => {
 
 test("splitLeafWithNode preserves a multi-pane subtree's internal layout", () => {
     // dragged tab is itself a split (b1 | b2); graft it whole into target a.
-    const sub = splitLeaf(makeLeaf('b1.md'), 'x', 'row') // won't match id; build manually instead
     const b = makeLeaf('b1.md')
     const subtree = splitLeaf(b, b.id, 'col').root // (b1 / b1)
     const subSplit = subtree as Split

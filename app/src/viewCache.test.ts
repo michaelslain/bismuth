@@ -71,7 +71,7 @@ test("writes under one backend's scoped key don't leak into another's read", () 
     const key = 'bismuth-tree-cache-v1'
     writeCache(scopedKey(key, 'http://localhost:4321'), { vault: 'A' })
     expect(readCache(scopedKey(key, 'http://localhost:57853'))).toBeUndefined()
-    expect(readCache(scopedKey(key, 'http://localhost:4321'))).toEqual({
+    expect(readCache<{ vault: string }>(scopedKey(key, 'http://localhost:4321'))).toEqual({
         vault: 'A',
     })
 })

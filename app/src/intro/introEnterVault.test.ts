@@ -213,6 +213,7 @@ describe('enterVault', () => {
                     attempted.push(k)
                     throw new Error('quota')
                 },
+                removeItem: () => {},
             },
         })
         expect(await enterVault(choice, deps)).toBe('opened')

@@ -55,10 +55,11 @@ test('parsePropertyOptions: comma, newline, and mixed, trims + dedupes, drops em
 })
 
 test('seedPropertyRows: empty when base has no declared list-form properties', () => {
-    expect(seedPropertyRows({ view: { type: 'table' } } as unknown as BaseConfig)).toEqual([])
+    const bare: BaseConfig = { view: { type: 'table' } }
+    expect(seedPropertyRows(bare)).toEqual([])
     // Map-form properties (no declaredProperties) — deliberately not surfaced.
     const mapForm: BaseConfig = {
-        views: [],
+        view: { type: 'table' },
         properties: { status: { hidden: true } },
     }
     expect(seedPropertyRows(mapForm)).toEqual([])
@@ -66,7 +67,7 @@ test('seedPropertyRows: empty when base has no declared list-form properties', (
 
 test('seedPropertyRows: reads declared list-form properties in order, with type carriers', () => {
     const config: BaseConfig = {
-        views: [],
+        view: { type: 'table' },
         declaredProperties: ['status', 'price'],
         properties: {
             status: {

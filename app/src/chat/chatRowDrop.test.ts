@@ -36,8 +36,7 @@ const containerChatrowBodies = (css: string): string[] => {
     const clean = stripComments(css)
     const bodies: string[] = []
     const marker = /@container\s+chatrow\b[^{]*\{/g
-    let m: RegExpExecArray | null
-    while ((m = marker.exec(clean))) {
+    while (marker.exec(clean)) {
         let depth = 1
         let i = marker.lastIndex
         const start = i

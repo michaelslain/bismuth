@@ -31,8 +31,8 @@ test('no title line falls back to the first body line', () => {
 test('draftProblem gates sending', () => {
     expect(draftProblem(EMPTY_DRAFT)).toBe('add a title')
     expect(draftProblem({ ...EMPTY_DRAFT, title: 't' })).toBe('add some feedback')
-    expect(draftProblem({ title: 't', body: 'b', contact: '' })).toBeNull()
-    expect(draftProblem({ title: 'x'.repeat(201), body: 'b', contact: '' })).toContain('title')
+    expect(draftProblem({ ...EMPTY_DRAFT, title: 't', body: 'b' })).toBeNull()
+    expect(draftProblem({ ...EMPTY_DRAFT, title: 'x'.repeat(201), body: 'b' })).toContain('title')
 })
 
 test('latestDraftIn reads the newest complete fence from assistant turns', () => {

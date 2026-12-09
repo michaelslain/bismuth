@@ -58,7 +58,7 @@ export function makeWebkitPrinter(
 export const realPrinters: PdfPrinters = {
     webkit: async (html, title) => {
         const { invoke } = await import('@tauri-apps/api/core')
-        return makeWebkitPrinter(invoke as any)(html, title)
+        return makeWebkitPrinter((cmd, args) => invoke<ArrayBuffer>(cmd, args))(html, title)
     },
     canvas: async html => (await import('./htmlToPdf')).htmlToPdf(html),
 }

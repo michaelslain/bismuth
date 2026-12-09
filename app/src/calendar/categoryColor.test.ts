@@ -59,3 +59,9 @@ test('categoryBands: full-strength hard bands, capped at MAX_BANDS, in the given
     expect(four).not.toContain(' d ')
     expect(four).toContain('b 33.3333%, b 66.6667%')
 })
+
+test('categoryOverflow: how many colours past MAX_BANDS, 0 when all fit', () => {
+    expect(categoryOverflow([])).toBe(0)
+    expect(categoryOverflow(['a', 'b', 'c'])).toBe(0)
+    expect(categoryOverflow(['a', 'b', 'c', 'd', 'e'])).toBe(2)
+})

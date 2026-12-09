@@ -1409,7 +1409,7 @@ describe('resolveStrokeIndex', () => {
             resolveStrokeIndex([{ ...a, c: 'accent' }], { index: 0, stroke: a }),
         ).toBeNull()
         expect(
-            resolveStrokeIndex([{ ...a, t: 'marker' }], { index: 0, stroke: a }),
+            resolveStrokeIndex([{ ...a, t: a.t === 'hl' ? 'pen' : 'hl' }], { index: 0, stroke: a }),
         ).toBeNull()
         expect(
             resolveStrokeIndex([{ ...a, pts: [10, 21, 180] }], {

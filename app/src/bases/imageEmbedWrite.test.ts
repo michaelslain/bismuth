@@ -53,6 +53,7 @@ describe('embedUploadsIntoValue', () => {
             value: () => '',
         })
         expect(next).toBe('![[a.png]]')
+        expect(landed).toBe(1)
     })
 
     test('no uploads leaves the value untouched', async () => {
@@ -62,6 +63,7 @@ describe('embedUploadsIntoValue', () => {
             value: () => 'keep',
         })
         expect(next).toBe('keep')
+        expect(landed).toBe(0)
     })
 
     test('appends to the value as it is AFTER the upload resolves, not before', async () => {

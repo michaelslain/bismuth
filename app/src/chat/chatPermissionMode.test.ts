@@ -18,7 +18,7 @@ describe('sanitizePermissionMode (persisted-read guard)', () => {
             'plan',
             'acceptEdits',
             'bypassPermissions',
-        ]) {
+        ] as const) {
             expect(sanitizePermissionMode(m)).toBe(m)
         }
     })

@@ -4,18 +4,23 @@ import type {
     BaseConfig,
     ResultGroup,
     Row,
+    ViewConfig,
     ViewResult,
 } from '../../../core/src/bases/types'
 import { placeholderFile } from '../../../core/src/bases/types'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
 import { toasts } from '../ui/toastStore'
-import { createKanbanActions, type PendingMove } from './kanbanActions'
+import {
+    createKanbanActions,
+    type PendingAdd,
+    type PendingMove,
+} from './kanbanActions'
 import type { DeletedMap } from './kanbanDelete'
 
 // dropCard / deleteCard schedule their FLIP replay on the next frame; bun has no rAF.
 if (!globalThis.requestAnimationFrame)
     globalThis.requestAnimationFrame = (cb: FrameRequestCallback) =>
-        setTimeout(() => cb(0), 0) as unknown as number
+        Number(setTimeout(() => cb(0), 0))
 
 const originalBase = apiBase()
 afterEach(() => setTransport(httpTransport(originalBase)))
@@ -77,16 +82,13 @@ function harness(
     const [colOrder, setColOrder] = createSignal<string[] | null>(null)
     const [removed, setRemoved] = createSignal<Set<string>>(new Set())
     const [pending, setPending] = createSignal<Record<string, PendingMove>>({})
-    const [pendingAdds, setPendingAdds] = createSignal<never[]>([])
+    const [pendingAdds, setPendingAdds] = createSignal<PendingAdd[]>([])
     const [deleted, setDeleted] = createSignal<DeletedMap>(new Map())
     let changed = 0
     const drafts: string[] = []
-    const config = { properties: {} } as unknown as BaseConfig
-    const result = {
-        view: { type: 'kanban', groupBy: { property: 'status' } },
-        groups,
-        columns: [],
-    } as unknown as ViewResult
+    const view: ViewConfig = { type: 'kanban', groupBy: { property: 'status' } }
+    const config: BaseConfig = { view, properties: {} }
+    const result: ViewResult = { view, groups, columns: [], summaries: {} }
     const keys = () =>
         (colOrder() ?? groups.map(g => g.key)).filter(k => !removed().has(k))
     const actions = createKanbanActions({
@@ -108,7 +110,7 @@ function harness(
             pending,
             setPending,
             pendingAdds,
-            setPendingAdds: setPendingAdds as never,
+            setPendingAdds,
             pendingColOrder: colOrder,
             setPendingColOrder: setColOrder,
             pendingRemovedCols: removed,
@@ -273,7 +275,9 @@ test('dropCard within the same column writes no status, only orders', async () =
         targetKey: 'Todo',
         from: 'Todo',
     })
-    const writes = (calls[0]!.body as { writes: { key: string }[] }).writes
+    const writes = (calls[0]!.body as {
+        writes: { path: string; key: string; value: unknown }[]
+    }).writes
     expect(writes.some(w => w.key === 'status')).toBe(false)
     expect(writes[0]).toEqual({ path: 'board/a.md', key: 'order', value: 1 })
 })

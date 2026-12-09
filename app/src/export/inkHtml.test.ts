@@ -8,7 +8,8 @@ import {
 import { encodeStrokes } from '../../../core/src/drawing/inkCodec'
 import { INK_LOGICAL_W, type Stroke } from '../../../core/src/drawing/model'
 import { DEFAULT_STANDALONE_PAD } from '../editor/inkCommit'
-import type { ExportDeps, InkBox } from './types'
+import type { InkBox } from '../../../core/src/drawing/model'
+import type { ExportDeps } from './types'
 
 /** A two-point stroke spanning the given box, so a test can state the geometry it expects
  *  rather than deriving it from a blob. */

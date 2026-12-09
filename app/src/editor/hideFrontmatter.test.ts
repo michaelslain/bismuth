@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { EditorState } from '@codemirror/state'
+import { EditorState, type StateCommand, type Transaction } from '@codemirror/state'
 import { deleteCharBackward, insertNewlineAndIndent, moveLineUp, transposeChars, undo, redo, history } from '@codemirror/commands'
 import { hiddenFrontmatterRange, hideFrontmatter } from './hideFrontmatter'
 
@@ -28,7 +28,8 @@ const BODY = DOC.indexOf('body')
 
 test('backspace at the first visible char leaves the doc untouched', () => {
     let state = mk(BODY)
-    deleteCharBackward({ state, dispatch: tr => (state = tr.state) })
+    // deleteCharBackward is typed against a full view but only reads state and calls dispatch.
+    ;(deleteCharBackward as StateCommand)({ state, dispatch: (tr: Transaction) => (state = tr.state) })
     expect(state.doc.toString()).toBe(DOC)
 })
 test('user insert at 0 is dropped', () => {

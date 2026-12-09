@@ -64,8 +64,7 @@ describe('settings schema parity', () => {
         // never fail — both derive from the same schema. A secondary compile-time guard is the
         // imported keybindingsCoverCatalog: it only typechecks when keyof Settings['keybindings'] and
         // KeybindingId (core/src/keybindings.ts) are exactly equal — see
-        // app/src/keybindingsCoverage.ts for why it lives in its own module rather than inline
-        // here (app/tsconfig.json excludes *.test.ts from the type-checked program).
+        // app/src/keybindingsCoverage.ts.
         expect(keybindingsCoverCatalog).toBe(true)
     })
 })

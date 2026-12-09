@@ -1,7 +1,11 @@
 // app/src/editor/taskComplete.test.ts
 import { test, expect } from 'bun:test'
 import { EditorState } from '@codemirror/state'
-import { CompletionContext, type Completion } from '@codemirror/autocomplete'
+import {
+    CompletionContext,
+    type Completion,
+    type CompletionResult,
+} from '@codemirror/autocomplete'
 import {
     taskDescStart,
     classifyTaskContext,
@@ -11,9 +15,17 @@ import {
     taskSource,
 } from './taskComplete'
 
+// The sources under test answer synchronously; a promise here would be a test bug.
+function sync(
+    res: CompletionResult | Promise<CompletionResult | null> | null,
+): CompletionResult | null {
+    if (res instanceof Promise) throw new Error('source returned a promise')
+    return res
+}
+
 function complete(doc: string, pos: number, explicit = false) {
     const state = EditorState.create({ doc })
-    return taskSource()(new CompletionContext(state, pos, explicit))
+    return sync(taskSource()(new CompletionContext(state, pos, explicit)))
 }
 
 // ── taskDescStart ───────────────────────────────────────────────────────────

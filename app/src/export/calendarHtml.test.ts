@@ -35,7 +35,7 @@ function row(note: Record<string, unknown>): Row {
 
 function vr(rows: Row[], view: Partial<ViewConfig> = {}): ViewResult {
     return {
-        view: { type: 'calendar', name: 'Cal', ...view },
+        view: { type: 'calendar', ...view },
         columns: [],
         groups: [{ key: '', rows }],
         summaries: {},

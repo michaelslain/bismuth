@@ -3,8 +3,19 @@
 // EditorState (no browser), mirroring queryComplete.test.ts / taskComplete.test.ts.
 import { test, expect } from 'bun:test'
 import { EditorState } from '@codemirror/state'
-import { CompletionContext } from '@codemirror/autocomplete'
+import {
+    CompletionContext,
+    type CompletionResult,
+} from '@codemirror/autocomplete'
 import { slashSource } from './slashComplete'
+
+// The sources under test answer synchronously; a promise here would be a test bug.
+function sync(
+    res: CompletionResult | Promise<CompletionResult | null> | null,
+): CompletionResult | null {
+    if (res instanceof Promise) throw new Error('source returned a promise')
+    return res
+}
 
 const NOT_FM = () => false // inFrontmatter predicate: body, not frontmatter
 
@@ -16,8 +27,10 @@ function run(
     getHostPath?: () => string | null,
 ) {
     const state = EditorState.create({ doc })
-    return slashSource(inFrontmatter, getHostPath)(
-        new CompletionContext(state, pos, explicit),
+    return sync(
+        slashSource(inFrontmatter, getHostPath)(
+            new CompletionContext(state, pos, explicit),
+        ),
     )
 }
 

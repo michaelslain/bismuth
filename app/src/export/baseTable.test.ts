@@ -98,7 +98,7 @@ describe('viewResultToTable column labels', () => {
             note: { year: 2020, author: 'H' },
             formula: {},
         } as Row
-        const vr = runView(config, [r], 0)
+        const vr = runView(config, [r])
         const t = viewResultToTable(config, vr)
         expect(t.columns).toEqual(['name', 'year', 'score', 'Writer'])
     })

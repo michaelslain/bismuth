@@ -60,6 +60,7 @@ describe('Transport seam (decouples api from HTTP for the mobile in-process back
             uploadAsset: async () => 'x',
             convertHeic: async () => new ArrayBuffer(0),
             stageTmpFile: async () => '/tmp/x',
+            fetchAsset: async () => '/tmp/y',
             assetUrl: (t: string) => `mem://${t}`,
             eventsUrl: () => 'mem://events',
             base: () => 'mem://',

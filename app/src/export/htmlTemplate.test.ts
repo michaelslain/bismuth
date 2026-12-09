@@ -275,7 +275,7 @@ describe('inline KaTeX math participates in line-box height (task 1 fix)', () =>
         const katexRule = /\.katex\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
         expect(katexRule).not.toBe('')
         const display = /display:\s*([a-z-]+)/.exec(katexRule)?.[1]
-        expect(LINE_BOX_PARTICIPATING_INLINE_DISPLAYS).toContain(display)
+        expect(LINE_BOX_PARTICIPATING_INLINE_DISPLAYS).toContain(display ?? '')
     })
 
     test('.katex keeps the default baseline alignment (no vertical-align override)', () => {

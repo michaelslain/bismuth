@@ -69,7 +69,7 @@ function installTreeStub(): void {
             new Promise<T>((resolve, reject) => {
                 treeCalls++
                 pending.push({
-                    resolve: resolve as unknown as (entries: TreeEntry[]) => void,
+                    resolve: entries => resolve(entries as T),
                     reject,
                 })
             }),
@@ -81,6 +81,7 @@ function installTreeStub(): void {
         uploadAsset: () => Promise.reject(new Error('not stubbed')),
         convertHeic: () => Promise.reject(new Error('not stubbed')),
         stageTmpFile: () => Promise.reject(new Error('not stubbed')),
+        fetchAsset: () => Promise.reject(new Error('not stubbed')),
         assetUrl: (t: string) => t,
         eventsUrl: () => '',
         base: () => originalBase,

@@ -210,7 +210,7 @@ describe('a graph edit writes back to the RIGHT fence', () => {
     })
 
     test('write-back is an ordinary undoable doc change (round-trips the markdown)', () => {
-        const view = mount(ONE)
+        mount(ONE)
         mounted[0].onChange('x -> y')
         // The doc change re-renders the block from the new markdown — the round-trip's
         // second half: what the widget shows comes back out of the document.

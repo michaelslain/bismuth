@@ -116,20 +116,18 @@ test('commitDelete of a stored row names it in the toast when given a title', as
     expect(toasts().at(-1)!.message).toBe('deleted x')
 })
 
-const sourced = { sources: [{ path: 'x' }] } as never
-
 test('createRow of a sourced base at the root targets a folder named after it, for .md and .base.jsonl', async () => {
     for (const basePath of ['Board.md', 'Board.base.jsonl']) {
         const writes: string[] = []
         install([])
         const t = (await import('../api')).api
         const orig = t.writeChecked
-        t.writeChecked = (async (p: string) => {
+        t.writeChecked = async (p: string) => {
             writes.push(p)
             return { conflict: false }
-        }) as never
+        }
         try {
-            await createRow({ config: {} as never, basePath, ownsRows: false })
+            await createRow({ config: { view: { type: 'table' } }, basePath, ownsRows: false })
         } finally {
             t.writeChecked = orig
         }
@@ -143,12 +141,12 @@ test('createRow of a nested sourced base lands in its own directory, for both fo
         install([])
         const t = (await import('../api')).api
         const orig = t.writeChecked
-        t.writeChecked = (async (p: string) => {
+        t.writeChecked = async (p: string) => {
             writes.push(p)
             return { conflict: false }
-        }) as never
+        }
         try {
-            await createRow({ config: {} as never, basePath, ownsRows: false })
+            await createRow({ config: { view: { type: 'table' } }, basePath, ownsRows: false })
         } finally {
             t.writeChecked = orig
         }

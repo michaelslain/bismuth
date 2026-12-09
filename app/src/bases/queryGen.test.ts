@@ -489,7 +489,8 @@ describe('review fixes — task sort, date_within, builder-representable', () =>
         // parseQueryBlock carries the multi-line value, with `sort by due reverse` as its own line.
         const qb = parseQueryBlock(body)
         expect(qb.source?.kind).toBe('tasks')
-        expect((qb.source?.where ?? '').split('\n')).toContain(
+        const src = qb.source
+        expect(src?.kind === 'tasks' ? (src.where ?? '').split('\n') : []).toContain(
             'sort by due reverse',
         )
         // …and it round-trips back into the builder's sort controls.

@@ -1,17 +1,28 @@
 // app/src/editor/queryComplete.test.ts
 import { test, expect } from 'bun:test'
 import { EditorState } from '@codemirror/state'
-import { CompletionContext } from '@codemirror/autocomplete'
+import {
+    CompletionContext,
+    type CompletionResult,
+} from '@codemirror/autocomplete'
 import {
     lineInQueryBlock,
     classifyQueryLine,
     querySource,
 } from './queryComplete'
 
+// The sources under test answer synchronously; a promise here would be a test bug.
+function sync(
+    res: CompletionResult | Promise<CompletionResult | null> | null,
+): CompletionResult | null {
+    if (res instanceof Promise) throw new Error('source returned a promise')
+    return res
+}
+
 // Drive the real CompletionSource against a constructed EditorState (no browser).
 function complete(doc: string, pos: number, explicit = false) {
     const state = EditorState.create({ doc })
-    return querySource()(new CompletionContext(state, pos, explicit))
+    return sync(querySource()(new CompletionContext(state, pos, explicit)))
 }
 
 // ── lineInQueryBlock ────────────────────────────────────────────────────────

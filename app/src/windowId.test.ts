@@ -97,7 +97,6 @@ describe('withWindowId', () => {
 describe('resolveWindowId (reads live location)', () => {
     const realLocation = globalThis.location
     afterEach(() => {
-        // @ts-expect-error restore the real location after each case
         globalThis.location = realLocation
     })
     test('derives the id (and thus a distinct key) from window.location.search', () => {

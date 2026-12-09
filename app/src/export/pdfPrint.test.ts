@@ -13,40 +13,11 @@ describe('pickPdfEngine', () => {
     })
 })
 
-function printers(over: Partial<PdfPrinters> = {}): {
-    printers: PdfPrinters
-    webkitCalls: number
-    canvasCalls: number
-} {
-    let webkitCalls = 0
-    let canvasCalls = 0
-    const p: PdfPrinters = {
-        webkit: async () => {
-            webkitCalls++
-            return new Uint8Array([1])
-        },
-        canvas: async () => {
-            canvasCalls++
-            return new Uint8Array([2])
-        },
-        ...over,
-    }
-    return {
-        printers: p,
-        get webkitCalls() {
-            return webkitCalls
-        },
-        get canvasCalls() {
-            return canvasCalls
-        },
-    } as any
-}
-
 describe('printPdf', () => {
     test("engine 'webkit' calls webkit(html, title) once, canvas never", async () => {
         let webkitCalls = 0
         let canvasCalls = 0
-        let capturedArgs: [string, string] | null = null
+        let capturedArgs = null as [string, string] | null
         const p: PdfPrinters = {
             webkit: async (html, title) => {
                 webkitCalls++
@@ -133,7 +104,9 @@ describe('makeWebkitPrinter', () => {
         const invoke = mock(async (cmd: string, args: Record<string, unknown>) => {
             capturedCmd = cmd
             capturedArgs = args
-            return new Uint8Array([9, 9]).buffer
+            const buf = new ArrayBuffer(2)
+            new Uint8Array(buf).set([9, 9])
+            return buf
         })
         const printer = makeWebkitPrinter(invoke)
         const bytes = await printer('<html><head></head><body>x</body></html>', 'my-title')

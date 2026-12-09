@@ -345,7 +345,11 @@ test('storedNote is the exported strip every write path must build its note from
     ])
     expect(Object.keys(storedNote(r)).sort()).toEqual(['description', 'due'])
     // a reschedule built the safe way keeps the user's row and changes one field
-    expect({ ...storedNote(r), due: '2026-10-01' }).toEqual({
+    const rescheduled: Record<string, unknown> = {
+        ...storedNote(r),
+        due: '2026-10-01',
+    }
+    expect(rescheduled).toEqual({
         description: 'x',
         due: '2026-10-01',
     })

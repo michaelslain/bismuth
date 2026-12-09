@@ -15,7 +15,7 @@ test('an epub pane reports its chapter as the page, as paged text with no zoom',
         mode: 'text',
         chapter: { index: 2, count: 5, title: 'Where I Lived' },
     })
-    expect(s.page).toBe(s.chapter?.index)
+    expect(s.page).toBe(s.chapter!.index)
 })
 
 test('before the reader reports, the chapter is the first', () => {

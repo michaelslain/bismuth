@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'bun:test'
 // The BROWSER store build: Bun resolves `solid-js/store` to the server build, which has no proxies,
 // so only this one reproduces what the persist timer sees in the app.
+// That build ships no declarations; app/test/solidStoreBrowser.d.ts types it as the public entry.
 import { createStore } from 'solid-js/store/dist/store.js'
 import { diffLeaves, snapshotSettings } from './settingsDiff'
 

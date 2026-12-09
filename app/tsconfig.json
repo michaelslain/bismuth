@@ -14,7 +14,6 @@
     "jsx": "preserve",
     "jsxImportSource": "solid-js"
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"],
+  "include": ["src", "test", "scripts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

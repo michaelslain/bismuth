@@ -10,7 +10,7 @@ bun test core/test/vault.test.ts   # one file, exact path
 bun test vault                     # every file whose path contains "vault"
 bun run test:fast                  # everything except the slow suites, in parallel, then the watcher files one at a time
 bun test                           # everything, slow suites included, one file at a time
-bun run typecheck                  # tsc --noEmit in every workspace
+bun run typecheck                  # tsc --noEmit in every workspace, test files included
 bun run gate                       # what the pre-commit hook runs, by hand
 bun run gate:tree                  # typecheck + fast tests for HEAD's tree: the merge check
 ```
@@ -63,7 +63,7 @@ Both hooks live in `.githooks/`. A fresh clone enables them with `bun run hooks:
 
 The commit gate runs these steps and stops at the first failure:
 
-1. **Typecheck** across all workspaces, whenever a code, config or stylesheet file changed. The workspaces import each other's source, so it is the step that catches a change in one breaking another's types. It runs at the same time as step 2.
+1. **Typecheck** across all workspaces, whenever a code, config or stylesheet file changed. The workspaces import each other's source, so it is the step that catches a change in one breaking another's types. Each workspace's typecheck includes its test files, and `scripts/tsconfigCoversTests.test.ts` fails when a `tsconfig.json` leaves one out. It runs at the same time as step 2.
 2. **Fast tests** (`BISMUTH_FAST_TESTS=1`) the change can reach, in any workspace: see [Which tests does a change run?](#which-tests-does-a-change-run). Touching `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/` or `.githooks/` runs every test.
 3. **Design-system gate and `tokenLint`** when a staged path is under `app/src/`, `design/` or `scripts/designSystem/`, or is `DESIGN.md`. See [Visual checks](visual-checks.md#how-do-the-design-system-gate-and-tokenlint-work).
 4. **`bench/moduleClassCheck.ts`** when a staged path is an `app/src/**/*.css` file. It builds the app, so it is the slowest step. A change to a `.tsx` file alone does not trigger it, so run it by hand after editing class names in TSX.
@@ -153,11 +153,10 @@ bun run typecheck
 (cd core && bunx tsc --noEmit)     # one workspace
 ```
 
-`bun run typecheck` (`scripts/typecheck.ts`) runs `tsc --noEmit` from inside each of `core`, `app`, `cli`, `mcp`, `relay`, `memory` and `daemon` at once, the same check the gates run, and prints the output of every workspace that fails. Each workspace pins its own `typescript` in its `package.json`, so one compiler version never leaks into another.
+`bun run typecheck` (`scripts/typecheck.ts`) runs `tsc --noEmit` from inside each of `core`, `app`, `cli`, `mcp`, `relay`, `memory` and `daemon` at once, the same check the gates run, and prints the output of every workspace that fails. Each workspace pins its own `typescript` in its `package.json`, so one compiler version never leaks into another. Test files are part of every workspace's program, so a type error in a test fails the typecheck; `scripts/tsconfigCoversTests.test.ts` asks each workspace's own `tsc --listFilesOnly` for its files and fails naming any `*.test.ts(x)` the `tsconfig.json` does not select.
 
 Every workspace `tsconfig.json` extends `tsconfig.base.json`, which sets `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, bundler module resolution and `noEmit`.
-The `app` program also checks the `core/src/` files it imports, and it excludes `*.test.ts` so test stubs do not pollute production types.
-Because `app` excludes tests, a compile-time assertion has to live in a normal `src` module to be evaluated; `app/src/keybindingsCoverage.ts` is an example.
+The `app` program also checks the `core/src/` files it imports. Its `include` covers `src`, `test` and `scripts`, so a compile-time assertion inside a test file is evaluated too.
 
 ## Where do tests live?
 

@@ -234,7 +234,7 @@ describe('runFirstRunHandoff privacy', () => {
         expect(r.storage.has(FIRST_RUN_PRIVACY_KEY)).toBe(false)
         expect(r.settings).toEqual([
             [['daemon', 'enabled'], true],
-            [writes[0].path, true],
+            [writes[0]!.path!, true],
         ])
         expect(r.calls).toContain('setCronEnabled:dream:true')
     })
