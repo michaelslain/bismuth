@@ -9,7 +9,7 @@
 // BISMUTH_PREV_CLAUDE_ENV_FILE and sourced from ours.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { bismuthHome } from './bismuthHome'
+import { bismuthHome, installedBinaryName } from './bismuthHome'
 // The same directory as claudeWhich.ts's BISMUTH_BIN_DIR, resolved here so claudeWhich can import
 // this module without a cycle.
 const BISMUTH_BIN_DIR = bismuthHome('bin')
@@ -68,7 +68,7 @@ export function agentShellEnv(
         else if (env.BISMUTH_PREV_CLAUDE_ENV_FILE)
             out.BISMUTH_PREV_CLAUDE_ENV_FILE = env.BISMUTH_PREV_CLAUDE_ENV_FILE
     }
-    const cli = join(BISMUTH_BIN_DIR, 'bismuth')
+    const cli = join(BISMUTH_BIN_DIR, installedBinaryName('bismuth'))
     if (!env.BISMUTH_CLI && existsSync(cli)) out.BISMUTH_CLI = cli
     if (vault) out.BISMUTH_VAULT = vault
     return out

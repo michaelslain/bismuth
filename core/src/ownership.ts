@@ -6,26 +6,46 @@ import { posix } from 'node:path'
 
 const MARKER = '/.bismuth/'
 
-function clean(p: string): string {
-    const n = posix.normalize(p)
+type Platform = NodeJS.Platform
+
+/** On Windows a path is written with `\` and may start at a drive (`C:\Users\m\.bismuth\…`); it is
+ *  compared as `/`-separated text everywhere below. Other platforms keep a backslash as a name
+ *  character. */
+function clean(p: string, platform: Platform = process.platform): string {
+    const n = posix.normalize(platform === 'win32' ? p.replace(/\\/g, '/') : p)
     return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n
 }
+
+const isRooted = (p: string, platform: Platform) =>
+    p.startsWith('/') || (platform === 'win32' && /^[a-zA-Z]:\//.test(p))
+
+/** `bismuth-mcp.exe` is the binary `bin/bismuth-mcp` names on Windows. */
+const dropExe = (p: string, platform: Platform) =>
+    platform === 'win32' ? p.replace(/\.exe$/i, '') : p
 
 /** True when `target` (a path or symlink target, resolved or not) ends with `/.bismuth/<rest>`,
  *  segment-aligned, under ANY home — the current one or an older one. `rest` uses '/' separators,
  *  e.g. 'skills/authoring-bismuth-bases', 'bin/bismuth', 'bin/bismuth-mcp'. */
-export function isBismuthOwnedPath(target: string, rest: string): boolean {
-    const t = clean(target)
-    if (!t.startsWith('/')) return false
-    const suffix = `${MARKER}${clean(rest)}`
+export function isBismuthOwnedPath(
+    target: string,
+    rest: string,
+    platform: Platform = process.platform,
+): boolean {
+    const c = clean(target, platform)
+    if (!isRooted(c, platform)) return false
+    const t = dropExe(c, platform)
+    const suffix = `${MARKER}${clean(rest, platform)}`
     if (!t.endsWith(suffix)) return false
     return t.length > suffix.length
 }
 
 /** The home directory a bismuth-owned path lives under (the part before `/.bismuth/`), or null. */
-export function bismuthHomeOf(target: string): string | null {
-    const t = clean(target)
-    if (!t.startsWith('/')) return null
+export function bismuthHomeOf(
+    target: string,
+    platform: Platform = process.platform,
+): string | null {
+    const t = clean(target, platform)
+    if (!isRooted(t, platform)) return null
     const i = t.lastIndexOf(MARKER)
     if (i <= 0) return null
     return t.slice(0, i)
@@ -36,7 +56,8 @@ export function isOldHomeBismuthPath(
     target: string,
     rest: string,
     currentHome: string,
+    platform: Platform = process.platform,
 ): boolean {
-    if (!isBismuthOwnedPath(target, rest)) return false
-    return bismuthHomeOf(target) !== clean(currentHome)
+    if (!isBismuthOwnedPath(target, rest, platform)) return false
+    return bismuthHomeOf(target, platform) !== clean(currentHome, platform)
 }

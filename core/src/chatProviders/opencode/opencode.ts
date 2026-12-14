@@ -76,7 +76,7 @@ import {
     seedLog,
     settlePrompt,
 } from '../sessionSink'
-import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
+import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import { titleFromPrompt } from '../titleFromPrompt'
 import { chatInstructionParts } from '../../chatInstructions'
 import { vaultSkillNote } from './opencodeSkills'
@@ -663,7 +663,8 @@ async function runCliText(
 ): Promise<string> {
     const argv = opencodeCliArgs(await opencodeMajor(bin), args)
     if (!argv) return ''
-    const proc = Bun.spawn([bin, ...argv], {
+    const proc = Bun.spawn(agentSpawn(bin, argv).cmd, {
+        ...agentSpawn(bin, argv).options,
         cwd,
         stdout: 'pipe',
         stderr: 'ignore',
@@ -2618,7 +2619,8 @@ export async function sessionHistoryFrames(
             sessionId,
         ])
         if (!argv) return []
-        const proc = Bun.spawn([bin, ...argv], {
+        const proc = Bun.spawn(agentSpawn(bin, argv).cmd, {
+            ...agentSpawn(bin, argv).options,
             cwd,
             stdout: 'pipe',
             stderr: 'ignore',

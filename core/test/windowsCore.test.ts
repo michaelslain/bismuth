@@ -3,14 +3,22 @@
 // Windows host. What a real Windows run still has to show is listed in the task report.
 import { tempDir } from './helpers'
 import { test, expect, describe } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { toPosix, samePathText, isUnderPath } from '../src/posixPath'
 import { isDeniedPath, normalizeForCompare, osSandboxAvailable, noSandboxRefusalMessage, type DenyEntry } from '../src/visibility'
 import { renameWithRetry, renameWithRetrySync } from '../src/atomicWrite'
+import { readDeniedPath } from '../src/readDenied'
+import { normalizeVaultRel, isOwnerWriteArea } from '../src/writeGate'
+import { protectedPathHit } from '../src/visibilityCliGate'
 import { shellCommandArgv, defaultTerminalShell, terminalShellArgs, killProcessTree } from '../src/shell'
 import { chromeExecutable } from '../src/render/chromeSession'
-import { installedBinaryName, windowsPathNote } from '../src/bismuthInstall'
+import { installedBinaryName, windowsPathNote, installBinFiles } from '../src/bismuthInstall'
+import { isBismuthOwnedPath, bismuthHomeOf, isOldHomeBismuthPath } from '../src/ownership'
+import { isOurCommand } from '../src/agentBackends/mcpRegistrars'
+import { cliLinkFindings } from '../src/doctor/sections/install'
+import type { DoctorContext } from '../src/doctor/types'
+import { agentSpawn } from '../src/claudeWhich'
 import { installStatus, runSetup, DAEMON_UNAVAILABLE_ON_WINDOWS } from '../src/daemonInstall'
 import { claudeLookupPath } from '../src/claudeWhich'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
@@ -80,6 +88,61 @@ describe('visibility on Windows paths', () => {
     test('off Windows a backslash stays a file-name character (macOS and Linux behaviour is unchanged)', () => {
         expect(isDeniedPath(entries, 'Private\\secret.md', 'darwin')).toBe(false)
         expect(normalizeForCompare('a\\b', 'linux')).toBe('a\\b')
+    })
+
+    test('every Windows alias of a hidden note is denied, and nothing outside the vault is', () => {
+        const root = 'C:\\Users\\m\\Vault'
+        const e: DenyEntry[] = [{ rel: 'Private/secret.md', abs: `${root}\\Private\\secret.md` }]
+        for (const c of [
+            '/Users/m/Vault/Private/secret.md', // the vault's own drive, forward slashes
+            '\\Users\\m\\Vault\\Private\\secret.md', // the vault's own drive
+            'C:Private\\secret.md', // drive-relative
+            'Private/secret.md::$DATA',
+            'Private/secret.md.',
+            'Private/secret.md ',
+            'Private./secret.md',
+            'Private::$INDEX_ALLOCATION/secret.md',
+            'PRIVATE/SECRET.md::$data',
+            '\\\\?\\C:\\Users\\m\\Vault\\Private\\secret.md',
+            '\\\\?\\c:\\users\\m\\vault\\private\\secret.md.',
+            '\\\\.\\C:\\Users\\m\\Vault\\Private\\secret.md',
+        ])
+            expect(isDeniedPath(e, c, 'win32'), c).toBe(true)
+        for (const c of ['Public/a.md', 'Private/other.md', 'D:\\Users\\m\\Vault\\Private\\secret.md', 'Private::$DATA'])
+            expect(isDeniedPath(e, c, 'win32'), c).toBe(false)
+    })
+
+    test('a UNC vault is matched under \\\\?\\UNC\\ and \\\\server\\ spellings', () => {
+        const e: DenyEntry[] = [{ rel: 'Private/secret.md', abs: '\\\\srv\\share\\Vault\\Private\\secret.md' }]
+        for (const c of [
+            '\\\\srv\\share\\Vault\\Private\\secret.md',
+            '\\\\?\\UNC\\srv\\share\\Vault\\Private\\secret.md',
+            '\\\\?\\unc\\SRV\\Share\\vault\\private\\SECRET.md',
+            'Private\\secret.md::$DATA',
+        ])
+            expect(isDeniedPath(e, c, 'win32'), c).toBe(true)
+        expect(isDeniedPath(e, '\\\\srv\\other\\Vault\\Private\\secret.md', 'win32')).toBe(false)
+    })
+
+    test('macOS and Linux keep a backslash, a colon and a trailing dot as file-name characters', () => {
+        const e: DenyEntry[] = [{ rel: 'Private/secret.md', abs: '/v/Private/secret.md' }]
+        for (const p of ['darwin', 'linux'] as const) {
+            for (const c of ['Private/secret.md::$DATA', 'Private/secret.md.', 'Private./secret.md', 'C:Private/secret.md', 'Private\\secret.md'])
+                expect(isDeniedPath(e, c, p), `${p} ${c}`).toBe(false)
+            expect(isDeniedPath(e, 'private/SECRET.md', p)).toBe(true)
+            expect(normalizeForCompare('a:b./c.', p)).toBe('a:b./c.')
+        }
+    })
+
+    test('an 8.3 short name is checked as it really resolves, and refused when it resolves to nothing', () => {
+        const real = (rel: string) => (rel === 'PRIVAT~1/secret.md' ? 'Private/secret.md' : null)
+        expect(readDeniedPath(entries, 'PRIVAT~1/secret.md', real, 'win32')).toBe(true)
+        expect(readDeniedPath(entries, 'PRIVAT~2/new.md', real, 'win32')).toBe(true)
+        expect(readDeniedPath(entries, 'Public/a.md', real, 'win32')).toBe(false)
+        expect(readDeniedPath(entries, 'Public/a.md', () => 'Private/secret.md', 'win32')).toBe(true)
+        // a tilde is an ordinary character on macOS and Linux
+        expect(readDeniedPath(entries, 'PRIVAT~1/secret.md', real, 'darwin')).toBe(false)
+        expect(readDeniedPath(entries, 'Private/secret.md', real, 'linux')).toBe(true)
     })
 
     test('a drive-letter path does not climb above its drive', () => {
@@ -154,7 +217,9 @@ describe('atomic write over a file another process holds open', () => {
 describe('shells and process trees per platform', () => {
     test('a command runs through /bin/sh on POSIX and cmd.exe on Windows', () => {
         expect(shellCommandArgv('echo hi', 'darwin')).toEqual(['/bin/sh', '-c', 'echo hi'])
-        expect(shellCommandArgv('echo hi', 'win32', { ComSpec: 'C:\\Windows\\System32\\cmd.exe' })).toEqual(['C:\\Windows\\System32\\cmd.exe', '/d', '/s', '/c', 'echo hi'])
+        expect(shellCommandArgv('echo hi', 'win32', { ComSpec: 'C:\\Windows\\System32\\cmd.exe' })).toEqual(['C:\\Windows\\System32\\cmd.exe', '/d', '/s', '/c', '"echo hi"'])
+        // `/s` strips exactly the outer pair, so a command with inner quotes reaches cmd as written
+        expect(shellCommandArgv('git log --format="%h %s"', 'win32', {})).toEqual(['cmd.exe', '/d', '/s', '/c', '"git log --format="%h %s""'])
         expect(shellCommandArgv('echo hi', 'win32', {})[0]).toBe('cmd.exe')
     })
 
@@ -246,5 +311,150 @@ describe('paths typed or reported on Windows', () => {
         const exists = async () => true
         for (const content of ['C:\\Users\\m\\Vault2\\a.md', 'D:\\Users\\m\\Vault\\a.md', 'C:\\Users\\m\\Vault'])
             expect((await resolveOpenTarget('C:\\Users\\m\\Vault', content, exists, 'win32')).ok, content).toBe(false)
+    })
+})
+
+describe('owner-only areas on Windows paths', () => {
+    test('every alias of an owner-only area is refused on win32', () => {
+        for (const rel of [
+            '.settings',
+            '.Settings',
+            '.settings::$DATA',
+            '.settings.',
+            '.settings ',
+            '.daemon./crons.yaml',
+            '.daemon::$INDEX_ALLOCATION/x',
+            '.daemon\\crons.yaml',
+            'C:.settings',
+            '\\\\?\\C:\\.mods\\x',
+            'a/../.settings.',
+        ])
+            expect(isOwnerWriteArea(rel, 'win32'), rel).toBe(true)
+        for (const rel of ['Notes/a.md', 'settings.md', 'a/.settings'])
+            expect(isOwnerWriteArea(rel, 'win32'), rel).toBe(false)
+    })
+
+    test('macOS and Linux answers are unchanged', () => {
+        for (const p of ['darwin', 'linux'] as const) {
+            expect(isOwnerWriteArea('.settings', p)).toBe(true)
+            expect(isOwnerWriteArea('.Settings', p)).toBe(true)
+            expect(isOwnerWriteArea('.settings::$DATA', p)).toBe(false)
+            expect(isOwnerWriteArea('.settings.', p)).toBe(false)
+            expect(normalizeVaultRel('a\\..\\.settings', p)).toBe('.settings')
+            expect(normalizeVaultRel('C:x', p)).toBe('C:x')
+        }
+    })
+
+    test('the CLI gate sees the same aliases', () => {
+        expect(protectedPathHit(['read', '.settings::$DATA'], 'win32')).toBeDefined()
+        expect(protectedPathHit(['read', '.daemon./processes/x'], 'win32')).toBeDefined()
+        expect(protectedPathHit(['read', '.settings.'], 'darwin')).toBeUndefined()
+    })
+})
+
+describe('ownership and registration on Windows paths', () => {
+    const exe = 'C:\\Users\\m\\.bismuth\\bin\\bismuth-mcp.exe'
+    test('a Windows path under .bismuth is ours, and a lookalike is not', () => {
+        expect(isBismuthOwnedPath(exe, 'bin/bismuth-mcp', 'win32')).toBe(true)
+        expect(isBismuthOwnedPath('C:\\Users\\m\\.bismuth\\bin\\bismuth.EXE', 'bin/bismuth', 'win32')).toBe(true)
+        expect(isBismuthOwnedPath('C:\\tools\\bismuth-mcp.exe', 'bin/bismuth-mcp', 'win32')).toBe(false)
+        expect(isBismuthOwnedPath('C:\\Users\\m\\.bismuth-notes\\bin\\bismuth-mcp.exe', 'bin/bismuth-mcp', 'win32')).toBe(false)
+        expect(bismuthHomeOf(exe, 'win32')).toBe('C:/Users/m')
+        expect(isOldHomeBismuthPath(exe, 'bin/bismuth-mcp', 'C:\\Users\\m', 'win32')).toBe(false)
+        expect(isOldHomeBismuthPath(exe, 'bin/bismuth-mcp', 'D:\\Users\\n', 'win32')).toBe(true)
+    })
+    test('POSIX decisions are unchanged: a backslash path is not rooted and .exe is a name', () => {
+        expect(isBismuthOwnedPath(exe, 'bin/bismuth-mcp', 'darwin')).toBe(false)
+        expect(isBismuthOwnedPath('/Users/m/.bismuth/bin/bismuth-mcp.exe', 'bin/bismuth-mcp', 'linux')).toBe(false)
+        expect(isBismuthOwnedPath('/Users/m/.bismuth/bin/bismuth-mcp', 'bin/bismuth-mcp', 'darwin')).toBe(true)
+    })
+    test('a registered Windows command is recognised as ours', () => {
+        expect(isOurCommand(exe, 'C:\\Users\\m\\.bismuth', 'win32')).toBe(true)
+        expect(isOurCommand('D:\\x\\.bismuth\\bin\\bismuth-mcp.exe', 'C:\\Users\\m\\.bismuth', 'win32')).toBe(true)
+        expect(isOurCommand('C:\\other\\bismuth-mcp.exe', 'C:\\Users\\m\\.bismuth', 'win32')).toBe(false)
+        expect(isOurCommand('/opt/other/bismuth-mcp', '/Users/m/.bismuth', 'darwin')).toBe(false)
+    })
+    test('no source file builds the bin path without installedBinaryName', () => {
+        const hits: string[] = []
+        const walk = (dir: string) => {
+            for (const e of readdirSync(dir, { withFileTypes: true })) {
+                const p = join(dir, e.name)
+                if (e.isDirectory()) walk(p)
+                else if (/\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) && /'bin',\s*'bismuth(-mcp)?'\s*[,)]/.test(readFileSync(p, 'utf8')))
+                    hits.push(p)
+            }
+        }
+        walk(join(import.meta.dir, '..', 'src'))
+        expect(hits).toEqual([])
+    })
+})
+
+describe('the doctor on Windows', () => {
+    const ctx = (home: string) =>
+        ({ home, bismuthHome: join(home, '.bismuth'), platform: 'win32', linkDirs: [] }) as unknown as DoctorContext
+    test('no link finding when the .exe exists and its folder is on PATH; one note otherwise', () => {
+        const home = tempDir('win-doctor-')
+        mkdirSync(join(home, '.bismuth', 'bin'), { recursive: true })
+        writeFileSync(join(home, '.bismuth', 'bin', 'bismuth.exe'), '')
+        const bin = join(home, '.bismuth', 'bin')
+        expect(cliLinkFindings(ctx(home), bin)).toEqual([])
+        const f = cliLinkFindings(ctx(home), 'C:\\Windows')
+        expect(f).toHaveLength(1)
+        expect(f[0]!.repair).toBeUndefined()
+        expect(f[0]!.detail).toContain('not on your PATH')
+    })
+})
+
+describe('installing over a running .exe', () => {
+    test('on Windows an existing file is renamed aside, the new one lands, leftovers are swept', () => {
+        const root = tempDir('win-install-')
+        const src = join(root, 'src')
+        const dest = join(root, 'bin')
+        mkdirSync(src, { recursive: true })
+        mkdirSync(dest, { recursive: true })
+        writeFileSync(join(src, 'bismuth.exe'), 'new')
+        writeFileSync(join(dest, 'bismuth.exe'), 'old')
+        writeFileSync(join(dest, 'bismuth-mcp.exe.old-1'), 'leftover')
+        installBinFiles(src, dest, 'win32', 77)
+        expect(readFileSync(join(dest, 'bismuth.exe'), 'utf8')).toBe('new')
+        expect(readdirSync(dest).filter(f => f.includes('.old-'))).toEqual([])
+    })
+    test('the aside is the pid-suffixed name when the old file cannot be removed', () => {
+        const root = tempDir('win-install-')
+        const src = join(root, 'src')
+        const dest = join(root, 'bin')
+        mkdirSync(src, { recursive: true })
+        mkdirSync(join(dest, 'bismuth.exe.old-77', 'busy'), { recursive: true }) // a directory: rmSync without recursive fails
+        writeFileSync(join(src, 'bismuth.exe'), 'new')
+        writeFileSync(join(dest, 'bismuth.exe'), 'old')
+        installBinFiles(src, dest, 'win32', 78)
+        expect(readFileSync(join(dest, 'bismuth.exe'), 'utf8')).toBe('new')
+        expect(existsSync(join(dest, 'bismuth.exe.old-78'))).toBe(false)
+    })
+    test('other platforms copy over the top and leave .old files alone', () => {
+        const root = tempDir('win-install-')
+        const src = join(root, 'src')
+        const dest = join(root, 'bin')
+        mkdirSync(src, { recursive: true })
+        mkdirSync(dest, { recursive: true })
+        writeFileSync(join(src, 'bismuth'), 'new')
+        writeFileSync(join(dest, 'bismuth.old-1'), 'keep')
+        installBinFiles(src, dest, 'darwin')
+        expect(readFileSync(join(dest, 'bismuth'), 'utf8')).toBe('new')
+        expect(existsSync(join(dest, 'bismuth.old-1'))).toBe(true)
+    })
+    test('the PATH command escapes a quote in the user folder', () => {
+        expect(windowsPathNote("C:\\Users\\O'Neil\\.bismuth\\bin", undefined)).toContain("+ ';C:\\Users\\O''Neil\\.bismuth\\bin'")
+    })
+})
+
+describe('starting an agent installed as a .cmd', () => {
+    test('a .cmd runs through cmd.exe with verbatim arguments; everything else is untouched', () => {
+        const env = { ComSpec: 'C:\\Windows\\System32\\cmd.exe' }
+        const r = agentSpawn('C:\\Users\\m\\AppData\\Roaming\\npm\\claude.cmd', ['--print', 'a b'], 'win32', env)
+        expect(r.cmd).toEqual(['C:\\Windows\\System32\\cmd.exe', '/d', '/s', '/c', '"C:\\Users\\m\\AppData\\Roaming\\npm\\claude.cmd --print "a b""'])
+        expect(r.options).toEqual({ windowsVerbatimArguments: true })
+        expect(agentSpawn('C:\\bin\\codex.exe', ['x'], 'win32', env)).toEqual({ cmd: ['C:\\bin\\codex.exe', 'x'], options: {} })
+        expect(agentSpawn('/usr/local/bin/claude.cmd', ['x'], 'darwin')).toEqual({ cmd: ['/usr/local/bin/claude.cmd', 'x'], options: {} })
     })
 })

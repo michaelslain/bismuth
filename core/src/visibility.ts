@@ -26,6 +26,7 @@
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
 import { readFolderVisibilityResult } from './folderVisibility'
@@ -942,15 +943,23 @@ export function normalizeForCompare(
     // On Windows `\` is a separator, a drive letter roots a path and a `\\?\` prefix is the same
     // path again; case is folded below on every OS. A hidden note is denied under either slash and
     // any case, and an absolute `C:\…` spelling lands on the same key as the entry's own `abs`.
-    let p = platform === 'win32' ? raw.replace(/\\/g, '/').replace(/^\/\/\?\//, '') : raw
+    const win = platform === 'win32'
+    let p = raw
+    if (win) {
+        p = raw.replace(/\\/g, '/').replace(/^\/\/[?.]\//, '')
+        // `\\?\UNC\srv\share\x` is `\\srv\share\x`
+        if (/^unc\//i.test(p) && /^[\\/]{2}[?.][\\/]/.test(raw)) p = `//${p.slice(4)}`
+    }
     let drive = ''
-    if (platform === 'win32' && /^[a-zA-Z]:\//.test(p)) {
-        drive = p.slice(0, 2)
-        p = p.slice(2)
+    if (win && /^[a-zA-Z]:/.test(p)) {
+        if (p[2] === '/') drive = p.slice(0, 2)
+        p = p.slice(2) // `C:Private\x` is relative to the drive's current folder
     }
     const rooted = drive !== '' || p.startsWith('/')
     const segs: string[] = []
-    for (const seg of p.split('/')) {
+    for (const s of p.split('/')) {
+        // `name::$DATA`, `name.` and `name ` all open `name` on Windows
+        const seg = win ? winSegment(s) : s
         if (seg === '' || seg === '.') continue
         if (seg === '..') {
             const last = segs[segs.length - 1]
@@ -970,7 +979,7 @@ export function isRootedForCompare(
     p: string,
     platform: NodeJS.Platform = process.platform,
 ): boolean {
-    return p.startsWith('/') || (platform === 'win32' && /^[a-zA-Z]:[\\/]/.test(p))
+    return p.startsWith('/') || (platform === 'win32' && /^(?:[a-zA-Z]:)?[\\/]/.test(p))
 }
 
 /** Precomputed comparison keys for one entry list, cached per array identity. Callers pass the same
@@ -1034,8 +1043,17 @@ export function findDeniedEntry(
     const c = normalizeForCompare(candidate, platform)
     if (c) forms.push(c)
     if (root !== null && !isRootedForCompare(candidate, platform)) {
-        const resolved = normalizeForCompare(`${root}/${candidate}`, platform)
+        const resolved = normalizeForCompare(
+            `${root}/${platform === 'win32' ? c : candidate}`,
+            platform,
+        )
         if (resolved && resolved !== c) forms.push(resolved)
+    }
+    if (platform === 'win32' && root !== null && /^[\\/](?![\\/])/.test(candidate)) {
+        // `\Users\m\Vault\x` is on the vault's own drive
+        const drive = /^(?:[a-z]:|\/[^/]+\/[^/]+)/.exec(root)?.[0] ?? ''
+        const withDrive = drive + c
+        if (withDrive && !forms.includes(withDrive)) forms.push(withDrive)
     }
     if (forms.length === 0) return undefined
     for (const { key, entry } of keys) {

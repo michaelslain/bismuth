@@ -293,11 +293,19 @@ export function upsertJsonMcpServer(
 /** A registered command is ours when it points into the CURRENT `<home>/.bismuth` OR, by shape, is
  *  `…/.bismuth/bin/bismuth-mcp` under ANY home — an entry written before the account's home was
  *  renamed. A lookalike (`/opt/other/bismuth-mcp`) stays foreign. */
-function isOurCommand(cmd: string, currentPrefix: string): boolean {
+export function isOurCommand(
+    cmd: string,
+    currentPrefix: string,
+    platform: NodeJS.Platform = process.platform,
+): boolean {
+    // compared as `/` text, so a Windows `C:\Users\m\.bismuth\bin\bismuth-mcp.exe` matches
+    const slashes = (t: string) => (platform === 'win32' ? t.replace(/\\/g, '/') : t)
+    const c = slashes(cmd)
+    const prefix = slashes(currentPrefix)
     return (
-        cmd === currentPrefix ||
-        cmd.startsWith(currentPrefix + '/') ||
-        isBismuthOwnedPath(cmd, 'bin/bismuth-mcp')
+        c === prefix ||
+        c.startsWith(prefix + '/') ||
+        isBismuthOwnedPath(cmd, 'bin/bismuth-mcp', platform)
     )
 }
 

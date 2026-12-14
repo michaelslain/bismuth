@@ -13,7 +13,9 @@ export function shellCommandArgv(
     platform: NodeJS.Platform = process.platform,
     env: Env = process.env,
 ): string[] {
-    if (platform === 'win32') return [env.ComSpec || 'cmd.exe', '/d', '/s', '/c', command]
+    // `/s` strips exactly the outer quote pair, so inner quotes reach the program as written; the
+    // caller passes `windowsVerbatimArguments` to Bun.spawn so they are not re-escaped for a C program.
+    if (platform === 'win32') return [env.ComSpec || 'cmd.exe', '/d', '/s', '/c', `"${command}"`]
     return ['/bin/sh', '-c', command]
 }
 
