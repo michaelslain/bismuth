@@ -156,6 +156,9 @@ They override framework habits, and most violations compile, render and pass tes
 - **A Claude Code session's Bash tool ignores the PATH it was spawned with** and uses the login
   shell's. Every agent Bismuth starts gets `bismuth` back through `CLAUDE_ENV_FILE`
   (`core/src/agentEnvFile.ts`); a new spawn site uses `agentShellEnv`.
+- **`import.meta.main` is always false inside a compiled binary on Windows**, so a compiled entry
+  that asks it exits silently. The backend compiles from `core/src/sidecar.ts`, the MCP server from
+  `mcp/src/compiled.ts`; neither asks.
 - **`PORT=` does nothing.** `core/src/server.ts` takes `--port` and otherwise uses 4321; a second
   `dev:browser` dies with `EADDRINUSE`. Two instances: `docs/overview/install.md`.
 - **Dev needs one owner token for both halves** (`app/scripts/dev.ts` mints it). Without it, content

@@ -60,7 +60,7 @@ function compile(entry: string, outName: string): void {
 
 // No console-hiding flag here: the CLI and the MCP server run in a terminal and must keep stdio.
 compile(join(repoRoot, 'cli', 'src', 'index.ts'), `bismuth${exeSuffix()}`)
-compile(join(repoRoot, 'mcp', 'src', 'server.ts'), `bismuth-mcp${exeSuffix()}`)
+compile(join(repoRoot, 'mcp', 'src', 'compiled.ts'), `bismuth-mcp${exeSuffix()}`)
 
 // Stage docs/ for the MCP docs tools (the installer sets BISMUTH_DOCS_DIR → ~/.bismuth/docs).
 const docsSrc = join(repoRoot, 'docs')

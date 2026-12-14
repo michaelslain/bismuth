@@ -236,22 +236,16 @@ export async function handleCallTool(
 
 server.setRequestHandler(CallToolRequestSchema, handleCallTool)
 
-async function main(): Promise<void> {
-    const transport = new StdioServerTransport()
-    await server.connect(transport)
-}
-
-// Only when this module IS the entry point — otherwise importing it (serverInstructions.test.ts
-// asserts against the wired `server` instance) attaches a StdioServerTransport to the test
-// process's own stdin/stdout (final review). `core/src/server.ts` guards its own `if
-// (import.meta.main)` entry point the same way, and is built the same way ONE line down this
-// file's own header names it: `app/scripts/build-bismuth-tools.ts` compiles THIS file with `bun
-// build --compile mcp/src/server.ts --outfile bismuth-mcp` — the same compiler core/src/server.ts
-// already ships through, so `import.meta.main` is a proven-working guard for a compiled binary
-// here, not just for `bun run`.
-if (import.meta.main) {
-    main().catch(err => {
+/** Serve MCP on this process's stdin and stdout. */
+export function startMcp(): void {
+    server.connect(new StdioServerTransport()).catch(err => {
         console.error('[bismuth-mcp] fatal:', err)
         process.exit(1)
     })
 }
+
+// Only when this module IS the entry point: importing it (serverInstructions.test.ts asserts against
+// the wired `server` instance) must not attach a StdioServerTransport to the importer's own
+// stdin/stdout. The compiled bismuth-mcp starts from compiled.ts instead, because
+// `import.meta.main` is always false inside a compiled binary on Windows.
+if (import.meta.main) startMcp()
