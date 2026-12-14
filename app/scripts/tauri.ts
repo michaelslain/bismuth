@@ -16,6 +16,8 @@
 // No signing identity found → forwards args unchanged, exactly the prior ad-hoc-signed
 // behavior. Opt-in, zero-cost.
 import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { tauriCommand } from './buildUtils'
 import { findSigningIdentity } from './signingIdentity'
 
 const args = process.argv.slice(2)
@@ -35,9 +37,16 @@ if (identity) {
 
 // Resolve the REAL tauri binary via PATH (node_modules/.bin, which `bun run` already
 // prepends for this process) — spawns the bare command name, so this does NOT recurse into
-// the "tauri" npm script that invoked this file.
-const result = spawnSync('tauri', args, {
+// the "tauri" npm script that invoked this file. On Windows the shim there is a .exe or a .cmd,
+// which a bare name does not always find: tauriCommand looks for it by name.
+const appDir = join(import.meta.dir, '..')
+const { command, shell } = tauriCommand(process.platform, [
+    join(appDir, 'node_modules', '.bin'),
+    join(appDir, '..', 'node_modules', '.bin'),
+])
+const result = spawnSync(command, args, {
     stdio: 'inherit',
+    shell,
     env: {
         ...process.env,
         ...(identity ? { APPLE_SIGNING_IDENTITY: identity } : {}),

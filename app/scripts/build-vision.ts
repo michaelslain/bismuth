@@ -10,9 +10,10 @@
 //
 // Run: cd app && bun run scripts/build-vision.ts   (or `bun run build:vision`)
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertBuiltBinary, targetTriple } from './buildUtils'
+import { assertBuiltBinary, exeSuffix, targetTriple } from './buildUtils'
+import { writeStub } from './stubHelper'
 
 const appDir = join(import.meta.dir, '..')
 const source = join(appDir, 'src-tauri', 'vision', 'main.swift')
@@ -20,12 +21,11 @@ const source = join(appDir, 'src-tauri', 'vision', 'main.swift')
 // for the app and shows it on screen; this marks the helper background-only before its first line.
 const infoPlist = join(appDir, 'src-tauri', 'vision', 'Info.plist')
 const outDir = join(appDir, 'src-tauri', 'binaries')
-const outFile = join(outDir, `bismuth-vision-${targetTriple()}`)
+const outFile = join(outDir, `bismuth-vision-${targetTriple()}${exeSuffix()}`)
 mkdirSync(outDir, { recursive: true })
 
 if (process.platform !== 'darwin') {
-    writeFileSync(outFile, '#!/bin/sh\nexit 1\n')
-    chmodSync(outFile, 0o755)
+    writeStub(outFile)
     console.log(`wrote vision stub → ${outFile}`)
     process.exit(0)
 }
