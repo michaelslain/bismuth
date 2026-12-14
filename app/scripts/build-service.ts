@@ -12,9 +12,10 @@
 //
 // Run: cd app && bun run scripts/build-service.ts   (or `bun run build:service`)
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertBuiltBinary, targetTriple } from './buildUtils'
+import { assertBuiltBinary, exeSuffix, targetTriple } from './buildUtils'
+import { writeStub } from './stubHelper'
 
 const appDir = join(import.meta.dir, '..')
 const source = join(appDir, 'src-tauri', 'service', 'main.swift')
@@ -23,12 +24,11 @@ const source = join(appDir, 'src-tauri', 'service', 'main.swift')
 // on screen as the app.
 const infoPlist = join(appDir, 'src-tauri', 'service', 'Info.plist')
 const outDir = join(appDir, 'src-tauri', 'binaries')
-const outFile = join(outDir, `bismuth-service-${targetTriple()}`)
+const outFile = join(outDir, `bismuth-service-${targetTriple()}${exeSuffix()}`)
 mkdirSync(outDir, { recursive: true })
 
 if (process.platform !== 'darwin') {
-    writeFileSync(outFile, '#!/bin/sh\nexit 1\n')
-    chmodSync(outFile, 0o755)
+    writeStub(outFile)
     console.log(`wrote service stub → ${outFile}`)
     process.exit(0)
 }

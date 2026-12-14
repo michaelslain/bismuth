@@ -1,0 +1,326 @@
+# Release builds: a tag `v<version>` builds on four runners, signs the update files in a separate
+# job that alone sees the update key, proves the updater on every OS, and creates a DRAFT release.
+# A person publishes the draft. A `build-test/**` branch or a manual run does the same up to the
+# artifacts and stops there. Nothing in this file ever publishes a release.
+#
+# Every value a script needs reaches it through `env:`, never through a `${{ }}` inside `run:`
+# (workflow.test.ts fails on one). Steps that handle a secret carry it in their own `env:` only.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+    branches: ['build-test/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, runner: macos-26 }
+          - { name: macos-intel, runner: macos-15-intel }
+          - { name: linux-x64, runner: ubuntu-22.04 }
+          - { name: windows-x64, runner: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag commit is on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::the tagged commit is not on main"; exit 1; }
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.0
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev libfuse2 squashfs-tools patchelf file xvfb
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/src-tauri/target
+          key: cargo-${{ matrix.name }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.name }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            bun scripts/release/version.ts --tag "$GITHUB_REF_NAME"
+          fi
+          echo "version=$(bun scripts/release/version.ts)" >> "$GITHUB_OUTPUT"
+
+      # The certificate lives in a keychain of its own that is deleted at the end. Without the
+      # secret this step does nothing and the build gets an ad-hoc signature.
+      - name: Mac signing identity
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$MAC_CERTIFICATE_P12" ]; then
+            echo "no signing certificate: this build gets an ad-hoc signature"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/bismuth-build.keychain-db"
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          printf '%s' "$MAC_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/bismuth-cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/bismuth-cert.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/bismuth-cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          echo "APPLE_SIGNING_IDENTITY=Bismuth Release Signing" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: app
+        env:
+          BISMUTH_RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          NO_STRIP: 'true' # linuxdeploy's strip cuts the payload off Bun-compiled executables
+        run: bun run tauri build --verbose
+
+      - name: Repair AppImage
+        if: runner.os == 'Linux'
+        run: |
+          for f in app/src-tauri/target/release/bundle/appimage/*.AppImage; do
+            bun scripts/release/repairAppImage.ts "$f"
+          done
+
+      - name: Collect
+        run: bun scripts/release/collect.ts --out release-out
+
+      - name: Smoke
+        run: bun scripts/release/smoke.ts --dir release-out
+
+      # A higher-version copy of each update file, for update-test. It goes into its own
+      # artifact, so the release job never sees it.
+      - name: Update test files
+        run: bun scripts/release/updateSmoke.ts --make-variant --dir release-out --out update-src
+
+      - name: Delete signing keychain
+        if: always() && runner.os == 'macOS'
+        run: security delete-keychain "$RUNNER_TEMP/bismuth-build.keychain-db" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.name }}
+          path: release-out
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-src-${{ matrix.name }}
+          path: update-src
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - name: Update key present
+        id: key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::no update signing key: no .sig files, no latest.json, nothing to release"
+          fi
+
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: steps.key.outputs.signed == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.0
+
+      # No project script runs here: the key is in this job, so nothing the repo can run may be.
+      - if: steps.key.outputs.signed == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: release
+          merge-multiple: true
+
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: update-src-*
+          path: test-update
+          merge-multiple: true
+
+      - name: Sign update files
+        if: steps.key.outputs.signed == 'true'
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          count=0
+          for dir in ../release ../test-update; do
+            while IFS= read -r f; do
+              bunx tauri signer sign "$f"
+              test -s "$f.sig"
+              count=$((count + 1))
+            done < <(find "$dir" -maxdepth 1 -type f \( -name '*.app.tar.gz' -o -name '*.AppImage' -o -name '*_setup.exe' \))
+          done
+          echo "signed $count files"
+          test "$count" -ge 8
+
+      - name: Manifest
+        if: steps.key.outputs.signed == 'true'
+        run: bun scripts/release/manifest.ts --dir release
+
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release
+          path: release
+          if-no-files-found: error
+
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-test
+          path: test-update
+          retention-days: 1
+          if-no-files-found: error
+
+  update-test:
+    name: update-test ${{ matrix.name }}
+    needs: sign
+    if: needs.sign.outputs.signed == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, runner: macos-26 }
+          - { name: macos-intel, runner: macos-15-intel }
+          - { name: linux-x64, runner: ubuntu-22.04 }
+          - { name: windows-x64, runner: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.0
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 libfuse2 xvfb
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-${{ matrix.name }}
+          path: bundle
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-test
+          path: signed-test
+
+      - name: Update test
+        if: runner.os != 'Linux'
+        run: bun scripts/release/updateSmoke.ts --bundle bundle --signed signed-test
+
+      - name: Update test (virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bun scripts/release/updateSmoke.ts --bundle bundle --signed signed-test
+
+  release:
+    needs: [sign, update-test]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.sign.outputs.signed == 'true' && needs.update-test.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::the tagged commit is not on main"; exit 1; }
+
+      # Only the signed release set: the update-test files never leave their own artifact.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: release
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(jq -r .version release/latest.json)"
+          test "$GITHUB_REF_NAME" = "v$version"
+          cat > notes.md <<EOF
+          Unsigned build: Bismuth is not notarized yet, so each system asks once before the first open.
+
+          | system | download |
+          |---|---|
+          | macOS, Apple silicon | \`Bismuth_${version}_macos_arm64.dmg\` |
+          | macOS, Intel | \`Bismuth_${version}_macos_intel.dmg\` |
+          | Linux | \`Bismuth_${version}_linux_x64.AppImage\` (run \`chmod +x\` on it first) or \`Bismuth_${version}_linux_x64.deb\` |
+          | Windows | \`Bismuth_${version}_windows_x64_setup.exe\` |
+
+          First open on macOS: drag Bismuth to Applications and open it once, then go to System Settings > Privacy & Security and click Open Anyway. Or run \`xattr -dr com.apple.quarantine /Applications/Bismuth.app\`.
+
+          First open on Windows: SmartScreen shows "Windows protected your PC". Choose More info, then Run anyway.
+
+          \`SHA256SUMS\` lists the checksum of every file. The \`.sig\` files and \`latest.json\` are what the in-app updater reads.
+          EOF
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Bismuth $version" --notes-file notes.md release/*
