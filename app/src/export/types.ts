@@ -231,8 +231,8 @@ export interface ExportDeps {
         html: string,
         palette: ThemePalette,
     ) => Promise<{ html: string; css: string }>
-    // Draws a rendered note's ```mermaid blocks as SVG in the palette's inks
-    // (export/exportDiagrams.ts). Optional because drawing needs a DOM and mermaid: a headless
+    // Draws a rendered note's ```mermaid and ```vega-lite blocks as SVG in the palette's inks
+    // (export/exportDiagrams.ts). Optional because drawing needs a DOM and their libraries: a headless
     // caller (the cli) omits it and the blocks stay code.
     drawDiagrams?: (html: string, palette: ThemePalette) => Promise<string>
 }

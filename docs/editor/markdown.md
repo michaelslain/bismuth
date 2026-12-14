@@ -128,6 +128,43 @@ Flowcharts, sequence, class, state, entity-relationship, gantt, pie, mindmap, ti
 - **A chat reply still streaming its fence** shows the source as code until the closing ` ``` ` arrives.
 - **`bismuth export`** from the CLI keeps each diagram as a code block; the app's export draws it.
 
+## Plot data or a function with vega-lite
+
+A ` ```vega-lite ` code block draws as a plot everywhere a mermaid block draws. It holds a [Vega-Lite](https://vega.github.io/vega-lite/docs/) spec: the data, a mark (`bar`, `line`, `point`, `area`, `arc`, `rect` and the rest) and which field goes on which axis. Write it as JSON, as Vega-Lite's docs do, or as the same keys in YAML:
+
+```vega-lite
+data:
+  values:
+    - {day: monday, minutes: 42}
+    - {day: tuesday, minutes: 30}
+mark: bar
+encoding:
+  x: {field: day, type: nominal}
+  y: {field: minutes, type: quantitative}
+```
+
+To plot a function, generate the x values with `sequence` and compute y from them:
+
+```vega-lite
+data:
+  sequence: {start: -6.28, stop: 6.28, step: 0.05, as: x}
+transform:
+  - {calculate: sin(datum.x), as: y}
+mark: line
+encoding:
+  x: {field: x, type: quantitative}
+  y: {field: y, type: quantitative}
+```
+
+A plot takes the theme's colours and the interface's mono face; a colour, size or `config` in the spec wins. Editing, loading, narrow columns, the left-margin rule, streaming chat replies and the CLI export work as they do for [a mermaid diagram](#draw-a-diagram-with-mermaid).
+
+- **Data goes in the block**, under `data.values` or `data.sequence`. A spec with a data `url` is not drawn, and an image mark is not either: a plot never loads anything from the network or the vault.
+- **A spec that cannot be drawn** shows as code, with one line under it saying why, such as `vega-lite // unknown mark: blob`.
+- **A misspelled key** is ignored without an error, so a plot missing a colour or a title usually has a typo in that key.
+- **Size**: a plot is 480 by 280 px unless the spec sets `width` and `height`; `"container"` means the same default.
+- **Names along the bottom axis** read level when they fit and turn upright when they do not.
+- **A plot is a still picture**: tooltips, selections and links in a spec do nothing.
+
 ## Write a literal dollar sign
 
 A dollar sign is plain text unless it opens a valid `$...$` span. A span needs a non-space character just inside each `$`, and the closing `$` cannot be followed by a digit, so prices stay text without any escaping:
@@ -177,7 +214,7 @@ Live preview is not a markdown-to-HTML pipeline. A CodeMirror `ViewPlugin` (`dec
 
 Every block widget sets `estimatedHeight` from `blockHeights.ts`, a cache of measured heights keyed by the block's kind and source, so a block re-created off screen keeps its height in CodeMirror's height map. [Data flow](../overview/data-flow.md#how-it-works-open-editor-reconcile) owns how an external write uses it.
 
-`computeBlockRegions(doc)` in `blockRegions.ts` is a pure, CodeMirror-free scan, recomputed only when the document changes. It finds fenced code, frontmatter, tables, HTML blocks, callouts and draw fences. Lines in those regions are handled first and skipped, so the markdown pass never reads code, YAML, table pipes or raw HTML as headings, lists or inline tokens. `query`, `graph` and `mermaid` fences are left to `queryBlock.ts`, `graphBlock.ts` and `mermaidBlock.ts`; a mermaid fence only when its opener starts the line. A fence with no closer runs to the end of the document, and its `CodeBlock.close` is the line past the last one, so no real line is drawn as a closing fence; `findCodeBlock` in `livePreview/codeBlocks.ts` reads it the same way. The fold scan in `foldBlocks.ts` skips the same fences through `fencedLines(doc)`, so a fold region never starts or ends inside one.
+`computeBlockRegions(doc)` in `blockRegions.ts` is a pure, CodeMirror-free scan, recomputed only when the document changes. It finds fenced code, frontmatter, tables, HTML blocks, callouts and draw fences. Lines in those regions are handled first and skipped, so the markdown pass never reads code, YAML, table pipes or raw HTML as headings, lists or inline tokens. `query` and `graph` fences are left to `queryBlock.ts` and `graphBlock.ts`, and `mermaid` and `vega-lite` fences to `diagramBlock.ts`, those two only when the opener starts the line. A fence with no closer runs to the end of the document, and its `CodeBlock.close` is the line past the last one, so no real line is drawn as a closing fence; `findCodeBlock` in `livePreview/codeBlocks.ts` reads it the same way. The fold scan in `foldBlocks.ts` skips the same fences through `fencedLines(doc)`, so a fold region never starts or ends inside one.
 
 Reveal is decided by three predicates built from the selection ranges, and all of them are empty while the editor is unfocused:
 
@@ -199,9 +236,11 @@ Math is rendered by KaTeX, loaded lazily through `katexLoader.ts`; widgets rende
 
 A callout's body is rendered by `renderNoteBody` (`bases/markdown.ts`) into the `CalloutWidget`, which then hands each `<table>` in it to `typeTable` (`ui/table/typeTable.ts`, loaded lazily through `loadTypeTable` in `tableWidget.ts`) and `watchFitTable`, so its grid, cell rules and squeeze-to-fit are the note table's and chat's. A `:--`/`--:` column's `align` attribute becomes an inline `text-align`, left and right only, as the table widget does.
 
-A ` ```mermaid ` fence in the editor is a block widget from `mermaidBlock.ts`, built like `buttonBlock.ts`: a `StateField` of revealed fences, opened by a double-click or the caret entering the fence (never in a read-only view) and closed when the caret leaves. The widget mounts `MermaidDiagram.tsx`, which calls `renderDiagram` (`mermaidRender.ts`). That module imports mermaid lazily on the first diagram, runs one render at a time (mermaid keeps one global config), caches results by source and inks, and gives every SVG it hands out a fresh element id, since mermaid scopes its stylesheet and arrow markers by that id. `mermaidTheme.ts` turns the theme into mermaid's config: concrete colours read off `:root` (`inksFromStyle`) or an export palette (`inksFromPalette`), because mermaid derives shades with a colour library and cannot read `var(--…)`. It draws labels as SVG text (`htmlLabels: false`), since the sanitizer strips `<foreignObject>`, and turns off filters, since a filter the sanitizer stripped makes its element paint nothing. A diagram redraws when `themeEpoch` (`themeEpoch.ts`) changes, which `setCssVars` bumps. Until a diagram draws, an empty placeholder holds its space: the size it drew at last time, which `diagramSizes.ts` keeps in local storage keyed by the source, or 160px tall for a diagram never drawn before. After 300ms three loading dots (`ui/LoadingDots.tsx`) show in its middle; the source never shows while it loads.
+A ` ```mermaid ` or ` ```vega-lite ` fence in the editor is a block widget from `diagramBlock.ts`, built like `buttonBlock.ts`: a `StateField` of revealed fences, opened by a double-click or the caret entering the fence (never in a read-only view) and closed when the caret leaves. The widget mounts `Diagram.tsx`, which calls `renderDiagram` (`diagramRender.ts`). That module imports the language's drawing module lazily on its first diagram (`mermaidDraw.ts`, `vegaDraw.ts`), runs one render at a time (mermaid keeps one global config), caches results by language, source and inks, and gives every SVG it hands out fresh element ids, since mermaid scopes its stylesheet and arrow markers by id and vega its clip paths. `diagramInks.ts` reads the theme as concrete colours, off `:root` (`inksFromStyle`) or an export palette (`inksFromPalette`), because both libraries need real colours and cannot read `var(--…)`; `DIAGRAM_LANGS` there lists the languages. `mermaidTheme.ts` turns those inks into mermaid's config. It draws labels as SVG text (`htmlLabels: false`), since the sanitizer strips `<foreignObject>`, and turns off filters, since a filter the sanitizer stripped makes its element paint nothing. A diagram redraws when `themeEpoch` (`themeEpoch.ts`) changes, which `setCssVars` bumps. Until a diagram draws, an empty placeholder holds its space: the size it drew at last time, which `diagramSizes.ts` keeps in local storage keyed by the source, or 160px tall for a diagram never drawn before. After 300ms three loading dots (`ui/LoadingDots.tsx`) show in its middle; the source never shows while it loads.
 
-Rendered HTML (cards, properties, callout bodies, embedded notes, exports) carries mermaid fences through `renderMarkdown`, which marks each `<pre>` with `data-bismuth-mermaid`. `drawDiagrams` (`editor/drawDiagrams.ts`) replaces each marked block with a `MermaidDiagram` after the HTML lands, and `createDrawnDiagrams` does the same for a Solid `ref`. An export's `drawDiagrams` dependency (`export/exportDiagrams.ts`) draws them to SVG in the export palette; the CLI supplies none, so its output keeps the code.
+`vegaSpec.ts` reads a plot's source as JSON, then as YAML, and refuses what cannot or must not be drawn: a data `url`, an image mark, an unknown mark, a `sequence` of more than `MAX_SEQUENCE` points. `vegaDraw.ts` compiles the spec under `vegaTheme.ts`'s config and prints SVG without a canvas. A spec can come from an AI reply, so its expressions are walked by `vega-interpreter` instead of compiled with `new Function`, which the desktop app's content security policy blocks, and its loader refuses every address. A plot is drawn with level axis names first, and again with upright ones when two names on an axis would touch.
+
+Rendered HTML (cards, properties, callout bodies, embedded notes, exports) carries both kinds of fence through `renderMarkdown`, which marks each `<pre>` with `data-bismuth-diagram`. `drawDiagrams` (`editor/drawDiagrams.ts`) replaces each marked block with a `Diagram` after the HTML lands, and `createDrawnDiagrams` does the same for a Solid `ref`. An export's `drawDiagrams` dependency (`export/exportDiagrams.ts`) draws them to SVG in the export palette; the CLI supplies none, so its output keeps the code.
 
 All rendered HTML goes through `sanitizeHtml` in `app/src/sanitizeHtml.ts`, DOMPurify configured with the HTML, MathML and SVG profiles and `target` allowed on links. With no DOM available (Bun tests), it returns its input unchanged. A live HTML artifact embed (`![[viz.html]]`) runs in a sandboxed iframe from `embedBlock.ts` instead, since `<script>` is always stripped here.
 
@@ -209,4 +248,4 @@ A find-bar question goes through `findPanel.ts`'s `onAsk`, which `Editor.tsx` tu
 
 A code or text preview's find bar is `preview/CodeFindBar.tsx`, driven by `PreviewView.tsx`: Enter on a query with no match posts the same `POST /find-ai` with `ask` and the file's text, `aiPassageMatches` (`preview/findMatches.ts`) turns the returned ranges into matches in text order with the best one current, and those matches replace the literal ones until the query changes. Both find bars word their count through `findCountLabel` (`editor/findCountLabel.ts`).
 
-Source: `app/src/editor/livePreview.ts`, `app/src/editor/livePreview/` (`decorationPlugin.ts`, `buildDecorations.ts`, `codeBlocks.ts`, `domHandlers.ts`), `app/src/editor/inlineMath.ts`, `app/src/editor/blockRegions.ts`, `app/src/editor/inlineEmphasis.ts`, `app/src/editor/listLayout.ts`, `app/src/editor/callout.ts`, `app/src/editor/htmlPreview.ts`, `app/src/editor/mathBlock.ts`, `app/src/editor/latexHighlight.ts`, `app/src/editor/mathMacros.ts`, `app/src/editor/katexLoader.ts`, `app/src/ui/CodeHeader.tsx`, `app/src/ui/BlockCopyButton.tsx`, `app/src/editor/codeHighlight.ts`, `app/src/editor/codeLanguages.ts`, `app/src/editor/codeLineNumbers.ts`, `app/src/editor/foldBlocks.ts`, `app/src/ui/FoldArrow.tsx`, `app/src/editor/taskFold.ts`, `app/src/editor/linkClicks.ts`, `app/src/editor/noteProseTheme.ts`, `app/src/ui/NoteProse.tsx`, `app/src/editor/findPanel.ts`, `app/src/editor/findCountLabel.ts`, `app/src/preview/CodeFindBar.tsx`, `app/src/preview/findMatches.ts`, `core/src/findAi.ts`, `app/src/editor/markdownFormat.ts`, `app/src/editor/wrapSelection.ts`, `app/src/editor/cellEditorExtensions.ts`, `app/src/editor/enterKeymap.ts`, `app/src/editor/datePickerExtension.tsx`, `app/src/sanitizeHtml.ts`, `app/src/Editor.tsx`, `app/src/editor/blockHeights.ts`, `app/src/editor/blockHeightRecorder.ts`, `app/src/editor/tableWidget.ts`, `app/src/ui/table/typeTable.ts`, `app/src/editor/mermaidBlock.ts`, `app/src/editor/MermaidDiagram.tsx`, `app/src/editor/mermaidRender.ts`, `app/src/editor/mermaidTheme.ts`, `app/src/editor/diagramSizes.ts`, `app/src/editor/drawDiagrams.ts`, `app/src/themeEpoch.ts`
+Source: `app/src/editor/livePreview.ts`, `app/src/editor/livePreview/` (`decorationPlugin.ts`, `buildDecorations.ts`, `codeBlocks.ts`, `domHandlers.ts`), `app/src/editor/inlineMath.ts`, `app/src/editor/blockRegions.ts`, `app/src/editor/inlineEmphasis.ts`, `app/src/editor/listLayout.ts`, `app/src/editor/callout.ts`, `app/src/editor/htmlPreview.ts`, `app/src/editor/mathBlock.ts`, `app/src/editor/latexHighlight.ts`, `app/src/editor/mathMacros.ts`, `app/src/editor/katexLoader.ts`, `app/src/ui/CodeHeader.tsx`, `app/src/ui/BlockCopyButton.tsx`, `app/src/editor/codeHighlight.ts`, `app/src/editor/codeLanguages.ts`, `app/src/editor/codeLineNumbers.ts`, `app/src/editor/foldBlocks.ts`, `app/src/ui/FoldArrow.tsx`, `app/src/editor/taskFold.ts`, `app/src/editor/linkClicks.ts`, `app/src/editor/noteProseTheme.ts`, `app/src/ui/NoteProse.tsx`, `app/src/editor/findPanel.ts`, `app/src/editor/findCountLabel.ts`, `app/src/preview/CodeFindBar.tsx`, `app/src/preview/findMatches.ts`, `core/src/findAi.ts`, `app/src/editor/markdownFormat.ts`, `app/src/editor/wrapSelection.ts`, `app/src/editor/cellEditorExtensions.ts`, `app/src/editor/enterKeymap.ts`, `app/src/editor/datePickerExtension.tsx`, `app/src/sanitizeHtml.ts`, `app/src/Editor.tsx`, `app/src/editor/blockHeights.ts`, `app/src/editor/blockHeightRecorder.ts`, `app/src/editor/tableWidget.ts`, `app/src/ui/table/typeTable.ts`, `app/src/editor/diagramBlock.ts`, `app/src/editor/Diagram.tsx`, `app/src/editor/diagramRender.ts`, `app/src/editor/diagramInks.ts`, `app/src/editor/mermaidDraw.ts`, `app/src/editor/mermaidTheme.ts`, `app/src/editor/vegaSpec.ts`, `app/src/editor/vegaDraw.ts`, `app/src/editor/vegaTheme.ts`, `app/src/editor/diagramSizes.ts`, `app/src/editor/drawDiagrams.ts`, `app/src/themeEpoch.ts`

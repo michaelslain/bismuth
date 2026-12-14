@@ -93,6 +93,9 @@
     "nanoid": "^5.1.15",
     "pdfjs-dist": "6.1.200",
     "solid-js": "^1.9.3",
+    "vega": "6.4.2",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0",
     "yaml": "^2.9.0"
   },
   "devDependencies": {

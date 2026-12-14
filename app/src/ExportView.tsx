@@ -150,7 +150,7 @@ const BASE_DEPS: Omit<ExportDeps, 'htmlToPdf'> = {
     // A "light" export is print paper under a dark app, so its grid mixes the paper's own inks the
     // way --table-edge mixes the app's (muted over border, readable at 3:1 on the sheet); a "dark"
     // one mirrors the app chrome and keeps the app's --table-edge.
-    // Dynamic: it loads mermaid, which must not land in the boot bundle.
+    // Dynamic: it loads mermaid and vega, which must not land in the boot bundle.
     drawDiagrams: async (html, palette) =>
         (await import('./export/exportDiagrams')).drawExportDiagrams(html, palette),
     typeTables: async (html, palette) =>

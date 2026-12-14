@@ -313,7 +313,7 @@ class EmbedWidget extends WidgetType {
                     return
                 }
                 bodyEl.innerHTML = renderMarkdown(part) // trusted vault content
-                // its tables are the typed Bismuth table and its ```mermaid fences are drawn;
+                // its tables are the typed Bismuth table and its ```mermaid and ```vega-lite fences are drawn;
                 // destroy() disposes both like a Solid face
                 const untype = typeTables(bodyEl)
                 const undraw = drawDiagrams(bodyEl)

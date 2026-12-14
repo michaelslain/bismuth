@@ -256,6 +256,8 @@ ${exportListCss(p, rule, codePx, bodySizePx)}
   /* Matches the app's .cm-quote (editor/livePreview.ts): a 2px rule, 8px of padding and a
      softened opacity — not a 3px rule, 1rem of padding and a muted COLOUR, which is what this
      said before and is a visibly heavier quote than the editor shows. */
+  /* A drawn mermaid diagram or plot sits in the space its code block would have. */
+  .bismuth-diagram { margin: ${rule}px 0; }
   blockquote { border-left: 2px solid ${p.border}; margin: 0; padding-left: 8px;
                opacity: 0.85; line-height: ${rule}px; }
   /* The frontmatter block (htmlTemplate.ts frontmatterBlockHtml) — the one sanctioned

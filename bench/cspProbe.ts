@@ -183,6 +183,19 @@ async function main(): Promise<void> {
         ].join('\n'),
     )
     writeFileSync(join(vault, 'other.md'), '# other\n\nsome export text with math $x^2$\n')
+    // Its filter is an expression, which vega compiles with `new Function` unless it is told not to.
+    writeFileSync(
+        join(vault, 'plot.md'),
+        [
+            '```vega-lite',
+            'data: {values: [{a: x, b: 1}, {a: y, b: 3}]}',
+            'transform: [{filter: datum.b > 0}]',
+            'mark: bar',
+            'encoding: {x: {field: a, type: nominal}, y: {field: b, type: quantitative}}',
+            '```',
+            '',
+        ].join('\n'),
+    )
     writeFileSync(
         join(vault, 'Books.base.jsonl'),
         [
@@ -302,6 +315,7 @@ async function main(): Promise<void> {
     type Surface = { name: string; open: string | 'chat'; mounted: string; settleMs?: number }
     const surfaces: Surface[] = [
         { name: 'note', open: 'note.md', mounted: '.cm-editor' },
+        { name: 'plot', open: 'plot.md', mounted: '[data-diagram="vega-lite"] svg' },
         { name: 'base', open: 'Books.base.jsonl', mounted: 'table, [role=table], [role=grid]' },
         { name: 'sheet', open: 'Sheet.sheet', mounted: '[class*=univer]', settleMs: 5000 },
         { name: 'terminal', open: `::term:${randomUUID()}`, mounted: '.xterm', settleMs: 3000 },

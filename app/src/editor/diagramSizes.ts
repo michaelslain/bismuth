@@ -1,8 +1,8 @@
 // app/src/editor/diagramSizes.ts
 //
-// The natural size each mermaid diagram drew at, remembered across restarts, so a diagram that is
-// still loading holds the exact space it will take (MermaidDiagram's placeholder) and nothing below
-// it jumps when it lands. The slow draw is the first one after the app starts, when mermaid's code
+// The natural size each diagram drew at, remembered across restarts, so a diagram that is
+// still loading holds the exact space it will take (Diagram's placeholder) and nothing below
+// it jumps when it lands. The slow draw is the first one after the app starts, when its library's code
 // loads, so an in-memory cache alone would be empty exactly when it is needed.
 //
 // Keyed by the source alone: the theme changes colours, not layout. A diagram never drawn before

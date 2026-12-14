@@ -197,7 +197,7 @@ export const Diagram: Story = {
     ),
     play: async ({ canvasElement }) => {
         await noteProseReady(canvasElement)
-        const block = () => canvasElement.querySelector<HTMLElement>('[data-mermaid-block]')
+        const block = () => canvasElement.querySelector<HTMLElement>('[data-diagram-block]')
         await waitFor(() => expect(block()?.querySelector('svg')).toBeTruthy(), { timeout: 8000 })
         await userEvent.dblClick(block()!)
         await expect(block()).not.toBeNull()

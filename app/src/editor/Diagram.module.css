@@ -1,8 +1,8 @@
-/* MermaidDiagram.module.css — MermaidDiagram.tsx is the ONLY importer. */
+/* Diagram.module.css — Diagram.tsx is the ONLY importer. */
 
-/* Left on the text column, at the diagram's natural width, shrunk to fit a narrower pane (mermaid
+/* Left on the text column, at the diagram's natural width, shrunk to fit a narrower pane (the drawer
    sets the SVG's own max-width to its natural width and its width to 100%) down to the min-width
-   MermaidDiagram.tsx floors it at; past that the block scrolls sideways. */
+   Diagram.tsx floors it at; past that the block scrolls sideways. */
 .diagram {
     max-width: 100%;
 }

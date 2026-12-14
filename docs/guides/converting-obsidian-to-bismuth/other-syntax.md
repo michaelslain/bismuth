@@ -20,6 +20,7 @@ The table orients you; where a linked live page disagrees, follow the live page 
 | Templater `<% tp.* %>` | plugin | not expanded; stays verbatim | lists each block |
 | daily notes | plugin settings | `dailyNotes:` list | maps them ([vault-and-settings.md](vault-and-settings.md)) |
 | ` ```dataview `, ` ```dataviewjs `, inline `` `= x` `` | plugin | no handler; an ordinary code block | lists each one |
+| ` ```vega-lite ` | drawn by the Vega plugins | drawn as a plot when its data is in the block ([markdown](../../editor/markdown.md#plot-data-or-a-function-with-vega-lite)) | none; by hand, move data loaded from a `url` into `data.values` |
 | ` ```mermaid ` | rendered | rendered, in the theme's colours ([markdown](../../editor/markdown.md#draw-a-diagram-with-mermaid)) | none |
 | `%%comment%%` | built-in | a [comment](../../editor/comments.md): hidden in the reading view and in html, pdf and png exports, drawn as a numbered `[n]` marker in the editor; `==words==%%comment%%` attaches it to the words | none; the text stays as written |
 | footnotes `[^1]`, `==highlight==` outside cards | built-in | unverified: not documented in `docs/editor/markdown.md` | none; rendering is unverified |

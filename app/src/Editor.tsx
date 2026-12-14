@@ -51,7 +51,7 @@ import { foldBlocks } from './editor/foldBlocks'
 import { queryBlock, queryScrollPinActive } from './editor/queryBlock'
 import { blockHeightRecorder } from './editor/blockHeightRecorder'
 import { graphBlock } from './editor/graphBlock'
-import { mermaidBlock } from './editor/mermaidBlock'
+import { diagramBlock } from './editor/diagramBlock'
 import { buttonBlock } from './editor/buttonBlock'
 import { drawBlockExtension } from './editor/drawBlock'
 import {
@@ -1703,7 +1703,7 @@ export function Editor(props: {
                   blockHeightRecorder,
                   graphBlock(),
                   buttonBlock(),
-                  mermaidBlock(),
+                  diagramBlock(),
                   drawBlockExtension(),
                   embedBlock(props.noteNames, undefined, { revealOnFocus: true }),
                   yamlSchema({

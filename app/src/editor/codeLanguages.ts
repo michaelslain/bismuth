@@ -14,6 +14,7 @@ export const EXTRA_ALIASES: Record<string, string[]> = {
     Python: ['py'],
     Julia: ['jl'],
     Haskell: ['hs'],
+    JSON: ['vega-lite'],
 }
 
 /** The stock Octave mode files `function` under its builtins list, so the word that opens every

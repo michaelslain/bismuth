@@ -10,6 +10,7 @@ import {
     renderCalloutHtml,
     type CalloutHeader,
 } from '../editor/callout'
+import { DIAGRAM_LANGS } from '../editor/diagramInks'
 import { BISMUTH_SCAN_RE, iridescentBismuthWith } from '../editor/bismuthWord'
 import { renderCellListHtml } from '../editor/cellList'
 import { specForWikiEmbed } from '../editor/embedSpec'
@@ -286,24 +287,24 @@ function imagesOutsideCode(src: string): string {
     return unmaskCode(imageEmbedsToImgs(masked), codes)
 }
 
-// ── ```mermaid fences ─────────────────────────────────────────────────────────────────────────
-// A mermaid fence renders as marked's ordinary code block, its `<pre>` marked `data-bismuth-mermaid`.
-// A surface with a DOM draws the diagram over it (editor/drawDiagrams.ts on card faces,
-// transclusion, callouts; export/exporters.ts in an exported document); one without (the cli's
-// headless export) keeps the source as code. Drawing needs mermaid, which is large and loads on
-// first use, so this module only marks the block and never imports it.
-const MERMAID_PRE_RE = /<pre><code class="language-mermaid">/g
-function markMermaidBlocks(html: string): string {
+// ── ```mermaid and ```vega-lite fences ─────────────────────────────────────────────────────────────
+// A diagram fence renders as marked's ordinary code block, its `<pre>` marked
+// `data-bismuth-diagram="<lang>"`. A surface with a DOM draws the diagram over it
+// (editor/drawDiagrams.ts on card faces, transclusion, callouts; export/exporters.ts in an exported
+// document); one without (the cli's headless export) keeps the source as code. The drawing libraries
+// are large and load on first use, so this module only marks the block and never imports them.
+const DIAGRAM_PRE_RE = new RegExp(`<pre><code class="language-(${DIAGRAM_LANGS.join('|')})">`, 'g')
+function markDiagramBlocks(html: string): string {
     return html.replace(
-        MERMAID_PRE_RE,
-        '<pre data-bismuth-mermaid=""><code class="language-mermaid">',
+        DIAGRAM_PRE_RE,
+        '<pre data-bismuth-diagram="$1"><code class="language-$1">',
     )
 }
 
 /** Render a markdown string to sanitized HTML (synchronous). */
 export function renderMarkdown(src: string): string {
     return sanitizeHtml(
-        markMermaidBlocks(
+        markDiagramBlocks(
             marked.parse(
                 iridescentBismuth(
                     imagesOutsideCode(pageBreaksToDivs(stripComments(src ?? ''))),

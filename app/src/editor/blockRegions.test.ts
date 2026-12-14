@@ -242,15 +242,15 @@ describe('```graph fences are excluded (owned by graphBlock.ts, not the code-blo
     })
 })
 
-describe('```mermaid fences are excluded (owned by mermaidBlock.ts, not the code-block card)', () => {
-    test('a closed mermaid fence at column 0 never appears in codeBlockByLine', () => {
-        const t = doc(['```mermaid', 'graph TD', 'a --> b', '```'].join('\n'))
+describe.each(['mermaid', 'vega-lite'])('```%s fences are excluded (owned by diagramBlock.ts, not the code-block card)', lang => {
+    test('a closed fence at column 0 never appears in codeBlockByLine', () => {
+        const t = doc(['```' + lang, 'graph TD', 'a --> b', '```'].join('\n'))
         const regions = computeBlockRegions(t)
         for (const ln of [1, 2, 3, 4]) expect(regions.codeBlockByLine.has(ln)).toBe(false)
     })
-    test('an unclosed or indented mermaid fence stays a code block', () => {
-        expect(computeBlockRegions(doc('```mermaid\ngraph TD')).codeBlockByLine.has(1)).toBe(true)
-        const indented = computeBlockRegions(doc('  ```mermaid\n  graph TD\n  ```'))
+    test('an unclosed or indented fence stays a code block', () => {
+        expect(computeBlockRegions(doc('```' + lang + '\ngraph TD')).codeBlockByLine.has(1)).toBe(true)
+        const indented = computeBlockRegions(doc('  ```' + lang + '\n  graph TD\n  ```'))
         expect(indented.codeBlockByLine.has(1)).toBe(true)
     })
 })

@@ -27,10 +27,11 @@ export const SERVER_INSTRUCTIONS =
     '`bismuth import obsidian <folder>`, then read guides/converting-obsidian-to-bismuth.md to ' +
     'handle its report. Converting a vault to Obsidian: first read ' +
     'guides/converting-bismuth-to-obsidian.md. ' +
-    'Making or changing a colour theme: first read guides/custom-themes.md. ' +
-    'Making or changing a mod (a command, toolbar control, page, sidebar widget or note hook the ' +
+    'Making a colour theme: first read guides/custom-themes.md. ' +
+    'Making a mod (a command, toolbar control, page, sidebar widget or note hook the ' +
     'app does not have): first read guides/mods.md, then check it with bismuth mod check <id>. ' +
     'Adding a button: first read editor/buttons.md. ' +
+    'Graphing data: a ```vega-lite block draws in notes and chat (editor/markdown.md). ' +
     'Asked about a past conversation ("yesterday", "last time", "what we talked about"): run ' +
     '`bismuth history [words] --on <date>` first; memory holds distilled facts, not what was ' +
     'said, and session logs are not in the vault or .daemon/logs. ' +
@@ -39,7 +40,7 @@ export const SERVER_INSTRUCTIONS =
     "'not done and due before <date>'` and read the descriptions, never grep for the user's " +
     'wording; tasks live in any note and a task names its deliverable, not its project ' +
     '(tasks/syntax.md). ' +
-    'An image or PDF has no frontmatter of its own — its tags/properties live in its companion ' +
+    'An image or PDF keeps its tags/properties in its companion ' +
     'note <file>.<ext>.md (e.g. paper.pdf.md), a hidden file the app opens as the binary itself. ' +
     'To tag or set a property on a binary, run `bismuth prop set <file.pdf> tags \'["a","b"]\'` ' +
     '(creates the companion if needed) — NEVER create a separate <name>.md that just embeds the ' +

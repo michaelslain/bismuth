@@ -1,10 +1,11 @@
-// app/src/editor/MermaidDiagram.tsx — MermaidDiagram.module.css is the ONLY importer.
-// A ```mermaid fence drawn as its diagram: the note editor's block widget (mermaidBlock.ts) and
+// app/src/editor/Diagram.tsx — the ONLY importer of Diagram.module.css.
+// A ```mermaid fence drawn as its diagram, or a ```vega-lite fence as its plot: the note editor's
+// block widget (diagramBlock.ts) and
 // rendered-markdown hosts (drawDiagrams.ts) both mount this. It redraws when the source or the
-// theme changes. A diagram wider than its column shrinks to fit down to MIN_SCALE, then scrolls. Until the draw lands (mermaid loads on first use) a placeholder holds the
+// theme changes. A diagram wider than its column shrinks to fit down to MIN_SCALE, then scrolls. Until the draw lands (the library loads on first use) a placeholder holds the
 // diagram's space: the size it drew at last time (diagramSizes.ts), so nothing below it jumps, with
-// three loading dots in it once the draw is slow; no border, and never the source. A source mermaid
-// cannot read stays as code under one `mermaid // <why>` line.
+// three loading dots in it once the draw is slow; no border, and never the source. A source the
+// library cannot read stays as code under one `<lang> // <why>` line.
 import {
     createEffect,
     createResource,
@@ -18,13 +19,15 @@ import CodeBlock from '../ui/CodeBlock'
 import ErrorText from '../ui/ErrorText'
 import LoadingDots from '../ui/LoadingDots'
 import { themeEpoch } from '../themeEpoch'
-import { LABEL_GROUND_VAR, MERMAID_FENCE_LANG, type DiagramInks } from './mermaidTheme'
-import { renderDiagram, type DiagramResult } from './mermaidRender'
+import { LABEL_GROUND_VAR, type DiagramInks, type DiagramLang } from './diagramInks'
+import { renderDiagram, type DiagramResult } from './diagramRender'
 import { diagramSize, rememberDiagramSize } from './diagramSizes'
-import styles from './MermaidDiagram.module.css'
+import styles from './Diagram.module.css'
 
-export type MermaidDiagramProps = {
-    /** The fence's body: mermaid source. */
+export type DiagramProps = {
+    /** The fence's language: which library draws it. */
+    lang: DiagramLang
+    /** The fence's body. */
     source: string
     /** Draw in these inks instead of the live theme's (an export, a story). */
     inks?: DiagramInks
@@ -54,7 +57,7 @@ function groundUnder(el: HTMLElement): string | null {
 const UNKNOWN_HEIGHT = 160
 
 /** Once the SVG is in place (after the `innerHTML` binding): floor its width at MIN_SCALE of its
- *  natural width (mermaid writes that as the SVG's `max-width`), remember its natural size for the
+ *  natural width (the drawers write that as the SVG's `max-width`), remember its natural size for the
  *  next placeholder, and point its edge-label halo at the colour the diagram actually sits on. */
 const settle = (el: HTMLElement, source: string) =>
     queueMicrotask(() => {
@@ -70,10 +73,10 @@ const settle = (el: HTMLElement, source: string) =>
         if (ground) el.style.setProperty(LABEL_GROUND_VAR, ground)
     })
 
-const MermaidDiagram: Component<MermaidDiagramProps> = props => {
+const Diagram: Component<DiagramProps> = props => {
     const [result] = createResource(
-        () => ({ source: props.source, inks: props.inks, epoch: themeEpoch() }),
-        (k): Promise<DiagramResult> => renderDiagram(k.source, k.inks),
+        () => ({ lang: props.lang, source: props.source, inks: props.inks, epoch: themeEpoch() }),
+        (k): Promise<DiagramResult> => renderDiagram(k.lang, k.source, k.inks),
     )
     const [slow, setSlow] = createSignal(false)
     const timer = setTimeout(() => setSlow(true), SLOW_MS)
@@ -98,7 +101,7 @@ const MermaidDiagram: Component<MermaidDiagramProps> = props => {
             : { height: `${UNKNOWN_HEIGHT}px` }
     }
     return (
-        <div class={`${styles.diagram} ${props.class ?? ''}`} data-mermaid-diagram="">
+        <div class={`${styles.diagram} ${props.class ?? ''}`} data-diagram={props.lang}>
             <Switch>
                 <Match when={drawn()}>
                     {svg => (
@@ -114,7 +117,7 @@ const MermaidDiagram: Component<MermaidDiagramProps> = props => {
                         <>
                             <CodeBlock class={styles.source}>{props.source}</CodeBlock>
                             <ErrorText class={styles.error}>
-                                {`${MERMAID_FENCE_LANG} // ${why()}`}
+                                {`${props.lang} // ${why()}`}
                             </ErrorText>
                         </>
                     )}
@@ -123,7 +126,7 @@ const MermaidDiagram: Component<MermaidDiagramProps> = props => {
                     <div
                         class={styles.placeholder}
                         style={placeholderStyle()}
-                        data-mermaid-placeholder=""
+                        data-diagram-placeholder=""
                     >
                         {slow() && <LoadingDots label="drawing diagram" />}
                     </div>
@@ -133,4 +136,4 @@ const MermaidDiagram: Component<MermaidDiagramProps> = props => {
     )
 }
 
-export default MermaidDiagram
+export default Diagram

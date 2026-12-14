@@ -1,9 +1,9 @@
-// app/src/editor/mermaidBlock.ts
+// app/src/editor/diagramBlock.ts
 //
-// The ```mermaid embedded block: a closed fence is replaced by its drawn diagram (MermaidDiagram).
+// The ```mermaid and ```vega-lite embedded blocks: a closed fence is replaced by its drawing (Diagram).
 // Structure mirrors buttonBlock.ts: a double-click on the diagram, or the caret moving into the
 // fence, reveals the raw source with line numbers, and it collapses once the caret leaves.
-// livePreview (blockRegions.ts) skips `mermaid` fences so they are not ALSO rendered as code
+// livePreview (blockRegions.ts) skips these fences so they are not ALSO rendered as code
 // blocks. A read-only view (a chat message, a comment) never reveals the source.
 import {
     Decoration,
@@ -17,37 +17,41 @@ import {
     type EditorState,
     type Extension,
 } from '@codemirror/state'
-import MermaidDiagram from './MermaidDiagram'
+import Diagram from './Diagram'
 import { locateBlockIndex } from './blockLocate'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 import { codeLineNumberTheme, numberedLine } from './codeLineNumbers'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { fenceRanges, type QueryRange } from './queryRanges'
-import { MERMAID_FENCE_LANG } from './mermaidTheme'
+import { DIAGRAM_LANGS, type DiagramLang } from './diagramInks'
 
-/** All closed ```mermaid fences in the document, in order. A fresh array on every call. */
-export function mermaidRanges(state: EditorState): QueryRange[] {
-    if (state.doc.toString().indexOf(MERMAID_FENCE_LANG) === -1) return []
-    return fenceRanges(state, MERMAID_FENCE_LANG)
+export type DiagramRange = QueryRange & { lang: DiagramLang }
+
+/** All closed diagram fences in the document, in order. A fresh array on every call. */
+export function diagramRanges(state: EditorState): DiagramRange[] {
+    const text = state.doc.toString()
+    return DIAGRAM_LANGS.filter(lang => text.includes('```' + lang))
+        .flatMap(lang => fenceRanges(state, lang).map(r => ({ ...r, lang })))
+        .sort((a, b) => a.from - b.from)
 }
 
-const toggleMermaidSource = StateEffect.define<number>()
+const toggleSource = StateEffect.define<number>()
 
-/** Indices of mermaid blocks currently revealed as raw source. Added by a double-click or the
+/** Indices of blocks currently revealed as raw source. Added by a double-click or the
  *  caret entering the fence; removed once the caret leaves it. */
 const revealedField = StateField.define<Set<number>>({
     create: () => new Set(),
     update(value, tr) {
         let next = value
         for (const e of tr.effects) {
-            if (e.is(toggleMermaidSource)) {
+            if (e.is(toggleSource)) {
                 next = new Set(next)
                 if (next.has(e.value)) next.delete(e.value)
                 else next.add(e.value)
             }
         }
         if (tr.selection || tr.docChanged) {
-            const ranges = mermaidRanges(tr.state)
+            const ranges = diagramRanges(tr.state)
             const head = tr.state.selection.main.head
             const kept = new Set<number>()
             next.forEach(i => {
@@ -67,24 +71,27 @@ const revealedField = StateField.define<Set<number>>({
     },
 })
 
-class MermaidBlockWidget extends WidgetType {
+class DiagramBlockWidget extends WidgetType {
     private view?: EditorView
     private dom?: HTMLElement
 
-    constructor(readonly source: string) {
+    constructor(
+        readonly lang: DiagramLang,
+        readonly source: string,
+    ) {
         super()
     }
 
     private memoKey?: string
     get heightKey(): string {
-        return (this.memoKey ??= blockHeightKey('mermaid', this.source))
+        return (this.memoKey ??= blockHeightKey(this.lang, this.source))
     }
     get estimatedHeight(): number {
         return estimateBlockHeight(this.heightKey)
     }
 
-    eq(other: MermaidBlockWidget): boolean {
-        return other.source === this.source
+    eq(other: DiagramBlockWidget): boolean {
+        return other.lang === this.lang && other.source === this.source
     }
 
     private reveal = () => {
@@ -97,12 +104,12 @@ class MermaidBlockWidget extends WidgetType {
         } catch {
             return
         }
-        const ranges = mermaidRanges(view.state)
+        const ranges = diagramRanges(view.state)
         const index = locateBlockIndex(ranges, pos)
         const range = ranges[index]
         if (!range) return
         view.dispatch({
-            effects: toggleMermaidSource.of(index),
+            effects: toggleSource.of(index),
             selection: { anchor: range.bodyFrom },
         })
         view.focus()
@@ -111,13 +118,13 @@ class MermaidBlockWidget extends WidgetType {
     toDOM(view: EditorView): HTMLElement {
         this.view = view
         const container = document.createElement('div')
-        container.className = 'bismuth-mermaid-block'
-        container.dataset.mermaidBlock = ''
+        container.className = 'bismuth-diagram-block'
+        container.dataset.diagramBlock = ''
         this.dom = container
         container.addEventListener('dblclick', this.reveal)
-        const source = this.source
+        const { lang, source } = this
         mountSolid(container, () =>
-            MermaidDiagram({ source, onDrawn: () => view.requestMeasure() }),
+            Diagram({ lang, source, onDrawn: () => view.requestMeasure() }),
         )
         return container
     }
@@ -131,13 +138,13 @@ class MermaidBlockWidget extends WidgetType {
     }
 }
 
-const sourceLine = Decoration.line({ class: 'cm-mermaidblock-body' })
+const sourceLine = Decoration.line({ class: 'cm-diagramblock-body' })
 
 function buildDecorations(state: EditorState): DecorationSet {
     const revealed = state.field(revealedField)
     const doc = state.doc
     const deco: ReturnType<Decoration['range']>[] = []
-    mermaidRanges(state).forEach((r, i) => {
+    diagramRanges(state).forEach((r, i) => {
         if (revealed.has(i)) {
             const openLine = doc.lineAt(r.from).number
             const closeLine = doc.lineAt(r.to).number
@@ -145,7 +152,7 @@ function buildDecorations(state: EditorState): DecorationSet {
                 const isBody = ln > openLine && ln < closeLine
                 deco.push(
                     (isBody
-                        ? numberedLine('cm-mermaidblock-body', ln - openLine)
+                        ? numberedLine('cm-diagramblock-body', ln - openLine)
                         : sourceLine
                     ).range(doc.line(ln).from),
                 )
@@ -153,7 +160,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         } else {
             deco.push(
                 Decoration.replace({
-                    widget: new MermaidBlockWidget(r.body),
+                    widget: new DiagramBlockWidget(r.lang, r.body),
                     block: true,
                 }).range(r.from, r.to),
             )
@@ -162,13 +169,13 @@ function buildDecorations(state: EditorState): DecorationSet {
     return Decoration.set(deco, true)
 }
 
-const mermaidTheme = EditorView.theme({
-    '.cm-mermaidblock-body': {
+const diagramTheme = EditorView.theme({
+    '.cm-diagramblock-body': {
         fontFamily: 'var(--ui-font-stack)',
         fontSize: 'var(--code-font-size)',
     },
     // Left inset = CodeMirror's .cm-line padding (6px), so the diagram starts on the text column.
-    '.bismuth-mermaid-block': { padding: '4px 0 4px 6px' },
+    '.bismuth-diagram-block': { padding: '4px 0 4px 6px' },
 })
 
 // Clicks outside a revealed block collapse it (a click into the drawn widget moves no caret).
@@ -177,20 +184,20 @@ const collapseOnClickOutside = EditorView.domEventHandlers({
         const revealed = view.state.field(revealedField)
         if (!revealed.size) return false
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-        const ranges = mermaidRanges(view.state)
+        const ranges = diagramRanges(view.state)
         const toClose: number[] = []
         revealed.forEach(i => {
             const r = ranges[i]
             if (!r || pos == null || pos < r.from || pos > r.to) toClose.push(i)
         })
         if (toClose.length)
-            view.dispatch({ effects: toClose.map(i => toggleMermaidSource.of(i)) })
+            view.dispatch({ effects: toClose.map(i => toggleSource.of(i)) })
         return false
     },
 })
 
-/** The ```mermaid embedded-block extension. */
-export function mermaidBlock(): Extension {
+/** The diagram embedded-block extension. */
+export function diagramBlock(): Extension {
     const decoField = StateField.define<DecorationSet>({
         create: state => buildDecorations(state),
         update(value, tr) {
@@ -205,7 +212,7 @@ export function mermaidBlock(): Extension {
     return [
         revealedField,
         collapseOnClickOutside,
-        mermaidTheme,
+        diagramTheme,
         codeLineNumberTheme,
         decoField,
     ]

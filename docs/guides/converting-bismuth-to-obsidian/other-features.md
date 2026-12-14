@@ -84,6 +84,8 @@ The first sheet row becomes the table header. Report that formatting, formulas, 
 
 Keep ` ```graph ` fences as ordinary code blocks (Obsidian shows the text) and report each file. Do not invent a diagram; Mermaid is an option only if the user asks.
 
+A ` ```vega-lite ` plot needs a Vega community plugin in Obsidian; without one it shows as code. Keep the fence and name the files in the report.
+
 ### 3. Icons
 
 Leave `icon:` frontmatter in place (an unused property). Drop `folderIcons` (see `vault-and-settings`). Mention an icon plugin in the report if the user cares.

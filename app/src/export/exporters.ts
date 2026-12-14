@@ -119,7 +119,8 @@ async function bodyHtml(
 // typing mounts the app's own table component, so it is a dep the app supplies; a headless caller
 // (the cli) leaves it out and its tables keep the bordered fallback in htmlTemplate.ts. A typer
 // that fails falls back the same way, so a table costs its typing, never the export. Its
-// ```mermaid blocks are drawn first (drawnDiagrams), so every rendered note body passes through both.
+// ```mermaid and ```vega-lite blocks are drawn first (drawnDiagrams), so every rendered note body
+// passes through both.
 async function typedTables(
     rendered: string,
     deps: ExportDeps,
@@ -135,7 +136,7 @@ async function typedTables(
     }
 }
 
-// A note's ```mermaid blocks drawn as SVG, through the dep the app supplies; a headless caller has
+// A note's ```mermaid and ```vega-lite blocks drawn as SVG, through the dep the app supplies; a headless caller has
 // none and the blocks stay code. A draw that fails keeps the code the same way, so a diagram costs
 // its drawing, never the export.
 async function drawnDiagrams(

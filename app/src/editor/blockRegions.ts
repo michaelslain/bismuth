@@ -18,7 +18,7 @@ import { type TableBlock, groupTableBlocks } from './tableModel'
 import { scanHtmlBlocks } from './htmlPreview'
 import { scanCallouts, type CalloutHeader } from './callout'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
-import { MERMAID_FENCE_LANG } from './mermaidTheme'
+import { isDiagramLang } from './diagramInks'
 import {
     drawFenceKind,
     scanDrawBlocks,
@@ -190,7 +190,7 @@ export function computeBlockRegions(doc: Text): BlockRegions {
                     j++
                 }
                 // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts, ```button by buttonBlock.ts,
-                // ```mermaid by mermaidBlock.ts, and ```draw
+                // ```mermaid and ```vega-lite by diagramBlock.ts, and ```draw
                 // by drawBlock.ts — each replaces its whole fence with the rendered view. Skip
                 // them here so livePreview doesn't ALSO render them as code blocks (which would
                 // collide with that block replace and leak the raw source).
@@ -202,9 +202,9 @@ export function computeBlockRegions(doc: Text): BlockRegions {
                     (lang === 'query' ||
                         lang === 'graph' ||
                         lang === BUTTON_FENCE_LANG ||
-                        // mermaidBlock.ts draws only an opener at column 0, so an indented one
+                        // diagramBlock.ts draws only an opener at column 0, so an indented one
                         // stays a code block here
-                        (lang === MERMAID_FENCE_LANG &&
+                        (isDiagramLang(lang) &&
                             doc.line(open).text.startsWith('```')) ||
                         drawFenceKind(lang) !== null)
                 ) {

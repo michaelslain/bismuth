@@ -4,6 +4,7 @@
 // one isolates the bubble itself, including the empty-text no-render case.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
+import { LORENZ } from '../editor/_diagramSamples'
 import ChatTextBubble from './ChatTextBubble'
 import { stubClipboard } from '../ui/_clipboardStub'
 import { ToastHost } from '../ui/ToastHost'
@@ -137,10 +138,30 @@ export const Diagram: Story = {
     play: async ({ canvasElement }) => {
         await noteProseReady(canvasElement)
         await waitFor(
-            () => expect(canvasElement.querySelector('[data-mermaid-block] svg')).not.toBeNull(),
+            () => expect(canvasElement.querySelector('[data-diagram-block] svg')).not.toBeNull(),
             { timeout: 8000 },
         )
         await expect(canvasElement.textContent).not.toContain('```mermaid')
+    },
+}
+
+/** A ```vega-lite fence in a reply draws as its plot. */
+export const Plot: Story = {
+    render: () => (
+        <div style={{ width: '520px' }}>
+            <ChatTextBubble
+                text={`Here is the Lorenz curve for that split:\n\n\`\`\`vega-lite\n${LORENZ}\n\`\`\`\n\nThe shaded area is the gap from perfect equality.`}
+                role="assistant"
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        await waitFor(
+            () => expect(canvasElement.querySelector('[data-diagram="vega-lite"] svg')).not.toBeNull(),
+            { timeout: 8000 },
+        )
+        await expect(canvasElement.textContent).not.toContain('```vega-lite')
     },
 }
 
@@ -159,11 +180,11 @@ export const DiagramStreaming: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await noteProseReady(canvasElement)
-        await expect(canvasElement.querySelector('[data-mermaid-block]')).toBeNull()
+        await expect(canvasElement.querySelector('[data-diagram-block]')).toBeNull()
         await expect(canvasElement.textContent).toContain('sequenceDiagram')
         await userEvent.click(canvas.getByRole('button', { name: /finish reply/ }))
         await waitFor(
-            () => expect(canvasElement.querySelector('[data-mermaid-block] svg')).not.toBeNull(),
+            () => expect(canvasElement.querySelector('[data-diagram-block] svg')).not.toBeNull(),
             { timeout: 8000 },
         )
     },

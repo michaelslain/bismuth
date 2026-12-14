@@ -1,12 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import {
-    DEFAULT_INKS,
-    inksFromPalette,
-    inksFromStyle,
-    inksKey,
-    mermaidConfig,
-} from './mermaidTheme'
-import { errorLine } from './mermaidRender'
+import { DEFAULT_INKS, inksFromPalette, inksFromStyle, inksKey } from './diagramInks'
+import { mermaidConfig } from './mermaidTheme'
+import { errorLine } from './mermaidError'
 
 const style = (vars: Record<string, string>) => (name: string) => vars[name] ?? ''
 
