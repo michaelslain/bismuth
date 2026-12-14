@@ -288,6 +288,11 @@ BACKUP="$DEST.bak-$$"
 STAGED="$DEST.new-$$"
 if ! /usr/bin/ditto "$NEW" "$STAGED"; then rm -rf "$STAGED"; exit 1; fi
 if [[ -e "$DEST" ]]; then mv "$DEST" "$BACKUP"; fi
+if [[ -e "$DEST" ]]; then
+  rm -rf "$STAGED"
+  if [[ -e "$BACKUP" ]]; then rm -rf "$BACKUP"; fi
+  exit 0
+fi
 if mv "$STAGED" "$DEST"; then
   rm -rf "$BACKUP"
 else

@@ -991,7 +991,7 @@ export const api = {
     // `bismuth errors` reads (core/src/appErrors.ts).
     reportAppError: (report: AppErrorReport) =>
         postJson<unknown>('/app-errors', report),
-    // Git-based self-update: auto-check status + start (background) + poll progress.
+    // Self-update (git for a source build, GitHub Releases for a downloaded one): auto-check status + start (background) + poll progress.
     // `fresh` skips the backend's 30-minute release-manifest cache (the palette command asks).
     updateStatus: (opts: { fresh?: boolean } = {}) =>
         getJson<UpdateStatus>(opts.fresh ? '/update/status?fresh=1' : '/update/status'),
