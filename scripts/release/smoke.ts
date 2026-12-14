@@ -19,6 +19,7 @@ import {
     mkdtempSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     statSync,
     writeFileSync,
@@ -218,7 +219,9 @@ export type Sandbox = { dir: string; vault: string; memory: string; home: string
 
 /** A temp home, a temp vault with two linked notes, and the env that points everything at them. */
 export function makeSandbox(label: string): Sandbox {
-    const dir = mkdtempSync(join(tmpdir(), `bismuth-${label}-`))
+    // the real path: Tauri will not start the sidecar of an app run through a symlink, and a Mac's
+    // temp folder is one (/var); on Windows this also spells out a short name (RUNNER~1)
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `bismuth-${label}-`)))
     const vault = join(dir, 'vault')
     const memory = join(dir, 'memory')
     const home = join(dir, 'home')
