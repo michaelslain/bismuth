@@ -24,6 +24,9 @@ import {
 } from '@codemirror/view'
 import { renderMath, onMathReady } from './katexLoader'
 import { latexTokenDecorations, texDelim, mathSrcMark } from './latexHighlight'
+import { closesMath, isFreshBackslash, opensMath } from './inlineMath'
+import { MathResult } from './mathResult'
+import { openMath } from './openMath'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 
 /** Matches a line whose entire trimmed content is exactly `$$`. */
@@ -74,6 +77,25 @@ export function isInMathBlock(state: EditorState, pos: number): boolean {
     return false
 }
 
+/** Whether line `n` is a `$$` that opens a block nothing closes. A later block's `$$` does not count
+ *  as its closer: with an odd number of them, the one just typed is the one missing its pair. */
+export function isUnpairedMathOpener(state: EditorState, n: number): boolean {
+    let inCode = false
+    let before = 0
+    let total = 0
+    let found = false
+    for (let k = 1; k <= state.doc.lines; k++) {
+        const text = state.doc.line(k).text
+        if (CODE_FENCE.test(text)) inCode = !inCode
+        else if (!inCode && MATH_FENCE.test(text)) {
+            if (k === n) found = true
+            if (k < n) before++
+            total++
+        }
+    }
+    return found && before % 2 === 0 && total % 2 === 1
+}
+
 class MathBlockWidget extends WidgetType {
     private readonly expr: string
     private _unsub?: () => void
@@ -120,6 +142,40 @@ class MathBlockWidget extends WidgetType {
     }
 }
 
+/** The typeset result under a `$$` block whose source is open. It updates in place, so a keystroke
+ *  that breaks the LaTeX keeps the last good equation (MathResult). */
+class MathResultWidget extends WidgetType {
+    private readonly expr: string
+
+    constructor(expr: string) {
+        super()
+        this.expr = expr
+    }
+
+    eq(other: MathResultWidget): boolean {
+        return other.expr === this.expr
+    }
+
+    toDOM(): HTMLElement {
+        const result = new MathResult(true)
+        result.dom.classList.add('cm-math-block')
+        result.show(this.expr)
+        results.set(result.dom, result)
+        return result.dom
+    }
+
+    updateDOM(dom: HTMLElement): boolean {
+        const result = results.get(dom)
+        result?.show(this.expr)
+        return !!result
+    }
+
+    destroy(dom: HTMLElement): void {
+        results.get(dom)?.destroy()
+    }
+}
+const results = new WeakMap<HTMLElement, MathResult>()
+
 /** Inline (displayMode:false) KaTeX widget for a multi-line `$…$` span, in the same inline text
  *  style as livePreview.ts's single-line inline math, so a `$…$` that soft-wrapped looks
  *  identical to one on a single line (KaTeX ignores the interior whitespace once rendered). */
@@ -143,6 +199,7 @@ class InlineMathWidget extends WidgetType {
     toDOM(): HTMLElement {
         const span = document.createElement('span')
         span.className = 'cm-math'
+        span.dataset.mathInline = ''
         span.innerHTML = this.render()
         if (!span.innerHTML)
             this._unsub = onMathReady(() => {
@@ -184,7 +241,10 @@ function overlapsAny(
  *  non-overlapping. Single-line spans are intentionally omitted (livePreview owns them); `$$`
  *  delimiters, code fences, blank lines and the line cap bound the scan so an unclosed `$`
  *  can't run away. Pure + DOM-free (unit-tested in mathBlock.test.ts). */
-export function scanMultilineInlineMath(text: string): MathSpan[] {
+export function scanMultilineInlineMath(
+    text: string,
+    caret?: number,
+): MathSpan[] {
     const spans: MathSpan[] = []
     const lines = text.split('\n')
 
@@ -247,18 +307,12 @@ export function scanMultilineInlineMath(text: string): MathSpan[] {
             continue
         } // `$$` never opens inline math
         // Opening rule: the char just inside must exist on THIS line and not be whitespace.
-        const after = text[i + 1]
-        if (
-            after === undefined ||
-            after === ' ' ||
-            after === '\t' ||
-            after === '\n'
-        ) {
+        if (!opensMath(text, i, caret)) {
             i++
             continue
         }
 
-        const close = findClose(text, lines, fenced, li, i)
+        const close = findClose(text, lines, fenced, li, i, caret)
         if (close < 0) {
             i++
             continue
@@ -286,6 +340,7 @@ function findClose(
     fenced: boolean[],
     openLi: number,
     open: number,
+    caret?: number,
 ): number {
     let li = openLi
     for (let j = open + 1; j < text.length; j++) {
@@ -304,13 +359,12 @@ function findClose(
             continue
         }
         if (c === '\\') {
-            j++
+            if (!isFreshBackslash(text, j, caret)) j++
             continue
         } // escaped char — never a delimiter
         if (c === '$') {
             if (text[j + 1] === '$') return -1 // `$$` — a display delimiter can't sit inside inline math
-            const prev = text[j - 1]
-            if (prev === ' ' || prev === '\t' || prev === '\n') return -1 // space-just-inside → invalid close
+            if (!closesMath(text, open, j, caret)) return -1 // space-just-inside → invalid close
             const next = text[j + 1]
             if (next !== undefined && next >= '0' && next <= '9') return -1 // `$5 … $9`: a price, not a close
             return j
@@ -322,6 +376,7 @@ function findClose(
 function build(state: EditorState): {
     decos: DecorationSet
     spans: MathSpan[]
+    blocks: MathSpan[]
     atomic: DecorationSet
 } {
     const doc = state.doc
@@ -344,6 +399,8 @@ function build(state: EditorState): {
     // Ranges already claimed by the `$$` block pass — the inline pass skips any span that
     // overlaps one (two replace decorations that overlap throw).
     const claimed: MathSpan[] = []
+    // The formula open in the LaTeX box draws itself (openMath.ts).
+    const open = openMath(state)
 
     let inFence = false
     let i = 1
@@ -411,6 +468,16 @@ function build(state: EditorState): {
                             ))
                                 decos.push(d)
                         }
+                        // The result, typeset under the source while it is being edited. A read-only
+                        // view keeps the source alone: nothing in it can change the result.
+                        if (expr.trim() && !state.readOnly)
+                            decos.push(
+                                Decoration.widget({
+                                    widget: new MathResultWidget(expr),
+                                    block: true,
+                                    side: 1,
+                                }).range(blockTo),
+                            )
                     }
 
                     i = j + 1
@@ -427,9 +494,10 @@ function build(state: EditorState): {
     // Multi-line inline `$…$` (closing `$` on a later line). The scanner already avoids `$$`
     // delimiters, code fences and blank lines; also drop any span overlapping a claimed `$$`
     // range as a hard guard against overlapping replace decorations.
-    const spans = scanMultilineInlineMath(doc.toString()).filter(
-        s => !overlapsAny(s.from, s.to, claimed),
-    )
+    const spans = scanMultilineInlineMath(
+        doc.toString(),
+        state.selection.main.head,
+    ).filter(s => !overlapsAny(s.from, s.to, open ? [...claimed, open] : claimed))
     for (const span of spans) {
         const inner = doc.sliceString(span.from + 1, span.to - 1)
         const cursorInside = reveals(span.from, span.to)
@@ -468,16 +536,18 @@ function build(state: EditorState): {
     return {
         decos: Decoration.set(decos, true),
         spans,
+        blocks: claimed,
         atomic: Decoration.set(atomic, true),
     }
 }
 
-/** The math StateField. Its value carries both the decoration set and the raw multi-line
- *  inline-math spans (read by livePreview.ts). Module-level so livePreview can `state.field`
+/** The math StateField. Its value carries the decoration set, the raw multi-line inline-math
+ *  spans (read by livePreview.ts) and the `$$` blocks, fences included (read by mathAt.ts). Module-level so livePreview can `state.field`
  *  it. Cross-line/block replace decorations must live in a StateField, not a ViewPlugin. */
 export const mathField = StateField.define<{
     decos: DecorationSet
     spans: MathSpan[]
+    blocks: MathSpan[]
     atomic: DecorationSet
 }>({
     create(state) {
@@ -486,12 +556,14 @@ export const mathField = StateField.define<{
     update(value, tr) {
         // Selection changes flip the caret in/out of a span (widget ↔ raw source), so rebuild
         // on selection too; otherwise just map the existing decorations through the changes.
-        if (tr.docChanged || tr.selection) {
+        const opened = openMath(tr.startState) !== openMath(tr.state)
+        if (tr.docChanged || tr.selection || opened) {
             return build(tr.state)
         }
         return {
             decos: value.decos.map(tr.changes),
             spans: value.spans,
+            blocks: value.blocks,
             atomic: value.atomic.map(tr.changes),
         }
     },

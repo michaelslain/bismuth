@@ -146,6 +146,26 @@ export function renderMath(expr: string, displayMode: boolean): string {
     return ''
 }
 
+/** Render `expr`, or say why it does not parse: for a formula being typed, where the source is on
+ *  screen anyway and KaTeX's red fallback would flash on every half-written command. Null until
+ *  KaTeX has loaded (subscribe with `onMathReady`). */
+export function tryRenderMath(
+    expr: string,
+    displayMode: boolean,
+): { html: string } | { error: string } | null {
+    if (!katex) {
+        ensureLoaded()
+        return null
+    }
+    try {
+        const opts = { ...options(displayMode), throwOnError: true }
+        return { html: katex.renderToString(expr, opts) }
+    } catch (e) {
+        const raw = (e as { rawMessage?: string }).rawMessage
+        return { error: raw ?? String((e as Error).message) }
+    }
+}
+
 /**
  * Run `cb` once KaTeX has loaded (immediately if already loaded). Returns an
  * unsubscribe function: call it (e.g. from a widget's `destroy()`) to drop a still-

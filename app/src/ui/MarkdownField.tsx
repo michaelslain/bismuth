@@ -17,6 +17,7 @@ import { indentUnit } from '@codemirror/language'
 import { notePathFacet } from '../editor/tableState'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
+import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings } from '../settings'
 import { api } from '../api'
@@ -125,6 +126,7 @@ function MarkdownField(props: MarkdownFieldProps) {
     // Owner is still this component's when `attach` runs — unlike CardEditor.tsx, no
     // `runWithOwner` pinning is needed here.
     const fieldKeymap = settingsKeymapCompartment([
+        ...MATH_FIELD_KEYBINDINGS,
         { id: 'indent', run: indentMore },
         { id: 'outdent', run: indentLess },
     ])

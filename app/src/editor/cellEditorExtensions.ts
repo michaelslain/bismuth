@@ -26,6 +26,9 @@ import { livePreview } from './livePreview'
 import { enterKeymap } from './enterKeymap'
 import { mathBlock } from './mathBlock'
 import { latexHighlightTheme } from './latexHighlight'
+import { mathResultTheme } from './mathResult'
+import { mathClick } from './mathClick'
+import { mathBox } from './mathBoxHost'
 import { vaultCompletion } from './autocomplete'
 import { completionTheme } from './completionDisplay'
 import { codeHighlightStyle } from './codeHighlight'
@@ -121,7 +124,7 @@ export function markdownEditingExtensions(
         completionTheme,
         // Per-token live preview (the same code that drives the note body's reveal, #15) + math.
         ...(opts.livePreview !== false
-            ? [livePreview, mathBlock(), latexHighlightTheme]
+            ? [livePreview, mathBlock(), latexHighlightTheme, mathResultTheme, mathBox, mathClick]
             : []),
     ]
 }

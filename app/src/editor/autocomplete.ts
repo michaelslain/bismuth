@@ -48,6 +48,7 @@ import { TEMPLATE_TOKENS } from '../../../core/src/templates'
 import { querySource } from './queryComplete'
 import { taskSource } from './taskComplete'
 import { slashSource } from './slashComplete'
+import { mathCommandSource } from './mathComplete'
 import { applyCompletion as applyInsert } from './applyCompletion'
 import {
     wikilinkOptions,
@@ -731,6 +732,7 @@ export function vaultCompletion(opts: {
                 querySource(), // inside a ```query block: keys / view / tasks-DSL / group
                 taskSource(), // on a `- [ ] …` line: due/scheduled/priority/recurrence signifiers
                 templateTokenSource(),
+                mathCommandSource(), // `\` inside math: commands and templates
                 // `@file` mention — composer-only, so gated on getFiles being supplied.
                 ...(opts.getFiles
                     ? [atMentionSource(opts.getFiles, opts.onFileMention)]

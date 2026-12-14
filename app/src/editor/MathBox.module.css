@@ -1,0 +1,8 @@
+.box {
+  box-sizing: border-box;
+  min-width: var(--popover-min-width);
+  max-width: min(100vw - 2 * var(--sp-4), 560px);
+  padding: var(--sp-2) var(--sp-3);
+}
+/* The note keeps its clicks and its scrolling while the box is open. */
+.through { pointer-events: none; }

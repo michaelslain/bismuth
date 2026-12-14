@@ -2898,6 +2898,130 @@ export const TaskFieldAutocomplete: Story = {
     },
 }
 
+const MATH_EDITING_TEXT = [
+    'The chain rule gives $\\frac{dy}{dx} = \\frac{dy}{du}\\frac{du}{dx}$ wherever both exist.',
+    '',
+    'Type here: ',
+    '',
+    'The cubic piece $S_j(x) = a_j + b_j(x - x_j) + c_j(x - x_j)^2$ holds for $x \\in [x_j, x_{j+1}]$.',
+    '',
+    '$$',
+    '\\begin{bmatrix} 1 & 0 \\\\ 0 & 1 \\end{bmatrix} x = b',
+    '$$',
+    '',
+    'It costs $5 today and $10 tomorrow.',
+].join('\n')
+
+/** Editing LaTeX in a note. Click a formula, or type `$x`: it stays typeset in the sentence and keeps
+ *  up with every key, while its LaTeX is typed in a box under it; `\fr` offers `\frac`, whose `{}`
+ *  pairs Tab walks; a `$$` block shows its result under its source. Try it on the `Type here:` line: the note is live. */
+export const MathEditing: Story = {
+    render: () => {
+        setTransport(
+            fakeTransport({ files: { 'Math editing.md': MATH_EDITING_TEXT } }),
+        )
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Math editing.md"
+                    initialText={MATH_EDITING_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            if (!canvasElement.querySelector('.cm-math-block .katex'))
+                throw new Error('math not rendered yet')
+            return true
+        })
+        const view = EditorView.findFromDOM(
+            canvasElement.querySelector<HTMLElement>('.cm-editor')!,
+        )!
+        view.focus()
+        const doc = canvasElement.ownerDocument
+        const formula = () => canvasElement.querySelector('[data-open-math]')
+        const typeset = () => formula()?.querySelector('annotation')?.textContent ?? null
+        const box = () => {
+            const el = doc.querySelector<HTMLElement>('[data-math-box] .cm-editor')
+            return el && EditorView.findFromDOM(el)
+        }
+        const boxOpen = async () => {
+            await waitFor(() => expect(box()?.hasFocus).toBe(true))
+            return box()!
+        }
+        const press = (target: EditorView, key: string) =>
+            target.contentDOM.dispatchEvent(
+                new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+            )
+        const insert = (target: EditorView, text: string) =>
+            target.dispatch(target.state.replaceSelection(text), { userEvent: 'input.type' })
+        /** What a typed key does: the input handlers first, then plain text. */
+        const type = (target: EditorView, ch: string) => {
+            const { head } = target.state.selection.main
+            const plain = () => target.state.update(target.state.replaceSelection(ch))
+            const done = target.state
+                .facet(EditorView.inputHandler)
+                .some(h => h(target, head, head, ch, plain))
+            if (!done) insert(target, ch)
+        }
+
+        const start = MATH_EDITING_TEXT.indexOf('Type here: ') + 'Type here: '.length
+        const line = () => view.state.doc.lineAt(start).text
+        view.dispatch({ selection: { anchor: start } })
+        type(view, '$')
+        type(view, '\\')
+        let input = await boxOpen()
+        insert(input, 'fra')
+        startCompletion(input)
+        await waitFor(() => expect(completionStatus(input.state)).toBe('active'))
+        await new Promise(r => setTimeout(r, 90)) // clear CM's 75ms interactionDelay
+        press(input, 'Tab')
+        insert(input, 'a')
+        press(input, 'Tab')
+        insert(input, 'b')
+        await expect(line()).toBe('Type here: $\\frac{a}{b}$')
+        await waitFor(() => expect(typeset()).toBe('\\frac{a}{b}'))
+
+        // LaTeX that breaks keeps the last result, then the box says why.
+        press(input, 'Tab')
+        insert(input, ' + \\foo')
+        await expect(typeset()).toBe('\\frac{a}{b}')
+        await waitFor(
+            () => expect(doc.querySelector('[data-popover]')!.textContent).toContain('no command \\foo'),
+            { timeout: 3000 },
+        )
+        const end = input.state.doc.length
+        input.dispatch({ changes: { from: end - 4, to: end, insert: 'c' }, selection: { anchor: end - 3 } })
+        await waitFor(() => expect(typeset()).toBe('\\frac{a}{b} + c'))
+
+        // Enter goes back to the sentence, after the formula.
+        press(input, 'Enter')
+        await waitFor(() => expect(box()).toBeNull())
+        await expect(view.hasFocus).toBe(true)
+        insert(view, ' ok')
+        await expect(line()).toBe('Type here: $\\frac{a}{b} + c$ ok')
+
+        // An open `$$` block shows its result under its source, with no box.
+        view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('0 & 1') } })
+        await waitFor(() =>
+            expect(canvasElement.querySelector('.cm-math-result .katex-display')).not.toBeNull(),
+        )
+        await expect(box()).toBeNull()
+
+        // Rest with the sentence's own formula open, so the story starts on what editing looks like.
+        const cubic = view.state.doc.toString().indexOf('$S_j')
+        view.dispatch({ selection: { anchor: cubic } })
+        press(view, 'ArrowRight')
+        input = await boxOpen()
+        await expect(typeset()).toContain('S_j(x)')
+    },
+}
+
 const FRONTMATTER_LINK_TEXT = [
     '---',
     'reference: [source](https://example.com/src), [cleaned up version](https://example.com/clean)',

@@ -3179,6 +3179,20 @@
     "max": null,
     "required": false
   },
+  "keybindings.math-next-field": {
+    "type": "keybind",
+    "default": "Tab",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "keybindings.math-previous-field": {
+    "type": "keybind",
+    "default": "Shift+Tab",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings.new-chat": {
     "type": "keybind",
     "default": "Mod+Shift+C",

@@ -7,6 +7,7 @@ import { latexTokenDecorations, mathSrcMark } from '../latexHighlight'
 import { mathField } from '../mathBlock'
 import { findInlineMath } from '../inlineMath'
 import { syntaxMark } from '../inlineEmphasis'
+import { openMath, openMathField } from '../openMath'
 import { BLOCK_MATH_RE } from './patterns'
 
 // KaTeX widget for math rendering
@@ -35,6 +36,7 @@ class MathWidget extends WidgetType {
         span.className = this.displayMode
             ? 'cm-math cm-math-display'
             : 'cm-math'
+        span.dataset.mathInline = ''
         span.innerHTML = renderMath(this.expr, this.displayMode)
         // KaTeX not loaded yet → fill in once the lazy chunk lands (same output). Keep the
         // unsubscribe so a widget destroyed before KaTeX loads drops its pending callback.
@@ -75,14 +77,29 @@ export function pushMath(
     const inMlSpan = (s: number, e: number) =>
         mlSpans.some(h => s < h.to && e > h.from)
     for (const s of mlSpans) mathSpans.push({ from: s.from, to: s.to })
+    // The formula open in the LaTeX box draws itself (openMath.ts).
+    const open = openMath(view.state)
+    const isOpen = (s: number, e: number) => !!open && s < open.to && e > open.from
+    if (open) mathSpans.push({ from: open.from, to: open.to })
+    // With the box, the source shows in the sentence only while a selection ends inside it: a price
+    // still being typed, or a match the find panel selected. An editor without it, or one that
+    // cannot be edited, shows the source on any touch.
+    const boxed = view.state.field(openMathField, false) !== undefined && !view.state.readOnly
+    const reveals = (s: number, e: number) =>
+        boxed
+            ? view.hasFocus &&
+              view.state.selection.ranges.some(
+                  r => (r.from > s && r.from < e) || (r.to > s && r.to < e),
+              )
+            : revealsRange(s, e)
     {
         // block math: $$...$$  (single-line, non-empty inner)
         for (const m of text.matchAll(BLOCK_MATH_RE)) {
             const s = lineFrom + (m.index ?? 0)
             const end = s + m[0].length
-            if (inHtmlSpan(s, end)) continue
+            if (inHtmlSpan(s, end) || isOpen(s, end)) continue
             mathSpans.push({ from: s, to: end })
-            if (revealsRange(s, end)) {
+            if (reveals(s, end)) {
                 // Cover the whole revealed inner range in mono FIRST (layered under the color
                 // token marks) so the gaps between LaTeX tokens don't fall back to the body serif.
                 deco.push(mathSrcMark.range(s + 2, end - 2))
@@ -106,15 +123,19 @@ export function pushMath(
         // Rendered in KaTeX's inline (text) style, as reading mode renders it: limits sit
         // beside `\lim`/`\sum` and fractions shrink, so a tall expression stays inside the
         // row pitch instead of stretching its line and pushing the lines below apart.
-        for (const m of findInlineMath(text)) {
+        // The caret's place on this line keeps a half-typed `$x + |$` math (see inlineMath.ts).
+        const head = view.state.selection.main.head - lineFrom
+        const caret =
+            view.hasFocus && head >= 0 && head <= text.length ? head : undefined
+        for (const m of findInlineMath(text, caret)) {
             const s = lineFrom + m.from
             const end = lineFrom + m.to
             if (inHtmlSpan(s, end)) continue
             // A `$` on this line that is actually a delimiter of a multi-line span (owned by
             // mathBlock) must not be re-claimed here — its replace would overlap mathBlock's.
-            if (inMlSpan(s, end)) continue
+            if (inMlSpan(s, end) || isOpen(s, end)) continue
             mathSpans.push({ from: s, to: end })
-            if (revealsRange(s, end)) {
+            if (reveals(s, end)) {
                 // Cover the whole revealed inner range in mono FIRST (under the color marks) so
                 // letters/operators between tokens read as code, not the body serif.
                 deco.push(mathSrcMark.range(s + 1, end - 1))

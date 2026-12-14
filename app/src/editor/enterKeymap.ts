@@ -1,5 +1,6 @@
 // app/src/editor/enterKeymap.ts
-// Enter handling for the note editor. Three bindings, in order:
+// Enter handling for the note editor. Four bindings, in order:
+//   0. closeMathBlock (mathBlockTyping.ts) — after an opening `$$`, adds its closing `$$`.
 //   1. continueMarkupOutsideMath — continues list/blockquote markup, but ONLY when the
 //      caret is actually inside a list/blockquote (it returns false otherwise). The next
 //      bullet always opens on the very next line: see `continueMarkupTight`.
@@ -7,7 +8,7 @@
 //      parse tree doesn't nest it as an OrderedList, so the vanilla command declined.
 //   3. insertNewline — a PLAIN line break with no auto-indentation.
 //
-// The third binding deliberately replaces CodeMirror's default `insertNewlineAndIndent`
+// The last binding deliberately replaces CodeMirror's default `insertNewlineAndIndent`
 // for the fall-through case. The markdown language's indentation service returns a
 // non-zero indent for some non-list contexts (notably right after a ``` code fence and
 // certain paragraph continuations), which leaked a stray leading space onto the new line
@@ -34,6 +35,7 @@ import {
     type Extension,
 } from '@codemirror/state'
 import { isInMathBlock } from './mathBlock'
+import { closeMathBlock, stepOntoMathCloser } from './mathBlockTyping'
 
 // An ordered-list line: indent, number, delimiter (`.` or `)`), gap, content.
 const ORDERED_ITEM = /^(\s*)(\d+)([.)])([ \t]+)(.*)$/
@@ -187,11 +189,15 @@ export const continueMarkupTight: StateCommand = ({ state, dispatch }) =>
         },
     })
 
-export const enterKeymap: Extension = Prec.high(
-    keymap.of([
-        { key: 'Enter', run: continueMarkupOutsideMath },
-        { key: 'Enter', run: continueOrderedList },
-        { key: 'Enter', run: insertNewline },
-        { key: 'Backspace', run: deleteMarkupBackward },
-    ]),
-)
+export const enterKeymap: Extension = [
+    Prec.high(stepOntoMathCloser),
+    Prec.high(
+        keymap.of([
+            { key: 'Enter', run: closeMathBlock },
+            { key: 'Enter', run: continueMarkupOutsideMath },
+            { key: 'Enter', run: continueOrderedList },
+            { key: 'Enter', run: insertNewline },
+            { key: 'Backspace', run: deleteMarkupBackward },
+        ]),
+    ),
+]

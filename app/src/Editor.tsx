@@ -23,7 +23,6 @@ import {
 import {
     startCompletion,
     acceptCompletion,
-    closeBrackets,
     closeBracketsKeymap,
 } from '@codemirror/autocomplete'
 import { openSearchPanel, searchPanelOpen } from '@codemirror/search'
@@ -146,6 +145,8 @@ import {
     hideTrailingBlankLineTheme,
     noteProseTheme,
 } from './editor/noteProseTheme'
+import { autoCloseBrackets } from './editor/autoCloseBrackets'
+import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
 import { cursor } from './editor/cursorTheme'
 import { recordError } from './recordError'
 
@@ -734,11 +735,13 @@ function revealHeading(view: EditorView, heading: string): boolean {
 
 // open-completion / accept-completion / indent / outdent: rebindable via
 // .settings (settings.keybindings), through editor/settingsKeymap.ts. Order
-// matters — acceptCompletion returns false when no popup is open, so it must be
-// tried before indent's Tab so a plain Tab still falls through to indenting.
+// matters — acceptCompletion returns false when no popup is open and the math field
+// moves return false outside a formula, so both are tried before indent's Tab and a
+// plain Tab still falls through to indenting.
 const EDITOR_KEYBINDINGS: SettingsBinding[] = [
     { id: 'open-completion', run: startCompletion },
     { id: 'accept-completion', run: acceptCompletion },
+    ...MATH_FIELD_KEYBINDINGS,
     { id: 'indent', run: indentMore },
     { id: 'outdent', run: indentLess },
     // Config buffers carry no comments extension; the command returns false there.
@@ -1525,16 +1528,7 @@ export function Editor(props: {
             // indent clears any list marker (`1. ` is 3 cols wide) and nests uniformly; YAML
             // keeps the conventional 2-space step. List nesting depth is read from the parse
             // tree (livePreview/foldBlocks), so it stays correct across mixed 2-/4-space notes.
-            // Auto-close brackets/quotes like a normal code editor: typing an opener inserts its
-            // matching closer just past the cursor; typing the closer when it's already there
-            // skips over it; Backspace on an empty pair deletes both (closeBracketsKeymap). `$`
-            // is registered as a self-closing pair (open == close) so a fresh `$` becomes `$|$`,
-            // ready to type inline math (rendered by livePreview). Same word-char heuristic that
-            // keeps `'`/`"` from pairing mid-word also keeps a `$` after a letter from pairing.
-            EditorState.languageData.of(() => [
-                { closeBrackets: { brackets: ['(', '[', '{', "'", '"', '$'] } },
-            ]),
-            closeBrackets(),
+            autoCloseBrackets,
             // Wrap a selection in a formatting char (`*text*`, etc.) instead of replacing
             // it. Disjoint from the closeBrackets set above so the two never fight; read
             // lazily so the live `settings.editor.wrapSelectionChars` set always applies.

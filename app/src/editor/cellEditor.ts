@@ -25,11 +25,12 @@ import {
     acceptCompletion,
     startCompletion,
     completionStatus,
-    closeBrackets,
     closeBracketsKeymap,
 } from '@codemirror/autocomplete'
 import { markdownEditingExtensions } from './cellEditorExtensions'
 import { buildSettingsKeymap } from './settingsKeymap'
+import { autoCloseBrackets } from './autoCloseBrackets'
+import { nextMathField, previousMathField } from './mathFields'
 import { wrapSelection } from './wrapSelection'
 import { settings } from '../settings'
 import { api } from '../api'
@@ -135,15 +136,7 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                 // Match the note editor: a 4-space Tab so list nesting clears the `1. ` marker uniformly.
                 indentUnit.of('    '),
                 EditorState.tabSize.of(4),
-                // Auto-close brackets/quotes + `$` for inline math, like the note editor.
-                EditorState.languageData.of(() => [
-                    {
-                        closeBrackets: {
-                            brackets: ['(', '[', '{', "'", '"', '$'],
-                        },
-                    },
-                ]),
-                closeBrackets(),
+                autoCloseBrackets,
                 // Wrap a selection in a formatting char (`*text*`, backticks, …) instead of replacing it —
                 // the SAME extension the note editor uses (#45), read lazily so the live setting applies.
                 ...(settings.editor.wrapSelection
@@ -157,13 +150,15 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                     keymap.of([
                         {
                             key: 'Tab',
-                            // Popup open → accept the completion (like the note editor's Tab); else move to the next cell.
+                            // Popup open → accept the completion (like the note editor's Tab); in a formula → its next field;
+                            // else move to the next cell.
                             run: v => {
-                                if (acceptCompletion(v)) return true
+                                if (acceptCompletion(v) || nextMathField(v)) return true
                                 queueMicrotask(() => h.onNav('next'))
                                 return true
                             },
-                            shift: () => {
+                            shift: v => {
+                                if (previousMathField(v)) return true
                                 queueMicrotask(() => h.onNav('prev'))
                                 return true
                             },

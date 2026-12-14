@@ -232,6 +232,18 @@ export const KEYBINDING_CATALOG = [
         doc: 'Outdent the current line or selection one level.',
     },
     {
+        id: 'math-next-field',
+        label: 'Next math field',
+        default: 'Tab',
+        doc: 'With the caret inside a formula, move to its next place to fill in: the next {…}, the next matrix cell, then past the closing $. Anywhere else the key falls through to Indent.',
+    },
+    {
+        id: 'math-previous-field',
+        label: 'Previous math field',
+        default: 'Shift+Tab',
+        doc: 'With the caret inside a formula, move to its previous place to fill in, then before the opening $. Anywhere else the key falls through to Outdent.',
+    },
+    {
         id: 'toggle-bold',
         label: 'Toggle bold',
         default: 'Mod+B',

@@ -143,6 +143,8 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 | `toggle-italic` | `Mod+I` | Toggle italic |
 | `indent` | `Tab` | Indent |
 | `outdent` | `Shift+Tab` | Outdent |
+| `math-next-field` | `Tab` | Next math field: inside a formula, the next `{…}` or matrix cell, then out of the formula |
+| `math-previous-field` | `Shift+Tab` | Previous math field |
 | `open-completion` | `Ctrl+Space, Alt+Space, Mod+Shift+Space` | Open autocomplete |
 | `accept-completion` | `Tab` | Accept autocomplete suggestion |
 | `toggle-draw-mode` | `Mod+Shift+I` | Toggle draw mode |

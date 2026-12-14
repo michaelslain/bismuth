@@ -2,9 +2,12 @@ import { Show, createEffect, createSignal, onCleanup, onMount, type Component, t
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands'
+import { closeBracketsKeymap } from '@codemirror/autocomplete'
 import { indentUnit } from '@codemirror/language'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
+import { autoCloseBrackets } from '../editor/autoCloseBrackets'
+import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import { notePathFacet } from '../editor/tableState'
 import { cursor } from '../editor/cursorTheme'
 import { settings } from '../settings'
@@ -138,6 +141,7 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
     }
 
     const fieldKeymap = settingsKeymapCompartment([
+        ...MATH_FIELD_KEYBINDINGS,
         { id: 'indent', run: indentMore },
         { id: 'outdent', run: indentLess },
     ])
@@ -154,8 +158,9 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
                     cursor,
                     indentUnit.of('  '),
                     EditorState.tabSize.of(2),
+                    autoCloseBrackets,
                     fieldKeymap.extension,
-                    keymap.of([...defaultKeymap, ...historyKeymap]),
+                    keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap]),
                     notePathFacet.of(''),
                     ...markdownEditingExtensions({
                         completion: {

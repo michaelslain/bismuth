@@ -99,6 +99,12 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
         panelEl = el
         motionSurface(el, { carrier: true, host: 'body' })
         queueMicrotask(reposition)
+        // An anchor or a panel that changes size while open (a formula being typed) is followed.
+        const sizes = new ResizeObserver(reposition)
+        sizes.observe(el)
+        const anchorEl = props.anchor()
+        if (anchorEl) sizes.observe(anchorEl)
+        onCleanup(() => sizes.disconnect())
     }
 
     function onWindowPointerDown(e: PointerEvent): void {

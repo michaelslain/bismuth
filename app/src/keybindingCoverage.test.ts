@@ -51,6 +51,14 @@ const ALLOWED_FILES: AllowEntry[] = [
         reason: "the chat composer's slash-popover branch — its own navigation keymap, which must keep owning those keys first, same as the CM completion popup",
     },
     {
+        file: 'editor/mathEntry.ts',
+        reason: "ArrowLeft/ArrowRight/Backspace/Delete beside an inline formula step the caret into it — caret movement and deletion, not a named command",
+    },
+    {
+        file: 'editor/latexInput.ts',
+        reason: "ArrowLeft/ArrowRight walk the caret out of an end of the LaTeX box and Backspace leaves an empty one — caret movement and deletion; finishing is ui-confirm/ui-dismiss",
+    },
+    {
         file: 'ui/ContextMenu.tsx',
         reason: "submenu ArrowLeft/ArrowRight — arrow-key navigation inside a menu is the surface's spatial contract, not a named command",
     },

@@ -13,6 +13,7 @@ Typing a trigger such as `[[`, `#`, `/` or `:` in a note opens a popup of comple
 | `/` as the first thing on a line | note body, table cell | A block to insert: heading, table, code, callout and more |
 | `@` after a space or at line start | chat composer only | A vault file or folder, inserted as a wikilink |
 | `:` after a space or at line start | note body, table cell, composer | Emoji, by name or keyword |
+| `\` and a letter inside `$...$` or `$$` | note body, table cell, composer | LaTeX commands; see [Complete LaTeX commands](#complete-latex-commands) |
 | `{{` | note body and frontmatter | Template tokens |
 | A key at column 0 in frontmatter | note frontmatter | Property names from the property registry |
 | The value of an enum or boolean property, `icon:` or `tags:` in frontmatter | note frontmatter | Allowed values, icon names, or tag lists |
@@ -119,6 +120,17 @@ In the chat composer, `@` after a space or at the start of a line lists every fi
 
 Typing `{{` opens the four template tokens: `{{date}}`, `{{time}}`, `{{title}}` and `{{cursor}}`. It works in the note body and in frontmatter, and in the `fileName` field of a daily-note entry in `.settings`. Picking one replaces the `{{...` you typed with the full token and puts the caret after the closing braces. The popup stays open while you type an offset or format such as `{{date+1d` or `{{date:YYYY`. Token meanings are on [Template tokens and daily notes](../templates/syntax.md).
 
+## Complete LaTeX commands
+
+Inside math, typing `\` and a letter lists LaTeX commands with the symbol each makes: Greek letters, relations, arrows, operators, accents, fonts, brackets and matrices. A command with parts to fill in inserts them with the caret in the first, and `Tab` moves to the next.
+
+```markdown
+$\fr     ->   $\frac{}{}$
+$\al     ->   $\alpha$
+```
+
+Macros from the `editor.mathMacros` setting are offered too. Outside math a `\` opens no popup, and neither does the second backslash of a `\\` line break. See [Write LaTeX in a note](markdown.md#write-latex-in-a-note).
+
 ## Insert emoji
 
 Typing `:` after a space or at the start of a line, then a name or keyword, lists matching emoji. The best match is selected first, so `:rocket` and Enter inserts the rocket.
@@ -196,7 +208,7 @@ While you build a combination by hand, the popup offers `Mod`, `Alt`, `Shift`, `
 
 ## How it works
 
-`app/src/editor/autocomplete.ts` exports `vaultCompletion`, one `autocompletion()` extension whose `override` array holds every note-editor source. Several `autocompletion()` extensions conflict, so all body and frontmatter sources share this array. Each source is a `CompletionSource` paired with a pure matcher in `wikilink.ts`, `tag.ts`, `emoji.ts`, `templateToken.ts`, `atMention.ts` or `core/src/memoryRef.ts`, so triggers are unit-tested without a browser. `Editor.tsx` and the table cell editor (`cellEditorExtensions.ts`) both build it through `markdownEditingExtensions`, which is why a cell completes like the note body. A source that needs a host input is added only when the host supplies it: `getMemories` for `??`, `getFiles` for `@`, `getHostPath` for the Query builder item, and `slashMenu: false` removes the slash menu from the composer. The `[[` source takes its folders from `getFolders`, which defaults to `knownFolderPaths()` in `wikilink.ts`, the vault tree's folders that `FileView.tsx` registers through `registerFolderPaths`; `folderOptions` in `wikilinkOptions.ts` turns them into options, and a folder pick calls the host's `onFileMention`.
+`app/src/editor/autocomplete.ts` exports `vaultCompletion`, one `autocompletion()` extension whose `override` array holds every note-editor source. Several `autocompletion()` extensions conflict, so all body and frontmatter sources share this array. Each source is a `CompletionSource` paired with a pure matcher in `wikilink.ts`, `tag.ts`, `emoji.ts`, `templateToken.ts`, `atMention.ts`, `mathComplete.ts` or `core/src/memoryRef.ts`, so triggers are unit-tested without a browser. `Editor.tsx` and the table cell editor (`cellEditorExtensions.ts`) both build it through `markdownEditingExtensions`, which is why a cell completes like the note body. A source that needs a host input is added only when the host supplies it: `getMemories` for `??`, `getFiles` for `@`, `getHostPath` for the Query builder item, and `slashMenu: false` removes the slash menu from the composer. The `[[` source takes its folders from `getFolders`, which defaults to `knownFolderPaths()` in `wikilink.ts`, the vault tree's folders that `FileView.tsx` registers through `registerFolderPaths`; `folderOptions` in `wikilinkOptions.ts` turns them into options, and a folder pick calls the host's `onFileMention`.
 
 Every source applies through `applyCompletion` in `app/src/editor/applyCompletion.ts`, which replaces the range, places the caret and tags the transaction with `pickedCompletion` so CodeMirror closes the popup. Passing `trigger = true` (or `makeApply(..., true)`) reopens the popup after the insert, which chains `[[` into wikilinks or `[due ` into dates. `completionDisplayConfig` and `completionNavKeymap` in `completionDisplay.ts` draw the icon column and bind the navigation keys. A `wikilinkAutoTrigger` listener force-opens the popup for `[[`, `@` and `??`, which CodeMirror's word-character auto-activation misses.
 
@@ -206,4 +218,4 @@ Every source applies through `applyCompletion` in `app/src/editor/applyCompletio
 
 Adding a source: write a pure matcher and a `CompletionSource`, add the source to the `override` array at the right priority, and keep any file-type-specific source (like settings) in its own extension.
 
-Source: `app/src/editor/autocomplete.ts`, `app/src/editor/applyCompletion.ts`, `app/src/editor/completionDisplay.ts`, `app/src/editor/taskComplete.ts`, `app/src/editor/queryComplete.ts`, `app/src/editor/slashComplete.ts`, `app/src/editor/slashMenu.ts`, `app/src/editor/atMention.ts`, `app/src/editor/datePickerExtension.tsx`, `app/src/editor/DatePicker.tsx`, `app/src/ui/MonthCalendar.tsx`, `app/src/ui/TimeField.tsx`, `app/src/editor/settingsComplete.ts`, `app/src/editor/cellEditorExtensions.ts`, `app/src/propertyRegistry.ts`, `core/src/memoryRef.ts`, `core/src/templates.ts`
+Source: `app/src/editor/autocomplete.ts`, `app/src/editor/applyCompletion.ts`, `app/src/editor/completionDisplay.ts`, `app/src/editor/taskComplete.ts`, `app/src/editor/queryComplete.ts`, `app/src/editor/slashComplete.ts`, `app/src/editor/slashMenu.ts`, `app/src/editor/atMention.ts`, `app/src/editor/mathComplete.ts`, `app/src/editor/mathCommands.ts`, `app/src/editor/datePickerExtension.tsx`, `app/src/editor/DatePicker.tsx`, `app/src/ui/MonthCalendar.tsx`, `app/src/ui/TimeField.tsx`, `app/src/editor/settingsComplete.ts`, `app/src/editor/cellEditorExtensions.ts`, `app/src/propertyRegistry.ts`, `core/src/memoryRef.ts`, `core/src/templates.ts`

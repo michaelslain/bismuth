@@ -96,6 +96,9 @@ import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 // can't compile, so it must stay OUT of this module's static import graph (the widget's own tests
 // import this file directly). `typeof import(...)` below is a type-only reference (no static runtime
 // import); the actual module loads on first cell edit.
+/** The LaTeX box holds a cell's focus while one of its formulas is edited; the cell is still in use. */
+const inMathBox = (e: Event) =>
+    !!((e as FocusEvent).relatedTarget as Element | null)?.closest?.('[data-math-box]')
 type CellEditorModule = typeof import('./cellEditor')
 let cellEditorModule: CellEditorModule | null = null
 let cellEditorPromise: Promise<CellEditorModule> | null = null
@@ -1127,7 +1130,7 @@ export class TableWidget extends WidgetType {
                     // A gallery modal (e.g. the `:` emoji picker) grabbed focus — this blur is NOT a real
                     // click-away. Keep the nested editor alive so the gallery's deferred insert lands + can
                     // refocus this cell; the normal teardown resumes on the next blur once the gallery closes (#49).
-                    if (isGalleryOpen()) return
+                    if (isGalleryOpen() || inMathBox(e)) return
                     leaveEdit(cell)
                 })
                 cell.addEventListener('mousedown', e => {
@@ -1339,7 +1342,7 @@ export class TableWidget extends WidgetType {
             // the in-progress `:query` still in the cell, rebuild the widget, and destroy the very
             // EditorView the gallery's deferred insert targets. Defer the commit until the gallery closes
             // and the insert has landed; the next real blur commits normally (#49).
-            if (isGalleryOpen()) return
+            if (isGalleryOpen() || inMathBox(e)) return
             this.commit(view, root)
         })
 

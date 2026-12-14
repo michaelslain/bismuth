@@ -25,6 +25,8 @@ export function applyCompletion(
         changes: { from, to, insert },
         selection: { anchor: from + cursorOffset },
         annotations: pickedCompletion.of(completion),
+        // Its own undo step: one undo brings back what was typed, not the text before it too.
+        userEvent: 'input.complete',
     })
     if (trigger) startCompletion(view)
 }

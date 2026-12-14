@@ -282,8 +282,8 @@ test('DEFAULTS.keybindings materializes every catalog combo', () => {
 
 // --- Task 2: the 25 new rebindable-keys ids, on top of the original 24. ---
 
-test('KEYBINDING_CATALOG has exactly 59 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment)', () => {
-    expect(KEYBINDING_CATALOG.length).toBe(59)
+test('KEYBINDING_CATALOG has exactly 61 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + 2 math-field)', () => {
+    expect(KEYBINDING_CATALOG.length).toBe(61)
 })
 
 test('every KEYBINDING_CATALOG id is unique', () => {

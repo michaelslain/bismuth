@@ -33,7 +33,6 @@ import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
 import {
     startCompletion,
-    closeBrackets,
     closeBracketsKeymap,
     completionStatus,
 } from '@codemirror/autocomplete'
@@ -45,6 +44,8 @@ import { api } from '../api'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import type { FileCandidate } from '../editor/atMention'
+import { autoCloseBrackets } from '../editor/autoCloseBrackets'
+import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import { cursor } from '../editor/cursorTheme'
 
 /** Imperative handle ChatView drives the composer through — mirrors the old `ta?.focus()` /
@@ -233,6 +234,7 @@ export function ChatComposer(props: ChatComposerProps) {
     // comma-separated alternative, reconfigured in place — no view rebuild — on every settings change).
     const openCompletionKeymap = settingsKeymapCompartment([
         { id: 'open-completion', run: startCompletion },
+        ...MATH_FIELD_KEYBINDINGS,
     ])
 
     onMount(() => {
@@ -249,15 +251,7 @@ export function ChatComposer(props: ChatComposerProps) {
                     // 4-space Tab so list nesting clears the `1. ` marker uniformly — matches the note editor.
                     indentUnit.of('    '),
                     EditorState.tabSize.of(4),
-                    // Auto-close brackets/quotes + `$` for inline math, like the note editor.
-                    EditorState.languageData.of(() => [
-                        {
-                            closeBrackets: {
-                                brackets: ['(', '[', '{', "'", '"', '$'],
-                            },
-                        },
-                    ]),
-                    closeBrackets(),
+                    autoCloseBrackets,
                     ...(settings.editor.wrapSelection
                         ? [
                               wrapSelection(
