@@ -5,6 +5,7 @@
 // BEFORE dispatch: an absolute path inside the vault becomes vault-relative, a bare note name gains
 // its `.md`, and anything that names no file is refused with a message that says what is accepted.
 // Pure over `exists` (no fs import), so it runs on the mobile in-process core too.
+import { toPosix, isUnderPath } from './posixPath'
 
 export type OpenTarget = { ok: true; content: string } | { ok: false; error: string }
 
@@ -19,13 +20,16 @@ export async function resolveOpenTarget(
     vault: string,
     content: string,
     exists: (rel: string) => Promise<boolean>,
+    platform: NodeJS.Platform = process.platform,
 ): Promise<OpenTarget> {
     if (content.startsWith('::') || content === '.settings')
         return { ok: true, content }
-    const root = vault.replace(/\/+$/, '')
-    let rel = content
-    if (rel.startsWith('/')) {
-        if (!rel.startsWith(root + '/'))
+    // Windows spells paths with `\\` and a drive letter: read both in their one `/` form.
+    const root = toPosix(vault, platform).replace(/\/+$/, '')
+    let rel = toPosix(content, platform)
+    const absolute = rel.startsWith('/') || (platform === 'win32' && /^[a-zA-Z]:\//.test(rel))
+    if (absolute) {
+        if (!isUnderPath(rel, root, platform) || rel.length === root.length)
             return {
                 ok: false,
                 error: `"${content}" is outside the vault (${root}); ${OPEN_USAGE}`,

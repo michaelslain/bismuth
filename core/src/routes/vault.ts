@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { toPosix } from '../posixPath'
 import { renameLayoutIds } from '../layout-cache'
 import {
     listTemplates,
@@ -115,7 +116,7 @@ export default function vaultRoutes(
                     continue
                 }
                 const out = relative(root, join(real, ...tail))
-                return out === '..' || out.startsWith(`..${sep}`) || isAbsolute(out) ? null : out
+                return out === '..' || out.startsWith(`..${sep}`) || isAbsolute(out) ? null : toPosix(out)
             }
         } catch {
             return null

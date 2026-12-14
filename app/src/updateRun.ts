@@ -54,7 +54,11 @@ export type UpdateRun = {
 const POLL_MS = 2000
 const DONE_TTL = 5000
 
-const busy = (p: UpdatePhase) => p === 'pulling' || p === 'building'
+const busy = (p: UpdatePhase) =>
+    p === 'pulling' || p === 'building' || p === 'downloading' || p === 'installing'
+/** The phases a cancel can still stop: installing swaps the app and cannot be undone. */
+const cancellable = (p: UpdatePhase) =>
+    p === 'pulling' || p === 'building' || p === 'downloading'
 
 export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
     const [run, setRun] = createSignal<UpdateRunView | null>(null)
@@ -73,7 +77,7 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
         toastId !== null && toasts().some(t => t.id === toastId)
 
     function paintToast(p: UpdateProgress): void {
-        const wantCancel = !cancelling && busy(p.phase)
+        const wantCancel = !cancelling && cancellable(p.phase)
         if (toastAlive() && toastHasCancel === wantCancel) {
             updateToast(toastId!, toastText(p))
             return
@@ -176,7 +180,7 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
 
     async function cancel(): Promise<void> {
         const view = run()
-        if (!current || !view || cancelling || view.phase === 'ready') return
+        if (!current || !view || cancelling || !cancellable(view.phase)) return
         cancelling = true
         show({ ...view.progress, cancelling: true })
         try {

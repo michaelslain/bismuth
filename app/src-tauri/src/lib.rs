@@ -299,14 +299,18 @@ mod settings_tests {
         let dir = temp_vault("agents");
         let name = if cfg!(windows) { "fakeagent.exe" } else { "fakeagent" };
         std::fs::write(dir.join(name), "").unwrap();
+        // names that DO resolve inside the dir, so only the guard can reject them
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::write(dir.join("a\\b"), "").unwrap();
+            std::fs::set_permissions(dir.join("a\\b"), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let old = std::env::var_os("PATH");
         std::env::set_var("PATH", &dir);
-        let found = detect_agents(vec!["fakeagent".into(), "../fakeagent".into(), "nope-not-here".into(), "a\\b".into()]);
+        let found = detect_agents(vec!["fakeagent".into(), "./fakeagent".into(), "sub/../fakeagent".into(), "nope-not-here".into(), "a\\b".into()]);
         match old { Some(o) => std::env::set_var("PATH", o), None => std::env::remove_var("PATH") }
         assert_eq!(found, vec!["fakeagent".to_string()]);
     }

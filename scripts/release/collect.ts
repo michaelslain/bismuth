@@ -43,6 +43,7 @@ export function plan(
     const files: Collected[] = []
     const missing: string[] = []
     const absent: string[] = []
+    const mine = (n: string) => n.includes(`_${version}_`)
     const want = (
         dir: string,
         test: (n: string) => boolean,
@@ -57,7 +58,7 @@ export function plan(
     if (platform === 'darwin') {
         const key = arch === 'arm64' ? 'darwin-aarch64' : 'darwin-x86_64'
         const p = PLATFORMS.find(x => x.key === key)!
-        want('dmg', n => n.endsWith('.dmg'), p.installers(version)[0], 'a .dmg', true)
+        want('dmg', n => mine(n) && n.endsWith('.dmg'), p.installers(version)[0], 'a .dmg', true)
         const appDir = join(bundleDir, 'macos')
         if (!existsSync(join(appDir, 'Bismuth.app')))
             missing.push(`Bismuth.app in ${appDir}`)
@@ -66,13 +67,13 @@ export function plan(
     if (platform === 'linux') {
         const p = PLATFORMS.find(x => x.key === 'linux-x86_64')!
         const [appImage, deb] = p.installers(version)
-        want('appimage', n => n.endsWith('.AppImage'), appImage, 'an .AppImage')
-        want('deb', n => n.endsWith('.deb'), deb, 'a .deb', true)
+        want('appimage', n => mine(n) && n.endsWith('.AppImage'), appImage, 'an .AppImage')
+        want('deb', n => mine(n) && n.endsWith('.deb'), deb, 'a .deb', true)
         return { files, missing, absent }
     }
     if (platform === 'win32') {
         const p = PLATFORMS.find(x => x.key === 'windows-x86_64')!
-        want('nsis', n => n.endsWith('-setup.exe'), p.update(version), 'a -setup.exe')
+        want('nsis', n => mine(n) && n.endsWith('-setup.exe'), p.update(version), 'a -setup.exe')
         return { files, missing, absent }
     }
     throw new Error(`no release bundles on ${platform}`)

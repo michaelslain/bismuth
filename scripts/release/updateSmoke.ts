@@ -73,6 +73,26 @@ function updateFileIn(dir: string, notVersion?: string): { path: string; version
 
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
+/** The `file:` name signed into a minisign signature's trusted comment, or null. */
+export function signedName(sigText: string): string | null {
+    let text: string
+    try {
+        text = Buffer.from(sigText.trim(), 'base64').toString('utf8')
+    } catch {
+        return null
+    }
+    const line = text.split('\n')[2] ?? ''
+    if (!line.startsWith('trusted comment: ')) return null
+    return /(?:^|\t)file:([^\t]+)$/.exec(line.slice('trusted comment: '.length).trim())?.[1] ?? null
+}
+
+/** The updater accepts only a signed name of exactly `Bismuth_<version>_<suffix>`. */
+export function checkSignedName(sigText: string, version: string, fileName: string): void {
+    const signed = signedName(sigText)
+    if (signed !== fileName || !fileName.startsWith(`Bismuth_${version}_`))
+        throw new Error(`the signature names ${signed ?? 'no file'}, but the updater needs exactly ${fileName} (Bismuth_${version}_<suffix>)`)
+}
+
 function must(r: { status: number | null; out: string }, what: string): void {
     if (r.status !== 0) throw new Error(`${what} failed (status ${r.status}): ${r.out.trim().slice(-400)}`)
 }
@@ -138,6 +158,8 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
     const next = updateFileIn(signedDir, built.version)
     const sig = `${next.path}.sig`
     if (!existsSync(sig)) throw new Error(`${sig} is missing: the sign job did not sign the test file`)
+    if (next.version !== TEST_VERSION) throw new Error(`${basename(next.path)} is not a ${TEST_VERSION} test file`)
+    checkSignedName(readFileSync(sig, 'utf8'), next.version, basename(next.path))
 
     const sb = makeSandbox('update')
     const cleanups: (() => void)[] = [() => rmSync(sb.dir, { recursive: true, force: true, maxRetries: 3 })]
@@ -154,6 +176,11 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
             BISMUTH_NO_BOOT_DOCTOR: '1',
             BISMUTH_ORT_DIR: join(parts.resources, 'ort'),
         }
+        // core reads build-origin.json from here; a folder with no bin/ makes the tool installer skip itself
+        const origin = join(sb.dir, 'origin')
+        mkdirSync(origin)
+        copyFileSync(join(parts.resources, 'bismuth-tools', 'build-origin.json'), join(origin, 'build-origin.json'))
+        env.BISMUTH_INSTALL_SRC = origin
         // what "installed" means per OS, and how to tell the new build is there
         let installedNow: () => string
         let isNew: () => boolean
@@ -165,7 +192,9 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
         } else if (LINUX) {
             const image = join(sb.dir, basename(installerFor(bundleDir)))
             env.APPIMAGE = image
-            env.BISMUTH_APP_EXE = image
+            // the updater treats APPIMAGE as ours only when the running exe is inside the image's mount
+            env.APPDIR = join(sb.dir, 'squashfs-root')
+            env.BISMUTH_APP_EXE = join(env.APPDIR, 'usr', 'bin', 'bismuth')
             const want = sha256(next.path)
             installedNow = () => `sha256 ${sha256(image).slice(0, 12)}`
             isNew = () => sha256(image) === want
@@ -240,17 +269,17 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
             console.log(`PASS updater sees ${next.version}`)
 
             await api('/update/apply', { method: 'POST', body: '{}' })
-            const phase = await waitFor(
+            const done = await waitFor(
                 async () => {
                     const p = (await (await api('/update/progress')).json()) as { phase: string; message?: string }
-                    if (p.phase === 'error' || p.phase === 'cancelled') throw new Error(`update ${p.phase}: ${p.message ?? ''}`)
-                    return p.phase === 'installing' || p.phase === 'ready' ? p.phase : ''
+                    return ['installing', 'ready', 'error', 'cancelled'].includes(p.phase) ? p : null
                 },
                 300_000,
                 'the update to be downloaded, verified and handed over',
                 1000,
             )
-            console.log(`PASS update verified and ${phase}`)
+            if (done.phase === 'error' || done.phase === 'cancelled') throw new Error(`update ${done.phase}: ${done.message ?? ''}`)
+            console.log(`PASS update verified and ${done.phase}`)
         } catch (e) {
             console.log(`sidecar output:\n${log.slice(-2000)}`)
             throw e
@@ -260,7 +289,9 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
         killTree(standIn)
         await waitFor(() => isNew(), 240_000, `the install to hold the new build (now ${installedNow()})`, 1000)
         console.log(`PASS install replaced: ${installedNow()}`)
-        await sleep(3000)
+        // the Linux helper puts the old file back when the new one dies inside its 5 s settle window
+        await sleep(LINUX ? 10_000 : 3000)
+        if (!isNew()) throw new Error(`the new build was rolled back: ${installedNow()}`)
     } finally {
         killTree(standIn)
         killTree(core)

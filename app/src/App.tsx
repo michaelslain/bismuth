@@ -92,7 +92,8 @@ import {
     daemonSnapshotLoaded,
 } from './daemon/daemonSnapshotStore'
 import { daemonState } from './daemon/daemonPageModel'
-import { openAppWindow, pickFolder, rememberLastVault } from './appWindow'
+import { openAppWindow, openExternalUrl, pickFolder, rememberLastVault } from './appWindow'
+import { releaseCommandPlan } from './updateFailure'
 import {
     closedTabsStorageKey,
     resolveWindowId,
@@ -1288,9 +1289,29 @@ export default function App() {
         const id = pushToast('Checking for a Bismuth update…', undefined, 0)
         let status
         try {
-            status = await api.updateStatus()
+            status = await api.updateStatus({ fresh: true })
         } catch {
             updateToast(id, "Couldn't reach the update service", 4000)
+            return
+        }
+        // A release build (installed from GitHub Releases) has its own wording; a source build
+        // falls through to the git-based messages below.
+        const release = releaseCommandPlan(status)
+        if (release) {
+            if (release.kind === 'apply') {
+                updateToast(id, release.text)
+                void applyUpdateAndRelaunch({ toastId: id })
+            } else if (release.download) {
+                const page = release.download
+                dismissToast(id)
+                pushToast(release.text, {
+                    ttl: 10000,
+                    action: {
+                        label: 'download',
+                        onClick: () => void openExternalUrl(page),
+                    },
+                })
+            } else updateToast(id, release.text, 6000)
             return
         }
         if (!status.available) {

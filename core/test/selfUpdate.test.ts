@@ -532,12 +532,12 @@ function releaseWorld(o: { appImageDir?: string; body?: Buffer; hang?: boolean; 
     const dest = join(dir, 'Bismuth.AppImage')
     writeFileSync(dest, 'old', { mode: 0o755 })
     const body = o.body ?? Buffer.from('new appimage')
-    const sig = signBytes(o.wrongSig ? makeTestKey() : relKey, body)
+    const sig = signBytes(o.wrongSig ? makeTestKey() : relKey, body, 'timestamp:1\tfile:Bismuth_0.2.0_linux_x64.AppImage')
     const fetched: string[] = []
     const rd: ReleaseDeps = {
         platform: 'linux',
         arch: 'x64',
-        env: { APPIMAGE: dest, BISMUTH_APP_PID: '' },
+        env: { APPIMAGE: dest, BISMUTH_APP_PID: '', APPDIR: '/tmp/.mount_x', BISMUTH_APP_EXE: '/tmp/.mount_x/usr/bin/bismuth' },
         publicKey: relKey.publicKeyText,
         tmpRoot: join(dir, 'tmp'),
         spawnDetached: () => {},
@@ -635,7 +635,10 @@ test('cancel from installing on answers with the state unchanged and the run goe
         const r = await orig(input, init)
         if (String(input) !== LATEST) return r
         const m = await r.json()
-        m.platforms['darwin-aarch64'] = m.platforms['linux-x86_64']
+        m.platforms['darwin-aarch64'] = {
+            ...m.platforms['linux-x86_64'],
+            signature: signBytes(relKey, Buffer.from('new appimage'), 'timestamp:1\tfile:Bismuth_0.2.0_macos_arm64.app.tar.gz'),
+        }
         return new Response(JSON.stringify(m))
     }) as unknown as typeof fetch
     await startUpdate({}, { origin: REL, release: rd })

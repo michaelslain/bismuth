@@ -1,4 +1,5 @@
 import { join, resolve, sep } from 'path'
+import { toPosix } from './posixPath'
 import { mkdir as fsMkdir, unlink } from 'fs/promises'
 import { todayISO } from './dates'
 
@@ -379,7 +380,7 @@ export async function listNotes(
         const names: string[] = []
         try {
             for await (const file of glob.scan(folderPath)) {
-                names.push(`${safeFolder}/${file.replace(/\.md$/, '')}`)
+                names.push(`${safeFolder}/${toPosix(file).replace(/\.md$/, '')}`)
             }
         } catch {
             // folder doesn't exist yet — return empty
@@ -390,7 +391,7 @@ export async function listNotes(
     const glob = new Bun.Glob('**/*.md')
     const names: string[] = []
     for await (const file of glob.scan(dir)) {
-        const noExt = file.replace(/\.md$/, '')
+        const noExt = toPosix(file).replace(/\.md$/, '')
         // Single-level only — silently ignore deeper paths
         const slashCount = (noExt.match(/\//g) ?? []).length
         if (slashCount > 1) continue

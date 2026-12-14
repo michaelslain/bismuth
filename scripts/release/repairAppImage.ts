@@ -24,7 +24,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 
 export type Original = {
     /** What to call it in output. */
@@ -93,7 +93,7 @@ export function repairTree(appDir: string, originals: Original[]): RepairResult 
     }))
     const result: RepairResult = { checked: [], restored: [], missing: [], stillDiffering: [] }
     for (const o of originals) {
-        // Longest-suffix wins, and a symlink is never followed: only real files are walked.
+        // The first file whose path ends with the suffix; symlinks are not walked, so only real files match.
         const hit = files.find(f => f.key.endsWith(o.suffix))
         if (!hit) {
             if (o.required) result.missing.push(o.name)
@@ -134,8 +134,9 @@ function main(): void {
     const argv = process.argv.slice(2)
     const i = argv.indexOf('--root')
     const root = i === -1 ? join(import.meta.dir, '..', '..') : argv[i + 1]
-    const appImage = argv.find((a, j) => !a.startsWith('--') && argv[j - 1] !== '--root')
-    if (!appImage) throw new Error('usage: repairAppImage.ts <file.AppImage> [--root <repo>]')
+    const given = argv.find((a, j) => !a.startsWith('--') && argv[j - 1] !== '--root')
+    if (!given) throw new Error('usage: repairAppImage.ts <file.AppImage> [--root <repo>]')
+    const appImage = resolve(given)
     if (process.platform !== 'linux')
         throw new Error('an AppImage can only be unpacked on Linux; run this on the Linux runner')
     if (!existsSync(appImage)) throw new Error(`${appImage} not found`)

@@ -14,6 +14,8 @@
 import {
     resolveDenyPlan,
     visibilityRefusalMessage,
+    noSandboxRefusalMessage,
+    osSandboxAvailable,
     type VisibilityChannel,
 } from '../visibility'
 import { BACKENDS, isBackendId, type BackendDescriptor } from './catalog'
@@ -57,6 +59,7 @@ export async function resolveVisibilityGate(
     backendId: string,
     channel: VisibilityChannel,
     root: string,
+    platform: NodeJS.Platform = process.platform,
 ): Promise<GateVerdict> {
     let plan
     try {
@@ -93,7 +96,16 @@ export async function resolveVisibilityGate(
         }
     }
     const d = BACKENDS[backendId]
-    if (enforcesFor(d, channel)) return { allowed: true }
+    if (enforcesFor(d, channel)) {
+        // Enforcement is the OS sandbox; without one the claim does not hold.
+        if (!osSandboxAvailable(platform))
+            return {
+                allowed: false,
+                restrictedCount: restricted.length,
+                message: noSandboxRefusalMessage(notes, chats),
+            }
+        return { allowed: true }
+    }
     return {
         allowed: false,
         restrictedCount: restricted.length,

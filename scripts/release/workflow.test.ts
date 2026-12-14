@@ -48,13 +48,14 @@ export function violations(text: string): string[] {
     if (!push?.branches?.includes('build-test/**')) out.push('no build-test/** branch trigger')
     if (!('workflow_dispatch' in on)) out.push('no workflow_dispatch trigger')
 
-    for (const line of text.split('\n')) {
-        const m = /^\s*(?:- )?uses:\s*(\S+)@(\S+)\s*(#\s*v\d\S*)?\s*$/.exec(line)
-        if (!m) continue
-        const [, action, ref, comment] = m
-        if (PINS[action!] !== ref) out.push(`${action} is not pinned to the planned sha (${ref})`)
-        if (!comment) out.push(`${action} pin has no version comment`)
-    }
+    for (const [name, job] of Object.entries(wf.jobs))
+        for (const s of job.steps) {
+            if (!s.uses) continue
+            const [action, ref] = s.uses.split('@')
+            if (!ref || PINS[action!] !== ref) out.push(`${action} is not pinned to the planned sha (${ref}) in ${name}`)
+        }
+    for (const line of text.split('\n'))
+        if (/^\s*(?:- )?uses:/.test(line) && !/#\s*v\d\S*\s*$/.test(line)) out.push(`pin has no version comment: ${line.trim()}`)
 
     for (const [name, job] of Object.entries(wf.jobs)) {
         const body = JSON.stringify(job)
@@ -105,7 +106,7 @@ describe('release.yml', () => {
     test('the build steps run in order', () => {
         const steps = parse(RAW).jobs.build!.steps
         const idx = (needle: string) => steps.findIndex(s => `${s.run ?? ''}${s.uses ?? ''}`.includes(needle))
-        const order = ['bun install --frozen-lockfile', 'version.ts --tag', 'tauri build', 'repairAppImage.ts', 'collect.ts', 'smoke.ts', 'updateSmoke.ts --make-variant', 'upload-artifact']
+        const order = ['bun install --frozen-lockfile', 'version.ts --tag', 'tauri build', 'repairAppImage.ts', 'collect.ts --out release-out --require-all', 'smoke.ts', 'updateSmoke.ts --make-variant', 'upload-artifact']
         const at = order.map(idx)
         expect(at.every(i => i >= 0)).toBe(true)
         expect([...at].sort((a, b) => a - b)).toEqual(at)
@@ -129,6 +130,25 @@ describe('release.yml', () => {
     test('an unpinned or unplanned action is caught', () => {
         const v = violations(mutate('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0', 'actions/cache@v4'))
         expect(v.some(x => x.includes('actions/cache is not pinned'))).toBe(true)
+    })
+    test('a pin hidden behind a trailing comment is caught', () => {
+        expect(violations(mutate('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0', 'actions/cache@v4 # latest')).some(x => x.includes('actions/cache is not pinned'))).toBe(true)
+        expect(violations(mutate('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0', 'evil/action@main # pinned later')).some(x => x.includes('evil/action is not pinned'))).toBe(true)
+    })
+    test('every Windows job turns autocrlf off before checkout', () => {
+        for (const name of ['build', 'update-test']) {
+            const steps = parse(RAW).jobs[name]!.steps
+            const crlf = steps.findIndex(s => s.run?.includes('core.autocrlf false'))
+            expect(crlf).toBeGreaterThan(-1)
+            expect(crlf).toBeLessThan(steps.findIndex(s => s.uses?.startsWith('actions/checkout')))
+        }
+    })
+    test('the mac signature check runs before the update test', () => {
+        const steps = parse(RAW).jobs['update-test']!.steps
+        const at = (n: string) => steps.findIndex(s => s.name === n)
+        expect(at('Mac signature check')).toBeGreaterThan(-1)
+        expect(at('Mac signature check')).toBeLessThan(at('Update test'))
+        expect(steps[at('Mac signature check')]!.run).toContain('codesign --verify --deep --strict')
     })
     test('a pin without its version comment is caught', () => {
         expect(violations(mutate('oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0\n        with:\n          bun-version: 1.4.0\n\n      - name: Linux packages', 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: 1.4.0\n\n      - name: Linux packages')).some(x => x.includes('no version comment'))).toBe(true)

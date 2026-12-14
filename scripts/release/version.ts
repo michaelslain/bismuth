@@ -1,4 +1,4 @@
-// The release version: one number kept in six places, checked and rewritten together.
+// The release version: one number kept in seven places across six files, checked and rewritten together.
 //
 //   bun scripts/release/version.ts                prints the version; exits 1 when the places disagree
 //   bun scripts/release/version.ts --set 0.2.0    writes every place (bun install --frozen-lockfile still passes)
@@ -58,13 +58,18 @@ const PLACES: Place[] = [
     },
 ]
 
+// A Windows runner checks files out with CRLF. Patterns match LF, so text is matched as LF and
+// written back with the file's own line endings.
+const toLf = (text: string) => text.replace(/\r\n/g, '\n')
+const hasCrlf = (text: string) => text.includes('\r\n')
+
 export type VersionReport = { label: string; version: string }[]
 
 export function readVersions(root: string): VersionReport {
     return PLACES.map(p => {
         const path = join(root, p.file)
         if (!existsSync(path)) throw new Error(`${p.file} not found under ${root}`)
-        const m = p.pattern.exec(readFileSync(path, 'utf8'))
+        const m = p.pattern.exec(toLf(readFileSync(path, 'utf8')))
         if (!m)
             throw new Error(
                 `no version found in ${p.file} for ${p.label}; the layout changed, update PLACES in scripts/release/version.ts`,
@@ -86,19 +91,22 @@ export function agreedVersion(root: string): string {
 export function setVersions(root: string, version: string): void {
     if (!isVersion(version))
         throw new Error(`${version} is not a version; use x.y.z, for example 0.2.0`)
-    const files = new Map<string, string>()
+    const files = new Map<string, { text: string; crlf: boolean }>()
     for (const p of PLACES) {
         const path = join(root, p.file)
-        const text = files.get(path) ?? readFileSync(path, 'utf8')
+        const cur = files.get(path)
+        const raw = cur ? undefined : readFileSync(path, 'utf8')
+        const text = cur ? cur.text : toLf(raw!)
         const out = text.replace(
             p.pattern,
             (_all, a: string, _v: string, c: string) => `${a}${version}${c}`,
         )
         if (!p.pattern.test(text))
             throw new Error(`no version found in ${p.file} for ${p.label}`)
-        files.set(path, out)
+        files.set(path, { text: out, crlf: cur ? cur.crlf : hasCrlf(raw!) })
     }
-    for (const [path, text] of files) writeFileSync(path, text)
+    for (const [path, { text, crlf }] of files)
+        writeFileSync(path, crlf ? text.replace(/\n/g, '\r\n') : text)
 }
 
 if (import.meta.main) {

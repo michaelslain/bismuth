@@ -45,6 +45,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { killProcessTree } from '../shell'
 
 /** Deadline for a single CDP request. Generous — a heavy story's Runtime.evaluate is legitimately
  *  slow — but finite, so a dead socket surfaces as an error naming the method instead of a silent
@@ -53,8 +54,17 @@ export const CALL_TIMEOUT_MS = Number(
     process.env.BISMUTH_CDP_TIMEOUT_MS ?? 90_000,
 )
 
-export const CHROME =
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+/** Where Chrome lives: the macOS app bundle, or the system-wide install on Windows. */
+export function chromeExecutable(
+    platform: NodeJS.Platform = process.platform,
+    env: Record<string, string | undefined> = process.env,
+): string {
+    if (platform === 'win32')
+        return `${env.ProgramFiles ?? 'C:\\Program Files'}\\Google\\Chrome\\Application\\chrome.exe`
+    return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+}
+
+export const CHROME = chromeExecutable()
 
 /** A CDP call. Resolves with `result`, rejects if the protocol returned an `error` — callers rely on
  *  being able to catch that (cssBaseline.ts catches a dead session to name the story it died on). */
@@ -144,8 +154,9 @@ export async function launchChrome(
     // for days with its renderer tree. This detached shell polls the parent and kills Chrome and its
     // profile once the parent is gone; close() kills the reaper first so a long-lived parent never
     // leaves it holding a pid that could be reused.
+    // Windows has no `sh` to run it: Chrome there is killed through its process tree by close().
     const reaper =
-        chrome.pid === undefined
+        chrome.pid === undefined || process.platform === 'win32'
             ? null
             : spawn(
                   '/bin/sh',
@@ -173,6 +184,8 @@ export async function launchChrome(
         try {
             socket?.close()
         } catch {}
+        if (process.platform === 'win32' && chrome.pid !== undefined)
+            killProcessTree(chrome.pid)
         try {
             chrome.kill('SIGKILL')
         } catch {}
