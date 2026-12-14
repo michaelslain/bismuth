@@ -56,7 +56,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev libfuse2 patchelf file xvfb
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev libfuse2 squashfs-tools patchelf file xvfb
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -106,7 +106,8 @@ jobs:
         working-directory: app
         env:
           BISMUTH_RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: bun run tauri build
+          NO_STRIP: 'true' # linuxdeploy's strip cuts the payload off Bun-compiled executables
+        run: bun run tauri build --verbose
 
       - name: Repair AppImage
         if: runner.os == 'Linux'
@@ -223,6 +224,7 @@ jobs:
         with:
           name: signed-test
           path: test-update
+          retention-days: 1
           if-no-files-found: error
 
   update-test:
@@ -315,7 +317,7 @@ jobs:
           | Linux | \`Bismuth_${version}_linux_x64.AppImage\` (run \`chmod +x\` on it first) or \`Bismuth_${version}_linux_x64.deb\` |
           | Windows | \`Bismuth_${version}_windows_x64_setup.exe\` |
 
-          First open on macOS: drag Bismuth to Applications, then right-click it, choose Open, and confirm. If macOS still refuses, run \`xattr -dr com.apple.quarantine /Applications/Bismuth.app\`.
+          First open on macOS: drag Bismuth to Applications and open it once, then go to System Settings > Privacy & Security and click Open Anyway. Or run \`xattr -dr com.apple.quarantine /Applications/Bismuth.app\`.
 
           First open on Windows: SmartScreen shows "Windows protected your PC". Choose More info, then Run anyway.
 
