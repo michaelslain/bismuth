@@ -3864,3 +3864,110 @@ export const SpellcheckOffForThisNoteFromMenu: Story = {
         )
     },
 }
+
+const CLICK_TABLE_TEXT = [
+    'Click any cell: the rows and the line under the table stay where they are.',
+    '',
+    '| habit | note | when | place |',
+    '| --- | --- | --- | --- |',
+    '| read | twenty pages before bed, whatever the book is, and never on the phone |  | home |',
+    '| **run** | once around `the park`, then *stretch* | #morning | [the park](https://example.com/park) |',
+    '| swim |  | 7:30 | [[Pool]] |',
+    '| cook | - beans<br>- rice<br>- greens | evening | home |',
+    '| write | one page<br>by hand | ~~noon~~ | desk |',
+    '| pack | for the trip:<br>- socks<br>- charger | night | https://example.com/a/very/long/path |',
+    '| plan | 1. lace up<br>2. start slow<br>3. cool down | weekly | - [ ] shoes<br>- [x] route |',
+    '| shop | - fruit<br>    - pears<br>    - plums<br>        - ripe ones<br>- bread | > slowly | ### market |',
+    '',
+    'This line sits under the table.',
+    '',
+].join('\n')
+
+/** A table to click around in. Opening a cell for editing moves nothing below it: every row keeps its
+ *  height and the line under the table keeps its place, for plain, wrapping, empty, formatted and
+ *  list cells, and a list keeps its markers and its indent. Only raw markdown longer than its column
+ *  (a link's hidden address, a quote's `>`) takes more lines. The play opens each other cell in turn
+ *  and measures. */
+export const TableClickKeepsPlace: Story = {
+    render: () => {
+        setTransport(
+            fakeTransport({ files: { 'Click Table.md': CLICK_TABLE_TEXT } }),
+        )
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Click Table.md"
+                    initialText={CLICK_TABLE_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const cells = await waitFor(() => {
+            const els = canvasElement.querySelectorAll<HTMLElement>('.cm-td')
+            if (!els.length || !els[0].querySelector('[data-table-edges]'))
+                throw new Error('table not typed yet')
+            return Array.from(els)
+        })
+        await document.fonts.ready
+        const rows = Array.from(cells[0].closest('table')!.rows)
+        const tops = () => {
+            const below = Array.from(
+                canvasElement.querySelectorAll('.cm-line'),
+            ).find(l => l.textContent?.startsWith('This line sits under'))!
+            return [...rows, below].map(el => el.getBoundingClientRect().top)
+        }
+        // each list marker's left and right edge (its text starts at the right one), either face
+        const markers = (cell: HTMLElement) =>
+            Array.from(
+                cell.querySelectorAll(
+                    '.bismuth-li-mk, .bismuth-task-box, .cm-bullet, .cm-ol-number, .cm-checkbox',
+                ),
+            ).map(el => {
+                const { left, right } = el.getBoundingClientRect()
+                const from = cell.getBoundingClientRect().left
+                return [left - from, right - from]
+            })
+        const frame = () => new Promise(r => requestAnimationFrame(r))
+        for (const cell of cells) {
+            if (/^(\[the park\]|>)/.test(cell.dataset.src ?? '')) continue
+            const rest = tops()
+            const restMarkers = markers(cell)
+            const box = cell.getBoundingClientRect()
+            cell.dispatchEvent(
+                new MouseEvent('mousedown', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: box.right - 16,
+                    clientY: box.top + box.height / 2,
+                }),
+            )
+            // the first open of a session waits for the in-cell editor's chunk
+            await waitFor(() =>
+                expect(cell.querySelector('.cm-content')).not.toBeNull(),
+            )
+            await frame()
+            await frame()
+            const moved = tops().map((top, i) => Math.abs(top - rest[i]))
+            await expect(
+                Math.max(...moved),
+                `opening "${cell.dataset.src}" moved the page`,
+            ).toBeLessThan(1)
+            const opened = markers(cell)
+            await expect(opened.length).toBe(restMarkers.length)
+            const shifts = opened.flatMap((m, i) =>
+                m.map((x, side) => Math.abs(x - restMarkers[i][side])),
+            )
+            await expect(
+                Math.max(0, ...shifts),
+                `opening "${cell.dataset.src}" moved its list`,
+            ).toBeLessThan(1)
+            ;(document.activeElement as HTMLElement | null)?.blur()
+            await frame()
+        }
+    },
+}

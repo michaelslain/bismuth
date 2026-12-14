@@ -72,7 +72,7 @@ import {
     cmDocToCellSource,
 } from './cellBlockRender'
 import { minimalChange } from './normalizeFrontmatter'
-import { watchFitTable } from '../ui/table/fitTable'
+import { fitTable, watchFitTable } from '../ui/table/fitTable'
 import { watchScrollFade } from '../ui/table/scrollFade'
 import { api } from '../api'
 import {
@@ -873,9 +873,14 @@ export class TableWidget extends WidgetType {
         // The shared table typing (see loadTypeTable). `typed` is null until the module lands; every
         // cell-face rewrite below puts its edges back through `reattach`.
         let typed: import('../ui/table/typeTable').TypedTable | null = null
+        // Typing breaks long runs, which narrows the table without resizing a squeezed one: re-fit it
+        // here, or its words stay split until a cell opens and the whole table re-flows under the
+        // pointer. Assigned once the table has its frame.
+        let refit: () => void = () => {}
         const retype = (): void => {
             typed?.dispose()
             typed = typeTableModule ? typeTableModule.typeTable(table) : null
+            refit()
         }
         ;(root as WrapWithTyping)._retype = retype
         ;(root as WrapWithTyping)._untype = () => {
@@ -1637,11 +1642,14 @@ export class TableWidget extends WidgetType {
         scroll.addEventListener('scroll', () => layout())
         ;(root as WrapWithTyping)._unfade = watchScrollFade(scroll)
         // Wrap to fit the note rather than spill past it, unless ∞ or dragged widths ask to scroll.
+        const fits = (): boolean =>
+            !infinity && table.style.tableLayout !== 'fixed'
+        refit = () => fitTable(scroll, table, fits)
         ;(root as WrapWithTyping)._unfit = watchFitTable(
             scroll,
             table,
             view.contentDOM,
-            () => !infinity && table.style.tableLayout !== 'fixed',
+            fits,
         )
         if (typeof ResizeObserver !== 'undefined') {
             const ro = new ResizeObserver(() => layout())
@@ -1924,7 +1932,8 @@ function highlightCellFind(
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
     const textNodes: Text[] = []
     for (let n = walker.nextNode(); n; n = walker.nextNode())
-        textNodes.push(n as Text)
+        // a list's drawn marker (`•`, `[x]`) is not text the note holds
+        if (!n.parentElement?.closest('[aria-hidden]')) textNodes.push(n as Text)
     for (const tn of textNodes) {
         const src = tn.nodeValue ?? ''
         const hay = caseSensitive ? src : src.toLowerCase()

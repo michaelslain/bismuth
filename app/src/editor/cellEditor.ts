@@ -36,6 +36,7 @@ import { api } from '../api'
 import { cellSourceToBlockMarkdown } from './cellBlockRender'
 import type { NoteCandidate } from './wikilink'
 import { cursor } from './cursorTheme'
+import { longRunMarks } from './longRunMarks'
 
 /** Callbacks the table widget wires the in-cell editor to. The editor owns text + live preview +
  *  autocomplete; the widget owns everything structural (commit, cell-to-cell navigation, blur). */
@@ -100,6 +101,15 @@ const cellEditorTheme = EditorView.theme({
         maxWidth: 'none',
         width: '100%',
         boxSizing: 'border-box',
+    },
+    // Wrap as the display face does: between whole words, inside one only where the table's own rules
+    // (global.css's "Markdown tables") or `longRunMarks` say so. CodeMirror's wrapping breaks anywhere,
+    // which let the column shrink under its longest word as the cell opened and split that word onto
+    // a second line.
+    '&.cm-editor .cm-content.cm-lineWrapping': {
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'inherit',
+        overflowWrap: 'inherit',
     },
     '.cm-line': { padding: '0' },
     '.cm-selectionBackground, .cm-content ::selection': {
@@ -215,6 +225,7 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                     ...historyKeymap,
                 ]),
                 EditorView.lineWrapping,
+                longRunMarks,
                 cellEditorTheme,
                 // Host the autocomplete popup in the OUTER editor root (not the cell) so it isn't clipped and
                 // the shared completion theme styles it identically to the note editor's popup (#49).

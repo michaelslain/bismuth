@@ -343,19 +343,22 @@ describe('#15 lists in table cells (block-rendered display face)', () => {
         const items = Array.from(cell.querySelectorAll('li'))
         expect(items.length).toBe(3)
         expect(items.map(li => li.textContent?.trim())).toEqual([
-            'milk',
-            'eggs',
-            'bread',
+            '•milk',
+            '•eggs',
+            '•bread',
         ])
     })
 
-    test('a 1.<br>2. cell renders as a real <ol> with li items (native numbering)', () => {
+    test('a 1.<br>2. cell renders as a real <ol> with numbered li items', () => {
         const cell = renderCellDom('1. mix<br>2. bake')
         const ol = cell.querySelector('ol')
         expect(ol).not.toBeNull()
         const items = Array.from(cell.querySelectorAll('li'))
         expect(items.length).toBe(2)
-        expect(items.map(li => li.textContent?.trim())).toEqual(['mix', 'bake'])
+        expect(items.map(li => li.textContent?.trim())).toEqual([
+            '1.mix',
+            '2.bake',
+        ])
     })
 
     test('a plain two-line cell keeps its line break (breaks:true), not merged prose', () => {
@@ -1067,6 +1070,21 @@ describe('#31 find highlights inside the rendered table', () => {
         for (const m of marks) expect(m.textContent).toBe('foo')
         // The cell content is rendered text, not raw pipe source.
         expect(wrap!.textContent).not.toContain('| foo |')
+        view.destroy()
+    })
+
+    test("a list's drawn marker is never a match", () => {
+        const view = mount('| A |\n| - |\n| - [x] six |', [
+            findExtension(),
+            tableFindHighlight,
+        ])
+        openSearchPanel(view)
+        setQuery(view, 'x')
+        const marks = view.dom.querySelectorAll(
+            `mark.${TABLE_FIND_MATCH_CLASS}`,
+        )
+        expect(marks.length).toBe(1) // the x of "six", not the box's
+        expect(marks[0].closest('.bismuth-task-text')).not.toBeNull()
         view.destroy()
     })
 

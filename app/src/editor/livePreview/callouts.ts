@@ -13,7 +13,7 @@ import {
 } from '@codemirror/state'
 import { render } from 'solid-js/web'
 import BlockCopyButton from '../../ui/BlockCopyButton'
-import { watchFitTable } from '../../ui/table/fitTable'
+import { fitTable, watchFitTable } from '../../ui/table/fitTable'
 import { loadTypeTable } from '../tableWidget'
 import {
     renderCalloutHtml,
@@ -124,6 +124,8 @@ function typeCalloutTables(wrap: HTMLElement): () => void {
             for (const table of tables) {
                 const typed = m.typeTable(table)
                 disposers.push(() => typed.dispose())
+                // typing breaks long runs, which narrows a table without resizing a squeezed one
+                if (table.parentElement) fitTable(table.parentElement, table)
             }
         })
         .catch(() => {})

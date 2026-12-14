@@ -54,28 +54,38 @@ describe('#15/#49 cmDocToCellSource — the newline → <br> commit bridge (inve
 describe('#15 renderCellBlockHtml — block engine output', () => {
     test('a bullet cell renders a REAL <ul> with 3 <li>, like a note body', () => {
         const html = renderCellBlockHtml('- milk<br>- eggs<br>- bread')
-        expect(html).toContain('<ul>')
-        expect((html.match(/<li>/g) ?? []).length).toBe(3)
+        expect(html).toContain('<ul')
+        expect((html.match(/<li\b/g) ?? []).length).toBe(3)
         expect(html).toContain('milk')
         expect(html).toContain('bread')
     })
 
     test('an ordered cell renders a REAL <ol>', () => {
         const html = renderCellBlockHtml('1. mix<br>2. bake')
-        expect(html).toContain('<ol>')
-        expect((html.match(/<li>/g) ?? []).length).toBe(2)
+        expect(html).toContain('<ol')
+        expect((html.match(/<li\b/g) ?? []).length).toBe(2)
     })
 
     test('a NESTED list renders nested (the block engine understands indentation)', () => {
         const html = renderCellBlockHtml('- a<br>  - a1<br>- b')
         // outer list with an inner <ul> inside the first item
-        expect((html.match(/<ul>/g) ?? []).length).toBe(2)
+        expect((html.match(/<ul\b/g) ?? []).length).toBe(2)
         expect(html).toContain('a1')
+    })
+
+    test('markers are text, as the edit face draws them', () => {
+        const html = renderCellBlockHtml('- a<br>    - b<br>- [x] c<br>- [/] d')
+        expect(html).toMatch(/bismuth-li-mk"[^>]*>•<\/span>a/)
+        expect(html).toMatch(/bismuth-li-mk"[^>]*>◦<\/span>b/)
+        expect(html).toMatch(/data-status="done"[^>]*>\[x\]</)
+        expect(html).toMatch(/data-status="doing"[^>]*>\[\/\]</)
+        expect(html).not.toContain('<input')
+        expect(renderCellBlockHtml('1. mix')).toMatch(/li-num"[^>]*>1\.<\/span>mix/)
     })
 
     test('plain two-line content keeps its soft break (breaks:true), no word-merge', () => {
         const html = renderCellBlockHtml('line one<br>line two')
-        expect(html).not.toContain('<ul>')
+        expect(html).not.toContain('<ul')
         expect(html).toContain('<br') // marked breaks:true renders the newline as <br>
     })
 

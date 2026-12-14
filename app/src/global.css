@@ -1811,8 +1811,9 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    The widget's DISPLAY face renders through the FULL note-reading engine
    (editor/cellBlockRender.ts → bases/markdown.ts renderNoteBody), so a cell shows real
    <p>/<ul>/<ol>/<li> blocks exactly like reading mode. Scope the block metrics to the cell so
-   note-sized margins don't explode row height: zero outer margins, compact list indent, and
-   tight spacing between consecutive blocks. Height stays auto (#52). */
+   note-sized margins don't explode row height: compact list indent and zero margins, between
+   blocks and list items too. The edit face is plain editor lines with no gap between them, so any
+   margin here moves every row below when a cell opens. Height stays auto (#52). */
 /* The cell inherits CodeMirror's content `white-space: pre-wrap`, which renders the block
    engine's inter-tag newlines as visible blank lines (huge gaps between <li>s). The DISPLAY
    face is normal HTML flow; only the EDIT face (raw source) needs pre-wrap so typed spaces
@@ -1862,23 +1863,114 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 .cm-editor .cm-td h6 {
   margin: 0;
 }
-.cm-editor .cm-td > * + * {
-  margin-top: 0.3em;
+/* Lists, quotes and headings in a cell. Each rule here dresses BOTH faces of a cell: the display
+   face's rendered HTML (`bismuth-*` from export/listMarkers.ts, `blockquote`, `h1`…) and the edit
+   face's editor lines (`cm-*` from livePreview.ts), so nothing changes place or look when the cell
+   opens. Change one face and you must change the other. A level indents by --list-step, narrower
+   than a note's; a task's `[ ]` is wider than that, so its text sits one --task-col in. The marker
+   columns are cut in the TEXT's size (--prose-font-size), because `[ ]` is set in the smaller mono. */
+.cm-editor .cm-td {
+  --list-step: calc(1.25 * var(--prose-font-size));
+  --task-col: calc(2.2 * var(--prose-font-size));
 }
 .cm-editor .cm-td ul,
 .cm-editor .cm-td ol {
-  padding-left: 1.25em;
+  padding-left: 0;
+  list-style: none;
 }
 .cm-editor .cm-td li {
-  margin: 0.05em 0;
+  margin: 0;
+  padding-left: var(--list-step);
+}
+.cm-editor .cm-td li.bismuth-task {
+  padding-left: var(--task-col);
+}
+.cm-editor .cm-td li.bismuth-task > :is(ul, ol) {
+  margin-left: calc(var(--list-step) - var(--task-col));
+}
+.cm-editor .cm-td .cm-li {
+  margin-left: 0;
+}
+.cm-editor .cm-td .cm-task {
+  margin-left: calc(var(--task-col) - var(--list-step));
+}
+.cm-editor .cm-td :is(.bismuth-li-mk, .cm-bullet, .cm-ol-number),
+.cm-editor .cm-td .cm-li .cm-list-marker {
+  display: inline-block;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: var(--list-step);
+  margin-left: 0; /* the edit face's line already hangs its marker */
+  text-align: right;
+  text-indent: 0;
+  white-space: pre;
+  line-height: 1;
+}
+/* the empty image CodeMirror sets beside a marker is 1em tall, which in Firefox reaches past a cell's
+   tight line and makes it half a pixel taller */
+.cm-editor .cm-td .cm-widgetBuffer {
+  height: 0.9em;
+}
+.cm-editor .cm-td :is(.bismuth-li-mk, .cm-bullet) {
+  padding-right: 0.62em;
+  color: color-mix(in srgb, var(--fg) 50%, transparent);
+}
+.cm-editor .cm-td :is(.bismuth-li-num, .cm-ol-number) {
+  padding-right: 0.3em;
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+}
+.cm-editor .cm-td .bismuth-li-mk {
+  margin-left: calc(-1 * var(--list-step));
+}
+.cm-editor .cm-td :is(.bismuth-task-box, .cm-checkbox) {
+  display: inline-block;
+  width: var(--task-col);
+  text-align: left;
+  text-indent: 0;
+  white-space: nowrap;
+}
+.cm-editor .cm-td .bismuth-task-box {
+  margin-left: calc(-1 * var(--task-col));
+  font-family: var(--ui-font-stack);
+  font-size: var(--fs-ui);
+  line-height: 1;
+  color: var(--text-muted);
+}
+.cm-editor .cm-td .cm-checkbox {
+  margin-left: calc(var(--list-step) - var(--task-col));
+}
+.cm-editor .cm-td .cm-task .cm-list-marker {
+  min-width: var(--task-col);
+  margin-left: calc(var(--list-step) - var(--task-col));
+}
+.cm-editor .cm-td .bismuth-task-box:is([data-status="done"], [data-status="doing"]) {
+  color: var(--accent);
+}
+.cm-editor .cm-td .bismuth-task-box[data-status="cancelled"] {
+  color: var(--faint);
+}
+.cm-editor .cm-td :is([data-status="done"], [data-status="cancelled"]) > .bismuth-task-text,
+.cm-editor .cm-td :is([data-status="done"], [data-status="cancelled"]) > p > .bismuth-task-text {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+.cm-editor .cm-td :is(blockquote, .cm-quote) {
+  border-left: 2px solid var(--border);
+  padding: 0 0 0 var(--sp-4);
+  opacity: 0.85;
+}
+.cm-editor .cm-td .cm-quote-copywrap {
+  display: none; /* a cell is too narrow to give a quote's copy button its own room */
 }
 .cm-editor .cm-td li > p {
   margin: 0; /* loose-list items: keep the paragraph flush inside its li */
 }
-.cm-editor .cm-td h1, .cm-editor .cm-td h2, .cm-editor .cm-td h3,
-.cm-editor .cm-td h4, .cm-editor .cm-td h5, .cm-editor .cm-td h6 {
+.cm-editor .cm-td :is(h1, h2, h3, h4, h5, h6, .cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5, .cm-h6) {
   /* design-system-ignore hardcodedFontSize: heading inside a table cell */
   font-size: 1.05em; /* a heading in a cell reads as emphasis, not a page title */
+  font-weight: var(--fw-bold);
+  line-height: inherit;
+  color: inherit;
 }
 /* The reader's wikilink/tag chips (a.bismuth-wikilink / span.bismuth-tag) styled to match the
    editor's own .cm-wikilink / .cm-tag marks (livePreview theme), so a link or tag in a cell
@@ -2007,6 +2099,11 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    vertical-align: top, so at line-height 1 it pins its text to the top of the row. Keeping the
    row's line-height makes its box fill the row and centres the text like a typed line. */
 :where(.cm-editor .cm-line) span:not(.cm-placeholder) {
+  line-height: 1;
+}
+/* The same for a table cell's display face, so a cell with code, a tag or a link is one line tall
+   whether it is open or not. */
+:where(.cm-editor .cm-td) :is(code, a, strong, em, del, .bismuth-tag, .bismuth-long-run) {
   line-height: 1;
 }
 

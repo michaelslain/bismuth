@@ -27,6 +27,7 @@
 import { renderNoteBody, maskCode, unmaskCode } from '../bases/markdown'
 import { renderEmbedHtml } from './inlineMarkdown'
 import { escapeAttr } from '../htmlEscape'
+import { typeListMarkers } from '../export/listMarkers'
 
 /** A cell's stored single-line source → block markdown: every `<br>`/`<br/>` marker becomes a
  *  real newline for the block parser. Pure. Also the doc the in-cell CodeMirror EDIT face (#15/#49,
@@ -55,7 +56,9 @@ const embedSlot = (wiki: boolean, target: string, alt: string | null): string =>
 
 /** Render a cell's markdown source to sanitized BLOCK HTML — the note reader's engine over the
  *  `<br>`→newline source, with embeds slotted out (see the module note; call `upgradeCellEmbeds`
- *  on the element after assigning this as innerHTML). Pure string → string. */
+ *  on the element after assigning this as innerHTML). List markers are written as text (`•`, `1.`,
+ *  `[ ]`), as the edit face draws them, so a list looks the same when its cell opens (global.css's
+ *  "Lists, quotes and headings in a cell"). Pure string → string. */
 export function renderCellBlockHtml(src: string): string {
     // Mask code first so an embed-looking string inside a code span stays literal.
     const { masked, codes } = maskCode(src ?? '')
@@ -66,7 +69,9 @@ export function renderCellBlockHtml(src: string): string {
         .replace(MD_IMAGE_RE, (_m, alt: string, url: string) =>
             embedSlot(false, url, alt),
         )
-    return renderNoteBody(cellSourceToBlockMarkdown(unmaskCode(slotted, codes)))
+    return typeListMarkers(
+        renderNoteBody(cellSourceToBlockMarkdown(unmaskCode(slotted, codes))),
+    )
 }
 
 /** Swap every embed slot in a rendered cell for its real media DOM (img / pdf iframe / audio /
