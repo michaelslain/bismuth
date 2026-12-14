@@ -5,6 +5,7 @@
 import { afterAll } from 'bun:test'
 import { sweepTempDirs, registerTempDir } from './tempDirs'
 import { inheritRuntimeEnv } from './spawnEnv'
+import { usePlainStdio } from './stdioStreams'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -30,6 +31,10 @@ registerTempDir(BISMUTH_HOME_DIR)
 
 // ...and the dirs above only reach a Bun.spawn child once the spawn default is fixed (spawnEnv.ts).
 inheritRuntimeEnv()
+
+// Without this a finished file's stdio streams can make a later file's spawnSync spin forever on
+// Bun before 1.4.3 (stdioStreams.ts). Guarded by core/test/stdioStreams.test.ts.
+usePlainStdio()
 
 // The run registry, unconditionally private to this run. Every in-process core a test boots
 // drops a record there (runRegistry.ts) naming its throwaway vault and this LIVE worker's pid, and
