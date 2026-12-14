@@ -26,7 +26,9 @@ import {
     reattachSessionSink,
     recordUserMessage,
     seedLog,
+    liveTranscript,
     rebindSessionSink,
+    type LiveTranscript,
     scheduleSessionClose,
     settlePrompt,
 } from './chatProviders/sessionSink'
@@ -1303,19 +1305,9 @@ export function liveSessionId(chatId: string): string | undefined {
 }
 
 /** The live session's transcript log and whether its turn is still running. */
-export function transcriptLog(
-    chatId: string,
-):
-    | { frames: ChatFrame[]; turnActive: boolean; prompts: ChatFrame[] }
-    | undefined {
+export function transcriptLog(chatId: string): LiveTranscript | undefined {
     const s = sessions.get(chatId)
-    return s
-        ? {
-              frames: s.log,
-              turnActive: s.turnActive,
-              prompts: Array.from(s.prompts?.values() ?? []),
-          }
-        : undefined
+    return s ? liveTranscript(s, { model: s.model }) : undefined
 }
 
 /** Replace the live session's transcript log, e.g. with a resumed conversation's disk history. */

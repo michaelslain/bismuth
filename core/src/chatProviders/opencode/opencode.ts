@@ -68,7 +68,9 @@ import {
     detachSessionSink,
     emit,
     reattachSessionSink,
+    liveTranscript,
     rebindSessionSink,
+    type LiveTranscript,
     recordUserMessage,
     scheduleSessionClose,
     seedLog,
@@ -575,19 +577,9 @@ export function liveSessionId(chatId: string): string | undefined {
     return sessions.get(chatId)?.sessionId ?? undefined
 }
 
-export function transcriptLog(
-    chatId: string,
-):
-    | { frames: ChatFrame[]; turnActive: boolean; prompts: ChatFrame[] }
-    | undefined {
+export function transcriptLog(chatId: string): LiveTranscript | undefined {
     const s = sessions.get(chatId)
-    return s
-        ? {
-              frames: s.log,
-              turnActive: s.turnActive,
-              prompts: Array.from(s.prompts?.values() ?? []),
-          }
-        : undefined
+    return s ? liveTranscript(s, { model: s.model, agent: s.agent }) : undefined
 }
 
 export function seedTranscript(chatId: string, frames: ChatFrame[]): void {

@@ -474,6 +474,7 @@ export function createWebsocketHandlers(
                         chatSink,
                         effectiveMemoryDir(),
                         provider,
+                        !ws.data.rebind,
                     )
                 } else if (
                     parsed.type === 'permission_response' &&

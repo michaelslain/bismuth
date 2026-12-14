@@ -92,14 +92,17 @@ export function openSession(
     provider: BackendId,
 ): void {
     const b = target(chatId, provider)
-    withVisibilityGate(b.id, cwd, sink, () =>
+    withVisibilityGate(b.id, cwd, sink, () => {
+        // A window that opens onto a session already running: its header is empty, and the session
+        // sent its models and manifest to the window before it.
+        for (const f of b.transcriptLog?.(chatId)?.header ?? []) sink(f)
         b.openSession({
             chatId,
             cwd,
             sink,
             memoryDir,
-        }),
-    )
+        })
+    })
 }
 
 export function sendMessage(
@@ -133,6 +136,9 @@ export function resumeSession(
     sink: ChatSink,
     memoryDir: string | undefined,
     provider: BackendId,
+    /** The socket is a page's first, not a reconnect: its header is empty and needs the session's
+     *  frames. A reconnecting page still holds its own, which can be newer than the kept ones. */
+    fresh = false,
 ): void {
     const chosen = CHAT_BACKENDS[resolveBackendId(provider)]
     // The chat id's live session already IS this conversation (a reload or reconnect re-sending its
@@ -144,6 +150,7 @@ export function resumeSession(
     ) {
         const log = chosen.transcriptLog(chatId)
         if (log) {
+            if (fresh) for (const f of log.header) sink(f)
             // History first: it carries the subagent frames the app rebuilds its strip from, so the
             // rebind drops the buffered copies. Unanswered prompts are not transcript frames; re-send
             // them last.

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import type { ChatFrame } from '../../src/chat'
 import {
     emit,
+    liveTranscript,
     reattachSessionSink,
     rebindSessionSink,
     recordUserMessage,
@@ -158,4 +159,39 @@ test('recordUserMessage logs the text and images as data urls, sending nothing',
         { type: 'user-message', text: 'look', images: ['data:image/png;base64,QQ=='] },
     ])
     expect(s.sent).toEqual([])
+})
+
+const manifest = (model: string): ChatFrame => ({
+    type: 'manifest',
+    manifest: {
+        model,
+        permissionMode: 'default',
+        slashCommands: [],
+        tools: [],
+        mcpServers: [],
+    },
+})
+
+test('header frames: the latest of each kind, models before the manifest', () => {
+    const s = make()
+    emit(s, manifest('a'))
+    emit(s, { type: 'models', models: [] })
+    emit(s, { type: 'assistant-text', text: 'hi' })
+    s.detached = true // frames buffered while the page is away count too
+    emit(s, manifest('b'))
+    const { header, frames } = liveTranscript(s)
+    expect(header).toEqual([{ type: 'models', models: [] }, manifest('b')])
+    expect(frames.map(f => f.type)).toEqual(['assistant-text'])
+    expect(liveTranscript(make()).header).toEqual([])
+})
+
+test('header frames name the model and agent picked since they were sent', () => {
+    const s = make()
+    emit(s, manifest('a'))
+    emit(s, { type: 'agents', agents: [], current: 'build' })
+    expect(liveTranscript(s, { model: 'b', agent: 'plan' }).header).toEqual([
+        { type: 'agents', agents: [], current: 'plan' },
+        manifest('b'),
+    ])
+    expect(liveTranscript(s).header[1]).toEqual(manifest('a'))
 })

@@ -724,7 +724,7 @@ A frame that is not valid JSON, or whose fields do not match, is ignored.
 The server streams `ChatFrame` JSON back, the same shape `GET /chat/session-messages` replays.
 A reconnect with the same `chatId` mid-turn re-points the running session to the new socket, so the rest of the turn arrives there.
 
-A clean close (code 1000) ends the session at once. Any other close keeps it alive for a grace period of 30 seconds (`BISMUTH_CHAT_GRACE_MS`), and the grace restarts while a turn is still running, so a reply survives a sleep, a reload or a dropped socket. After a resume of the live conversation, unanswered permission and question frames are sent again after the `history` frame.
+A clean close (code 1000) ends the session at once. Any other close keeps it alive for a grace period of 30 seconds (`BISMUTH_CHAT_GRACE_MS`), and the grace restarts while a turn is still running, so a reply survives a sleep, a reload or a dropped socket. After a resume of the live conversation, unanswered permission and question frames are sent again after the `history` frame. A socket without `rebind=1` that opens or resumes a live session also gets that session's latest `models`, `agents`, `auth`, `context` and `manifest` frames.
 
 ### GET /ui
 

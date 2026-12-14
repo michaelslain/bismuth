@@ -36,6 +36,18 @@ export interface SessionSink {
     /** Permission and question frames the user has not answered yet, by frame id. They are not
      *  transcript frames, so a reload re-sends them from here (see transcriptLog). */
     prompts?: Map<string, ChatFrame>
+    /** The latest frame of each HEADER_TYPES kind, for a window that opens onto the live session
+     *  with nothing in its header (see liveTranscript). */
+    header?: Map<ChatFrame['type'], ChatFrame>
+}
+
+/** What a live session hands a window that opens onto it: the conversation, whether its turn is
+ *  still running, the unanswered prompts, and the header frames. */
+export type LiveTranscript = {
+    frames: ChatFrame[]
+    turnActive: boolean
+    prompts: ChatFrame[]
+    header: ChatFrame[]
 }
 
 /** Route a frame to the session's sink, or into the reconnect buffer while detached. Every frame
@@ -45,6 +57,10 @@ export interface SessionSink {
  *  of a stale head. */
 export function emit(session: SessionSink, frame: ChatFrame): void {
     if (isTranscriptFrame(frame)) recordFrame(session, frame)
+    if (HEADER_TYPES.includes(frame.type)) {
+        if (!session.header) session.header = new Map()
+        session.header.set(frame.type, frame)
+    }
     if (frame.type === 'permission' || frame.type === 'question') {
         if (!session.prompts) session.prompts = new Map()
         session.prompts.set(frame.id, frame)
@@ -57,6 +73,17 @@ export function emit(session: SessionSink, frame: ChatFrame): void {
     session.sink(frame)
 }
 
+/** The frames that fill the chat's header: most are sent once per session, so a reloaded window gets
+ *  them only from here. In sending order: the client pushes its mode, effort and model on the first
+ *  manifest and looks that model up in the list, so the manifest goes last. */
+const HEADER_TYPES: ChatFrame['type'][] = [
+    'models',
+    'agents',
+    'auth',
+    'context',
+    'manifest',
+]
+
 const TRANSCRIPT_TYPES = new Set<ChatFrame['type']>([
     'user-message',
     'assistant-text',
@@ -68,8 +95,8 @@ const TRANSCRIPT_TYPES = new Set<ChatFrame['type']>([
     'error',
 ])
 
-/** The frames a reload replays: the conversation itself. Manifest, models, context, done and the
- *  other session chrome are re-sent live and never enter the log. */
+/** The frames a reload replays: the conversation itself. Manifest, models, context and the other
+ *  header frames are kept apart (HEADER_TYPES) and never enter the log. */
 export function isTranscriptFrame(f: ChatFrame): boolean {
     return TRANSCRIPT_TYPES.has(f.type)
 }
@@ -192,6 +219,29 @@ export function scheduleSessionClose(
         s.closeTimer = undefined
         close()
     }, ms)
+}
+
+/** The live session as a reloaded window needs it. `picked` is the model and agent the session runs
+ *  now: a pick sends no frame of its own, so the kept ones can name the previous choice. */
+export function liveTranscript(
+    s: SessionSink,
+    picked: { model?: string | null; agent?: string } = {},
+): LiveTranscript {
+    const header = HEADER_TYPES.flatMap((type): ChatFrame[] => {
+        const f = s.header?.get(type)
+        if (!f) return []
+        if (f.type === 'manifest' && picked.model)
+            return [{ ...f, manifest: { ...f.manifest, model: picked.model } }]
+        if (f.type === 'agents' && picked.agent)
+            return [{ ...f, current: picked.agent }]
+        return [f]
+    })
+    return {
+        frames: s.log ?? [],
+        turnActive: s.turnActive,
+        prompts: Array.from(s.prompts?.values() ?? []),
+        header,
+    }
 }
 
 /** Drop an answered or denied prompt from the session's unanswered set. */

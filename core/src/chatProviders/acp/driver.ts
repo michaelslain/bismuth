@@ -50,6 +50,7 @@ import {
     emit,
     isTranscriptFrame,
     reattachSessionSink,
+    liveTranscript,
     rebindSessionSink,
     recordFrame,
     recordUserMessage,
@@ -1371,11 +1372,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         transcriptLog: (chatId: string) => {
             const s = sessions.get(chatId)
             return s
-                ? {
-                      frames: s.log ?? [],
-                      turnActive: s.turnActive,
-                      prompts: Array.from(s.prompts?.values() ?? []),
-                  }
+                ? liveTranscript(s, { model: s.modelShape.currentModelId })
                 : undefined
         },
 

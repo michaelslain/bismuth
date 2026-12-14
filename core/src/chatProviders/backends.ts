@@ -21,6 +21,7 @@ import {
     hermesBackend,
 } from './acp/driver'
 import type { ChatFrame, ChatImage, ChatSink } from '../chat'
+import type { LiveTranscript } from './sessionSink'
 import type { BackendId } from '../agentBackends/catalog'
 
 /** Everything a backend might need to open/continue a chat. A driver ignores what it can't use —
@@ -106,12 +107,8 @@ export interface ChatBackend {
     // --- reconnect: the live session's transcript, so a reload replays the reply so far ---------
     /** The backend's own session id for this chat id's live session, once the backend named it. */
     liveSessionId?(chatId: string): string | undefined
-    /** The live session's transcript log (sessionSink.ts) and whether its turn is still running. */
-    transcriptLog?(
-        chatId: string,
-    ):
-        | { frames: ChatFrame[]; turnActive: boolean; prompts: ChatFrame[] }
-        | undefined
+    /** The live session's transcript log and header frames (sessionSink.ts's liveTranscript). */
+    transcriptLog?(chatId: string): LiveTranscript | undefined
     /** Settles true once the chat's session finished setup (a resume's replay is then in the log),
      *  false if it closed first. */
     whenReady?(chatId: string): Promise<boolean>

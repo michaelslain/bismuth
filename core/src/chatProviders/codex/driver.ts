@@ -56,6 +56,7 @@ import {
     detachSessionSink,
     emit,
     reattachSessionSink,
+    liveTranscript,
     rebindSessionSink,
     recordUserMessage,
     scheduleSessionClose,
@@ -898,9 +899,7 @@ export const codexBackend: ChatBackend = {
         sessions.get(chatId)?.threadId ?? undefined,
     transcriptLog: (chatId: string) => {
         const s = sessions.get(chatId)
-        return s
-            ? { frames: s.log, turnActive: s.turnActive, prompts: [] }
-            : undefined
+        return s ? liveTranscript(s, { model: s.model }) : undefined
     },
     seedTranscript: (chatId: string, frames: ChatFrame[]) => {
         const s = sessions.get(chatId)

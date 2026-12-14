@@ -130,6 +130,7 @@ describe('resume answers', () => {
             frames: [{ type: 'user-message', text: 'hi' }],
             turnActive: true,
             prompts: [prompt],
+            header: [],
         })
         CHAT_BACKENDS.cline.rebindSink = (_id, _sink, replayed) => {
             order.push(`rebind:${replayed}`)
@@ -148,7 +149,12 @@ describe('resume answers', () => {
     test('a different id than the live one resumes it, without the live rebind', async () => {
         let rebinds = 0
         CHAT_BACKENDS.cline.liveSessionId = () => 'live-1'
-        CHAT_BACKENDS.cline.transcriptLog = () => ({ frames: [], turnActive: false, prompts: [] })
+        CHAT_BACKENDS.cline.transcriptLog = () => ({
+            frames: [],
+            turnActive: false,
+            prompts: [],
+            header: [],
+        })
         CHAT_BACKENDS.cline.rebindSink = () => {
             rebinds++
             return true
@@ -160,5 +166,31 @@ describe('resume answers', () => {
         expect(rebinds).toBe(0)
         expect(calls).toEqual(['cline.resume'])
         expect(frames.filter(f => f.type === 'history').length).toBe(1)
+    })
+    const header = [
+        { type: 'models', models: [] },
+        { type: 'manifest', manifest: {} },
+    ] as unknown as ChatFrame[]
+    const live = () => ({ frames: [], turnActive: false, prompts: [], header })
+
+    test("a fresh page resuming the live session gets its header frames, a reconnecting one does not", () => {
+        CHAT_BACKENDS.cline.liveSessionId = () => 's1'
+        CHAT_BACKENDS.cline.transcriptLog = live
+        CHAT_BACKENDS.cline.rebindSink = () => true
+        resumeSession('c1', 's1', '/v', sink, undefined, 'cline', true)
+        expect(frames.map(f => f.type)).toEqual(['models', 'manifest', 'history'])
+        frames.length = 0
+        resumeSession('c1', 's1', '/v', sink, undefined, 'cline', false)
+        expect(frames.map(f => f.type)).toEqual(['history'])
+    })
+
+    test('opening a chat whose session is already live sends its header frames', async () => {
+        CHAT_BACKENDS.cline.hasSession = () => true
+        CHAT_BACKENDS.cline.transcriptLog = live
+        // Its own sink: an earlier test's resume may still be waiting to answer the shared one.
+        const got: ChatFrame[] = []
+        openSession('c1', '/v', f => void got.push(f), undefined, 'cline')
+        await wait(50)
+        expect(got.map(f => f.type)).toEqual(['models', 'manifest'])
     })
 })

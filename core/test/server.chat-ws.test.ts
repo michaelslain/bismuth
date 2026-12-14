@@ -583,6 +583,36 @@ describeOrSkipSlow(
             await ws.close(1000, 'done')
         }, 30_000)
 
+        test('a reloaded page gets the live chat its model list back, by open and by resume; a reconnect keeps its own', async () => {
+            process.env.BISMUTH_CHAT_GRACE_MS = '5000'
+            const { wsBase } = await boot()
+            const chatId = `chat-ws-reload-models-${Date.now()}`
+            const ws1 = await openLiveChat(wsBase, chatId)
+            const models = await ws1.waitFor(f => f.type === 'models', 'the model list')
+            await ws1.waitFor(f => f.type === 'manifest', 'the manifest')
+            const sessionId = CHAT_BACKENDS.cline.liveSessionId?.(chatId)
+            await ws1.close(4001, 'reload')
+
+            const ws2 = await openChatWs(wsBase, chatId, {})
+            ws2.send({ type: 'open', provider: 'cline' })
+            const again = await ws2.waitFor(f => f.type === 'models', 'the model list after a reload')
+            expect(again).toEqual(models)
+            await ws2.waitFor(f => f.type === 'manifest', 'the manifest after a reload')
+            await ws2.close(4001, 'reload')
+
+            const ws3 = await openChatWs(wsBase, chatId, {})
+            ws3.send({ type: 'resume', sessionId, provider: 'cline' })
+            await ws3.waitFor(f => f.type === 'history', 'the history')
+            expect(ws3.frames.filter(f => f.type === 'models')).toEqual([models])
+            await ws3.close(4001, 'drop')
+
+            const ws4 = await openChatWs(wsBase, chatId, { rebind: true })
+            ws4.send({ type: 'resume', sessionId, provider: 'cline' })
+            await ws4.waitFor(f => f.type === 'history', 'the history')
+            expect(ws4.frames.some(f => f.type === 'models')).toBe(false)
+            await ws4.close(1000, 'done')
+        }, 30_000)
+
         test('a turn waiting on a permission survives a reload: history then the permission frame, and answering completes the turn', async () => {
             process.env.BISMUTH_CHAT_GRACE_MS = '5000'
             process.env.FAKE_ACP_PROMPT_HOLD = 'permission'
