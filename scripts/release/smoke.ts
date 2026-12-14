@@ -418,13 +418,16 @@ export async function smoke(argv: string[]): Promise<number> {
                 cleanups.push(() => rmSync(configDir, { recursive: true, force: true }))
             }
             let exited = ''
+            let said = ''
             await step('app stays up 15s', async () => {
                 appProc = spawn(a.cmd, a.args, {
                     env: { ...process.env, ...sb.env, BISMUTH_RUN_DIR: runDir, XDG_CONFIG_HOME: join(sb.home, '.config'), ...(a.env ?? {}) },
                     detached: !WIN,
                     windowsHide: true,
-                    stdio: 'ignore',
+                    stdio: ['ignore', 'pipe', 'pipe'],
                 })
+                for (const out of [appProc.stdout, appProc.stderr])
+                    out?.on('data', (d: Buffer) => (said = (said + d.toString()).slice(-4000)))
                 appProc.on('exit', (code, sig) => (exited = `exit ${code ?? sig}`))
                 await sleep(15_000)
                 if (exited) throw new Error(`the app ended early (${exited})`)
@@ -448,7 +451,14 @@ export async function smoke(argv: string[]): Promise<number> {
                         },
                         60_000,
                         "the app's own backend to list the vault",
-                    )
+                    ).catch(e => {
+                        const procs = WIN ? run('tasklist', [], 20_000) : run('ps', ['-Ao', 'pid,ppid,etime,command'], 20_000)
+                        const ours = procs.out.split('\n').filter(l => /bismuth/i.test(l)).join('\n')
+                        // what a Mac app that never got as far as its backend is waiting on
+                        const pid = appProc?.pid
+                        const stack = MAC && pid ? `\nmain thread:\n${run('sample', [String(pid), '1'], 30_000).out.split('\n').slice(0, 70).join('\n')}` : ''
+                        throw new Error(`${(e as Error).message}\nthe app said:\n${said}\nrunning:\n${ours}${stack}`)
+                    })
                     return seen
                 })
         }
