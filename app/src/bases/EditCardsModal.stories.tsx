@@ -145,9 +145,14 @@ export const BulkAddPreview: Story = {
 
         await userEvent.click(body().getByRole('button', { name: 'add 2 cards' }))
         await waitFor(() => expect(footer()).toContain('4 cards in deck'))
-        expect(spy.named('rowCreate').map(c => c.args[1])).toEqual([
-            { front: 'capital of Italy', back: 'Rome' },
-            { front: 'no separator here', back: '' },
+        expect(spy.named('rowUpdateMany').map(c => c.args)).toEqual([
+            [
+                'cards/geography.md',
+                [
+                    { index: null, note: { front: 'capital of Italy', back: 'Rome' } },
+                    { index: null, note: { front: 'no separator here', back: '' } },
+                ],
+            ],
         ])
     },
 }
