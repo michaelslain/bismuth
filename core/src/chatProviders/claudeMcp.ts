@@ -4,14 +4,14 @@
 // file: it is in the app's type graph (the app imports ChatFrame from chat.ts) and the app's
 // TypeScript 5.6 rejects driver.ts's `for await` over a ReadableStream. A test pins the two equal.
 import { existsSync } from 'node:fs'
-import { bismuthHome } from '../bismuthHome'
+import { bismuthHome, installedBinaryName } from '../bismuthHome'
 import type { AcpMcpServerStdio } from './acp/protocol'
 
 export function claudeMcpServers(
     vaultRoot: string,
     memoryDir?: string,
     bin: string | null = (() => {
-        const p = bismuthHome('bin', 'bismuth-mcp')
+        const p = bismuthHome('bin', installedBinaryName('bismuth-mcp'))
         return existsSync(p) ? p : null
     })(),
 ): AcpMcpServerStdio[] {
@@ -20,7 +20,7 @@ export function claudeMcpServers(
         { name: 'BISMUTH_VAULT', value: vaultRoot },
         { name: 'BISMUTH_MCP_CHANNEL', value: 'chat' },
         { name: 'BISMUTH_AGENT_CHANNEL', value: 'chat' },
-        { name: 'BISMUTH_CLI', value: bismuthHome('bin', 'bismuth') },
+        { name: 'BISMUTH_CLI', value: bismuthHome('bin', installedBinaryName('bismuth')) },
         { name: 'BISMUTH_DOCS_DIR', value: bismuthHome('docs') },
     ]
     if (memoryDir) env.push({ name: 'BISMUTH_MEMORY_DIR', value: memoryDir })

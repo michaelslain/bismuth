@@ -615,10 +615,13 @@ export const AGENT_PROTECTED_PATHS: readonly string[] = [
 /** The first argv candidate that names a protected path (as written or with `.md` appended), or
  *  undefined. A leading vault-root prefix needs no stripping: the match is a `/`-bounded substring
  *  of the folded token, so `/abs/vault/.settings` and `.settings` both hit. */
-export function protectedPathHit(args: string[]): string | undefined {
+export function protectedPathHit(
+    args: string[],
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
     for (const arg of args) {
         for (const candidate of pathCandidates(arg)) {
-            const folded = `/${normalizeForCompare(candidate)}/`
+            const folded = `/${normalizeForCompare(candidate, platform)}/`
             for (const p of AGENT_PROTECTED_PATHS) {
                 if (folded.includes(`/${p}/`)) return candidate
             }

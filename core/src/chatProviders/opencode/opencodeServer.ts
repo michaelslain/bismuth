@@ -60,7 +60,7 @@
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { createOpencodeClient, type OpencodeClient } from '@opencode-ai/sdk'
-import { claudeSpawnEnv } from '../../claudeWhich'
+import { agentSpawn, claudeSpawnEnv } from '../../claudeWhich'
 import { opencodeMajor, usesBackgroundService } from './opencodeCli'
 import { withInjectedConfig } from './opencodeConfig'
 import {
@@ -327,8 +327,9 @@ function spawnAndWaitForBanner(
         let proc: ReturnType<typeof Bun.spawn>
         try {
             proc = Bun.spawn(
-                [bin, 'serve', '--port', '0', '--hostname', '127.0.0.1'],
+                agentSpawn(bin, ['serve', '--port', '0', '--hostname', '127.0.0.1']).cmd,
                 {
+                    ...agentSpawn(bin, []).options,
                     // The server's own cwd is inconsequential — every request scopes itself via a `directory`
                     // query param (verified live: session/message/prompt/abort/permissions/config/command all
                     // accept it) — but Bun.spawn needs SOME existing directory; homedir() avoids coupling

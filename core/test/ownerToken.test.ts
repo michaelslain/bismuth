@@ -114,6 +114,46 @@ test('OPTIONS preflight for X-Bismuth-Token: Access-Control-Allow-Headers must n
     }
 })
 
+const WIN_ALIASES = [
+    'secret.md::$DATA',
+    'secret.md.',
+    'secret.md ',
+    'SECRET.MD',
+    'Hidden/../secret.md::$DATA',
+    'C:secret.md',
+]
+
+test.skipIf(process.platform !== 'win32')('GET /file and /meta refuse every Windows alias of a hidden note without the token', async () => {
+    const vault = makeVault({ 'secret.md': '---\nvisibility: hidden\n---\nWINALIAS-SECRET\n' })
+    const server = createServer({ vault, port: 0 })
+    const base = `http://localhost:${server.port}`
+    try {
+        for (const route of ['file', 'meta'])
+            for (const alias of WIN_ALIASES) {
+                const res = await fetch(`${base}/${route}?path=${encodeURIComponent(alias)}`)
+                expect(res.status, `${route} ${alias}`).toBe(403)
+                expect(await res.text()).not.toContain('WINALIAS-SECRET')
+            }
+    } finally {
+        server.stop(true)
+    }
+})
+
+test.skipIf(process.platform === 'win32')('off Windows a colon or trailing dot is a file-name character: the aliases above name other files, not the hidden note', async () => {
+    const vault = makeVault({ 'secret.md': '---\nvisibility: hidden\n---\nWINALIAS-SECRET\n' })
+    const server = createServer({ vault, port: 0 })
+    const base = `http://localhost:${server.port}`
+    try {
+        for (const alias of ['secret.md::$DATA', 'secret.md.']) {
+            const res = await fetch(`${base}/file?path=${encodeURIComponent(alias)}`)
+            expect(await res.text()).not.toContain('WINALIAS-SECRET')
+        }
+        expect((await fetch(`${base}/file?path=secret.md`)).status).toBe(403)
+    } finally {
+        server.stop(true)
+    }
+})
+
 // ---- HTTP routes: the tokenless request is refused/filtered, the tokenful one is not ----------
 
 test('T-H1: GET /file — a hidden note 403s without the token and never leaks its body; 200 with the token; a visible note stays 200 either way', async () => {

@@ -17,6 +17,8 @@ import {
     existsSync,
     mkdirSync,
     rmSync,
+    readdirSync,
+    renameSync,
     cpSync,
     chmodSync,
     readFileSync,
@@ -30,7 +32,10 @@ import {
     createReadStream,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { whichClaude } from './claudeWhich'
+import { agentSpawn, whichClaude } from './claudeWhich'
+import { installedBinaryName } from './bismuthHome'
+
+export { installedBinaryName }
 import {
     MCP_REGISTRARS,
     type BismuthMcpSpec,
@@ -67,14 +72,6 @@ export const LEGACY_SKILL_IDS = [
     'converting-obsidian-to-bismuth',
 ] as const
 
-/** The file name a compiled binary has on disk: `bismuth.exe` on Windows, `bismuth` elsewhere. */
-export function installedBinaryName(
-    name: string,
-    platform: NodeJS.Platform = process.platform,
-): string {
-    return platform === 'win32' ? `${name}.exe` : name
-}
-
 /** Windows has no symlink onto a shared PATH dir (a symlink there needs a privilege most accounts
  *  lack), so the CLI stays in `binDir` and the user adds that folder to PATH. Null when `binDir`
  *  is already on `pathEnv`; otherwise the sentence the install reports, with the exact command.
@@ -86,9 +83,48 @@ export function windowsPathNote(binDir: string, pathEnv: string | undefined): st
     return (
         `${binDir} is not on your PATH, so \`bismuth\` is not found in a new terminal. ` +
         `Add it once, in PowerShell: [Environment]::SetEnvironmentVariable('Path', ` +
-        `[Environment]::GetEnvironmentVariable('Path', 'User') + ';${binDir}', 'User'), ` +
+        `[Environment]::GetEnvironmentVariable('Path', 'User') + ';${binDir.replace(/'/g, "''")}', 'User'), ` +
         `then open a new terminal.`
     )
+}
+
+/** Copy `<src>/bin` into `binDir`. Windows cannot overwrite a running .exe but can rename one, so
+ *  each existing file is renamed to `<name>.old-<pid>` first and the new one copied in; leftover
+ *  `.old-*` files from an earlier install are removed (a failure is ignored: that one may still be
+ *  running). Other platforms copy over the top as before. */
+export function installBinFiles(
+    srcBin: string,
+    binDir: string,
+    platform: NodeJS.Platform = process.platform,
+    pid: number = process.pid,
+): void {
+    mkdirSync(binDir, { recursive: true })
+    if (platform === 'win32') {
+        const sweep = () => {
+            for (const f of readdirSync(binDir))
+                if (/\.old-\d+$/.test(f)) {
+                    try {
+                        rmSync(join(binDir, f), { force: true })
+                    } catch {
+                        // still running
+                    }
+                }
+        }
+        sweep()
+        for (const f of readdirSync(srcBin)) {
+            const dest = join(binDir, f)
+            if (!existsSync(dest)) continue
+            try {
+                renameSync(dest, `${dest}.old-${pid}`)
+            } catch {
+                // not renamable: the copy below reports the real failure
+            }
+        }
+        cpSync(srcBin, binDir, { recursive: true })
+        sweep()
+        return
+    }
+    cpSync(srcBin, binDir, { recursive: true })
 }
 
 /** Per-registrar detect/register status for the "other CLIs" surface (core/src/agentBackends/
@@ -176,7 +212,8 @@ async function runClaude(
     timeoutMs = 15_000,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
     try {
-        const proc = Bun.spawn([bin, ...args], {
+        const proc = Bun.spawn(agentSpawn(bin, args).cmd, {
+            ...agentSpawn(bin, args).options,
             env: process.env,
             stdin: 'ignore',
             stdout: 'pipe',
@@ -370,8 +407,7 @@ export const defaultIO: InstallIO = {
         return r.code === 0
     },
     installFiles(src) {
-        mkdirSync(BIN_DIR, { recursive: true })
-        cpSync(join(src, 'bin'), BIN_DIR, { recursive: true })
+        installBinFiles(join(src, 'bin'), BIN_DIR)
         if (!IS_WIN)
             for (const f of [CLI_DEST, MCP_DEST])
                 if (existsSync(f)) chmodSync(f, 0o755)

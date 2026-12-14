@@ -26,6 +26,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeLookupPath } from './claudeWhich'
+import { killProcessTree } from './shell'
 import {
     CANT_UPDATE,
     checkRelease,
@@ -148,6 +149,12 @@ export async function runProc(
             detached: true,
         })
         const kill = () => {
+            if (process.platform === 'win32') {
+                // no process groups: taskkill /T walks the tree
+                killProcessTree(proc.pid)
+                proc.kill()
+                return
+            }
             try {
                 process.kill(-proc.pid, 'SIGTERM')
             } catch {

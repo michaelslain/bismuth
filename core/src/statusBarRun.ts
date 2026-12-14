@@ -48,6 +48,8 @@ async function spawnOnce(command: string, vault: string, timeoutMs: number): Pro
             stderr: 'pipe',
             // own process group, so a timeout kills the shell AND everything it spawned
             detached: true,
+            // the command is already quoted for `cmd /s /c` (shellCommandArgv)
+            windowsVerbatimArguments: process.platform === 'win32',
         })
     } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) }

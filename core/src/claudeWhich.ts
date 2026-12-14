@@ -145,6 +145,23 @@ export function whichBinary(name: string): string | null {
     return Bun.which(name, { PATH: claudeLookupPath() })
 }
 
+/** The argv to start an agent CLI found by `whichBinary`. npm installs agents on Windows as
+ *  `<name>.cmd`, a batch file Bun cannot start as a program, so there the command runs through
+ *  `cmd.exe /d /s /c "<quoted command>"` and `windowsVerbatimArguments` keeps Bun from quoting that
+ *  string a second time (`options` is spread into the `Bun.spawn` options). Every other binary, and
+ *  every other platform, is `[bin, ...args]` untouched. */
+export function agentSpawn(
+    bin: string,
+    args: string[],
+    platform: NodeJS.Platform = process.platform,
+    env: Record<string, string | undefined> = process.env,
+): { cmd: string[]; options: { windowsVerbatimArguments?: true } } {
+    if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(bin)) return { cmd: [bin, ...args], options: {} }
+    const quote = (a: string) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '""')}"`)
+    const line = [bin, ...args].map(quote).join(' ')
+    return { cmd: [env.ComSpec || 'cmd.exe', '/d', '/s', '/c', `"${line}"`], options: { windowsVerbatimArguments: true } }
+}
+
 // Resolve the real `claude` binary against the augmented PATH, or null when not found.
 export function whichClaude(): string | null {
     return whichBinary('claude')

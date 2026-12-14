@@ -20,6 +20,14 @@ export function bismuthHome(...parts: string[]): string {
     return join(homedir(), '.bismuth', ...parts)
 }
 
+/** The file name a compiled binary has on disk: `bismuth.exe` on Windows, `bismuth` elsewhere. */
+export function installedBinaryName(
+    name: string,
+    platform: NodeJS.Platform = process.platform,
+): string {
+    return platform === 'win32' ? `${name}.exe` : name
+}
+
 /** The per-vault cache directory key: sha1 hex of the vault path. */
 export function vaultCacheKey(vault: string): string {
     return createHash('sha1').update(vault).digest('hex')
