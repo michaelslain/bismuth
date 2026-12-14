@@ -1,0 +1,60 @@
+name: win update probe
+on: { push: { branches: ['build-test/**'] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  win:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: { bun-version: 1.4.5 }
+      - name: how a detached powershell runs
+        run: |
+          mkdir -p d && cd d
+          cat > mark.ps1 <<'P'
+          param($out)
+          Start-Sleep -Seconds 2
+          "ran $PID" | Out-File -FilePath $out -Encoding ascii
+          P
+          cat > go.ts <<'T'
+          const base = ['powershell.exe','-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File', process.cwd()+'\\mark.ps1']
+          const io = { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' } as const
+          const noStyle = base.filter(x => x !== '-WindowStyle' && x !== 'Hidden')
+          const t: [string, string[], object][] = [
+            ['detached', base, { detached: true }],
+            ['detached-nostyle', noStyle, { detached: true }],
+            ['detached-hide', base, { detached: true, windowsHide: true }],
+            ['hide', base, { windowsHide: true }],
+            ['plain', base, {}],
+          ]
+          for (const [n, c, o] of t) Bun.spawn([...c, process.cwd()+`\\${n}.txt`], { ...io, ...o }).unref()
+          T
+          bun go.ts; sleep 15; for n in detached detached-nostyle detached-hide hide plain; do echo "$n: $(cat $n.txt 2>/dev/null || echo NOTHING)"; done
+      - run: |
+          gh run download 49304241324 -n bundle-windows-x64 -D bundle
+          gh run download 49304241324 -n signed-test -D signed-test
+          ls -la bundle signed-test | grep -i windows
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: update test, watched
+        continue-on-error: true
+        run: |
+          (for i in $(seq 1 14); do sleep 20; echo "--- $((i*20))s"; powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.CommandLine -match 'bismuth' -and \$_.Name -ne 'bash.exe' } | ForEach-Object { \$_.Name + ' ' + \$_.ProcessId + ' <- ' + \$_.ParentProcessId + ' ' + \$_.CommandLine.Substring(0,[Math]::Min(220,\$_.CommandLine.Length)) }"; done) > watch.txt 2>&1 &
+          bun scripts/release/updateSmoke.ts --bundle bundle --signed signed-test; echo "exit $?"
+          cat watch.txt
+      - name: the setup by hand
+        run: |
+          D="$(cygpath -w "$RUNNER_TEMP")\\hand"
+          cat > h.ts <<'T'
+          import { statSync, readdirSync } from 'node:fs'
+          const d = process.argv[2]!, s = readdirSync('signed-test').find(f => /999.*setup\.exe$/.test(f))!, b = readdirSync('bundle').find(f => /setup\.exe$/.test(f))!
+          const at = () => { try { return new Date(statSync(d + '\\uninstall.exe').mtimeMs).toISOString() } catch { return 'none' } }
+          const go = async (f: string, a: string[]) => { const t = Date.now(); const p = Bun.spawn([process.cwd() + '\\' + f, ...a]); const k = setTimeout(() => p.kill(), 120000); const c = await p.exited; clearTimeout(k); console.log(f, a.join(' '), 'exit', c, (Date.now() - t) + 'ms', 'uninstaller', at(), 'files', (() => { try { return readdirSync(d).length } catch { return 0 } })()) }
+          await go('bundle\\' + b, ['/S', '/D=' + d])
+          await go('signed-test\\' + s, ['/P', '/R', '/UPDATE'])
+          await go('signed-test\\' + s, ['/S', '/R', '/UPDATE'])
+          T
+          bun h.ts "$D"
+          powershell -NoProfile -Command "Get-ChildItem 'HKCU:\Software' | Select-Object Name; Get-ChildItem \$env:LOCALAPPDATA | Where-Object Name -like '*ismuth*' | Select-Object FullName"
