@@ -1,6 +1,6 @@
 /* app/src/chat/ChatModelMenu.module.css — the row's one model control. ONE importer:
    ChatModelMenu.tsx. The row itself (ChatControls.module.css) supplies the shrink/ellipsis policy
-   on `.model-menu` via `.row > *` targeting; this file only owns the trigger's own text chrome. */
+   on `.model-menu` via `.lead > *`; this file only owns the trigger's own text chrome. */
 
 .model-menu {
     display: inline-flex;
@@ -16,10 +16,9 @@
     /* `min-width: 3ch`, not `0` — this is a flex ITEM of `.model-menu`, and a <button>'s intrinsic
        default is `min-width: auto`, which blocks a flex child from ever shrinking below its
        content size, so some floor is still required for the ellipsis below to have anything to
-       clip. But `0` let the row's OTHER controls (the bracketed `[history] [new chat]`, which cost
-       more px than the old bare words) eat the model word down to a single letter plus ellipsis at
-       narrow widths — a floor of 3 characters is the lowest that still reads as a model name
-       fragment rather than noise. `.row [data-chat-model]` (ChatControls.module.css) carries the
+       clip. But `0` let the row's OTHER controls eat the model word down to a single letter plus
+       ellipsis at narrow widths — a floor of 3 characters is the lowest that still reads as a model name
+       fragment rather than noise. `.lead > [data-chat-model]` (ChatControls.module.css) carries the
        matching floor on the outer box; this is the inner button's own. */
     min-width: 3ch;
     max-width: 100%;
@@ -35,7 +34,7 @@
     color: inherit;
 }
 
-/* The model word is a command like its siblings in the row (`bypass`, `[history]`), and they all
+/* The model word is a command like its siblings in the row (`bypass`, the icons), and they all
    brighten under the pointer — this is the one that did not. */
 .model-menu .word:hover {
     color: var(--fg);

@@ -3,7 +3,7 @@
 // name, then `[ apply ]` once a reply exists in a note, `[ open in chat ] [ esc ]`) over the shared
 // chat/ChatSessionBody in its `column` layout — the same transcript (tool rows, thinking, permission and question cards), the
 // same composer (attachments, mentions, slash commands, paste) and the same ChatControls row
-// (model // mode // history // new chat) as the chat tab. It owns only presentation, placement and
+// (model // mode + icons) as the chat tab. It owns only presentation, placement and
 // dismissal: the session, the apply flow and the hand-off are the host's (props).
 //
 // The panel is NOT modal. It has no backdrop, so a drag can start anywhere in the app (a sidebar

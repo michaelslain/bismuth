@@ -66,7 +66,7 @@ const ChatReadouts: Component<ChatReadoutsProps> = props => {
         <Show when={props.session.isPrivate() || props.session.manifest()}>
             <Text
                 as="span"
-                size="micro"
+                size="ui"
                 tone="faint"
                 class={`${styles.readouts} ${props.class ?? ''}`}
             >

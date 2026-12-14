@@ -1,5 +1,5 @@
 // app/src/chat/chatHandoff.ts
-// Move a conversation from one chat id to another — the daemon page's `[↗]` open-in-chat icon. The
+// Move a conversation from one chat id to another — the daemon page's `↗` open-in-chat icon. The
 // LIVE session moves (chatSessions.ts `moveChatSession`): its socket, streaming turn, queued turns
 // and transcript go with it, so a hand-off mid-reply keeps the reply going in the new tab. This
 // module holds the pure parts: when the icon acts, what the stored per-chat prefs carry over
@@ -10,7 +10,7 @@ import { forgetChatSession, rememberChatSession } from './chatSessionStore'
 import { modelStorageKeys, type ChatProviderChoice } from './chatProvider'
 import { rememberProvider, type StorageLike } from './chatSessionPrefs'
 
-/** Whether the `[↗]` open-in-chat icon can act: a conversation exists. A turn in flight moves with
+/** Whether the `↗` open-in-chat icon can act: a conversation exists. A turn in flight moves with
  *  the session and keeps streaming in the new tab. */
 export function canHandOff(items: number): boolean {
     return items > 0

@@ -102,6 +102,14 @@ export const PaneGutterAligned: Story = {
         const gutter = probe.getBoundingClientRect().width
         probe.remove()
         await expect(boxLeft - canvasElement.getBoundingClientRect().left).toBeGreaterThanOrEqual(gutter)
+        // The controls row's last icon sits under the composer's send icon.
+        const centre = (b: HTMLElement) => {
+            const r = b.querySelector('svg')!.getBoundingClientRect()
+            return (r.left + r.right) / 2
+        }
+        const send = within(canvasElement).getByRole('button', { name: /send/i })
+        const newChat = within(canvasElement).getByTestId('chat-new')
+        await expect(Math.abs(centre(send) - centre(newChat))).toBeLessThan(1)
     },
 }
 

@@ -78,9 +78,9 @@ export const SmallValueFloorsAtOneCell: Story = {
     ),
     play: async ({ canvasElement }) => {
         const text = canvasElement.textContent ?? ''
-        expect(text).toContain('zero   [..........]')
-        expect(text, 'a value of 0.04 draws one cell, not none').toContain('tiny   [#.........]')
-        expect(text).toContain('half   [#####.....]')
+        expect(text).toContain('zero  [..........]')
+        expect(text, 'a value of 0.04 draws one cell, not none').toContain('tiny  [#.........]')
+        expect(text).toContain('half  [#####.....]')
     },
 }
 

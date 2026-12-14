@@ -413,7 +413,9 @@ face and size, so a bar inside a note (a ` ```query ` block's toolbar) reads as 
 **A view bar stays short.** Words go to the one switch for what the view shows (the calendar's
 day/week/month); tools are icons; settings a person sets once and
 rarely changes are rows of the bar's settings panel, `ui/BarSettings`, behind one trigger at the
-end of the trail (the book's sliders icon), not worded controls on the bar.
+end of the trail (the book's sliders icon), not worded controls on the bar. The chat's controls row
+under the composer follows the same split: the words for what answers (`opus 4.8 // bypass`) lead,
+and its commands are icons at the trailing edge, the last one under the send icon.
 
 ### The intro frame
 The first-run intro lays every slide out in one frame, identical on all of them: a hero box 96 cells wide by 16 rows tall on the graph's cell grid, scaled up 1.5x (`--intro-glyph-scale`, three quarters of that on windows 800px tall or less), a text slot under it, and the nav pinned to the bottom, so the headline, the body and the nav sit at the same y on every slide. The `hero` variant holds glyph art (`GlyphArt`), or nothing over the graph; the `setup` variant holds the slide's own control.
@@ -576,11 +578,10 @@ the accent. An outline appears only when it means something.
   - **Active means on.** An armed tool (the highlighter, the map pin) and the trigger of an open
     menu or popover are `selected` while active and `unselected` otherwise. The toolbar's
     create-menu `+` draws `[+]` while its menu is open.
-  - **A toggle's off state is `unselected`, never `normal`.** The one exception is the chat
-    history toggle in `ChatControls`, a lone toggle that sits beside `normal` commands.
+  - **A toggle's off state is `unselected`, never `normal`.**
   - **A label that drops becomes an icon button.** When an icon-text button's label collapses at
-    a narrow width, it renders as an `IconButton`, bare unless on: `[⟲ history]` becomes
-    `⟲`, and `[⟲]` only while on, never `[⟲]` at rest.
+    a narrow width, it renders as an `IconButton`, bare unless on: `[⚡ cram]` becomes
+    `⚡`, and `[⚡]` only while on, never `[⚡]` at rest.
   - **Commands are never a `SegmentedToggle`.** Independent commands (undo and redo) are bare
     `normal` icon buttons in an `IconBar`; a `SegmentedToggle` is a mutually-exclusive set.
   - **Toolbar commands can be toggles.** A configured toolbar command whose catalog entry has an

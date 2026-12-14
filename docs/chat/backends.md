@@ -66,7 +66,7 @@ providerCan(provider, 'permissionModes')   // app/src/chat/chatProvider.ts
 can(backendId, 'visibilityGate')           // core/src/agentBackends/catalog.ts
 ```
 
-The chat controls each ask for what they need: `permissionModes` for the permission-mode select and `sessionPicker` for the `history` button (both in the [controls row](overview.md#what-does-the-controls-row-do)), and the model list and effort toggle in the model dialog come from the `models` frame.
+The chat controls each ask for what they need: `permissionModes` for the permission-mode select and `sessionPicker` for the history icon (both in the [controls row](overview.md#what-does-the-controls-row-do)), and the model list and effort toggle in the model dialog come from the `models` frame.
 The flags are separate where the behaviors differ:
 
 - `permissionPrompts` means the backend can raise a live approval request. `permissionModes` means a mode picker is drivable, so the backend implements `setPermissionMode`. An ACP backend can prompt but has no mode to switch, so the picker stays hidden, except for an agent whose approval is a session mode (Goose, Hermes, Codex (ACP), Claude Code (ACP)). OpenClaw has neither: `permissionPrompts` is `false`.

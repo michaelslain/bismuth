@@ -59,10 +59,10 @@ export type ChatSessionBodyProps = {
     /** The chat id ChatControls seeds its disabled (no-session) row from, and the host id an
      *  assistant message's button fences press under (a host without one keeps them inert). */
     chatId?: string
-    /** Show ChatControls (model // mode // history // new chat) under the composer. Default true;
+    /** Show ChatControls (model // mode, then the history, private and new-chat icons) under the composer. Default true;
      *  a single-purpose chat (the feedback interview) turns it off. */
     controls?: boolean
-    /** Moves the conversation to its own chat tab (the `[↗]` open-in-chat icon in ChatControls). */
+    /** Moves the conversation to its own chat tab (the `↗` open-in-chat icon in ChatControls). */
     onOpenInChat?: () => void
     /** Test-only hook on the composer wrapper (column variant). */
     composerTestId?: string

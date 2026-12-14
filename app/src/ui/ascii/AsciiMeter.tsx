@@ -25,7 +25,8 @@ const AsciiMeter: Component<AsciiMeterProps> = props => {
     const width = () => props.width ?? 10
     const filled = () => meterFill(props.value, width())
     const label = () =>
-        props.label ? props.label.padEnd(props.labelWidth ?? 0) + '  ' : ''
+        props.label ? props.label.padEnd(props.labelWidth ?? 0) + ' ' : ''
+    // One cell between label and bar, one between bar and suffix: the bar sits evenly in its run.
     // Width is a fixed cell count and cannot reflow, so callers in a resizable pane pick
     // it with fitMeterWidth() against their measured slot. The whole bar stays one inline
     // glyph run: `[`, the cells and `]` never break onto separate lines.

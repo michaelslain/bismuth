@@ -144,7 +144,7 @@ const THREAD: TurnItem[] = [
 
 const panel = () => document.querySelector<HTMLElement>('[data-quick-ask]')!
 
-/** A fresh chat: header, the chat composer (focused) and the model // mode // history // new chat
+/** A fresh chat: header, the chat composer (focused) and the model // mode + icons
  *  row. No transcript until something is said. */
 export const Idle: Story = {
     render: () =>

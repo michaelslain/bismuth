@@ -3,22 +3,21 @@
 // browser/--chrome toggle is deleted) and the auth/history/new-chat actions — moved out of the old
 // inline ChatHeader.tsx. The header's readouts are their own component now (ChatReadouts.tsx).
 //   <ChatControls session/>   — the model/permission/actions controls as ONE quiet inline row under
-//     the composer (chat tab and daemon page): faint ui-size mono text, no boxes (Acceptance: "the chat
-//     controls … are ONE quiet row of faint ui-size mono text directly under the composer — no
-//     boxes, no amber fill or border"). There is no separate "quiet" prop or register on Config/
+//     the composer (chat tab, daemon page, quick ask): what answers on the left as muted words
+//     (`opus 4.8 // bypass`), the commands on the right as icons, no boxes. There is no separate "quiet" prop or register on Config/
 //     Actions themselves — the daemon's borderless-at-rest look comes entirely from `.row`'s own
 //     ancestor selectors in ChatControls.module.css overriding the shared picker chrome; Config and
 //     Actions render identically either way.
 //
 // opencode credentials are managed inside ChatModelPicker (opened from the model word), so the
 // row carries no auth pill. History is not anchored here at all: ChatSessionBody.tsx opens it as a
-// dialog over the chat (ChatHistoryModal), so this file keeps only the "history" toggle button.
+// dialog over the chat (ChatHistoryModal), so this file keeps only the history toggle.
 import { Show, type Component } from 'solid-js'
 import styles from './ChatControls.module.css'
 import type { ChatSession } from './chatSession'
 import { canHandOff } from './chatHandoff'
 import Select from '../ui/Select'
-import BarTwin from '../ui/BarTwin'
+import IconBar from '../ui/IconBar'
 import IconButton from '../ui/IconButton'
 import { dismissToast, pushToast } from '../ui/ToastHost'
 import Text from '../ui/Text'
@@ -59,41 +58,6 @@ export type ChatControlsView = Pick<
     Partial<Pick<ChatSession, 'agents' | 'agentValue' | 'switchAgent'>> & {
         history: Pick<ChatSession['history'], 'open' | 'toggle'>
     }
-
-/** A command for the row's actions (history/new chat), drawn as a `BarTwin` (ui/BarTwin.tsx): the
- *  worded `[⟲ history]` while there is room, the bare icon below the row's own `@container chatrow`
- *  tier (ChatControls.module.css). `history` is a TOGGLE: `[⟲]` only while open; worded it inks like
- *  `[+ new chat]` beside it while closed (`offVariant="normal"`, the documented exception).
- *  `new chat` is a one-shot action. The wrapper carries `data-row-action`, the hook the row's tier
- *  keys on (chatRowDrop.test.ts checks it is matched inside `@container chatrow`) and the unit the
- *  cluster's spacing counts once. */
-type RowActionProps = {
-    icon: string
-    label: string
-    /** A toggle member (history): `active` is whether it is on. Absent = a one-shot action. */
-    toggle?: boolean
-    active?: boolean
-    testId?: string
-    onClick: () => void
-    title?: string
-}
-
-const RowAction: Component<RowActionProps> = props => {
-    return (
-        <Text as="span" inherit class={styles.action} data-row-action>
-            <BarTwin
-                drop="row"
-                icon={props.icon}
-                label={props.label}
-                title={props.title}
-                active={props.toggle ? !!props.active : undefined}
-                offVariant="normal"
-                data-testid={props.testId}
-                onClick={props.onClick}
-            />
-        </Text>
-    )
-}
 
 /** The permission-mode control. Provider/model/effort and the browser toggle are gone from here —
  *  ChatModelMenu owns the first three (folded behind the model word), and the browser (--chrome)
@@ -181,11 +145,10 @@ const Config: Component<{ session: ChatControlsView }> = props => {
     )
 }
 
-/** The history + new-chat actions. Wrapped in
- *  ONE `.actions` cluster — a single child of `.row` — so they sit `--sp-4` apart with NO `//`
- *  between them: brackets already separate adjacent commands, and `//` is reserved for separating
- *  readout GROUPS (Acceptance 7: "opus 4.8 // bypass // [history] [new chat]" — exactly two `//`,
- *  none inside the actions cluster itself). */
+/** The row's commands, icons only (DESIGN.md "A view bar stays short"), in one `IconBar` at the row's
+ *  trailing edge under the composer's send button. The toggles (history, private) bracket while on;
+ *  the one-shot commands reserve the same bracket room (`bracketRoom`), so every icon keeps one
+ *  pitch whatever is on. */
 const Actions: Component<{
     session: ChatControlsView
     openInChat?: OpenInChat
@@ -193,95 +156,73 @@ const Actions: Component<{
     /** The private toggle's last toast, replaced by the next click. */
     let privateToast: number | undefined
     return (
-        <div
-            class={styles.actions}
-            // With no session picker and no open-in-chat, the cluster opens on the private-toggle
-            // icon, so the row's `//` before it is dropped on every backend without a session picker.
-            data-bare-lead={
-                !props.openInChat &&
-                !providerCan(props.session.provider(), 'sessionPicker')
-                    ? ''
-                    : undefined
-            }
-        >
-            {/* The daemon page's hand-off: its conversation moves to its own chat tab. Icon only
-                (`[↗]`, named by its tooltip) — a secondary action beside the two worded ones. Only a
-                host that passes `onOpenInChat` gets it, and only once there is a conversation to
-                move. A turn in flight moves with it and keeps streaming in the new tab. */}
+        <IconBar label="Chat actions" class={styles.actions}>
+            {/* The daemon page's hand-off: its conversation moves to its own chat tab. Only a host
+                that passes `onOpenInChat` gets it, and only once there is a conversation to move. A
+                turn in flight moves with it and keeps streaming in the new tab. */}
             <Show when={props.openInChat}>
                 {open => (
-                    <Text
-                        as="span"
-                        inherit
-                        class={styles.action}
-                        data-row-action
-                    >
-                        <IconButton
-                            icon="ExternalLink"
-                            label="open in chat"
-                            data-testid="chat-open-in-chat"
-                            onClick={open().onClick}
-                        />
-                    </Text>
+                    <IconButton
+                        icon="ExternalLink"
+                        label="open in chat"
+                        bracketRoom
+                        data-testid="chat-open-in-chat"
+                        onClick={open().onClick}
+                    />
                 )}
             </Show>
-            {/* NEVER DROPPED — a row with no way to reach past chats or start a new one is a
-                broken one, same reasoning as "New chat" below. The history itself is a dialog
-                ChatSessionBody opens over the chat (ChatHistoryModal), so this is just the
-                toggle. */}
+            {/* The history itself is a dialog ChatSessionBody opens over the chat
+                (ChatHistoryModal), so this is just the toggle. */}
             <Show when={providerCan(props.session.provider(), 'sessionPicker')}>
-                <RowAction
+                <IconButton
                     icon="RotateCcw"
                     label="history"
-                    toggle
-                    active={props.session.history.open()}
-                    testId="chat-history"
+                    variant={
+                        props.session.history.open() ? 'selected' : 'unselected'
+                    }
+                    data-testid="chat-history"
                     title="Past conversations"
                     onClick={props.session.history.toggle}
                 />
             </Show>
-            {/* The conversation's private toggle: a bare eye-slash, bracketed while on. The agent's
-                record of the conversation is erased when it ends, so it can be flipped at any point. */}
-            <Text as="span" inherit class={styles.action}>
-                <IconButton
-                    icon="EyeSlash"
-                    label="private"
-                    variant={
-                        props.session.isPrivate() ? 'selected' : 'unselected'
-                    }
-                    data-testid="chat-private-toggle"
-                    title={
-                        props.session.isPrivate()
-                            ? 'Private: this conversation is erased when it ends. Click to keep it'
-                            : 'Make private: erase this conversation when it ends'
-                    }
-                    onClick={() => {
-                        const on = !props.session.isPrivate()
-                        props.session.setPrivate(on)
-                        // Confirms the click: what happens to this conversation when it ends. Each
-                        // click replaces the last one's toast, so quick flips never stack.
-                        if (privateToast !== undefined)
-                            dismissToast(privateToast)
-                        privateToast = pushToast(
-                            on
-                                ? 'Private: this conversation is erased when it ends'
-                                : 'This conversation will be kept',
-                        )
-                    }}
-                />
-            </Text>
-            <RowAction
+            {/* The agent's record of the conversation is erased when it ends, so the toggle can be
+                flipped at any point. */}
+            <IconButton
+                icon="EyeSlash"
+                label="private"
+                variant={props.session.isPrivate() ? 'selected' : 'unselected'}
+                data-testid="chat-private-toggle"
+                title={
+                    props.session.isPrivate()
+                        ? 'Private: this conversation is erased when it ends. Click to keep it'
+                        : 'Make private: erase this conversation when it ends'
+                }
+                onClick={() => {
+                    const on = !props.session.isPrivate()
+                    props.session.setPrivate(on)
+                    // Confirms the click: what happens to this conversation when it ends. Each
+                    // click replaces the last one's toast, so quick flips never stack.
+                    if (privateToast !== undefined) dismissToast(privateToast)
+                    privateToast = pushToast(
+                        on
+                            ? 'Private: this conversation is erased when it ends'
+                            : 'This conversation will be kept',
+                    )
+                }}
+            />
+            <IconButton
                 icon="Plus"
                 label="new chat"
-                testId="chat-new"
+                bracketRoom
+                data-testid="chat-new"
                 title="New chat"
                 onClick={props.session.startNewChat}
             />
-        </div>
+        </IconBar>
     )
 }
 
-/** The the `[↗]` open-in-chat icon action's state, built from the live session. */
+/** The open-in-chat icon action's state, built from the live session. */
 type OpenInChat = { onClick: () => void }
 
 export type ChatControlsProps = {
@@ -385,8 +326,10 @@ const ChatControls: Component<ChatControlsProps> = props => {
                     const disabled = buildDisabledSession(props.chatId)
                     return (
                         <>
-                            <ChatModelMenu session={disabled} />
-                            <Config session={disabled} />
+                            <div class={styles.lead}>
+                                <ChatModelMenu session={disabled} />
+                                <Config session={disabled} />
+                            </div>
                             <Actions session={disabled} />
                         </>
                     )
@@ -394,8 +337,10 @@ const ChatControls: Component<ChatControlsProps> = props => {
             >
                 {session => (
                     <>
-                        <ChatModelMenu session={session()} />
-                        <Config session={session()} />
+                        <div class={styles.lead}>
+                            <ChatModelMenu session={session()} />
+                            <Config session={session()} />
+                        </div>
                         <Actions
                             session={session()}
                             openInChat={openInChat(session())}

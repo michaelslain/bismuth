@@ -87,7 +87,7 @@ The face changes with the same state, first match wins: asleep when off or not r
 
 The chat under the face is an ordinary Bismuth chat shown under the daemon's name. It is not the session that runs crons, and it does not use `identity.md`. Opening the page starts no session: the chat starts when you click or focus its composer, or move the pointer onto the controls row under it, so an agent that opens the page through app control cannot start one. Each start is a new conversation, except after `Mod+Shift+T`: reopening a closed daemon tab whose chat was running brings that conversation back. With the daemon off, the page shows the sleeping face and `set daemon.enabled: true in .settings to wake it`.
 
-Once the chat holds a conversation, its controls row carries an `open in chat` icon (`[↗]`). It moves the conversation into its own chat tab, where it continues, and the daemon page goes back to its resting face so your next message there starts a new conversation. A reply that is still streaming moves with it and keeps streaming in the tab, and messages you queued behind it go too.
+Once the chat holds a conversation, its controls row carries an `open in chat` icon (`↗`). It moves the conversation into its own chat tab, where it continues, and the daemon page goes back to its resting face so your next message there starts a new conversation. A reply that is still streaming moves with it and keeps streaming in the tab, and messages you queued behind it go too.
 
 ## Print the daemon graph from the CLI
 

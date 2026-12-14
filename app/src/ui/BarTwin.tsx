@@ -2,9 +2,8 @@
 //
 // The worded `IconTextButton` (`[⚡ cram]`) shows while there is room; below its tier the bare
 // `IconButton` takes over, so an OFF toggle never draws icon-only brackets (DESIGN.md "### Buttons":
-// icon brackets mean ON). The swap widths live ONCE: ViewBar.module.css for `early` and
-// `late`, ChatControls.module.css's `@container chatrow` tier for `row`. This file only
-// stamps the data hooks those rules read, and owns the one `active ? 'selected' : offVariant`
+// icon brackets mean ON). The swap widths live ONCE, in ViewBar.module.css. This file only
+// stamps the data hooks those rules read, and owns the one `active ? 'selected' : 'unselected'`
 // choice so no caller writes it.
 import type { Component } from 'solid-js'
 import IconTextButton from './IconTextButton'
@@ -18,25 +17,16 @@ export type BarTwinProps = {
     label: string
     title?: string
     onClick: (e: MouseEvent) => void
-    /** Which tier swaps worded -> bare: the view bar's early or late tier, or the
-     *  chat row's own container tier. */
-    drop: 'early' | 'late' | 'row'
+    /** Which tier swaps worded -> bare: the view bar's early or late tier. */
+    drop: 'early' | 'late'
     /** Absent = a one-shot command (`normal` both halves). A boolean = a toggle: on is `selected`. */
     active?: boolean
-    /** The worded half's look while a toggle is off. The bare half is always `unselected` then. */
-    offVariant?: 'unselected' | 'normal'
     className?: string
     'data-testid'?: string
 }
 
 const BarTwin: Component<BarTwinProps> = props => {
-    const worded = () =>
-        props.active === undefined
-            ? 'normal'
-            : props.active
-              ? 'selected'
-              : (props.offVariant ?? 'unselected')
-    const bare = () =>
+    const variant = () =>
         props.active === undefined
             ? 'normal'
             : props.active
@@ -49,7 +39,7 @@ const BarTwin: Component<BarTwinProps> = props => {
         >
             <IconTextButton
                 icon={props.icon}
-                variant={worded()}
+                variant={variant()}
                 data-bar-twin-half="full"
                 data-testid={props['data-testid']}
                 title={props.title}
@@ -61,7 +51,7 @@ const BarTwin: Component<BarTwinProps> = props => {
                 icon={props.icon}
                 label={props.label}
                 title={props.title}
-                variant={bare()}
+                variant={variant()}
                 data-bar-twin-half="icon"
                 data-testid={
                     props['data-testid']

@@ -6,7 +6,8 @@
 .readouts {
     display: inline-flex;
     align-items: baseline;
-    gap: var(--sp-3);
+    /* One character cell, the gap the meter puts around its own bar. */
+    gap: 1ch;
     white-space: nowrap;
 }
 

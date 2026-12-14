@@ -112,12 +112,12 @@ export const PreArm: Story = {
             canvasElement.querySelector<HTMLElement>('.cm-placeholder')
                 ?.textContent
         // The controls row: the same element ChatControls.tsx marks `inert` (no hit-testing, out of
-        // the tab order) while there is no session yet — a plain span inside it makes a stable,
-        // foreign-module-free anchor to find that row's own element from out here.
+        // the tab order) while there is no session yet. The model's parent is the row's words half, and
+        // that half's parent is the row.
         const controlsRow = () =>
             canvasElement.querySelector<HTMLElement>(
                 '[data-testid="chat-model"]',
-            )!.parentElement!
+            )!.parentElement!.parentElement!
         const controlsText = () => controlsRow().textContent
 
         const before = composer().getBoundingClientRect()
@@ -341,7 +341,7 @@ export const Conversation: Story = {
     },
 }
 
-/** the `[↗]` open-in-chat icon in a real conversation: it heads the controls row's actions, and a click
+/** the `↗` open-in-chat icon in a real conversation: it heads the controls row's actions, and a click
  *  reaches the host's hand-off (DaemonPageHost moves the conversation to a chat tab). */
 let handoffs = 0
 export const OpenInChat: Story = {
@@ -458,7 +458,6 @@ export const HistoryOpenThenClose: Story = {
         await userEvent.keyboard(draftText)
         await waitFor(() => expect(cmContent().textContent).toBe(draftText))
 
-        // By role: whichever half of the history twin is laid out at this width is the one found.
         const historyButton = within(canvasElement).getByRole('button', {
             name: /history/i,
         })

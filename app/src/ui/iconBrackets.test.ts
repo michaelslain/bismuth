@@ -29,7 +29,7 @@ const ALLOW: Readonly<Record<IconBracketRule, Readonly<Record<string, string>>>>
         'shell/EdgeHandle.tsx': 'a direction chevron (points at the edge it moves), not a state',
     },
     'selected-literal': {},
-    'toggle-normal': { 'chat/ChatControls.tsx': 'the worded history toggle keeps normal as its off state, documented there' },
+    'toggle-normal': {},
     'trash-or-x': {},
 }
 

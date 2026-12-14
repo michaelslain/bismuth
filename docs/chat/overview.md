@@ -33,16 +33,16 @@ The default for new chats is the `chat.provider` key in `.settings`: `auto` (the
 
 ## What does the controls row do?
 
-The controls row sits under the composer as one line of quiet text. At narrow widths the `history` and `new chat` words drop and only their icons remain.
+The controls row sits under the composer as one line: the model and mode as words on the left, the commands as icons on the right. Hover an icon for its name. In a narrow pane the model word shortens and everything else stays.
 
 | Control | What it does |
 |---------|--------------|
 | Model word | A lowercase word for what is answering, such as `opus (1m)`, or `default model`. Click it to open the model dialog |
 | Permission mode | Default, Plan, Accept edits or Bypass. Shown only for backends with a mode picker |
 | Agent word | opencode only: the primary agent the conversation runs under, such as `build`, `plan` or one of your own, in the slot the permission mode takes. Click it to pick one from opencode's list, or press `Shift+Tab` in the composer |
-| `history` | Opens past conversations. Shown only for backends that can list sessions |
+| History icon | Opens past conversations. Shown only for backends that can list sessions |
 | Eye-slash icon | Toggles this conversation private: it is erased when it ends. Bracketed while on. See [private conversations](#how-do-i-keep-a-conversation-private) |
-| `new chat` | Starts a fresh conversation in this tab |
+| Plus icon | Starts a fresh conversation in this tab |
 
 ### The model dialog
 
@@ -70,12 +70,12 @@ The picker shows for Claude Code, opencode and Goose. On opencode, Bypass answer
 
 ## How do I keep a conversation private?
 
-Click the eye-slash icon in the controls row. While it is bracketed, the conversation is erased when it ends: when you close the tab, press `new chat`, or open another conversation from `history`. Each click confirms itself with a toast, `Private: this conversation is erased when it ends` or `This conversation will be kept`, and the header shows `private` beside its readouts and an eye-slash glyph.
+Click the eye-slash icon in the controls row. While it is bracketed, the conversation is erased when it ends: when you close the tab, start a new chat, or open another conversation from history. Each click confirms itself with a toast, `Private: this conversation is erased when it ends` or `This conversation will be kept`, and the header shows `private` beside its readouts and an eye-slash glyph.
 
 - Any time. The toggle can be turned on or off at any point in a conversation; what counts is whether it is on when the conversation ends. Earlier turns are erased too.
-- What is erased. The agent's own record of the conversation. Once erased it is absent from `history` and `bismuth chat list` and cannot be resumed. A private conversation is never written to the daemon's memory.
+- What is erased. The agent's own record of the conversation. Once erased it is absent from the history and `bismuth chat list` and cannot be resumed. A private conversation is never written to the daemon's memory.
 - Every agent. Claude Code, opencode, Codex and the ACP agents each keep the conversation on disk while it runs, so it continues normally, and Bismuth deletes that record from the agent's own store once the conversation ends.
-- Every conversation starts with the toggle off, including the one `new chat` opens.
+- Every conversation starts with the toggle off, including the one the plus icon opens.
 
 Closing the conversation is what erases it. A force-quit while a conversation is private leaves the agent's copy behind. An agent's database can also keep erased text in free space until it reuses those pages, and opencode keeps oversized tool output in its `tool-output` folder for seven days; neither holds a transcript anything can list or reopen. Your own Claude Code hooks in `~/.claude` still run, so a hook that logs prompts logs these too.
 
@@ -90,7 +90,7 @@ The composer is a small markdown editor: live preview, `[[wikilink]]`, `#tag` an
 
   A known command in the draft, at its start or after a space, is drawn as a skill, in accent text. A sent message that starts with a command shows that command in accent text and the interface font, inline with the rest of the message, and the moment you send it one accent wave spreads from it across the whole chat page and clears. A conversation reopened from history shows the command as you typed it, arguments included, without the wave.
   `Enter` or `Tab` fills the highlighted one, and its arguments stay greyed after the caret until you type the first one; they are never part of the message and never add a row to the box, ending in an ellipsis when the pane is too narrow. The agent runs the command as it would in its own TUI. `/mcp` is answered by Bismuth itself and lists connected, failed and needs-auth MCP servers.
-  `/new` and `/clear` start a new chat in the same tab, the same as `[ new chat ]`, on every backend: the transcript empties and the next message opens a fresh conversation. Text typed after either command stays in the composer for the new chat. `/rename <name>` names the chat (empty reverts to the automatic title). The name belongs to the chat, not to the tab holding it: it labels the chat's tab and its header, stays with the chat in a split or on another tab, and survives a reload and `Mod+Shift+T`. A tab name set from the tab's right-click menu names the whole tab and shows in a chat's header only when the chat fills that tab alone. `/color <swatch|hex|clear>` tints the pane (the tab's right-click Color menu does the same): a light wash of that colour over the pane, its cards and its borders, with text left in the theme's colours. These four commands stay in the app and never reach the model.
+  `/new` and `/clear` start a new chat in the same tab, the same as the plus icon in the controls row, on every backend: the transcript empties and the next message opens a fresh conversation. Text typed after either command stays in the composer for the new chat. `/rename <name>` names the chat (empty reverts to the automatic title). The name belongs to the chat, not to the tab holding it: it labels the chat's tab and its header, stays with the chat in a split or on another tab, and survives a reload and `Mod+Shift+T`. A tab name set from the tab's right-click menu names the whole tab and shows in a chat's header only when the chat fills that tab alone. `/color <swatch|hex|clear>` tints the pane (the tab's right-click Color menu does the same): a light wash of that colour over the pane, its cards and its borders, with text left in the theme's colours. These four commands stay in the app and never reach the model.
 - Mention a note or folder. Type `@` to search vault files and folders, pick a folder from the `[[` popup, or drag a note from the file tree onto the chat pane. A referenced file or folder is listed in the message's context for that one send, folders on their own `Referenced folders` line.
 - Attach images. Drop or paste an image. PNG, JPEG, GIF and WebP up to 10 MB each are sent to the model as images. Each one is shrunk as it is attached to 2000 px on its long edge (the size the model reads it at) and about 1.5 MB, so several screenshots fit in one message. An image that does not fit beside the ones already attached is refused when you attach it, with the notice under the conversation, or under the greeting in an empty chat. A slash command cannot carry an image; if one is staged, the send is refused with an inline error.
 - Hand over a file. Drop or paste any other file from Finder and its absolute path goes into the draft; the agent reads it where it is, and nothing is copied. See [draggables](../overview/draggables.md).
@@ -148,11 +148,11 @@ Opening, closing and a reply growing the popover all animate, in step with the `
 
 The popover is the chat itself, in a smaller box. The header shows the daemon's face and name (`chat` when the daemon is off), then `[ apply ]`, `[ open in chat ]` and `[ esc ]`. Under it are the chat tab's transcript, composer and controls row:
 
-- **Pick the model** from the controls row under the composer (`model // mode // history // new chat`), exactly as in a chat tab.
+- **Pick the model** from the controls row under the composer (`model // mode`), exactly as in a chat tab.
 - **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command.
 - **Drag things in.** A file from the sidebar, a tab or a pane mentions it in the chat; a file, image or link from outside the app attaches it. The popover shows the drop cue, an accent typed box, while a drag is over it. Paste, `@` mentions, `[[` links and `/` commands work in the composer.
 - **Pick up where you left off.** Each note keeps its own quick-ask conversation: press `Mod+K` again in the same note (or over the same file in another pane) and the popover reopens on that conversation. A popover you close without sending anything is not kept.
-- **Start over** with `[ new chat ]` in the controls row; `[ history ]` opens an older conversation in the same popover.
+- **Start over** with the plus icon in the controls row; the history icon opens an older conversation in the same popover.
 
 The popover grows up to a fixed height before its transcript scrolls. A click elsewhere in the app closes it; a drag that starts elsewhere does not. `Esc` closes it too, unless the composer is using `Esc` to stop a reply.
 

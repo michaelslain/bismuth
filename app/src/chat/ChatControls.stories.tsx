@@ -98,27 +98,26 @@ export const Row: Story = {
         )!
         const plainColor = getComputedStyle(modelWord).color
         expect(armed.color).not.toBe(plainColor)
-        // Acceptance 7: "opus 4.8 // bypass // [history] [new chat]" — `history` and `new chat`
-        // are both real bracket TextButtons (button-family migration, no PlainButton). CLOSED
-        // `history` now inks like `new chat` (both `normal`): it used to take the `unselected`
-        // variant and read grey beside a near-white `[+ new chat]`, as if disabled. Only the OPEN
-        // toggle is `selected`.
-        const history = within(canvasElement).getByTestId('chat-history')
-        const newChat = within(canvasElement).getByTestId('chat-new')
-        expect(history.tagName).toBe('BUTTON')
-        expect(newChat.tagName).toBe('BUTTON')
-        expect(getComputedStyle(history).color).toBe(
-            getComputedStyle(newChat).color,
+        // The commands are icons, one ink, at one pitch: an even row whatever mix of toggles and
+        // one-shot commands it holds.
+        const icons = ['chat-history', 'chat-private-toggle', 'chat-new'].map(id =>
+            within(canvasElement).getByTestId(id),
         )
-        // The `//` separator lands on the ACTIONS CLUSTER as a whole (one `//` before it,
-        // separating it from the permission-mode readout), never between the two bracket buttons
-        // it contains — brackets already separate adjacent commands.
-        const actionsCluster = canvasElement.querySelector<HTMLElement>(
-            `.${styles.actions}`,
-        )!
-        expect(getComputedStyle(actionsCluster, '::before').content).toContain(
-            '//',
-        )
+        expect(new Set(icons.map(b => getComputedStyle(b).color)).size).toBe(1)
+        const centres = icons.map(b => {
+            const r = b.querySelector('svg')!.getBoundingClientRect()
+            return (r.left + r.right) / 2
+        })
+        expect(
+            Math.abs(centres[2]! - centres[1]! - (centres[1]! - centres[0]!)),
+        ).toBeLessThan(0.6)
+        // `//` only ever splits the words: one between the model and the mode, none by the icons.
+        expect(
+            getComputedStyle(
+                canvasElement.querySelector(`.${styles.actions}`)!,
+                '::before',
+            ).content,
+        ).toBe('none')
     },
 }
 
@@ -195,7 +194,7 @@ export const OpencodeAgent: Story = {
     },
 }
 
-/** The private toggle, off: a bare eye-slash between `history` and `new chat`. */
+/** The private toggle, off: a bare eye-slash between the history and new-chat icons. */
 export const PrivateOff: Story = {
     render: () => (
         <ChatControls
@@ -364,16 +363,10 @@ export const NoSession: Story = {
     },
 }
 
-/** Width samples proving the row can never overflow its own box — there is no longer a
- *  narrow-width ladder that DROPS controls at measured breakpoints (Task 2: "no pixel ladder").
- *  The model control is the main thing that shrinks (flex-shrink + a 3ch floor + ellipsis in
- *  ChatModelMenu.module.css/ChatControls.module.css); permission mode, history and new chat always
- *  keep their full CONTROL — but below the row's own `@container chatrow` tier (280px,
- *  ChatControls.module.css), history/new-chat give up their WORD (`data-row-label`) and render
- *  icon-only, which is what frees the room the floored model word needs rather than the model word
- *  giving up its own floor. `scrollWidth <= clientWidth` is what actually proves "nothing spills
- *  past the container" — a row wider than its own box grows `scrollWidth` past `clientWidth` while
- *  `clientWidth` (and any height-based assertion) stays exactly the same. */
+/** Width samples proving the row never overflows its own box. The model word is the one thing that
+ *  shrinks (flex-shrink + a 3ch floor + ellipsis, ChatModelMenu.module.css/ChatControls.module.css);
+ *  the mode and every icon keep their full size at any width. `scrollWidth <= clientWidth` is what
+ *  proves nothing spills: a row wider than its box grows `scrollWidth` while `clientWidth` stays. */
 const overflowProof = (widthPx: number, openInChat = false) => ({
     render: () => (
         <div style={{ width: `${widthPx}px` }}>
@@ -394,7 +387,7 @@ const overflowProof = (widthPx: number, openInChat = false) => ({
     ),
     play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
         const canvas = within(canvasElement)
-        await expect(canvas.getByText('new chat')).not.toBeNull()
+        const newChat = canvas.getByTestId('chat-new')
         const row = canvasElement.querySelector<HTMLElement>(`.${styles.row}`)!
         expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
         // NEVER DROPPED, even at this width: the model control, permission mode and new chat all
@@ -408,29 +401,15 @@ const overflowProof = (widthPx: number, openInChat = false) => ({
                 .querySelector('[data-testid="chat-perm-mode"]')!
                 .getClientRects().length,
         ).toBeGreaterThan(0)
-        // The row's one collapse tier: below 280px the worded twin (`data-row-label`) of
-        // `[history]`/`[new chat]` hides for its bare icon twin, which frees room for the floored
-        // model word; at and above 280px the label stays. Read from the LIVE trigger's computed
-        // style, not a hand-picked class, so this fails if the container-query threshold drifts.
-        const newChatWorded = canvasElement.querySelector<HTMLElement>(
-            '[data-testid="chat-new"]',
-        )!
-        const newChatIcon = canvasElement.querySelector<HTMLElement>(
-            '[data-testid="chat-new-icon"]',
-        )!
-        const collapsed = getComputedStyle(newChatWorded).display === 'none'
-        expect(collapsed).toBe(widthPx <= 280)
+        expect(newChat.getBoundingClientRect().right).toBeLessThanOrEqual(
+            row.getBoundingClientRect().right,
+        )
         if (openInChat) {
             const open = canvasElement.querySelector<HTMLElement>(
                 '[data-testid="chat-open-in-chat"]',
             )!
             expect(open.getClientRects().length).toBeGreaterThan(0)
         }
-        // The twins swap: exactly one of the pair is ever laid out, and the bare icon never draws
-        // a bracket while off (it is a one-shot action, `normal`).
-        expect(getComputedStyle(newChatIcon).display === 'none').toBe(
-            !collapsed,
-        )
     },
 })
 
@@ -439,24 +418,18 @@ const overflowProof = (widthPx: number, openInChat = false) => ({
  *  taller than the no-session row beside it and shift the composer. */
 export const Narrow360: Story = overflowProof(360)
 
-/** The daemon centre column's absolute floor (~260px). With only four items in the row (the model
- *  control, permission mode, history, new chat) and the model control free to shrink, the row must
- *  still fit on one line even here. */
+/** The daemon centre column's absolute floor (~260px): still one line. */
 export const Narrow260: Story = overflowProof(260)
 
-/** The `.row`'s 2px right inset absorbs an overhang whose exact box was never isolated, so one
- *  width proving "no overflow" is thin evidence — these two sit either side of the 280px
- *  `@container chatrow` tier (where history/new chat give up their word) to prove the inset holds
- *  across it, not just at 240/260/360. */
 export const Narrow280: Story = overflowProof(280)
 export const Narrow320: Story = overflowProof(320)
 
-/** The daemon page's row once it has a conversation carries a fifth item, the `[↗]` open-in-chat
+/** The daemon page's row once it has a conversation carries a fifth item, the `↗` open-in-chat
  *  icon; it must still fit on one line at the column's widths. */
 export const Narrow360OpenInChat: Story = overflowProof(360, true)
 export const Narrow260OpenInChat: Story = overflowProof(260, true)
 
-/** opencode at the column's floor (260px): the agent word, `[history]` and `[new chat]` share the
+/** opencode at the column's floor (260px): the agent word, the permission mode and the icons share the
  *  row; it must stay one line with the agent word still laid out. */
 export const OpencodeNarrow260: Story = {
     render: () => (
@@ -490,15 +463,14 @@ export const OpencodeNarrow260: Story = {
         const agent = within(canvasElement).getByTestId('chat-agent')
         expect(agent.getClientRects().length).toBeGreaterThan(0)
         expect(
-            within(canvasElement).getByTestId('chat-new-icon').getClientRects().length +
-                within(canvasElement).getByTestId('chat-new').getClientRects().length,
+            within(canvasElement).getByTestId('chat-new').getClientRects().length,
         ).toBeGreaterThan(0)
     },
 }
 
-/** `[↗]` open in chat — the daemon page's hand-off (only a host that passes `onOpenInChat` gets
+/** `↗` open in chat — the daemon page's hand-off (only a host that passes `onOpenInChat` gets
  *  it). Three rows at one width: nothing said yet (absent, so the resting row is unchanged), a
- *  conversation (enabled, an icon-only bracket heading the actions cluster on history's line), and a
+ *  conversation (enabled, an icon heading the actions on history's line), and a
  *  turn still streaming (enabled too — the live session moves, so the reply keeps streaming in the
  *  new tab). */
 export const OpenInChat: Story = {

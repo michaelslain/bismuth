@@ -1,7 +1,7 @@
 // Visual spec for <BarTwin> — a bar command drawn as a worded half and a bare-icon half, one of
 // which is laid out at any width. The tier widths live in ViewBar.module.css (`early`, `late`;
 // both measured against the bar's CONTENT box, so a 24px-padded pane is 24px wider than the
-// threshold) and in ChatControls.module.css (`row`, 280px against the chat row).
+// threshold).
 //
 // Each frame stacks the three shapes a twin takes — a one-shot command, a toggle that is on, a
 // toggle that is off — and its play asserts that for EVERY one exactly one half is displayed, which
@@ -12,8 +12,6 @@ import { expect } from 'storybook/test'
 import type { JSX } from 'solid-js'
 import BarTwin, { type BarTwinProps } from './BarTwin'
 import ViewBar from './ViewBar'
-import ChatControls from '../chat/ChatControls'
-import { makeStubChatSession } from '../chat/_stubChatSession'
 
 const meta = {
     title: 'UI/BarTwin',
@@ -120,84 +118,3 @@ export const EarlyBelow: Story = frame(700, 'early', 'icon')
 export const LateAbove: Story = frame(600, 'late', 'full')
 /** late tier, a 480-wide pane = 456 content box, under the tier: bare. */
 export const LateBelow: Story = frame(480, 'late', 'icon')
-
-const SESSION = () =>
-    makeStubChatSession({
-        manifest: {
-            model: 'claude-opus-4-8',
-            permissionMode: 'bypassPermissions',
-            slashCommands: ['compact', 'clear'],
-            tools: ['Read', 'Write', 'Bash'],
-            mcpServers: [{ name: 'bismuth', status: 'connected' }],
-        },
-        models: [
-            {
-                value: 'opus',
-                label: 'Opus 4.8',
-                description: 'Most capable',
-                effortLevels: ['low', 'medium', 'high'],
-            },
-        ],
-        displayModel: 'opus',
-        displayModelValue: 'opus',
-        permMode: 'bypassPermissions',
-        effortOptions: [
-            { value: 'low', label: 'Low' },
-            { value: 'medium', label: 'Medium' },
-            { value: 'high', label: 'High' },
-        ],
-        effortValue: 'medium',
-    })
-
-/** `row` is swapped by the chat row's own container tier, so these frames are the real row: history
- *  (a toggle, closed) and new chat (a one-shot). 400px is above 280 — worded. */
-export const RowAbove: Story = {
-    render: () => (
-        <div style={{ width: '400px' }}>
-            <ChatControls session={SESSION()} />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        const twins = [
-            ...canvasElement.querySelectorAll<HTMLElement>(
-                '[data-bar-twin="row"]',
-            ),
-        ]
-        expect(twins.length).toBe(2)
-        for (const twin of twins) {
-            const shown = [
-                ...twin.querySelectorAll<HTMLElement>('[data-bar-twin-half]'),
-            ].filter(laidOut)
-            expect(shown.length).toBe(1)
-            expect(shown[0]!.getAttribute('data-bar-twin-half')).toBe('full')
-        }
-    },
-}
-
-/** 240px is under 280: bare, and the closed history toggle is not pressed. */
-export const RowBelow: Story = {
-    render: () => (
-        <div style={{ width: '240px' }}>
-            <ChatControls session={SESSION()} />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        const twins = [
-            ...canvasElement.querySelectorAll<HTMLElement>(
-                '[data-bar-twin="row"]',
-            ),
-        ]
-        expect(twins.length).toBe(2)
-        for (const twin of twins) {
-            const shown = [
-                ...twin.querySelectorAll<HTMLElement>('[data-bar-twin-half]'),
-            ].filter(laidOut)
-            expect(shown.length).toBe(1)
-            expect(shown[0]!.getAttribute('data-bar-twin-half')).toBe('icon')
-        }
-        const history = canvasElement.querySelector<HTMLElement>(
-            '[data-testid="chat-history-icon"]',
-        )!
-        expect(history.getAttribute('aria-pressed')).toBe('false')
-    },
-}

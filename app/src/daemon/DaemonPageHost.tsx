@@ -211,7 +211,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
         armDaemonChat(e)
     }
 
-    // the `[↗]` open-in-chat icon: the LIVE session moves to its own chat tab (chatSessions.ts
+    // the `↗` open-in-chat icon: the LIVE session moves to its own chat tab (chatSessions.ts
     // `moveChatSession`) — socket and all, so a reply still streaming keeps streaming there — and
     // the page goes back to rest: disarmed, so the next message here starts a new conversation on a
     // fresh backend id. This host can't reach the tab tree, so App opens the tab on

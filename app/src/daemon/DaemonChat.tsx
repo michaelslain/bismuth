@@ -36,7 +36,7 @@ export type DaemonChatProps = {
     noteNames: () => NoteCandidate[]
     memoryNames: () => MemoryCandidate[]
     tagNames: () => string[]
-    /** the `[↗]` open-in-chat icon: move this conversation to its own chat tab (DaemonPageHost). */
+    /** the `↗` open-in-chat icon: move this conversation to its own chat tab (DaemonPageHost). */
     onOpenInChat?: () => void
     class?: string
 }

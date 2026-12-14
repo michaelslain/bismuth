@@ -60,7 +60,7 @@ export const ContextLow: Story = {
         <Readouts init={{ manifest: MANIFEST, context: context(34), mcpConnected: 3 }} />
     ),
     play: async ({ canvasElement }) => {
-        expect(meterText(canvasElement)).toBe('context  [###.......] 34%')
+        expect(meterText(canvasElement)).toBe('context [###.......] 34%')
         expect(canvasElement.querySelector('[data-testid="chat-mcp"]')).toBeNull()
     },
 }
@@ -71,7 +71,7 @@ export const ContextHigh: Story = {
         <Readouts init={{ manifest: MANIFEST, context: context(86), mcpConnected: 3 }} />
     ),
     play: async ({ canvasElement }) => {
-        expect(meterText(canvasElement)).toBe('context  [#########.] 86%')
+        expect(meterText(canvasElement)).toBe('context [#########.] 86%')
     },
 }
 
@@ -142,7 +142,7 @@ export const PrivateWithContext: Story = {
     ),
     play: async ({ canvasElement }) => {
         expect(privateText(canvasElement)).toBe('private')
-        expect(meterText(canvasElement)).toBe('context  [###.......] 34%')
+        expect(meterText(canvasElement)).toBe('context [###.......] 34%')
         // The run's spacing is flex gap, not text: `//` sits between the two with no spaces.
         expect(canvasElement.textContent).toContain('private//context')
     },
@@ -208,7 +208,7 @@ export const McpHideThenNewServerDown: Story = {
         await waitFor(() => expect(panel()).not.toBeNull())
         await userEvent.click(panelButton('hide'))
         await waitFor(() => expect(mcpButton(canvasElement)).toBeNull())
-        expect(meterText(canvasElement)).toBe('context  [###.......] 34%')
+        expect(meterText(canvasElement)).toBe('context [###.......] 34%')
         // The same server still down: still quiet.
         setDown(['railway'])
         expect(mcpButton(canvasElement)).toBeNull()
