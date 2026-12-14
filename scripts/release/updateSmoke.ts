@@ -272,7 +272,8 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
             const done = await waitFor(
                 async () => {
                     const p = (await (await api('/update/progress')).json()) as { phase: string; message?: string }
-                    return ['installing', 'ready', 'error', 'cancelled'].includes(p.phase) ? p : null
+                    // not `installing`: core stops soon after the app does, and a Mac is still unpacking then
+                    return ['ready', 'error', 'cancelled'].includes(p.phase) ? p : null
                 },
                 300_000,
                 'the update to be downloaded, verified and handed over',
