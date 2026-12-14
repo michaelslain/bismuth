@@ -23,7 +23,7 @@
 // The daemon is deliberately NOT involved (latency + it's off by default); this path is always-on in
 // every vault, gated only on Claude Code being installed (whichClaude()).
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { claudeSpawnEnv, whichClaude } from './claudeWhich'
+import { claudeSdkSpawnOption, claudeSpawnEnv, whichClaude } from './claudeWhich'
 import { AppError } from './error'
 import { rankCandidates } from './search'
 import type { MatchSnippet, SearchResult } from './search'
@@ -602,6 +602,7 @@ const runModelReal: ModelRunner = async ({
             options: {
                 model: HAIKU_MODEL,
                 pathToClaudeCodeExecutable: bin,
+                ...claudeSdkSpawnOption(),
                 cwd: root,
                 // BUG #8 (4th bounce): the SDK's `env` REPLACES the child's env entirely when set (never
                 // merged with process.env) — so if we omitted this, the child would just inherit whatever

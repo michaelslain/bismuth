@@ -107,6 +107,15 @@ export function run(cmd: string, args: string[], ms: number, env?: NodeJS.Proces
     return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, timedOut: r.error?.name === 'Error' && /ETIMEDOUT/.test(String(r.error)) }
 }
 
+/** Where the desktop app keeps its saved vault (Tauri's app_config_dir), for a given home. Windows
+ *  asks the system for the folder, so there it is the real user's. */
+function appConfigDir(home: string): string {
+    const id = 'com.bismuth.app'
+    if (MAC) return join(home, 'Library', 'Application Support', id)
+    if (WIN) return join(process.env.APPDATA!, id)
+    return join(home, '.config', id)
+}
+
 /** Stop a process we started and everything under it. */
 export function killTree(child: ChildProcess | undefined): void {
     if (!child?.pid || child.exitCode !== null) return
@@ -335,7 +344,7 @@ export async function smoke(argv: string[]): Promise<number> {
                 if (back !== '# New\n') throw new Error(`GET /file reads ${JSON.stringify(back)}`)
             })
             await step('terminal echoes', async () => {
-                const typed = WIN ? 'echo SMOKE_AB\r' : 'echo SMOKE_$((40+2))\r'
+                const typed = WIN ? "echo ('SMOKE_' + (40+2))\r" : 'echo SMOKE_$((40+2))\r'
                 const seen = await new Promise<string>((res, rej) => {
                     const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal?cols=80&rows=24&termId=smoke`)
                     ws.binaryType = 'arraybuffer'
@@ -344,7 +353,7 @@ export async function smoke(argv: string[]): Promise<number> {
                         ws.close()
                         rej(new Error(`no echo within 30s, saw ${JSON.stringify(out.slice(-200))}`))
                     }, 30_000)
-                    const done = () => (WIN ? out.split('SMOKE_AB').length > 2 : out.includes('SMOKE_42'))
+                    const done = () => out.includes('SMOKE_42')
                     ws.onopen = () => {
                         const b = new TextEncoder().encode(typed)
                         const frame = new Uint8Array(1 + b.length)
@@ -396,18 +405,52 @@ export async function smoke(argv: string[]): Promise<number> {
         if (noApp || !parts.appCommand) console.log('SKIP app stays up (no window part here)')
         else {
             const a = parts.appCommand
+            // With a saved vault the app skips its intro and starts its own backend. That backend
+            // installs tools and may register a service, so this runs on CI machines only; a local
+            // run opens the intro and checks the window alone.
+            const ci = process.env.GITHUB_ACTIONS === 'true'
+            const runDir = join(sb.dir, 'app-run')
+            if (ci) {
+                const configDir = appConfigDir(sb.home)
+                mkdirSync(configDir, { recursive: true })
+                writeFileSync(join(configDir, 'config.json'), JSON.stringify({ vault: sb.vault, memory: sb.memory }))
+                writeFileSync(join(configDir, 'intro-seen'), '1')
+                cleanups.push(() => rmSync(configDir, { recursive: true, force: true }))
+            }
+            let exited = ''
             await step('app stays up 15s', async () => {
                 appProc = spawn(a.cmd, a.args, {
-                    env: { ...process.env, ...sb.env, ...(a.env ?? {}) },
+                    env: { ...process.env, ...sb.env, BISMUTH_RUN_DIR: runDir, XDG_CONFIG_HOME: join(sb.home, '.config'), ...(a.env ?? {}) },
                     detached: !WIN,
                     windowsHide: true,
                     stdio: 'ignore',
                 })
-                let exited = ''
                 appProc.on('exit', (code, sig) => (exited = `exit ${code ?? sig}`))
                 await sleep(15_000)
                 if (exited) throw new Error(`the app ended early (${exited})`)
             })
+            if (!ci) console.log('SKIP app starts its backend (CI only)')
+            else
+                await step('app starts its backend', async () => {
+                    let seen = 'no run record'
+                    await waitFor(
+                        async () => {
+                            const f = existsSync(runDir) ? readdirSync(runDir).find(n => n.endsWith('.json')) : undefined
+                            if (!f) throw new Error(exited || 'no run record')
+                            const rec = JSON.parse(readFileSync(join(runDir, f), 'utf8')) as { port: number; token: string }
+                            const r = await fetch(`http://127.0.0.1:${rec.port}/tree`, {
+                                headers: { 'x-bismuth-token': rec.token },
+                                signal: AbortSignal.timeout(10_000),
+                            })
+                            const tree = (await r.json()) as { path: string }[]
+                            seen = `port ${rec.port}, ${tree.length} entries`
+                            return tree.some(e => e.path === 'a.md')
+                        },
+                        60_000,
+                        "the app's own backend to list the vault",
+                    )
+                    return seen
+                })
         }
     } finally {
         killTree(appProc)

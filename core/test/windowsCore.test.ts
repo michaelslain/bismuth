@@ -4,7 +4,7 @@
 import { tempDir } from './helpers'
 import { test, expect, describe } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { toPosix, samePathText, isUnderPath } from '../src/posixPath'
 import { isDeniedPath, normalizeForCompare, osSandboxAvailable, noSandboxRefusalMessage, type DenyEntry } from '../src/visibility'
 import { renameWithRetry, renameWithRetrySync } from '../src/atomicWrite'
@@ -18,7 +18,7 @@ import { isBismuthOwnedPath, bismuthHomeOf, isOldHomeBismuthPath } from '../src/
 import { isOurCommand } from '../src/agentBackends/mcpRegistrars'
 import { cliLinkFindings } from '../src/doctor/sections/install'
 import type { DoctorContext } from '../src/doctor/types'
-import { agentSpawn, batchArg } from '../src/claudeWhich'
+import { agentSpawn, batchArg, claudeSdkSpawnOption } from '../src/claudeWhich'
 import { installStatus, runSetup, DAEMON_UNAVAILABLE_ON_WINDOWS } from '../src/daemonInstall'
 import { claudeLookupPath } from '../src/claudeWhich'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
@@ -535,8 +535,166 @@ endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node
         expect(direct.cmd.at(-1)).toBe('two\nlines')
     })
 
+    test('the Agent SDK starts claude from the shim target on Windows, and spawns as before elsewhere', () => {
+        const calls: Array<{ file: string; args: string[]; opts: Record<string, unknown> }> = []
+        const fake = ((file: string, args: string[], opts: Record<string, unknown>) => {
+            calls.push({ file, args, opts })
+            return { stdin: null, stdout: null }
+        }) as never
+        const opt = claudeSdkSpawnOption('win32', fake, env, deps({ [shim]: jsShim, [cli]: '' }))
+        const signal = new AbortController().signal
+        opt.spawnClaudeCodeProcess!({ command: shim, args: ['--print', '%PATH%'], cwd: 'C:\\v', env: { A: '1' }, signal })
+        expect(calls).toEqual([
+            {
+                file: 'C:\\node\\node.exe',
+                args: [cli, '--print', '%PATH%'],
+                opts: { cwd: 'C:\\v', env: { A: '1' }, signal, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true },
+            },
+        ])
+        // a shim of another shape goes through cmd.exe with the verbatim-arguments option
+        calls.length = 0
+        claudeSdkSpawnOption('win32', fake, env, deps({})).spawnClaudeCodeProcess!({ command: shim, args: ['x'], env: {}, signal })
+        expect(calls[0]!.file).toBe('C:\\Windows\\System32\\cmd.exe')
+        expect(calls[0]!.opts.windowsVerbatimArguments).toBe(true)
+        // macOS and Linux add no option, so the SDK's own spawn runs
+        for (const p of ['darwin', 'linux'] as const) expect(claudeSdkSpawnOption(p)).toEqual({})
+    })
+
     test('everything else is untouched', () => {
         expect(agentSpawn('C:\\bin\\codex.exe', ['x'], 'win32', env)).toEqual({ cmd: ['C:\\bin\\codex.exe', 'x'], options: {} })
         expect(agentSpawn('/usr/local/bin/claude.cmd', ['x'], 'darwin')).toEqual({ cmd: ['/usr/local/bin/claude.cmd', 'x'], options: {} })
+    })
+})
+
+describe('spellings Windows resolves onto a hidden path', () => {
+    const root = 'C:\\Users\\m\\Vault'
+    const entries: DenyEntry[] = [{ rel: 'Private/secret.md', abs: `${root}\\Private\\secret.md` }]
+
+    // Every segment a person or a model could reach for: dots, spaces, streams, case, separators.
+    const POOL = [
+        '', '.', '..', '...', ' ', ':x', '..:x', '. ', 'a', 'x',
+        'Private', 'PRIVATE', 'private.', 'Private ', 'Private::$DATA', 'Private::$INDEX_ALLOCATION',
+        'secret.md', 'SECRET.MD', 'secret.md.', 'secret.md ', 'secret.md::$DATA', 'secret.md:x',
+        '.settings', '.Settings', '.settings.', '.settings::$DATA', '.daemon', '.daemon ', '.mods', 'crons.yaml',
+    ]
+    const PREFIXES = ['', 'C:\\Users\\m\\Vault\\', 'c:/users/m/vault/']
+
+    /** A seeded generator, so a failure names the same spelling on every run. */
+    function rng(seed: number) {
+        let t = seed >>> 0
+        return () => {
+            t = (t + 0x6d2b79f5) >>> 0
+            let r = Math.imul(t ^ (t >>> 15), 1 | t)
+            r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r
+            return ((r ^ (r >>> 14)) >>> 0) / 4294967296
+        }
+    }
+    function spellings(sep: (r: () => number) => string, forms = PREFIXES): string[] {
+        const r = rng(20261214)
+        const out: string[] = []
+        // every sequence of up to three segments, then random ones up to six long
+        const walk = (acc: string[], depth: number) => {
+            if (acc.length) out.push(acc.join('/'))
+            if (depth === 3) return
+            for (const seg of POOL) walk([...acc, seg], depth + 1)
+        }
+        walk([], 0)
+        for (let i = 0; i < 20000; i++) {
+            const n = 1 + Math.floor(r() * 6)
+            const segs = Array.from({ length: n }, () => POOL[Math.floor(r() * POOL.length)]!)
+            out.push(segs.map((s, j) => (j ? sep(r) : '') + s).join(''))
+        }
+        return out.flatMap(o => forms.map(f => f + o.replace(/\//g, () => sep(r))))
+    }
+    const mixed = (r: () => number) => (r() < 0.5 ? '/' : '\\')
+
+    /** What Windows opens: `path.win32.resolve`, then each segment stripped of a stream suffix and
+     *  trailing dots and spaces. The path under the vault root, lower-cased, or null outside it. */
+    function windowsRel(spelling: string): string[] | null {
+        const abs = win32.resolve(root, spelling)
+        const rel = win32.relative(root, abs)
+        if (rel === '..' || rel.startsWith('..\\') || !abs.toLowerCase().startsWith(root.toLowerCase())) return null
+        return rel
+            .split('\\')
+            .map(seg => (seg === '.' || seg === '..' ? seg : seg.replace(/:.*$/, '').replace(/[. ]+$/, '')))
+            .filter(seg => seg !== '')
+            .map(seg => seg.toLowerCase())
+    }
+
+    test('anything path.win32.resolve lands on a hidden note is denied, and nothing else is', () => {
+        const missed: string[] = []
+        const extra: string[] = []
+        let hits = 0
+        for (const sp of spellings(mixed)) {
+            const rel = windowsRel(sp)
+            const lands = rel !== null && rel[0] === 'private' && rel[1] === 'secret.md'
+            const denied = isDeniedPath(entries, sp, 'win32')
+            if (lands) hits++
+            if (lands && !denied && missed.length < 5) missed.push(sp)
+            if (!lands && denied && extra.length < 5) extra.push(sp)
+        }
+        expect(missed).toEqual([])
+        expect(extra).toEqual([])
+        expect(hits).toBeGreaterThan(500)
+    })
+
+    test('the same holds for an owner-only area, and for a hidden folder', () => {
+        const areas = ['.settings', '.daemon', '.mods']
+        const dirEntries: DenyEntry[] = [{ rel: 'Private', abs: `${root}\\Private` }]
+        const missed: string[] = []
+        let hits = 0
+        for (const sp of spellings(mixed, [''])) {
+            const rel = windowsRel(sp)
+            if (rel === null) continue
+            const area = rel.length > 0 && areas.includes(rel[0]!)
+            if (area) hits++
+            if (area !== isOwnerWriteArea(sp, 'win32') && missed.length < 5) missed.push(`owner ${sp}`)
+            const hidden = rel[0] === 'private'
+            if (hidden && !isDeniedPath(dirEntries, sp, 'win32') && missed.length < 5) missed.push(`dir ${sp}`)
+        }
+        expect(missed).toEqual([])
+        expect(hits).toBeGreaterThan(500)
+    })
+
+    test('the forms that slipped through before are denied', () => {
+        for (const c of [
+            'Private/.../../secret.md',
+            'Private/:x/../secret.md',
+            'Private/..:x/../secret.md',
+            'Private/ /../secret.md',
+            'Private\\.. \\..\\secret.md',
+            'C:/Users/m/Vault/Private/.../../secret.md',
+        ])
+            expect(isDeniedPath(entries, c, 'win32'), c).toBe(true)
+        for (const c of ['q/.../../../.settings', '.settings/:a/../x', '.daemon/.../../crons.yaml'])
+            expect(isOwnerWriteArea(c, 'win32'), c).toBe(true)
+        // a visible neighbour stays visible
+        for (const c of ['Public/.../../a.md', 'Private/x/.../../a.md', 'Private/x/secret.md'])
+            expect(isDeniedPath(entries, c, 'win32'), c).toBe(false)
+    })
+
+    test('macOS and Linux decide as POSIX resolution does, and ignore Windows spellings', () => {
+        const posixRoot = '/Users/m/Vault'
+        const e: DenyEntry[] = [{ rel: 'Private/secret.md', abs: `${posixRoot}/Private/secret.md` }]
+        for (const platform of ['darwin', 'linux'] as const) {
+            const wrong: string[] = []
+            for (const sp of spellings(() => '/', ['']).filter(x => !x.startsWith('/'))) {
+                const rel = posix.relative(posixRoot, posix.resolve(posixRoot, sp)).toLowerCase().split('/')
+                const lands = rel[0] === 'private' && rel[1] === 'secret.md'
+                if (lands !== isDeniedPath(e, sp, platform) && wrong.length < 5) wrong.push(sp)
+                const area = ['.settings', '.daemon', '.mods'].includes(rel[0]!)
+                if (area !== isOwnerWriteArea(sp, platform) && wrong.length < 5) wrong.push(`owner ${sp}`)
+            }
+            expect(wrong, platform).toEqual([])
+        }
+    })
+
+    test('an 8.3 short name that could stand for a hidden path is denied by the path check itself', () => {
+        for (const c of ['PRIVAT~1/secret.md', 'PRIVAT~1/SECRET~1.MD', 'Private/SECRET~1.MD', 'C:\\Users\\m\\Vault\\PRIVAT~1\\secret.md', 'PRIVAT~1\\secret.md\\more'])
+            expect(isDeniedPath(entries, c, 'win32'), c).toBe(true)
+        for (const c of ['Public/PRIVAT~1.md', 'Public/a.md', 'Private', 'PRIVAT~1', 'Other/SECRET~1.MD'])
+            expect(isDeniedPath(entries, c, 'win32'), c).toBe(false)
+        // a tilde is an ordinary character on macOS and Linux
+        for (const p of ['darwin', 'linux'] as const) expect(isDeniedPath(entries, 'PRIVAT~1/secret.md', p)).toBe(false)
     })
 })

@@ -2,6 +2,8 @@ import { bismuthHome } from './bismuthHome'
 import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { spawn as nodeSpawn } from 'node:child_process'
+import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 
 // Where Bismuth's one-click "free agent" puts the opencode binary it downloads (core/src/freeAgent.ts).
 // Appended LAST to claudeLookupPath, so a user's own install always wins over the managed copy.
@@ -234,6 +236,34 @@ export function agentSpawn(
     return {
         cmd: [env.ComSpec || 'cmd.exe', '/e:ON', '/v:OFF', '/d', '/c', `"${line}"`],
         options: { windowsVerbatimArguments: true },
+    }
+}
+
+/** The `spawnClaudeCodeProcess` option for an Agent SDK `query()`, to spread into its options:
+ *  `...claudeSdkSpawnOption()`. The SDK starts any `pathToClaudeCodeExecutable` that is not a
+ *  `.js`/`.mjs`/`.ts` file as the program itself, which cannot work for an npm `claude.cmd` on
+ *  Windows, so there the process is started from `agentSpawn`'s argv (the shim's own target, or the
+ *  escaped `cmd.exe` line) with the options the SDK's default spawn uses. On every other platform it
+ *  is `{}`: the key is absent and the SDK spawns exactly as before. */
+export function claudeSdkSpawnOption(
+    platform: NodeJS.Platform = process.platform,
+    spawnFn: typeof nodeSpawn = nodeSpawn,
+    env: Record<string, string | undefined> = process.env,
+    deps: AgentSpawnDeps = defaultSpawnDeps,
+): { spawnClaudeCodeProcess?: (o: SpawnOptions) => SpawnedProcess } {
+    if (platform !== 'win32') return {}
+    return {
+        spawnClaudeCodeProcess: o => {
+            const s = agentSpawn(o.command, o.args, platform, env, deps)
+            return spawnFn(s.cmd[0]!, s.cmd.slice(1), {
+                cwd: o.cwd,
+                env: o.env,
+                signal: o.signal,
+                stdio: ['pipe', 'pipe', 'ignore'],
+                windowsHide: true,
+                ...s.options,
+            }) as unknown as SpawnedProcess
+        },
     }
 }
 

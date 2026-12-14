@@ -49,7 +49,7 @@ A downloaded copy compares its own version with the newest published release. On
 
 | OS | Update file | How the swap works |
 |---|---|---|
-| macOS | `Bismuth_<version>_macos_arm64.app.tar.gz` (Intel: `macos_intel`) | The app unpacks it, requires exactly one `Bismuth.app` of the announced version with a valid code signature, copies it beside the installed app and renames it into place. The old app comes back if the swap fails, but the app is not reopened. |
+| macOS | `Bismuth_<version>_macos_arm64.app.tar.gz` (Intel: `macos_intel`) | The app unpacks it, requires exactly one `Bismuth.app` of the announced version with a valid code signature, copies it beside the installed app and renames it into place. The old app comes back and reopens if the swap fails. |
 | Linux | `Bismuth_<version>_linux_x64.AppImage` | The new AppImage replaces the running AppImage file and starts. The old file is kept until the new one has run for a few seconds; if the new one exits sooner, the old one is put back and started. |
 | Windows | `Bismuth_<version>_windows_x64_setup.exe` | The helper waits for Bismuth to exit, then runs the setup without a wizard (per-user install); the setup reopens Bismuth. |
 
@@ -136,7 +136,7 @@ Messages for a downloaded copy:
 | `the update could not be unpacked`, `the update is not a single Bismuth.app`, `the update is not the version it announced` or `the update's code signature is not valid` | The macOS archive is not the expected app | Install from the release page by hand |
 | `could not write the new AppImage: <reason>` | The folder of the running AppImage refused the new file, or the disk is full | Free the space or move the AppImage to a writable folder |
 
-A downloaded copy keeps no update log. On macOS the helper that swaps the app writes `bismuth-update.log` in the system temp directory; if its swap fails, it restores your previous app and leaves it closed, so you are never left without one.
+A downloaded copy keeps no update log. On macOS the helper that swaps the app writes `bismuth-update.log` in the system temp directory; if its swap fails, it restores your previous app and reopens it, so you are never left without one.
 
 ## What happens to the daemon and to permissions?
 
@@ -243,7 +243,7 @@ The pipeline passes the signal to `runProc()`, which kills the running `bun inst
 
 ### Relauncher
 
-`spawnRelauncher()` writes a one-shot bash script from `macHelperScript()` to the temp directory and starts it with `nohup`, so it reparents to launchd and outlives the sidecar. Source and release builds share it. The script waits up to 120 seconds for `BISMUTH_APP_PID` to exit, copies the new `.app` with `/usr/bin/ditto` to a `.new-<n>` copy beside the installed app, moves the installed app to a `.bak-<n>` copy, renames the new copy into place and deletes the backup. A failed copy leaves the installed app alone, and a failed rename restores the backup; both exit without running `open`. On success it runs `open` on the app. It deletes itself and its cleanup directory on exit, and its output goes to `bismuth-update.log`.
+`spawnRelauncher()` writes a one-shot bash script from `macHelperScript()` to the temp directory and starts it with `nohup`, so it reparents to launchd and outlives the sidecar. Source and release builds share it. The script waits up to 120 seconds for `BISMUTH_APP_PID` to exit, copies the new `.app` with `/usr/bin/ditto` to a `.new-<n>` copy beside the installed app, moves the installed app to a `.bak-<n>` copy, renames the new copy into place and deletes the backup. A failed copy leaves the installed app alone, and a failed rename restores the backup; both then run `open` on the old app. On success it runs `open` on the app. It deletes itself and its cleanup directory on exit, and its output goes to `bismuth-update.log`.
 
 ### Frontend
 

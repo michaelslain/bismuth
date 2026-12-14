@@ -76,7 +76,7 @@ async function defaultDescribe(input: Parameters<Describer>[0]): Promise<string>
     const bin = await imageDescribeDeps.whichClaude()
     if (!bin) throw new AppError('EINVAL', NO_CLAUDE, 400)
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
-    const { claudeSpawnEnv } = await import('./claudeWhich')
+    const { claudeSdkSpawnOption, claudeSpawnEnv } = await import('./claudeWhich')
     const abort = new AbortController()
     input.signal?.addEventListener('abort', () => abort.abort(), { once: true })
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
@@ -108,6 +108,7 @@ async function defaultDescribe(input: Parameters<Describer>[0]): Promise<string>
             options: {
                 model: HAIKU_MODEL,
                 pathToClaudeCodeExecutable: bin,
+                ...claudeSdkSpawnOption(),
                 cwd: process.cwd(),
                 env: claudeSpawnEnv(),
                 tools: [],
