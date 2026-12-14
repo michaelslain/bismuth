@@ -355,7 +355,7 @@ export async function smoke(argv: string[]): Promise<number> {
                     ws.binaryType = 'arraybuffer'
                     let out = ''
                     const timer = setTimeout(() => {
-                        ws.close()
+                        ws.close(1000)
                         rej(new Error(`no echo within 30s, saw ${JSON.stringify(out.slice(-200))}`))
                     }, 30_000)
                     const done = () => out.includes('SMOKE_42')
@@ -371,7 +371,7 @@ export async function smoke(argv: string[]): Promise<number> {
                         out += typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data as ArrayBuffer)
                         if (done()) {
                             clearTimeout(timer)
-                            ws.close()
+                            ws.close(1000)
                             res(out)
                         }
                     }

@@ -386,7 +386,7 @@ describe('the standalone entry keeps the token out of what it spawns', () => {
                         if (/T\[(set)*\]E/.test(buf) || buf.includes(SECRET)) {
                             clearTimeout(timer)
                             clearInterval(ask)
-                            ws.close()
+                            ws.close(1000)
                             ok(buf)
                         }
                     }

@@ -109,7 +109,8 @@ async function inTerminal(port: number, token: string, command: string): Promise
     // client frames: a 0x00 tag byte, then the keystrokes
     ws.send(new Blob([new Uint8Array([0]), `(${command}) > ${file} ; echo done > ${file}.done\r`]))
     await waitFor(() => existsSync(`${file}.done`), 15_000)
-    ws.close()
+    // 1000 ends the shell; a bare close() can arrive as 1005, which keeps it for the reattach grace
+    ws.close(1000)
     return existsSync(file) ? readFileSync(file, 'utf8') : ''
 }
 

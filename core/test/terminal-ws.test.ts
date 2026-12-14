@@ -75,7 +75,7 @@ t(
             sendStdin(ws, 'echo ws-hi-test\n')
             const got = await collect(ws, s => s.includes('ws-hi-test'))
             expect(got).toContain('ws-hi-test')
-            ws.close()
+            ws.close(1000)
         } finally {
             server.stop(true)
         }
@@ -132,7 +132,7 @@ t(
             }
             const got = await seen
             expect(got).toMatch(/\b50\s+132\b/)
-            ws.close()
+            ws.close(1000)
         } finally {
             server.stop(true)
         }
@@ -141,7 +141,7 @@ t(
 )
 
 t(
-    'closing the websocket kills the session after the grace period',
+    'closing the websocket with 1000 kills the session inside the default 30s grace',
     async () => {
         const { vault, memory } = await makeSampleVault()
         const server = createServer({ vault, memory, port: 0 })
@@ -152,9 +152,8 @@ t(
             const mine = listSessionIds().filter(id => !before.has(id))
             expect(mine.length).toBe(1)
             const sessionId = mine[0]
-            ws.close()
-            // Wait past the 3s grace period.
-            await new Promise(r => setTimeout(r, 3500))
+            ws.close(1000)
+            await new Promise(r => setTimeout(r, 500))
             expect(listSessionIds()).not.toContain(sessionId)
         } finally {
             server.stop(true)
