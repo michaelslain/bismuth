@@ -11,7 +11,7 @@ import { accessSync, constants, copyFileSync, chmodSync, lstatSync, mkdirSync, m
 import { open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { verifyMinisign } from './minisign'
+import { signedFileName, verifyMinisign } from './minisign'
 import type { ReleaseStatus, UpdateProgress, UpdateStatus } from './selfUpdate'
 
 export const RELEASE_PAGE = 'https://github.com/michaelslain/bismuth/releases/latest'
@@ -63,8 +63,11 @@ export interface ReleaseDeps {
     settleSeconds?: number
 }
 
-const sh = (s: string) => JSON.stringify(s)
-const ps = (s: string) => `'${s.replace(/'/g, "''")}'`
+/** One bash word: single-quoted, so `$`, backticks and quotes in a path stay text. */
+export const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+/** One PowerShell string: single-quoted, with every quote character PowerShell reads (straight and
+ *  curly) doubled. */
+export const ps = (s: string) => `'${s.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`
 
 // ---- versions ----
 
@@ -91,6 +94,16 @@ export function platformKey(platform: string, arch: string): string | null {
     if (platform === 'win32' && arch === 'x64') return 'windows-x86_64'
     return null
 }
+
+/** The file name `tauri signer sign` puts in each platform's signature, after `Bismuth_<version>_`. */
+const UPDATE_FILE: Record<string, string> = {
+    'darwin-aarch64': 'macos_arm64.app.tar.gz',
+    'darwin-x86_64': 'macos_intel.app.tar.gz',
+    'linux-x86_64': 'linux_x64.AppImage',
+    'windows-x86_64': 'windows_x64_setup.exe',
+}
+/** The version the CI update test signs (scripts/release/updateSmoke.ts). Never a real release. */
+const TEST_VERSION = '999.0.0'
 
 // ---- manifest ----
 
@@ -150,7 +163,7 @@ async function fetchManifest(deps: ReleaseDeps, fresh: boolean): Promise<Manifes
     } catch {
         result = { kind: 'offline' }
     }
-    cache = { url, at: now, result }
+    if (result.kind !== 'offline') cache = { url, at: now, result }
     return result
 }
 
@@ -198,7 +211,10 @@ export function manualReason(deps: ReleaseDeps = {}): ReleaseStatus['manual'] {
     }
     if (platform === 'linux') {
         const image = env.APPIMAGE
-        if (!image) return 'package'
+        const exe = env.BISMUTH_APP_EXE
+        // APPIMAGE is inherited from any AppImage that started us: it is ours only when the running
+        // executable is inside that image's own mount.
+        if (!image || !env.APPDIR || !exe?.startsWith(`${env.APPDIR.replace(/\/$/, '')}/`)) return 'package'
         return writable(dirname(image)) ? undefined : 'read-only'
     }
     return undefined
@@ -251,8 +267,8 @@ export interface MacHelper {
     open?: string
 }
 
-/** The macOS relauncher script: wait for the app to quit, move the old app aside, copy the new one
- *  in, restore the old one when the copy fails, reopen. Used by the git update and the release
+/** The macOS relauncher script: wait for the app to quit, copy the new app beside the destination,
+ *  rename it in (the old one goes aside first and comes back when the rename fails), reopen. Used by the git update and the release
  *  update alike. */
 export function macHelperScript(h: MacHelper): string {
     return `#!/bin/bash
@@ -269,12 +285,14 @@ if [[ -n "$APP_PID" ]]; then
 fi
 sleep 1
 BACKUP="$DEST.bak-$$"
+STAGED="$DEST.new-$$"
+if ! /usr/bin/ditto "$NEW" "$STAGED"; then rm -rf "$STAGED"; exit 1; fi
 if [[ -e "$DEST" ]]; then mv "$DEST" "$BACKUP"; fi
-if /usr/bin/ditto "$NEW" "$DEST"; then
+if mv "$STAGED" "$DEST"; then
   rm -rf "$BACKUP"
 else
-  rm -rf "$DEST"
   if [[ -e "$BACKUP" ]]; then mv "$BACKUP" "$DEST"; fi
+  rm -rf "$STAGED"
   exit 1
 fi
 ${h.open ?? '/usr/bin/open'} "$DEST"
@@ -357,7 +375,7 @@ foreach ($p in @(${pids.join(', ')})) {
     try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}
 }
 Start-Sleep -Seconds 1
-try { Start-Process -FilePath ${ps(h.setupExe)} -ArgumentList '/P', '/R', '/UPDATE' -Wait } catch {}
+try { $s = Start-Process -FilePath ${ps(h.setupExe)} -ArgumentList '/P', '/R', '/UPDATE' -PassThru; $s.WaitForExit() } catch {}
 Remove-Item -LiteralPath ${ps(h.cleanupDir)} -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 `
@@ -445,6 +463,7 @@ async function download(
         if (e instanceof Failed) throw e
         throw new Failed(`download failed: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
+        ctl.abort()
         if (timer) clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
         await out.close().catch(() => {})
@@ -502,6 +521,10 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
         )
         if (!(await verifyMinisign(file, run.entry.signature, deps.publicKey ?? RELEASE_PUBLIC_KEY)))
             throw new Failed("the update's signature did not verify, so nothing was installed")
+        const pkey = platformKey(platform, deps.arch ?? process.arch)
+        if (!pkey || signedFileName(run.entry.signature) !== `Bismuth_${run.version}_${UPDATE_FILE[pkey]}`)
+            throw new Failed('the update is not the file it announced')
+        if (run.version === TEST_VERSION && !env.BISMUTH_UPDATE_MANIFEST_URL) throw new Failed('the update is a test build')
         if (signal?.aborted) throw new Stop()
         report({ phase: 'installing', message: 'installing update…' })
 
@@ -525,7 +548,8 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             if (!dest) throw new Failed(CANT_UPDATE)
             const next = `${dest}.new-${process.pid}`
             try {
-                copyFileSync(file, next)
+                rmSync(next, { force: true })
+                copyFileSync(file, next, constants.COPYFILE_EXCL)
                 chmodSync(next, 0o755)
             } catch (e) {
                 rmSync(next, { force: true })
@@ -535,7 +559,7 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             writeFileSync(
                 script,
                 linuxHelperScript({ newFile: next, dest, appPid, settleSeconds: deps.settleSeconds ?? 5 }),
-                { mode: 0o755 },
+                { mode: 0o700, flag: 'wx' },
             )
             spawnDetached(['/bin/bash', '-c', `nohup bash ${sh(script)} >/dev/null 2>&1 &`])
         } else if (platform === 'win32') {
@@ -543,7 +567,7 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             renameSync(file, setup)
             const script = join(tmp, 'update.ps1')
             const pids = [Number(appPid), deps.pid ?? process.pid]
-            writeFileSync(script, windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids }))
+            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids })}`)
             spawnDetached([
                 'powershell.exe',
                 '-NoProfile',
