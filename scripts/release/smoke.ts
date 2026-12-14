@@ -402,6 +402,25 @@ export async function smoke(argv: string[]): Promise<number> {
             if (r.status !== 0 || !r.out.trim()) throw new Error(`status ${r.status}: ${r.out.trim().slice(-300)}`)
         })
 
+        await step('bismuth-mcp answers', async () => {
+            const child = spawn(join(parts.resources, 'bismuth-tools', 'bin', exe('bismuth-mcp')), [], {
+                env: { ...process.env, ...sb.env },
+                cwd: sb.dir,
+                windowsHide: true,
+                stdio: ['pipe', 'pipe', 'pipe'],
+            })
+            let out = ''
+            child.stdout.on('data', (d: Buffer) => (out += d.toString()))
+            child.stdin.on('error', () => {})
+            const hello = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } }
+            child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: hello }) + '\n')
+            try {
+                await waitFor(() => out.includes('"serverInfo"'), 60_000, `an initialize reply (saw ${JSON.stringify(out.slice(0, 200))})`)
+            } finally {
+                child.kill()
+            }
+        })
+
         if (noApp || !parts.appCommand) console.log('SKIP app stays up (no window part here)')
         else {
             const a = parts.appCommand
