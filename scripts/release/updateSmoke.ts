@@ -153,6 +153,19 @@ function killUnder(dir: string): void {
     }
 }
 
+/** Is the installed app itself (not core, not a helper) running from `dir`? */
+function appRunning(dir: string): boolean {
+    if (WIN) {
+        const exe = join(dir, 'installed', 'bismuth.exe').replace(/'/g, "''")
+        const r = run('powershell', ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '${exe}' }).Count`], 60_000)
+        return Number(r.out.trim()) > 0
+    }
+    const ps = run('ps', ['-axo', 'command='], 30_000).out.split('\n')
+    if (MAC) return ps.some(l => l.startsWith(join(dir, 'Bismuth.app', 'Contents', 'MacOS', 'bismuth')) && !l.includes('bismuth-core'))
+    // an AppImage runs under its own path (extract-and-run) and forks the app from its mount
+    return ps.some(l => l.includes('.AppImage') && l.includes(dir))
+}
+
 export async function updateTest(bundleDir: string, signedDir: string): Promise<void> {
     const built = updateFileIn(bundleDir)
     const next = updateFileIn(signedDir, built.version)
@@ -293,6 +306,8 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
         // the Linux helper puts the old file back when the new one dies inside its 5 s settle window
         await sleep(LINUX ? 10_000 : 3000)
         if (!isNew()) throw new Error(`the new build was rolled back: ${installedNow()}`)
+        await waitFor(() => appRunning(sb.dir), 60_000, 'the new build to be opened', 1000)
+        console.log('PASS new build is running')
     } finally {
         killTree(standIn)
         killTree(core)

@@ -382,13 +382,12 @@ export async function smoke(argv: string[]): Promise<number> {
             })
         } else console.log(`sidecar output:\n${log.slice(-2000)}`)
 
-        await step('embedder binding loads', () => {
-            const binding = join(ort, 'onnxruntime_binding.node')
+        const binding = join(ort, 'onnxruntime_binding.node')
+        if (MAC && process.arch === 'x64' && !existsSync(binding))
+            console.log('SKIP embedder binding loads (onnxruntime has no Intel Mac binding)')
+        else await step('embedder binding loads', () => {
             if (!existsSync(ort)) throw new Error(`no ort resource at ${ort}`)
-            if (!existsSync(binding)) {
-                if (MAC && process.arch === 'x64') return 'skipped, onnxruntime has no Intel Mac binding'
-                throw new Error(`${binding} is missing`)
-            }
+            if (!existsSync(binding)) throw new Error(`${binding} is missing`)
             // BUN_BE_BUN makes the compiled sidecar act as bun, so its own signature and runtime are tested.
             const r = run(
                 parts.sidecar,
@@ -418,7 +417,14 @@ export async function smoke(argv: string[]): Promise<number> {
             const hello = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } }
             child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: hello }) + '\n')
             try {
-                await waitFor(() => out.includes('"serverInfo"'), 60_000, `an initialize reply (saw ${JSON.stringify(out.slice(0, 200))})`)
+                await waitFor(
+                    () => {
+                        if (out.includes('"serverInfo"')) return true
+                        throw new Error(`saw ${JSON.stringify(out.slice(0, 200))}`)
+                    },
+                    60_000,
+                    'an initialize reply',
+                )
             } finally {
                 child.kill()
             }

@@ -349,6 +349,11 @@ describe('owner-only areas on Windows paths', () => {
         expect(protectedPathHit(['read', '.settings::$DATA'], 'win32')).toBeDefined()
         expect(protectedPathHit(['read', '.daemon./processes/x'], 'win32')).toBeDefined()
         expect(protectedPathHit(['read', '.settings.'], 'darwin')).toBeUndefined()
+        for (const short of ['SETTIN~1', 'SE1A2B~1', 'DAEMON~1/processes/x', 'DAEMON~2']) {
+            expect(protectedPathHit(['read', short], 'win32')).toBeDefined()
+            expect(protectedPathHit(['read', short], 'darwin')).toBeUndefined()
+        }
+        expect(protectedPathHit(['read', 'notes~1.md'], 'win32')).toBeUndefined()
     })
 })
 

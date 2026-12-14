@@ -452,7 +452,7 @@ test('windows: a hidden helper waits for the app and core, then runs the setup p
     expect(c.last().phase).toBe('ready')
     expect(ran).toHaveLength(1)
     const file = /-File "([^"]+)"/.exec(ran[0]!.at(-1)!)![1]!
-    expect(ran[0]).toEqual(windowsHelperLaunch(file))
+    expect(ran[0]).toEqual(windowsHelperLaunch(file, join(file, '..', 'started')))
     const script = readFileSync(file, 'utf8').replace(/^\ufeff/, '')
     expect(script).toContain('foreach ($p in @(4242, 777))')
     expect(script).toContain("-ArgumentList '/P', '/R', '/UPDATE' -PassThru")
@@ -463,14 +463,17 @@ test('windows: a hidden helper waits for the app and core, then runs the setup p
 })
 
 test('windows helper: the full script, every line', () => {
-    expect(windowsHelperScript({ setupExe: 'C:\\T\\s.exe', cleanupDir: 'C:\\T', pids: [4242, 777] })).toBe(
+    expect(windowsHelperScript({ setupExe: 'C:\\T\\s.exe', cleanupDir: 'C:\\T', startedFile: 'C:\\T\\started', pids: [4242, 777] })).toBe(
         [
             "$ErrorActionPreference = 'Continue'",
             '# Bismuth self-update helper (generated). Wait for the app to quit, then run the setup passively.',
+            "Set-Content -LiteralPath 'C:\\T\\started' -Value ''",
             'foreach ($p in @(4242, 777)) {',
             '    try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}',
             '}',
             'Start-Sleep -Seconds 1',
+            '# gone when the launcher gave up on this helper: the app was told, and is still open',
+            "if (-not (Test-Path -LiteralPath 'C:\\T\\s.exe')) { exit }",
             '$ok = $false',
             'try {',
             "    $s = Start-Process -FilePath 'C:\\T\\s.exe' -ArgumentList '/P', '/R', '/UPDATE' -PassThru",
@@ -492,15 +495,16 @@ test('quoting: a path never runs as shell or PowerShell code', () => {
 })
 
 test('windows: a failed setup opens the old app, and the launcher quotes the script path', () => {
-    const s = windowsHelperScript({ setupExe: 'C:\\T\\s.exe', cleanupDir: 'C:\\T', pids: [1], appExe: "C:\\it's\\bismuth.exe" })
+    const s = windowsHelperScript({ setupExe: 'C:\\T\\s.exe', cleanupDir: 'C:\\T', startedFile: 'C:\\T\\started', pids: [1], appExe: "C:\\it's\\bismuth.exe" })
     expect(s).toContain("if (-not $ok) { try { Start-Process -FilePath 'C:\\it''s\\bismuth.exe' } catch {} }\n")
-    const launch = windowsHelperLaunch("C:\\it's here\\update.ps1")
+    const launch = windowsHelperLaunch("C:\\it's here\\update.ps1", "C:\\it's here\\started")
+    expect(launch.at(-1)).toContain("if (Test-Path -LiteralPath 'C:\\it''s here\\started') { exit 0 }")
     expect(launch[0]).toBe('powershell.exe')
-    expect(launch.at(-1)).toContain(`-File "C:\\it''s here\\update.ps1"'`)
+    expect(launch.at(-1)).toContain(`-File "C:\\it''s here\\update.ps1"';`)
 })
 
 test('windows helper text quotes paths and drops a missing pid', () => {
-    const s = windowsHelperScript({ setupExe: "C:\\Temp\\it's\\setup.exe", cleanupDir: 'C:\\Temp\\it', pids: [NaN, 12] })
+    const s = windowsHelperScript({ setupExe: "C:\\Temp\\it's\\setup.exe", cleanupDir: 'C:\\Temp\\it', startedFile: 'C:\\Temp\\it\\started', pids: [NaN, 12] })
     expect(s).toContain("'C:\\Temp\\it''s\\setup.exe'")
     expect(s).toContain('@(12)')
 })
