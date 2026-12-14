@@ -13,27 +13,19 @@
 // ViewBar's — below its floor tier the message scrolls under the fade mask and the actions stay
 // pinned, exactly as a toolbar's lead does.
 import { createSignal, Show } from 'solid-js'
-import { updateStatus, updateRun, applyUpdateAndRelaunch, cancelUpdate } from './updateCheck'
-import type { UpdateRunView } from './updateRun'
-import { plural } from './plural'
+import {
+    updateStatus,
+    updateRun,
+    updateHeadline,
+    applyUpdateAndRelaunch,
+    cancelUpdate,
+} from './updateCheck'
+import { updateReadoutText } from './updateFailure'
+import { openExternalUrl } from './appWindow'
 import ViewBar from './ui/ViewBar'
 import Text from './ui/Text'
 import TextButton from './ui/TextButton'
 import CloseButton from './ui/CloseButton'
-
-function phaseLabel(r: UpdateRunView): string {
-    if (r.cancelling) return 'Cancelling…'
-    switch (r.phase) {
-        case 'pulling':
-            return 'Pulling…'
-        case 'building':
-            return 'Building… (a few min)'
-        case 'ready':
-            return 'Relaunching…'
-        default:
-            return ''
-    }
-}
 
 export type UpdateBannerProps = {
     /** Merged onto the root, so a caller can adjust one instance without forking the banner. */
@@ -43,7 +35,9 @@ export type UpdateBannerProps = {
 export function UpdateBanner(props: UpdateBannerProps) {
     const [dismissed, setDismissed] = createSignal(false)
 
-    const behind = () => updateStatus()?.behind ?? 0
+    // A release copy that cannot replace itself offers the release page instead of an update.
+    const manualPage = () =>
+        updateStatus()?.release?.manual ? updateStatus()?.release?.page : undefined
     // The run is shared (updateRun.ts): one started from the command, auto-update or the CLI shows
     // here too, even after the banner was dismissed.
     const run = updateRun
@@ -60,8 +54,7 @@ export function UpdateBanner(props: UpdateBannerProps) {
                             when={updateStatus()?.available}
                             fallback="Updating Bismuth"
                         >
-                            Bismuth update available — {plural(behind(), 'commit')}{' '}
-                            behind
+                            {updateHeadline(updateStatus())}
                         </Show>
                     </Text>
                 }
@@ -69,7 +62,11 @@ export function UpdateBanner(props: UpdateBannerProps) {
                     <Show when={run()}>
                         {r => (
                             <Text as="span" size="micro" tone="muted">
-                                {phaseLabel(r())}
+                                {updateReadoutText(
+                                    r().phase,
+                                    r().progress,
+                                    r().cancelling,
+                                )}
                             </Text>
                         )}
                     </Show>
@@ -79,12 +76,30 @@ export function UpdateBanner(props: UpdateBannerProps) {
                         when={run()}
                         fallback={
                             <>
-                                <TextButton
-                                    onClick={() => void applyUpdateAndRelaunch()}
-                                    primary
+                                <Show
+                                    when={manualPage()}
+                                    fallback={
+                                        <TextButton
+                                            onClick={() =>
+                                                void applyUpdateAndRelaunch()
+                                            }
+                                            primary
+                                        >
+                                            update
+                                        </TextButton>
+                                    }
                                 >
-                                    update
-                                </TextButton>
+                                    {page => (
+                                        <TextButton
+                                            onClick={() =>
+                                                void openExternalUrl(page())
+                                            }
+                                            primary
+                                        >
+                                            download
+                                        </TextButton>
+                                    )}
+                                </Show>
                                 <CloseButton
                                     label="Dismiss"
                                     onClick={() => setDismissed(true)}
@@ -95,7 +110,11 @@ export function UpdateBanner(props: UpdateBannerProps) {
                         {r => (
                             <TextButton
                                 onClick={() => void cancelUpdate()}
-                                disabled={r().cancelling || r().phase === 'ready'}
+                                disabled={
+                                    r().cancelling ||
+                                    r().phase === 'installing' ||
+                                    r().phase === 'ready'
+                                }
                             >
                                 {r().cancelling ? 'cancelling…' : 'cancel'}
                             </TextButton>
