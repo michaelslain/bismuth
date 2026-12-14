@@ -4,6 +4,7 @@ use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
 mod print_pdf;
+mod window_frame;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -576,6 +577,9 @@ fn start_backend(app: &tauri::AppHandle, vault: &str, memory: &str) -> Option<(u
 // no backend yet — the intro's CTA picks the vault and relaunches).
 fn build_main_window(app: &tauri::AppHandle, injected: Option<(String, String, String)>, first_run: bool, has_vault: bool) -> tauri::Result<()> {
     let mut builder = app_window_builder(app, "main", tauri::WebviewUrl::default());
+    if let Some(frame) = window_frame::restore(app) {
+        builder = builder.position(frame.x, frame.y).inner_size(frame.width, frame.height);
+    }
     let mut script = String::new();
     if let Some((api, token, vault)) = injected {
         script.push_str(&owner_script(&api, Some(&token)));
@@ -622,7 +626,7 @@ fn app_window_builder<'a>(
     // untouched.
     let mut builder = tauri::WebviewWindowBuilder::new(app, label, url)
         .title("Bismuth")
-        .inner_size(1200.0, 800.0);
+        .inner_size(window_frame::DEFAULT_WIDTH, window_frame::DEFAULT_HEIGHT);
     // Custom chrome for the 40px top strip: macOS keeps its native traffic lights but floats them
     // over the strip (an Overlay titlebar with no native title text — App.tsx's `.top-strip`
     // renders its own "bismuth" wordmark underneath and marks itself `data-tauri-drag-region`);
@@ -1104,6 +1108,14 @@ pub fn run() {
         .manage(Backend(Mutex::new(None)))
         .manage(OwnerToken(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![greet, quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf])
+        // Saved on blur and close as well as on quit, so a killed app still reopens where it was.
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. })
+            {
+                window_frame::save(window);
+            }
+        })
         .setup(|app| {
             // One-time: carry an existing user's saved vault config across the bundle-id
             // rename. Must run before any config read below (the config dir is id-keyed).
@@ -1143,6 +1155,9 @@ pub fn run() {
         }
         // Kill the spawned core server when the app quits — no orphaned backend.
         if let tauri::RunEvent::Exit = event {
+            if let Some(window) = app_handle.get_webview_window("main") {
+                window_frame::save(&window.as_ref().window());
+            }
             if let Some(child) = app_handle.state::<Backend>().0.lock().unwrap().take() {
                 let _ = child.kill();
             }

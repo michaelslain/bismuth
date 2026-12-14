@@ -88,12 +88,15 @@ Environment variables can relocate several of these; the names are listed under 
 
 ## What does the app store outside the vault?
 
-The desktop app keeps two files in its config directory, which Tauri derives from the app identifier `com.bismuth.app` (on macOS, `~/Library/Application Support/com.bismuth.app/`).
+The desktop app keeps these files in its config directory, which Tauri derives from the app identifier `com.bismuth.app` (on macOS, `~/Library/Application Support/com.bismuth.app/`).
 
 | File | Holds |
 |---|---|
 | `config.json` | `{ "vault": "...", "memory": "..." }`, the vault the next launch reopens. Memory is always `<vault>/.daemon/memory` |
 | `intro-seen` | A one-byte marker. While it is absent, the app shows the first-run intro |
+| `window.json` | The main window's last position and size in points. The next launch opens there; without the file, the window opens at 1200 by 800 |
+
+A saved window position that no connected screen can show is moved and shrunk to fit one that is connected. Full screen and minimized are not saved, so the app reopens at the size the window had before. Windows opened with **New window** or **Open folder** always start at 1200 by 800.
 
 ## What does the browser store?
 
@@ -139,8 +142,10 @@ The Bases row cache is held in memory only and clears when the server version ad
 
 `app/src-tauri/src/lib.rs` reads and writes `config.json` through `app_config_dir()` and derives memory with `vault_memory_dir`. A record is valid only if its vault is an existing directory. The `intro-seen` marker is separate from `config.json` so replaying the intro never touches the saved vault.
 
+`app/src-tauri/src/window_frame.rs` writes `window.json` when the main window loses focus, closes or the app quits, and fits it to the connected screens on launch. A dev build uses `window-dev.json`, so it never moves the installed app's window.
+
 ### Browser keys
 
 `app/src/viewCache.ts` wraps every `localStorage` access in `try`/`catch` and scopes caches with `scopedKey(key, apiBase)`. `localStorage` is shared by every window of one origin, which is why the tab layout is keyed by window id (`app/src/windowId.ts`) and the tree and graph caches by backend. The theme-variable key is declared in `app/src/storageKeys.ts` and read by the inline script in `app/index.html`. Bump `GRAPH_CACHE_KEY` in `app/src/App.tsx` whenever the layout `CACHE_VERSION` changes.
 
-Source: `core/src/files.ts`, `core/src/fileKinds.ts`, `core/src/gcal/moveSynced.ts`, `core/src/atomicWrite.ts`, `core/src/backup.ts`, `core/src/bismuthHome.ts`, `core/src/layout-cache.ts`, `core/src/runRegistry.ts`, `core/src/appErrors.ts`, `core/src/tmpFiles.ts`, `core/src/chatModelStore.ts`, `core/src/statusBarTrust.ts`, `core/src/bismuthInstall.ts`, `core/src/agentEnvFile.ts`, `core/src/notifierPointer.ts`, `core/src/gcal/manifest.ts`, `core/src/schema/settingsSchema.ts`, `app/src-tauri/src/lib.rs`, `app/src/viewCache.ts`, `app/src/windowId.ts`, `app/src/storageKeys.ts`, `app/src/App.tsx`, `app/src/settings.ts`
+Source: `core/src/files.ts`, `core/src/fileKinds.ts`, `core/src/gcal/moveSynced.ts`, `core/src/atomicWrite.ts`, `core/src/backup.ts`, `core/src/bismuthHome.ts`, `core/src/layout-cache.ts`, `core/src/runRegistry.ts`, `core/src/appErrors.ts`, `core/src/tmpFiles.ts`, `core/src/chatModelStore.ts`, `core/src/statusBarTrust.ts`, `core/src/bismuthInstall.ts`, `core/src/agentEnvFile.ts`, `core/src/notifierPointer.ts`, `core/src/gcal/manifest.ts`, `core/src/schema/settingsSchema.ts`, `app/src-tauri/src/lib.rs`, `app/src-tauri/src/window_frame.rs`, `app/src/viewCache.ts`, `app/src/windowId.ts`, `app/src/storageKeys.ts`, `app/src/App.tsx`, `app/src/settings.ts`
