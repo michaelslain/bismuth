@@ -10,6 +10,7 @@ import { fileBasename } from './pathUtils'
 import type { TreeEntry } from './graph'
 import { passesFilter } from './bases/filters'
 import type { SourceSpec } from './bases/types'
+import type { DenyEntry } from './visibility'
 import { todayISO } from './dates'
 import { renderStatusTemplate, templateTokens, type StatusVars } from './statusBarTemplate'
 import type { StatusBarItem, StatusBuiltin, StatusTone } from './statusBarItems'
@@ -39,6 +40,8 @@ export type StatusEvalDeps = {
     today?: string
     vaultRows?: () => Promise<Row[]>
     vaultTasks?: (paths?: string[]) => Promise<Row[]>
+    /** What no ai may read, for a `links` query's fix and reason; absent, those columns read as withheld. */
+    aiDeny?: () => Promise<DenyEntry[]>
     countFiles: () => Promise<{ files: number; folders: number; notes: number }>
     run: (command: string, every: number) => Promise<StatusRunResult>
     isTrusted: (command: string) => boolean
@@ -74,7 +77,7 @@ async function queryCount(
     deps: StatusEvalDeps,
     today: string,
 ): Promise<number> {
-    const ctx = { root: deps.root, today, vaultRows: deps.vaultRows, vaultTasks: deps.vaultTasks }
+    const ctx = { root: deps.root, today, vaultRows: deps.vaultRows, vaultTasks: deps.vaultTasks, aiDeny: deps.aiDeny }
     if (q.source === 'base') {
         if (!q.ref) return 0
         // what the base SHOWS (its own filters applied), not its source rows

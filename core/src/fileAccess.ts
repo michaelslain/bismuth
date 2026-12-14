@@ -44,6 +44,12 @@ export interface FileAccess {
     /** Append bytes to an existing file that must still be `expectedSize` long (rejects otherwise).
      *  Optional: a PDF increment then falls back to writeBinary of the whole file. */
     appendBinary?(root: string, rel: string, bytes: Uint8Array, expectedSize: number): Promise<void>
+    /** Runs `fn` holding an exclusive lock on `rel` across every process using the vault, so a
+     *  read-change-write of one file cannot interleave with another process's. Rejects when the lock
+     *  cannot be taken in a bounded time; `fn` then never runs. A holder that stalls (the machine
+     *  slept) can lose the lock while `fn` runs: call `stillHeld()` right before writing, and on false
+     *  write nothing and take the lock again. Optional: a platform with one process (iPad) has none. */
+    lock?<T>(root: string, rel: string, fn: (stillHeld: () => boolean) => Promise<T>): Promise<T>
     /** Stat one note; resolves null if it vanished since listing. */
     statNote(root: string, rel: string): Promise<FileStat | null>
     /** Entry names (files and folders, no path prefix) directly inside a vault-relative dir, dotfiles
@@ -81,6 +87,7 @@ export async function getFileAccess(): Promise<FileAccess> {
         createBinary: files.createBinary,
         removeFile: files.removeFile,
         appendBinary: files.appendBinary,
+        lock: (root, rel, fn) => files.withFileLock(root, rel, fn),
         statNote: async (root, rel) => {
             const st = await stat(join(root, rel)).catch(() => null)
             if (!st) return null

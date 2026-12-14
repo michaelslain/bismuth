@@ -64,6 +64,8 @@ export function changeAffectsView(
     if (c.dirty.graph) return true
     if (!deps) return true
     const s = deps.spec
+    // Any note edit can add or clear a broken link, so a `links` base reads them all.
+    if (s?.kind === 'links') return true
     const scopedOrComposed =
         s?.kind === 'base'
             ? !!s.ref

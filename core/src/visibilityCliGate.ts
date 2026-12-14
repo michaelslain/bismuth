@@ -284,6 +284,9 @@ const FILTERED_COMMANDS = new Set([
     // `comment list` with no path walks the vault and filters through `agentDenyEntries`; the
     // others take one path, which the argv scan and the command's own check both refuse when hidden.
     'comment',
+    // `links list|accept|ignore|restore` drop restricted notes through `agentDenyEntries`; `links base`
+    // fails without naming a base hidden from the caller; `links suggest` sends nothing hidden to the ai.
+    'links',
 ])
 
 /**

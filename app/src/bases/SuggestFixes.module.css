@@ -1,0 +1,8 @@
+.bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.count {
+  font-variant-numeric: tabular-nums;
+}

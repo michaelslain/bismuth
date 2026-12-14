@@ -128,6 +128,7 @@ const OWNER_TOKEN = resolveOwnerToken(
 import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
 import type { UiWindowInfo } from '../../core/src/uiControl'
+import type { LinkFix, LinkUndo } from '../../core/src/linkFix/types'
 import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
 import type { PageSource, WithPdf } from '../../core/src/pdfPages'
@@ -707,6 +708,19 @@ export const api = {
     ) => post('/rows/update', { file, updates }),
     rowDelete: (file: string, index: number) =>
         post('/row/delete', { file, index }),
+    /** Broken and lonely notes: apply a row's fix to its note. `undo` puts the text back. */
+    linkAccept: (id: string, path: string, fix: LinkFix) =>
+        postJson<{ undo: LinkUndo }>('/links/accept', { id, path, fix }),
+    /** Refuse, ignore (`ignored: true`) or restore (`false`) a problem row. Edits no note. */
+    linkIgnore: (id: string, path: string, ignored: boolean) =>
+        postJson<Record<string, never>>('/links/ignore', { id, path, ignored }),
+    /** Undo an accepted fix; rejects (409) when the note changed since. */
+    linkUndo: (undo: LinkUndo) => postJson<Record<string, never>>('/links/undo', { undo }),
+    /** One turn of suggesting fixes for up to 20 problem rows. */
+    linkSuggest: (ids: string[]) =>
+        postJson<{ suggested: number; failed: number }>('/links/suggest', { ids }),
+    /** The vault's first `links` base, made at the vault root when there is none. */
+    linksBase: () => postJson<{ path: string; created: boolean }>('/links/base', {}),
     rowReorder: (file: string, from: number, to: number) =>
         post('/row/reorder', { file, from, to }),
     /** Transcribe an image or PDF (all its pages, or `pages`) into its companion note. */

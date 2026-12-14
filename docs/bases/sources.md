@@ -1,6 +1,6 @@
 # Base sources
 
-A base's `source` says where its rows come from: the notes in the vault, every file in it (images and PDFs too), the checkbox tasks in the notes, or the rows of another base. Every other part of a base, from filters to the layout, works on the rows the source produces. This page is for anyone writing a `source:`, and for the person debugging a base that shows too many, too few or the wrong rows.
+A base's `source` says where its rows come from: the notes in the vault, every file in it (images and PDFs too), the checkbox tasks in the notes, the broken links and lonely notes in the vault, or the rows of another base. Every other part of a base, from filters to the layout, works on the rows the source produces. This page is for anyone writing a `source:`, and for the person debugging a base that shows too many, too few or the wrong rows.
 
 ```json
 {"type":"base","source":"notes where file.hasTag(\"book\")","view":"table"}
@@ -10,19 +10,20 @@ That line is the whole of `Books.base.jsonl`. A markdown base holds the same key
 
 ## What can a source be?
 
-A source's `kind` is `notes`, `files`, `tasks` or `base`. In a base's config it is a string, or an object with the same fields.
+A source's `kind` is `notes`, `files`, `tasks`, `links` or `base`. In a base's config it is a string, or an object with the same fields.
 
 | `kind` | Rows | Fields |
 |---|---|---|
 | `notes` | Vault notes, one row each. | `where`, `from` |
 | `files` | Every file the sidebar lists, one row each: notes, images, PDFs, drawings, sheets and bases. | `where`, `from` |
 | `tasks` | Checkbox tasks found in vault notes, one row each. | `where`, `from` |
+| `links` | One row per broken link, and one per note that no link reaches and that links to nothing. See [broken and lonely notes](../vault/broken-links.md). | `where`, `from` |
 | `base` | The rows of another base. | `ref` |
 
 | Field | `kind` values | Meaning |
 |---|---|---|
-| `where` | `notes`, `files`, `tasks` | A [Bases expression](./query-syntax.md) that keeps the rows where it is true. |
-| `from` | `notes`, `files`, `tasks` | A wikilink to a base. Limits the source to the notes that base selects. |
+| `where` | `notes`, `files`, `tasks`, `links` | A [Bases expression](./query-syntax.md) that keeps the rows where it is true. |
+| `from` | `notes`, `files`, `tasks`, `links` | A wikilink to a base. Limits the source to the notes that base selects. |
 | `ref` | `base` | A wikilink to the base whose rows to use. |
 
 These spellings are equivalent where they overlap:
@@ -33,6 +34,7 @@ These spellings are equivalent where they overlap:
 | `source: notes where folder == "Keep"` | Notes where the expression is true. |
 | `source: files where file.ext == "pdf"` | Every PDF in the vault. |
 | `source: tasks` with `from: "[[Keep]]"` and `where: not done` | Tasks in the notes `Keep` selects, filtered. |
+| `source: links where !ignored` | The broken links and lonely notes nobody refused to fix. |
 | `source: base` with `ref: "[[X]]"` | The rows of base `X`. |
 | `source: { kind: notes, where: 'file.hasTag("book")' }` | The object form of `notes where ...`. |
 | `source: { kind: tasks, from: "[[Keep]]" }` | The object form with a scope. |
@@ -86,6 +88,21 @@ Editing a property on an image's or PDF's row writes to its companion note, whic
 
 If `keep/x.md` is tagged `keep` and holds `- [ ] scoped task`, and `other/y.md` is not tagged and holds `- [ ] unscoped task`, the base shows only `scoped task`. The referenced base is resolved first through its own source, so `from: [[Keep]]` selects exactly the notes `Keep` would show. Without `from`, a `tasks` source reads every task in the vault. Task line syntax is in [tasks](../tasks/syntax.md).
 
+## How do I list broken links and lonely notes?
+
+A `links` source gives one row per problem: a link that leads nowhere, or a note with no links either way. The row's `file.*` fields are those of the note that holds the problem, and its other fields describe the problem:
+
+| Field | Value |
+|---|---|
+| `problem` | `broken link` or `lonely note`. |
+| `link` | The broken link's target as written. Empty on a lonely note. |
+| `line` | The line of the link's first use in the note. Empty on a lonely note. |
+| `fix`, `reason` | The suggested fix as a sentence, and why. Empty while there is none. |
+| `suggested by` | `bismuth` for a note that only moved, `ai` for the rest. |
+| `ignored` | `true` once the fix was refused. `links where !ignored` hides those rows. |
+
+List `fix` in `order` to get the row's accept and refuse buttons. A row stands for a problem, not for the note, so no layout edits, drags or renames it, and `mode: tasks` is not offered. What each fix does is in [broken and lonely notes](../vault/broken-links.md).
+
 ## How do I build on another base's rows?
 
 `source: base` with a `ref` uses the rows of another base, which is how one set of rows gets a second layout. The referenced base's own source is followed, so a `ref` to a base with `source: notes where file.hasTag("keep")` yields those notes, not the referenced file's body.
@@ -131,6 +148,7 @@ Open **Settings** in the pane's toolbar and use the **source** section. Its "row
 | vault notes | `source: { kind: notes, where?, from? }` |
 | vault files | `source: { kind: files, where?, from? }` |
 | vault tasks | `source: { kind: tasks, where?, from? }` |
+| broken and lonely notes | `source: { kind: links, where?, from? }` |
 | another base | `source: { kind: base, ref: "[[Other]]" }` |
 
 `where` is built with the condition editor described in [filters](./filters.md#can-i-edit-filters-without-writing-yaml), and "limit to base" is `from`. The panel always writes the object form, which needs no sibling keys and which YAML quotes, so a `#` in an expression cannot become a comment. It also removes the top-level `where`, `from` and `ref` that a string-form source read. An untouched section writes nothing.
@@ -156,9 +174,10 @@ type SourceSpec =
   | { kind: 'notes'; where?: string; from?: string }
   | { kind: 'files'; where?: string; from?: string }
   | { kind: 'tasks'; where?: string; from?: string }
+  | { kind: 'links'; where?: string; from?: string }
 ```
 
-A string is matched against `/^(base|notes|files|tasks)(?:\s+where\s+(.+))?$/i`, and the sibling keys `from`, `ref` and `where` come from the surrounding frontmatter. `wikiStr` rebuilds `"[[X]]"` from the nested array YAML produces for an unquoted link. `refToPath` turns a wikilink into a vault path by appending `.md` unless the name already ends in `.md`, `.base` or `.base.jsonl`. `resolveRefPath` in `core/src/bases/source.ts` lists the vault's `.base.jsonl` and `.md` files and passes them to `pickRefPath` in `sourceSpec.ts`, which applies the exact-path-then-name rule above. The app's `wikilinkOpenPath` in `app/src/editor/wikilink.ts` applies the same rule to a clicked wikilink.
+A string is matched against `/^(base|notes|files|tasks|links)(?:\s+where\s+(.+))?$/i`, and the sibling keys `from`, `ref` and `where` come from the surrounding frontmatter. `wikiStr` rebuilds `"[[X]]"` from the nested array YAML produces for an unquoted link. `refToPath` turns a wikilink into a vault path by appending `.md` unless the name already ends in `.md`, `.base` or `.base.jsonl`. `resolveRefPath` in `core/src/bases/source.ts` lists the vault's `.base.jsonl` and `.md` files and passes them to `pickRefPath` in `sourceSpec.ts`, which applies the exact-path-then-name rule above. The app's `wikilinkOpenPath` in `app/src/editor/wikilink.ts` applies the same rule to a clicked wikilink.
 
 A `SourceSpec` also comes from a flat ` ```query ` block (`of:` becomes `base`, `tasks:` becomes `tasks`; see [the query block](./query-block.md)). `resolveSource(spec, ctx)` returns `Row[]`:
 
@@ -166,6 +185,7 @@ A `SourceSpec` also comes from a flat ` ```query ` block (`of:` becomes `base`, 
 - `notes`: the vault notes feed, intersected with `from`'s paths when set, then filtered by `where` through `passesFilter`.
 - `files`: `buildFileRows(root, notes)` in `core/src/basesData.ts` lists every file with `FileAccess.listFiles`, keeps the kinds `isTreeListedName` (`core/src/fileKinds.ts`) admits, copies the notes feed's rows, adds a row per other file with its stat and its companion note's frontmatter, tags and links, and fills backlinks across the whole set; then `from` and `where` apply as for `notes`. It is built per request from the cached notes feed, with no cache of its own, so an added or deleted attachment shows on the next refetch.
 - `tasks`: with `from`, `buildTaskRows(root, paths)` extracts tasks from only those files, always fresh; without it, the global task feed, which a caller may cache. `where` then filters through the same `passesFilter`.
+- `links`: `buildLinkRows` (`core/src/linkFix/rows.ts`) finds the problems in the whole vault, adds the stored suggestions and refusals, then `from` and `where` apply as for `notes`.
 
 `resolveBaseRows(path, ctx)` reads the base file, parses it (cached by file content, not mtime), and resolves its `source` recursively. With no `source`, it returns its stored rows, or every note when it has none. `ctx.seen` holds the real, symlink-resolved path of every base entered, so a config cycle or a symlink loop returns `[]` instead of throwing. A missing or unreadable base also returns `[]`. `SourceCtx` carries the vault `root`, an ISO `today` for relative dates, `seen`, and optional `vaultRows` and `vaultTasks` providers that let a server serve the unscoped feeds from a cache.
 
@@ -192,4 +212,4 @@ parseRows('- front: q\n  back: |-\n    line 1\n    line 2', meta)   // back === 
 parseRows('| title | rating |\n| --- | --- |\n| Capital | 4 |', meta) // rating === 4
 ```
 
-Source: `core/src/bases/sourceSpec.ts`, `core/src/bases/baseFile.ts`, `core/src/bases/source.ts`, `app/src/editor/wikilink.ts`, `core/src/bases/rows.ts`, `core/src/bases/types.ts`, `core/src/bases/taskDsl.ts`, `core/src/bases/tasksData.ts`, `core/src/basesData.ts`, `core/src/asyncCache.ts`, `core/src/routes/bases.ts`, `app/src/api.ts`, `app/src/bases/BaseView.tsx`, `app/src/bases/rowCache.ts`, `app/src/bases/SourceFields.tsx`, `app/src/bases/rowWrites.ts`, `core/src/fileKinds.ts`, `core/test/bases/fileRows.test.ts`, `core/test/bases/source.test.ts`, `core/test/bases/sourceSpec.test.ts`, `core/test/bases/rows.test.ts`
+Source: `core/src/bases/sourceSpec.ts`, `core/src/linkFix/rows.ts`, `core/src/bases/baseFile.ts`, `core/src/bases/source.ts`, `app/src/editor/wikilink.ts`, `core/src/bases/rows.ts`, `core/src/bases/types.ts`, `core/src/bases/taskDsl.ts`, `core/src/bases/tasksData.ts`, `core/src/basesData.ts`, `core/src/asyncCache.ts`, `core/src/routes/bases.ts`, `app/src/api.ts`, `app/src/bases/BaseView.tsx`, `app/src/bases/rowCache.ts`, `app/src/bases/SourceFields.tsx`, `app/src/bases/rowWrites.ts`, `core/src/fileKinds.ts`, `core/test/bases/fileRows.test.ts`, `core/test/bases/source.test.ts`, `core/test/bases/sourceSpec.test.ts`, `core/test/bases/rows.test.ts`

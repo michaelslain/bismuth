@@ -33,6 +33,8 @@
 import type { Row } from '../../../core/src/bases/types'
 
 export function rowId(row: Row): string {
+    // Problem rows (broken and lonely notes) share their note's path: the problem is the identity.
+    if (row.linkFix) return `${row.file.path}::${row.linkFix.id}`
     if (Number.isInteger(row.index)) return `${row.file.path}#${row.index}`
     const line = row.note?.line
     if (Number.isInteger(line)) return `${row.file.path}:L${line}`

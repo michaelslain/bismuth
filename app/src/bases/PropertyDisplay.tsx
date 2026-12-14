@@ -1,3 +1,4 @@
+import { isLinkColumn } from '../../../core/src/linkFix/columns'
 import { For, Show, type Component, type JSX } from 'solid-js'
 import { resolveProperty } from '../../../core/src/bases/query'
 import { propertyType } from '../../../core/src/bases/properties'
@@ -17,6 +18,7 @@ import {
 } from './valueRenderers'
 import { isRatingColumn, isStatusColumn, isTagColumn } from './columnKinds'
 import BooleanValue from './BooleanValue'
+import LinkFixCell from './LinkFixCell'
 import EmptyValue from '../ui/EmptyValue'
 import Text from '../ui/Text'
 import ValueChip from '../ui/ValueChip'
@@ -61,6 +63,9 @@ const PropertyDisplay: Component<PropertyDisplayProps> = props => {
             .kind === 'boolean'
 
     const body = (): JSX.Element => {
+        // A broken-and-lonely-notes row's `fix` is the sentence with its buttons, never plain text.
+        if (isLinkColumn(props.id, 'fix') && props.row.linkFix)
+            return <LinkFixCell row={props.row} card={props.dense} />
         const kind = declared()?.kind
         const v = value()
         // A blank checkbox is an unchecked box, not the em dash: a property typed as a checkbox

@@ -5,6 +5,7 @@ import {
     sourceToForm,
 } from './sourceForm'
 import { addRow, rawRow, setConj } from './filterForm'
+import { SOURCE_CHOICES } from './sourceForm'
 
 describe('sourceToForm ⇄ formToSource', () => {
     test('no source = the base owns its rows; untouched writes nothing', () => {
@@ -77,5 +78,20 @@ describe('sourceToForm ⇄ formToSource', () => {
             from: '',
         })
         expect(formToSource(f)).toEqual({ kind: 'tasks' })
+    })
+
+    test('a links source is offered, and round-trips its where and from', () => {
+        expect(SOURCE_CHOICES.find(c => c.value === 'links')?.label).toBe(
+            'broken and lonely notes',
+        )
+        const spec = { kind: 'links' as const, where: '!ignored', from: '[[Keep]]' }
+        const f = sourceToForm(spec)
+        expect(f.kind).toBe('links')
+        expect(f.from).toBe('[[Keep]]')
+        expect(formToSource(f)).toBe(spec)
+        expect(formToSource(patchSource(f, { from: '' }))).toEqual({
+            kind: 'links',
+            where: '!ignored',
+        })
     })
 })

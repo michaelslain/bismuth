@@ -17,6 +17,7 @@ import type {
 import { statusFromChar } from '../../../core/src/taskReorder'
 import {
     canWriteStoredRow,
+    isProblemRow,
     setStoredTaskStatus,
     toggleStoredTask,
     type StoredTaskWrite,
@@ -83,6 +84,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // refetch (an own-rows view reads its rows OUT of the document).
     const toggleTaskRow = (row: Row, e: Event) => {
         e.stopPropagation()
+        if (isProblemRow(row)) return
         const line = row.note.line
         if (typeof line === 'number') {
             void deps.api
@@ -101,6 +103,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     const setTaskRowStatus = (row: Row, e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation() // don't also open the pane's context menu underneath
+        if (isProblemRow(row)) return
         const cur = String(row.note.statusChar ?? ' ') || ' '
         const line = row.note.line
         if (typeof line === 'number') {

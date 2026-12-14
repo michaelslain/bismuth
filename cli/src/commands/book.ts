@@ -11,6 +11,7 @@ import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { resolveBaseRows } from '../../../core/src/bases/source'
 import { runView } from '../../../core/src/bases/query'
 import { readsDeniedBase } from './base'
+import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { agentDenyEntries, filterByPath, isDeniedPath } from '../../../core/src/visibilityFilter'
 import { resolveBasePath } from '../baseResolve'
 
@@ -41,7 +42,7 @@ export const commands: CommandMap = {
             // A visible base whose source reads a hidden base yields no rows, as `base rows` does.
             const rows = (await readsDeniedBase(vault, config.source, entries))
                 ? []
-                : await resolveBaseRows(path, { root: vault, today: todayISO() })
+                : await resolveBaseRows(path, { root: vault, today: todayISO(), aiDeny: () => aiDenyEntries(vault) })
             const visibleRows = filterByPath(rows, entries, r => r.file.path)
             // The app lays pages out in the view's sorted order.
             const ordered = runView(config, visibleRows).groups.flatMap(g => g.rows)

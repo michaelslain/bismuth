@@ -14,7 +14,8 @@ import {
 import { applyReviewToRow } from '../srs/reviewRow'
 import type { ReviewResponse } from '../srs/types'
 import type { Row, SourceSpec } from '../bases/types'
-import { isDeniedPath } from '../visibility'
+import { isDeniedPath, type DenyEntry } from '../visibility'
+import { aiDenyEntries } from '../linkFix/rows'
 import { filterByPath } from '../visibilityFilter'
 import { fileBasename } from '../pathUtils'
 import {
@@ -60,7 +61,9 @@ export default function basesRoutes(
             // task extraction bypasses these providers and always runs fresh.
             let rowsMemo: Promise<Row[]> | null = null
             let tasksMemo: Promise<Row[]> | null = null
+            let aiDenyMemo: Promise<DenyEntry[]> | null = null
             const rows = await resolveSource(spec, {
+                aiDeny: () => (aiDenyMemo ??= aiDenyEntries(cfg.vault)),
                 root: cfg.vault,
                 today: todayISO(),
                 vaultRows: () => (rowsMemo ??= rowsCache.get()),

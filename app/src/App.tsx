@@ -1141,6 +1141,14 @@ export default function App() {
         window.dispatchEvent(
             new CustomEvent('bismuth-new', { detail: { kind: 'base' } }),
         )
+    // The vault's first broken-and-lonely-notes base, made at the vault root when there is none.
+    const openLinkProblems = async () => {
+        try {
+            openFile((await api.linksBase()).path)
+        } catch (e) {
+            pushFailureToast(`couldn't open broken and lonely notes: ${(e as Error).message}`, e)
+        }
+    }
     // Export the current tab: open the export tab for the focused file. Falls back to the
     // active tab's content for single-pane tabs, so "export" acts on whatever you're on.
     // Only real, exportable documents (note/base/sheet/drawing) qualify — sentinels like the
@@ -1583,6 +1591,7 @@ export default function App() {
                 newNote,
                 newFolder,
                 newBase,
+                openLinkProblems,
                 newSpreadsheet,
                 newDrawing,
                 openCreateMenu,

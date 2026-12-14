@@ -1,3 +1,4 @@
+import { isLinkColumn } from '../../../core/src/linkFix/columns'
 import { For, Show } from 'solid-js'
 import type { Component } from 'solid-js'
 import { resolveProperty } from '../../../core/src/bases/query'
@@ -25,6 +26,8 @@ function labelOf(id: string): string {
 }
 
 function hasValue(id: string, row: Row): boolean {
+    // A problem row's `fix` always shows: with no fix yet it holds `ignore`.
+    if (isLinkColumn(id, 'fix') && row.linkFix) return true
     const v = resolveProperty(id, row)
     if (v == null || v === '') return false
     return !(Array.isArray(v) && v.length === 0)

@@ -101,7 +101,7 @@ If the prompt contains `{{changedSinceLastRun}}`, the daemon replaces it with a 
 
 The daemon moves the bookmarks only when the session ends with `[CRON_RESULT:SUCCESS]`, never after a failure, a kill or an unknown result. The vault bookmark moves to a snapshot taken when the run started, so an edit made during the run is seen next time. The memory bookmark moves to a snapshot taken at the end, so the cron's own memory writes do not retrigger it.
 
-Once an incremental run that checks the vault passes its gate, the daemon also refreshes the vault's note summaries beside the session when the vault has any ([summary layers](../vault/summary-layers.md#keep-summaries-fresh)).
+Once an incremental run that checks the vault passes its gate, the daemon also refreshes the vault's note summaries beside the session when the vault has any ([summary layers](../vault/summary-layers.md#keep-summaries-fresh)), and asks the ai for up to 20 link fixes when a base lists [broken and lonely notes](../vault/broken-links.md).
 
 An incremental cron needs a git repository with at least one commit in each area. An area with no repository or no commit reads as "nothing changed", so the cron is skipped without a warning. The vault's repository comes from Bismuth's local snapshots (`vault.backupOnSave`, on by default), and the memory repository comes from the snapshots core takes of that folder.
 

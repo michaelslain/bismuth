@@ -8,7 +8,7 @@ import { statusFromChar, statusToChar } from '../../../core/src/taskReorder'
 import { leadingWidth, removeTaskItem } from '../../../core/src/taskEdit'
 import { todayISO } from '../../../core/src/dates'
 import { restoreRowAt } from './restoreRow'
-import { setStoredTaskStatus, storedNote } from './taskWrite'
+import { isProblemRow, setStoredTaskStatus, storedNote } from './taskWrite'
 import {
     updateTask,
     deleteTask,
@@ -89,6 +89,7 @@ export async function saveTaskEdit(
     next: TaskEditFields,
     opts: { categoryField: string },
 ): Promise<void> {
+    if (isProblemRow(row)) throw new Error('task is not editable')
     let target = row
     if (next.statusChar !== initial.statusChar)
         target = await writeStatus(row, next.statusChar)
@@ -151,6 +152,7 @@ export function reinsertTaskBlock(
 export async function deleteTaskUndoable(
     row: Row,
 ): Promise<() => Promise<void>> {
+    if (isProblemRow(row)) throw new Error('task is not editable')
     const path = row.file.path
     let restore: () => Promise<void>
     if (isLine(row)) {

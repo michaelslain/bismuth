@@ -1,6 +1,6 @@
 import type { Row } from '../../../core/src/bases/types'
 import { api } from '../api'
-import { canWriteStoredRow, storedNote } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 
 // The pure rollback helpers behind KanbanView's "only roll back what THIS call added" write paths,
 // plus the one write helper (`writeStatus`, which calls `api`) they roll back — extracted so the
@@ -35,6 +35,8 @@ export async function writeStatus(
     statusKey: string,
     value: string | undefined,
 ): Promise<void> {
+    // A problem row's file is the real note it is about: never write a status onto it.
+    rows = rows.filter(r => !isProblemRow(r))
     const storedRows = rows.filter(canWriteStoredRow)
     const noteRows = rows.filter(r => !canWriteStoredRow(r))
     const jobs: Promise<unknown>[] = []

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { countTree, evaluateStatusBar, type StatusEvalDeps } from '../src/statusBarEval'
 import { normalizeStatusBar } from '../src/statusBarItems'
 import type { Row } from '../src/bases/types'
+import { linkProblemId } from '../src/linkFix/problems'
 import { tempDir } from './tempDirs'
 
 const today = '2026-10-03'
@@ -148,6 +149,18 @@ describe('evaluateStatusBar', () => {
         gates[0]()
         const out = await p
         expect(out.map(s => s.text)).toEqual(['first', 'second'])
+    })
+    test('a query over a links base, filtered on the reason, uses the deny list it is given', async () => {
+        const dir = tempDir('sblinks-')
+        writeFileSync(join(dir, 'a.md'), 'one [[Nope]]')
+        writeFileSync(join(dir, 'b.md'), '[[a]]')
+        mkdirSync(join(dir, '.daemon'))
+        const id = linkProblemId('a.md', 'Nope')
+        writeFileSync(join(dir, '.daemon/link-fixes.jsonl'), `${JSON.stringify({ id, fix: { kind: 'unlink' }, reason: 'plain words', by: 'ai' })}\n`)
+        writeFileSync(join(dir, 'Problems.base.jsonl'), '{"type":"base","view":"table","source":"links"}\n')
+        const q = [{ query: { source: 'base', ref: '[[Problems]]', where: 'note.reason == "plain words"' } }]
+        // an ai-written reason is shown only once what ai may not read is known
+        expect((await ev(q, mk({ root: dir, aiDeny: async () => [] })))[0].text).toBe('1')
     })
     test('query on a filtered base counts the rows it shows', async () => {
         const dir = tempDir('sbbase-')

@@ -392,7 +392,7 @@ export function BaseSettings(props: {
                 <ViewIdentityFields
                     kind={kind()}
                     mode={mode()}
-                    showMode={showMode()}
+                    showMode={showMode() && sourceForm().kind !== 'links'}
                     onKind={setKind}
                     onMode={setMode}
                 />

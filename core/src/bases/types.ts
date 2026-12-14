@@ -1,5 +1,6 @@
 // ---- The base config (parsed .base YAML) ----
 export type { Recurrence, RecurrenceType } from './recurrence'
+import type { LinkFixHandle } from '../linkFix/types'
 
 export type FilterNode =
     | string
@@ -43,6 +44,7 @@ export type SourceSpec =
     | { kind: 'notes'; where?: string; from?: string } // vault notes filtered by a Bases expression; from = "[[Base]]" scopes to that base's notes
     | { kind: 'files'; where?: string; from?: string } // every vault file (notes, images, PDFs, any other file) filtered by a Bases expression; from scopes like notes
     | { kind: 'tasks'; where?: string; from?: string } // vault checkbox tasks; from = "[[Base]]" scopes tasks to that base's notes (not the whole vault)
+    | { kind: 'links'; where?: string; from?: string } // broken links and lonely notes, one row per problem (linkFix/); from scopes like notes
 
 export interface ViewConfig {
     type: ViewType
@@ -350,6 +352,9 @@ export interface Row {
     // Like `index`, a write-back handle rather than data, so it lives on the Row and never
     // under `note` where it would become a user-visible column.
     derived?: readonly string[]
+    // Present only on a row of the `links` source: the row is a problem found in `file`, not the
+    // note itself, so nothing may write its columns back. Accept and refuse address it by this.
+    linkFix?: LinkFixHandle
 }
 
 // ---- Engine output ----

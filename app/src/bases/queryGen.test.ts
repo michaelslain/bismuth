@@ -705,3 +705,18 @@ describe('files source — every file the sidebar lists', () => {
         expect(parseQueryBlockBody('source: notes\nview: table').source).toBe('notes')
     })
 })
+
+describe('links source', () => {
+    test('builds, parses and stays representable', () => {
+        const state: BuilderState = {
+            ...defaultBuilderState(),
+            source: 'links',
+            notes: { connective: 'and', rows: [] },
+        }
+        const body = buildQueryBlockBody(state)
+        expect(body).toContain('source: links')
+        expect(isBuilderRepresentable(body)).toBe(true)
+        expect(parseQueryBlockBody(body).source).toBe('links')
+    })
+})
+

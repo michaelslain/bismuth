@@ -34,6 +34,7 @@ import { resolveVisibility } from '../chat/chatVisibility'
 import type { TreeEntry } from '../../../core/src/graph'
 import type { Row, SourceSpec } from '../../../core/src/bases/types'
 import { parseFrontmatter } from '../../../core/src/frontmatter'
+import { createFakeLinks, type FakeLinksSeed } from './_fakeLinks'
 import {
     editPdfHighlights,
     migrateSidecarHighlights,
@@ -159,6 +160,9 @@ export interface FakeTransportSeed {
      *  view's `onChange` refetch resolves from cache and a write never shows. Off by default —
      *  every existing caller keeps its fixed version and shared Row references. */
     versioned?: boolean
+    /** The `links` source over `files` and the `/links/*` routes (accept edits the seeded note,
+     *  undo restores it). Resolves `/rows` for a `links` spec (or any spec, when seeded). */
+    links?: FakeLinksSeed
 }
 
 // ---- a shared, bumpable server version for `versioned` transports ----------------------
@@ -449,7 +453,9 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         for (const arr of knownArrays) adopt(arr, row)
     }
     if (Array.isArray(seedRows)) knownArrays.add(seedRows)
+    const fakeLinks = seed.links ? createFakeLinks(files, seed.links) : undefined
     const resolveRows = (spec: SourceSpec): Row[] => {
+        if (fakeLinks) return fakeLinks.rows()
         const rows = rowsSource(spec)
         if (!knownArrays.has(rows)) {
             knownArrays.add(rows)
@@ -815,6 +821,11 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             if (pathname === '/rows') {
                 const { spec } = body as { spec: SourceSpec }
                 return resolveRows(spec) as unknown as T
+            }
+            if (fakeLinks && pathname.startsWith('/links/')) {
+                const res = fakeLinks.post(pathname, body)
+                await bump(pathname)
+                return res as T
             }
             // api.setProperties posts JSON: same handler and result as the plain-post route,
             // plus the version bump a versioned fake needs to refetch `/rows`.

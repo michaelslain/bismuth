@@ -27,7 +27,12 @@ import { pushUndoToast } from '../undoToast'
 import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { joinPath, parentOf } from '../fileTreeOps'
 import { rowId } from './rowIdentity'
-import { canWriteStoredRow, isStoredPlaceholder, storedNote } from './taskWrite'
+import {
+    canWriteStoredRow,
+    isProblemRow,
+    isStoredPlaceholder,
+    storedNote,
+} from './taskWrite'
 import { writableKey } from './kanbanMeta'
 import {
     groupUpdatesByPath,
@@ -167,6 +172,8 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         // index) does not name a real server slot yet, so ordering it now would be racing the
         // add's own eventual index.
         if (isStoredPlaceholder(dragged)) return
+        // A problem row's file is a real note: a drop would write `order` and the group key onto it.
+        if (isProblemRow(dragged)) return
 
         // Target column's new integer ordering — explicit orders for every card keep the sort stable
         // (a fractional-only scheme drifts). Applied OPTIMISTICALLY (see the clear-effect above).
@@ -240,6 +247,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         for (let k = 0; k < newList.length; k++) {
             const row = newList[k]
             if (rowId(row) === id) continue
+            if (isProblemRow(row)) continue
             if ((row.note as Record<string, unknown>)[ORDER_KEY] !== k)
                 writes.push({ path: row.file.path, key: ORDER_KEY, value: k })
         }
@@ -254,7 +262,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         row: Row,
         newTitle: string,
     ): Promise<string | undefined> {
-        if (isStoredPlaceholder(row)) return row.file.path
+        if (isStoredPlaceholder(row) || isProblemRow(row)) return row.file.path
         // A note row's target path is de-duplicated against the board's own notes, so a
         // collision gets a ` 2` suffix instead of failing the move.
         const t = newTitle.trim()
@@ -278,7 +286,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         value: unknown,
     ): Promise<void> {
         if (writableKey(id) === null) return
-        if (isStoredPlaceholder(row)) return
+        if (isStoredPlaceholder(row) || isProblemRow(row)) return
         await commitMeta(row, id, value)
     }
 
@@ -288,7 +296,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
      *  (commitDelete already toasted), so the hide is reverted. */
     async function deleteCard(row: Row): Promise<void> {
         if (!deps.editable()) return
-        if (isStoredPlaceholder(row)) return
+        if (isStoredPlaceholder(row) || isProblemRow(row)) return
         const id = rowId(row)
         deps.drag().snapshotRects()
         o.setDeletedIds(prev => markDeleted(prev, id, deleteSnapshot(row)))
@@ -467,6 +475,8 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         const movedRows = deps
             .groupByKey(from)
             .rows.filter(r => !isStoredPlaceholder(r))
+        // Moving a problem row's card would write its group key onto the real note.
+        if (movedRows.some(isProblemRow)) return
 
         // Optimistic, like reorderColumns/addColumn: the renamed column shows instantly, the old
         // key is hidden (deps.columnKeys() would otherwise re-append it while the server still reports
@@ -585,6 +595,8 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         const cardRows = deps
             .groupByKey(key)
             .rows.filter(r => !isStoredPlaceholder(r))
+        // Clearing a problem row's group key would write onto the real note.
+        if (cardRows.some(isProblemRow)) return
         let statusKey: string | null = null
         if (cardRows.length > 0) {
             const gb = deps.groupBy()
@@ -802,6 +814,8 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         const gb = deps.groupBy()
         const statusKey = gb ? writableKey(gb.property) : null
         if (!title || !statusKey) return
+        // A new card in a problem board would be a stray note, not a problem.
+        if (deps.result().groups.some(g => g.rows.some(isProblemRow))) return
 
         // Use an existing card's actual (typed) status value for this column when there is one, so a
         // numeric/boolean groupBy writes the same type as its siblings (a stringified key would fail

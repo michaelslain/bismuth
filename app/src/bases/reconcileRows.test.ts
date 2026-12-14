@@ -155,6 +155,26 @@ describe('rowsEqual', () => {
     })
 })
 
+describe('linkFix rows', () => {
+    const lf = (extra: Record<string, unknown> = {}): Row =>
+        ({
+            file: fm('a.md'),
+            note: {},
+            formula: {},
+            linkFix: { id: 'x', problem: 'broken link', target: 'K', ...extra },
+        }) as unknown as Row
+    test('rowsEqual sees a changed linkFix flag', () => {
+        expect(rowsEqual(lf(), lf({ tried: true }))).toBe(false)
+        expect(rowsEqual(lf({ noAi: true }), lf())).toBe(false)
+        expect(rowsEqual(lf({ tried: true }), lf({ tried: true }))).toBe(true)
+    })
+    test('reconcileRows returns the new row when only tried changed', () => {
+        const prev = [lf()]
+        const next = [lf({ tried: true })]
+        expect(reconcileRows(prev, next)[0]).toBe(next[0])
+    })
+})
+
 describe('reconcileRows', () => {
     test('unchanged list returns the SAME array reference', () => {
         const prev = [taskRow('a.md', 1, 'todo'), taskRow('b.md', 2, 'todo')]

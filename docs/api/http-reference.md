@@ -308,12 +308,19 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 | `POST /row/delete` | `{file, index}` | `ok` | invalidates `file` |
 | `POST /row/reorder` | `{file, from, to}` | `ok` | invalidates `file` |
 
+| `POST /links/accept` | `{id, path, fix}` | `{undo}` | write-gated, a note hidden from the channel is `404`; `409` when the note does not have that problem, or when the fix cannot be checked; writes `path` |
+| `POST /links/ignore` | `{id, path, ignored}` | `{}` | write-gated; writes `.daemon/link-fixes.jsonl` |
+| `POST /links/undo` | `{undo}` | `{}` | write-gated; `409` when the file changed since the fix |
+| `POST /links/suggest` | `{ids}` (1 to 20) | `{suggested, failed}` | owner only; writes `.daemon/link-fixes.jsonl` |
+| `POST /links/base` | `{}` | `{path, created}` | owner only; may create `broken and lonely notes.base.jsonl` |
+
 `spec` in `POST /rows` is a source, one of:
 
 | Shape | Resolves to |
 |---|---|
 | `{kind: "base", ref}` | Another base's rows, recursively. |
 | `{kind: "notes", where?, from?}` | Vault notes filtered by a Bases expression. `from: "[[Base]]"` scopes to that base's notes. |
+| `{kind: "links", where?, from?}` | One row per broken link or lonely note, with the fix on offer. |
 | `{kind: "tasks", where?, from?}` | Checkbox tasks. `from` scopes extraction to a base's notes; without it the whole vault. |
 
 `index: null` in `POST /row/update` appends a row; an integer replaces that row.

@@ -121,6 +121,7 @@ const EXCLUDE_LINES = [
     '.daemon/*',
     '!.daemon/identity.md',
     '!.daemon/PAGES.md',
+    '!.daemon/link-fixes.jsonl',
     '!.daemon/crons/',
     '.daemon/crons/.*',
     '!.daemon/processes/',

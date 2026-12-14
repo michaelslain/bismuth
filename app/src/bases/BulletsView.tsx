@@ -7,6 +7,8 @@ import { canWriteStoredRow } from './taskWrite'
 import { useRowEditor } from './useRowEditor'
 import GroupHeader from '../ui/GroupHeader'
 import QueryEmpty from './QueryEmpty'
+import PropertyDisplay from './PropertyDisplay'
+import { linksEmptyText } from './linkFixActions'
 import styles from './BulletsView.module.css'
 
 /**
@@ -48,14 +50,15 @@ export function BulletsView(props: {
         columns: () => props.result.columns,
         onChanged: () => props.onChange?.(),
     })
-    const rowEditable = (row: Row) => !!props.basePath && editor.editable(row)
+    const rowEditable = (row: Row) =>
+        !!props.basePath && row.linkFix === undefined && editor.editable(row)
     const openEditor = (row: Row) => editor.open(row)
     const empty = () => props.result.groups.every(g => g.rows.length === 0)
     return (
         <Show
             when={!empty()}
             fallback={
-                <QueryEmpty />
+                <QueryEmpty>{linksEmptyText(props.config)}</QueryEmpty>
             }
         >
             <div class={styles.bullets}>
@@ -122,6 +125,14 @@ export function BulletsView(props: {
                                                                     row,
                                                                 )}
                                                             </PlainButton>
+                                                        </Show>
+                                                        {/* A problem row's accept / refuse sit beside its note. */}
+                                                        <Show when={row.linkFix}>
+                                                            <PropertyDisplay
+                                                                id="fix"
+                                                                row={row}
+                                                                config={props.config}
+                                                            />
                                                         </Show>
                                                     </div>
                                                 }

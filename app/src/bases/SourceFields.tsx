@@ -47,7 +47,8 @@ const SourceFields: Component<SourceFieldsProps> = props => {
     const scoped = () =>
         props.value.kind === 'notes' ||
         props.value.kind === 'files' ||
-        props.value.kind === 'tasks'
+        props.value.kind === 'tasks' ||
+        props.value.kind === 'links'
 
     return (
         <SettingsGrid class={props.class}>
@@ -58,7 +59,9 @@ const SourceFields: Component<SourceFieldsProps> = props => {
                         ? "rows come from the table in this base's body — with no table, every note in the vault."
                         : props.value.kind === 'files'
                           ? 'every file the sidebar lists: notes, images, pdfs, drawings, sheets and bases. an image or pdf reads its properties from its companion note.'
-                          : undefined
+                          : props.value.kind === 'links'
+                            ? 'one row per broken link, and per note nothing links to that links to nothing.'
+                            : undefined
                 }
             >
                 <Select
@@ -70,7 +73,11 @@ const SourceFields: Component<SourceFieldsProps> = props => {
             <Show when={scoped()}>
                 <SettingsField
                     label="limit to base"
-                    hint="only the notes another base selects."
+                    hint={
+                        props.value.kind === 'links'
+                            ? 'only problems in the notes another base selects.'
+                            : 'only the notes another base selects.'
+                    }
                 >
                     <Select
                         value={props.value.from}
@@ -105,7 +112,9 @@ const SourceFields: Component<SourceFieldsProps> = props => {
                                 ? 'no conditions — every task is included.'
                                 : props.value.kind === 'files'
                                   ? 'no conditions — every file is included.'
-                                  : 'no conditions — every note is included.'
+                                  : props.value.kind === 'links'
+                                    ? 'no conditions — every problem is included.'
+                                    : 'no conditions — every note is included.'
                         }
                     />
                 </SettingsField>

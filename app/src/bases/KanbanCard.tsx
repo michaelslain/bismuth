@@ -1,4 +1,6 @@
+import { isLinkColumn } from '../../../core/src/linkFix/columns'
 import { openNote } from '../ui/openNote'
+import NoteLink from '../ui/NoteLink'
 import {
     createSignal,
     createEffect,
@@ -110,6 +112,8 @@ export function KanbanCard(props: {
     // declared/runtime-boolean property, which always shows (see `metaVisible`).
     const visibleMeta = () =>
         props.metaCols.filter(id =>
+            // A problem row's `fix` always shows: with no fix yet it holds `ignore`.
+            (isLinkColumn(id, 'fix') && props.row.linkFix !== undefined) ||
             metaVisible(
                 id,
                 resolveProperty(id, displayRow()),
@@ -179,8 +183,10 @@ export function KanbanCard(props: {
     // for one would title itself with the note, rename the whole file, and let `delete` trash
     // it. See TableView/BulletsView/CardsView's same guard.
     const taskLine = () => typeof props.row.note.line === 'number'
+    // A problem row (broken and lonely notes) never opens the editor: its fields are not the note's.
+    const editable = () => props.editable && props.row.linkFix === undefined
     function openEdit(target?: string): void {
-        if (!props.editable || taskLine()) return
+        if (!editable() || taskLine()) return
         setEdit({ target })
         props.onEditingChange(true)
     }
@@ -236,7 +242,7 @@ export function KanbanCard(props: {
     const tapped = (e: PointerEvent) =>
         Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) < 6
     const onUp = (e: PointerEvent) => {
-        if (!props.editable || claimed || !tapped(e)) return
+        if (!editable() || claimed || !tapped(e)) return
         const el = (e.target as HTMLElement | null)?.closest?.(
             '[data-edit-target]',
         ) as HTMLElement | null
@@ -248,7 +254,7 @@ export function KanbanCard(props: {
     // Separate from `onDown`/`onUp` so the pointer drag-vs-tap threshold logic is untouched.
     const onKeyDown = (e: KeyboardEvent) => {
         if (e.target !== e.currentTarget) return
-        if (!props.editable) return
+        if (!editable()) return
         if (!isActivateKey(e)) return
         e.preventDefault()
         openEdit()
@@ -259,7 +265,7 @@ export function KanbanCard(props: {
     // never follows a pointer-drag gesture, but preventDefault still suppresses the native menu
     // and stopPropagation keeps KanbanView's own row-level context menu from also firing.
     const onContextMenu = (e: MouseEvent) => {
-        if (!props.editable) return
+        if (!editable()) return
         e.preventDefault()
         e.stopPropagation()
         openEdit()
@@ -268,10 +274,10 @@ export function KanbanCard(props: {
     return (
         <div
             class={styles.kbCardFace}
-            classList={{ [styles.kbFaceEditable]: props.editable }}
-            tabIndex={props.editable ? -1 : undefined}
-            role={props.editable ? 'button' : undefined}
-            aria-label={props.editable ? `Edit ${title()}` : undefined}
+            classList={{ [styles.kbFaceEditable]: editable() }}
+            tabIndex={editable() ? -1 : undefined}
+            role={editable() ? 'button' : undefined}
+            aria-label={editable() ? `Edit ${title()}` : undefined}
             onPointerDown={onDown}
             onMouseDown={onMouseDown}
             onPointerUp={onUp}
@@ -282,10 +288,10 @@ export function KanbanCard(props: {
                 as="div"
                 inherit
                 class={styles.kbCardTitle}
-                classList={{ [styles.kbEditable]: props.editable }}
+                classList={{ [styles.kbEditable]: editable() }}
                 data-edit-target={props.titleCol}
                 data-fold-anchor={visibleMeta().length > 0 ? '' : undefined}
-                title={props.editable ? 'Click to edit card' : undefined}
+                title={editable() ? 'Click to edit card' : undefined}
             >
                 <Show when={visibleMeta().length > 0}>
                     <FoldButton
@@ -297,7 +303,11 @@ export function KanbanCard(props: {
                     />
                 </Show>
                 <Text as="span" inherit register="prose">
-                    {title()}
+                    <Show when={props.row.linkFix} fallback={title()}>
+                        <NoteLink path={props.row.file.path} tone="title">
+                            {title()}
+                        </NoteLink>
+                    </Show>
                 </Text>
             </Text>
 

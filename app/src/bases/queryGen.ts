@@ -40,7 +40,7 @@ import { VALUELESS } from './filterOps'
 // Types
 // ---------------------------------------------------------------------------------------
 
-export type BuilderSource = 'notes' | 'files' | 'tasks' | 'base'
+export type BuilderSource = 'notes' | 'files' | 'tasks' | 'links' | 'base'
 
 /** Coarse value-type of a note property, used to pick the operator set + value editor. */
 export type PropType =
@@ -310,7 +310,11 @@ function trimYaml(s: string): string {
 }
 
 export function buildQueryBlockBody(state: BuilderState): string {
-    if (state.source === 'notes' || state.source === 'files') {
+    if (
+        state.source === 'notes' ||
+        state.source === 'files' ||
+        state.source === 'links'
+    ) {
         const where = compileNotesWhere(state.notes)
         const config: Record<string, unknown> = {
             source: where ? `${state.source} where ${where}` : state.source,
@@ -697,9 +701,9 @@ export function parseQueryBlockBody(body: string): BuilderState {
         if (config) {
             const src = config.source
             if (typeof src === 'string') {
-                const m = src.trim().match(/^(notes|files)(?:\s+where\s+([\s\S]+))?$/i)
+                const m = src.trim().match(/^(notes|files|links)(?:\s+where\s+([\s\S]+))?$/i)
                 if (m) {
-                    state.source = m[1].toLowerCase() as 'notes' | 'files'
+                    state.source = m[1].toLowerCase() as 'notes' | 'files' | 'links'
                     state.notes = reverseWhere(m[2] ?? '')
                 }
                 else
@@ -782,7 +786,7 @@ export function isBuilderRepresentable(body: string): boolean {
         if (!['source', 'view', 'sort', 'groupBy', 'limit', 'views'].includes(k))
             return false
     const src = typeof config.source === 'string' ? config.source.trim() : ''
-    const m = src.match(/^(?:notes|files)(?:\s+where\s+([\s\S]+))?$/i)
+    const m = src.match(/^(?:notes|files|links)(?:\s+where\s+([\s\S]+))?$/i)
     if (!m) return false // tasks/base CONFIG form (builder emits those flat, so it can't round-trip a config one)
     if (m[1] && reverseWhere(m[1]).rawWhere) return false // a where the builder can't reverse into rows
     const views = Array.isArray(config.views)

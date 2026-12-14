@@ -57,6 +57,8 @@ A link to an image or PDF, such as `[[photo.png]]`, resolves to that file's [com
 Clicking it opens the file's preview tab.
 If the target is an existing image or PDF with no companion, clicking still opens it.
 
+To list every link in the vault that finds nothing, with a suggested fix for each, run the command `broken and lonely notes` ([broken and lonely notes](./broken-links.md)).
+
 ## Why does `![[file]]` not count as a link?
 
 An exclamation mark directly before the brackets makes the token an embed, a render-only directive for images, PDFs, audio, video and note transclusion. Embeds never create graph edges. `[[Diagram.png]]` is a link and `![[Diagram.png]]` is an embed. See [Attachments and embeds](attachments.md).

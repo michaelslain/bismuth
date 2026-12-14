@@ -8,7 +8,7 @@
 // DOM, matching taskWrite.ts's own discipline.
 import { api } from '../api'
 import type { Row } from '../../../core/src/bases/types'
-import { canWriteStoredRow, storedNote } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 
 export type TaskPriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest'
 
@@ -27,6 +27,7 @@ export type TaskPatch = {
  *  (a placeholder row still waiting on its rowCreate round-trip, a row with no write handle)
  *  gets no edit affordance, matching BaseView's own toggle/status-menu guards. */
 export function isEditableTask(row: Row): boolean {
+    if (isProblemRow(row)) return false
     return typeof row.note.line === 'number' || canWriteStoredRow(row)
 }
 
@@ -42,6 +43,7 @@ export async function updateTask(
     patch: TaskPatch,
     opts?: { categoryField?: string },
 ): Promise<void> {
+    if (isProblemRow(row)) throw new Error('task is not editable')
     const line = row.note.line
     if (typeof line === 'number') {
         await api.updateTaskLine(row.file.path, line, {
@@ -78,6 +80,7 @@ export async function updateTask(
 /** Delete a task — a LINE removes its block via `POST /tasks/delete`; a STORED row deletes
  *  the row via `rowDelete`. */
 export async function deleteTask(row: Row): Promise<void> {
+    if (isProblemRow(row)) throw new Error('task is not editable')
     const line = row.note.line
     if (typeof line === 'number') {
         await api.deleteTaskLine(row.file.path, line)
@@ -93,6 +96,7 @@ export async function deleteTask(row: Row): Promise<void> {
  *  a line-task check (`typeof row.note.line === 'number'`), same as `isEditableTask` implies
  *  when offering the move UI. */
 export async function moveTask(row: Row, to: string): Promise<string> {
+    if (isProblemRow(row)) throw new Error('task is not editable')
     const line = row.note.line
     if (typeof line !== 'number')
         throw new Error('only a task line can be moved to another note')

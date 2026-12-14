@@ -9,6 +9,7 @@ import { useRowEditor } from './useRowEditor'
 import TaskRow from './TaskRow'
 import GroupHeader from '../ui/GroupHeader'
 import QueryEmpty from './QueryEmpty'
+import { linksEmptyText } from './linkFixActions'
 import NoteLink from '../ui/NoteLink'
 import Label from '../ui/Label'
 import Text from '../ui/Text'
@@ -46,7 +47,8 @@ export function ListView(props: {
         columns: () => props.result.columns,
         onChanged: () => props.onChange?.(),
     })
-    const rowEditable = (row: Row) => !!props.basePath && editor.editable(row)
+    const rowEditable = (row: Row) =>
+        !!props.basePath && row.linkFix === undefined && editor.editable(row)
     // A row STORED in a base's own body has no note to open (its `file` is the base itself).
     const linkable = (row: Row) => !Number.isInteger(row.index)
     const empty = () => props.result.groups.every(g => g.rows.length === 0)
@@ -101,7 +103,7 @@ export function ListView(props: {
         <Show
             when={!empty()}
             fallback={
-                <QueryEmpty />
+                <QueryEmpty>{linksEmptyText(props.config)}</QueryEmpty>
             }
         >
             <div class={styles.list}>

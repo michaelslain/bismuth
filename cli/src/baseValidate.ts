@@ -26,6 +26,7 @@ import {
     declaredFormulas,
 } from '../../core/src/bases/properties'
 import { todayISO } from '../../core/src/dates'
+import { aiDenyEntries } from '../../core/src/linkFix/rows'
 
 /** Recursively collect bases-expression parse failures out of a FilterNode (a bare
  *  string expr, or an and/or/not tree of them) — the same expressions `passesFilter`
@@ -313,7 +314,11 @@ export async function validateBaseText(
             const scoped = filterByPath(
                 await resolveBaseRows(
                     await resolveRefPath(vault, spec.from),
-                    { root: vault, today: todayISO() },
+                    {
+                        root: vault,
+                        today: todayISO(),
+                        aiDeny: () => aiDenyEntries(vault),
+                    },
                 ),
                 entries,
                 r => r.file.path,

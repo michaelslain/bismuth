@@ -168,3 +168,19 @@ describe('changeAffectsView', () => {
         ).toBe(false)
     })
 })
+
+describe('links source', () => {
+    test('any note change revalidates, even a content-only edit to an unrelated note', () => {
+        const deps: ViewDeps = {
+            spec: { kind: 'links' },
+            relevantPaths: new Set(['a.md']),
+        }
+        expect(
+            changeAffectsView(change(['other.md'], { graph: false, tree: false }), deps),
+        ).toBe(true)
+        expect(
+            changeAffectsView(change([], { graph: true, tree: false }), deps),
+        ).toBe(false) // memory-only still never feeds vault rows
+    })
+})
+

@@ -35,7 +35,7 @@ import {
     toggleStoredTask,
     setStoredTaskStatus,
 } from './taskWrite'
-import type { StoredTaskWrite } from './taskWrite'
+import { isProblemRow, type StoredTaskWrite } from './taskWrite'
 import {
     composeColumns,
     composeTargets,
@@ -305,6 +305,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     // canWriteStoredRow gates the stored branch — a row that fails it is read-only, matching
     // TaskChip's own `isWritableTask` gate exactly (see taskPlacement.ts).
     const toggleTaskRow = (row: Row) => {
+        if (isProblemRow(row)) return
         const line = row.note.line
         if (typeof line === 'number') {
             void api
@@ -320,6 +321,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     // the editor is what makes a STORED row's fields (which have no source note to open at all)
     // reachable from the grid.
     const openTaskRow = (row: Row) =>
+        isProblemRow(row) ||
         openTaskEditor({
             row,
             categoryField: categoryField(),
@@ -335,6 +337,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     // bridges the menu's box char to the TaskStatus name it wants — same bridge BaseView.tsx
     // uses, imported from core/src/taskReorder to avoid dragging node:fs into the bundle).
     const setTaskStatus = (row: Row, char: string) => {
+        if (isProblemRow(row)) return
         const line = row.note.line
         if (typeof line === 'number') {
             void api

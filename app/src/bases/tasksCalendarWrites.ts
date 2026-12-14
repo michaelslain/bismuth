@@ -1,6 +1,7 @@
 // The tasks calendar's pure decisions — which destinations a composed task can land in, what
 // note/body a new task writes, which columns the settings modal offers. No framework imports, so
 // TasksCalendar.tsx only wires signals and the api around these.
+import { isProblemRow } from './taskWrite'
 import type { Row } from '../../../core/src/bases/types'
 import { fileBasename } from '../../../core/src/pathUtils'
 import { refToPath } from '../../../core/src/bases/sourceSpec'
@@ -67,7 +68,7 @@ export function composeTargets(input: ComposeTargetsInput): TaskComposeTarget[] 
     }
     const byPath = new Map<string, TaskComposeTarget>()
     for (const row of input.rows) {
-        if (typeof row.note.line !== 'number') continue
+        if (isProblemRow(row) || typeof row.note.line !== 'number') continue
         if (byPath.has(row.file.path)) continue
         byPath.set(row.file.path, {
             id: row.file.path,

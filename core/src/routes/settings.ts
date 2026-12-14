@@ -14,6 +14,7 @@ import {
 } from '../statusBarTrust'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { aiDenyEntries } from '../linkFix/rows'
 
 export default function settingsRoutes(
     ctx: RouteContext,
@@ -50,6 +51,7 @@ export default function settingsRoutes(
                 root: cfg.vault,
                 vaultRows: () => rowsCache.get(),
                 vaultTasks: () => tasksCache.get(),
+                aiDeny: () => aiDenyEntries(cfg.vault),
                 countFiles: async () => countTree(await treeCache.get()),
                 run: statusRunner,
                 isTrusted: command => isCommandTrusted(cfg.vault, command),

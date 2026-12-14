@@ -21,7 +21,7 @@ import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { fileBasename } from '../../../core/src/pathUtils'
 import { propertyNoteFor } from '../../../core/src/fileKinds'
 import { BASE_EXT, isBasePath } from '../../../core/src/bases/baseFile'
-import { canWriteStoredRow, storedNote } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 import { restoreRowAt } from './restoreRow'
 import { storedTitleColumn, writableKey } from './kanbanMeta'
 import { parentOf, joinPath } from '../fileTreeOps'
@@ -73,6 +73,7 @@ export async function commitRename(
     newTitle: string,
     onChanged?: () => void,
 ): Promise<string | undefined> {
+    if (isProblemRow(row)) return row.file.path // the note's own name is not the row's
     const t = newTitle.trim()
     if (!t) return row.file.path
     if (canWriteStoredRow(row)) {
@@ -115,6 +116,7 @@ export async function commitMeta(
     value: unknown,
     onChanged?: () => void,
 ): Promise<void> {
+    if (isProblemRow(row)) return // its properties are the problem's, not the note's
     const key = writableKey(id)
     if (key === null) return
     const current = (row.note as Record<string, unknown>)[key] ?? null
@@ -164,6 +166,7 @@ export async function commitDelete(
     /** Names a STORED row in the toast (`deleted <title>`); default `deleted row`. */
     title?: string,
 ): Promise<() => Promise<void>> {
+    if (isProblemRow(row)) return async () => {} // never trash the note a problem is in
     const path = row.file.path
     const fail = (e: unknown): (() => Promise<void>) => {
         pushFailureToast(`Delete failed: ${(e as Error).message}`, e)

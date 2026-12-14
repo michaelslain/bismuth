@@ -12,6 +12,7 @@ import {
     writeFile,
     rename,
     remove,
+    mkdir,
     readDir,
     stat,
 } from '@tauri-apps/plugin-fs'
@@ -107,6 +108,9 @@ export function tauriFileAccess(): FileAccess {
         // leading dot: plugin-fs scope globs refuse dot-prefixed names by default.
         writeBinary: async (root, rel, bytes) => {
             const full = join(root, rel)
+            // the contract creates parent folders; a recursive mkdir on one that exists is a no-op
+            const slash = full.lastIndexOf('/')
+            if (rel.includes('/')) await mkdir(full.slice(0, slash), { recursive: true })
             const tmp = `${full}.${Date.now()}.tmp`
             try {
                 await writeFile(tmp, bytes)

@@ -65,6 +65,7 @@ const SOURCE_OPTS = [
     { id: 'notes' as BuilderSource, label: 'notes' },
     { id: 'files' as BuilderSource, label: 'files' },
     { id: 'tasks' as BuilderSource, label: 'tasks' },
+    { id: 'links' as BuilderSource, label: 'broken and lonely notes' },
     { id: 'base' as BuilderSource, label: 'base' },
 ]
 
@@ -198,7 +199,13 @@ export function QueryBuilder(props: {
                 />
 
                 {/* 2 — FILTERS, gated on source */}
-                <Show when={state.source === 'notes' || state.source === 'files'}>
+                <Show
+                    when={
+                        state.source === 'notes' ||
+                        state.source === 'files' ||
+                        state.source === 'links'
+                    }
+                >
                     <SettingsSection>filters</SettingsSection>
                     <NotesFilterPanel
                         value={state.notes}

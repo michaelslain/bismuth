@@ -46,6 +46,7 @@ export type QueryCompletion =
     | { kind: 'key'; from: number; query: string }
     | { kind: 'view'; from: number; query: string }
     | { kind: 'where'; from: number; query: string }
+    | { kind: 'source'; from: number; query: string }
     | { kind: 'group'; from: number; query: string }
     | { kind: 'ref'; from: number; refKey: 'of' | 'from' }
     | null
@@ -66,6 +67,14 @@ export function classifyQueryLine(textBefore: string): QueryCompletion {
     if (m)
         return {
             kind: 'group',
+            from: textBefore.length - m[1].length,
+            query: m[1],
+        }
+
+    m = textBefore.match(/^\s*source:\s*([\w-]*)$/)
+    if (m)
+        return {
+            kind: 'source',
             from: textBefore.length - m[1].length,
             query: m[1],
         }
@@ -192,6 +201,13 @@ const FILTER_SNIPPETS: Array<{ snippet: string; doc: string }> = [
     { snippet: 'file.hasTag("book")', doc: 'Notes tagged #book.' },
 ]
 
+const SOURCE_KINDS: Array<{ name: string; doc: string }> = [
+    { name: 'notes', doc: 'Every note in the vault.' },
+    { name: 'files', doc: 'Every file the sidebar lists.' },
+    { name: 'tasks', doc: 'Every checkbox task.' },
+    { name: 'links', doc: 'Broken links and notes nothing links to.' },
+]
+
 const GROUP_FIELDS: Array<{ name: string; doc: string }> = [
     { name: 'status', doc: 'Task status (todo / done / …).' },
     { name: 'priority', doc: 'Task priority.' },
@@ -229,6 +245,14 @@ export function querySource(): CompletionSource {
                 label: v,
                 type: 'enum',
                 info: VIEW_DOCS[v],
+            }))
+            return { from, options, validFor: /^[\w-]*$/ }
+        }
+        if (cls.kind === 'source') {
+            const options: Completion[] = SOURCE_KINDS.map(s => ({
+                label: s.name,
+                type: 'enum',
+                info: s.doc,
             }))
             return { from, options, validFor: /^[\w-]*$/ }
         }

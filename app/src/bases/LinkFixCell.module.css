@@ -1,0 +1,58 @@
+/* In a list row the sentence and its buttons share one line, the buttons at the right edge, so they
+   sit at one x down the list whatever the sentence length. Where a row is too narrow they drop to
+   the very next line. */
+.cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-6);
+  min-width: 0;
+}
+.sentence {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+/* A button is a control's height; the margins bring the pair back to one line of the text around it,
+   so a cell is as tall as its lines of text. The inset puts a dropped bracket's ink under the
+   sentence's first letter: a button's box starts at its ink (Button.module.css), while a letter's
+   ink starts about half a pixel inside its box. */
+.buttons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-block: calc((1lh - var(--h-control)) / 2);
+  margin-inline-start: 0.04em;
+}
+/* On a card the buttons always take the line under the sentence, so neighbouring cards read alike.
+   A card's face has a one-tile gutter on its left only, so the text starts a tile further in than
+   the card's right padding ends: the cell leaves the same tile on its right. */
+.card { display: block; padding-inline-end: var(--ascii-tile-w, 1ch); box-sizing: border-box; }
+.card .sentence { display: block; }
+/* A links table: every row takes the same one of two layouts, chosen by a width and never by the
+   row's own text. A sentence keeps one line up to three tenths of the pane, so one very long note
+   name cannot push `reason` out.
+
+   970px: measured on the default base with real rows (LinksBase.stories.tsx, LONG). On one line,
+   `name`, `link` and `fix` take 628px whatever the pane. `reason` has the rest, and an 88-character
+   reason needs three lines there at 956px and two from 966px, so from 970px the one-line layout
+   leaves no row taller than two lines. Below it the buttons go under the sentence, which gives
+   `reason` about 120px back. TableView.module.css switches its columns at the same width. */
+@container linkstable (width >= 970px) {
+  .cell { flex-wrap: nowrap; }
+  .sentence { flex: none; width: max-content; max-width: 30cqi; }
+  .buttons { margin-inline-start: auto; }
+}
+@container linkstable (width < 970px) {
+  .cell { display: block; }
+  .sentence { display: block; width: max-content; max-width: 30cqi; }
+}
+/* A table whose columns a person has dragged: the `fix` column's own width decides. 218px holds the
+   widest pair of buttons, the gap and half of the longest sentence measured above (116 + 12 + 90),
+   so one line never wraps that sentence past two. */
+@container linkcell (width >= 218px) { .cell { flex-wrap: nowrap; } }
+@container linkcell (width < 218px) {
+  .cell { display: block; }
+  .sentence { display: block; }
+}

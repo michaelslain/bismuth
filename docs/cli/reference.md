@@ -713,6 +713,12 @@ Full-text search and vault-wide find-and-replace. Both share three booleans: `--
 | `ask` | `<question> [--limit n] [--model <name>] [--json]` | Answers a question that spans many notes or a stretch of time from the digests, memory notes and vault notes it reaches, then prints `sources` and one `path:line  <passage>` row per passage the answer rests on. `--limit` caps the vault search hits (default `10`). See [summary layers](../vault/summary-layers.md). | optional |
 | `summary build` | `[--model <name> \| --fast] [--limit n] [--jobs n] [--if-built] [--json]` | Writes a one-sentence summary and its anchored points for every note whose text changed since its last summary, on the backend `chat.provider` picks. `--if-built` does nothing for a vault without summaries. | no |
 | `summary show` | `<path> [--json]` | Prints a note's summary and one `path:line  <point>` row per point; warns when the note changed since. | no |
+| `links list` | `[--ignored] [--json]` | Lists the broken links and lonely notes, one line each with its id, note, link and fix on offer. `--ignored` includes refused ones. | no |
+| `links suggest` | `[--limit n] [--if-shown] [--fast] [--json]` | Asks the backend `chat.provider` picks for a fix to each problem that has none. `--limit` counts problems sent. `--if-shown` does nothing unless a `links` base shows the problem. | no |
+| `links accept` | `<id> [--json]` | Applies the problem's suggested fix after checking the result; fails when the note changed. | no |
+| `links ignore` | `<id> [--json]` | Refuses the fix: the problem leaves the list. | no |
+| `links restore` | `<id> [--json]` | Brings an ignored problem back. | no |
+| `links base` | `[--json]` | Prints the path of the vault's broken and lonely notes base, making it when there is none. | no |
 | `replace` | `<query> <replacement> [--scope <path>] [--no-snapshot] [--regex] [--case] [--word]` | Replaces across the vault, or in one note with `--scope`. Prints the result object. | no |
 
 Without `--regex`, the literal modes are mid-word and typo tolerant.

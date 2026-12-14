@@ -45,6 +45,7 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'new-note', label: 'New note', icon: 'FilePlus' },
     { id: 'new-folder', label: 'New folder', icon: 'FolderPlus' },
     { id: 'new-base', label: 'New base', icon: 'Database' },
+    { id: 'link-problems', label: 'broken and lonely notes', icon: 'Link' },
     { id: 'new-spreadsheet', label: 'New spreadsheet', icon: 'Table' },
     { id: 'new-drawing', label: 'New drawing', icon: 'PenTool' },
     { id: 'new-chat', label: 'New chat', icon: 'MessageSquare' },

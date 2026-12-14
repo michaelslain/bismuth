@@ -58,6 +58,8 @@ import { listMods, readModFile, recordFault } from './mods/modStore'
 import { FAULTS_FILE } from './mods/types'
 import { parse as parseYaml } from 'yaml'
 import { AppError } from './error'
+import { acceptLinkFix, linksBase, undoLinkFix } from './linkFix/service'
+import { LINK_FIXES_FILE, setIgnored } from './linkFix/store'
 import { normalizeStatusBar } from './statusBarItems'
 import { evaluateStatusBar, countTree } from './statusBarEval'
 import { DEFAULTS as SETTINGS_DEFAULTS } from './schema/settingsSchema'
@@ -202,6 +204,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return {
                     segments: await evaluateStatusBar(normalizeStatusBar(statusBar), {
                         root: vault,
+                        // no agents run here, so nothing is hidden from ai
+                        aiDeny: async () => [],
                         countFiles: async () => countTree(await access.listTree(vault)),
                         run: async () => ({ error: 'shell segments are desktop-only' }),
                         isTrusted: () => true,
@@ -271,6 +275,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return resolveSource(b.spec as SourceSpec, {
                     root: vault,
                     today: todayISO(),
+                    // no agents run here, so nothing is hidden from ai
+                    aiDeny: async () => [],
                 })
             case 'POST /search':
                 return searchVault(vault, b.query as string, b.opts, {
@@ -680,6 +686,39 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     'on-device text recognition needs the mac app',
                     503,
                 )
+            // ---- link fixes: edits to a saved note, checked before they are written ----
+            case 'POST /links/accept': {
+                if (typeof b.id !== 'string' || typeof b.path !== 'string' || typeof b.fix?.kind !== 'string')
+                    throw new AppError('EINVAL', 'id, path and fix are required', 400)
+                const r = await acceptLinkFix(vault, { id: b.id, path: b.path, fix: b.fix })
+                emit([r.undo.path])
+                return r
+            }
+            case 'POST /links/ignore':
+                if (typeof b.id !== 'string' || typeof b.ignored !== 'boolean')
+                    throw new AppError('EINVAL', 'id and ignored are required', 400)
+                await setIgnored(vault, b.id, b.ignored)
+                // the path is what makes an open `links` view refetch: a change with no paths does not
+                emit([LINK_FIXES_FILE])
+                return {}
+            case 'POST /links/undo': {
+                const u = b.undo
+                if (!u || typeof u.path !== 'string') throw new AppError('EINVAL', 'undo is not an undo', 400)
+                // a created note goes to the trash, which this backend has none of
+                await undoLinkFix(vault, u, {
+                    trash: async () => notSupported('POST /links/undo of a created note'),
+                })
+                emit([u.path])
+                return {}
+            }
+            case 'POST /links/base': {
+                const r = await linksBase(vault)
+                if (r.created) emit([r.path])
+                return r
+            }
+            case 'POST /links/suggest':
+                // no ai runs here; the app hides `suggest fixes` where none does
+                throw new AppError('AI_UNAVAILABLE', 'suggesting link fixes needs the desktop app', 503)
             case 'POST /move':
             case 'POST /delete':
             case 'POST /restore':

@@ -10,6 +10,8 @@ import { fileBasename } from '../pathUtils'
 import { pickRefPath, refToPath } from './sourceSpec'
 import { todayISO } from '../dates'
 import { BASE_EXT, baseNameOf, isBasePath } from './baseFile'
+import { buildLinkRows } from '../linkFix/rows'
+import type { DenyEntry } from '../visibility'
 
 export interface SourceCtx {
     root: string
@@ -25,6 +27,10 @@ export interface SourceCtx {
      *  (the caller may cache that); with `paths` for scoped extraction (never cached). Falls back
      *  to buildTaskRows(root, paths) when absent. */
     vaultTasks?: (paths?: string[]) => Promise<Row[]>
+    /** Optional provider for what no ai may read (the chat and daemon deny lists together). The
+     *  `links` source reads it to keep a fix from naming a hidden note; absent or throwing, a fix
+     *  that names another note is left off. */
+    aiDeny?: () => Promise<DenyEntry[]>
 }
 
 // Composed base files are re-parsed on every resolveBaseRows call along a composition
@@ -140,9 +146,14 @@ export async function resolveSource(
         return resolveBaseRows(await resolveRefPath(ctx.root, spec.ref), ctx)
     }
 
-    if (spec.kind === 'notes' || spec.kind === 'files') {
+    if (spec.kind === 'notes' || spec.kind === 'files' || spec.kind === 'links') {
         const notes = await (ctx.vaultRows?.() ?? buildVaultRows(ctx.root))
-        let rows = spec.kind === 'files' ? await buildFileRows(ctx.root, notes) : notes
+        let rows: Row[]
+        if (spec.kind === 'files') rows = await buildFileRows(ctx.root, notes)
+        else if (spec.kind === 'links') {
+            const deny = await ctx.aiDeny?.().catch(() => undefined)
+            rows = await buildLinkRows(ctx.root, { vaultRows: notes, deny })
+        } else rows = notes
         if (spec.from) {
             const scoped = await resolveBaseRows(await resolveRefPath(ctx.root, spec.from), ctx)
             const paths = new Set(scoped.map(r => r.file.path))

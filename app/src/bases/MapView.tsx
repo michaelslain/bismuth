@@ -11,7 +11,7 @@ import {
 import type { ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
 import { resolveProperty } from '../../../core/src/bases/query'
 import { titleOf } from './kanbanMeta'
-import { canWriteStoredRow, storedNote } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 import { settings } from '../settings'
 import { api } from '../api'
 import { pushToast, pushFailureToast } from '../ui/toastStore'
@@ -250,6 +250,7 @@ export function MapView(props: {
     // writes back by index — same split BaseView's storedTarget makes for task writes, and
     // the same reason: the write handle belongs to the ROW, not the view.
     const writeCoords = async (row: Row, lat: number, lng: number) => {
+        if (isProblemRow(row)) return
         const latField = writableFieldKey(latKey())
         const lngField = writableFieldKey(lngKey())
         if (!latField || !lngField) return
@@ -276,6 +277,7 @@ export function MapView(props: {
     }
 
     const removeCoords = async (row: Row) => {
+        if (isProblemRow(row)) return
         const latField = writableFieldKey(latKey())
         const lngField = writableFieldKey(lngKey())
         if (!latField || !lngField) return
@@ -299,6 +301,8 @@ export function MapView(props: {
             return `Pins can't be added: ${latKey()} / ${lngKey()} are computed, not note properties`
         if (!props.basePath)
             return "Pins can't be added: this map is not backed by a base file"
+        if (props.result.groups.some(g => g.rows.some(isProblemRow)))
+            return "Pins can't be added: these rows are problems, not notes"
         // Rows stored in ANOTHER base file (a `from:` source): a new pin would be written as a
         // note this source never selects — an orphan the map would never show.
         if (!props.ownsRows) {

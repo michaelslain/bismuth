@@ -56,6 +56,16 @@ export function isStoredPlaceholder(row: Row): boolean {
     return Number.isInteger(row.index) && row.index! < 0
 }
 
+/**
+ * Is this row a problem from the `links` source (a broken link or a lonely note) rather than a
+ * note? Its `file` is the REAL note the problem is in, so any write keyed off `row.file.path`
+ * (a property edit, a rename, a delete, a drag) would corrupt, move or trash that note. Every
+ * writer and every write affordance asks this first and does nothing.
+ */
+export function isProblemRow(row: Row): boolean {
+    return row.linkFix !== undefined
+}
+
 /** A stored task row's `note`. Every key is whatever the user wrote in the base file. */
 export type StoredTask = Record<string, unknown>
 

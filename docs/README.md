@@ -58,6 +58,7 @@ bun run build:app
 - [OCR for PDFs](vault/ocr.md) — make a scanned PDF's text selectable, with `bismuth ocr`
 - [Transcribe pages and handwritten scans](vault/transcription.md) — turn a book's page images, handwritten scans and scanned PDFs into text in their companion notes, with math as LaTeX, with `bismuth transcribe`
 - [Wikilinks and tags](vault/wikilinks-tags.md) — `[[links]]` matched by file name, `#tags`, and how each resolves
+- [Broken and lonely notes](vault/broken-links.md) — the base of links that lead nowhere and unlinked notes, its suggested fixes, accept, refuse and undo, `bismuth links`
 - [Attachments and embeds](vault/attachments.md) — `![[file]]` and `![](url)` embeds, sizing, and where pasted files go
 
 **The editor**

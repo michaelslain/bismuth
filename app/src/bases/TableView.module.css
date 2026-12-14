@@ -38,6 +38,15 @@
   vertical-align: middle;
   min-width: 0;
 }
+/* A `links` base's cells (name, link, fix, reason) are sentences, so they wrap at word breaks inside
+   the pane instead of running past it; break-word keeps a column's smallest width at its longest word. */
+.cellWrap, .cellWrap .clip { white-space: normal; overflow-wrap: break-word; text-overflow: clip; }
+/* A `links` table with no stored column widths keeps the browser's auto layout (TableView.tsx), so
+   its columns follow the pane: the frame is the container whose width picks between LinkFixCell's
+   two layouts. Once a person drags a column, the `fix` cell's own width decides instead, through a
+   container on the cell (a fixed table's columns do not depend on what is in them). */
+.linksAuto { container: linkstable / inline-size; }
+.linksFixed .clip { container: linkcell / inline-size; }
 .clip {
   /* the inset: ~1ch from the `|` centre across, and the rest of the row split evenly above and
      below the text line — so the text sits the same short distance from all four lines, and the
@@ -46,6 +55,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+}
+/* The one-line layout of a links table (LinkFixCell.module.css says how the width was measured, and
+   switches at the same one). A column of words is as wide as its longest value, up to a fifth of
+   the pane, where that value wraps; `reason` wraps in all that is left. */
+@container linkstable (width >= 970px) {
+  .cellWords .clip { box-sizing: border-box; width: max-content; max-width: 20cqi; }
+  .cellRest { width: 100%; }
 }
 /* HOVER RULING (see ListView.module.css): the wash paints only on a row whose cells can be edited
    in place — `.rowActionable`, set from `rowEditable` in TableView.tsx. A read-only table's rows

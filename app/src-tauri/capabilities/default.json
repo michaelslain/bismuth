@@ -18,9 +18,10 @@
     "fs:allow-stat",
     "fs:allow-rename",
     "fs:allow-remove",
+    "fs:allow-mkdir",
     {
       "identifier": "fs:scope",
-      "allow": [{ "path": "$HOME/**" }, { "path": "/Volumes/**" }]
+      "allow": [{ "path": "$HOME/**" }, { "path": "/Volumes/**" }, { "path": "$HOME/**/.daemon" }, { "path": "$HOME/**/.daemon/link-fixes.jsonl*" }]
     },
     {
       "identifier": "shell:allow-execute",

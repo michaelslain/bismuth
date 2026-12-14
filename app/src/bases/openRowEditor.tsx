@@ -10,7 +10,7 @@
 // deleteCard for the originals this mirrors.
 import type { Row, BaseConfig, ViewConfig } from '../../../core/src/bases/types'
 import { CardEditModal } from './CardEditModal'
-import { canWriteStoredRow, isStoredPlaceholder } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, isStoredPlaceholder } from './taskWrite'
 import { storedTitleColumn, metaColumns, writableKey } from './kanbanMeta'
 import { commitRename, commitMeta, commitDelete } from './rowWrites'
 import { mountModal } from '../ui/mountModal'
@@ -54,6 +54,7 @@ export function openRowEditor(opts: {
     siblingValues?: (id: string) => unknown[]
 }): void {
     const { row, config, view, onChanged, focusTarget, columns, siblingValues } = opts
+    if (isProblemRow(row)) return // the editor would rename, retag and delete the real note
     if (isStoredPlaceholder(row) || typeof row.note.line === 'number') return
     const owned = canWriteStoredRow(row)
     const titleCol = owned ? storedTitleColumn(view.order ?? []) : 'file.name'

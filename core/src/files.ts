@@ -1,12 +1,17 @@
-import { join, dirname, resolve, sep } from 'node:path'
+import { join, dirname, basename, resolve, sep } from 'node:path'
 import {
     mkdirSync,
+    renameSync,
     existsSync,
     writeFileSync,
     statSync,
     rmSync,
     realpathSync,
     chmodSync,
+    unlinkSync,
+    utimesSync,
+    linkSync,
+    readFileSync,
     constants,
 } from 'node:fs'
 import { open, readdir, rm, stat } from 'node:fs/promises'
@@ -455,6 +460,133 @@ export async function writeBinaryAtomic(
     await writeFileAtomic(full, bytes, mode === undefined ? { sync: true } : { mode, sync: true })
     // the create mode is masked by the umask; the exact mode of the replaced file is put back
     if (mode !== undefined) chmodSync(full, mode)
+}
+
+const LOCK_STALE_MS = 10_000
+const LOCK_WAIT_MS = 15_000
+const LOCK_POLL_MS = 20
+
+/** A lock whose holder is taken for dead: last touched over 10 s ago, or dated over 10 s ahead (the
+ *  clock was set back since). Throws when the file is gone. */
+const lockIsStale = (path: string): boolean => Math.abs(Date.now() - statSync(path).mtimeMs) > LOCK_STALE_MS
+
+/** Deletes the lock at `path` only when `mine` holds for the very file removed: it is renamed to a
+ *  unique name first, which one process alone can do, and checked there. A file that fails the check
+ *  (another process swapped in a new lock since the caller looked) is put back, unless a third has
+ *  locked in between. Returns whether a lock was deleted. */
+function removeLock(path: string, mine: (aside: string) => boolean): boolean {
+    const aside = `${path}.${crypto.randomUUID()}`
+    try {
+        renameSync(path, aside)
+    } catch {
+        return false // released or taken over meanwhile
+    }
+    const ok = mine(aside)
+    if (!ok) {
+        try {
+            linkSync(aside, path)
+        } catch {
+            /* a third process holds the lock now: the displaced holder's stillHeld says so */
+        }
+    }
+    try {
+        unlinkSync(aside)
+    } catch {
+        /* a leftover under a name nobody looks for */
+    }
+    return ok
+}
+
+/** Removes the stale lock at `path`; false when it is not stale, or another process is doing this.
+ *  Waiters meet a stale lock together, so one at a time may remove it, under a guard file, and looks
+ *  again once it has the guard: a lock a faster waiter just took is fresh and stays. */
+function takeOverLock(path: string, beforeRemove?: () => void): boolean {
+    const guard = `${path}.takeover`
+    try {
+        writeFileSync(guard, '', { flag: 'wx' })
+    } catch {
+        try {
+            // left by a process that died holding it
+            if (lockIsStale(guard)) removeLock(guard, lockIsStale)
+        } catch {
+            /* gone meanwhile */
+        }
+        return false
+    }
+    try {
+        if (!lockIsStale(path)) return false
+        beforeRemove?.()
+        return removeLock(path, lockIsStale)
+    } catch {
+        return false // released meanwhile
+    } finally {
+        rmSync(guard, { force: true })
+    }
+}
+
+/** Runs `fn` while holding an exclusive lock on `rel`, shared by every process on the machine. The
+ *  lock is a dot-prefixed sibling (`.daemon/.link-fixes.jsonl.lock`) so the watcher, the sidebar and
+ *  the backup never see it. Retries every 20 ms; a stale lock (`lockIsStale`) is taken over; one that
+ *  stays held for 15 s rejects, and `fn` never runs without it.
+ *
+ *  A holder that stalls past the stale time (the laptop slept) loses the lock while `fn` runs, so `fn`
+ *  calls `stillHeld()` right before it writes and writes nothing on false. A true answer also renews
+ *  the lock for another 10 s. What stays open: a write that itself stalls over 10 s after that check;
+ *  and a stalled holder waking in the very instant its lock is removed, while a third process locks
+ *  between the rename and the put-back in `removeLock`.
+ *
+ *  `beforeTakeover` is a test seam: it runs between judging a lock stale and removing it. */
+export async function withFileLock<T>(
+    root: string,
+    rel: string,
+    fn: (stillHeld: () => boolean) => Promise<T>,
+    beforeTakeover?: () => void,
+): Promise<T> {
+    const target = resolveInVault(root, rel)
+    const path = join(dirname(target), `.${basename(target)}.lock`)
+    mkdirSync(dirname(path), { recursive: true })
+    const token = `${process.pid} ${crypto.randomUUID()}`
+    const deadline = Date.now() + LOCK_WAIT_MS
+    for (;;) {
+        try {
+            writeFileSync(path, token, { flag: 'wx' })
+            break
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+        }
+        let stale = false
+        try {
+            stale = lockIsStale(path)
+        } catch {
+            /* released or taken over meanwhile: try again */
+        }
+        if (stale && takeOverLock(path, beforeTakeover)) continue
+        if (Date.now() > deadline) throw createError('FILE_LOCKED', `${rel} is busy: another process holds its lock`, 503)
+        await new Promise(r => setTimeout(r, LOCK_POLL_MS))
+    }
+    const isOurs = (file: string): boolean => {
+        try {
+            return readFileSync(file, 'utf8') === token
+        } catch {
+            return false // gone
+        }
+    }
+    const stillHeld = (): boolean => {
+        if (!isOurs(path)) return false
+        try {
+            const now = new Date()
+            utimesSync(path, now, now)
+        } catch {
+            return false
+        }
+        // read again: the lock may have been taken between the first read and the renewal
+        return isOurs(path)
+    }
+    try {
+        return await fn(stillHeld)
+    } finally {
+        if (isOurs(path)) removeLock(path, isOurs)
+    }
 }
 
 /** Create a vault-relative file, whole or not at all; false when there is one already. */

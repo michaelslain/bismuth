@@ -2,6 +2,7 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
+import { linkProblemId } from '../src/linkFix/problems'
 import { makeVault } from './helpers'
 import { tempDir } from './tempDirs'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
@@ -75,6 +76,23 @@ test('a text segment renders the note count', async () => {
             expect(segments[0].text).toBe('n: 3')
             // .settings is vault config, not a file
             expect(segments[1].text).toBe('f: 3')
+        },
+    )
+})
+
+test('a count over a links base, filtered on the reason, sees the stored reasons', async () => {
+    const fixes = `${JSON.stringify({ id: linkProblemId('a.md', 'Nope'), fix: { kind: 'unlink' }, reason: 'plain words', by: 'ai' })}\n`
+    await withServer(
+        {
+            'a.md': 'one [[Nope]]',
+            'b.md': '[[a]]',
+            '.daemon/link-fixes.jsonl': fixes,
+            'Problems.base.jsonl': '{"type":"base","view":"table","source":"links"}\n',
+            '.settings': 'statusBar:\n  - query:\n      source: base\n      ref: "[[Problems]]"\n      where: note.reason == "plain words"\n',
+        },
+        async base => {
+            const { segments } = (await (await getBar(base)).json()) as { segments: Array<{ text: string }> }
+            expect(segments[0].text).toBe('1')
         },
     )
 })

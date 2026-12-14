@@ -27,6 +27,8 @@ import TaskCheck from './TaskCheck'
 import { settings } from '../settings'
 import QueryEmpty from './QueryEmpty'
 import { canWriteStoredRow, isStoredPlaceholder } from './taskWrite'
+import { linksEmptyText } from './linkFixActions'
+import { isLinkColumn } from '../../../core/src/linkFix/columns'
 import { commitMeta } from './rowWrites'
 import { useRowEditor } from './useRowEditor'
 import { writableKey } from './kanbanMeta'
@@ -90,6 +92,7 @@ export function TableView(props: {
     onChange?: () => void
 }) {
     const cols = (): string[] => props.result.columns
+    const isLinks = () => props.config.source?.kind === 'links'
     const isTasks = () => props.mode === 'tasks'
     /** The `due` column, by the same bare-name rule `isStatusColumn` uses for `status`. */
     const isDueColumn = (id: string) => bareName(id) === 'due'
@@ -120,7 +123,9 @@ export function TableView(props: {
         return m
     })
     const editable = () => !!props.basePath
-    const rowEditable = (row: Row) => editable() && !isStoredPlaceholder(row)
+    // A problem row (broken and lonely notes) is read-only: its cells are not the note's properties.
+    const rowEditable = (row: Row) =>
+        editable() && !isStoredPlaceholder(row) && row.linkFix === undefined
     // A cell is edited in place when its row can be written and its column is a real property
     // (not file.* / formula.*). A task LINE's fields are not frontmatter — those rows edit through
     // the task editor instead, so their cells stay read-only here.
@@ -177,7 +182,7 @@ export function TableView(props: {
         siblingValues: arraySiblingsFor,
     })
     function onRowContextMenu(e: MouseEvent, row: Row): void {
-        if (!editable() || !rowEditor.editable(row)) return
+        if (!editable() || row.linkFix || !rowEditor.editable(row)) return
         e.preventDefault()
         e.stopPropagation()
         rowEditor.open(row)
@@ -263,8 +268,11 @@ export function TableView(props: {
         )
         const startX = e.clientX
         const startW = seed[col] ?? ths[idx]?.offsetWidth ?? 120
+        const before = w()
+        let moved = false
         setW(seed)
-        const onMove = (ev: PointerEvent) =>
+        const onMove = (ev: PointerEvent) => {
+            if (ev.clientX !== startX) moved = true
             setW(
                 resizedWidths(
                     seed,
@@ -275,12 +283,18 @@ export function TableView(props: {
                     settings.ui.tableMinColWidth,
                 ),
             )
+        }
         const onUp = () => {
             window.removeEventListener('pointermove', onMove)
             window.removeEventListener('pointerup', onUp)
             document.body.style.userSelect = ''
             document.body.style.cursor = ''
             setResizing(null)
+            // A press on a links table's column edge with no drag must not pin its fluid layout.
+            if (isLinks() && !moved) {
+                setW(before)
+                return
+            }
             props.onWidthsChange?.(w())
         }
         window.addEventListener('pointermove', onMove)
@@ -314,6 +328,9 @@ export function TableView(props: {
     // as a block, and columns before it stay exactly put.
     const totalWidth = (): number | null => {
         if (!mounted() || cols().length === 0) return null
+        // A links base's cells never open an editor, so there is nothing to pin its columns
+        // against: they follow the pane until a person drags one.
+        if (isLinks() && Object.keys(w()).length === 0) return null
         let sum = 0
         for (const c of cols())
             sum += colWidth(c) ?? settings.ui.tableMinColWidth
@@ -342,7 +359,13 @@ export function TableView(props: {
     const summed = createMemo(hasSummary)
 
     return (
-        <div class={styles.frame}>
+        <div
+            classList={{
+                [styles.frame]: true,
+                [styles.linksAuto]: isLinks() && !fixed(),
+                [styles.linksFixed]: isLinks() && fixed(),
+            }}
+        >
             <table class={styles.table} style={tableStyle()}>
                 <Show when={fixed()}>
                     <colgroup>
@@ -447,6 +470,14 @@ export function TableView(props: {
                                                                 <td
                                                                     classList={{
                                                                         [styles.cell]: true,
+                                                                        [styles.cellWrap]: isLinks(),
+                                                                        [styles.cellWords]:
+                                                                            isLinks() &&
+                                                                            !isLinkColumn(c, 'fix') &&
+                                                                            !isLinkColumn(c, 'reason'),
+                                                                        [styles.cellRest]:
+                                                                            isLinks() &&
+                                                                            isLinkColumn(c, 'reason'),
                                                                         [styles.cellMuted]:
                                                                             muted &&
                                                                             !check(),
@@ -520,7 +551,9 @@ export function TableView(props: {
                 still legible, and the table's own mount-time width seeding never has to wait
                 for a first row. */}
             <Show when={allRows().length === 0}>
-                <QueryEmpty flush class={styles.emptyRow} />
+                <QueryEmpty flush class={styles.emptyRow}>
+                    {linksEmptyText(props.config)}
+                </QueryEmpty>
             </Show>
         </div>
     )

@@ -196,6 +196,10 @@ describe('decideCliGate', () => {
             true,
         )
     })
+    test('`links` is filtered: its commands drop restricted notes themselves', () => {
+        for (const sub of ['list', 'accept', 'ignore', 'restore', 'base', 'suggest']) expect(commandTier(['links', sub])).toBe('filtered')
+    })
+
     test('the filtered groups are allowed when no argv path is restricted — they filter their own output', () => {
         for (const cmd of [
             'tree',

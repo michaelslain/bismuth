@@ -2,7 +2,7 @@ import type { SourceSpec } from './types'
 import { BASE_EXT, isBasePath } from './baseFile'
 import { pickByBase } from '../linkTarget'
 
-const KINDS = ['base', 'notes', 'files', 'tasks'] as const
+const KINDS = ['base', 'notes', 'files', 'tasks', 'links'] as const
 
 /**
  * Coerce a frontmatter `source` value (string OR object) plus the surrounding
@@ -14,6 +14,7 @@ const KINDS = ['base', 'notes', 'files', 'tasks'] as const
  *   source: files    (+ where/from)        -> { kind: "files", ... }
  *   source: tasks    (+ from: [[X]])       -> { kind: "tasks", from }
  *   source: base     (+ ref: [[X]])        -> { kind: "base", ref }
+ *   source: links    (+ where/from)        -> { kind: "links", ... }
  *   source: { kind: tasks, from: "[[X]]" } -> passthrough
  *
  * Returns undefined when unrecognized; callers apply their own default.
@@ -36,7 +37,7 @@ export function normalizeSource(
         }) as SourceSpec
     }
     if (typeof raw === 'string') {
-        const m = raw.trim().match(/^(base|notes|files|tasks)(?:\s+where\s+(.+))?$/i)
+        const m = raw.trim().match(/^(base|notes|files|tasks|links)(?:\s+where\s+(.+))?$/i)
         if (!m) return undefined
         const kind = m[1].toLowerCase() as SourceSpec['kind']
         return prune({

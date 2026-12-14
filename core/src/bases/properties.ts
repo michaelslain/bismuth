@@ -14,7 +14,7 @@ import { validateValue } from '../schema/validate'
 import { parseList } from '../schema/coerce'
 
 /** Strip the writable `note.` namespace; other namespaces are handled by callers. */
-function bareName(name: string): string {
+export function bareName(name: string): string {
     return name.startsWith('note.') ? name.slice(5) : name
 }
 

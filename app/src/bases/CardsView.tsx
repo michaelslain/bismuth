@@ -13,6 +13,7 @@ import { autoGroupColor, claimedSlots } from './groupHue'
 import { useRowEditor } from './useRowEditor'
 import GroupHeader from '../ui/GroupHeader'
 import QueryEmpty from './QueryEmpty'
+import { linksEmptyText } from './linkFixActions'
 import { isActivateKey } from '../ui/widgetKeys'
 import { titleOf } from './kanbanMeta'
 import styles from './CardsView.module.css'
@@ -68,7 +69,8 @@ export function CardsView(props: {
     })
     // `editable` also refuses a task-line row (its `file` is the containing NOTE, so the shared
     // editor would rename/trash the whole file) and a pending placeholder.
-    const rowEditable = (row: Row) => !!props.basePath && editor.editable(row)
+    const rowEditable = (row: Row) =>
+        !!props.basePath && row.linkFix === undefined && editor.editable(row)
     const empty = () => props.result.groups.every(g => g.rows.length === 0)
 
     // Cover image config: which property holds the cover, plus fit/aspect-ratio.
@@ -145,7 +147,7 @@ export function CardsView(props: {
         <Show
             when={!empty()}
             fallback={
-                <QueryEmpty />
+                <QueryEmpty>{linksEmptyText(props.config)}</QueryEmpty>
             }
         >
             <div class={styles.cards}>

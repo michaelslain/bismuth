@@ -14,6 +14,7 @@ import { flag, bool, positionals, requireVault, fail, out } from '../args'
 import { todayISO } from '../../../core/src/dates'
 import { readNote } from '../../../core/src/files'
 import { resolveSource } from '../../../core/src/bases/source'
+import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { parseDocOrEmpty } from '../../../core/src/drawing/model'
 import { renderDrawFile } from './draw'
 import {
@@ -163,7 +164,11 @@ async function run(args: string[]): Promise<void> {
     const deps: ExportDeps = {
         read: p => readNote(vault, p),
         resolveRows: spec =>
-            resolveSource(spec, { root: vault, today: todayISO() }),
+            resolveSource(spec, {
+                root: vault,
+                today: todayISO(),
+                aiDeny: () => aiDenyEntries(vault),
+            }),
         // Headless: drives real Chrome over CDP (core/src/render/htmlRaster.ts) against the
         // exact HTML the browser exporter itself produces — no running Bismuth, no fidelity
         // gap against the app's own export.

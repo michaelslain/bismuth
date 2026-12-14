@@ -7,7 +7,7 @@
 //   2. Overdue: an unfinished task whose placed day is before today renders on TODAY,
 //      carrying how many days late it is. A resolved task always stays on its own day.
 import type { Row } from '../../../core/src/bases/types'
-import { canWriteStoredRow } from '../bases/taskWrite'
+import { canWriteStoredRow, isProblemRow } from '../bases/taskWrite'
 import type { TaskRowRef } from './taskDrag'
 import { taskCategoryName } from './taskCategory'
 
@@ -101,6 +101,7 @@ export function isTaskLine(task: PlacedTask): boolean {
 export function taskRowRef(task: PlacedTask): TaskRowRef | null {
     if (task.field === undefined) return null
     const { row, field } = task
+    if (isProblemRow(row)) return null
     if (typeof row.note.line === 'number') return { path: row.file.path, field, line: row.note.line }
     if (canWriteStoredRow(row)) return { path: row.file.path, field, index: row.index! }
     return null
@@ -111,6 +112,7 @@ export function taskRowRef(task: PlacedTask): TaskRowRef | null {
  *  so a self-owned base's rows are no longer read-only from the grid (see docs/bases/views/
  *  calendar.md's tasks-register section — that limitation is gone). */
 export function isWritableTask(task: PlacedTask): boolean {
+    if (isProblemRow(task.row)) return false
     return isTaskLine(task) || canWriteStoredRow(task.row)
 }
 

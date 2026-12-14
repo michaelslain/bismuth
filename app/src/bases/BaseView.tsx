@@ -11,6 +11,7 @@ import {
     Match,
 } from 'solid-js'
 import { api, apiBase } from '../api'
+import { isProblemRow } from './taskWrite'
 import { loadPreviewView, persistPreviewViewFor, savePreviewView } from '../preview/previewViewMemory'
 import { serverVersion, lastChange } from '../serverVersion'
 import { changeAffectsView, type ViewDeps } from './changeRelevance'
@@ -63,6 +64,7 @@ import { FlashcardsView } from './FlashcardsView'
 import BookView from './BookView'
 import { BaseSettings } from './BaseSettings'
 import AddRowAction from './AddRowAction'
+import SuggestFixes from './SuggestFixes'
 import BaseSourceEditor from './BaseSourceEditor'
 import BaseViewActions from './BaseViewActions'
 import ViewRenderer from './ViewRenderer'
@@ -541,6 +543,13 @@ export function BaseView(props: {
         return reconcileViewResult(prev ?? undefined, next)
     }, null)
 
+    // A base of problem rows (broken and lonely notes): its source says so, and so does any row
+    // carrying a `linkFix`, so the bar's controls follow the rows they act on.
+    const linksBase = createMemo(
+        () =>
+            data()?.config.source?.kind === 'links' ||
+            (result()?.groups.some(g => g.rows.some(r => r.linkFix)) ?? false),
+    )
     const editPath = () => data()?.basePath
     /** True when the base declares NO `source:`, which is `source.ts`'s own test for "this
      *  base owns its rows in its own inline table". Hoisted out of `viewSlots()` because the
@@ -696,6 +705,7 @@ export function BaseView(props: {
         const res = result()
         if (!path || !view || !res) return undefined
         const rowsAll = res.groups.flatMap(g => g.rows)
+        if (rowsAll.some(isProblemRow)) return undefined
         const chart = buildChartData(rowsAll, { ...view, bin: 'day' })
         if (!chart.isDate || !chart.x) return undefined
         const xKey = chart.x
@@ -827,7 +837,14 @@ export function BaseView(props: {
                                     )
                                 }
                             />
-                            <Show when={data()}>
+                            {/* A problem row is not a note to add: a `links` base has no [+]. */}
+                            <Show when={result() && linksBase()}>
+                                <SuggestFixes
+                                    rows={result()!.groups.flatMap(g => g.rows)}
+                                    onTurn={revalidateAfterWrite}
+                                />
+                            </Show>
+                            <Show when={!linksBase() && data()}>
                                 {d => (
                                     <AddRowAction
                                         basePath={d().basePath}

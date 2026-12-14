@@ -21,6 +21,8 @@ export interface CommandHandlers {
     newNote: () => void
     newFolder: () => void
     newBase: () => void
+    /** Open the vault's broken-and-lonely-notes base. Optional: a surface without one skips the command. */
+    openLinkProblems?: () => void | Promise<void>
     newSpreadsheet: () => void
     newDrawing: () => void | Promise<void>
     // The "+" create chooser. Receives the triggering click (when run from a toolbar
@@ -167,6 +169,7 @@ export function bindCommands(
         'new-note': h.newNote,
         'new-folder': h.newFolder,
         'new-base': h.newBase,
+        'link-problems': h.openLinkProblems,
         'new-spreadsheet': h.newSpreadsheet,
         'new-drawing': h.newDrawing,
         'new-chat': h.newChat,

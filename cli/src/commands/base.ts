@@ -73,6 +73,7 @@ import {
     buildHeatmapWeeks,
 } from '../../../core/src/bases/chart'
 import { metricResults } from '../../../core/src/bases/metrics'
+import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 
 import {
     validateBaseText,
@@ -264,6 +265,7 @@ export const commands: CommandMap = {
                       await resolveBaseRows(path, {
                           root: vault,
                           today: todayISO(),
+                          aiDeny: () => aiDenyEntries(vault),
                       }),
                       entries,
                       r => r.file.path,
@@ -299,8 +301,8 @@ export const commands: CommandMap = {
 
     rows: {
         summary:
-            'Resolve a source (base | notes | files | tasks) to rows, following composition',
-        usage: "[--of '[[Base]]' | --where EXPR | --files [EXPR] | --tasks DSL]",
+            'Resolve a source (base | notes | files | tasks | links) to rows, following composition',
+        usage: "[--of '[[Base]]' | --where EXPR | --files [EXPR] | --tasks DSL | --links [--where EXPR]]",
         run: async args => {
             const vault = requireVault(args)
             const of = flag(args, 'of')
@@ -312,12 +314,16 @@ export const commands: CommandMap = {
                 ? filesArg && !filesArg.startsWith('--') ? filesArg : ''
                 : undefined
 
+            // `--links` lists the link problems (broken links, lonely notes); `--where` filters them.
+            const links = bool(args, 'links')
+
             // Construct a SourceSpec from exactly one selector. `--of` composes another base;
             // `--tasks` runs a task DSL (its value is the where-expression); `--files` lists every
             // vault file (notes and attachments), its value an optional where-expression;
             // `--where` filters vault notes. With no selector, default to all vault notes.
             let spec: SourceSpec
             if (of !== undefined) spec = { kind: 'base', ref: of }
+            else if (links) spec = { kind: 'links', where }
             else if (files !== undefined)
                 spec = { kind: 'files', where: files || undefined }
             else if (tasks !== undefined)
@@ -335,6 +341,7 @@ export const commands: CommandMap = {
                 await resolveSource(spec, {
                     root: vault,
                     today: todayISO(),
+                    aiDeny: () => aiDenyEntries(vault),
                 }),
                 entries,
                 r => r.file.path,

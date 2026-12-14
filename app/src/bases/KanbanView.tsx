@@ -47,6 +47,7 @@ import { GROUP_PALETTE, autoGroupColor, claimedSlots } from './groupHue'
 import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import Callout from '../ui/Callout'
 import QueryEmpty from './QueryEmpty'
+import { linksEmptyText } from './linkFixActions'
 import InlineCode from '../ui/InlineCode'
 import styles from './KanbanView.module.css'
 
@@ -87,7 +88,10 @@ export function KanbanView(props: {
     const isTasks = () => props.mode === 'tasks'
     // Editing (rename / reorder / colors / add) only works against a real base
     // file to persist into. Embedded ```query kanbans stay read-only.
-    const editable = () => !!props.basePath
+    // A `links` board's columns are computed (`broken link`, `lonely note`) and its cards are
+    // problems, so nothing on it renames, deletes, adds or drags.
+    const isLinksBoard = () => props.config.source?.kind === 'links'
+    const editable = () => !!props.basePath && !isLinksBoard()
     // Adding a card also needs a WRITABLE groupBy: we can only place a new card in the clicked
     // column by writing that column's value onto the note. A file./formula./this. groupBy has no
     // writable target, so the composer is hidden rather than silently creating a mis-placed card.
@@ -643,7 +647,7 @@ export function KanbanView(props: {
                 {/* No columns at all (no rows, none pinned): say so in the one empty line, rather than
                     painting a blank lane. A writable board still gets its add-column ghost after it. */}
                 <Show when={columnKeys().length === 0}>
-                    <QueryEmpty flush />
+                    <QueryEmpty flush>{linksEmptyText(props.config)}</QueryEmpty>
                 </Show>
                 {/* Columns are keyed by their group KEY (a stable string), so a header reorder MOVES the
                     column DOM (FLIP-animated via data-kbcol) rather than re-rendering every column's

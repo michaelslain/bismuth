@@ -99,6 +99,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `new-note` | New note | `FilePlus` |  |
 | `new-folder` | New folder | `FolderPlus` |  |
 | `new-base` | New base | `Database` |  |
+| `link-problems` | broken and lonely notes | `Link` |  |
 | `new-spreadsheet` | New spreadsheet | `Table` |  |
 | `new-drawing` | New drawing | `PenTool` |  |
 | `new-chat` | New chat | `MessageSquare` |  |

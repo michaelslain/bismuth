@@ -28,6 +28,7 @@ import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
 import { listTree } from '../../../core/src/files'
 import { normalizeStatusBar } from '../../../core/src/statusBarItems'
 import { evaluateStatusBar, countTree } from '../../../core/src/statusBarEval'
+import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { createStatusRunner } from '../../../core/src/statusBarRun'
 import { isCommandTrusted } from '../../../core/src/statusBarTrust'
 
@@ -132,6 +133,7 @@ export const commands: CommandMap = {
             const items = normalizeStatusBar(settings?.data.statusBar)
             const segments = await evaluateStatusBar(items, {
                 root: vault,
+                aiDeny: () => aiDenyEntries(vault),
                 countFiles: async () => countTree(await listTree(vault)),
                 run: createStatusRunner({ vault }),
                 isTrusted: command => isCommandTrusted(vault, command),

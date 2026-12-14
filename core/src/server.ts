@@ -48,6 +48,7 @@ import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
 import { default as agentsRoutes } from './routes/agents'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
+import linksMutatingRoutes from './routes/links'
 import { default as transcribeRoutes, transcribeMutatingRoutes } from './routes/transcribe'
 import { registerAiTranscriber } from './transcribe'
 import { default as daemonRoutes, daemonMutatingRoutes } from './routes/daemon'
@@ -518,6 +519,7 @@ export function createServer(cfg: CoreConfig) {
         ...transcribeMutatingRoutes(ctx),
         ...daemonMutatingRoutes(ctx),
         ...gcalMutatingRoutes(ctx),
+        ...linksMutatingRoutes(ctx),
         ...modsMutatingRoutes(ctx),
         ...settingsMutatingRoutes(ctx),
         ...tasksMutatingRoutes(ctx),

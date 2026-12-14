@@ -27,6 +27,8 @@ import type {
  *  one note collide harmlessly: reconcileRows matches them positionally and rowsEqual still
  *  gates reuse, so an ambiguous key can't reuse a wrong row. Non-task rows stay keyed by path. */
 export function rowKey(row: Row): string {
+    // Problem rows share their note's path: the problem is the identity.
+    if (row.linkFix) return `${row.file.path}::${row.linkFix.id}`
     const note = row.note as
         { line?: unknown; description?: unknown } | undefined
     if (note && typeof note.line === 'number') {
@@ -102,7 +104,11 @@ export function rowsEqual(a: Row, b: Row): boolean {
             JSON.stringify(fileIdentity(b.file)) &&
         JSON.stringify(noteIdentity(a.note)) ===
             JSON.stringify(noteIdentity(b.note)) &&
-        JSON.stringify(a.formula) === JSON.stringify(b.formula)
+        JSON.stringify(a.formula) === JSON.stringify(b.formula) &&
+        // A problem row's flags (`tried`, `noAi`, a fix, `ignored`) are what it shows and what
+        // `suggest fixes` reads, so a change there must give the row a fresh identity.
+        (a.linkFix === b.linkFix ||
+            JSON.stringify(a.linkFix) === JSON.stringify(b.linkFix))
     )
 }
 
