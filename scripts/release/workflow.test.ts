@@ -151,7 +151,7 @@ describe('release.yml', () => {
         expect(steps[at('Mac signature check')]!.run).toContain('codesign --verify --deep --strict')
     })
     test('a pin without its version comment is caught', () => {
-        expect(violations(mutate('oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0\n        with:\n          bun-version: 1.4.0\n\n      - name: Linux packages', 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: 1.4.0\n\n      - name: Linux packages')).some(x => x.includes('no version comment'))).toBe(true)
+        expect(violations(mutate('oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0\n        with:\n          bun-version: 1.4.5\n\n      - name: Linux packages', 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: 1.4.5\n\n      - name: Linux packages')).some(x => x.includes('no version comment'))).toBe(true)
     })
     test('the key in another job is caught', () => {
         const v = violations(mutate('BISMUTH_RELEASE_VERSION: ${{ steps.version.outputs.version }}', 'BISMUTH_RELEASE_VERSION: ${{ steps.version.outputs.version }}\n          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'))
