@@ -100,69 +100,80 @@ export function DaemonSetupModal(props: { onClose: () => void }) {
         >
             <ModalHeader title="set up daemon" onClose={props.onClose} />
             <ModalBody>
-                <Text size="ui" tone="faint">
-                    the daemon runs crons and the persistent bot session in the
-                    background — <strong>set up</strong> is idempotent (it
-                    registers the background service for the daemon binary
-                    bundled with this app; if already installed, it adopts the
-                    existing install without changing anything) and{' '}
-                    <strong>update</strong> re-registers that service (the
-                    daemon binary itself updates with the app, not here)
-                </Text>
-                <Show when={busy()}>
-                    <Text size="ui" tone="faint">
-                        {busy()}
-                    </Text>
-                </Show>
                 <Show
-                    when={!loading()}
+                    when={!status()?.unavailable}
                     fallback={
                         <Text size="ui" tone="faint">
-                            loading daemon status…
+                            {status()!.unavailable}
                         </Text>
                     }
                 >
-                    <SettingsGrid>
-                        <SettingsField label="installed">
-                            <Text as="span" size="ui">
-                                {yn(status()?.installed)}
+                    <Text size="ui" tone="faint">
+                        the daemon runs crons and the persistent bot session in the
+                        background — <strong>set up</strong> is idempotent (it
+                        registers the background service for the daemon binary
+                        bundled with this app; if already installed, it adopts the
+                        existing install without changing anything) and{' '}
+                        <strong>update</strong> re-registers that service (the
+                        daemon binary itself updates with the app, not here)
+                    </Text>
+                    <Show when={busy()}>
+                        <Text size="ui" tone="faint">
+                            {busy()}
+                        </Text>
+                    </Show>
+                    <Show
+                        when={!loading()}
+                        fallback={
+                            <Text size="ui" tone="faint">
+                                loading daemon status…
                             </Text>
-                        </SettingsField>
-                        <SettingsField label="running">
-                            <Text as="span" size="ui">
-                                {yn(status()?.running)}
-                            </Text>
-                        </SettingsField>
-                        <SettingsField label="owner">
-                            <Text as="span" size="ui">
-                                {owner()
-                                    ? owner()!.ownerLabel ||
-                                      owner()!.ownerDeviceId
-                                    : 'unclaimed'}
-                            </Text>
-                        </SettingsField>
-                        <Show when={status()?.binPath}>
-                            <SettingsField label="binary">
+                        }
+                    >
+                        <SettingsGrid>
+                            <SettingsField label="installed">
                                 <Text as="span" size="ui">
-                                    {status()!.binPath}
+                                    {yn(status()?.installed)}
                                 </Text>
                             </SettingsField>
-                        </Show>
-                    </SettingsGrid>
+                            <SettingsField label="running">
+                                <Text as="span" size="ui">
+                                    {yn(status()?.running)}
+                                </Text>
+                            </SettingsField>
+                            <SettingsField label="owner">
+                                <Text as="span" size="ui">
+                                    {owner()
+                                        ? owner()!.ownerLabel ||
+                                          owner()!.ownerDeviceId
+                                        : 'unclaimed'}
+                                </Text>
+                            </SettingsField>
+                            <Show when={status()?.binPath}>
+                                <SettingsField label="binary">
+                                    <Text as="span" size="ui">
+                                        {status()!.binPath}
+                                    </Text>
+                                </SettingsField>
+                            </Show>
+                        </SettingsGrid>
+                    </Show>
                 </Show>
             </ModalBody>
-            <ModalFooter>
-                <TextButton onClick={update} disabled={loading() || running()}>
-                    {running() ? 'working…' : 'update'}
-                </TextButton>
-                <TextButton
-                    primary
-                    onClick={setup}
-                    disabled={loading() || running()}
-                >
-                    {running() ? 'working…' : 'set up / repair'}
-                </TextButton>
-            </ModalFooter>
+            <Show when={!status()?.unavailable}>
+                <ModalFooter>
+                    <TextButton onClick={update} disabled={loading() || running()}>
+                        {running() ? 'working…' : 'update'}
+                    </TextButton>
+                    <TextButton
+                        primary
+                        onClick={setup}
+                        disabled={loading() || running()}
+                    >
+                        {running() ? 'working…' : 'set up / repair'}
+                    </TextButton>
+                </ModalFooter>
+            </Show>
         </FormModal>
     )
 }

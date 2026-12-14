@@ -1,9 +1,10 @@
 // app/src/updateCheck.ts
-// Auto-checks whether the installed (source-built) app is behind origin/main. The sidecar
+// Auto-checks whether a newer Bismuth is available: commits on origin/main for a source build, a
+// newer GitHub release for a downloaded one. The sidecar
 // may still be starting when the webview loads, so we retry the first check quickly until
 // it answers, then settle into a periodic poll. Exposes a signal the UpdateBanner reads.
-// The backend's GET /update/status does the git fetch; it self-disables (available:false)
-// in dev / non-source builds, so this is a harmless no-op there.
+// The backend's GET /update/status does the check; it self-disables (available:false)
+// in dev, so this is a no-op there.
 import { createSignal } from 'solid-js'
 import { api } from './api'
 import { settings } from './settings'
@@ -32,6 +33,7 @@ const shared = createUpdateRun({
             reapply: () => shared.start({ reset: true }),
         }),
     wait: sleep,
+    firstPhase: () => (updateStatus()?.release ? 'downloading' : 'pulling'),
 })
 
 /** The run in flight (phase, progress, cancelling), or null. The banner renders from it. */

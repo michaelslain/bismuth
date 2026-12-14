@@ -30,6 +30,8 @@ export type UpdateRunDeps = {
     /** A failed run's toast (with the reset action for a diverged clone). */
     showFailure: (r: UpdateOutcome) => void
     wait: (ms: number) => Promise<void>
+    /** A release build downloads; a source build pulls. */
+    firstPhase?: () => UpdatePhase
 }
 
 export type StartOptions = {
@@ -96,7 +98,9 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
         toastHasCancel = wantCancel
     }
     function show(p: UpdateProgress): void {
-        if (p.cancelling) cancelling = true
+        // Past the point a cancel can stop: say what is really happening.
+        if (p.phase === 'installing' || p.phase === 'ready') cancelling = false
+        else if (p.cancelling) cancelling = true
         setRun({ phase: p.phase, progress: p, cancelling })
         paintToast(p)
     }
@@ -169,7 +173,11 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
             return current
         }
         return begin(async () => {
-            show({ phase: 'pulling' })
+            const first: UpdateProgress = { phase: deps.firstPhase?.() ?? 'pulling' }
+            // A release run keeps the caller's own words ("Updating Bismuth to 0.2.0…") until apply answers.
+            if (first.phase === 'downloading' && opts.toastId !== undefined)
+                setRun({ phase: first.phase, progress: first, cancelling })
+            else show(first)
             const started = await deps.apply({ reset: opts.reset })
             if (started.phase === 'error')
                 return { result: 'error', message: started.message }
