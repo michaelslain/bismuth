@@ -9,6 +9,9 @@ import { expect, waitFor } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import { DaemonSetupModal } from './DaemonSetupModal'
 import TextButton from '../ui/TextButton'
+import { setTransport } from '../api'
+import { fakeTransport } from '../ui/_fakeTransport'
+import type { Transport } from '../api'
 
 const meta = {
     title: 'Modals/DaemonSetupModal',
@@ -58,5 +61,36 @@ export const Interactive: Story = {
             b => b !== close && /^\s*close\s*$/i.test(b.textContent ?? ''),
         )
         expect(footerClose.length).toBe(0)
+    },
+}
+
+/** A platform with no daemon (Windows): GET /daemon/install answers `unavailable`, and the panel
+ *  shows that sentence in place of the status grid and the set up / update buttons. */
+export const Unavailable: Story = {
+    render: () => {
+        const base = fakeTransport()
+        const transport: Transport = {
+            ...base,
+            getJson: async <T,>(path: string): Promise<T> =>
+                path === '/daemon/install'
+                    ? ({
+                          installed: false,
+                          running: false,
+                          binPath: '',
+                          unavailable: 'the daemon is not available on Windows yet',
+                      } as unknown as T)
+                    : base.getJson<T>(path),
+        }
+        setTransport(transport)
+        return <DaemonSetupModal onClose={noop} />
+    },
+    play: async ({ canvasElement }) => {
+        const doc = canvasElement.ownerDocument
+        await waitFor(() =>
+            expect(doc.body.textContent).toContain('the daemon is not available on Windows yet'),
+        )
+        const labels = [...doc.querySelectorAll('button')].map(b => b.textContent?.trim())
+        expect(labels).not.toContain('set up / repair')
+        expect(labels).not.toContain('update')
     },
 }

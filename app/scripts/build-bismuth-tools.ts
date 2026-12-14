@@ -15,13 +15,27 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, cpSync, existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertBuiltBinary, compileCwd } from './buildUtils'
+import {
+    assertBuiltBinary,
+    compileCwd,
+    exeSuffix,
+    releaseBuildOrigin,
+    repoVersion,
+} from './buildUtils'
 
 const here = import.meta.dir
 const appDir = join(here, '..') // app/
 const repoRoot = join(appDir, '..') // repo root
 const outDir = join(appDir, 'src-tauri', 'resources', 'bismuth-tools')
 const binDir = join(outDir, 'bin')
+
+// Fail before the long compiles when BISMUTH_RELEASE_VERSION is not this tree's version.
+try {
+    releaseBuildOrigin(process.env, repoVersion(appDir), '', '')
+} catch (e) {
+    console.error(e instanceof Error ? e.message : String(e))
+    process.exit(1)
+}
 
 rmSync(outDir, { recursive: true, force: true })
 mkdirSync(binDir, { recursive: true })
@@ -44,8 +58,9 @@ function compile(entry: string, outName: string): void {
     assertBuiltBinary(outFile, outName)
 }
 
-compile(join(repoRoot, 'cli', 'src', 'index.ts'), 'bismuth')
-compile(join(repoRoot, 'mcp', 'src', 'server.ts'), 'bismuth-mcp')
+// No console-hiding flag here: the CLI and the MCP server run in a terminal and must keep stdio.
+compile(join(repoRoot, 'cli', 'src', 'index.ts'), `bismuth${exeSuffix()}`)
+compile(join(repoRoot, 'mcp', 'src', 'compiled.ts'), `bismuth-mcp${exeSuffix()}`)
 
 // Stage docs/ for the MCP docs tools (the installer sets BISMUTH_DOCS_DIR → ~/.bismuth/docs).
 const docsSrc = join(repoRoot, 'docs')
@@ -85,22 +100,37 @@ const rev = spawnSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], {
     encoding: 'utf8',
 })
 if (rev.status === 0) sha = rev.stdout.trim()
-const originRepoRoot = canonicalRepoRoot(repoRoot)
-if (originRepoRoot !== repoRoot) {
-    console.log(
-        `  build-origin repoRoot canonicalized: ${repoRoot} → ${originRepoRoot} (main worktree)`,
-    )
+const builtAt = new Date().toISOString()
+
+// A release build (BISMUTH_RELEASE_VERSION set) records the version and no path at all: the app it
+// ships updates from GitHub releases, so nothing about this machine belongs in it. It must equal
+// the version the tree builds.
+let release: ReturnType<typeof releaseBuildOrigin>
+try {
+    release = releaseBuildOrigin(process.env, repoVersion(appDir), sha, builtAt)
+} catch (e) {
+    console.error(e instanceof Error ? e.message : String(e))
+    process.exit(1)
+}
+
+let origin: object
+if (release) {
+    origin = release
+} else {
+    const originRepoRoot = canonicalRepoRoot(repoRoot)
+    if (originRepoRoot !== repoRoot) {
+        console.log(
+            `  build-origin repoRoot canonicalized: ${repoRoot} → ${originRepoRoot} (main worktree)`,
+        )
+    }
+    origin = { repoRoot: originRepoRoot, sha, builtAt }
 }
 writeFileSync(
     join(outDir, 'build-origin.json'),
-    JSON.stringify(
-        { repoRoot: originRepoRoot, sha, builtAt: new Date().toISOString() },
-        null,
-        2,
-    ),
+    JSON.stringify(origin, null, 2),
 )
 console.log(
-    `✓ build-origin → ${join(outDir, 'build-origin.json')} (sha ${sha.slice(0, 7) || 'unknown'})`,
+    `✓ build-origin → ${join(outDir, 'build-origin.json')} (${release ? `release ${release.version}, ` : ''}sha ${sha.slice(0, 7) || 'unknown'})`,
 )
 
 console.log(`✓ bismuth-tools staged → ${outDir}`)

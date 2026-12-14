@@ -26,6 +26,7 @@
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
 import { readFolderVisibilityResult } from './folderVisibility'
@@ -565,6 +566,29 @@ export function visibilityRefusalMessage(
     )
 }
 
+/** Can this platform confine a session's own shell to the deny list? The Claude Code sandbox that
+ *  does it runs on macOS and Linux; Windows has none. Where it is missing, the permission rules
+ *  alone stop only the file tools: `cat` in a Bash call would read a hidden note. So a vault with
+ *  hidden notes refuses to chat there instead of running unprotected. */
+export function osSandboxAvailable(platform: NodeJS.Platform = process.platform): boolean {
+    return platform !== 'win32'
+}
+
+/** Pure: the `visibility-refused` body for a platform with no OS sandbox. Counts only, like
+ *  {@link visibilityRefusalMessage}: a message must never name a hidden note. */
+export function noSandboxRefusalMessage(restrictedCount: number, chatCount = 0): string {
+    const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`)
+    const notes = [
+        ...(restrictedCount || !chatCount ? [plural(restrictedCount, 'note')] : []),
+        ...(chatCount ? [plural(chatCount, 'chat')] : []),
+    ].join(' and ')
+    return (
+        `This vault marks ${notes} off-limits to AI sessions, and Windows has no OS sandbox to keep an ` +
+        `AI session's shell away from them. Rather than run unprotected, this chat won't start — unhide ` +
+        `them, or open the vault on macOS or Linux.`
+    )
+}
+
 /**
  * Resolve every file's effective visibility and return the RESTRICTED subset for `channel` —
  * per-file entries, not folder globs, so an explicit file-level override inside a restricted
@@ -912,9 +936,29 @@ export function denyPathSet(entries: DenyEntry[]): Set<string> {
  * remains an honesty boundary, not a security boundary: it closes the spellings a model reaches for,
  * not the ones a process determined to get at the file could construct.
  */
-export function normalizeForCompare(p: string): string {
-    const rooted = p.startsWith('/')
+export function normalizeForCompare(
+    raw: string,
+    platform: NodeJS.Platform = process.platform,
+): string {
+    // On Windows `\` is a separator, a drive letter roots a path and a `\\?\` prefix is the same
+    // path again; case is folded below on every OS. A hidden note is denied under either slash and
+    // any case, and an absolute `C:\…` spelling lands on the same key as the entry's own `abs`.
+    const win = platform === 'win32'
+    let p = raw
+    if (win) {
+        p = raw.replace(/\\/g, '/').replace(/^\/\/[?.]\//, '')
+        // `\\?\UNC\srv\share\x` is `\\srv\share\x`
+        if (/^unc\//i.test(p) && /^[\\/]{2}[?.][\\/]/.test(raw)) p = `//${p.slice(4)}`
+    }
+    let drive = ''
+    if (win && /^[a-zA-Z]:/.test(p)) {
+        if (p[2] === '/') drive = p.slice(0, 2)
+        p = p.slice(2) // `C:Private\x` is relative to the drive's current folder
+    }
+    const rooted = drive !== '' || p.startsWith('/')
     const segs: string[] = []
+    // `..` is resolved on the raw segments, the way `path.win32.resolve` does: `...`, ` ` and `:x`
+    // are ordinary names until the end, so `Private/.../../secret.md` is `Private/secret.md`.
     for (const seg of p.split('/')) {
         if (seg === '' || seg === '.') continue
         if (seg === '..') {
@@ -926,7 +970,19 @@ export function normalizeForCompare(p: string): string {
         }
         segs.push(seg)
     }
-    return ((rooted ? '/' : '') + segs.join('/')).toLowerCase().normalize('NFC')
+    // `name::$DATA`, `name.` and `name ` all open `name` on Windows; a segment that is only that
+    // (`...`, ` `, `:x`) names nothing and drops
+    const out = win ? segs.map(winSegment).filter(s => s !== '') : segs
+    return (drive + (rooted ? '/' : '') + out.join('/')).toLowerCase().normalize('NFC')
+}
+
+/** Does `p` start at a filesystem root (`/…`, or `C:\…` / `C:/…` on Windows) rather than at the
+ *  vault? */
+export function isRootedForCompare(
+    p: string,
+    platform: NodeJS.Platform = process.platform,
+): boolean {
+    return p.startsWith('/') || (platform === 'win32' && /^(?:[a-zA-Z]:)?[\\/]/.test(p))
 }
 
 /** Precomputed comparison keys for one entry list, cached per array identity. Callers pass the same
@@ -939,23 +995,25 @@ interface DenyIndex {
     /** Normalized absolute vault root, when derivable — see findDeniedEntry. */
     root: string | null
 }
-const denyIndexCache = new WeakMap<DenyEntry[], DenyIndex>()
+const denyIndexCaches = new Map<string, WeakMap<DenyEntry[], DenyIndex>>()
 
-function denyIndex(entries: DenyEntry[]): DenyIndex {
+function denyIndex(entries: DenyEntry[], platform: NodeJS.Platform): DenyIndex {
+    let denyIndexCache = denyIndexCaches.get(platform)
+    if (!denyIndexCache) denyIndexCaches.set(platform, (denyIndexCache = new WeakMap()))
     const hit = denyIndexCache.get(entries)
     if (hit) return hit
     const keys: DenyIndex['keys'] = []
     let root: string | null = null
     for (const e of entries) {
         for (const form of [e.rel, ...absForms(e)]) {
-            const key = normalizeForCompare(form)
+            const key = normalizeForCompare(form, platform)
             if (key) keys.push({ key, entry: e })
         }
         // Recover the vault root: `abs` is always `<canonicalRoot>/<rel>` (aliases are the spellings
         // that aren't), so stripping the rel path off it leaves the root.
         if (root === null) {
-            const a = normalizeForCompare(e.abs)
-            const r = normalizeForCompare(e.rel)
+            const a = normalizeForCompare(e.abs, platform)
+            const r = normalizeForCompare(e.rel, platform)
             if (a && r && a.endsWith(`/${r}`))
                 root = a.slice(0, a.length - r.length - 1)
         }
@@ -980,27 +1038,62 @@ function denyIndex(entries: DenyEntry[]): DenyIndex {
 export function findDeniedEntry(
     entries: DenyEntry[],
     candidate: string,
+    platform: NodeJS.Platform = process.platform,
 ): DenyEntry | undefined {
     if (entries.length === 0) return undefined
-    const { keys, root } = denyIndex(entries)
+    const { keys, root } = denyIndex(entries, platform)
     const forms: string[] = []
-    const c = normalizeForCompare(candidate)
+    const c = normalizeForCompare(candidate, platform)
     if (c) forms.push(c)
-    if (root !== null && !candidate.startsWith('/')) {
-        const resolved = normalizeForCompare(`${root}/${candidate}`)
+    if (root !== null && !isRootedForCompare(candidate, platform)) {
+        const resolved = normalizeForCompare(
+            `${root}/${platform === 'win32' ? c : candidate}`,
+            platform,
+        )
         if (resolved && resolved !== c) forms.push(resolved)
+    }
+    if (platform === 'win32' && root !== null && /^[\\/](?![\\/])/.test(candidate)) {
+        // `\Users\m\Vault\x` is on the vault's own drive
+        const drive = /^(?:[a-z]:|\/[^/]+\/[^/]+)/.exec(root)?.[0] ?? ''
+        const withDrive = drive + c
+        if (withDrive && !forms.includes(withDrive)) forms.push(withDrive)
     }
     if (forms.length === 0) return undefined
     for (const { key, entry } of keys) {
         for (const form of forms) {
             if (form === key || form.startsWith(`${key}/`)) return entry
+            if (platform === 'win32' && couldBeShortNameOf(form, key)) return entry
         }
     }
     return undefined
 }
 
+/** An 8.3 short name: `PRIVAT~1`, `SECRET~1.MD` (compared lower-case). */
+const SHORT_NAME = /^[^.]{1,6}~\d{1,6}(\.[^.]{0,3})?$/
+
+/** Windows only. Could `form` name the hidden path `key` by an 8.3 short name? True when `form` has
+ *  at least as many segments as `key`, one of them is a short name, and every segment of `key`
+ *  either equals the form's or faces a short name there. The short name is never expanded here (no
+ *  string can), so a visible file named like one, at the same depth, is refused too: the safe side. */
+function couldBeShortNameOf(form: string, key: string): boolean {
+    const f = form.split('/')
+    const k = key.split('/')
+    if (f.length < k.length) return false
+    let short = false
+    for (let i = 0; i < k.length; i++) {
+        if (f[i] === k[i]) continue
+        if (!SHORT_NAME.test(f[i]!)) return false
+        short = true
+    }
+    return short
+}
+
 /** Is `candidate` one of the restricted entries? See {@link findDeniedEntry} — use this for every
  *  gate that inspects a tool call's path. */
-export function isDeniedPath(entries: DenyEntry[], candidate: string): boolean {
-    return findDeniedEntry(entries, candidate) !== undefined
+export function isDeniedPath(
+    entries: DenyEntry[],
+    candidate: string,
+    platform: NodeJS.Platform = process.platform,
+): boolean {
+    return findDeniedEntry(entries, candidate, platform) !== undefined
 }

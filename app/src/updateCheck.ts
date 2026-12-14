@@ -1,15 +1,16 @@
 // app/src/updateCheck.ts
-// Auto-checks whether the installed (source-built) app is behind origin/main. The sidecar
+// Auto-checks whether a newer Bismuth is available: commits on origin/main for a source build, a
+// newer GitHub release for a downloaded one. The sidecar
 // may still be starting when the webview loads, so we retry the first check quickly until
 // it answers, then settle into a periodic poll. Exposes a signal the UpdateBanner reads.
-// The backend's GET /update/status does the git fetch; it self-disables (available:false)
-// in dev / non-source builds, so this is a harmless no-op there.
+// The backend's GET /update/status does the check; it self-disables (available:false)
+// in dev, so this is a no-op there.
 import { createSignal } from 'solid-js'
 import { api } from './api'
 import { settings } from './settings'
 import { sleep } from './debounce'
 import { showUpdateFailureWith } from './updateFailure'
-export { updatePhaseText } from './updateFailure'
+export { updatePhaseText, updateHeadline } from './updateFailure'
 import { createUpdateRun, type StartOptions } from './updateRun'
 import type { UpdateStatus } from '../../core/src/selfUpdate'
 
@@ -32,6 +33,7 @@ const shared = createUpdateRun({
             reapply: () => shared.start({ reset: true }),
         }),
     wait: sleep,
+    firstPhase: () => (updateStatus()?.release ? 'downloading' : 'pulling'),
 })
 
 /** The run in flight (phase, progress, cancelling), or null. The banner renders from it. */
@@ -56,6 +58,8 @@ let autoStarted = false
 async function maybeAutoUpdate(): Promise<void> {
     if (autoStarted) return
     if (!updateStatus()?.available) return
+    // A copy that cannot replace itself (a .deb, a read-only folder) offers `download` instead.
+    if (updateStatus()?.release?.manual) return
     if (!settings.update?.autoUpdate) return
     autoStarted = true
     const r = await applyUpdateAndRelaunch({ quiet: true })

@@ -30,6 +30,8 @@ export type UpdateRunDeps = {
     /** A failed run's toast (with the reset action for a diverged clone). */
     showFailure: (r: UpdateOutcome) => void
     wait: (ms: number) => Promise<void>
+    /** A release build downloads; a source build pulls. */
+    firstPhase?: () => UpdatePhase
 }
 
 export type StartOptions = {
@@ -54,7 +56,11 @@ export type UpdateRun = {
 const POLL_MS = 2000
 const DONE_TTL = 5000
 
-const busy = (p: UpdatePhase) => p === 'pulling' || p === 'building'
+const busy = (p: UpdatePhase) =>
+    p === 'pulling' || p === 'building' || p === 'downloading' || p === 'installing'
+/** The phases a cancel can still stop: installing swaps the app and cannot be undone. */
+const cancellable = (p: UpdatePhase) =>
+    p === 'pulling' || p === 'building' || p === 'downloading'
 
 export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
     const [run, setRun] = createSignal<UpdateRunView | null>(null)
@@ -73,7 +79,7 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
         toastId !== null && toasts().some(t => t.id === toastId)
 
     function paintToast(p: UpdateProgress): void {
-        const wantCancel = !cancelling && busy(p.phase)
+        const wantCancel = !cancelling && cancellable(p.phase)
         if (toastAlive() && toastHasCancel === wantCancel) {
             updateToast(toastId!, toastText(p))
             return
@@ -92,7 +98,9 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
         toastHasCancel = wantCancel
     }
     function show(p: UpdateProgress): void {
-        if (p.cancelling) cancelling = true
+        // Past the point a cancel can stop: say what is really happening.
+        if (p.phase === 'installing' || p.phase === 'ready') cancelling = false
+        else if (p.cancelling) cancelling = true
         setRun({ phase: p.phase, progress: p, cancelling })
         paintToast(p)
     }
@@ -165,7 +173,11 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
             return current
         }
         return begin(async () => {
-            show({ phase: 'pulling' })
+            const first: UpdateProgress = { phase: deps.firstPhase?.() ?? 'pulling' }
+            // A release run keeps the caller's own words ("Updating Bismuth to 0.2.0…") until apply answers.
+            if (first.phase === 'downloading' && opts.toastId !== undefined)
+                setRun({ phase: first.phase, progress: first, cancelling })
+            else show(first)
             const started = await deps.apply({ reset: opts.reset })
             if (started.phase === 'error')
                 return { result: 'error', message: started.message }
@@ -176,7 +188,7 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
 
     async function cancel(): Promise<void> {
         const view = run()
-        if (!current || !view || cancelling || view.phase === 'ready') return
+        if (!current || !view || cancelling || !cancellable(view.phase)) return
         cancelling = true
         show({ ...view.progress, cancelling: true })
         try {

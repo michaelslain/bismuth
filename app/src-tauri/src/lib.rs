@@ -266,6 +266,55 @@ mod settings_tests {
         std::fs::write(v.join(".settings"), "editor:\n  icon: no\nappearance:\n  theme: ink\n  icon: 'radial-graph'\n").unwrap();
         assert_eq!(read_vault_settings(&v).and_then(|t| icon_from_settings(&t)).as_deref(), Some("radial-graph"));
     }
+
+    #[test]
+    fn expands_a_leading_tilde_with_the_home_folder() {
+        let home = home_dir().expect("home folder resolves");
+        assert_eq!(expand_home("~"), home.to_string_lossy());
+        assert_eq!(expand_home("~/notes"), home.join("notes").to_string_lossy());
+        assert_eq!(expand_home("/abs/path"), "/abs/path");
+        assert_eq!(expand_home("a~b"), "a~b");
+    }
+
+    #[test]
+    fn mints_distinct_64_hex_owner_tokens() {
+        let a = mint_owner_token().expect("token");
+        let b = mint_owner_token().expect("token");
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn agent_names_gain_windows_forms_only_on_windows() {
+        let c = agent_candidates("claude");
+        assert_eq!(c[0], "claude");
+        assert_eq!(c.len(), if cfg!(windows) { 3 } else { 1 });
+        if cfg!(windows) {
+            assert!(c.contains(&"claude.exe".to_string()) && c.contains(&"claude.cmd".to_string()));
+        }
+    }
+
+    #[test]
+    fn detect_agents_finds_an_executable_and_rejects_path_escapes() {
+        let dir = temp_vault("agents");
+        let name = if cfg!(windows) { "fakeagent.exe" } else { "fakeagent" };
+        std::fs::write(dir.join(name), "").unwrap();
+        // names that DO resolve inside the dir, so only the guard can reject them
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::write(dir.join("a\\b"), "").unwrap();
+            std::fs::set_permissions(dir.join("a\\b"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let old = std::env::var_os("PATH");
+        std::env::set_var("PATH", &dir);
+        let found = detect_agents(vec!["fakeagent".into(), "./fakeagent".into(), "sub/../fakeagent".into(), "nope-not-here".into(), "a\\b".into()]);
+        match old { Some(o) => std::env::set_var("PATH", o), None => std::env::remove_var("PATH") }
+        assert_eq!(found, vec!["fakeagent".to_string()]);
+    }
 }
 
 // Which of `binaries` resolve to an executable file on this machine. The first-run intro has no
@@ -273,52 +322,91 @@ mod settings_tests {
 // a minimal PATH, so the dirs core/src/claudeWhich.ts's claudeLookupPath adds are searched too.
 #[tauri::command]
 fn detect_agents(binaries: Vec<String>) -> Vec<String> {
-    use std::os::unix::fs::PermissionsExt;
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
-    dirs.push("/opt/homebrew/bin".into());
-    dirs.push("/usr/local/bin".into());
-    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
-        dirs.push(home.join(".bun").join("bin"));
-        dirs.push(home.join(".local").join("bin"));
-        if let Ok(versions) = std::fs::read_dir(home.join(".nvm").join("versions").join("node")) {
-            for v in versions.flatten() {
-                dirs.push(v.path().join("bin"));
-            }
-        }
-        dirs.push(home.join(".bismuth").join("agents").join("bin"));
-    }
-    dirs.push("/usr/bin".into());
-    dirs.push("/bin".into());
-    // Agent CLIs bundled in desktop apps (core/src/claudeWhich.ts's appBundledBinDirs): the ChatGPT
-    // app's `codex`, and every finished Claude Code download inside the Claude app.
-    dirs.push("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin".into());
-    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
-        let root = home.join("Library/Application Support/Claude/claude-code");
-        for version in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-            for build in std::fs::read_dir(version.path()).into_iter().flatten().flatten() {
-                if build.path().join(".verified").exists() {
-                    dirs.push(build.path().join("claude.app/Contents/MacOS"));
+    let home = home_dir();
+    #[cfg(not(windows))]
+    {
+        dirs.push("/opt/homebrew/bin".into());
+        dirs.push("/usr/local/bin".into());
+        if let Some(home) = &home {
+            dirs.push(home.join(".bun").join("bin"));
+            dirs.push(home.join(".local").join("bin"));
+            if let Ok(versions) = std::fs::read_dir(home.join(".nvm").join("versions").join("node")) {
+                for v in versions.flatten() {
+                    dirs.push(v.path().join("bin"));
                 }
             }
+            dirs.push(home.join(".bismuth").join("agents").join("bin"));
+        }
+        dirs.push("/usr/bin".into());
+        dirs.push("/bin".into());
+        // Agent CLIs bundled in desktop apps (core/src/claudeWhich.ts's appBundledBinDirs): the ChatGPT
+        // app's `codex`, and every finished Claude Code download inside the Claude app.
+        dirs.push("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin".into());
+        if let Some(home) = &home {
+            let root = home.join("Library").join("Application Support").join("Claude").join("claude-code");
+            for version in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+                for build in std::fs::read_dir(version.path()).into_iter().flatten().flatten() {
+                    if build.path().join(".verified").exists() {
+                        dirs.push(build.path().join("claude.app").join("Contents").join("MacOS"));
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Some(home) = &home {
+            dirs.push(home.join(".local").join("bin"));
+            dirs.push(home.join(".bun").join("bin"));
+            dirs.push(home.join(".bismuth").join("agents").join("bin"));
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            dirs.push(std::path::PathBuf::from(appdata).join("npm"));
         }
     }
     binaries
         .into_iter()
         .filter(|b| {
             // A bare name only: a path separator or ".." would escape the search dirs.
-            if b.is_empty() || b.contains('/') || b.contains("..") {
+            if b.is_empty() || b.contains('/') || b.contains('\\') || b.contains("..") {
                 return false;
             }
-            dirs.iter().any(|d| {
-                std::fs::metadata(d.join(b))
-                    .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                    .unwrap_or(false)
-            })
+            dirs.iter().any(|d| agent_candidates(b).iter().any(|name| is_executable_file(&d.join(name))))
         })
         .collect()
+}
+
+// The file names a bare agent name can resolve to: itself on Unix, itself plus the `.exe` and
+// `.cmd` forms on Windows (npm installs shims as `.cmd`).
+fn agent_candidates(name: &str) -> Vec<String> {
+    if cfg!(windows) {
+        vec![name.to_string(), format!("{name}.exe"), format!("{name}.cmd")]
+    } else {
+        vec![name.to_string()]
+    }
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &std::path::Path) -> bool {
+    std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
+}
+
+// The user's home folder on every OS: `HOME` on Unix, `USERPROFILE` on Windows.
+fn home_dir() -> Option<std::path::PathBuf> {
+    let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(key).filter(|v| !v.is_empty()).map(std::path::PathBuf::from)
 }
 
 // First-run CTA: open the native folder picker, make the chosen folder a vault, persist
@@ -420,15 +508,14 @@ fn resolve_convert_source(typed: &str) -> Result<String, String> {
 /// A typed path's leading `~` (alone or as `~/…`) → $HOME, so a hand-typed conversion target never
 /// creates a literal `~` folder.
 fn expand_home(path: &str) -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
-    if home.is_empty() {
+    let Some(home) = home_dir() else {
         return path.to_string();
-    }
+    };
     if path == "~" {
-        return home;
+        return home.to_string_lossy().into_owned();
     }
-    match path.strip_prefix("~/") {
-        Some(rest) => format!("{home}/{rest}"),
+    match path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        Some(rest) => home.join(rest).to_string_lossy().into_owned(),
         None => path.to_string(),
     }
 }
@@ -487,18 +574,16 @@ fn pick_free_port() -> (Option<std::net::TcpListener>, u16) {
     }
 }
 
-// Mint a random 32-byte hex owner token from the OS CSPRNG, no extra crate needed: /dev/urandom
-// is a standard, always-present Unix device (macOS + Linux; Tauri desktop doesn't target
-// anything else today). Mirrors core/src/ownerToken.ts's own mintOwnerToken() — this native
-// mint exists ONLY because it needs to be minted HERE and handed to the sidecar (via
-// BISMUTH_OWNER_TOKEN) so this SAME process can also inject it into the webview; the sidecar
-// itself would happily mint its own if left to do so, but then it and the webview would
-// disagree. Returns None on the (essentially never, on these platforms) failure to read the
-// device — the caller treats that exactly like a backend spawn failure.
+// Mint a random 32-byte hex owner token from the OS random source on every OS (the `getrandom`
+// crate: getrandom(2) / getentropy on Unix, BCryptGenRandom on Windows). Mirrors
+// core/src/ownerToken.ts's own mintOwnerToken() — this native mint exists ONLY because it needs
+// to be minted HERE and handed to the sidecar (via BISMUTH_OWNER_TOKEN) so this SAME process can
+// also inject it into the webview; the sidecar itself would happily mint its own if left to do
+// so, but then it and the webview would disagree. Returns None on the (essentially never)
+// failure of the OS source — the caller treats that exactly like a backend spawn failure.
 fn mint_owner_token() -> Option<String> {
-    use std::io::Read;
     let mut buf = [0u8; 32];
-    std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut buf).ok()?;
+    getrandom::fill(&mut buf).ok()?;
     Some(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -513,7 +598,7 @@ fn mint_owner_token() -> Option<String> {
 // fails — the app still opens, against the frontend's default / "disconnected".
 fn start_backend(app: &tauri::AppHandle, vault: &str, memory: &str) -> Option<(u16, String)> {
     let Some(token) = mint_owner_token() else {
-        eprintln!("bismuth: could not mint an owner token (/dev/urandom unreadable) — not starting the sidecar");
+        eprintln!("bismuth: could not mint an owner token (the OS random source failed) — not starting the sidecar");
         return None;
     };
     // Hold the bound listener through all the setup below so the port stays reserved; it's
@@ -546,12 +631,23 @@ fn start_backend(app: &tauri::AppHandle, vault: &str, memory: &str) -> Option<(u
             .env("BISMUTH_INSTALL_SRC", base.join("bismuth-tools"))
             .env("BISMUTH_DAEMON_BUNDLE", base.join("daemon"));
     }
-    // Self-update: tell the sidecar which .app is running + our pid, so the detached
-    // updater can swap the bundle after we quit (core/src/selfUpdate.ts). Absent in dev.
-    if let Some(app_path) = running_app_path() {
-        cmd = cmd
-            .env("BISMUTH_APP_PATH", &app_path)
-            .env("BISMUTH_APP_PID", std::process::id().to_string());
+    // Self-update: tell the sidecar which app is running, so the detached updater can replace it
+    // after we quit (core/src/selfUpdate.ts). BISMUTH_APP_PATH is the .app (macOS bundles only);
+    // BISMUTH_APP_PID and BISMUTH_APP_EXE go to every bundled app on every OS; BISMUTH_ORT_DIR is
+    // the staged `ort` resource dir. All absent in debug (dev) builds.
+    if !cfg!(debug_assertions) {
+        cmd = cmd.env("BISMUTH_APP_PID", std::process::id().to_string());
+        if let Ok(exe) = std::env::current_exe() {
+            cmd = cmd.env("BISMUTH_APP_EXE", &exe);
+        }
+        if let Ok(res) = app.path().resource_dir() {
+            let staged = res.join("resources");
+            let base = if staged.join("ort").is_dir() { staged } else { res };
+            cmd = cmd.env("BISMUTH_ORT_DIR", base.join("ort"));
+        }
+        if let Some(app_path) = running_app_path() {
+            cmd = cmd.env("BISMUTH_APP_PATH", &app_path);
+        }
     }
     // Release the reserved port immediately before spawning so the sidecar can bind it.
     drop(listener);
@@ -723,12 +819,14 @@ fn vault_icon_name(app: &tauri::AppHandle) -> Option<String> {
 }
 
 // The vault's settings text: `.settings`, else a not-yet-migrated vault-root `settings.yaml`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn read_vault_settings(vault: &std::path::Path) -> Option<String> {
     SETTINGS_PATHS
         .iter()
         .find_map(|name| std::fs::read_to_string(vault.join(name)).ok())
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn icon_from_settings(text: &str) -> Option<String> {
     let mut in_appearance = false;
     for line in text.lines() {

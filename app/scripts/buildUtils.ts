@@ -1,5 +1,12 @@
 // Shared helpers for the app/scripts/build-*.ts prebuild steps.
-import { existsSync, statSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import {
+    existsSync,
+    statSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
@@ -96,4 +103,73 @@ export function targetTriple(): string {
         process.exit(1)
     }
     return host.replace('host:', '').trim()
+}
+
+// `.exe` on Windows, nothing elsewhere: every compiled file and every externalBin carries it there.
+export function exeSuffix(platform: string = process.platform): string {
+    return platform === 'win32' ? '.exe' : ''
+}
+
+// The version this checkout builds: tauri.conf.json's, which scripts/release/version.ts keeps equal
+// to every other copy.
+export function repoVersion(appDir: string): string {
+    const conf = JSON.parse(
+        readFileSync(join(appDir, 'src-tauri', 'tauri.conf.json'), 'utf8'),
+    )
+    return String(conf.version)
+}
+
+// What build-origin.json holds for a release build, or null for a source build.
+//
+// BISMUTH_RELEASE_VERSION switches the form: `{ kind: 'release', version, sha, builtAt }` with NO
+// repoRoot, so nothing about the build machine ships and the installed app updates from GitHub
+// releases instead of git (core/src/selfUpdate.ts). The version must be the one the tree builds, or
+// the app would report a version its own files disagree with.
+export type ReleaseBuildOrigin = {
+    kind: 'release'
+    version: string
+    sha: string
+    builtAt: string
+}
+
+export function releaseBuildOrigin(
+    env: Record<string, string | undefined>,
+    version: string,
+    sha: string,
+    builtAt: string,
+): ReleaseBuildOrigin | null {
+    const wanted = env.BISMUTH_RELEASE_VERSION?.trim()
+    if (!wanted) return null
+    if (wanted !== version)
+        throw new Error(
+            `BISMUTH_RELEASE_VERSION is ${wanted} but this tree is version ${version}. Fix: run \`bun scripts/release/version.ts --set ${wanted}\` and commit, or build with BISMUTH_RELEASE_VERSION=${version}`,
+        )
+    return { kind: 'release', version, sha, builtAt }
+}
+
+// The package directory of onnxruntime-node from the path its entry resolved to, whichever
+// separator the host uses (`\` on Windows).
+export function ortPackageDirOf(entry: string): string {
+    const m = /^(.*[\\/]onnxruntime-node)[\\/]/.exec(entry)
+    if (!m)
+        throw new Error(`onnxruntime-node is not a path segment of ${entry}`)
+    return m[1]
+}
+
+// How to run the `tauri` CLI. `bun run` puts node_modules/.bin on PATH, but on Windows the shim
+// there is `tauri.exe` or `tauri.cmd` and a bare name only finds the former, and a `.cmd` can only
+// be started through a shell. Elsewhere the bare name is right.
+export function tauriCommand(
+    platform: string,
+    binDirs: string[],
+    exists: (path: string) => boolean = existsSync,
+): { command: string; shell: boolean } {
+    if (platform !== 'win32') return { command: 'tauri', shell: false }
+    for (const dir of binDirs) {
+        const exe = join(dir, 'tauri.exe')
+        if (exists(exe)) return { command: exe, shell: false }
+        const cmd = join(dir, 'tauri.cmd')
+        if (exists(cmd)) return { command: cmd, shell: true }
+    }
+    return { command: 'tauri', shell: true }
 }

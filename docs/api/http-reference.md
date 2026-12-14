@@ -643,9 +643,9 @@ These routes act on the machine rather than the vault. They never invalidate vau
 | `POST /feedback` | `{kind, title, body, contact?, meta?, errors?}` | `{id}` | owner only; sends the feedback to the hosted relay. `errors` are saved errors as `GET /feedback/errors` returns them |
 | `GET /feedback/errors` | | `{errors: [{ts, kind, message, stack?, source?, where?, build?}]}` | owner only; this machine's newest saved errors, newest first, without their vault, clipped to what a report may attach |
 | `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault and this build. An invalid body is `400` |
-| `GET /update/status` | none | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?}` | open; none |
-| `POST /update/apply` | `{reset?: true}` | The initial `UpdateProgress`. | open; starts a rebuild. `reset` is owner only |
-| `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?}` | open; none |
+| `GET /update/status` | `?fresh=1` skips a downloaded copy's 30-minute release cache | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?, release?}` | open; none |
+| `POST /update/apply` | `{reset?: true}` | The initial `UpdateProgress`. | open; starts an update. `reset` is owner only |
+| `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?, percent?}` | open; none |
 | `POST /update/cancel` | none | The `UpdateProgress` once the run has stopped. | open; stops a running update |
 
 `POST /bismuth/install` runs the idempotent, version-gated install of the CLI and MCP server from `BISMUTH_INSTALL_SRC`.
@@ -656,12 +656,12 @@ See [install](../overview/install.md).
 
 `POST /feedback` validates the body and forwards it to the feedback relay. A failure is not reported in a `200` body: an invalid body is `400`, a build with no relay address `503`, a rate-limited send `429`, and an unreachable or failing relay `502`, each with the reason as text. See [feedback](../overview/feedback.md).
 
-`GET /update/status` fetches `origin/main` and compares it with `HEAD`.
+`GET /update/status` answers for the kind of build that serves it. A downloaded copy (a release build) gets a `release` object `{current, latest, page, manual?}`: `latest` is the newest published release's version or `null`, `page` is the release page, and `manual` is `package` (installed from the `.deb`) or `read-only` (the copy's folder cannot be replaced) when the copy cannot update itself. `available` is true when `latest` is newer and carries a file for this OS and CPU, `behind` is `0`, and `reason` is `offline` when GitHub could not be read; no published release is `available: false` with no reason. A build from source has no `release`; it fetches `origin/main` and compares it with `HEAD`.
 It reports `available: false` with a `reason` when this is not a source build (`not-a-source-build`), `not-a-git-repo`, `access-denied`, `repo-missing`, `git-not-found` or `no-upstream`.
-`POST /update/apply` starts `git pull` and a rebuild in the background and returns at once; poll `GET /update/progress`, whose `phase` is `idle`, `pulling`, `building`, `ready`, `error` or `cancelled`.
-It answers with an error phase for a non-source build or a dirty working tree, and `idle` when already up to date.
+`POST /update/apply` starts the update in the background and returns at once; poll `GET /update/progress`, whose `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`. A source build pulls and rebuilds; a downloaded copy downloads, verifies and installs the release, and `percent` is a whole 0 to 100 while it downloads with a known size.
+It answers with an error phase for a dev run, a dirty working tree or a copy that cannot update itself (`this copy can't update itself`), and `idle` when already up to date.
 When the clone and `origin/main` have diverged, the run ends in an error phase carrying `diverged: {ahead, behind}`; `POST /update/apply` with `{reset: true}` then saves the clone's HEAD on a `backup/pre-update-<stamp>` branch, resets to `origin/main` and rebuilds, and `backupBranch` names that branch in later progress. `reset` from any caller but the owner is `403`.
-`POST /update/cancel` kills a running install or build, lets a git step finish, and answers once the run has stopped, with phase `cancelled`; `progress` reports `cancelling: true` meanwhile. With nothing running, or once the phase is `ready`, it answers with the current state unchanged.
+`POST /update/cancel` kills a running install, build or download, lets a git step finish, and answers once the run has stopped, with phase `cancelled`; `progress` reports `cancelling: true` meanwhile. With nothing running, or once the phase is `installing` or `ready`, it answers with the current state unchanged.
 See [self-update](../overview/self-update.md).
 
 ## Server state and change events

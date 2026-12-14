@@ -62,7 +62,7 @@ import {
     scheduleSessionClose,
     seedLog,
 } from '../sessionSink'
-import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
+import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import type { ChatBackend, ChatTurnContext } from '../backends'
 import { buildMcpServers } from '../acp/driver'
 import { readCodexModels, withExtraModel, type CodexModelOption } from './models'
@@ -566,7 +566,8 @@ async function runTurn(
 
     let proc: ReturnType<typeof Bun.spawn>
     try {
-        proc = Bun.spawn([s.bin, ...args], {
+        proc = Bun.spawn(agentSpawn(s.bin, args).cmd, {
+            ...agentSpawn(s.bin, args).options,
             cwd: s.cwd,
             stdin: 'pipe',
             stdout: 'pipe',

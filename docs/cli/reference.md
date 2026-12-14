@@ -838,13 +838,13 @@ Reads an image, a handwritten scan, a PDF or an epub into its companion note, wi
 
 ## update
 
-Checks for and applies a git-based self-update. It applies only to a source build; elsewhere `update status` reports `available: false` with a reason, and `update apply` reports an error phase.
+Checks for and applies a self-update. A build from source pulls `origin/main` and rebuilds; a downloaded copy installs the newest GitHub release ([how each works](../overview/self-update.md)). A dev run has no updater: `update status` reports `available: false` with a reason, and `update apply` reports an error phase.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `update status` | `[--api <url>]` | Reports whether this build is behind `origin/main`. | yes |
-| `update apply` | `[--api <url>]` | Pulls, rebuilds and relaunches in the background, then returns immediately. Poll `update status` for progress. | yes |
-| `update cancel` | `[--api <url>]` | Cancels a running update and prints the progress once it has stopped: phase `cancelled`, or `ready` when it was too late. | yes |
+| `update status` | `[--api <url>]` | Reports whether this build is behind `origin/main`, or for a downloaded copy whether a newer release exists (in a `release` object). Always asks fresh. | yes |
+| `update apply` | `[--api <url>]` | Updates and relaunches in the background, then returns immediately. Poll `bismuth api GET /update/progress` for progress. | yes |
+| `update cancel` | `[--api <url>]` | Cancels a running update and prints the progress once it has stopped: phase `cancelled`, or `installing` or `ready` when it was too late. | yes |
 
 An agent is refused `update` in a restricted vault. The flow is described in [self-update](../overview/self-update.md).
 

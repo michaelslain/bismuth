@@ -1,6 +1,6 @@
-// core/src/appBuild.ts — which build of Bismuth this process is. Every package says `0.1.0`, so the
-// version alone cannot tell two builds apart; the commit and the build time can. A bundled app reads
-// them from the `build-origin.json` its build baked into the tools resource (BISMUTH_INSTALL_SRC,
+// core/src/appBuild.ts — which build of Bismuth this process is. The package version alone cannot tell
+// two builds apart; the commit and the build time can. A bundled app reads
+// them (and, for a release build, the version it was released as) from the `build-origin.json` its build baked into the tools resource (BISMUTH_INSTALL_SRC,
 // app/scripts/build-bismuth-tools.ts). A run from source reads the checkout's HEAD commit and its
 // commit time. Each saved error carries this stamp (appErrors.ts), so an error from a build older
 // than the fix for it reads as fixed, and feedback's app version is the same stamp (feedback.ts).
@@ -24,9 +24,11 @@ const SHA_LEN = 12
 /** Pure: the stamp a `build-origin.json` text describes, or null when it names no commit. */
 export function buildFromOrigin(text: string, version: string): AppBuild | null {
     try {
-        const o = JSON.parse(text) as { sha?: unknown; builtAt?: unknown }
+        const o = JSON.parse(text) as { kind?: unknown; version?: unknown; sha?: unknown; builtAt?: unknown }
         if (typeof o.sha !== 'string' || !o.sha.trim()) return null
-        const b: AppBuild = { version, sha: o.sha.trim().slice(0, SHA_LEN) }
+        // A release origin names its own version; prefer it over the package's.
+        const released = o.kind === 'release' && typeof o.version === 'string' && o.version.trim()
+        const b: AppBuild = { version: released ? (o.version as string).trim() : version, sha: o.sha.trim().slice(0, SHA_LEN) }
         if (typeof o.builtAt === 'string' && o.builtAt.trim()) b.builtAt = o.builtAt.trim()
         return b
     } catch {

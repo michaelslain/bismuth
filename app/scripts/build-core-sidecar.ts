@@ -31,12 +31,18 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { assertBuiltBinary, compileCwd, targetTriple } from './buildUtils'
+import {
+    assertBuiltBinary,
+    compileCwd,
+    exeSuffix,
+    ortPackageDirOf,
+    targetTriple,
+} from './buildUtils'
 
 const here = import.meta.dir
 const appDir = join(here, '..') // app/
 const repoRoot = join(appDir, '..') // repo root
-const serverEntry = join(repoRoot, 'core', 'src', 'server.ts')
+const serverEntry = join(repoRoot, 'core', 'src', 'sidecar.ts')
 // The layout worker (core/src/layoutRunner.ts) is loaded by URL at runtime, which the bundler does not
 // follow: a compile embeds a worker only when it is passed as an extra entrypoint. Without it
 // the sidecar still works, but layoutRunner logs `[layout] worker unavailable` and every settle runs
@@ -51,7 +57,7 @@ const outDir = join(appDir, 'src-tauri', 'binaries')
 const ortOutDir = join(appDir, 'src-tauri', 'resources', 'ort')
 
 const triple = targetTriple()
-const outFile = join(outDir, `bismuth-core-${triple}`)
+const outFile = join(outDir, `bismuth-core-${triple}${exeSuffix()}`)
 mkdirSync(outDir, { recursive: true })
 
 // `@huggingface/transformers` resolves from core/, and its `onnxruntime-node` from there: the two can
@@ -60,9 +66,8 @@ function ortPackageDir(): string {
     const tf = createRequire(join(repoRoot, 'core', 'package.json')).resolve(
         '@huggingface/transformers',
     )
-    const entry = createRequire(tf).resolve('onnxruntime-node')
-    const marker = `${join('/', 'onnxruntime-node')}`
-    return entry.slice(0, entry.lastIndexOf(marker) + marker.length)
+    // The resolved path has backslashes on Windows; ortPackageDirOf takes either separator.
+    return ortPackageDirOf(createRequire(tf).resolve('onnxruntime-node'))
 }
 
 // Where the native binding is searched at runtime, first hit wins: an explicit override, beside the
@@ -187,7 +192,8 @@ stageOrt()
 process.chdir(compileCwd(repoRoot))
 const build = await Bun.build({
     entrypoints: [serverEntry, layoutWorkerEntry, pdfTextWorkerEntry],
-    compile: { outfile: outFile },
+    // The sidecar is a child of the GUI app: on Windows it must not flash a console window.
+    compile: { outfile: outFile, windows: { hideConsole: true } },
     plugins: [semanticPatches],
 })
 if (!build.success) {

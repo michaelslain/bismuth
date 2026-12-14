@@ -181,3 +181,71 @@ test('a cancel the backend refuses puts the cancel back', async () => {
         ['Building update… (a few min)', 'cancel'],
     ])
 })
+
+test('a download offers cancel with its percent; installing has no cancel and ignores one', async () => {
+    const { u, calls } = harness(
+        [
+            { phase: 'downloading', percent: 42 },
+            { phase: 'installing' },
+            { phase: 'installing' },
+            { phase: 'ready' },
+        ],
+        { quit: () => new Promise(() => {}) },
+    )
+    void u.start()
+    await tick()
+    await tick()
+    expect(u.run()?.phase).toBe('downloading')
+    expect(messages()).toEqual([['Downloading update… 42%', 'cancel']])
+    await tick()
+    expect(u.run()?.phase).toBe('installing')
+    expect(messages()).toEqual([['Installing update…', undefined]])
+    await u.cancel()
+    expect(calls).not.toContain('cancel')
+    expect(u.run()?.cancelling).toBe(false)
+})
+
+test('adopt follows a download or an install another caller started', () => {
+    const a = harness([{ phase: 'ready' }], { quit: () => new Promise(() => {}) })
+    a.u.adopt({ phase: 'downloading', percent: 7 })
+    expect(messages()).toEqual([['Downloading update… 7%', 'cancel']])
+    for (const t of toasts()) dismissToast(t.id)
+    const b = harness([{ phase: 'ready' }], { quit: () => new Promise(() => {}) })
+    b.u.adopt({ phase: 'installing' })
+    expect(b.u.run()?.phase).toBe('installing')
+})
+
+test('a cancel answered with installing says installing, not cancelling', async () => {
+    const { u } = harness([{ phase: 'downloading', percent: 99 }, { phase: 'installing' }], {
+        cancel: async () => ({ phase: 'installing' }),
+    })
+    void u.start()
+    await tick()
+    await tick()
+    await u.cancel()
+    expect(u.run()?.phase).toBe('installing')
+    expect(u.run()?.cancelling).toBe(false)
+    expect(messages()).toEqual([['Installing update…', undefined]])
+})
+
+test('a release run keeps the caller toast words until apply answers', async () => {
+    let release: (p: UpdateProgress) => void = () => {}
+    const { u } = harness([{ phase: 'downloading', percent: 5 }], {
+        firstPhase: () => 'downloading',
+        apply: () => new Promise<UpdateProgress>(r => (release = r)),
+    })
+    const { pushToast } = await import('./ui/toastStore')
+    const id = pushToast('Updating Bismuth to 0.2.0…', { ttl: 0 })
+    void u.start({ toastId: id })
+    expect(u.run()?.phase).toBe('downloading')
+    expect(messages()).toEqual([['Updating Bismuth to 0.2.0…', undefined]])
+    release({ phase: 'downloading', percent: 1 })
+    await tick()
+    expect(messages()[0][0]).not.toBe('Updating Bismuth to 0.2.0…')
+})
+
+test('a source run still starts on pulling', async () => {
+    const { u } = harness([{ phase: 'building' }])
+    void u.start()
+    expect(messages()).toEqual([['Pulling update…', 'cancel']])
+})

@@ -156,6 +156,9 @@ They override framework habits, and most violations compile, render and pass tes
 - **A Claude Code session's Bash tool ignores the PATH it was spawned with** and uses the login
   shell's. Every agent Bismuth starts gets `bismuth` back through `CLAUDE_ENV_FILE`
   (`core/src/agentEnvFile.ts`); a new spawn site uses `agentShellEnv`.
+- **`import.meta.main` is always false inside a compiled binary on Windows**, so a compiled entry
+  that asks it exits silently. The backend compiles from `core/src/sidecar.ts`, the MCP server from
+  `mcp/src/compiled.ts`; neither asks.
 - **`PORT=` does nothing.** `core/src/server.ts` takes `--port` and otherwise uses 4321; a second
   `dev:browser` dies with `EADDRINUSE`. Two instances: `docs/overview/install.md`.
 - **Dev needs one owner token for both halves** (`app/scripts/dev.ts` mints it). Without it, content
@@ -193,6 +196,7 @@ They override framework habits, and most violations compile, render and pass tes
   (`docs/overview/storage.md`).
 - **Mobile runs core in-process**: nothing may statically import Bun or `node:fs` on that path; go
   through `core/src/fileAccess.ts` and `app/src/api.ts`'s `Transport`.
+- **A release is built by tag, never by hand**: `bun scripts/release/version.ts --set <x.y.z>` rewrites every file that carries the version, and a pushed `v<x.y.z>` leaves a DRAFT release that a person publishes. A run without `TAURI_SIGNING_PRIVATE_KEY` stays green and creates no release; a draft is invisible to installed copies (`docs/contributing/releasing.md`).
 - **`GraphView` pauses rendering while `document.visibilityState === "hidden"`**, so a background
   tab samples a blank canvas; `bench/` drives its own Chrome for this reason.
 - **Source comments citing `bismuth-design/ascii/…`** name files readable only via
@@ -206,6 +210,7 @@ They override framework habits, and most violations compile, render and pass tes
 | where to add an endpoint, setting, command, keybinding, layout, token, page | `docs/contributing/codebase-map.md` ("Where do I add things?") |
 | tests and gates | `docs/contributing/testing.md` |
 | Storybook and `bench/` visual checks | `docs/contributing/visual-checks.md` |
+| releasing: a `v<version>` tag, the release workflow, its four secrets, the downloadable builds and their updates | `docs/contributing/releasing.md` |
 | HTTP routes | `docs/api/http-reference.md` |
 | CLI commands | `docs/cli/reference.md` (MCP↔CLI parity, `bismuth_cli`: `docs/mcp/overview.md`) |
 | file watch, caches, SSE | `docs/overview/data-flow.md` |

@@ -15,12 +15,29 @@
 //     "reset to upstream" re-runs the pipeline with resetToUpstream, which saves HEAD on a
 //     backup/pre-update-<stamp> branch and resets to origin/main before installing.
 //
+// A RELEASE build (build-origin.json `kind: "release"`, installed from GitHub Releases) has no clone
+// to pull: getUpdateStatus / startUpdate / cancelUpdate dispatch to core/src/releaseUpdate.ts, which
+// downloads the newest release, verifies its minisign signature and swaps the app. One state and one
+// active run serve both kinds.
+//
 // Self-disables when there's no source build (no build-origin.json or no BISMUTH_APP_PATH) — e.g.
 // dev (`bun run dev:browser`). Never throws; failures surface as an "error" phase / a reason.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeLookupPath } from './claudeWhich'
+import { killProcessTree } from './shell'
+import {
+    CANT_UPDATE,
+    checkRelease,
+    macHelperScript,
+    manualReason,
+    releaseStatus,
+    runReleaseInstall,
+    sh,
+    type ReleaseDeps,
+    type ReleaseOrigin,
+} from './releaseUpdate'
 
 export interface UpdateStatus {
     available: boolean
@@ -34,12 +51,26 @@ export interface UpdateStatus {
      *  only has access to the vault folder it was granted, not the dev clone under ~/Documents)
      *  | "repo-missing" | "git-not-found" | "no-upstream". */
     reason?: string
+    /** Present exactly when the build is a release build. */
+    release?: ReleaseStatus
+}
+
+/** A release build's version against the newest published one. `manual`: this copy cannot replace
+ *  itself ('package' = installed from the .deb, 'read-only' = the app's folder cannot be written:
+ *  run from the dmg, translocated by macOS, another user's install). */
+export interface ReleaseStatus {
+    current: string
+    latest: string | null
+    page: string
+    manual?: 'package' | 'read-only'
 }
 
 export type UpdatePhase =
     | 'idle'
     | 'pulling'
     | 'building'
+    | 'downloading'
+    | 'installing'
     | 'ready'
     | 'error'
     | 'cancelled'
@@ -54,6 +85,8 @@ export interface UpdateProgress {
     backupBranch?: string
     /** A cancel was asked for and the run is winding down (a git step is let finish). */
     cancelling?: boolean
+    /** Whole 0–100, only while downloading and the size is known. */
+    percent?: number
 }
 
 export interface UpdateOptions {
@@ -116,6 +149,12 @@ export async function runProc(
             detached: true,
         })
         const kill = () => {
+            if (process.platform === 'win32') {
+                // no process groups: taskkill /T walks the tree
+                killProcessTree(proc.pid)
+                proc.kill()
+                return
+            }
             try {
                 process.kill(-proc.pid, 'SIGTERM')
             } catch {
@@ -201,17 +240,29 @@ interface BuildOrigin {
     sha: string
 }
 
-export function readBuildOrigin(): BuildOrigin | null {
+function readOriginFile(): Record<string, unknown> | null {
     const src = process.env.BISMUTH_INSTALL_SRC
     if (!src) return null
     const file = join(src, 'build-origin.json')
     if (!existsSync(file)) return null
     try {
-        const o = JSON.parse(readFileSync(file, 'utf8')) as Partial<BuildOrigin>
-        return o.repoRoot ? { repoRoot: o.repoRoot, sha: o.sha ?? '' } : null
+        const o = JSON.parse(readFileSync(file, 'utf8'))
+        return o && typeof o === 'object' ? o : null
     } catch {
         return null
     }
+}
+
+export function readBuildOrigin(): BuildOrigin | null {
+    const o = readOriginFile() as Partial<BuildOrigin> | null
+    return o?.repoRoot ? { repoRoot: o.repoRoot, sha: o.sha ?? '' } : null
+}
+
+/** The release form of build-origin.json, or null for a source build or no file. */
+export function readReleaseOrigin(): ReleaseOrigin | null {
+    const o = readOriginFile()
+    if (o?.kind !== 'release' || typeof o.version !== 'string' || !o.version) return null
+    return { kind: 'release', version: o.version, sha: typeof o.sha === 'string' ? o.sha : '' }
 }
 
 /** Classify why a git probe against the build-source repo failed, so the status reports the
@@ -233,7 +284,13 @@ function classifyGitFailure(r: { code: number; stderr: string }): string {
 
 /** Read-only update status. Auto-fetches origin/main. Never throws. Deps injectable for tests. */
 export async function getUpdateStatus(
-    deps: { git?: GitRunner; origin?: BuildOrigin | null } = {},
+    deps: {
+        git?: GitRunner
+        origin?: BuildOrigin | ReleaseOrigin | null
+        /** A release build: skip the 30-minute manifest cache. */
+        fresh?: boolean
+        release?: ReleaseDeps
+    } = {},
 ): Promise<UpdateStatus> {
     const git = deps.git ?? realGit
     const base: UpdateStatus = {
@@ -244,7 +301,9 @@ export async function getUpdateStatus(
         builtSha: null,
         dirty: false,
     }
-    const origin = deps.origin !== undefined ? deps.origin : readBuildOrigin()
+    const found = deps.origin !== undefined ? deps.origin : (readReleaseOrigin() ?? readBuildOrigin())
+    if (found && 'kind' in found) return releaseStatus(found, deps.release, deps.fresh)
+    const origin = found
     if (!origin?.repoRoot) return { ...base, reason: 'not-a-source-build' }
     const { repoRoot, sha: builtSha } = origin
     base.builtSha = builtSha || null
@@ -317,12 +376,21 @@ const CANCELLED = 'update cancelled'
  */
 export async function startUpdate(
     opts: UpdateOptions = {},
+    deps: { release?: ReleaseDeps; origin?: ReleaseOrigin | null; spawnRelauncher?: RelauncherFn } = {},
 ): Promise<UpdateProgress> {
-    if (state.phase === 'pulling' || state.phase === 'building') return state
+    if (
+        state.phase === 'pulling' ||
+        state.phase === 'building' ||
+        state.phase === 'downloading' ||
+        state.phase === 'installing'
+    )
+        return state
     // Claim the slot synchronously, BEFORE the first await, so a second concurrent caller
     // sees phase==="pulling" at the guard above and returns early (the guard ran before any
     // await gap, so two callers could otherwise both pass it).
     state = { phase: 'pulling', message: 'checking for update…' }
+    const releaseOrigin = deps.origin !== undefined ? deps.origin : readReleaseOrigin()
+    if (releaseOrigin) return startReleaseUpdate(releaseOrigin, deps)
     const origin = readBuildOrigin()
     const appPath = process.env.BISMUTH_APP_PATH
     if (!origin?.repoRoot || !appPath) {
@@ -367,6 +435,49 @@ export async function startUpdate(
     return state
 }
 
+/** A release build's update: refuse a copy that cannot replace itself before anything is fetched,
+ *  then check the manifest fresh and run the download, verify and swap. */
+async function startReleaseUpdate(
+    origin: ReleaseOrigin,
+    deps: { release?: ReleaseDeps; spawnRelauncher?: RelauncherFn },
+): Promise<UpdateProgress> {
+    const rd: ReleaseDeps = { relaunchMac: deps.spawnRelauncher ?? spawnRelauncher, ...deps.release }
+    if (manualReason(rd)) {
+        state = { phase: 'error', message: CANT_UPDATE }
+        return state
+    }
+    state = { phase: 'downloading', message: 'checking for update…' }
+    const abort = new AbortController()
+    const checking = checkRelease(origin, rd, true)
+    active = { abort, settled: checking }
+    const { status, entry } = await checking
+    if (abort.signal.aborted) {
+        active = null
+        state = { phase: 'cancelled', message: CANCELLED }
+        return state
+    }
+    if (status.reason === 'offline') {
+        active = null
+        state = { phase: 'error', message: "couldn't reach GitHub to check for updates" }
+        return state
+    }
+    if (!entry || !status.release?.latest) {
+        active = null
+        state = { phase: 'idle', message: 'already up to date' }
+        return state
+    }
+    state = { phase: 'downloading', message: 'downloading update…' }
+    const run = runReleaseInstall(
+        { version: status.release.latest, entry, signal: abort.signal, report: p => (state = p) },
+        rd,
+    )
+    active = { abort, settled: run }
+    void run.finally(() => {
+        if (active?.abort === abort) active = null
+    })
+    return state
+}
+
 /**
  * Cancel the run in flight and resolve once it has stopped, with the final state: `cancelled`, or
  * whatever the run had already reached — a run past `ready` has spawned its relauncher and cannot
@@ -374,7 +485,9 @@ export async function startUpdate(
  */
 export async function cancelUpdate(): Promise<UpdateProgress> {
     const run = active
-    if (!run || state.phase === 'ready') return state
+    // A run past `ready` has spawned its relauncher, and one in `installing` is swapping the app:
+    // neither can be called back, so both answer with the state unchanged.
+    if (!run || state.phase === 'ready' || state.phase === 'installing') return state
     if (!run.abort.signal.aborted) {
         run.abort.abort()
         state = { ...state, message: 'cancelling…', cancelling: true }
@@ -383,13 +496,16 @@ export async function cancelUpdate(): Promise<UpdateProgress> {
     return state
 }
 
+/** Starts the detached script that swaps `appPath` for `newApp` once the app quits. */
+type RelauncherFn = (newApp: string, appPath: string, cleanupDir?: string) => void
+
 /** Deps for runPipeline, all injectable so its step order and failure handling is
  *  unit-testable without spawning real processes or touching the real relauncher/keychain. */
 interface PipelineDeps {
     git?: GitRunner
     proc?: ProcRunner
     signingIdentity?: () => Promise<string | null>
-    spawnRelauncher?: (repoRoot: string, appPath: string) => void
+    spawnRelauncher?: RelauncherFn
     logPath?: string
     now?: () => Date
     /** Aborted by cancelUpdate: kills the running install/build and stops before the next step. */
@@ -553,7 +669,10 @@ export async function runPipeline(
             }
             return
         }
-        relaunch(repoRoot, appPath)
+        relaunch(
+            join(repoRoot, 'app', 'src-tauri', 'target', 'release', 'bundle', 'macos', 'Bismuth.app'),
+            appPath,
+        )
         state = { phase: 'ready', message: 'update ready — relaunching…', ...kept }
     } catch (e) {
         if (stopped()) return
@@ -568,55 +687,23 @@ export async function runPipeline(
 // Write + spawn a DETACHED script that waits for the app to quit, swaps the .app bundle,
 // and relaunches. Detached (nohup + reparent) so it survives the sidecar being killed when
 // the app exits. The frontend calls the Tauri `quit_app` command once phase=ready.
-function spawnRelauncher(repoRoot: string, appPath: string): void {
-    const builtApp = join(
-        repoRoot,
-        'app',
-        'src-tauri',
-        'target',
-        'release',
-        'bundle',
-        'macos',
-        'Bismuth.app',
-    )
+function spawnRelauncher(newApp: string, appPath: string, cleanupDir?: string): void {
     const appPid = process.env.BISMUTH_APP_PID ?? ''
     const logPath = join(tmpdir(), 'bismuth-update.log')
-    // Self-deleting + atomic swap: move DEST aside to a backup first, then ditto into place;
-    // restore the backup if ditto fails so a failed copy never leaves the user with no app.
-    const script = `#!/bin/bash
-# Bismuth self-update relauncher (generated). Wait for the app to quit, swap, relaunch.
-set -e
-trap 'rm -f "$0"' EXIT
-NEW=${JSON.stringify(builtApp)}
-DEST=${JSON.stringify(appPath)}
-APP_PID=${JSON.stringify(appPid)}
-[[ -d "$NEW" ]] || exit 1
-if [[ -n "$APP_PID" ]]; then
-  for _ in $(seq 1 240); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
-fi
-sleep 1
-BACKUP="$DEST.bak-$$"
-if [[ -e "$DEST" ]]; then mv "$DEST" "$BACKUP"; fi
-if /usr/bin/ditto "$NEW" "$DEST"; then
-  rm -rf "$BACKUP"
-else
-  rm -rf "$DEST"
-  if [[ -e "$BACKUP" ]]; then mv "$BACKUP" "$DEST"; fi
-  exit 1
-fi
-/usr/bin/open "$DEST"
-`
+    // Self-deleting: copy the new app beside DEST, move DEST aside, rename the copy in; a failure
+    // puts the old app back and opens it.
+    const script = macHelperScript({ newApp, dest: appPath, appPid, cleanupDir })
     const scriptPath = join(
         tmpdir(),
         `bismuth-update-${process.pid}-${performance.now().toFixed(0)}.sh`,
     )
-    writeFileSync(scriptPath, script, { mode: 0o755 })
+    writeFileSync(scriptPath, script, { mode: 0o700, flag: 'wx' })
     // nohup + & so the job reparents to launchd and outlives this sidecar.
     Bun.spawn(
         [
             '/bin/bash',
             '-c',
-            `nohup bash ${JSON.stringify(scriptPath)} >${JSON.stringify(logPath)} 2>&1 &`,
+            `nohup bash ${sh(scriptPath)} >${sh(logPath)} 2>&1 &`,
         ],
         {
             stdin: 'ignore',

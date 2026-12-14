@@ -3,11 +3,14 @@
 // core/src/server.ts). Those routes carry NO owner-token gate and were already reachable via
 // `bismuth api GET /update/status` — but nothing told an agent they existed.
 //
-// Self-update only applies to a bundled SOURCE build (BISMUTH_INSTALL_SRC + BISMUTH_APP_PATH set
-// on the running core) — everywhere else `status` reports `{available:false, reason:"not-a-
-// source-build"}` and `apply` reports `{phase:"error", message:"self-update unavailable …"}`.
-// Both are read/trigger-only: `apply` kicks off `git pull` + rebuild in the BACKGROUND and returns
-// immediately (poll `update status` or `GET /update/progress` via `bismuth api` for phase).
+// Self-update applies to two kinds of bundled build. A SOURCE build (BISMUTH_INSTALL_SRC +
+// BISMUTH_APP_PATH set on the running core) pulls origin/main and rebuilds; a RELEASE build (a
+// download from GitHub Releases) downloads the newest release, verifies its signature and swaps
+// the app. Anywhere else `status` reports `{available:false, reason:"not-a-source-build"}` and
+// `apply` reports `{phase:"error", message:"self-update unavailable …"}`. A release build's status
+// carries a `release` object (current, latest, page, and `manual` when the copy cannot replace
+// itself). All three are read/trigger-only: `apply` starts in the BACKGROUND and returns
+// immediately (poll `bismuth api GET /update/progress` for the phase).
 // API base resolution is `resolveCore` (http.ts, already shared by app.ts/chat.ts/gcal.ts/
 // relay.ts): --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → the run registry → localhost:4321.
 import type { CommandMap } from '../types'
@@ -17,14 +20,14 @@ import { call, resolveCore } from '../http'
 export const commands: CommandMap = {
     'update status': {
         summary:
-            'Check whether this build is behind origin/main (git-based self-update; source builds only)',
+            'Check for an update: a source build against origin/main, a release build against the newest GitHub release (always asks fresh)',
         usage: '[--api <url>] [--pretty]',
         run: async args =>
             out(
                 await call(
                     resolveCore(args),
                     'GET',
-                    '/update/status',
+                    '/update/status?fresh=1',
                     undefined,
                 ),
                 args,
@@ -32,7 +35,7 @@ export const commands: CommandMap = {
     },
     'update apply': {
         summary:
-            'Pull + rebuild + relaunch (returns immediately; poll `update status` for progress)',
+            'Update and relaunch: pull + rebuild (source build) or download + install (release build); returns immediately, poll `bismuth api GET /update/progress` for the phase',
         usage: '[--api <url>] [--pretty]',
         run: async args =>
             out(
@@ -47,7 +50,7 @@ export const commands: CommandMap = {
     },
     'update cancel': {
         summary:
-            'Cancel a running update (answers once it has stopped: phase `cancelled`, or `ready` if too late)',
+            'Cancel a running update (answers once it has stopped: phase `cancelled`, or `ready` if too late; a download can be cancelled until it starts installing)',
         usage: '[--api <url>] [--pretty]',
         run: async args =>
             out(

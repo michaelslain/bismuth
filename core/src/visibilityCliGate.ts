@@ -551,7 +551,7 @@ export function decideCliGate(
                 skipIdx.add(i + 1)
         })
         const entryRels = restricted.map(e => normalizeForCompare(e.rel))
-        const ruleKeys = (opts.restrictingFolders ?? []).map(normalizeForCompare)
+        const ruleKeys = (opts.restrictingFolders ?? []).map(f => normalizeForCompare(f))
         for (let i = 0; i < args.length; i++) {
             const arg = args[i]
             if (skipIdx.has(i) || /^--(vault|dir|memory)=/.test(arg)) continue
@@ -612,19 +612,27 @@ export const AGENT_PROTECTED_PATHS: readonly string[] = [
     '.daemon/processes',
 ]
 
+/** The 8.3 short names Windows gives `.settings`, `settings.yaml`, `.daemon` and
+ *  `.daemon/processes` (`SETTIN~1`, or two letters and four hex digits once those run out), in folded form. They open the same files. */
+const PROTECTED_SHORT_NAME = /\/(settin|se[0-9a-f]{4}|daemon|da[0-9a-f]{4})~\d|\/\.daemon\/(proces|pr[0-9a-f]{4})~\d/
+
 /** The first argv candidate that names a protected path (as written or with `.md` appended), or
  *  undefined. A leading vault-root prefix needs no stripping: the match is a `/`-bounded substring
  *  of the folded token, so `/abs/vault/.settings` and `.settings` both hit. */
-export function protectedPathHit(args: string[]): string | undefined {
+export function protectedPathHit(
+    args: string[],
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
     for (const arg of args) {
         for (const candidate of pathCandidates(arg)) {
-            const folded = `/${normalizeForCompare(candidate)}/`
+            const folded = `/${normalizeForCompare(candidate, platform)}/`
             for (const p of AGENT_PROTECTED_PATHS) {
                 if (folded.includes(`/${p}/`)) return candidate
             }
             // The `.daemon` folder ITSELF: moving or deleting it relocates the protected tree
             // (`move .daemon Stage`, then write Stage/processes/…, then move it back).
             if (folded.endsWith('/.daemon/')) return candidate
+            if (platform === 'win32' && PROTECTED_SHORT_NAME.test(folded)) return candidate
         }
     }
     return undefined

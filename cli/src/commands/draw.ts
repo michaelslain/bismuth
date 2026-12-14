@@ -14,6 +14,7 @@ import { listHighlights } from '../../../core/src/drawing/pageHighlights'
 import { fileExists, resolveInVault } from '../../../core/src/files'
 import { companionPathFor, inkSidecarFor, isCompanionable, isEpubPath, isPdfPath } from '../../../core/src/fileKinds'
 import { getFileAccess } from '../../../core/src/fileAccess'
+import { toPosix } from '../../../core/src/posixPath'
 import { readPdfHighlights } from '../../../core/src/drawing/pdfHighlights'
 import { resolveHighlightColor } from '../../../core/src/drawing/pageHighlights'
 import {
@@ -229,7 +230,7 @@ async function migrate(args: string[]): Promise<void> {
 async function listPdfs(vault: string): Promise<string[]> {
     const found: string[] = []
     for await (const rel of new Bun.Glob('**/*.pdf').scan({ cwd: vault, dot: false }))
-        found.push(rel)
+        found.push(toPosix(rel))
     return found
 }
 

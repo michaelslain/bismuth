@@ -13,6 +13,7 @@ import type { MemoryNote } from '@bismuth/memory'
 import { BACKENDS } from './agentBackends/catalog'
 import { resolveAiBackend } from './aiTranscribe'
 import { AppError } from './error'
+import { toPosix } from './posixPath'
 import { installedBackendIds } from './freeAgent'
 import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
 import { locateQuote } from './searchPrompt'
@@ -244,7 +245,7 @@ export async function gatherAskDocs(o: {
             matches,
         })
         for (const { note, layer: l } of layer) {
-            await push(relative(o.vault, mem.memoryNotePath(note.name, o.memoryDir)), l)
+            await push(toPosix(relative(o.vault, mem.memoryNotePath(note.name, o.memoryDir))), l)
             linked.push(...resolveLinkedNotes(note.backlinks, vaultPaths))
         }
     }

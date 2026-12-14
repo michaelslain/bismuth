@@ -17,6 +17,8 @@ import {
     existsSync,
     mkdirSync,
     rmSync,
+    readdirSync,
+    renameSync,
     cpSync,
     chmodSync,
     readFileSync,
@@ -30,7 +32,10 @@ import {
     createReadStream,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { whichClaude } from './claudeWhich'
+import { agentSpawn, whichClaude } from './claudeWhich'
+import { installedBinaryName } from './bismuthHome'
+
+export { installedBinaryName }
 import {
     MCP_REGISTRARS,
     type BismuthMcpSpec,
@@ -49,8 +54,9 @@ export const BISMUTH_HOME = join(HOME, '.bismuth')
 const BIN_DIR = join(BISMUTH_HOME, 'bin')
 const DOCS_DIR = join(BISMUTH_HOME, 'docs')
 const MARKER = join(BISMUTH_HOME, '.version')
-const CLI_DEST = join(BIN_DIR, 'bismuth')
-const MCP_DEST = join(BIN_DIR, 'bismuth-mcp')
+const IS_WIN = process.platform === 'win32'
+const CLI_DEST = join(BIN_DIR, installedBinaryName('bismuth'))
+const MCP_DEST = join(BIN_DIR, installedBinaryName('bismuth-mcp'))
 // Candidate PATH dirs for the CLI symlink, preferred first (machine-wide before per-user).
 export const LINK_DIRS: string[] = [
     '/usr/local/bin',
@@ -65,6 +71,61 @@ export const LEGACY_SKILL_IDS = [
     'converting-bismuth-to-obsidian',
     'converting-obsidian-to-bismuth',
 ] as const
+
+/** Windows has no symlink onto a shared PATH dir (a symlink there needs a privilege most accounts
+ *  lack), so the CLI stays in `binDir` and the user adds that folder to PATH. Null when `binDir`
+ *  is already on `pathEnv`; otherwise the sentence the install reports, with the exact command.
+ *  Pure: `pathEnv` is passed in, and the split is on `;` as Windows does. */
+export function windowsPathNote(binDir: string, pathEnv: string | undefined): string | null {
+    const norm = (p: string) => p.trim().replace(/[\\/]+$/, '').toLowerCase().replace(/\//g, '\\')
+    const onPath = (pathEnv ?? '').split(';').some(p => p.trim() !== '' && norm(p) === norm(binDir))
+    if (onPath) return null
+    return (
+        `${binDir} is not on your PATH, so \`bismuth\` is not found in a new terminal. ` +
+        `Add it once, in PowerShell: [Environment]::SetEnvironmentVariable('Path', ` +
+        `[Environment]::GetEnvironmentVariable('Path', 'User') + ';${binDir.replace(/'/g, "''")}', 'User'), ` +
+        `then open a new terminal.`
+    )
+}
+
+/** Copy `<src>/bin` into `binDir`. Windows cannot overwrite a running .exe but can rename one, so
+ *  each existing file is renamed to `<name>.old-<pid>` first and the new one copied in; leftover
+ *  `.old-*` files from an earlier install are removed (a failure is ignored: that one may still be
+ *  running). Other platforms copy over the top as before. */
+export function installBinFiles(
+    srcBin: string,
+    binDir: string,
+    platform: NodeJS.Platform = process.platform,
+    pid: number = process.pid,
+): void {
+    mkdirSync(binDir, { recursive: true })
+    if (platform === 'win32') {
+        const sweep = () => {
+            for (const f of readdirSync(binDir))
+                if (/\.old-\d+$/.test(f)) {
+                    try {
+                        rmSync(join(binDir, f), { force: true })
+                    } catch {
+                        // still running
+                    }
+                }
+        }
+        sweep()
+        for (const f of readdirSync(srcBin)) {
+            const dest = join(binDir, f)
+            if (!existsSync(dest)) continue
+            try {
+                renameSync(dest, `${dest}.old-${pid}`)
+            } catch {
+                // not renamable: the copy below reports the real failure
+            }
+        }
+        cpSync(srcBin, binDir, { recursive: true })
+        sweep()
+        return
+    }
+    cpSync(srcBin, binDir, { recursive: true })
+}
 
 /** Per-registrar detect/register status for the "other CLIs" surface (core/src/agentBackends/
  *  mcpRegistrars.ts) — every non-Claude agent CLI Bismuth knows how to register its MCP with. */
@@ -151,7 +212,8 @@ async function runClaude(
     timeoutMs = 15_000,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
     try {
-        const proc = Bun.spawn([bin, ...args], {
+        const proc = Bun.spawn(agentSpawn(bin, args).cmd, {
+            ...agentSpawn(bin, args).options,
             env: process.env,
             stdin: 'ignore',
             stdout: 'pipe',
@@ -314,8 +376,8 @@ export function installedMcpLaunch(): {
 /** The real, default IO — does the actual fs + claude work. */
 export const defaultIO: InstallIO = {
     async hashSrc(src) {
-        const cli = join(src, 'bin', 'bismuth')
-        const mcp = join(src, 'bin', 'bismuth-mcp')
+        const cli = join(src, 'bin', installedBinaryName('bismuth'))
+        const mcp = join(src, 'bin', installedBinaryName('bismuth-mcp'))
         if (!existsSync(cli) || !existsSync(mcp)) return null
         return `${await sha256File(cli)}:${await sha256File(mcp)}`
     },
@@ -333,6 +395,8 @@ export const defaultIO: InstallIO = {
         writeFileSync(MARKER, hash)
     },
     cliLinked() {
+        // Windows has no link: the CLI is installed when its .exe is in the bin dir.
+        if (IS_WIN) return { linked: existsSync(CLI_DEST), path: CLI_DEST }
         const path = findCurrentLink()
         return { linked: path != null && existsSync(CLI_DEST), path }
     },
@@ -343,15 +407,19 @@ export const defaultIO: InstallIO = {
         return r.code === 0
     },
     installFiles(src) {
-        mkdirSync(BIN_DIR, { recursive: true })
-        cpSync(join(src, 'bin'), BIN_DIR, { recursive: true })
-        for (const f of [CLI_DEST, MCP_DEST])
-            if (existsSync(f)) chmodSync(f, 0o755)
+        installBinFiles(join(src, 'bin'), BIN_DIR)
+        if (!IS_WIN)
+            for (const f of [CLI_DEST, MCP_DEST])
+                if (existsSync(f)) chmodSync(f, 0o755)
         rmSync(DOCS_DIR, { recursive: true, force: true })
         const docsSrc = join(src, 'docs')
         if (existsSync(docsSrc)) cpSync(docsSrc, DOCS_DIR, { recursive: true })
     },
     linkCli() {
+        if (IS_WIN) {
+            const warning = windowsPathNote(BIN_DIR, process.env.PATH ?? process.env.Path)
+            return warning ? { ok: true, path: CLI_DEST, warning } : { ok: true, path: CLI_DEST }
+        }
         for (const dir of LINK_DIRS) {
             if (!isWritableDir(dir)) continue
             const target = join(dir, 'bismuth')

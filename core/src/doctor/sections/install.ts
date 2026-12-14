@@ -12,7 +12,12 @@ import {
 import { dirname, join, resolve } from 'node:path'
 import { MCP_REGISTRARS } from '../../agentBackends/mcpRegistrars'
 import type { BismuthMcpSpec } from '../../agentBackends/mcpRegistrars'
-import { defaultIO, ensureBismuthInstalled } from '../../bismuthInstall'
+import {
+    defaultIO,
+    ensureBismuthInstalled,
+    installedBinaryName,
+    windowsPathNote,
+} from '../../bismuthInstall'
 import { isBismuthOwnedPath, isOldHomeBismuthPath } from '../../ownership'
 import type { DoctorContext, DoctorSection, Finding } from '../types'
 
@@ -84,8 +89,26 @@ async function relinkWarnings(): Promise<string[]> {
     }
 }
 
-function cliLinkFindings(ctx: DoctorContext): Finding[] {
-    const cliDest = join(ctx.bismuthHome, 'bin', 'bismuth')
+export function cliLinkFindings(
+    ctx: DoctorContext,
+    pathEnv: string | undefined = process.env.PATH ?? process.env.Path,
+): Finding[] {
+    const cliDest = join(ctx.bismuthHome, 'bin', installedBinaryName('bismuth', ctx.platform))
+    if (ctx.platform === 'win32') {
+        // Windows has no link: the CLI stays in bin/ and that folder is added to PATH once.
+        if (!existsSync(cliDest)) return []
+        const note = windowsPathNote(join(ctx.bismuthHome, 'bin'), pathEnv)
+        return note
+            ? [
+                  {
+                      id: 'install.cli-not-on-path',
+                      severity: 'warn',
+                      title: 'bismuth cli is not on PATH',
+                      detail: note,
+                  },
+              ]
+            : []
+    }
     let good = false
     const stale: string[] = []
     for (const dir of ctx.linkDirs) {
@@ -179,9 +202,9 @@ async function claudeMcpFindings(ctx: DoctorContext): Promise<Finding[]> {
             },
         ]
     const cmd = parseClaudeMcpCommand(r.stdout)
-    if (!cmd || !isBismuthOwnedPath(cmd, 'bin/bismuth-mcp')) return [] // unparseable or foreign
+    if (!cmd || !isBismuthOwnedPath(cmd, 'bin/bismuth-mcp', ctx.platform)) return [] // unparseable or foreign
     const stale =
-        isOldHomeBismuthPath(cmd, 'bin/bismuth-mcp', ctx.home) ||
+        isOldHomeBismuthPath(cmd, 'bin/bismuth-mcp', ctx.home, ctx.platform) ||
         !existsSync(cmd)
     if (!stale) return []
     return [
@@ -189,7 +212,7 @@ async function claudeMcpFindings(ctx: DoctorContext): Promise<Finding[]> {
             id: 'install.mcp-claude-stale',
             severity: 'warn',
             title: 'claude mcp entry points at a missing binary',
-            detail: `claude runs ${cmd}, expected ${join(ctx.bismuthHome, 'bin', 'bismuth-mcp')}`,
+            detail: `claude runs ${cmd}, expected ${join(ctx.bismuthHome, 'bin', installedBinaryName('bismuth-mcp', ctx.platform))}`,
             repair,
         },
     ]
@@ -205,12 +228,12 @@ function otherMcpFindings(ctx: DoctorContext): Finding[] {
         return []
     }
     if (!ledger || typeof ledger !== 'object') return []
-    const mcpBin = join(ctx.bismuthHome, 'bin', 'bismuth-mcp')
+    const mcpBin = join(ctx.bismuthHome, 'bin', installedBinaryName('bismuth-mcp', ctx.platform))
     if (existsSync(mcpBin)) return []
     const spec: BismuthMcpSpec = {
         mcpBin,
         docsDir: join(ctx.bismuthHome, 'docs'),
-        cliBin: join(ctx.bismuthHome, 'bin', 'bismuth'),
+        cliBin: join(ctx.bismuthHome, 'bin', installedBinaryName('bismuth', ctx.platform)),
     }
     return Object.keys(ledger).map(id => {
         const registrar = MCP_REGISTRARS.find(r => r.id === id)

@@ -3,6 +3,7 @@
 // Codex's model list and each model's reasoning-effort levels, read from `codex debug models`
 // (a JSON catalog on stdout). Pure parsing here; the one spawn is `readCodexModels`.
 import { isRecord } from '../../isRecord'
+import { agentSpawn } from '../../claudeWhich'
 
 export type CodexModelOption = {
     value: string
@@ -72,7 +73,9 @@ export async function readCodexModels(
     cwd: string,
 ): Promise<CodexModelOption[]> {
     try {
-        const proc = Bun.spawn([bin, 'debug', 'models'], {
+        const started = agentSpawn(bin, ['debug', 'models'])
+        const proc = Bun.spawn(started.cmd, {
+            ...started.options,
             cwd,
             env,
             stdout: 'pipe',

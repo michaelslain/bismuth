@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertBuiltBinary, compileCwd } from './buildUtils'
+import { assertBuiltBinary, compileCwd, exeSuffix } from './buildUtils'
 import { findSigningIdentity } from './signingIdentity'
 
 const here = import.meta.dir
@@ -25,13 +25,21 @@ const appDir = join(here, '..') // app/
 const repoRoot = join(appDir, '..') // repo root
 const daemonEntry = join(repoRoot, 'daemon', 'src', 'daemon', 'index.ts')
 const outDir = join(appDir, 'src-tauri', 'resources', 'daemon', 'bin')
-const outFile = join(outDir, 'bismuth-daemon') // plain name — core links or copies it to ~/.bismuth/bin
+const outFile = join(outDir, `bismuth-daemon${exeSuffix()}`) // plain name — core links or copies it to ~/.bismuth/bin
 mkdirSync(outDir, { recursive: true })
 
 console.log(`compiling daemon → ${outFile}`)
 const build = spawnSync(
     'bun',
-    ['build', '--compile', daemonEntry, '--outfile', outFile],
+    [
+        'build',
+        '--compile',
+        // The daemon runs in the background: on Windows it must not own a console window.
+        ...(process.platform === 'win32' ? ['--windows-hide-console'] : []),
+        daemonEntry,
+        '--outfile',
+        outFile,
+    ],
     { cwd: compileCwd(repoRoot), stdio: 'inherit' },
 )
 if (build.status !== 0) {

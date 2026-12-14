@@ -1,7 +1,9 @@
 import { bismuthHome } from './bismuthHome'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { spawn as nodeSpawn } from 'node:child_process'
+import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 
 // Where Bismuth's one-click "free agent" puts the opencode binary it downloads (core/src/freeAgent.ts).
 // Appended LAST to claudeLookupPath, so a user's own install always wins over the managed copy.
@@ -93,8 +95,13 @@ export function nvmBinPaths(
 // $USER/$HOME were both correct. Cheap insurance: duplicates in PATH are harmless.
 export function claudeLookupPath(
     env: Record<string, string | undefined> = process.env,
+    platform: NodeJS.Platform = process.platform,
 ): string {
-    return [env.PATH, ...installBinDirs(env)].filter(Boolean).join(':')
+    // Windows separates PATH entries with `;` (a `:` is the drive letter's) and may spell the
+    // variable `Path`.
+    const sep = platform === 'win32' ? ';' : ':'
+    const base = platform === 'win32' ? (env.PATH ?? env.Path) : env.PATH
+    return [base, ...installBinDirs(env, platform)].filter(Boolean).join(sep)
 }
 
 // The install dirs claudeLookupPath appends after the caller's PATH, in search order: Homebrew,
@@ -104,7 +111,19 @@ export function claudeLookupPath(
 // to the PATH it hands its sessions and cron workers (daemon/src/lib/childEnv.ts).
 export function installBinDirs(
     env: Record<string, string | undefined> = process.env,
+    platform: NodeJS.Platform = process.platform,
 ): string[] {
+    // Windows: no Homebrew or POSIX dirs; npm's global bin (where `claude.cmd`/`codex.cmd` land) and
+    // the per-user dirs the installers use.
+    if (platform === 'win32')
+        return [
+            join(homedir(), '.bun', 'bin'),
+            join(homedir(), '.local', 'bin'),
+            ...(env.APPDATA ? [join(env.APPDATA, 'npm')] : []),
+            ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'Programs', 'claude')] : []),
+            BISMUTH_BIN_DIR,
+            FREE_AGENT_BIN_DIR,
+        ]
     return [
         '/opt/homebrew/bin',
         '/usr/local/bin',
@@ -128,6 +147,126 @@ export function whichBinary(name: string): string | null {
     return Bun.which(name, { PATH: claudeLookupPath() })
 }
 
+/** What `agentSpawn` reads from the machine; injectable so the Windows branches test anywhere. */
+export interface AgentSpawnDeps {
+    /** The start of a text file (a shim, a script's shebang line), or null when unreadable. */
+    readText(path: string): string | null
+    exists(path: string): boolean
+    /** `node` on the lookup PATH, or null. */
+    whichNode(): string | null
+}
+
+const defaultSpawnDeps: AgentSpawnDeps = {
+    readText(path) {
+        try {
+            return readFileSync(path).subarray(0, 8192).toString('utf8')
+        } catch {
+            return null
+        }
+    },
+    exists: existsSync,
+    whichNode: () => whichBinary('node'),
+}
+
+/** The program an npm cmd-shim runs, found without cmd.exe. A shim ends in
+ *  `"%dp0%\<path>" %*` (older ones `"%~dp0\<path>"`); the path is resolved against the shim's folder
+ *  and must exist. A `.exe` runs as is. A `.js`/`.cjs`/`.mjs` file, or an extension-less one whose
+ *  first line is a node shebang, runs under node (`node.exe` beside the shim, else the one on PATH).
+ *  Null when the shim is not of that shape, so the caller falls back to cmd.exe. */
+function shimCommand(bin: string, deps: AgentSpawnDeps): string[] | null {
+    const text = deps.readText(bin)
+    if (text === null) return null
+    const found = [...text.matchAll(/"%(?:~dp0|dp0%)\\([^"%\r\n]+)"\s*%\*/g)]
+    const rel = found[found.length - 1]?.[1]
+    if (!rel) return null
+    const target = win32.join(win32.dirname(bin), rel)
+    if (!deps.exists(target)) return null
+    if (/\.exe$/i.test(target)) return [target]
+    const viaNode = () => {
+        const beside = win32.join(win32.dirname(bin), 'node.exe')
+        const node = deps.exists(beside) ? beside : deps.whichNode()
+        return node ? [node, target] : null
+    }
+    if (/\.(js|cjs|mjs)$/i.test(target)) return viaNode()
+    if (win32.extname(target) === '' && /^#!.*\bnode\b/.test(deps.readText(target)?.split(/\r?\n/, 1)[0] ?? ''))
+        return viaNode()
+    return null
+}
+
+/** One argument for a `cmd.exe /c <batch file>` line, escaped the way Rust's standard library does
+ *  it: always quoted, `"` doubled, backslashes doubled where they stand before a quote or the end,
+ *  and `%` written as `%%cd:~,%` so cmd never expands a variable. A line break or NUL cannot be
+ *  carried through cmd at all, so it is an error. */
+export function batchArg(arg: string): string {
+    if (/[\r\n\0]/.test(arg)) throw new Error('an argument holds a line break or NUL, which cmd.exe cannot pass to a batch file')
+    let out = '"'
+    let backslashes = 0
+    for (const ch of arg) {
+        if (ch === '\\') {
+            backslashes++
+            out += ch
+            continue
+        }
+        if (ch === '"') out += '\\'.repeat(backslashes) + '""'
+        else if (ch === '%') out += '%%cd:~,%'
+        else out += ch
+        backslashes = 0
+    }
+    return `${out}${'\\'.repeat(backslashes)}"`
+}
+
+/** The argv to start an agent CLI found by `whichBinary`. npm installs agents on Windows as
+ *  `<name>.cmd`, a batch file Bun cannot start as a program. Its shim is read and the program it
+ *  names is started directly (`shimCommand`), so the arguments, a person's chat text among them,
+ *  reach it untouched and no shell parses them. Only a shim of another shape, or a `.bat`, goes
+ *  through `cmd.exe /e:ON /v:OFF /d /c` with every argument escaped by `batchArg`;
+ *  `windowsVerbatimArguments` then keeps Bun from quoting that line again. Every other binary, and
+ *  every other platform, is `[bin, ...args]` untouched (`options` is spread into `Bun.spawn`). */
+export function agentSpawn(
+    bin: string,
+    args: string[],
+    platform: NodeJS.Platform = process.platform,
+    env: Record<string, string | undefined> = process.env,
+    deps: AgentSpawnDeps = defaultSpawnDeps,
+): { cmd: string[]; options: { windowsVerbatimArguments?: true } } {
+    if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(bin)) return { cmd: [bin, ...args], options: {} }
+    const direct = shimCommand(bin, deps)
+    if (direct) return { cmd: [...direct, ...args], options: {} }
+    const line = [bin, ...args].map(batchArg).join(' ')
+    return {
+        cmd: [env.ComSpec || 'cmd.exe', '/e:ON', '/v:OFF', '/d', '/c', `"${line}"`],
+        options: { windowsVerbatimArguments: true },
+    }
+}
+
+/** The `spawnClaudeCodeProcess` option for an Agent SDK `query()`, to spread into its options:
+ *  `...claudeSdkSpawnOption()`. The SDK starts any `pathToClaudeCodeExecutable` that is not a
+ *  `.js`/`.mjs`/`.ts` file as the program itself, which cannot work for an npm `claude.cmd` on
+ *  Windows, so there the process is started from `agentSpawn`'s argv (the shim's own target, or the
+ *  escaped `cmd.exe` line) with the options the SDK's default spawn uses. On every other platform it
+ *  is `{}`: the key is absent and the SDK spawns exactly as before. */
+export function claudeSdkSpawnOption(
+    platform: NodeJS.Platform = process.platform,
+    spawnFn: typeof nodeSpawn = nodeSpawn,
+    env: Record<string, string | undefined> = process.env,
+    deps: AgentSpawnDeps = defaultSpawnDeps,
+): { spawnClaudeCodeProcess?: (o: SpawnOptions) => SpawnedProcess } {
+    if (platform !== 'win32') return {}
+    return {
+        spawnClaudeCodeProcess: o => {
+            const s = agentSpawn(o.command, o.args, platform, env, deps)
+            return spawnFn(s.cmd[0]!, s.cmd.slice(1), {
+                cwd: o.cwd,
+                env: o.env,
+                signal: o.signal,
+                stdio: ['pipe', 'pipe', 'ignore'],
+                windowsHide: true,
+                ...s.options,
+            }) as unknown as SpawnedProcess
+        },
+    }
+}
+
 // Resolve the real `claude` binary against the augmented PATH, or null when not found.
 export function whichClaude(): string | null {
     return whichBinary('claude')
@@ -142,6 +281,7 @@ export function whichClaude(): string | null {
 // absolute path, so it needs no PATH either. Best-effort: any failure yields null (caller leaves
 // USER/LOGNAME unset rather than poisoning them with a fake value).
 function realUsername(): string | null {
+    if (process.platform === 'win32') return null // no `id`; Windows names the user in USERNAME
     try {
         const r = Bun.spawnSync(['/usr/bin/id', '-un'])
         if (r.exitCode !== 0) return null

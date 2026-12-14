@@ -1,5 +1,6 @@
-// Visual spec for <UpdateBanner> — the slim top bar shown when the source-built app is
-// behind origin/main. UpdateBanner takes no data props; it reads a MODULE-LEVEL signal
+// Visual spec for <UpdateBanner> — the slim top bar shown when a newer Bismuth is available:
+// commits on origin/main for a source build, a newer GitHub release for a downloaded one.
+// UpdateBanner takes no data props; it reads a MODULE-LEVEL signal
 // (updateCheck.ts's `updateStatus`) that only fills in from a real GET /update/status —
 // updateCheck.ts calls `startUpdateChecks()` unconditionally at import time, which checks
 // once immediately and then polls, but the shared fakeTransport has no /update/status route
@@ -44,9 +45,28 @@ function status(behind: number): UpdateStatus {
     }
 }
 
+function releaseStatus(manual?: 'package' | 'read-only'): UpdateStatus {
+    return {
+        available: true,
+        behind: 0,
+        localSha: null,
+        remoteSha: null,
+        builtSha: null,
+        dirty: false,
+        release: {
+            current: '0.1.0',
+            latest: '0.2.0',
+            page: 'https://github.com/michaelslain/bismuth/releases/latest',
+            ...(manual ? { manual } : {}),
+        },
+    }
+}
+
 type Backend = {
     /** The phase the backend is already in when the story opens (a run some other caller began). */
-    phase?: 'idle' | 'building'
+    phase?: 'idle' | 'building' | 'installing'
+    /** A release download: apply starts it, and each progress poll advances the percent by this. */
+    downloadStep?: number
     /** How a cancel answers: at once with `cancelled`, or never (the run is still winding down). */
     cancel?: 'stops' | 'hangs'
 }
@@ -56,6 +76,7 @@ type Backend = {
 function updateTransport(s: UpdateStatus, b: Backend = {}): Transport {
     const base = fakeTransport()
     let phase: string = b.phase ?? 'idle'
+    let percent = 0
     let cancelling = false
     return {
         ...base,
@@ -63,15 +84,18 @@ function updateTransport(s: UpdateStatus, b: Backend = {}): Transport {
             if (path === '/update/status') return s as unknown as T
             if (path === '/update/progress') {
                 if (phase === 'pulling') phase = 'building'
-                return (
-                    cancelling ? { phase, cancelling } : { phase }
-                ) as unknown as T
+                if (phase === 'downloading') percent = Math.min(percent + (b.downloadStep ?? 0), 99)
+                return {
+                    phase,
+                    ...(phase === 'downloading' && b.downloadStep ? { percent } : {}),
+                    ...(cancelling ? { cancelling } : {}),
+                } as unknown as T
             }
             return base.getJson<T>(path)
         },
         postJson: async <T,>(path: string, body: unknown): Promise<T> => {
             if (path === '/update/apply') {
-                phase = 'pulling'
+                phase = b.downloadStep ? 'downloading' : 'pulling'
                 return { phase } as unknown as T
             }
             if (path === '/update/cancel') {
@@ -89,6 +113,11 @@ function updateTransport(s: UpdateStatus, b: Backend = {}): Transport {
 
 function seed(behind: number, b?: Backend) {
     setTransport(updateTransport(status(behind), b))
+    recheckUpdate()
+}
+
+function seedRelease(b?: Backend, manual?: 'package' | 'read-only') {
+    setTransport(updateTransport(releaseStatus(manual), b))
     recheckUpdate()
 }
 
@@ -295,5 +324,81 @@ export const Narrow: Story = {
                 <UpdateBanner />
             </Column>
         )
+    },
+}
+
+/** A downloaded (release) build with a newer release published: the message names the version. */
+export const ReleaseAvailable: Story = {
+    render: () => {
+        seedRelease()
+        return (
+            <Column>
+                <UpdateBanner />
+            </Column>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        expect(await canvas.findByText('Bismuth 0.2.0 is available')).toBeTruthy()
+        expect(canvas.getByRole('button', { name: 'update' })).toBeTruthy()
+        expect(canvas.getByRole('button', { name: 'Dismiss' })).toBeTruthy()
+    },
+}
+
+/** A real click on `update`: the readout and the toast follow the download as the poll advances
+ *  its percent, with `cancel` on both. */
+export const ReleaseDownloading: Story = {
+    render: () => {
+        seedRelease({ downloadStep: 20 })
+        return <RunColumn />
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(await canvas.findByRole('button', { name: 'update' }))
+        await waitFor(() => expect(canvas.getByText('Downloading…')).toBeTruthy())
+        await waitFor(() => expect(canvas.getByText('Downloading… 20%')).toBeTruthy(), {
+            timeout: 5000,
+        })
+        await waitFor(() => expect(canvas.getByText('Downloading… 40%')).toBeTruthy(), {
+            timeout: 5000,
+        })
+        expect(canvas.getByText('Downloading update… 40%')).toBeTruthy()
+        expect(canvas.getAllByRole('button', { name: 'cancel' })).toHaveLength(2)
+    },
+}
+
+/** The install step (adopted from a run the window did not start): `cancel` is there but disabled,
+ *  and the toast has none. */
+export const ReleaseInstalling: Story = {
+    render: () => {
+        seedRelease({ phase: 'installing' })
+        return <RunColumn />
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvas.getByText('Installing…')).toBeTruthy())
+        expect(canvas.getByText('Installing update…')).toBeTruthy()
+        const cancel = canvas.getByRole('button', { name: 'cancel' }) as HTMLButtonElement
+        expect(cancel.disabled).toBe(true)
+        expect(canvas.getAllByRole('button', { name: 'cancel' })).toHaveLength(1)
+    },
+}
+
+/** A copy that cannot replace itself (run from the dmg, a .deb): the same sentence, and the
+ *  primary button is `download`, which opens the release page. */
+export const ReleaseManual: Story = {
+    render: () => {
+        seedRelease(undefined, 'read-only')
+        return (
+            <Column>
+                <UpdateBanner />
+            </Column>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        expect(await canvas.findByText('Bismuth 0.2.0 is available')).toBeTruthy()
+        expect(await canvas.findByRole('button', { name: 'download' })).toBeTruthy()
+        expect(canvas.queryByRole('button', { name: 'update' })).toBeNull()
     },
 }
