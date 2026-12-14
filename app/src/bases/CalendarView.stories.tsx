@@ -23,7 +23,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { CalendarView } from './CalendarView'
 import { currentDate, currentView, events, categories, createCalendarNav } from '../calendar/state'
-import { fitGrid } from '../calendar/gridFit'
+import { EVENT_NEEDS, fitGrid } from '../calendar/gridFit'
 import { settings, setSettings } from '../settings'
 import type { CalendarEvent, Category } from '../calendar/types'
 import type { Row, ViewResult, BaseConfig, ViewConfig } from '../../../core/src/bases/types'
@@ -694,20 +694,21 @@ export const TasksCommitsTaskLineInTaskFile: Story = {
 const GRID_DAYS: Record<string, number> = { day: 1, '3day': 3, week: 7 }
 const AUTO_PATH = 'Auto Grid Calendar.md'
 
-/** A calendar frame width, in px, whose day columns `fitGrid` maps to each grid: the middle of
- *  that grid's range, found by scanning, so the story follows the measured table. */
+/** A calendar frame width, in px, whose day columns `fitGrid` maps to each grid: the middle of the
+ *  day and 3 day ranges and the narrow end of week's, found by scanning, so the story follows the
+ *  measured table. */
 function frameWidthsByGrid(): Record<string, number> {
     const css = getComputedStyle(document.documentElement)
     const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0
     const chrome = px('--time-gutter-width') + px('--sp-3')
     const seen: Record<string, number[]> = {}
-    for (let w = 120; w <= 1400; w++) (seen[fitGrid(w - chrome)] ??= []).push(w)
+    for (let w = 120; w <= 1400; w++) (seen[fitGrid(w - chrome, EVENT_NEEDS)] ??= []).push(w)
     const mid = (ws: number[]) => ws[Math.floor(ws.length / 2)]
-    return { day: mid(seen.day), '3day': mid(seen['3day']), week: Math.min(mid(seen.week), 1000) }
+    return { day: mid(seen.day), '3day': mid(seen['3day']), week: seen.week[0] + 20 }
 }
 
 /** Three calendars on the `auto` default view, each opened at a width that fits one grid.
- *  [ widen ] makes every pane the full row's width without reopening, so each keeps the grid it
+ *  [ widen ] makes every pane as wide as the week one without reopening, so each keeps the grid it
  *  opened on; [ reopen ] mounts them again at their current width, so each refits. */
 function AutoGridStory() {
     const prevDefault = settings.calendar.defaultView
@@ -746,7 +747,7 @@ function AutoGridStory() {
     const pane = (grid: string) => (
         <div
             data-testid={`auto-pane-${grid}`}
-            style={{ width: wide() ? '100%' : `${widths[grid]}px`, height: '420px', border: '1px solid var(--border)' }}
+            style={{ width: `${wide() ? widths.week : widths[grid]}px`, height: '420px', border: '1px solid var(--border)' }}
         >
             <CalendarView basePath={AUTO_PATH} nav={createCalendarNav()} />
         </div>

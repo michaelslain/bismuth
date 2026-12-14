@@ -99,7 +99,9 @@
 .carried {
     background: color-mix(in srgb, var(--danger) 12%, transparent);
     border: 1px solid var(--danger);
-    /* Closes on all four sides now — there is no band to yield an edge to. */
+    /* The frame comes out of the padding, so a carried chip's text box is exactly a plain chip's:
+       both reach the container query above at the same column width, and their marks line up. */
+    padding: calc(var(--sp-1) - 1px) calc(var(--sp-3) - 1px);
 }
 /* Ruling 1: no colour override here. The marker's colour means the category, full stop —
    lateness is already carried by the wash, the hairline above, and the `Nd late` label. */

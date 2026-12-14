@@ -1,15 +1,22 @@
-// bench/calendarChipWidths.ts — measures, for every event of a calendar base, the day-column width
-// its time-grid chip needs to keep its text readable: the chip's longest title word and its start
-// time on one line each, never broken mid-glyph, plus the chip's padding and border and the slot's
-// inset in the column. The measurements are taken in a real Storybook, so the fonts, sizes and
-// spacing are the app's own tokens, not numbers copied into this file.
+// bench/calendarChipWidths.ts — measures, for every event of a calendar base and every dated task
+// of a vault, the narrowest day column in which its chip reads whole. Reading whole means:
+//   - the whole title shows: no word broken, no line clamped or cut off by the block's height;
+//   - an event's start time fits on one line;
+//   - the title is on one line, or on lines of at least TITLE_FLOOR characters, the floor
+//     TaskChip.module.css gives a title before anything may narrow it into a ribbon.
+// Each one is laid out in a real chip cloned from a Storybook week (an event at the height its
+// duration gives it), so the fonts, spacing and line clamps are the app's own.
 //
-//   bun bench/calendarChipWidths.ts --base http://localhost:6006 --calendar <Calendar.md> [--out f.json]
+//   bun bench/calendarChipWidths.ts --base http://localhost:6006 --calendar <Calendar.md>
+//       --tasks <output of `bismuth task list`, as a file> [--out f.json]
 //
-// It prints one JSON object: `{ chrome: {...}, events: [{ date, title, need }] }`, sorted by date.
-// `app/src/calendar/gridFit.ts` holds the fitted table these numbers produce (see its header).
+// It prints both tables as `[column width, how many need it]`, the width each grid takes over at,
+// and how often the picks fitted on the oldest 70% agree with those fitted on the newest 30%.
+// `app/src/calendar/gridFit.ts` holds the tables. `--out` gets every measurement.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { launchChrome } from './chromeSession'
+import { fitGrid, type ChipNeeds } from '../app/src/calendar/gridFit'
+import { eventMinutes, ghostBox } from '../app/src/calendar/components/views/timeGridLayout'
 
 const arg = (name: string): string | undefined => {
     const i = process.argv.indexOf(`--${name}`)
@@ -17,13 +24,14 @@ const arg = (name: string): string | undefined => {
 }
 const base = arg('base') ?? 'http://localhost:6006'
 const calendar = arg('calendar')
+const tasksFile = arg('tasks')
 const out = arg('out')
-if (!calendar) {
-    console.error('usage: calendarChipWidths.ts --base <storybook url> --calendar <base.md> [--out f.json]')
+if (!calendar || !tasksFile) {
+    console.error('usage: calendarChipWidths.ts --base <storybook url> --calendar <base.md> --tasks <task list.json> [--out f.json]')
     process.exit(2)
 }
 
-type Ev = { title: string; date: string; startTime?: string }
+type Ev = { title: string; date: string; startTime?: string; endTime?: string }
 
 /** The events of a `type: base` calendar note: the YAML list after its frontmatter. */
 function readEvents(path: string): Ev[] {
@@ -37,62 +45,158 @@ const events = readEvents(calendar!).sort((a, b) =>
     `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`),
 )
 
+/** The tasks a calendar can draw: those with a day. A link reads as its label, as the chip shows it. */
+const tasks = (JSON.parse(readFileSync(tasksFile!, 'utf8')).tasks as { description: string; due?: string; scheduled?: string }[])
+    .map(t => ({
+        date: t.scheduled ?? t.due ?? '',
+        title: t.description
+            .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'),
+    }))
+    .filter(t => t.date && t.title.trim())
+    .sort((a, b) => a.date.localeCompare(b.date))
+
+/** TaskChip.module.css's `.title` min-width. */
+const TITLE_FLOOR = 22
+
 const s = await launchChrome({ label: 'chipwidths', width: 1400, height: 900 })
 const { page } = s
-await page('Page.navigate', {
-    url: `${base}/iframe.html?id=calendar-weekview--default&viewMode=story`,
+/** What the probe lays out: the block's height in the grid, and whether it is one of the short
+ *  blocks that drop their time. */
+const blocks = events.map(e => {
+    const { startMin, endMin } = eventMinutes(e)
+    const [h, m] = e.startTime!.split(':').map(Number)
+    return {
+        date: e.date,
+        title: e.title,
+        height: ghostBox(startMin, endMin).height,
+        short: endMin - startMin <= 30,
+        clock: `${h % 12 || 12}:${String(m).padStart(2, '0')}`,
+    }
 })
 
-const probe = (evs: Ev[]) => `(async () => {
-    const evs = ${JSON.stringify(evs)}
-    for (let i = 0; i < 200; i++) {
-        if (document.querySelector('[data-testid="event-chip"]')) break
-        await new Promise(r => setTimeout(r, 50))
+/** Shared by both probes: text widths, the title's readable measure, and the narrowest column. */
+const TOOLS = `
+    const ruler = document.createElement('canvas').getContext('2d')
+    const width = (el, text) => {
+        const c = getComputedStyle(el)
+        ruler.font = c.fontStyle + ' ' + c.fontWeight + ' ' + c.fontSize + ' ' + c.fontFamily
+        return ruler.measureText(text).width
     }
-    await document.fonts.ready
-    // A timed chip in the hourly grid: its slot is the chip's parent.
-    const chip = [...document.querySelectorAll('[data-testid="event-chip"]')]
-        .find(c => c.parentElement && getComputedStyle(c.parentElement).position === 'absolute'
-            && !c.querySelector('[data-untimed]'))
-    if (!chip) return { error: 'no timed in-grid chip in the story' }
-    const head = chip.firstElementChild
-    const startEl = head.firstElementChild.firstElementChild
-    const titleEl = [...chip.children].find(el => el !== head && getComputedStyle(el).whiteSpace === 'normal')
-    if (!titleEl) return { error: 'no title in the chip' }
-    const slot = chip.parentElement
-    const col = slot.parentElement
-    const cs = getComputedStyle(chip)
-    const px = v => parseFloat(v) || 0
-    const chipChrome = px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
-    // The slot is inset from its column on both sides (TimeGridEvent's left/width calc).
-    const sr = slot.getBoundingClientRect(), cr = col.getBoundingClientRect()
-    const slotInset = (cr.width - sr.width) + 0
-    const ctx = document.createElement('canvas').getContext('2d')
-    const font = el => { const c = getComputedStyle(el); return c.fontStyle + ' ' + c.fontWeight + ' ' + c.fontSize + ' ' + c.fontFamily }
-    const titleFont = font(titleEl), timeFont = font(startEl)
-    const w = (f, t) => { ctx.font = f; return ctx.measureText(t).width }
-    const clock = t => { const [h, m] = t.split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') }
-    return {
-        chrome: { chipChrome, slotInset, titleFont, timeFont, sampleStart: startEl.textContent },
-        events: evs.map(e => {
-            const word = Math.max(0, ...e.title.split(/\\s+/).filter(Boolean).map(x => w(titleFont, x)))
-            const time = w(timeFont, clock(e.startTime))
-            return { date: e.date, title: e.title, word, time, need: Math.ceil(chipChrome + slotInset + Math.max(word, time)) }
-        }),
+    const measureOf = (title, text) => Math.max(
+        ...text.split(/\\s+/).map(w => width(title, w)),
+        Math.min(width(title, text), width(title, '0') * ${TITLE_FLOOR}),
+    )
+    const narrowest = fits => {
+        let lo = 20, hi = 1200
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1
+            if (fits(mid)) hi = mid
+            else lo = mid + 1
+        }
+        return lo
     }
+    const until = async find => {
+        for (let i = 0; i < 400 && !find(); i++) await new Promise(r => setTimeout(r, 50))
+        await document.fonts.ready
+    }`
+
+const eventProbe = `(async () => {
+    const evs = ${JSON.stringify(blocks)}
+    ${TOOLS}
+    const slots = () => [...document.querySelectorAll('[data-testid="time-grid-event"]')]
+    await until(() => slots().length)
+    const untimed = s => !!s.querySelector('[data-untimed]')
+    // One lane wide, so the clone's inset is a lone event's; one category, so it has no dots.
+    const pick = short => slots().find(s => untimed(s) === short && s.style.zIndex === '1'
+        && !s.querySelector('[aria-hidden="true"]') && s.offsetWidth > s.parentElement.offsetWidth * 0.9
+        && (short || s.offsetHeight > 60))
+    const samples = { true: pick(true), false: pick(false) }
+    if (!samples.true || !samples.false) return { error: 'no lone short and long block in the story' }
+    const column = document.createElement('div')
+    column.style.cssText = 'position:relative;height:1728px'
+    samples.false.parentElement.appendChild(column)
+    return evs.map(e => {
+        const slot = samples[e.short].cloneNode(true)
+        slot.style.top = '0px'
+        slot.style.height = e.height + 'px'
+        column.replaceChildren(slot)
+        const chip = slot.firstElementChild
+        const head = chip.firstElementChild
+        const title = e.short ? head.firstElementChild : head.nextElementSibling
+        title.textContent = e.title
+        const measure = measureOf(title, e.title)
+        const time = e.short ? null : head.firstElementChild
+        const clock = time ? width(time, e.clock) : 0
+        const need = narrowest(w => {
+            column.style.width = w + 'px'
+            return title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1
+                && title.offsetTop + title.offsetHeight <= chip.clientHeight + 1
+                && title.clientWidth + 1 >= measure && (!time || time.clientWidth + 1 >= clock)
+        })
+        return { date: e.date, title: e.title, need }
+    })
 })()`
 
-const r = await page('Runtime.evaluate', {
-    expression: probe(events),
-    awaitPromise: true,
-    returnByValue: true,
-})
-s.close()
-const value = r.result?.value
-if (!value || value.error) {
+const taskProbe = `(async () => {
+    const tasks = ${JSON.stringify(tasks)}
+    ${TOOLS}
+    const sample = () => document.querySelector('[data-testid="allday-cell"] [data-testid="task-chip-title"]')
+    await until(sample)
+    if (!sample()) return { error: 'no task chip in the story' }
+    const cell = sample().closest('[data-testid="allday-cell"]').cloneNode(true)
+    cell.style.cssText = 'flex:none'
+    document.querySelector('[data-testid="allday-cell"]').parentElement.replaceChildren(cell)
+    const title = cell.querySelector('[data-testid="task-chip-title"]')
+    return tasks.map(t => {
+        title.textContent = t.title
+        const measure = measureOf(title, t.title)
+        const need = narrowest(w => {
+            cell.style.width = w + 'px'
+            return title.clientWidth + 1 >= measure
+        })
+        return { date: t.date, title: t.title, need }
+    })
+})()`
+
+type Measured = { date: string; title: string; need: number }
+
+async function measure(story: string, expression: string): Promise<Measured[]> {
+    await page('Page.navigate', { url: `${base}/iframe.html?id=${story}&viewMode=story` })
+    await Bun.sleep(2000)
+    const r = await page('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    const value = r.result?.value
+    if (Array.isArray(value)) return value
+    s.close()
     console.error(value?.error ?? JSON.stringify(r))
     process.exit(1)
 }
-const json = JSON.stringify(value, null, 1)
-if (out) writeFileSync(out, json)
-console.log(JSON.stringify({ chrome: value.chrome, n: value.events.length }))
+
+const table = (rows: Measured[]): ChipNeeds => {
+    const by = new Map<number, number>()
+    for (const { need } of rows) by.set(need, (by.get(need) ?? 0) + 1)
+    return [...by].sort((a, b) => a[0] - b[0])
+}
+
+const measured = {
+    events: await measure('calendar-weekview--busy-week', eventProbe),
+    tasks: await measure('bases-calendarview--week-with-tasks', taskProbe),
+}
+s.close()
+if (out) writeFileSync(out, JSON.stringify(measured, null, 1))
+
+for (const [name, rows] of Object.entries(measured)) {
+    const needs = table(rows)
+    console.log(`${name} (${rows.length}): ${JSON.stringify(needs)}`)
+    let last = ''
+    for (let w = 100; w <= 3000; w++) {
+        const grid = fitGrid(w, needs)
+        if (grid !== last) console.log(`  ${grid} from ${w}px`)
+        last = grid
+    }
+    const cut = Math.floor(rows.length * 0.7)
+    const [older, newer] = [table(rows.slice(0, cut)), table(rows.slice(cut))]
+    let agree = 0
+    for (let w = 200; w <= 1600; w++) if (fitGrid(w, older) === fitGrid(w, newer)) agree++
+    console.log(`  oldest 70% and newest 30% agree on ${((agree / 1401) * 100).toFixed(1)}% of widths from 200 to 1600px`)
+}

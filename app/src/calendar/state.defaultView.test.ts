@@ -6,12 +6,12 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { calendarNavFor, createCalendarNav } from './state'
 import { setSettings, DEFAULTS } from '../settings'
-import { fitGrid } from './gridFit'
+import { EVENT_NEEDS, fitGrid } from './gridFit'
 import type { ViewType } from './types'
 
 /** A day-columns width `fitGrid` maps to `view`. */
 function fitWidth(view: ViewType): number {
-    for (let w = 1; w < 4000; w++) if (fitGrid(w) === view) return w
+    for (let w = 1; w < 4000; w++) if (fitGrid(w, EVENT_NEEDS) === view) return w
     throw new Error(`no width fits ${view}`)
 }
 
@@ -47,27 +47,27 @@ describe('calendar nav', () => {
     it('auto opens on the grid that fits the width it opened at', () => {
         setSettings('calendar', 'defaultView', 'auto')
         const nav = createCalendarNav()
-        nav.opened(fitWidth('day'))
+        nav.opened(fitWidth('day'), EVENT_NEEDS)
         expect(nav.view.value).toBe('day')
-        nav.opened(fitWidth('3day'))
+        nav.opened(fitWidth('3day'), EVENT_NEEDS)
         expect(nav.view.value).toBe('3day')
-        nav.opened(fitWidth('week'))
+        nav.opened(fitWidth('week'), EVENT_NEEDS)
         expect(nav.view.value).toBe('week')
     })
 
     it('a saved grid wins over the width', () => {
         setSettings('calendar', 'defaultView', 'month')
         const nav = createCalendarNav()
-        nav.opened(fitWidth('day'))
+        nav.opened(fitWidth('day'), EVENT_NEEDS)
         expect(nav.view.value).toBe('month')
     })
 
     it('a grid picked by hand wins over auto, even when the calendar opens again', () => {
         setSettings('calendar', 'defaultView', 'auto')
         const nav = createCalendarNav()
-        nav.opened(fitWidth('week'))
+        nav.opened(fitWidth('week'), EVENT_NEEDS)
         nav.view.value = 'day'
-        nav.opened(fitWidth('week'))
+        nav.opened(fitWidth('week'), EVENT_NEEDS)
         expect(nav.view.value).toBe('day')
     })
 

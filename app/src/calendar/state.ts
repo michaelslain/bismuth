@@ -1,7 +1,7 @@
 import { createContext, createSignal, useContext } from 'solid-js'
 import { CalendarEvent, Category, ViewType, CalendarSettings } from './types'
 import { settings as appSettings, setSettings } from '../settings'
-import { fitGrid } from './gridFit'
+import { fitGrid, type ChipNeeds } from './gridFit'
 
 function createBox<T>(initial: T) {
     const [get, set] = createSignal<T>(initial)
@@ -50,8 +50,9 @@ export const settings = {
 export type CalendarNav = {
     view: { value: ViewType }
     date: { value: Date }
-    /** The calendar just opened with `columnsWidth` px for its day columns. */
-    opened: (columnsWidth: number) => void
+    /** The calendar just opened with `columnsWidth` px for its day columns, holding chips with
+     *  these `needs` (events or tasks). */
+    opened: (columnsWidth: number, needs: ChipNeeds) => void
 }
 
 /** The grid `auto` shows before the calendar has measured its width. */
@@ -71,7 +72,7 @@ export function createCalendarNav(): CalendarNav {
             },
         },
         date: createBox<Date>(new Date()),
-        opened: columnsWidth => setFitted(() => fitGrid(columnsWidth)),
+        opened: (columnsWidth, needs) => setFitted(() => fitGrid(columnsWidth, needs)),
     }
 }
 

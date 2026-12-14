@@ -21,6 +21,7 @@ import { SAMPLE_ROWS } from '../ui/_baseFixtures'
 import type { QueryBlock, Row, SourceSpec } from '../../../core/src/bases/types'
 import { taskToRow } from '../../../core/src/bases/taskRow'
 import type { Task } from '../../../core/src/tasks'
+import { statusFromChar } from '../../../core/src/taskReorder'
 import { saveSession } from './flashcardsQueue'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
 import { toasts } from '../ui/toastStore'
@@ -30,6 +31,7 @@ import { syntheticBaseFile } from '../../../core/src/bases/types'
 import { calendarNavFor } from '../calendar/state'
 import { taskRow } from '../ui/_calendarAssertions'
 import TextButton from '../ui/TextButton'
+import { settings, setSettings } from '../settings'
 import { start as startServerVersion } from '../serverVersion'
 import type { Transport } from '../api'
 
@@ -2298,6 +2300,134 @@ export const TwoCalendarsKeepTheirOwnPeriod: Story = {
         expect(monthGrid(left())).toBeNull()
         expect(pressedPeriod(right)).toBe('month')
         expect(monthGrid(right)).toBeTruthy()
+    },
+}
+
+// ---- a task calendar in a pane of any width ------------------------------------------------------
+
+/** A task backend whose writes land: ticking a chip and dragging one to another day change the
+ *  row, and the version bump that follows refetches it. */
+function liveTasksTransport(files: Record<string, string>, rows: Row[]): void {
+    const inner = fakeTransport({ files, rows, versioned: true })
+    setTransport({
+        ...inner,
+        post: (path: string, body: unknown): Promise<Response> => {
+            const b = body as { line: number; status?: string; field?: string; date?: string }
+            const note = rows.find(r => r.note.line === b.line)?.note
+            if (note && path === '/tasks/toggle') {
+                const char = b.status ?? (note.resolved ? ' ' : 'x')
+                note.statusChar = char
+                note.resolved = char === 'x' || char === '-'
+                note.status = statusFromChar(char)
+            }
+            if (note && path === '/tasks/reschedule') {
+                note[b.field!] = b.date
+                note.placed = note.scheduled ?? note.due
+            }
+            return inner.post(path, body)
+        },
+    })
+}
+
+/** Overdue, today's and later tasks, with titles as long as real ones. */
+function busyTaskRows(): Row[] {
+    const today = todayISO()
+    const late = [
+        'finish the problem set on eigenvalues and diagonalization',
+        'renew passport',
+        'email the registrar about the missing transfer credit',
+        'return the library books before the fine doubles',
+        'pay rent',
+        'write up the lab report for the pendulum experiment',
+        'book a dentist appointment',
+        'reply to the landlord about the broken radiator',
+    ].map((title, i) => taskRow(title, { line: i + 1, due: addDaysISO(today, -(2 * i + 1)) }))
+    const coming = [
+        taskRow('review the pull request', { line: 20, scheduled: today }),
+        taskRow('call the plumber about the kitchen sink', { line: 21, scheduled: today }),
+        taskRow('draft the reading response for seminar', { line: 22, due: addDaysISO(today, 1) }),
+        taskRow('buy groceries', { line: 23, scheduled: addDaysISO(today, 2) }),
+        taskRow('study for the linear algebra midterm', { line: 24, due: addDaysISO(today, 3) }),
+    ]
+    return [...late, ...coming]
+}
+
+// A calendar keeps its own pick per path for the life of the page, so each mount gets a new path
+// and opens on the `auto` default.
+let resizableCalendars = 0
+
+/** A whole task calendar in a pane dragged to any width by its bottom right corner. */
+function ResizableTaskCalendar(props: { width: number; period?: 'week' }) {
+    const path = `boards/task-calendar-${++resizableCalendars}.md`
+    const prevDefault = settings.calendar.defaultView
+    setSettings('calendar', 'defaultView', props.period ?? 'auto')
+    liveTasksTransport({ [path]: CAL_BODY }, busyTaskRows())
+    onCleanup(() => {
+        setSettings('calendar', 'defaultView', prevDefault)
+        disarmFakeServerVersion()
+    })
+    return (
+        <div
+            data-testid="resizable-pane"
+            style={{
+                width: `${props.width}px`,
+                height: '460px',
+                display: 'flex',
+                'flex-direction': 'column',
+                overflow: 'hidden',
+                resize: 'both',
+                border: '1px solid var(--border)',
+            }}
+        >
+            <Suspense>
+                <BaseView path={path} body={CAL_BODY} />
+            </Suspense>
+        </div>
+    )
+}
+
+const chipTitles = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('[data-testid="task-chip-title"]')]
+
+/** On the `auto` default a task calendar in a 900px pane opens on 3 day, where titles read whole. */
+export const TaskCalendarOpensOnThreeDay: Story = {
+    render: () => <ResizableTaskCalendar width={900} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(chipTitles(canvasElement).length).toBeGreaterThan(0))
+        await waitFor(() =>
+            expect(canvasElement.querySelectorAll('[data-testid="day-header"]')).toHaveLength(3),
+        )
+        expect(pressedPeriod(canvasElement)).toBe('3 day')
+    },
+}
+
+/** The week at the widths where its chips turn from wrapped cards to one line. Every chip in the
+ *  week takes the same form at any width, and the form holds still once the width does. The strip
+ *  keeps its scrollbar's room: a scrollbar that came and went with the chips' height would flip the
+ *  form on every layout (seen only where scrollbars take up width). */
+export const TaskCalendarWeekSettles: Story = {
+    render: () => <ResizableTaskCalendar width={890} period="week" />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(chipTitles(canvasElement).length).toBeGreaterThan(0))
+        const pane = within(canvasElement).getByTestId('resizable-pane')
+        const strip = canvasElement.querySelector<HTMLElement>('[data-testid="task-day-strip"]')!
+        expect(getComputedStyle(strip).scrollbarGutter).toBe('stable')
+        const form = () =>
+            [...new Set(chipTitles(canvasElement).map(t => getComputedStyle(t).whiteSpace))].join(' and ')
+        const forms = new Set<string>()
+        for (let w = 780; w <= 920; w += 2) {
+            pane.style.width = `${w}px`
+            const seen = new Set<string>()
+            for (let f = 0; f < 3; f++) {
+                await new Promise(r => setTimeout(r, 4))
+                seen.add(`${form()}, ${strip.clientWidth}px`)
+            }
+            expect([...seen], `the week at ${w}px`).toHaveLength(1)
+            expect(form(), `chips in two forms at ${w}px`).not.toContain(' and ')
+            forms.add(form())
+        }
+        expect(forms.size, 'the sweep crossed no change of form').toBe(2)
+        pane.style.width = '890px'
     },
 }
 

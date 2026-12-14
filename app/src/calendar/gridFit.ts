@@ -1,37 +1,53 @@
-// app/src/calendar/gridFit.ts — which hourly grid (day, 3 day or week) fits a calendar's width.
+// app/src/calendar/gridFit.ts — which grid (day, 3 day or week) fits a calendar's width.
 //
-// The `auto` default view opens a calendar on the grid that shows the most event chips whose text
-// reads whole. A chip reads whole when its day column is at least as wide as its longest title
-// word and its start time need, so no word breaks mid-glyph. `CHIP_NEEDS` is how many events need
-// each column width; a grid of k days with columns of width w shows k * readableShare(w) of a
-// day's chips readable, and the grid with the highest score wins. A wider pane gives every grid
-// wider columns, so the pick moves from day to 3 day to week as the pane widens. Month is never
-// picked: it shows no times.
+// The `auto` default view opens a calendar on the grid that leaves the most chips readable. A chip
+// reads whole when its day column is wide enough to show its whole title, on one line or on lines
+// of at least 22 characters (the floor TaskChip.module.css gives a title), with no word broken and
+// nothing cut off by the block's height. A grid of k days with columns of width w scores
+// k * (share that read whole - share that do not): a chip that cannot be read costs what a readable
+// one gains, so a wider span of days wins only while its chips stay readable. A wider pane gives
+// every grid wider columns, so the pick moves from day to 3 day to week as the pane widens. Month
+// is never picked: it shows no times.
 //
-// The table is measured, not chosen: `bench/calendarChipWidths.ts` rendered the chip of each of
-// the 387 timed events of a real calendar base (Feb to Dec 2026) in Storybook and took its longest
-// title word, its start time, the chip's padding and border and the slot's inset in the column,
-// all at the app's own fonts and spacing tokens. Fitted on the oldest 70% of those events and
-// checked on the newest 30%, the two picks agreed on 97.5% of widths from 200 to 1400 px.
-// Re-measure with that tool when the chip's fonts or padding change.
+// Events and tasks have a table each, because a task's checkbox takes room from its title and its
+// titles run longer. The tables are measured, not chosen: `bench/calendarChipWidths.ts` laid out
+// the chips of a real calendar's 383 timed events and a real vault's 303 dated tasks in Storybook,
+// in the app's own fonts and spacing. Re-measure with that tool when a chip's fonts or padding
+// change.
 import type { ViewType } from './types'
 
-/** `[column width in px, how many events need it]`, from `bench/calendarChipWidths.ts`. */
-export const CHIP_NEEDS: ReadonlyArray<readonly [number, number]> = [
-    [49, 6], [50, 1], [51, 5], [52, 7], [53, 1], [54, 16], [55, 21], [56, 15], [57, 21],
-    [58, 3], [60, 17], [61, 12], [62, 10], [63, 5], [64, 12], [65, 29], [66, 2], [67, 20],
-    [68, 2], [69, 3], [70, 46], [71, 2], [72, 16], [73, 25], [74, 3], [75, 1], [76, 10],
-    [77, 5], [78, 5], [79, 3], [81, 13], [82, 1], [83, 8], [84, 16], [86, 9], [87, 1],
-    [88, 1], [89, 7], [92, 2], [99, 1], [100, 2], [101, 1], [107, 1],
+/** `[column width in px, how many chips need it]`. */
+export type ChipNeeds = ReadonlyArray<readonly [number, number]>
+
+export const EVENT_NEEDS: ChipNeeds = [
+    [45, 2], [46, 1], [47, 1], [48, 2], [50, 4], [51, 1], [53, 2], [54, 5], [55, 9], [56, 8],
+    [58, 3], [60, 9], [63, 4], [64, 4], [65, 1], [67, 1], [68, 1], [69, 2], [71, 1], [72, 1],
+    [75, 6], [77, 1], [79, 4], [80, 11], [81, 1], [83, 2], [84, 1], [85, 26], [86, 1], [87, 6],
+    [89, 1], [90, 2], [91, 2], [92, 2], [93, 1], [94, 1], [95, 4], [96, 3], [98, 4], [101, 1],
+    [102, 11], [103, 10], [104, 6], [105, 5], [106, 1], [107, 5], [109, 3], [111, 3], [112, 7],
+    [113, 2], [114, 4], [115, 1], [116, 2], [118, 2], [119, 9], [120, 2], [122, 5], [123, 1],
+    [124, 1], [125, 1], [126, 1], [127, 2], [128, 3], [129, 4], [130, 3], [131, 10], [132, 5],
+    [133, 7], [134, 2], [135, 1], [136, 1], [137, 7], [138, 7], [139, 2], [140, 5], [141, 1],
+    [142, 1], [143, 4], [144, 5], [145, 2], [146, 1], [147, 2], [148, 1], [149, 1], [150, 2],
+    [151, 5], [152, 3], [153, 3], [154, 2], [155, 1], [156, 2], [157, 10], [159, 7], [161, 1],
+    [163, 4], [164, 1], [165, 1], [168, 1], [171, 4], [174, 3], [175, 1], [176, 1], [179, 27],
+    [185, 1], [190, 1], [211, 1],
 ]
 
-const TOTAL = CHIP_NEEDS.reduce((sum, [, n]) => sum + n, 0)
+export const TASK_NEEDS: ChipNeeds = [
+    [102, 2], [109, 6], [115, 1], [122, 2], [128, 14], [135, 33], [141, 4], [148, 1], [154, 4],
+    [161, 22], [167, 28], [174, 5], [180, 4], [187, 5], [193, 2], [200, 169], [206, 1],
+]
 
-/** The share of events whose chip reads whole in a day column `width` px wide. */
-export function readableShare(width: number): number {
+/** The share of chips that read whole in a day column `width` px wide. */
+export function readableShare(width: number, needs: ChipNeeds): number {
     let fits = 0
-    for (const [need, n] of CHIP_NEEDS) if (need <= width) fits += n
-    return fits / TOTAL
+    let total = 0
+    for (const [need, n] of needs) {
+        total += n
+        if (need <= width) fits += n
+    }
+    return total ? fits / total : 0
 }
 
 const GRIDS: ReadonlyArray<readonly [ViewType, number]> = [
@@ -40,13 +56,14 @@ const GRIDS: ReadonlyArray<readonly [ViewType, number]> = [
     ['week', 7],
 ]
 
-/** The grid that fits `columnsWidth`, the px the day columns share (the calendar's width less its
- *  hour gutter and right edge). Ties go to the grid with fewer, wider columns. */
-export function fitGrid(columnsWidth: number): ViewType {
+/** The grid that fits `columnsWidth`, the px the day columns share, for chips with these `needs`.
+ *  Ties go to the grid with fewer, wider columns. When no chip reads whole in any grid, one day
+ *  loses the least. */
+export function fitGrid(columnsWidth: number, needs: ChipNeeds): ViewType {
     let best: ViewType = 'day'
-    let bestScore = -1
+    let bestScore = -Infinity
     for (const [view, days] of GRIDS) {
-        const score = days * readableShare(columnsWidth / days)
+        const score = days * (2 * readableShare(columnsWidth / days, needs) - 1)
         if (score > bestScore) {
             best = view
             bestScore = score

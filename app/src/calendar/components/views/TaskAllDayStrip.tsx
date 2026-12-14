@@ -31,7 +31,7 @@ export const TaskAllDayStrip: Component<TaskAllDayStripProps> = props => {
         onCleanup(() => ro.disconnect())
     }
     return (
-        <div class={styles.strip} style={{ '--strip-head-h': `${headH()}px` }}>
+        <div class={styles.strip} data-testid="task-day-strip" style={{ '--strip-head-h': `${headH()}px` }}>
             <DayHeaderRow
                 ref={watchHead}
                 class={styles.head}

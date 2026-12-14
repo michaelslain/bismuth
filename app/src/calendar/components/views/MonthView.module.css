@@ -9,7 +9,9 @@
    sized, sitting in a scroller), every `fr` row resolves to the SAME size — the tallest row's — so
    a single busy day would have inflated every week to match it instead of only its own.
    ONE SCROLL CONTAINER holds the sticky weekday header AND the grid, so a scrollbar narrows both by
-   the same amount. Columns are minmax(0, 1fr): a bare 1fr has an `auto` minimum (the min-content
+   the same amount. `scrollbar-gutter: stable` keeps the scrollbar's room whether or not it shows,
+   so it cannot flip the task chips between their two forms (see TaskAllDayStrip.module.css).
+   Columns are minmax(0, 1fr): a bare 1fr has an `auto` minimum (the min-content
    floor that misaligned the week view).
    THE GRID IS TYPED, NOT DRAWN: every header and day cell hosts <AsciiCellEdges> (`+ - | =` as
    text), and its glyphs straddle the cell boundary — half a line box past the top/bottom, half a
@@ -21,7 +23,7 @@
    A vertical run only prints WHOLE `|` lines between its two corners, so the header cell is floored
    at two line boxes: shorter than that and its `|` would have no room at all (`+` over `+`). */
 .month-view { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
-.scroller { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 var(--sp-3) calc(var(--cell-h) / 2); }
+.scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; padding: 0 var(--sp-3) calc(var(--cell-h) / 2); }
 .month-grid-header { position: sticky; top: 0; z-index: 1; background: var(--bg); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-top: calc(var(--cell-h) / 2); }
 /* one typed row (as tall as a table header), the name inset ~1ch from the `|` like a day number */
 .month-day { position: relative; min-width: 0; display: flex; align-items: center; min-height: max(var(--ascii-row-h, var(--h-control)), var(--h-control)); }
