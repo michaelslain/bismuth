@@ -1,0 +1,30 @@
+name: windows core probe
+on:
+    push:
+        branches: ['build-test/**']
+permissions:
+    contents: read
+env:
+    BISMUTH_FAST_TESTS: '1'
+    BROWSER: none
+defaults:
+    run:
+        shell: bash
+jobs:
+    windows:
+        runs-on: windows-2025
+        timeout-minutes: 75
+        steps:
+            - run: git config --global core.autocrlf false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+              with: { bun-version: 1.4.0 }
+            - run: bun install --frozen-lockfile
+            - run: cd app && bun run build:bismuth-tools
+            - name: tests
+              run: |
+                  mkdir -p probe
+                  for w in memory daemon cli core; do echo "=== $w"; timeout -k 10 1200 bun test $w > probe/test-$w.log 2>&1 || true; tail -6 probe/test-$w.log; done
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              if: always()
+              with: { name: probe-windows, path: probe }
