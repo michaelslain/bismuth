@@ -9,7 +9,7 @@ import { api } from './api'
 import { settings } from './settings'
 import { sleep } from './debounce'
 import { showUpdateFailureWith } from './updateFailure'
-export { updatePhaseText } from './updateFailure'
+export { updatePhaseText, updateHeadline } from './updateFailure'
 import { createUpdateRun, type StartOptions } from './updateRun'
 import type { UpdateStatus } from '../../core/src/selfUpdate'
 
@@ -56,6 +56,8 @@ let autoStarted = false
 async function maybeAutoUpdate(): Promise<void> {
     if (autoStarted) return
     if (!updateStatus()?.available) return
+    // A copy that cannot replace itself (a .deb, a read-only folder) offers `download` instead.
+    if (updateStatus()?.release?.manual) return
     if (!settings.update?.autoUpdate) return
     autoStarted = true
     const r = await applyUpdateAndRelaunch({ quiet: true })
