@@ -12,7 +12,12 @@ import {
     saveSessionModel,
 } from './chatModelStore'
 import { eraseClaudeSession } from './chatProviders/privateErase'
-import { buildDenyPaths, type DenyEntry } from './visibility'
+import {
+    buildDenyPaths,
+    noSandboxRefusalMessage,
+    osSandboxAvailable,
+    type DenyEntry,
+} from './visibility'
 import { readDaemonSessionIds } from './daemon'
 import {
     localUnreachableMessage,
@@ -410,6 +415,20 @@ async function createSession(
                 "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
                 `than risk running without them (${e instanceof Error ? e.message : String(e)}). Check the ` +
                 "vault's `.settings` file, then try again.",
+        })
+        return null
+    }
+    // No OS sandbox on this platform (Windows): hidden notes could not be kept from the session's
+    // shell, so refuse the chat rather than run unprotected.
+    if (denyEntries.length > 0 && !osSandboxAvailable()) {
+        sink({
+            type: 'error',
+            code: 'visibility-refused',
+            binary: 'claude',
+            message: noSandboxRefusalMessage(
+                denyEntries.filter(e => e.kind !== 'chat').length,
+                denyEntries.filter(e => e.kind === 'chat' && e.abs.endsWith('.jsonl')).length,
+            ),
         })
         return null
     }

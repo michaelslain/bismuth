@@ -1,6 +1,7 @@
 // core/src/statusBarRun.ts — runs a status bar `run:` command. Bun-only (spawns a process);
 // never imported by app code. Only ever called for commands the owner approved.
 import type { StatusRunResult } from './statusBarEval'
+import { shellCommandArgv, killProcessTree } from './shell'
 
 export type StatusRunner = (command: string, every: number) => Promise<StatusRunResult>
 
@@ -39,7 +40,7 @@ async function spawnOnce(command: string, vault: string, timeoutMs: number): Pro
     delete env.BISMUTH_OWNER_TOKEN
     delete env.VITE_OWNER_TOKEN
     try {
-        proc = Bun.spawn(['/bin/sh', '-c', command], {
+        proc = Bun.spawn(shellCommandArgv(command), {
             cwd: vault,
             env,
             stdin: 'ignore',
@@ -52,6 +53,11 @@ async function spawnOnce(command: string, vault: string, timeoutMs: number): Pro
         return { error: e instanceof Error ? e.message : String(e) }
     }
     const killGroup = () => {
+        if (process.platform === 'win32') {
+            killProcessTree(proc.pid)
+            proc.kill()
+            return
+        }
         try {
             process.kill(-proc.pid, 'SIGKILL')
         } catch {
@@ -83,7 +89,7 @@ async function spawnOnce(command: string, vault: string, timeoutMs: number): Pro
     }
 }
 
-/** `/bin/sh -c <command>`, cwd = vault, env = process.env minus the owner tokens (BISMUTH_OWNER_TOKEN, VITE_OWNER_TOKEN) + BISMUTH_VAULT, stdin ignored.
+/** `/bin/sh -c <command>` (`cmd.exe /c` on Windows), cwd = vault, env = process.env minus the owner tokens (BISMUTH_OWNER_TOKEN, VITE_OWNER_TOKEN) + BISMUTH_VAULT, stdin ignored.
  *  Killed after timeoutMs (default 5000). Output = first non-empty stdout line, ANSI stripped,
  *  trimmed, capped at 120 chars. Cached per command for `every` seconds; concurrent calls for
  *  the same command share one in-flight spawn. */

@@ -551,7 +551,7 @@ export function decideCliGate(
                 skipIdx.add(i + 1)
         })
         const entryRels = restricted.map(e => normalizeForCompare(e.rel))
-        const ruleKeys = (opts.restrictingFolders ?? []).map(normalizeForCompare)
+        const ruleKeys = (opts.restrictingFolders ?? []).map(f => normalizeForCompare(f))
         for (let i = 0; i < args.length; i++) {
             const arg = args[i]
             if (skipIdx.has(i) || /^--(vault|dir|memory)=/.test(arg)) continue

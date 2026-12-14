@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { $ } from 'bun'
 import { createError } from './error'
+import { samePathText } from './posixPath'
 
 // Env vars that redirect WHICH REPOSITORY a git call operates on, regardless of the path given.
 //
@@ -66,14 +67,16 @@ async function assertTargets(dir: string): Promise<void> {
             `git could not resolve a work tree for ${dir}`,
         )
     }
+    // `.native` expands a Windows 8.3 short name (`RUNNER~1`) and fixes its case; git prints the
+    // long, `/`-separated spelling, so the comparison treats both separators and case alike there.
     const real = (p: string) => {
         try {
-            return realpathSync(p)
+            return realpathSync.native(p)
         } catch {
             return resolve(p)
         }
     }
-    if (real(top) !== real(dir)) {
+    if (!samePathText(real(top), real(dir))) {
         throw createError(
             'BACKUP_WRONG_REPO',
             `refusing to back up: git resolved ${dir} to the repository at ${top}. ` +

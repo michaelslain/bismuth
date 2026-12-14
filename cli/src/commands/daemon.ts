@@ -52,7 +52,8 @@ const daemonSetup: CommandMap[string] = {
     usage: '[--pretty]',
     run: async args => {
         const result = await runSetup()
-        if (result.ok) out(result, args)
+        // No daemon on this platform is an answer, not a failure: print it and exit 0.
+        if (result.ok || result.unavailable) out(result, args)
         else outFailing(result, args)
     },
 }

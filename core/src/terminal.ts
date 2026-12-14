@@ -14,6 +14,7 @@ export { HOST_CLAUDE_SESSION_VARS }
 import { BACKEND_LIST } from './agentBackends/catalog'
 import { prune as relayPrune } from './relay'
 import { agentShellEnv } from './agentEnvFile'
+import { defaultTerminalShell, terminalShellArgs } from './shell'
 
 export interface Session {
     id: string
@@ -447,8 +448,11 @@ export function buildPtyEnv(p: PtyEnvParams): Record<string, string> {
  * (zsh additionally needs the shim `.zprofile` to re-source the user's, since ZDOTDIR is
  * redirected — see relay/shim/zdotdir/.zprofile.)
  */
-export function loginShellArgs(): string[] {
-    return ['-l']
+export function loginShellArgs(
+    shell: string = defaultTerminalShell(),
+    platform: NodeJS.Platform = process.platform,
+): string[] {
+    return terminalShellArgs(shell, platform)
 }
 
 interface SpawnOpts {
@@ -466,7 +470,7 @@ interface SpawnOpts {
 
 /** Spawn a login shell and register it as a buffering Session (no live socket yet). */
 function spawnSession(opts: SpawnOpts): Session {
-    const shell = opts.shell ?? process.env.SHELL ?? '/bin/sh'
+    const shell = opts.shell ?? defaultTerminalShell()
     const id = randomUUID()
 
     const env = buildPtyEnv({
@@ -484,7 +488,7 @@ function spawnSession(opts: SpawnOpts): Session {
         agentEnv: agentShellEnv(process.env),
     })
 
-    const pty = spawnPty(shell, loginShellArgs(), {
+    const pty = spawnPty(shell, loginShellArgs(shell), {
         name: 'xterm-256color',
         cols: opts.cols,
         rows: opts.rows,
