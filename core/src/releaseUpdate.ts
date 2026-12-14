@@ -44,7 +44,7 @@ export interface ReleaseDeps {
     arch?: string
     env?: Record<string, string | undefined>
     fetch?: typeof fetch
-    /** Runs a command to completion (tar, codesign). */
+    /** Runs a command to completion (tar, codesign, the Windows helper's launcher). */
     run?: (cmd: string[], opts?: { signal?: AbortSignal }) => Promise<ProcResult>
     /** Starts a command that outlives this process (the helper that swaps the app). */
     spawnDetached?: (cmd: string[]) => void
@@ -379,11 +379,28 @@ export interface WindowsHelper {
     setupExe: string
     cleanupDir: string
     pids: number[]
+    /** The installed app, opened again when the setup fails (a setup that works opens it itself). */
+    appExe?: string
+}
+
+/** The command that starts the Windows helper and returns once it runs. The helper has to outlive
+ *  core, and only a process PowerShell's own Start-Process made does: Windows ends core's ordinary
+ *  children with it, and a `detached` spawn has no console, where powershell.exe exits 0 without
+ *  running its script. */
+export function windowsHelperLaunch(script: string): string[] {
+    const args = `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${script}"`
+    return [
+        'powershell.exe',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference = 'Stop'; Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList ${ps(args)}`,
+    ]
 }
 
 /** The Windows swap (PowerShell, run hidden): wait for the app and core to exit, then run the NSIS
  *  setup passively. The flags are tauri-bundler's installer.nsi ones: /P passive, /R relaunch the
- *  app afterwards, /UPDATE update mode. */
+ *  app afterwards, /UPDATE update mode. A setup that fails leaves the old app, which opens again. */
 export function windowsHelperScript(h: WindowsHelper): string {
     const pids = h.pids.filter(p => Number.isInteger(p) && p > 0)
     return `$ErrorActionPreference = 'Continue'
@@ -392,8 +409,15 @@ foreach ($p in @(${pids.join(', ')})) {
     try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}
 }
 Start-Sleep -Seconds 1
-try { $s = Start-Process -FilePath ${ps(h.setupExe)} -ArgumentList '/P', '/R', '/UPDATE' -PassThru; $s.WaitForExit() } catch {}
-Remove-Item -LiteralPath ${ps(h.cleanupDir)} -Recurse -Force -ErrorAction SilentlyContinue
+$ok = $false
+try {
+    $s = Start-Process -FilePath ${ps(h.setupExe)} -ArgumentList '/P', '/R', '/UPDATE' -PassThru
+    $null = $s.Handle
+    $s.WaitForExit()
+    $ok = $s.ExitCode -eq 0
+} catch {}
+${h.appExe ? `if (-not $ok) { try { Start-Process -FilePath ${ps(h.appExe)} } catch {} }
+` : ''}Remove-Item -LiteralPath ${ps(h.cleanupDir)} -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 `
 }
@@ -405,7 +429,7 @@ class Failed extends Error {}
 
 async function defaultRun(cmd: string[], opts: { signal?: AbortSignal } = {}): Promise<ProcResult> {
     try {
-        const proc = Bun.spawn(cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', signal: opts.signal })
+        const proc = Bun.spawn(cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', signal: opts.signal, windowsHide: true })
         const [stdout, stderr, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
@@ -584,18 +608,10 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             renameSync(file, setup)
             const script = join(tmp, 'update.ps1')
             const pids = [Number(appPid), deps.pid ?? process.pid]
-            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids })}`)
-            spawnDetached([
-                'powershell.exe',
-                '-NoProfile',
-                '-NonInteractive',
-                '-WindowStyle',
-                'Hidden',
-                '-ExecutionPolicy',
-                'Bypass',
-                '-File',
-                script,
-            ])
+            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids, appExe: env.BISMUTH_APP_EXE })}`)
+            // waited for: the app quits on `ready`, and core with it
+            const started = await runCmd(windowsHelperLaunch(script))
+            if (started.code !== 0) throw new Failed('the installer could not be started')
             keepTmp = true
         } else {
             throw new Failed(CANT_UPDATE)

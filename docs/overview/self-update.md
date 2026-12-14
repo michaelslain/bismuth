@@ -51,7 +51,7 @@ A downloaded copy compares its own version with the newest published release. On
 |---|---|---|
 | macOS | `Bismuth_<version>_macos_arm64.app.tar.gz` (Intel: `macos_intel`) | The app unpacks it, requires exactly one `Bismuth.app` of the announced version with a valid code signature, copies it beside the installed app and renames it into place. The old app comes back and reopens if the swap fails. |
 | Linux | `Bismuth_<version>_linux_x64.AppImage` | The new AppImage replaces the running AppImage file and starts. The old file is kept until the new one has run for a few seconds; if the new one exits sooner, the old one is put back and started. |
-| Windows | `Bismuth_<version>_windows_x64_setup.exe` | The helper waits for Bismuth to exit, then runs the setup without a wizard (per-user install); the setup reopens Bismuth. |
+| Windows | `Bismuth_<version>_windows_x64_setup.exe` | The helper waits for Bismuth to exit, then runs the setup without a wizard (per-user install); the setup reopens Bismuth, and if it fails the helper reopens the old one. |
 
 The builds carry no Apple or Microsoft signature, so a first open warns on macOS and Windows; [Install and run](install.md) covers that. The key above is Bismuth's own, and it is the only thing an update is checked against.
 
@@ -233,7 +233,7 @@ A release build skips these git steps: `releaseStatus()` returns `behind: 0`, `a
 |---|---|
 | macOS | `/usr/bin/tar` unpacks into the temp folder; the result must be one `Bismuth.app` whose `build-origin.json` names the announced version and which passes `codesign --verify --deep --strict`. The same relauncher as a source build swaps it (below), with the temp folder as its cleanup directory. |
 | Linux | The file is copied beside the running AppImage as `<appimage>.new-<pid>` and made executable; `linuxHelperScript()` waits up to 120 seconds for `BISMUTH_APP_PID`, copies the old file to `<appimage>.old-<pid>`, moves the new one over it and starts it with the old AppImage's `APPDIR`, `APPIMAGE` and mount-path variables removed. A new process that dies within 5 seconds is replaced by the old file, which is started instead. |
-| Windows | The file becomes `Bismuth_setup.exe` in the temp folder; `windowsHelperScript()` is a hidden PowerShell script that waits up to 120 seconds for the app and core pids, then runs the setup with `/P /R /UPDATE` (passive, relaunch, update mode; the NSIS bundle installs per user) and deletes the temp folder. |
+| Windows | The file becomes `Bismuth_setup.exe` in the temp folder; `windowsHelperScript()` is a hidden PowerShell script that waits up to 120 seconds for the app and core pids, then runs the setup with `/P /R /UPDATE` (passive, relaunch, update mode; the NSIS bundle installs per user), opens the old app again when the setup fails, and deletes the temp folder. `windowsHelperLaunch()` starts it through PowerShell's `Start-Process` so it outlives core; `ready` is reported once it runs. |
 
 ### Cancel
 
