@@ -51,7 +51,7 @@
 // relies on the caller (openclawMocked.test.ts, via backendMockEnv) having done so.
 import { connect, createServer } from 'node:net'
 import { spawnSync } from 'node:child_process'
-import { killTreeNow, parsePs, pidsToKill, processTree, type Proc } from '../../../scripts/testHang'
+import { killTreeNow, parsePs, processTree, type Proc } from '../../../scripts/testHang'
 import { whichBinary } from '../../src/claudeWhich'
 
 /** The "[gateway] ready" stdout line, matched only as a COMPLETE line (trailing newline required) of
@@ -168,18 +168,26 @@ export function startOpenclawGateway(
         liveProcs.add(proc)
         void proc.exited.finally(() => liveProcs.delete(proc)).catch(() => {})
 
+        // What the launcher started, noted while it is alive: once it has exited, its gateway can no
+        // longer be found from its pid.
+        let known: Proc[] = []
+        const noteTree = () => {
+            known = processTree(listProcesses(), proc.pid)
+        }
+
         let settled = false
         const finishOk = () => {
             if (settled) return
             settled = true
             clearTimeout(timer)
-            resolve({ pid: proc.pid, stop: () => stopProcess(proc) })
+            noteTree()
+            resolve({ pid: proc.pid, stop: () => stopProcess(proc, known) })
         }
         const finishFail = (reason: Error) => {
             if (settled) return
             settled = true
             clearTimeout(timer)
-            void stopProcess(proc).finally(() => reject(reason))
+            void stopProcess(proc, known).finally(() => reject(reason))
         }
 
         const timer = setTimeout(() => {
@@ -214,6 +222,7 @@ export function startOpenclawGateway(
                 // WebSocket requests on a port that still accepts TCP (curl /health hangs; with stdout
                 // drained it answers 200 in milliseconds).
                 for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
+                    if (!known.length) noteTree()
                     if (sawReady || settled) continue
                     pending += decoder.decode(chunk, { stream: true })
                     if (!READY_LINE_RE.test(pending.replace(ANSI_RE, '')))
@@ -268,7 +277,7 @@ function acceptsConnection(port: number): Promise<boolean> {
     })
 }
 
-const listProcesses = (): Proc[] =>
+export const listProcesses = (): Proc[] =>
     parsePs(
         spawnSync('ps', ['-axo', 'pid=,ppid=,pcpu=,command='], {
             encoding: 'utf8',
@@ -279,11 +288,19 @@ const listProcesses = (): Proc[] =>
 
 /** SIGTERM to the launcher, then SIGKILL to whatever it started that is still running after
  *  STOP_GRACE_MS. The launcher can exit while its gateway spins in its own shutdown and ignores
- *  SIGTERM, so the gateway's pid is noted before the launcher goes. Resolves once all are gone. */
-export async function stopProcess(proc: ReturnType<typeof Bun.spawn>, graceMs = STOP_GRACE_MS): Promise<void> {
-    const before = processTree(listProcesses(), proc.pid)
-    // Empty once the launcher was reaped earlier: its pid may then belong to another process.
-    if (!before.length) return
+ *  SIGTERM, so the gateway's pid is noted before the launcher goes; `known` is what was noted
+ *  earlier, for a launcher that is gone by now. Resolves once all are gone. */
+export async function stopProcess(
+    proc: ReturnType<typeof Bun.spawn>,
+    known: Proc[] = [],
+    graceMs = STOP_GRACE_MS,
+): Promise<void> {
+    const exited = () => proc.exitCode !== null || proc.signalCode !== null
+    // Once the launcher was reaped, its pid may belong to another process.
+    const reaped = exited()
+    const before = [...known, ...(reaped ? [] : processTree(listProcesses(), proc.pid))].filter(
+        p => !reaped || p.pid !== proc.pid,
+    )
     try {
         proc.kill()
     } catch {
@@ -291,7 +308,9 @@ export async function stopProcess(proc: ReturnType<typeof Bun.spawn>, graceMs = 
     }
     const left = () => {
         const now = listProcesses()
-        return pidsToKill(proc.pid, before, now).filter(pid => now.some(p => p.pid === pid))
+        const same = before.filter(b => now.some(n => n.pid === b.pid && n.command === b.command))
+        const roots = [...(exited() ? [] : [proc.pid]), ...same.map(b => b.pid)]
+        return [...new Set(roots.flatMap(pid => processTree(now, pid).map(x => x.pid)))]
     }
     const deadline = Date.now() + graceMs
     while (Date.now() < deadline && left().length) await Bun.sleep(100)

@@ -181,6 +181,9 @@ export async function runPhases(
         onPhase?: (p: Phase, r: PhaseResult) => void
         /** Awake time the run may take; hangLimit() unless a test shortens it. */
         hangMs?: number
+        /** Resolves when the run is already lost, as by a failed typecheck: the running phase is
+         *  stopped and no other starts, so the lock goes to the next run. */
+        abort?: Promise<unknown>
         /** The lock to take; the repo's own unless a test passes another. */
         lock?: string
         /** Where a hung run's log goes; hangDir() unless a test passes another. */
@@ -225,7 +228,17 @@ export async function runPhases(
                 ? [collect(proc.stdout!), collect(proc.stderr!)]
                 : []
             const output = () => streams.map(c => c.text()).join('')
-            const ended = await Promise.race([proc.exited, deadline.expired])
+            const ended = await Promise.race([
+                proc.exited,
+                deadline.expired,
+                ...(opts.abort ? [opts.abort.then(() => 'aborted' as const)] : []),
+            ])
+            if (ended === 'aborted') {
+                killTreeNow(proc.pid)
+                await proc.exited
+                running = undefined
+                return false
+            }
             let hung = ''
             if (ended === 'expired') {
                 const time = new Date().toISOString().replace(/[:.]/g, '-')

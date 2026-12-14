@@ -100,6 +100,8 @@ export function sanitizeGitEnv(
 /** Start `tsc --noEmit` in every workspace at once; `wait()` resolves when all have exited. */
 export function startTypecheck(env = sanitizeGitEnv(process.env)): {
     wait: () => Promise<{ ok: boolean; output: string; seconds: number }>
+    /** Resolves when the first workspace fails; never when all pass. */
+    failed: Promise<void>
 } {
     const started = Date.now()
     const procs = WORKSPACES.map(w => ({
@@ -115,7 +117,14 @@ export function startTypecheck(env = sanitizeGitEnv(process.env)): {
     let finished = started
     for (const { p } of procs)
         void p.exited.then(() => (finished = Math.max(finished, Date.now())))
+    const failed = new Promise<void>(resolve => {
+        for (const { p } of procs)
+            void p.exited.then(code => {
+                if (code !== 0) resolve()
+            })
+    })
     return {
+        failed,
         wait: async () => {
             const results = await Promise.all(
                 procs.map(async ({ w, p }) => {
@@ -234,8 +243,9 @@ const dim = (s: string) => `\x1b[2m${s}\x1b[0m`
 const short = (t: string) => t.slice(0, 10)
 
 /**
- * Run typecheck (when needed) and the planned tests side by side. Prints one line per step, and the
- * failing step's output with the path of a saved copy.
+ * Run typecheck (when needed) and the planned tests side by side. A failed typecheck stops the tests,
+ * which frees the test lock. Prints one line per step, and the failing step's output with the path of
+ * a saved copy.
  */
 export async function runChecks(
     prefix: string,
@@ -245,13 +255,18 @@ export async function runChecks(
 ): Promise<boolean> {
     const tc = typecheck ? startTypecheck() : undefined
     const log: string[] = []
+    let phasesRun = 0
+    let testsFailed = false
     let failedOutput = ''
     const testsOk = await runPhases(plan.phases, {
         label: prefix,
         slow: tier === 'full',
         quiet: true,
         env: sanitizeGitEnv(process.env),
+        abort: tc?.failed,
         onPhase: (p, r) => {
+            phasesRun++
+            testsFailed ||= !r.ok
             process.stdout.write(
                 `${dim(`[${prefix}]`)} tests (${p.label})… ${r.ok ? '\x1b[32mok\x1b[0m' : '\x1b[31mFAILED\x1b[0m'} (${r.seconds.toFixed(1)}s)\n`,
             )
@@ -267,6 +282,10 @@ export async function runChecks(
             `${dim(`[${prefix}]`)} typecheck (all workspaces)… ${r.ok ? '\x1b[32mok\x1b[0m' : '\x1b[31mFAILED\x1b[0m'} (${r.seconds.toFixed(1)}s)\n`,
         )
         if (!r.ok) {
+            if (!testsOk && !testsFailed)
+                process.stdout.write(
+                    `${dim(`[${prefix}]`)} tests stopped at phase ${phasesRun + 1} of ${plan.phases.length}: the typecheck had failed\n`,
+                )
             log.unshift(`$ tsc --noEmit (per workspace)\n${r.output}`)
             failedOutput = r.output + '\n' + failedOutput
         }

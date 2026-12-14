@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { stopProcess } from './openclawGateway'
+import { processTree } from '../../../scripts/testHang'
+import { listProcesses, stopProcess } from './openclawGateway'
 
 const running = (pid: number) => {
     try {
@@ -10,7 +11,8 @@ const running = (pid: number) => {
     }
 }
 
-test('a gateway that ignores SIGTERM does not outlive its launcher', async () => {
+/** A launcher that ends on SIGTERM, and the gateway it started, which ignores SIGTERM. */
+async function startPair() {
     const gateway = `process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 1000)`
     const launcher = Bun.spawn(
         [
@@ -25,11 +27,29 @@ test('a gateway that ignores SIGTERM does not outlive its launcher', async () =>
     const { value } = await launcher.stdout.getReader().read()
     const pid = Number(new TextDecoder().decode(value).trim())
     expect(running(pid)).toBe(true)
+    return { launcher, pid }
+}
+
+async function expectGone(pid: number) {
     try {
-        await stopProcess(launcher, 500)
-        await Bun.sleep(100)
+        for (let i = 0; i < 50 && running(pid); i++) await Bun.sleep(20)
         expect(running(pid)).toBe(false)
     } finally {
         if (running(pid)) process.kill(pid, 'SIGKILL')
     }
+}
+
+test('a gateway that ignores SIGTERM does not outlive its launcher', async () => {
+    const { launcher, pid } = await startPair()
+    await stopProcess(launcher, [], 500)
+    await expectGone(pid)
+}, 20_000)
+
+test('a gateway whose launcher is already gone is stopped too', async () => {
+    const { launcher, pid } = await startPair()
+    const known = processTree(listProcesses(), launcher.pid)
+    launcher.kill()
+    await launcher.exited
+    await stopProcess(launcher, known, 500)
+    await expectGone(pid)
 }, 20_000)

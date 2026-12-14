@@ -227,6 +227,48 @@ test.each([
     expect([alive(run), alive(child)]).toEqual([false, false])
 }, 60_000)
 
+test('an aborted run stops its running phase with its children, starts no other, and unlocks', async () => {
+    const dir = tempDir()
+    const lock = join(dir, 'test.lock')
+    const pids = join(dir, 'pids')
+    const script = join(dir, 'spin.ts')
+    writeFileSync(
+        script,
+        `const c = Bun.spawn(['sleep', '600'], { stdout: 'inherit' })
+         require('fs').writeFileSync(${JSON.stringify(pids)}, process.pid + ' ' + c.pid)
+         for (;;) {}`,
+    )
+    const read = () =>
+        existsSync(pids)
+            ? readFileSync(pids, 'utf8').split(' ').map(Number)
+            : []
+    const started = (async () => {
+        while (read().length < 2) await Bun.sleep(50)
+    })()
+    const results: PhaseResult[] = []
+    const held = process.env.BISMUTH_TEST_LOCK_HELD
+    delete process.env.BISMUTH_TEST_LOCK_HELD
+    try {
+        const phase = { label: 'x', args: [script] }
+        const ok = await runPhases([phase, phase], {
+            label: 'probe',
+            quiet: true,
+            lock,
+            abort: started,
+            onPhase: (_, r) => results.push(r),
+        })
+        expect(ok).toBe(false)
+    } finally {
+        if (held !== undefined) process.env.BISMUTH_TEST_LOCK_HELD = held
+    }
+    expect(results).toHaveLength(0)
+    const [run, child] = read()
+    for (let i = 0; i < 100 && (alive(run) || alive(child)); i++)
+        await Bun.sleep(50)
+    expect([alive(run), alive(child)]).toEqual([false, false])
+    expect(existsSync(lock)).toBe(false)
+}, 60_000)
+
 test('a run past its deadline is stopped with its children, saved, failed and unlocked', async () => {
     const dir = tempDir()
     const lock = join(dir, 'test.lock')
