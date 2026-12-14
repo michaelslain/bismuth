@@ -1,0 +1,95 @@
+name: build probe
+on:
+    push:
+        branches: ['build-test/**']
+permissions:
+    contents: read
+env:
+    BISMUTH_FAST_TESTS: '1'
+    BROWSER: none
+defaults:
+    run:
+        shell: bash
+jobs:
+    labels:
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [macos-26, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 15
+        steps:
+            - run: uname -a; rustc -Vv; cargo -V; ldd --version 2>/dev/null | head -1; df -h . | tail -1
+    intel-sidecar:
+        runs-on: macos-15-intel
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+              with: { bun-version: 1.4.0 }
+            - run: bun install --frozen-lockfile
+            - run: cd app && bun run build:core-sidecar && bun run build:vision && ls -la src-tauri/binaries
+    windows:
+        runs-on: windows-2025
+        timeout-minutes: 90
+        steps:
+            - run: git config --global core.autocrlf false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+              with: { bun-version: 1.4.0 }
+            - run: bun install --frozen-lockfile
+            - name: build scripts as they are
+              continue-on-error: true
+              run: |
+                  mkdir -p probe
+                  cd app
+                  for s in prebundle:relay build:bismuth-tools build build:core-sidecar build:daemon-sidecar build:notifier build:service build:vision; do
+                      echo "=== $s"; bun run $s > ../probe/build-${s//:/-}.log 2>&1; echo "$s exit $?"; tail -5 ../probe/build-${s//:/-}.log
+                  done
+                  ls -la src-tauri/binaries src-tauri/resources/*/ | tee ../probe/ls.txt
+            - name: run the core sidecar
+              continue-on-error: true
+              run: |
+                  mkdir -p v/notes/sub v/.memory; printf -- '---\ntags: [a]\n---\n# One\nlinks [[two]]\n' > v/notes/one.md; printf '# Two\n- [ ] a task [due 2026-12-20]\n' > v/notes/sub/two.md
+                  exe=$(ls app/src-tauri/binaries/bismuth-core* | head -1); echo "$exe"; cp "$exe" ./core-probe.exe
+                  ./core-probe.exe --vault "$(cygpath -w "$PWD/v")" --memory "$(cygpath -w "$PWD/v/.memory")" --port 4555 > probe/core.log 2>&1 &
+                  for i in $(seq 1 40); do curl -sf localhost:4555/tree > /dev/null && break; sleep 1; done
+                  for r in tree graph tasks search?q=task file?path=notes/sub/two.md doctor update/status daemon/install; do echo "== $r"; curl -s -m 20 "localhost:4555/$r" | head -c 900; echo; done | tee probe/routes.txt
+                  cat probe/core.log | head -60
+            - name: tests
+              continue-on-error: true
+              run: |
+                  for w in core cli memory daemon; do echo "=== $w"; bun test $w > probe/test-$w.log 2>&1; tail -6 probe/test-$w.log; done
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              if: always()
+              with: { name: probe-windows, path: probe }
+    linux:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+              with: { bun-version: 1.4.0 }
+            - run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev xvfb file
+            - run: bun install --frozen-lockfile
+            - name: bundle
+              run: |
+                  mkdir -p probe
+                  cd app && NO_STRIP=true bun run tauri build --bundles appimage,deb > ../probe/tauri.log 2>&1; echo "exit $?"; tail -30 ../probe/tauri.log
+            - name: compare bundled binaries with the originals
+              continue-on-error: true
+              run: |
+                  cd app/src-tauri/target/release/bundle; ls -la appimage deb | tee $GITHUB_WORKSPACE/probe/ls.txt
+                  mkdir x && cd x && ../appimage/*.AppImage --appimage-extract > /dev/null
+                  find squashfs-root -size +3M | xargs sha256sum | sort | tee $GITHUB_WORKSPACE/probe/bundled.txt
+                  cd $GITHUB_WORKSPACE/app/src-tauri; find binaries resources -size +3M | xargs sha256sum | sort | tee $GITHUB_WORKSPACE/probe/originals.txt
+                  cd target/release/bundle/x; find squashfs-root -maxdepth 4 | head -60
+                  timeout 5 ./squashfs-root/usr/bin/bismuth-core --help | head -5; echo "core exit $?"
+                  for b in bismuth bismuth-mcp; do f=$(find squashfs-root -path "*bin/$b" -path '*bismuth-tools*'); timeout 10 "$f" --help | head -3; done
+            - name: tests
+              continue-on-error: true
+              run: |
+                  for w in core cli memory daemon; do echo "=== $w"; bun test $w > probe/test-$w.log 2>&1; tail -6 probe/test-$w.log; done
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              if: always()
+              with: { name: probe-linux, path: probe }
