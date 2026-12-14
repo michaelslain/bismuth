@@ -4,7 +4,7 @@
    whether or not it shows: a chip collapses to one line below a set width (TaskChip.module.css), so
    a scrollbar that narrowed the columns would collapse the chips, which no longer overflow, which
    drops the scrollbar and widens them again, flipping on every layout. */
-.strip { scrollbar-gutter: stable; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; isolation: isolate;
+.strip { scrollbar-gutter: stable; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; isolation: isolate;
     /* room for the typed grid's outer glyphs (the left/right `|`, the closing bottom `-`), which
        straddle the edge and would print half cut against this scroll container's clip */
     padding: 0 var(--sp-4) calc(var(--cell-h) / 2); }

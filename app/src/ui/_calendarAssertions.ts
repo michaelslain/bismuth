@@ -41,6 +41,17 @@ export function assertHeaderAligned(canvasElement: HTMLElement): void {
     })
 }
 
+/** The grid holding `cell` scrolls up and down only. Both halves matter: the typed edges must fit in
+ *  the scroller's side room, and the x axis must be off for whatever a narrow column cannot hold. */
+export function assertNoSideScroll(cell: HTMLElement): void {
+    let scroller: HTMLElement | null = cell
+    while (scroller && !(getComputedStyle(scroller).overflowY === 'auto' && scroller.clientHeight > 0))
+        scroller = scroller.parentElement
+    expect(scroller, 'the grid has a scroller').not.toBeNull()
+    expect(scroller!.scrollWidth, 'nothing hangs past the side').toBe(scroller!.clientWidth)
+    expect(getComputedStyle(scroller!).overflowX, 'the x axis does not scroll').toBe('hidden')
+}
+
 /** One task row, shaped like `taskToRow` (core/src/bases/taskRow.ts) actually emits — same
  *  `note.*` keys, including the derived `placed` (scheduled falling back to due) the real
  *  pipeline always sets. `line` only needs to be unique per file for the toggle click to be

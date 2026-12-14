@@ -16,14 +16,17 @@
    THE GRID IS TYPED, NOT DRAWN: every header and day cell hosts <AsciiCellEdges> (`+ - | =` as
    text), and its glyphs straddle the cell boundary — half a line box past the top/bottom, half a
    `ch` past the left/right. The scroller clips overflow, so it carries the bottom and side overhang
-   as padding (--cell-h / 2 below, --sp-3 each side). The sticky header owns its TOP overhang as its
+   as padding (--cell-h / 2 below, --sp-4 each side: more than the half corner tile the `|`
+   overhangs by, or the overhang is sideways scroll room). `overflow-x: hidden` because `overflow-y:
+   auto` alone makes the x axis `auto` too, and a day's label wider than a very narrow column would
+   then slide the whole month. The sticky header owns its TOP overhang as its
    own `padding-top` (--cell-h / 2) and sticks at `top: 0`: its background covers that padding, so
    the month never scrolls through the strip above the `=`, with no shadow painted (the same
    pattern as TimeGrid and TaskAllDayStrip).
    A vertical run only prints WHOLE `|` lines between its two corners, so the header cell is floored
    at two line boxes: shorter than that and its `|` would have no room at all (`+` over `+`). */
 .month-view { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
-.scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; padding: 0 var(--sp-3) calc(var(--cell-h) / 2); }
+.scroller { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: flex; flex-direction: column; padding: 0 var(--sp-4) calc(var(--cell-h) / 2); }
 .month-grid-header { position: sticky; top: 0; z-index: 1; background: var(--bg); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-top: calc(var(--cell-h) / 2); }
 /* one typed row (as tall as a table header), the name inset ~1ch from the `|` like a day number */
 .month-day { position: relative; min-width: 0; display: flex; align-items: center; min-height: max(var(--ascii-row-h, var(--h-control)), var(--h-control)); }

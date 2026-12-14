@@ -10,6 +10,7 @@ import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import { TimeGrid } from './TimeGrid'
 import { GRID_PX } from './timeGridLayout'
 import { EventStore, MemoryBackend } from '../../EventStore'
+import { assertNoSideScroll } from '../../../ui/_calendarAssertions'
 import { seedCalendarState } from '../../../ui/_calendarFixtures'
 import { events, categories, showEventModal, settings } from '../../state'
 import { addDays } from '../../dates'
@@ -79,6 +80,7 @@ export const Default: Story = {
             expect(Math.abs(b.left - a.left), `day ${i} left edge`).toBeLessThanOrEqual(1)
             expect(Math.abs(b.width - a.width), `day ${i} width`).toBeLessThanOrEqual(1)
         })
+        assertNoSideScroll(cols[4])
         // The ownership wiring, read off the derived corners (5 dates: header + all-day + 24 hours).
         // Each boundary is typed by exactly one cell: the header types its own top, so hour 0 omits
         // its top (`topTyped`); only the last column types a right; the header, the all-day row and

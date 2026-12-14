@@ -24,6 +24,7 @@ import { EMPTY_FILE } from '../../../../../core/src/bases/types'
 import {
     assertChipsWhole,
     assertHeaderAligned,
+    assertNoSideScroll,
     taskRow,
 } from '../../../ui/_calendarAssertions'
 
@@ -210,6 +211,7 @@ export const DenseTasks: Story = {
         )!
         // the dense month MUST overflow, or the header-alignment-while-scrolling check above proved nothing
         expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
+        assertNoSideScroll(scroller)
         // the busy week grew; a quiet week did not
         const cells = [
             ...canvasElement.querySelectorAll<HTMLElement>(

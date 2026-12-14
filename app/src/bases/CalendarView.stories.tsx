@@ -700,7 +700,7 @@ const AUTO_PATH = 'Auto Grid Calendar.md'
 function frameWidthsByGrid(): Record<string, number> {
     const css = getComputedStyle(document.documentElement)
     const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0
-    const chrome = px('--time-gutter-width') + px('--sp-3')
+    const chrome = px('--time-gutter-width') + px('--sp-4')
     const seen: Record<string, number[]> = {}
     for (let w = 120; w <= 1400; w++) (seen[fitGrid(w - chrome, EVENT_NEEDS)] ??= []).push(w)
     const mid = (ws: number[]) => ws[Math.floor(ws.length / 2)]

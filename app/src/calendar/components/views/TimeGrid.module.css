@@ -6,15 +6,18 @@
 .time-grid { --time-grid-height: 1728px; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 /* `overflow-anchor: none`: TimeGrid.tsx keeps the hours still itself when the sticky top changes
    height (a week with more all-day events), so every engine behaves alike — WebKit has no scroll
-   anchoring, and Chromium's would add the same shift a second time. */
-.time-grid-body { flex: 1; overflow-y: auto; overflow-anchor: none; }
+   anchoring, and Chromium's would add the same shift a second time.
+   `overflow-x: hidden`: `overflow-y: auto` alone makes the x axis `auto` too, and a day's label wider
+   than a very narrow column would then slide the whole grid sideways. */
+.time-grid-body { flex: 1; overflow: hidden auto; overflow-anchor: none; }
 /* The typed grid's glyphs straddle every boundary (half a line above the first edge, half a `ch`
    right of the last), and the scroll body clips — so the columns keep a little room on the right
-   (--sp-3, the month grid's outer gutter too), and the sticky top a half line above, or the outer `-`
+   (--sp-4, the month grid's outer gutter too: more than the half corner tile the `|` overhangs by, or
+   the overhang is sideways scroll room), and the sticky top a half line above, or the outer `-`
    and `|` would print half cut. An hour is 72px (GRID_PX): four 18px rows, so the hour lines, the
    half-hour cells and the 15-minute snap all land on the unit. The time rows isolate their own
    stacking context, so a lane's z-index can never climb over the sticky header. */
-.time-grid-columns { display: flex; flex-direction: column; padding-right: var(--sp-3); }
+.time-grid-columns { display: flex; flex-direction: column; padding-right: var(--sp-4); }
 .time-grid-sticky-top { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: calc(var(--cell-h) / 2); }
 .time-grid-time-rows { display: flex; position: relative; isolation: isolate; min-height: var(--time-grid-height); padding-bottom: calc(var(--sp-7) * 2); }
 .time-gutter-hour-block { display: flex; flex-direction: column; height: calc(var(--time-grid-height) / 24); }

@@ -48,7 +48,7 @@ export function CalendarView(props: {
     // The `auto` default view fits the grid to the calendar's width once, as it opens: the first
     // layout that gives the frame a width (a pane in a background tab has none until it shows).
     // The day columns share that width less what their register puts beside them: the hour gutter and
-    // the grid's right edge (TimeGrid.module.css's `--sp-3`) for events, the strip's side padding
+    // the grid's right edge (TimeGrid.module.css's `--sp-4`) for events, the strip's side padding
     // (TaskAllDayStrip.module.css's `--sp-4`) for tasks. Resizing an open calendar never refits it.
     let frame: HTMLDivElement | undefined
     onMount(() => {
@@ -60,7 +60,7 @@ export function CalendarView(props: {
             const css = getComputedStyle(el)
             const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0
             if (isTasks()) nav.opened(el.clientWidth - 2 * px('--sp-4'), TASK_NEEDS)
-            else nav.opened(el.clientWidth - px('--time-gutter-width') - px('--sp-3'), EVENT_NEEDS)
+            else nav.opened(el.clientWidth - px('--time-gutter-width') - px('--sp-4'), EVENT_NEEDS)
         })
         ro.observe(el)
         onCleanup(() => ro.disconnect())

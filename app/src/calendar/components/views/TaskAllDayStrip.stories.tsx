@@ -8,6 +8,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor } from 'storybook/test'
 import { dragTo, releaseAt } from '../../../ui/_pointerDrag'
 import { TaskAllDayStrip } from './TaskAllDayStrip'
+import { assertNoSideScroll } from '../../../ui/_calendarAssertions'
 import CalendarFrame from '../CalendarFrame'
 import type { PlacedTask } from '../../taskPlacement'
 import { EMPTY_FILE } from '../../../../../core/src/bases/types'
@@ -133,6 +134,7 @@ export const DenseNarrow: Story = {
             expect(Math.abs(b.left - a.left), `day ${i} left edge`).toBeLessThanOrEqual(1)
             expect(Math.abs(b.width - a.width), `day ${i} width`).toBeLessThanOrEqual(1)
         })
+        assertNoSideScroll(cells[6])
         // every chip stays inside its own day's column
         cells.forEach((c, i) => {
             const cb = c.getBoundingClientRect()
