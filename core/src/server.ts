@@ -64,6 +64,7 @@ import { default as vaultRoutes, vaultMutatingRoutes } from './routes/vault'
 import { createInvalidation } from './server/invalidation'
 import { createDenyEntries } from './server/denyMemo'
 import { createMutatingHandler } from './server/mutatingHandler'
+import clipRoutes from './routes/clip'
 import { startWatchers } from './server/watchers'
 import { startGcalTicker } from './server/gcalTicker'
 import { handleUpgrade, createWebsocketHandlers, type WsData, type WsDeps } from './server/websocket'
@@ -503,6 +504,7 @@ export function createServer(cfg: CoreConfig) {
         ...agentsRoutes(ctx),
         ...basesRoutes(ctx),
         ...transcribeRoutes(ctx),
+        ...clipRoutes(ctx),
         ...daemonRoutes(ctx),
         ...gcalRoutes(ctx),
         ...graphRoutes(ctx),

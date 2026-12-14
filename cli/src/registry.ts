@@ -46,6 +46,7 @@ import * as summary from './commands/summary'
 import * as importCmd from './commands/import'
 import * as comment from './commands/comment'
 import * as mod from './commands/mod'
+import * as clip from './commands/clip'
 import * as links from './commands/links'
 
 /** Merge order is load-bearing: a later group's key overwrites an earlier one. */
@@ -93,6 +94,7 @@ const GROUPS: { commands: CommandMap }[] = [
     importCmd,
     comment,
     mod,
+    clip,
     links,
 ]
 

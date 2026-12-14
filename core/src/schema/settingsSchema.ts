@@ -973,6 +973,13 @@ export const SETTINGS_SCHEMA: Schema = {
             doc: 'Vault path to a template .md used to pre-fill a brand-new note (the New Note command and the file-tree "New File" action). Empty = no template (plain empty note).',
         },
     }),
+    clip: object({
+        folder: {
+            type: { kind: 'path', only: 'dir' },
+            default: 'clippings',
+            doc: 'Vault folder where saved web pages go. Empty saves them at the vault root.',
+        },
+    }),
     // The vault-wide property registry. Free-form `{name: typeString}`, validated
     // leniently by registry.loadRegistry — seeded empty on first launch.
     properties: {

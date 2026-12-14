@@ -135,7 +135,7 @@ The registry silently reading a typo as `string` is the main reason a declared t
 
 ### What do the built-in properties look like?
 
-`tags`, `aliases` and `cssclasses` are string lists, `icon` is an icon and `spellcheck` is a boolean, with no declaration needed. An entry of your own with the same name overrides the built-in one.
+`tags`, `aliases` and `cssclasses` are string lists, `icon` is an icon and `spellcheck` is a boolean, with no declaration needed. An entry of your own with the same name overrides the built-in one. A [saved web page](web-clips.md) also knows `title`, `source`, `author`, `site`, `published` and `saved`.
 
 ### How severe are the lint diagnostics?
 

@@ -236,6 +236,7 @@ They override framework habits, and most violations compile, render and pass tes
 | book bases and the PDF/image reader (pages, markdown text and side by side, scrolled or flipped, locating a passage on its page, highlights, bookmarks, the page sorter, dark pages), reading one image, PDF or epub as a book (an epub's chapters are its pages), `bismuth book` | `docs/bases/views/book.md` |
 | transcribing an image, scan or PDF into its note, math as LaTeX (`bismuth transcribe`, on-device, marker and ai engines, the background job with per-page progress, cancel and the mid-run math question, the `transcription` settings, transcript marks), installing Marker (`bismuth transcribe setup`) | `docs/vault/transcription.md` |
 | ` ```button ` fences in notes and chat replies, `bismuth button`, `.daemon/buttons/` | `docs/editor/buttons.md` |
+| saving a web page as a note (**Save web page…** in the palette, `bismuth clip <url>`), the `clip` setting | `docs/vault/web-clips.md` |
 | comments in notes (`%%…%%`, `==words==%%…%%`), the margin cards, what chat turns carry of them, `bismuth comment` | `docs/editor/comments.md` |
 | importing an Obsidian vault (`bismuth import obsidian`, its report, the app's first-run Obsidian import) | `docs/guides/converting-obsidian-to-bismuth.md` |
 | personal mods (`.mods/<id>/`, `bismuth mod`, the mods page, writing one) | `docs/guides/mods.md` |

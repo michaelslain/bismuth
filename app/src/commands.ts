@@ -114,6 +114,8 @@ export interface CommandHandlers {
     openEmojiLibrary: () => void | Promise<void>
     // Open a fresh chat session (whichever backend is configured) in its own tab.
     newChat: () => void
+    // Open the dialog that saves a web page as a note from its link.
+    openSaveWebPage: () => void
     // Open the Cmd+K quick-ask popover at the caret (focused editor) or the focused pane's top.
     // Opening creates no chat session — only a trusted Enter in the popover does.
     quickAsk: () => void
@@ -208,6 +210,7 @@ export function bindCommands(
         'update-app': h.updateApp,
         'cancel-update': h.cancelAppUpdate,
         'edit-dictionary': h.openEditDictionary,
+        'save-web-page': h.openSaveWebPage,
         'gcal-connect': h.gcalConnect,
         'gcal-sync': h.gcalSync,
         'gcal-disconnect': h.gcalDisconnect,

@@ -72,6 +72,7 @@ const EXPECTED = [
     'POST /chat/restore',
     'POST /chat/search',
     'POST /chat/visibility',
+    'POST /clip',
     'POST /convert/heic',
     'POST /create',
     'POST /daemon/cron/delete',

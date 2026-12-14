@@ -49,6 +49,12 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'new-spreadsheet', label: 'New spreadsheet', icon: 'Table' },
     { id: 'new-drawing', label: 'New drawing', icon: 'PenTool' },
     { id: 'new-chat', label: 'New chat', icon: 'MessageSquare' },
+    {
+        id: 'save-web-page',
+        label: 'Save web page…',
+        icon: 'Globe',
+        interactive: true,
+    },
     { id: 'export', label: 'Export current file…', icon: 'Download' },
     {
         id: 'archive-tasks',

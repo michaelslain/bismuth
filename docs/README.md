@@ -57,6 +57,7 @@ bun run build:app
 - [Merge a newer version of a PDF](vault/pdf-merge.md) — take a newer scan of a PDF page by page, adding its new pages and keeping highlights, ink and text on the pages you had, with `bismuth pdf merge`
 - [OCR for PDFs](vault/ocr.md) — make a scanned PDF's text selectable, with `bismuth ocr`
 - [Transcribe pages and handwritten scans](vault/transcription.md) — turn a book's page images, handwritten scans and scanned PDFs into text in their companion notes, with math as LaTeX, with `bismuth transcribe`
+- [Save web pages](vault/web-clips.md) — save a link as a clean note from the command palette or with `bismuth clip`
 - [Wikilinks and tags](vault/wikilinks-tags.md) — `[[links]]` matched by file name, `#tags`, and how each resolves
 - [Broken and lonely notes](vault/broken-links.md) — the base of links that lead nowhere and unlinked notes, its suggested fixes, accept, refuse and undo, `bismuth links`
 - [Attachments and embeds](vault/attachments.md) — `![[file]]` and `![](url)` embeds, sizing, and where pasted files go

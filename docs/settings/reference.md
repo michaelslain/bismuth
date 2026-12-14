@@ -553,6 +553,19 @@ templates:
 
 ---
 
+## `clip`
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `folder` | path (folders) | `clippings` | Vault folder where saved web pages go. Empty saves them at the vault root. |
+
+```yaml
+clip:
+  folder: reading
+```
+
+---
+
 ## `properties`
 
 The vault property registry: a free-form map from a frontmatter key to a type. It starts empty, is edited by hand, and is served by `GET /schema` rather than `GET /settings`.

@@ -56,6 +56,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         updateApp: () => {},
         cancelAppUpdate: () => {},
         openEditDictionary: () => {},
+        openSaveWebPage: () => {},
         archiveTasks: () => {},
         archiveAllTasks: () => {},
         gcalConnect: () => {},

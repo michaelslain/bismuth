@@ -307,6 +307,20 @@ The repository is `--dir`, else `--vault`, else `BISMUTH_VAULT`.
 `diff` and `advance` first commit pending changes with a `checkpoint snapshot` message so the result reflects what is on disk; `--no-commit` skips that.
 `checkpoint diff` prints paths and a status letter, never file contents; for an agent it leaves out every path the vault restricts.
 
+## clip
+
+Saves a web page as a new note. Headless; the page is downloaded and converted on this machine. The app has the same save in its command palette; see [Save web pages](../vault/web-clips.md).
+
+| Command | Arguments and flags | What it does | Server |
+|---|---|---|---|
+| `clip` | `<url> [--title <text>] [--folder <dir>] [--vault <dir>] [--pretty]` | Downloads the page, converts it to markdown and writes a new note. Prints `{path, title, words}`. | no |
+
+The note opens with YAML frontmatter, then the page as markdown. The keys are `title`, `source` (the address after redirects), `author`, `site`, `published` and `saved` (today); a value the page does not state is left out.
+The file is named after the title with characters that are unsafe in a file name or a wikilink removed. A page with no usable title takes its host name, and a name already taken gets ` 1`, ` 2` and so on. An existing note is never changed.
+The folder is `--folder`, else `clip.folder` in `.settings` (default `clippings`, empty for the vault root). It must stay inside the vault and cannot be a dot-folder.
+
+For an agent, `clip` refuses a folder or path that is not visible to it with `refused: that path is not visible to this agent`.
+
 ## daemon
 
 Manages the daemon, the machine process behind crons, background processes and the 3rd brain.

@@ -20,6 +20,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
 import { initializeSettings } from '../src/settings'
+import { saveClipDeps } from '../src/webClip/saveClip'
 import { makeVault, waitForFsQuiet } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
 import { ownerFetch } from './support/ownerFetch'
@@ -257,3 +258,31 @@ t(
     },
     10_000,
 )
+
+t('POST /clip produces exactly one SSE event', async () => {
+    const realFetch = saveClipDeps.fetchPage
+    const article = '<p>Sage survives a hard winter when its roots stay dry, and autumn cuts stay open.</p>'
+    saveClipDeps.fetchPage = async url => ({ html: `<title>Sage</title><article>${article.repeat(4)}</article>`, url })
+    const vault = makeVault({ 'clippings/Old.md': '# old\n' })
+    await initializeSettings(vault)
+    const server = createServer({ vault, port: 0 })
+    const base = `http://localhost:${server.port}`
+    try {
+        await waitForMigration(base)
+        const { events, stop } = collectEvents(base)
+        await Bun.sleep(BOOT_WATCH_SETTLE_MS)
+        events.length = 0
+        const res = await ownerFetch(`${base}/clip`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ url: 'https://garden.example/sage' }),
+        })
+        expect(res.status).toBe(200)
+        await Bun.sleep(2000)
+        stop()
+        expect(events.filter(e => e.paths.some(x => x.startsWith('clippings')))).toHaveLength(1)
+    } finally {
+        saveClipDeps.fetchPage = realFetch
+        server.stop(true)
+    }
+}, 30_000)

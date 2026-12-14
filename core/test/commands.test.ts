@@ -118,7 +118,7 @@ describe('ui control gate', () => {
 })
 
 describe('interactive commands', () => {
-    // These eight commands only OPEN A MODAL and then wait on a person to finish it — the action
+    // These commands only OPEN A MODAL and then wait on a person to finish it — the action
     // never completes the underlying task by itself (create/connect/setup/install dialogs, or a
     // picker like the emoji library / create menu). They stay runnable via app control BY DESIGN
     // (an agent opening the dialog to show a user how is the point); what changes is the
@@ -128,6 +128,7 @@ describe('interactive commands', () => {
         'create-menu',
         'emoji-library',
         'edit-dictionary',
+        'save-web-page',
         'daemon-owner',
         'daemon-setup',
         'bismuth-install',
@@ -136,7 +137,7 @@ describe('interactive commands', () => {
         'add-comment',
     ]
 
-    it('marks exactly the nine modal-opening commands interactive', () => {
+    it('marks exactly the modal-opening commands interactive', () => {
         for (const id of interactiveIds) {
             const spec = COMMAND_CATALOG.find(c => c.id === id)
             expect(spec).toBeDefined()

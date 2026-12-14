@@ -12,6 +12,7 @@ const LOAD_ON_USE = [
     'core/src/drawing/export.ts',
     'core/src/drawing/pdfHighlightText.ts',
     'core/src/server.ts',
+    'core/src/webClip/pageToNote.ts',
     'daemon/src/daemon/emailTransport.ts',
 ]
 

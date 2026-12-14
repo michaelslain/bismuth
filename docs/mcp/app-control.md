@@ -112,7 +112,7 @@ Only the active tab's panes are on screen, so naming another tab fails with `tab
 
 `app run <commandId>` runs a command from the palette catalog and waits for it to finish before it replies, so an async command such as `gcal-sync` reports success only after it completes.
 
-Some commands only open a dialog that a person must finish: `create-menu`, `emoji-library`, `edit-dictionary`, `daemon-owner`, `daemon-setup`, `bismuth-install`, `free-agent-setup`, `gcal-connect` and `quick-ask`. All but `quick-ask` stay available so an agent can open, for example, the Google Calendar connection dialog when you ask how to connect it. For these the reply says so:
+Some commands only open a dialog that a person must finish: `create-menu`, `emoji-library`, `save-web-page`, `edit-dictionary`, `daemon-owner`, `daemon-setup`, `bismuth-install`, `free-agent-setup`, `gcal-connect` and `quick-ask`. All but `quick-ask` stay available so an agent can open, for example, the Google Calendar connection dialog when you ask how to connect it. For these the reply says so:
 
 ```json
 { "ok": true, "result": { "interactive": true, "label": "Connect Google Calendar…", "note": "Opened \"Connect Google Calendar…\" — this needs a person to finish it in the app." } }

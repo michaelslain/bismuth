@@ -1,6 +1,7 @@
 import type { StorybookConfig } from 'storybook-solidjs-vite'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { savePage } from './savePage'
 
 /**
  * Storybook for the whole Bismuth app: the `ui/` primitives and the feature surfaces' stories,
@@ -68,6 +69,7 @@ const config: StorybookConfig = {
         // checkout's own `.storybook/`, never resolved through the symlink, so each checkout gets its
         // own cache. Gitignored as `.storybook-cache/`.
         viteConfig.cacheDir = join(__dirname, '..', '.storybook-cache', 'sb-vite')
+        viteConfig.plugins = [...(viteConfig.plugins ?? []), savePage]
         return viteConfig
     },
 }

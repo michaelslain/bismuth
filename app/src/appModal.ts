@@ -12,6 +12,7 @@ export type AppModal =
     | 'bismuth-install'
     | 'free-agent-setup'
     | 'edit-dictionary'
+    | 'save-web-page'
     | 'gcal-connect'
     | 'status-trust'
 

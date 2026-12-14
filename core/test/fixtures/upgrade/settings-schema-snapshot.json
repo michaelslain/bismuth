@@ -2386,6 +2386,26 @@
     "max": null,
     "required": false
   },
+  "clip": {
+    "type": {
+      "kind": "object"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "clip.folder": {
+    "type": {
+      "kind": "path",
+      "only": "dir",
+      "scope": null
+    },
+    "default": "clippings",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "codex": {
     "type": {
       "kind": "object"

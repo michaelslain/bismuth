@@ -159,6 +159,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/routes/` | One route factory per area: `vault`, `graph`, `settings`, `bases`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `memory`, `system`, plus `context.ts` and `ownerOnly.ts`, the one wrapper that refuses a route to a request off the owner channel | `context.ts` |
 | `core/src/chat/` | A Claude chat's parts: frames, the session registry, SDK-to-frame translation, history, `spawnChatQuery`, `captureToMemory` and the system prompt | `spawn.ts` |
 | `core/src/bases/` | The Bases engine: lexer, parser, evaluator, filters, functions, sources, query, chart data, task rows, and the base file format (`baseFile.ts`: `.base.jsonl` and markdown read and write) | `query.ts`, `baseFile.ts` |
+| `core/src/webClip/` | Saving a web page as a note: download, extract, convert, defuse, write (the app's dialog is `app/src/clip/`) | `saveClip.ts`, `pageToNote.ts` |
 | `core/src/obsidianImport/` | The Obsidian importer behind `bismuth import obsidian`: one pure step per area (settings, tags, links, bases, tasks, flashcards, scan) over the vault's text, plus the report; `cli/src/obsidianImport.ts` does the copy, writes and validation | `types.ts`, `bases.ts` |
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
 | `core/src/theme/` | Theme tokens, the design-token registry, custom themes, font families | `tokens.ts`, `designTokens.ts` |

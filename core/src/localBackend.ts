@@ -728,6 +728,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'POST /mods/fetch':
             case 'POST /folder-icon':
             case 'POST /daily-note':
+            case 'POST /clip':
             case 'POST /backup':
             case 'POST /open-folder':
             case 'POST /status-bar/trust':

@@ -156,6 +156,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `POST /restore` | `{trashPath, to}` | `ok`. `409` while a Google Calendar sync holds the lock and a synced base is under `trashPath`. | invalidates `to` |
 | `POST /replace` | `{query, replacement, opts, scope}` | `{replaced, files}`. An invalid regex is `400` with the message. | invalidates `scope` for one note, full for the vault |
 | `POST /daily-note` | `{id}` | `{path, created}`. `400 unknown daily note: <id>`. | invalidates the new path only when `created` is true |
+| `POST /clip` | `{url}` | `{path, title, words}` of the new note for that web page. `400` for a missing or unusable address; other failures answer with the message. See [Save web pages](../vault/web-clips.md). | owner only; invalidates the new path |
 | `POST /set-property` | `{path, key, value}` | `ok`. `404 note not found` when the note is missing. | invalidates `path` |
 | `POST /delete-property` | `{path, key}` | `ok`. `404 note not found`. | invalidates `path` |
 | `POST /set-properties` | `{writes: [{path, key, value}]}` | `{skipped: string[]}`: paths that did not exist. | invalidates every written path |

@@ -81,6 +81,7 @@ import FreeAgentSetupModal from './chat/FreeAgentSetupModal'
 import { GcalConnectModal } from './GcalConnectModal'
 import StatusTrustDialog from './shell/StatusTrustDialog'
 import { EditDictionaryModal } from './EditDictionaryModal'
+import SaveWebPage from './clip/SaveWebPage'
 import { UpdateBanner } from './UpdateBanner'
 import {
     refreshDaemonPages,
@@ -1353,6 +1354,7 @@ export default function App() {
     // Custom spellcheck dictionary editor — view/remove the user's added words.
     const editDictionaryOpen = () => modal() === 'edit-dictionary'
     const openEditDictionary = () => openModal('edit-dictionary')
+    const openSaveWebPage = () => openModal('save-web-page')
     // "Connect Google Calendar" panel — OAuth connect/disconnect/status for two-way sync.
     // The `run:` command awaiting approval in the status-trust dialog (shell/StatusTrustDialog).
     const [pendingTrust, setPendingTrust] = createSignal('')
@@ -1636,6 +1638,7 @@ export default function App() {
                 updateApp,
                 cancelAppUpdate,
                 openEditDictionary,
+                openSaveWebPage,
                 archiveTasks,
                 archiveAllTasks,
                 gcalConnect: openGcalConnect,
@@ -3646,6 +3649,15 @@ export default function App() {
                     <Show when={editDictionaryOpen()}>
                         <EditDictionaryModal
                             onClose={() => closeModal('edit-dictionary')}
+                        />
+                    </Show>
+                    <Show when={modal() === 'save-web-page'}>
+                        <SaveWebPage
+                            onClose={() => closeModal('save-web-page')}
+                            onSaved={path => {
+                                closeModal('save-web-page')
+                                openFile(path)
+                            }}
                         />
                     </Show>
                     <Show when={gcalConnectOpen()}>

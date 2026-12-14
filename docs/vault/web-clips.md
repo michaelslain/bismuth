@@ -1,0 +1,76 @@
+# Save web pages
+
+Saving a web page turns the article on it into a plain markdown note in your vault, with the menus, ads and scripts left out and the address kept in the note's properties. Run **Save web page…** from the command palette and paste a link, or use `bismuth clip` from a terminal or an agent.
+
+```bash
+bismuth clip https://en.wikipedia.org/wiki/Zettelkasten --vault ~/vault
+```
+
+```json
+{"path":"clippings/Zettelkasten.md","title":"Zettelkasten","words":5078}
+```
+
+The note opens with what the page says about itself:
+
+```markdown
+---
+title: Zettelkasten
+source: https://en.wikipedia.org/wiki/Zettelkasten
+author: Wikipedia
+site: Wikipedia
+saved: 2026-12-14
+---
+```
+
+A page that states no author, site or publish date gets no such line. The editor knows these properties on a saved page, so it does not mark them as unknown. Each saved page is its own note: saving a page twice makes `Zettelkasten 1.md` and never changes the first.
+
+## Save a link from the app
+
+Open the command palette (`Mod+P`), choose **Save web page…**, paste the link and press Enter. The note opens when it is saved. If the page cannot be saved, the dialog stays open and says why. Closing the dialog while it is saving does not stop the save; a toast names the note.
+
+Bismuth downloads the page itself, so it sees what the site sends to someone who is not signed in. A page behind a login, or one drawn by scripts after it loads, fails with `this page has no readable text` or saves only what a stranger sees. The command is not available on iPad.
+
+## Save a link from the terminal
+
+`bismuth clip <url>` downloads the page and writes the note. The flags are in the [CLI reference](../cli/reference.md#clip). An agent runs the same command in its shell, or passes the same words to the `bismuth_cli` MCP tool; it can save only into folders it can see (see [visibility](visibility.md)).
+
+## Choose where saved pages go
+
+Saved pages go to the `clippings` folder. Set another one in `.settings`, or pass `--folder` for one save:
+
+```yaml
+clip:
+  folder: reading/web
+```
+
+An empty `folder` saves at the vault root. The app and the command both use it.
+
+## What a saved page keeps
+
+A saved page keeps headings, lists, quotes, links, images, tables, code blocks and footnotes as markdown, and math as LaTeX. A table with merged cells stays an HTML table, because markdown has none.
+
+Code blocks keep their text, with a few changed characters so a note reader does not act on it: a tab becomes four spaces, a `- [ ]` line gets a no-break space, and `%%` in list code can get an invisible character. A Makefile or notebook cell copied from a saved page can fail for no visible reason.
+
+A page that is mostly a picture, such as a pin, becomes a note with its title, the picture and its description: what the page gives other sites for a link preview.
+
+Images stay on the web: the note links to them, so they need a connection and disappear if the site removes them. A picture that was a link keeps the picture and loses the link.
+
+The text of a page is only text. Words that look like a Bismuth task, tag, wikilink, comment, button or query show as written and do nothing, so a page cannot add tasks to your lists or run anything in your vault.
+
+## When a page does not save
+
+| Message | What to do |
+|---|---|
+| `this page has no readable text` | The page needs a login or is drawn by scripts, and gives no picture or description for link previews. Copy its text into a note |
+| `that site could not be found.` | Check the link and your internet connection |
+| `that link is a pdf, not a web page.`, or an image, a video and so on | Download the file into the vault instead |
+| `that address is on this machine or your network, so it was not fetched.` | Bismuth opens only public pages |
+| `that page is too big to save.` | A page over 20 MB is refused |
+
+## How it works
+
+A save runs in three steps. `core/src/webClip/fetchPage.ts` downloads the page: it accepts `http` and `https`, checks the address of every redirect before connecting, and stops at 20 seconds or `MAX_PAGE_BYTES`. `pageToNote.ts` extracts the article with defuddle on a linkedom document, scrubs it and converts it to markdown; a page with no text is replaced by its link preview (`og:title`, `og:image`, `og:description`), which takes the same path. `inertMarkdown.ts` disarms anything a note reader would act on. `saveClip.ts` names the file and creates it, never overwriting one. Its last step, before the file is written, is `quietNote.ts`: it checks the finished note, with its title and properties, and disarms anything still left.
+
+**Save web page…** is `SaveWebPage` in `app/src/clip/`. It calls `POST /clip` (`core/src/routes/clip.ts`), which answers only the owner and runs the same `saveClip`. `core/src/schema/clipSchema.ts` declares the properties a saved page carries.
+
+Source: `core/src/webClip/`, `core/src/routes/clip.ts`, `core/src/schema/clipSchema.ts`, `cli/src/commands/clip.ts`, `app/src/clip/`

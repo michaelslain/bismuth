@@ -281,6 +281,9 @@ const FILTERED_COMMANDS = new Set([
     // `comment list` with no path walks the vault and filters through `agentDenyEntries`; the
     // others take one path, which the argv scan and the command's own check both refuse when hidden.
     'comment',
+    // `clip` saves one web page as a new note. It checks the agent's reach itself: it refuses a
+    // hidden folder or a hidden new path, and never reads or changes an existing note.
+    'clip',
     // `links list|accept|ignore|restore` drop restricted notes through `agentDenyEntries`; `links base`
     // fails without naming a base hidden from the caller; `links suggest` sends nothing hidden to the ai.
     'links',

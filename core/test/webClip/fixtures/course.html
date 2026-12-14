@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Intro to Sorting | Example University</title>
+<meta name="author" content="Dana Reyes">
+<meta property="og:site_name" content="Example University">
+<meta property="article:published_time" content="2024-03-09T10:00:00Z">
+<link rel="stylesheet" href="/site.css">
+<style>.banner { color: red }</style>
+<script>window.track = function () { document.title = 'tracked' }</script>
+</head>
+<body>
+<div id="cookie-bar" class="cookie-banner">We use cookies. <button>Accept all</button></div>
+<header><nav class="menu"><ul><li><a href="/home">Home</a></li><li><a href="/courses">All courses</a></li><li><a href="/login">Sign in</a></li></ul></nav></header>
+<div class="ad advertisement" aria-label="advertisement"><a href="https://ads.example.net/buy">Buy now, limited offer</a></div>
+<main>
+<article>
+<h1>Intro to Sorting</h1>
+<p class="byline">By Dana Reyes, published 9 March 2024</p>
+<p>Sorting puts items in order. Read the <a href="/notes/complexity">complexity notes</a> or visit <a href="https://example.org/docs">the docs</a> first.</p>
+<h2>Why it matters</h2>
+<p>A sorted list lets you search in logarithmic time<sup id="fnref:1"><a href="#fn:1">1</a></sup>. Compare the two options below.</p>
+<ul>
+<li>Insertion sort is simple to write, but its cost grows quadratically with the input.</li>
+<li>Merge sort splits the list in half, sorts each half, then merges the two results.</li>
+</ul>
+<ol>
+<li>Read the list from the left, one item at a time, and remember the largest so far.</li>
+<li>Swap any neighbours that are out of order, then start the pass again from the left.</li>
+</ol>
+<figure><img src="/img/bubble.png" alt="Bubble sort passes"><figcaption>Bubble sort passes</figcaption></figure>
+<h2>Cost table</h2>
+<table>
+<thead><tr><th>Algorithm</th><th>Best</th><th>Worst</th></tr></thead>
+<tbody>
+<tr><td>Insertion</td><td>O(n)</td><td>O(n^2)</td></tr>
+<tr><td>Merge</td><td>O(n log n)</td><td>O(n log n)</td></tr>
+</tbody>
+</table>
+<h2>Code</h2>
+<pre><code class="language-python">def insertion_sort(items):
+    for i in range(1, len(items)):
+        j = i
+        while j &gt; 0 and items[j - 1] &gt; items[j]:
+            items[j - 1], items[j] = items[j], items[j - 1]
+            j -= 1
+    return items
+</code></pre>
+<h2>Math</h2>
+<p>The cost is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>log</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">n \log n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">n log n</span></span> comparisons.</p>
+<div class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>T</mi><mo>=</mo><msup><mi>n</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">T = n^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">T = n2</span></span></div>
+<p>A plain dollar form: $a_i \le a_{i+1}$ holds for every sorted pair.</p>
+<section class="footnotes"><ol><li id="fn:1"><p>Binary search needs sorted input. <a href="#fnref:1">back</a></p></li></ol></section>
+</article>
+</main>
+<aside class="sidebar"><h3>Related</h3><ul><li><a href="/other">Other course</a></li></ul></aside>
+<footer>Copyright Example University. All rights reserved. <a href="/privacy">Privacy</a></footer>
+</body>
+</html>

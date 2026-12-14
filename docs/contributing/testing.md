@@ -301,6 +301,10 @@ Bun before 1.4.3 can spin forever inside `Bun.spawnSync` when it garbage-collect
 `core/test/stdioStreams.test.ts` fails when a test file creates Bun's stream.
 Replace a stream in a test by assigning to `process.stderr`: `Object.defineProperty` creates Bun's stream first.
 
+Never set `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or `NO_PROXY` on `process.env` in a test: pass it in the `env` of a child process.
+Bun keeps the value for `fetch` after it is deleted, so every later test file in that worker sends its requests to the closed proxy and fails with `ConnectionRefused`.
+`core/test/noProxyEnv.test.ts` fails when a test assigns one.
+
 ### A test that waits on the vault watcher
 
 A test file that waits on real file-watch events is listed in `WATCHER_TESTS` in `scripts/fastTests.ts`, so `bun run test:fast` and the gates run it alone, after the parallel phase.

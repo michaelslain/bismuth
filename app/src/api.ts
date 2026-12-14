@@ -147,6 +147,7 @@ import type { DoctorReport } from '../../core/src/doctor/types'
 import type { FeedbackError, FeedbackPayload } from '../../core/src/feedbackContract'
 import type { AppErrorReport } from './errorReport'
 import type { DaemonStatus, DeviceList, Owner } from '../../core/src/daemon'
+import type { SavedClip } from '../../core/src/webClip/saveClip'
 import type { TranscribeJobRequest, TranscribeJobState } from '../../core/src/transcribeJobTypes'
 import type { DaemonSnapshot } from '../../core/src/daemonGraph'
 import type { ActivityEvent } from '../../core/src/daemonActivity'
@@ -995,6 +996,8 @@ export const api = {
     // (core/src/daemonPages.ts). Resolve is dual-purpose (approve when the pressed action has a
     // prompt, else a pure dismiss) — see daemonPages.ts's resolvePage. markFailed is the
     // client-side "stuck working" escape hatch; neither is a vault mutation (see server.ts).
+    /** Save the web page at `url` as a new note (POST /clip, owner only). */
+    clipPage: (url: string) => postJson<SavedClip>('/clip', { url }),
     daemonPages: () => getJson<DaemonPage[]>('/daemon/pages'),
     resolveDaemonPage: (path: string, actionId: string) =>
         postJson<ResolveResult>('/daemon/pages/resolve', { path, actionId }),
