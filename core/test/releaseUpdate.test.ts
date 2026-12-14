@@ -15,6 +15,7 @@ import {
     sh,
     releaseStatus,
     runReleaseInstall,
+    windowsHelperLaunch,
     windowsHelperScript,
     type ReleaseDeps,
     type ReleaseOrigin,
@@ -427,31 +428,36 @@ test('a cancel after the signature passed but before installing still cancels', 
 test('windows: a hidden helper waits for the app and core, then runs the setup passively', async () => {
     const dir = tempDir('rel-win-')
     const bytes = Buffer.from('MZ setup')
-    const spawned: string[][] = []
+    const ran: string[][] = []
     const c = collect()
     await runReleaseInstall(
         { version: '0.2.0', entry: { signature: signBytes(key, bytes, signedAs('windows_x64_setup.exe')), url: `${GH}s` }, report: c.report },
         {
             platform: 'win32',
             arch: 'x64',
-            env: { BISMUTH_APP_PID: '4242' },
+            env: { BISMUTH_APP_PID: '4242', BISMUTH_APP_EXE: 'C:\\B\\bismuth.exe' },
             fetch: fakeFetch({ [`${GH}s`]: bytes }),
-            spawnDetached: cmd => spawned.push(cmd),
+            run: async cmd => {
+                ran.push(cmd)
+                return { code: 0, stdout: '', stderr: '' }
+            },
+            spawnDetached: () => {
+                throw new Error('a detached powershell.exe never runs its script')
+            },
             publicKey: key.publicKeyText,
             tmpRoot: dir,
             pid: 777,
         },
     )
     expect(c.last().phase).toBe('ready')
-    expect(spawned).toHaveLength(1)
-    const cmd = spawned[0]!
-    expect(cmd[0]).toBe('powershell.exe')
-    expect(cmd).toContain('Hidden')
-    const script = readFileSync(cmd[cmd.indexOf('-File') + 1]!, 'utf8').replace(/^\ufeff/, '')
+    expect(ran).toHaveLength(1)
+    const file = /-File "([^"]+)"/.exec(ran[0]!.at(-1)!)![1]!
+    expect(ran[0]).toEqual(windowsHelperLaunch(file))
+    const script = readFileSync(file, 'utf8').replace(/^\ufeff/, '')
     expect(script).toContain('foreach ($p in @(4242, 777))')
     expect(script).toContain("-ArgumentList '/P', '/R', '/UPDATE' -PassThru")
     // powershell.exe 5.1 reads a file with no byte-order mark in the system code page
-    expect([...readFileSync(cmd[cmd.indexOf('-File') + 1]!).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+    expect([...readFileSync(file).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
     expect(script).toContain('Bismuth_setup.exe')
     expect(readFileSync(join(dir, readdirSync(dir)[0]!, 'Bismuth_setup.exe'))).toEqual(bytes)
 })
@@ -465,7 +471,13 @@ test('windows helper: the full script, every line', () => {
             '    try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}',
             '}',
             'Start-Sleep -Seconds 1',
-            "try { $s = Start-Process -FilePath 'C:\\T\\s.exe' -ArgumentList '/P', '/R', '/UPDATE' -PassThru; $s.WaitForExit() } catch {}",
+            '$ok = $false',
+            'try {',
+            "    $s = Start-Process -FilePath 'C:\\T\\s.exe' -ArgumentList '/P', '/R', '/UPDATE' -PassThru",
+            '    $null = $s.Handle',
+            '    $s.WaitForExit()',
+            '    $ok = $s.ExitCode -eq 0',
+            '} catch {}',
             "Remove-Item -LiteralPath 'C:\\T' -Recurse -Force -ErrorAction SilentlyContinue",
             'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
             '',
@@ -477,6 +489,14 @@ test('quoting: a path never runs as shell or PowerShell code', () => {
     expect(sh(`it's $(x) \`y\` "z"`)).toBe(`'it'\\''s $(x) \`y\` "z"'`)
     expect(ps('C:\\a\u2019b')).toBe("'C:\\a\u2019\u2019b'")
     expect(ps("a'b\u2018c\u201ad\u201be")).toBe("'a''b\u2018\u2018c\u201a\u201ad\u201b\u201be'")
+})
+
+test('windows: a failed setup opens the old app, and the launcher quotes the script path', () => {
+    const s = windowsHelperScript({ setupExe: 'C:\\T\\s.exe', cleanupDir: 'C:\\T', pids: [1], appExe: "C:\\it's\\bismuth.exe" })
+    expect(s).toContain("if (-not $ok) { try { Start-Process -FilePath 'C:\\it''s\\bismuth.exe' } catch {} }\n")
+    const launch = windowsHelperLaunch("C:\\it's here\\update.ps1")
+    expect(launch[0]).toBe('powershell.exe')
+    expect(launch.at(-1)).toContain(`-File "C:\\it''s here\\update.ps1"'`)
 })
 
 test('windows helper text quotes paths and drops a missing pid', () => {
