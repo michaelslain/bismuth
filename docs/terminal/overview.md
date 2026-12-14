@@ -45,6 +45,7 @@ Each tab starts with the variables below set on top of your own environment.
 | `CLAUDE_TERMINAL_ID` | This tab's session id; the hooks require it |
 | `CLAUDE_RELAY_URL` | This window's backend, such as `http://localhost:4321` |
 | `BISMUTH_API` | The same URL, so `bismuth app …` drives this window |
+| `BISMUTH_RUN_RECORD` | The path of this core's run record; the relay and codex hooks read the owner token from it (the CLI looks in `~/.bismuth/run` itself) |
 | `BISMUTH_MEMORY_DIR` | The vault's memory directory; set only when the daemon is enabled |
 | `DISABLE_AUTO_UPDATE`, `DISABLE_UPDATE_PROMPT` | `true`, which silences oh-my-zsh update prompts |
 | `CLAUDE_JOB_DIR`, `CLAUDE_WORKFLOW_ID` | Empty, so a workflow variable from the app's own environment does not leak into your sessions |
@@ -198,7 +199,7 @@ The routes live in `core/src/routes/relay.ts`, in the read table: they update th
 | `POST /relay/subagent/stop` | `{ agentId, lastMessage? }` | `stopSubagent` |
 | `GET /relay/snapshot` | none | Owner requests get the full snapshot; every other caller gets the redacted one |
 
-`GET /relay/snapshot` backs `bismuth relay list`. It redacts `lastMessage` for non-owners because that free text is a subagent's final output and can quote vault content.
+`GET /relay/snapshot` backs `bismuth relay list`. It redacts `lastMessage` on a lowered channel because that free text is a subagent's final output and can quote vault content.
 
 ### The frontend component
 

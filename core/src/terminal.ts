@@ -14,6 +14,7 @@ export { HOST_CLAUDE_SESSION_VARS }
 import { BACKEND_LIST } from './agentBackends/catalog'
 import { prune as relayPrune } from './relay'
 import { agentShellEnv } from './agentEnvFile'
+import { ownRunRecordPath } from './runRegistry'
 import { defaultTerminalShell, terminalShellArgs } from './shell'
 
 export interface Session {
@@ -309,6 +310,9 @@ export interface PtyEnvParams {
      *  typed in the tab keeps `bismuth` on its Bash tool's PATH. Built by the caller, since it writes
      *  the env file and this builder is pure. */
     agentEnv?: Record<string, string>
+    /** Absolute path of this core's run record: a path, never the token it holds. The relay hooks
+     *  read the token from that file. */
+    runRecord?: string
 }
 
 /** Variables a terminal emulator exports to name itself (or tmux, to name its session). Bismuth
@@ -392,6 +396,7 @@ export function buildPtyEnv(p: PtyEnvParams): Record<string, string> {
     // lookup. The relay URL IS this core's base (see spawnSession). The `app` CLI group reads
     // BISMUTH_API first (then CLAUDE_RELAY_URL, then the run-registry, then :4321).
     env.BISMUTH_API = p.relayUrl
+    if (p.runRecord) env.BISMUTH_RUN_RECORD = p.runRecord
     // Scope memory injection to Bismuth sessions, gated on the daemon: presence of this var
     // is the gate (recall/collect hooks + memory MCP tools no-op without it). The caller only
     // sets memoryDir when settings.daemon.enabled, so "off" simply omits it.
@@ -486,6 +491,7 @@ function spawnSession(opts: SpawnOpts): Session {
         shimSpecs: SHIM_SPECS,
         wrapperShimDir: WRAPPER_SHIM_DIR,
         agentEnv: agentShellEnv(process.env),
+        runRecord: ownRunRecordPath(),
     })
 
     const pty = spawnPty(shell, loginShellArgs(shell), {

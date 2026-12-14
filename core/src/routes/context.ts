@@ -1,4 +1,5 @@
 import { AppError } from '../error'
+import { allowedOrigin } from '../server/access'
 import type { CoreConfig } from '../server'
 import type { createSseRegistry } from '../sse'
 import type { AsyncCache } from '../asyncCache'
@@ -57,12 +58,11 @@ export type RouteContext = {
 // even reaches this server — Bun's `fetch` in tests doesn't enforce this, which is exactly how
 // this gap went uncaught; see the OPTIONS-preflight test in ownerToken.test.ts).
 // X-Bismuth-Token: attached by every app/src/api.ts transport call once an owner token is resolved
-// (ownerTokenHeaders()) — the sole reason this fix exists. X-Bismuth-Channel is NOT listed here on
-// purpose: nothing in this codebase sends it over an actual cross-origin HTTP request today (it
-// only appears in server-side tests that call resolveRequestChannel/fetch directly); add it here
-// the moment a real client starts sending it, not before.
+// (ownerTokenHeaders()). X-Bismuth-Channel is not listed because only the relay hooks send it
+// and they are not a browser.
+// Access-Control-Allow-Origin is not in this table: withCors echoes the request's own origin when
+// the gate allows it (server/access.ts) and never sends `*`.
 const CORS = {
-    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,PUT,POST,OPTIONS',
     // If-None-Match: the PDF cache's revalidation request (a 304 instead of an 88 MB re-download).
     // Range: pdf.js range reads; named so a strict cross-origin preflight (WKWebView) passes.
@@ -110,9 +110,17 @@ export function error(
     })
 }
 
-export function withCors(res: Response): Response {
+/** `res` with the CORS headers for `req`: the request's own origin is echoed when it is on the
+ *  allow-list (`allowedOrigin`), never `*`, and every response varies on `Origin`. */
+export function withCors(res: Response, req: Request): Response {
     const headers = new Headers(res.headers)
-    for (const [k, v] of Object.entries(CORS)) headers.set(k, v)
+    const origin = req.headers.get('origin')
+    // a foreign origin gets no CORS header at all, only the Vary
+    if (origin === null || allowedOrigin(origin))
+        for (const [k, v] of Object.entries(CORS)) headers.set(k, v)
+    if (origin !== null && allowedOrigin(origin))
+        headers.set('Access-Control-Allow-Origin', origin)
+    headers.append('Vary', 'Origin')
     return new Response(res.body, { status: res.status, headers })
 }
 

@@ -22,6 +22,7 @@ import { createServer } from '../src/server'
 import { initializeSettings } from '../src/settings'
 import { makeVault, waitForFsQuiet } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
+import { ownerFetch } from './support/ownerFetch'
 
 const t = shouldRunSlowTests(process.env) ? test : test.skip
 
@@ -35,7 +36,7 @@ function collectEvents(base: string): { events: Ev[]; stop: () => void } {
     void (async () => {
         let res: Response
         try {
-            res = await fetch(`${base}/events`, { signal: controller.signal })
+            res = await ownerFetch(`${base}/events`, { signal: controller.signal })
         } catch {
             return
         }
@@ -64,7 +65,7 @@ function collectEvents(base: string): { events: Ev[]; stop: () => void } {
 async function waitForMigration(base: string): Promise<void> {
     const deadline = Date.now() + 10_000
     for (;;) {
-        const r = (await (await fetch(`${base}/tasks/migration`)).json()) as {
+        const r = (await (await ownerFetch(`${base}/tasks/migration`)).json()) as {
             ran: boolean | null
         }
         if (r.ran !== null) return
@@ -85,7 +86,7 @@ async function waitForMigration(base: string): Promise<void> {
 const BOOT_WATCH_SETTLE_MS = 1200
 
 const putFile = (base: string, path: string, contents: string) =>
-    fetch(`${base}/file`, {
+    ownerFetch(`${base}/file`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path, contents }),
@@ -243,7 +244,7 @@ t(
         const base = `http://localhost:${server.port}`
         try {
             const start = Date.now()
-            const res = await fetch(`${base}/events`)
+            const res = await ownerFetch(`${base}/events`)
             const elapsed = Date.now() - start
             expect(res.status).toBe(200)
             // Generous margin over "instant" while still far short of sseHeartbeatMs's 5000ms

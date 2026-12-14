@@ -52,9 +52,14 @@ removed when it merged into Bismuth). The relay registry now lives **in core**
    closes (`terminal.ts`'s `killSession` → `relay.ts`'s `prune`). The frontend "agents" graph
    that used to render it (you → session → subagent) was removed; the registry is read by
    `GET /relay/snapshot` (`bismuth relay list`, `cli/src/commands/relay.ts`;
-   `lastMessage` is redacted for non-owners), and `core/src/chat.ts` shares its TTL constants
+   `lastMessage` is redacted on a lowered channel), and `core/src/chat.ts` shares its TTL constants
    and `core/src/agents.ts`'s `ChatAgentSession` type for its own, separate per-chat subagent
    tracking.
+
+Every post carries `x-bismuth-token`: `lib/auth.ts`'s `coreHeaders` reads the one run record file
+`BISMUTH_RUN_RECORD` names (a path in the tab's env, never the token), takes the token of the core on
+the port of `CLAUDE_RELAY_URL` (the record's own or one of its `others`), and sends it only to a
+loopback address. With no file, a bad file or no match no header is sent and nothing is printed.
 
 All hooks are **best-effort**: they no-op without `CLAUDE_TERMINAL_ID`, swallow every
 error, and exit 0 within a budget so they never block the user's session
@@ -69,6 +74,7 @@ relay/
   hooks/hooks.json             # SessionStart / UserPromptSubmit / PostToolBatch / SubagentStart / SubagentStop / SessionEnd
   bin/                         # the 6 hook scripts + wrap.ts (the generic wrapper-mode session reporter)
   lib/report.ts                # readHookInput + postRelay (best-effort) + hook() wrapper (gate + input + exit 0) + registerSession — reused by wrap.ts too
+  lib/auth.ts                  # coreHeaders: the owner token for the core at a base URL, from the BISMUTH_RUN_RECORD file
   lib/recall.ts                # requestRecall (POST /memory/recall, null on any failure) + printContext + tool_response cap
   lib/memory.ts                # collectTranscript — thin over @bismuth/memory, gated on BISMUTH_MEMORY_DIR
   shim/claude                  # PATH shim: exec real claude --plugin-dir <relay> (unchanged, claude-only)

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test'
 import { buildAssetUrl } from './assetUrl'
 import { httpTransport, resolveBase } from '../api'
+import { signUrl } from '../signedUrl'
 
 const BASE = 'http://localhost:62617'
 
@@ -109,5 +110,16 @@ describe('buildAssetUrl stays byte-for-byte identical to httpTransport(base).ass
                 httpTransport(base).assetUrl(target),
             )
         }
+    })
+})
+
+describe('buildAssetUrl with an owner token', () => {
+    test('signs the whole url, and the unsigned output stays the two-argument one', () => {
+        const target = 'attachments/Screenshot 2026-07-07 at 12.49.07\u202fAM.png'
+        const plain = buildAssetUrl(BASE, target)
+        const signed = buildAssetUrl(BASE, target, 'tok')
+        expect(signed).toBe(signUrl(plain, 'tok'))
+        expect(signed.startsWith(`${plain}&sig=`)).toBe(true)
+        expect(buildAssetUrl(BASE, target, undefined)).toBe(plain)
     })
 })

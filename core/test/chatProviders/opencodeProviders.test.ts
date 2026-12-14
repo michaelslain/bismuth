@@ -14,6 +14,7 @@ import { createServer } from '../../src/server'
 import { readSettings } from '../../src/settings'
 import { makeSampleVault } from '../helpers'
 import { useSpawnBudget } from '../spawnBudget'
+import { agentFetch, ownerFetch } from '../support/ownerFetch'
 
 useSpawnBudget()
 
@@ -344,7 +345,7 @@ describe('routes', () => {
         })
         try {
             await run((method, path, body, owner) =>
-                fetch(`http://localhost:${server.port}${path}`, {
+                (owner ? ownerFetch : agentFetch)(`http://localhost:${server.port}${path}`, {
                     method,
                     headers: {
                         'content-type': 'application/json',
@@ -622,7 +623,7 @@ describe('local servers', () => {
         try {
             await run(
                 (path, body, owner = true) =>
-                    fetch(`http://localhost:${server.port}${path}`, {
+                    (owner ? ownerFetch : agentFetch)(`http://localhost:${server.port}${path}`, {
                         method: 'POST',
                         headers: {
                             'content-type': 'application/json',

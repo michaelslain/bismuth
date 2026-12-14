@@ -155,7 +155,7 @@ These routes live in `core/src/routes/vault.ts`.
 
 Rules each route applies:
 
-- `GET /asset` answers 403 `forbidden` to a request without the owner token when the file is restricted for that caller's channel; see [Visibility controls](visibility.md).
+- `GET /asset` answers 403 `forbidden` to a request on a lowered channel (`chat` or `daemon`) when the file is restricted for that channel; see [Visibility controls](visibility.md).
 - `POST /asset` rejects a destination with an empty, `.` or `..` segment, or any segment that starts with a dot, with `400 invalid attachment path`. The dot rule blocks `.git/hooks/pre-commit`, which the next git-backed save would run.
 - `POST /asset` and `POST /convert/heic` reject bodies over 100 MB (`MAX_ASSET_BYTES`) with 413, checking `Content-Length` before buffering and the real size after.
 - `uniqueAssetPath` picks the final name: the requested path if free, else ` 1`, ` 2`, up to ` 9999` appended to the stem, else a timestamp.

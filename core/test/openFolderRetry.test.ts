@@ -113,6 +113,19 @@ describe('spawnVaultBackend port-collision retry', () => {
         expect(envs[0]!.PATH).toBe(process.env.PATH)
     })
 
+    it('hands the readiness probe the owner token it was given', async () => {
+        const seen: string[] = []
+        await spawnVaultBackend({
+            ...base,
+            spawn: () => liveChild(700),
+            probe: async (_url, token) => {
+                seen.push(token)
+                return true
+            },
+        })
+        expect(seen).toEqual(['opener-token'])
+    })
+
     it('refuses to spawn without an owner token', async () => {
         await expect(
             spawnVaultBackend({ ...base, ownerToken: '' }),

@@ -33,7 +33,7 @@ Find the change in the table, then follow its steps in the section below. A test
 
 | To add | Start in | Guard test |
 |---|---|---|
-| A read or mutating endpoint | `core/src/routes/<area>.ts` | `routeTable.test.ts` |
+| A read or mutating endpoint | `core/src/routes/<area>.ts` | `routeTable.test.ts`, `access.test.ts` |
 | A graph node or edge kind | `core/src/graph.ts` | none |
 | A setting | `core/src/schema/settingsSchema.ts` | `settings.parity.test.ts`, `schemaSnapshot.test.ts` |
 | A design token | `core/src/theme/designTokens.ts` | `tokenRegistry.test.ts`, `tokensDoc.test.ts` |
@@ -53,7 +53,7 @@ Find the change in the table, then follow its steps in the section below. A test
 1. Add a `'GET /path'` handler to the default factory in `core/src/routes/<area>.ts`. A write goes in that file's `<area>MutatingRoutes` factory, wrapped in `ctx.mutatingHandler(run, pathOf)`, where `pathOf` returns the written path so the watcher drops its own echo.
 2. For a new area, create the file with a default `(ctx: RouteContext) => Record<string, Handler>` factory and spread it into `routes` (and any `xMutatingRoutes` into `mutatingRoutes`) in `core/src/server.ts`.
 3. Add the route key to `EXPECTED` in `core/test/routes/routeTable.test.ts`.
-4. Call it from `app/src/api.ts`, and document it in `docs/api/http-reference.md`.
+4. Call it from `app/src/api.ts`, and document it in `docs/api/http-reference.md`. The gate in `core/src/server/access.ts` already covers the new route. An address a browser requests without headers (an `<img>`, an `EventSource`, a `WebSocket`) is added to `SIGNED_PATHS` there and signed with `signUrl` (`app/src/signedUrl.ts`) in the app.
 5. To make it work on iPad and iOS, handle it in `dispatch` in `core/src/localBackend.ts`. A route that function does not handle answers 501 on mobile.
 
 ### Add a graph node or edge kind
@@ -149,12 +149,13 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
 | Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
-| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts` (the update state and the git update), `releaseUpdate.ts` and `minisign.ts` (the update of a downloaded build: fetch the release manifest, check the signature, swap the app), `openFolder.ts`, `runRegistry.ts`, `ownerToken.ts` |
+| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts` (the update state and the git update), `releaseUpdate.ts` and `minisign.ts` (the update of a downloaded build: fetch the release manifest, check the signature, swap the app), `openFolder.ts`, `runRegistry.ts` (the run record: port, pid and owner token per running core) |
+| Who may call the server | `server/access.ts` (the one gate in front of every request and socket), `ownerToken.ts` (the per-boot token and the channel a credential resolves to), `urlSignature.ts` (what a `sig` signs, shared with the app), `processEnv.ts` (removes a variable from the process and everything it spawns) |
 | Mobile | `localBackend.ts`, the in-process backend used where no HTTP server can run |
 
 | Subdirectory | Holds | Open first |
 |---|---|---|
-| `core/src/server/` | The parts of `createServer`: WebSocket handling, route dispatch, change invalidation (`classifyVault`, `bumpVersion`), the vault watchers, the deny-list memo, `mutatingHandler`, the Google sync ticker, daemon-noise filtering and the base index the watcher classifies against | `dispatch.ts`, `invalidation.ts` |
+| `core/src/server/` | The parts of `createServer`: the access gate, WebSocket handling, route dispatch, change invalidation (`classifyVault`, `bumpVersion`), the vault watchers, the deny-list memo, `mutatingHandler`, the Google sync ticker, daemon-noise filtering and the base index the watcher classifies against | `dispatch.ts`, `invalidation.ts` |
 | `core/src/routes/` | One route factory per area: `vault`, `graph`, `settings`, `bases`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `memory`, `system`, plus `context.ts` and `ownerOnly.ts`, the one wrapper that refuses a route to a request off the owner channel | `context.ts` |
 | `core/src/chat/` | A Claude chat's parts: frames, the session registry, SDK-to-frame translation, history, `spawnChatQuery`, `captureToMemory` and the system prompt | `spawn.ts` |
 | `core/src/bases/` | The Bases engine: lexer, parser, evaluator, filters, functions, sources, query, chart data, task rows, and the base file format (`baseFile.ts`: `.base.jsonl` and markdown read and write) | `query.ts`, `baseFile.ts` |
@@ -193,7 +194,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Files a pane shows | `Editor.tsx` (notes), `FileView.tsx` (routes a `.md` file to a base, an inbox page or the editor), `InboxPageView.tsx`, `PreviewView.tsx` (images, PDFs, code files), `SheetView.tsx` |
 | Pages a pane shows | `GraphView.tsx`, `Terminal.tsx`, `ExportView.tsx` |
 | File tree | `FileTree.tsx`, `fileTree*.ts`, `treeStore.ts`, `dropIntake.ts`, `fileIntake.ts` |
-| Backend client | `api.ts` (a swappable `Transport`), `serverVersion.ts` (SSE plus a `/version` poll), `serverError.ts` |
+| Backend client | `api.ts` (a swappable `Transport`), `signedUrl.ts` (signs an address a browser requests without headers), `serverVersion.ts` (SSE plus a `/version` poll), `serverError.ts` |
 | Settings and theme | `settings.ts`, `settingsDiff.ts`, `settingsCssVars.ts`, `themes.ts`, `customThemes.ts`, `effectiveTokens.ts` |
 | Commands and keys | `commands.ts`, `keybindings.ts`, `keybindingsCoverage.ts` |
 

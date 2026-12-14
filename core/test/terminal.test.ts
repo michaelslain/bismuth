@@ -862,3 +862,14 @@ test.if(HAS_ZSH && existsSync(SHIM_ZDOTDIR))(
         expect(out).toContain('/MARKER_ZPROFILE_BIN')
     },
 )
+
+test('buildPtyEnv carries the run record path and never the token itself', () => {
+    const env = buildPtyEnv({
+        ...ENV_BASE,
+        realClaude: null,
+        runRecord: '/run/abc.json',
+    })
+    expect(env.BISMUTH_RUN_RECORD).toBe('/run/abc.json')
+    expect(Object.keys(env).some(k => /^BISMUTH_.*TOKEN/.test(k))).toBe(false)
+    expect('BISMUTH_RUN_RECORD' in buildPtyEnv({ ...ENV_BASE, realClaude: null })).toBe(false)
+})

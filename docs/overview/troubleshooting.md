@@ -14,7 +14,7 @@ A healthy machine prints `bismuth doctor // all clear`. Otherwise each line name
 |---|---|---|
 | `set BOTH BISMUTH_VAULT and BISMUTH_MEMORY, or neither` | Only one of the two variables is exported when you start a dev build. | Export both, or unset both to use the generated example vault. |
 | `Port 1420 is already in use` or `Port 4321 is already in use` | Another Bismuth dev instance holds the port. | Stop the other instance. A second full dev instance needs its own backend and Vite port; see [install](install.md). |
-| A dev app opens, but notes are empty or requests fail with 403 | The backend and the frontend were started by hand with different owner tokens, so the app is treated as a restricted channel. | Start both halves with one shared token; [install](install.md) has the commands. |
+| A dev app opens, but notes are empty or requests fail with 401 `owner token required` | The backend and the frontend were started by hand with different owner tokens, so core refuses the app's requests. | Start both halves with one shared token; [install](install.md) has the commands. |
 | `Couldn't open the folder picker: <reason>` or `Open folder failed: <reason>` | The folder dialog failed, or no backend could start for the chosen folder. | See [folders and windows](status-messages.md#folders-and-windows). |
 | Dev data looks wrong after experiments | Dev builds write to their vault. | Delete the generated `.dev-vault/` folder at the repo root and restart. |
 

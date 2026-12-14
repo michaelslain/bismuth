@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 const TOKEN = 'owner-token-for-update-apply-test'
 const KEYS = [
@@ -32,7 +33,7 @@ afterEach(() => {
 test('reset to upstream is owner-only; a plain apply is not gated', async () => {
     const server = createServer({ vault: makeVault({ 'a.md': '# a\n' }), port: 0 })
     const post = (body: unknown, headers: Record<string, string>) =>
-        fetch(`http://localhost:${server.port}/update/apply`, {
+        (headers['X-Bismuth-Token'] === TOKEN ? ownerFetch : agentFetch)(`http://localhost:${server.port}/update/apply`, {
             method: 'POST',
             body: JSON.stringify(body),
             headers,
@@ -57,7 +58,7 @@ test('reset to upstream is owner-only; a plain apply is not gated', async () => 
 test('cancel with nothing running answers with the current phase', async () => {
     const server = createServer({ vault: makeVault({ 'a.md': '# a\n' }), port: 0 })
     try {
-        const r = await fetch(`http://localhost:${server.port}/update/cancel`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/update/cancel`, {
             method: 'POST',
         })
         expect(r.status).toBe(200)

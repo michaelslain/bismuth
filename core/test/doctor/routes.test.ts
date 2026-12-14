@@ -17,6 +17,7 @@ import type {
     DoctorReport,
 } from '../../src/doctor/types'
 import { useSpawnBudget } from '../spawnBudget'
+import { agentFetch, ownerFetch } from '../support/ownerFetch'
 
 useSpawnBudget()
 
@@ -188,28 +189,28 @@ describe('owner gate', () => {
         })
         const base = `http://localhost:${server.port}`
         const post = (headers: Record<string, string>) =>
-            fetch(`${base}/doctor/fix`, {
+            (headers['X-Bismuth-Token'] === token ? ownerFetch : agentFetch)(`${base}/doctor/fix`, {
                 method: 'POST',
                 body: JSON.stringify({ only: [] }),
                 headers,
             })
         try {
-            // tokenless, wrong token and agent-channel requests are all refused
-            expect((await fetch(`${base}/doctor`)).status).toBe(403)
+            // tokenless and agent-channel requests are refused 403, a wrong token 401 at the gate
+            expect((await agentFetch(`${base}/doctor`)).status).toBe(403)
             expect((await post({})).status).toBe(403)
             const wrong = { 'X-Bismuth-Token': 'nope' }
             expect(
-                (await fetch(`${base}/doctor`, { headers: wrong })).status,
-            ).toBe(403)
-            expect((await post(wrong)).status).toBe(403)
+                (await agentFetch(`${base}/doctor`, { headers: wrong })).status,
+            ).toBe(401)
+            expect((await post(wrong)).status).toBe(401)
             const chat = { 'X-Bismuth-Channel': 'chat' }
             expect(
-                (await fetch(`${base}/doctor`, { headers: chat })).status,
+                (await agentFetch(`${base}/doctor`, { headers: chat })).status,
             ).toBe(403)
             expect((await post(chat)).status).toBe(403)
             // the owner is let through (200 with a doctor report)
             const owner = { 'X-Bismuth-Token': token }
-            const res = await fetch(`${base}/doctor`, { headers: owner })
+            const res = await ownerFetch(`${base}/doctor`, { headers: owner })
             expect(res.status).toBe(200)
             expect(await res.json()).toHaveProperty('findings')
         } finally {

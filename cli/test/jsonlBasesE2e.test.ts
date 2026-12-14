@@ -17,6 +17,7 @@ import type { CalendarEvent } from '../../core/src/calendar'
 import { baseFormatOf } from '../../core/src/bases/baseFile'
 import { parseBaseFile } from '../../core/src/bases/parse'
 import { reassemble } from '../../core/src/bases/rowOps'
+import { ownerFetch } from '../../core/test/support/ownerFetch'
 
 const REPO_ROOT = join(import.meta.dir, '..', '..')
 const test = (name: string, fn: Parameters<typeof bunTest>[1]) =>
@@ -509,7 +510,7 @@ test('7: migrate ./Cal.md carries legacy sync, then a move re-keys it', () =>
         const memory = tempDir('bismuth-memory-')
         const server = createServer({ vault, memory, port: 0 })
         try {
-            const res = await fetch(`http://localhost:${server.port}/move`, {
+            const res = await ownerFetch(`http://localhost:${server.port}/move`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -545,7 +546,7 @@ test('8: rename of an already-migrated synced calendar through the move route', 
             port: 0,
         })
         try {
-            const res = await fetch(`http://localhost:${server.port}/move`, {
+            const res = await ownerFetch(`http://localhost:${server.port}/move`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

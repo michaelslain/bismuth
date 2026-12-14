@@ -1,25 +1,19 @@
 // core/src/ownerToken.ts
-// Closes the unauthenticated HTTP content oracle: core's read routes (GET /file, POST /search,
-// POST /rows, …) have always served vault content with no auth at all, which meant any process
-// that could run a shell command — including one running INSIDE a correctly tool-gated Claude
-// session — could read a `visibility: hidden` note straight back out with `curl`. Every other
-// enforcement layer (Claude's managedSettings/sandbox, a future OS wrapper, …) is a lock on a
-// door beside this open window.
+// The per-boot owner token: a random value minted when core starts, held in memory and in this
+// vault's 0600 run record, never durable. Every request to core presents a credential derived from
+// it (server/access.ts), which identifies the vault's own app/CLI (the OWNER); a request without
+// one is refused at the gate. A credential may lower itself to a stricter channel, chat or daemon,
+// with `X-Bismuth-Channel`; the channel then gets the SAME visibility filter that already gates
+// Claude's own tools, so the HTTP surface never shows an agent more than the tool-level gate does.
 //
-// The fix is a per-boot random token, not a persistent credential: it identifies the vault's own
-// app/CLI (the OWNER) so the exact same routes keep working for them, unfiltered, exactly as
-// today. Anyone who can't present it is treated as an agent acting on the owner's behalf — chat
-// or daemon — and gets the SAME visibility filter that already gates Claude's own tools, so the
-// HTTP surface can never see more than the tool-level gate does.
-//
-// This is still an HONESTY boundary, not a hardened auth system (see docs/vault/visibility.md):
-// the token is compared with `===`, not a constant-time compare. The server binds to 127.0.0.1
+// The token is compared in constant time ({@link tokenMatches}). The server binds to 127.0.0.1
 // only (server.ts), so the callers it sees are processes on this machine; the threat model is
 // "Bismuth's own agent process reads more than its tool gate allows" — see the module doc in
 // visibility.ts for the full scope.
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { removeEnvVar, spawnWithCurrentEnv } from './processEnv'
 import { runRecordPath } from './runRegistry'
 
 /** Which caller a request identifies as, resolved by {@link resolveRequestChannel}. */
@@ -27,6 +21,30 @@ export type RequestChannel = 'owner' | 'chat' | 'daemon'
 
 const TOKEN_HEADER = 'x-bismuth-token'
 const CHANNEL_HEADER = 'x-bismuth-channel'
+
+/** True when `presented` is `token`, compared in constant time (both are hashed first, so a
+ *  different length leaks nothing). An empty `token` matches nothing. */
+export function tokenMatches(presented: string | null, token: string): boolean {
+    if (!token || presented === null) return false
+    const digest = (s: string) => createHash('sha256').update(s).digest()
+    return timingSafeEqual(digest(presented), digest(token))
+}
+
+/** Reads the owner token the process was started with and removes it, and the frontend's copy
+ *  `VITE_OWNER_TOKEN`, from the process environment, so no shell, agent or tool this process spawns
+ *  inherits either (processEnv.ts says why a plain `delete` is not enough). Call it first thing in
+ *  a standalone entry, before anything is spawned. */
+export function takeOwnerTokenFromEnv(): string | undefined {
+    const token = process.env.BISMUTH_OWNER_TOKEN || undefined
+    let removed = false
+    for (const name of ['BISMUTH_OWNER_TOKEN', 'VITE_OWNER_TOKEN']) {
+        if (process.env[name] === undefined) continue
+        removeEnvVar(name)
+        removed = true
+    }
+    if (removed) spawnWithCurrentEnv()
+    return token
+}
 
 /** Mint a fresh random token for one server boot. Never written anywhere but the run record
  *  (see runRegistry.ts's `writeRunRecord`, which the server calls with this value) — held in
@@ -38,28 +56,30 @@ export function mintOwnerToken(): string {
 /**
  * PURE. Resolve which channel a request presents as.
  *
- * - The `X-Bismuth-Token` header matching this boot's token, byte for byte → `"owner"`: the
- *   vault's own app/editor/CLI, unfiltered, exactly today's behavior. `token` itself can never be
- *   empty in practice (server.ts always mints one via {@link mintOwnerToken}), but even if it
- *   were, an empty `token` can't match a header (falsy `token` short-circuits to non-owner) — a
- *   misconfigured boot fails CLOSED, never open.
- * - Otherwise, an `X-Bismuth-Channel: chat` header is honored as-is.
- * - Every other case — no header, an unrecognized value, a header-less curl, a malformed
- *   request — resolves to `"daemon"`, the STRICTER of the two non-owner tiers (mirrors the
- *   fail-safe default `mcpChannel()` already uses for the MCP memory tools). An unauthenticated
- *   caller that doesn't or can't identify itself gets the tightest filter, never the loosest.
+ * - A valid credential, either the `X-Bismuth-Token` header matching this boot's token or a valid
+ *   per-URL signature (`signed`, decided by server/access.ts), is the `"owner"`: the vault's own
+ *   app/editor/CLI, unfiltered. An empty `token` matches nothing, so a misconfigured boot fails
+ *   CLOSED, never open.
+ * - A valid credential plus `X-Bismuth-Channel: chat|daemon` is that stricter channel: a caller
+ *   holding the credential can lower itself (the relay hooks do, for recall). It never raises one.
+ * - Without a valid credential, an `X-Bismuth-Channel: chat` header is honored as-is and every
+ *   other case resolves to `"daemon"`, the stricter of the two non-owner tiers (mirrors the
+ *   fail-safe default `mcpChannel()` uses for the MCP memory tools). The gate refuses such a
+ *   request before any route runs; this keeps a direct caller of a handler on the tightest filter.
  *
  * `headers` takes anything with a `.get(name)` method so this stays trivially testable with a
- * plain `Map`/`Headers`/`Request` — no DOM/Bun dependency, and safe to import from the browser
- * bundle if ever needed.
+ * plain `Map`/`Headers`/`Request`.
  */
 export function resolveRequestChannel(
     headers: Pick<Headers, 'get'>,
     token: string,
+    signed = false,
 ): RequestChannel {
-    const presented = headers.get(TOKEN_HEADER)
-    if (token && presented === token) return 'owner'
-    return headers.get(CHANNEL_HEADER) === 'chat' ? 'chat' : 'daemon'
+    const channel = headers.get(CHANNEL_HEADER)
+    if (signed || tokenMatches(headers.get(TOKEN_HEADER), token)) {
+        return channel === 'chat' || channel === 'daemon' ? channel : 'owner'
+    }
+    return channel === 'chat' ? 'chat' : 'daemon'
 }
 
 /**
@@ -78,8 +98,7 @@ export function resolveRequestChannel(
  *
  * It rides the `entries.length > 0` gate, NOT unconditionally, because there is nowhere else for
  * it to ride: an unrestricted vault is spawned with no sandbox option at all, so a token path
- * emitted for it would be discarded, and an unrestricted vault has nothing for the token to
- * expose that a tokenless caller cannot already read.
+ * emitted for it would be discarded, and an unrestricted vault has no note to withhold from its agents.
  *
  * `managedSettings.permissions.deny` (buildManagedSettingsDeny) deliberately does NOT carry the
  * token. That layer constrains the Read/Edit/Grep/Glob tool CALLING CONVENTION and is blind to a

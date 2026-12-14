@@ -7,6 +7,7 @@ import {
     validateVaultFolder,
     findFreePort,
     spawnVaultBackend,
+    defaultProbe,
 } from '../src/openFolder'
 
 const tmp = () => tempDir('bismuth-of-')
@@ -192,5 +193,26 @@ describe('spawnVaultBackend', () => {
             }),
         ).rejects.toThrow()
         expect(killed).toBe(true)
+    })
+})
+
+describe('defaultProbe', () => {
+    it('sends the owner token and reports a ready core', async () => {
+        const seen: string[] = []
+        const server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: req => {
+                seen.push(req.headers.get('x-bismuth-token') ?? '')
+                return new Response('{}')
+            },
+        })
+        try {
+            const ok = await defaultProbe(`http://127.0.0.1:${server.port}`, 'tok')
+            expect(seen).toEqual(['tok'])
+            expect(ok).toBe(true)
+        } finally {
+            server.stop(true)
+        }
     })
 })

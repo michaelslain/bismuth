@@ -6,6 +6,7 @@ import { createLocalBackend } from '../src/localBackend'
 import { setFileAccess, type FileAccess } from '../src/fileAccess'
 import { serializeSettingsFromText } from '../src/settingsSerialize'
 import { makeVault } from './helpers'
+import { ownerFetch } from './support/ownerFetch'
 
 const SETTINGS = [
     'properties:',
@@ -33,7 +34,7 @@ test('HTTP core serves the registry, the named schemas and the folder bindings',
         port: 0,
     })
     try {
-        const res = await fetch(
+        const res = await ownerFetch(
             `http://localhost:${server.port}/property-schemas`,
         )
         expect(res.status).toBe(200)
@@ -50,7 +51,7 @@ test('HTTP core serves only the built-ins for a vault with no .settings', async 
     const server = createServer({ vault: makeVault({ 'a.md': '' }), port: 0 })
     try {
         const set = await (
-            await fetch(`http://localhost:${server.port}/property-schemas`)
+            await ownerFetch(`http://localhost:${server.port}/property-schemas`)
         ).json()
         expect(set.schemas).toEqual({})
         expect(set.folderSchemas).toEqual({})

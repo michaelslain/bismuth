@@ -19,6 +19,7 @@ import { readRunRecords } from '../src/runRegistry'
 import { mergeRunProgress, startMergeRun, stopMergeRun } from '../src/pdfMergeRuns'
 import { BACKENDS } from '../src/agentBackends/catalog'
 import { pdfOfBars, pdfOfWidths, type BarPage } from './pdfFixtures'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR ??= tempDir('bismuth-pdfmerge-run-')
 
@@ -163,7 +164,7 @@ describe('routes', () => {
         try {
             const token = readRunRecords().find(r => r.vault === v)?.token ?? ''
             const call = (path: string, body: unknown, restricted = false) =>
-                fetch(`http://localhost:${server.port}${path}`, {
+                (restricted ? agentFetch : ownerFetch)(`http://localhost:${server.port}${path}`, {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', ...(restricted ? {} : { 'X-Bismuth-Token': token }) },
                     body: JSON.stringify(body),
@@ -304,13 +305,13 @@ describe('the ai method', () => {
         const server = createServer({ vault: v, port: 0 })
         try {
             const token = readRunRecords().find(r => r.vault === v)?.token ?? ''
-            const res = await fetch(`http://localhost:${server.port}/pdf/merge/plan`, {
+            const res = await ownerFetch(`http://localhost:${server.port}/pdf/merge/plan`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', 'X-Bismuth-Token': token },
                 body: JSON.stringify({ file: 'n.pdf', with: { file: 'n2.pdf' }, method: 'magic' }),
             })
             expect(res.status).toBe(400)
-            const ok = await fetch(`http://localhost:${server.port}/pdf/merge/plan`, {
+            const ok = await ownerFetch(`http://localhost:${server.port}/pdf/merge/plan`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', 'X-Bismuth-Token': token },
                 body: JSON.stringify({ file: 'n.pdf', with: { file: 'n2.pdf' }, method: 'algorithm' }),

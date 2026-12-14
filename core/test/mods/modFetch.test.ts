@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { makeVault } from '../helpers'
 import { createServer } from '../../src/server'
+import { ownerTokenForPort } from '../support/ownerFetch'
 import { networkInterfaces } from 'node:os'
 import { isLocalAddress, modFetch, MOD_FETCH_HEADER, MOD_FETCH_MAX_BYTES } from '../../src/mods/modFetch'
 
@@ -115,7 +116,14 @@ describe('modFetch', () => {
         try {
             const r = await modFetch(
                 v,
-                { id: 'net', url: `http://localhost:${core.port}/file?path=a.md`, method: 'PUT', body: 'x' },
+                {
+                    id: 'net',
+                    url: `http://localhost:${core.port}/file?path=a.md`,
+                    method: 'PUT',
+                    body: 'x',
+                    // a valid token, so the core's own refusal of a mod is what answers
+                    headers: { 'X-Bismuth-Token': ownerTokenForPort(core.port!) },
+                },
                 { allowLoopbackPorts: [core.port!] },
             )
             expect(r.status).toBe(403)

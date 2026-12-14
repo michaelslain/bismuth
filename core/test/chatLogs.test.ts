@@ -15,6 +15,7 @@ import {
     setChatVisibility,
 } from '../src/chatLogs'
 import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 // Chat logs are the agent CLI's session files under a temp CLAUDE_CONFIG_DIR; the run registry is
 // isolated so a booted server never touches ~/.bismuth/run.
@@ -146,13 +147,13 @@ test('the chat visibility and delete routes are owner-only and validate their bo
     const base = `http://localhost:${server.port}`
     const token = readRunRecords().find(r => r.vault === vault)!.token!
     const post = (path: string, body: unknown, owner = true) =>
-        fetch(`${base}${path}`, {
+        (owner ? ownerFetch : agentFetch)(`${base}${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...(owner ? { 'X-Bismuth-Token': token } : {}) },
             body: JSON.stringify(body),
         })
     try {
-        expect((await fetch(`${base}/chat/visibility`)).status).toBe(403)
+        expect((await agentFetch(`${base}/chat/visibility`)).status).toBe(403)
         expect((await post('/chat/visibility', { sessionId: a, level: 'hidden' }, false)).status).toBe(403)
         expect((await post('/chat/delete', { sessionIds: [a] }, false)).status).toBe(403)
         expect((await post('/chat/visibility', { sessionId: a, level: 'hiden' })).status).toBe(400)
@@ -160,10 +161,10 @@ test('the chat visibility and delete routes are owner-only and validate their bo
 
         expect((await post('/chat/visibility', { sessionId: a, level: 'hidden' })).status).toBe(200)
         expect((await post('/chat/visibility', { default: 'chat-only' })).status).toBe(200)
-        const def = await (await fetch(`${base}/chat/visibility`, { headers: { 'X-Bismuth-Token': token } })).json()
+        const def = await (await ownerFetch(`${base}/chat/visibility`, { headers: { 'X-Bismuth-Token': token } })).json()
         expect(def).toEqual({ default: 'chat-only' })
         const list = await (
-            await fetch(`${base}/chat/sessions?scope=all`, { headers: { 'X-Bismuth-Token': token } })
+            await ownerFetch(`${base}/chat/sessions?scope=all`, { headers: { 'X-Bismuth-Token': token } })
         ).json()
         expect(list.sessions.find((s: { sessionId: string }) => s.sessionId === a)).toMatchObject({
             visibility: 'hidden',

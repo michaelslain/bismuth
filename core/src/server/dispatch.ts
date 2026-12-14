@@ -17,7 +17,7 @@ export async function dispatchRoute(
     const handler = routes[route] ?? mutatingRoutes[route]
 
     if (!handler) {
-        return withCors(error('not found', 404))
+        return withCors(error('not found', 404), req)
     }
 
     // Every 5xx core answers lands in the error log (`bismuth errors`), whether the handler
@@ -33,7 +33,7 @@ export async function dispatchRoute(
                 vault: cfg.vault,
             })
         }
-        return withCors(res)
+        return withCors(res, req)
     } catch (e) {
         const err =
             e instanceof AppError
@@ -44,6 +44,6 @@ export async function dispatchRoute(
                 stack: (e as Error)?.stack,
                 vault: cfg.vault,
             })
-        return withCors(error(err.message, err.statusCode))
+        return withCors(error(err.message, err.statusCode), req)
     }
 }

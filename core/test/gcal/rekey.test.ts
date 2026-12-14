@@ -14,6 +14,7 @@ import {
     movedSyncPairs,
 } from '../../src/gcal/manifest'
 import { withSyncLock, SyncLocked } from '../../src/gcal/lock'
+import { ownerFetch } from '../support/ownerFetch'
 
 type Opts = { claimLegacy?: boolean; home?: string }
 
@@ -146,7 +147,7 @@ test('POST /move re-keys a synced base, and a plain move creates no gcal dir', a
     process.env.BISMUTH_GCAL_DIR = dir
     const server = createServer({ vault, memory, port: 0 })
     const post = (body: unknown) =>
-        fetch(`http://localhost:${server.port}/move`, {
+        ownerFetch(`http://localhost:${server.port}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -189,7 +190,7 @@ test('POST /move: held lock answers 409, nothing moved, manifest unchanged', asy
         }
         writeManifest(m)
         writeFileSync(join(dir, 'sync.lock'), `${process.pid} now`)
-        const r = await fetch(`http://localhost:${server.port}/move`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'a.base.jsonl', to: 'b.base.jsonl' }),
@@ -239,7 +240,7 @@ test('POST /move onto an existing synced base: refused, files and both entries s
             },
         }
         writeManifest(m)
-        const r = await fetch(`http://localhost:${server.port}/move`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'a.base.jsonl', to: 'b.base.jsonl' }),
@@ -271,7 +272,7 @@ test('a move failing after the re-key restores the snapshot', async () => {
             bases: { [manifestKey(vault, 'dir/a.base.jsonl')]: entry('A') },
         }
         writeManifest(m)
-        const r = await fetch(`http://localhost:${server.port}/move`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'dir', to: 'blocker/inner' }),
@@ -302,7 +303,7 @@ test('POST /move onto a path whose file is absent but whose manifest key exists:
             },
         }
         writeManifest(m)
-        const r = await fetch(`http://localhost:${server.port}/move`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'a.base.jsonl', to: 'b.base.jsonl' }),

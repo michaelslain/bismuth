@@ -187,7 +187,7 @@ The gate classifies every command by name into four tiers, and a command nobody 
 Why each refused command stays refused:
 
 - `api` passes through to any HTTP route, and many routes have no per-channel filter.
-- `serve` starts a second unauthenticated core that the session could query with `curl`.
+- `serve` starts a second core that the session could query directly.
 - `export` follows embeds and base sources, so a hidden note could be pulled in by an embed.
 - `chat` holds session transcripts, which have no single path to filter.
 - `history` prints past session transcripts, which quote whatever their session read. A vault that hides only chats, and no note or folder, lets `history` run: it leaves out the chats hidden from the session's channel.
@@ -329,10 +329,10 @@ A directory that cannot be read is undetermined too, except one that disappeared
 A per-backend lock is useless beside an open window. These surfaces leak on every backend, so they are closed first.
 
 - Local HTTP API.
-  A per-boot random owner token (`core/src/ownerToken.ts`), sent as `X-Bismuth-Token`, identifies the app and CLI.
-  A request without it resolves to a channel (`X-Bismuth-Channel: chat`, else `daemon`) and gets the same per-path filter as Claude's own tools.
+  A per-boot random owner token (`core/src/ownerToken.ts`), sent as `X-Bismuth-Token`, identifies the app and CLI, and core refuses every request that lacks it.
+  A caller holding it can lower itself to a channel (`X-Bismuth-Channel: chat` or `daemon`), which gets the same per-path filter as Claude's own tools.
   Content routes drop restricted rows and nodes.
-  `PUT /file` refuses to write a restricted path, or anything in `.settings`, `.daemon/` or `.mods/`, without the token.
+  `PUT /file` refuses to write a restricted path, or anything in `.settings`, `.daemon/` or `.mods/`, on a lowered channel.
   The server listens on `127.0.0.1` only, so its callers are processes on this machine.
   The transcript routes `GET /chat/sessions`, `GET /chat/session-messages` and `POST /chat/search` have no per-path filter and are owner-only.
 - The token file.
@@ -359,7 +359,7 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
 
 An installed `bismuth-mcp` binary is a compiled copy (`core/src/bismuthInstall.ts`). If it predates a gate change, relaunch the app or run `bismuth install`; `bismuth install --status` shows the installed version.
 
-`GET /asset` applies the same per-channel filter to the bytes it serves. A native `<img>` or `<video>` element cannot send the owner token header, so a request from one resolves to the `daemon` channel.
+`GET /asset` applies the same per-channel filter to the bytes it serves. A native `<img>` or `<video>` element cannot send the owner token header, so the app signs its address with a `sig` query parameter; a signed request is the owner, unless it carries a channel header.
 The check runs on the symlink-resolved path as well as the requested one, so a symlink inside the vault that points at a hidden file is denied like the file itself. A symlink whose target is outside the vault matches no deny entry and is served.
 
 ### Claude Code enforcement

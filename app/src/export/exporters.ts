@@ -32,6 +32,9 @@ import type {
     ThemePalette,
 } from './types'
 
+import { withoutSignatures } from '../signedUrl'
+import { fetchAssetOverHttp, inlineSignedImages } from './inlineAssets'
+
 const TEXT = new TextEncoder()
 
 // A note's markdown rendered for export: blank lines kept, and every list marker written as text in
@@ -462,7 +465,11 @@ export async function renderExport(
                 prose,
             )
             return {
-                bytes: TEXT.encode(doc),
+                // The saved file holds its images and no url signature; the preview, which shows
+                // images from the running core, keeps the signed addresses.
+                bytes: TEXT.encode(
+                    withoutSignatures(await inlineSignedImages(doc, fetchAssetOverHttp)),
+                ),
                 mime: 'text/html',
                 filename: `${name}.html`,
                 previewHtml: doc,

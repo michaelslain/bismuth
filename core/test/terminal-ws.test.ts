@@ -3,10 +3,11 @@ import { createServer } from '../src/server'
 import { makeSampleVault } from './helpers'
 import { listSessionIds } from '../src/terminal'
 import { shouldRunSlowTests } from './slowGate'
+import { ownerFetch, ownerSocketUrl } from './support/ownerFetch'
 
 // Connect a binary WebSocket to /terminal and wait for the first server-pushed bytes.
 async function openWs(base: string): Promise<WebSocket> {
-    const ws = new WebSocket(`${base}/terminal?cols=80&rows=24`)
+    const ws = new WebSocket(ownerSocketUrl(`${base}/terminal?cols=80&rows=24`))
     ws.binaryType = 'arraybuffer'
     await new Promise<void>((resolve, reject) => {
         ws.onopen = () => resolve()
@@ -87,11 +88,11 @@ t('GET /terminal rejects out-of-range cols/rows with 400', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const r1 = await fetch(`${base}/terminal?cols=0&rows=24`)
+        const r1 = await ownerFetch(`${base}/terminal?cols=0&rows=24`)
         expect(r1.status).toBe(400)
-        const r2 = await fetch(`${base}/terminal?cols=80&rows=9999`)
+        const r2 = await ownerFetch(`${base}/terminal?cols=80&rows=9999`)
         expect(r2.status).toBe(400)
-        const r3 = await fetch(`${base}/terminal?cols=abc&rows=24`)
+        const r3 = await ownerFetch(`${base}/terminal?cols=abc&rows=24`)
         expect(r3.status).toBe(400)
     } finally {
         server.stop(true)
@@ -164,9 +165,9 @@ t(
 
 // Open a ws carrying a stable termId (the reattach key).
 async function openWsTerm(base: string, termId: string): Promise<WebSocket> {
-    const ws = new WebSocket(
+    const ws = new WebSocket(ownerSocketUrl(
         `${base}/terminal?cols=80&rows=24&termId=${encodeURIComponent(termId)}`,
-    )
+    ))
     ws.binaryType = 'arraybuffer'
     await new Promise<void>((resolve, reject) => {
         ws.onopen = () => resolve()

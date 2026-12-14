@@ -17,6 +17,7 @@
 // a probe file (core/src/liveWatch.ts, PROBE_PREFIX) in its root until its own stream reports it.
 import { readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ownerFetch } from './ownerFetch'
 
 export type VaultFrame = {
     version: number
@@ -73,7 +74,7 @@ export async function openVaultEvents(
     vault: string,
     memory?: string,
 ): Promise<VaultEvents> {
-    const res = await fetch(`${base}/events`)
+    const res = await ownerFetch(`${base}/events`)
     const reader = res.body!.getReader()
     const decoder = new TextDecoder()
     const frames: VaultFrame[] = []

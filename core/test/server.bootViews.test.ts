@@ -20,6 +20,7 @@ import { runLayoutJob } from '../src/layoutRunner'
 import { reconcileSettings } from '../src/settings'
 import { makeVault, tempDir, waitForFsQuiet } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
+import { ownerFetch } from './support/ownerFetch'
 
 const t = shouldRunSlowTests(process.env) ? test : test.skip
 
@@ -70,7 +71,7 @@ t(
         }
         const base = `http://localhost:${server.port}`
         // The warm-up builds nothing while no SSE client is connected, so an app window must be open.
-        const events = await fetch(`${base}/events`)
+        const events = await ownerFetch(`${base}/events`)
         const reader = events.body!.getReader()
         // Hold the one layout worker with a job that never ends on its own (no fixedIds, so no early
         // exit), queued now, ahead of the first graph build, which starts only after its async vault
@@ -88,7 +89,7 @@ t(
         try {
             // Invalidate while the first graph build is still waiting on the layout worker — before the
             // warm-up, which starts only after that graph and the tree + feeds are built.
-            const created = await fetch(`${base}/create`, {
+            const created = await ownerFetch(`${base}/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: 'c.md', kind: 'file' }),
@@ -102,7 +103,7 @@ t(
             let g: Graph | undefined
             const deadline = Date.now() + 20_000
             while (Date.now() < deadline) {
-                g = (await (await fetch(`${base}/graph`)).json()) as Graph
+                g = (await (await ownerFetch(`${base}/graph`)).json()) as Graph
                 if (g.views?.second?.pos3d['c']) break
                 await Bun.sleep(100)
             }
@@ -142,13 +143,13 @@ t(
         }
         const base = `http://localhost:${server.port}`
         // The warm-up builds nothing while no SSE client is connected, so an app window must be open.
-        const events = await fetch(`${base}/events`)
+        const events = await ownerFetch(`${base}/events`)
         const reader = events.body!.getReader()
         const viewsCover = async (id: string): Promise<Graph | undefined> => {
             let g: Graph | undefined
             const deadline = Date.now() + 20_000
             while (Date.now() < deadline) {
-                g = (await (await fetch(`${base}/graph`)).json()) as Graph
+                g = (await (await ownerFetch(`${base}/graph`)).json()) as Graph
                 if (g.views?.second?.pos3d[id]) return g
                 await Bun.sleep(100)
             }
@@ -160,7 +161,7 @@ t(
 
             // Only then a structural edit: the rebuilt graph starts without views, and nothing here asks
             // for /graph/views, so views covering `d` can only come from the warm-up running again.
-            const created = await fetch(`${base}/create`, {
+            const created = await ownerFetch(`${base}/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: 'd.md', kind: 'file' }),

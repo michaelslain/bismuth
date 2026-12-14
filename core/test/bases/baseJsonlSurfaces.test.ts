@@ -11,6 +11,7 @@ import { listGcalSyncTargets } from '../../src/gcal/discover'
 import { createServer } from '../../src/server'
 import { makeVault } from '../helpers'
 import { shouldRunSlowTests } from '../slowGate'
+import { ownerFetch } from '../support/ownerFetch'
 
 const jsonl = (config: Record<string, unknown>, rows: unknown[] = []) =>
     [config, ...rows].map(o => JSON.stringify(o)).join('\n') + '\n'
@@ -135,7 +136,7 @@ function collect(base: string): { events: Ev[]; stop: () => void } {
     const ac = new AbortController()
     void (async () => {
         try {
-            const res = await fetch(`${base}/events`, { signal: ac.signal })
+            const res = await ownerFetch(`${base}/events`, { signal: ac.signal })
             const reader = res.body!.getReader()
             const dec = new TextDecoder()
             let buf = ''

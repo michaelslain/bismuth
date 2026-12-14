@@ -22,6 +22,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { dirname } from 'node:path'
+import { withoutSignatures } from './urlSignature'
 import { bismuthHome } from './bismuthHome'
 import { appBuild, type AppBuild } from './appBuild'
 import { FEEDBACK_ERROR_LIMITS, type FeedbackError } from './feedbackContract'
@@ -59,7 +60,10 @@ export function appErrorsPath(): string {
     return bismuthHome('logs', 'app-errors.jsonl')
 }
 
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s)
+const clip = (s: string, n: number) => {
+    const t = withoutSignatures(s)
+    return t.length > n ? t.slice(0, n) + '…' : t
+}
 /** Like `clip`, but the result, ellipsis included, is at most `n` long (a limit the relay checks). */
 const fit = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 

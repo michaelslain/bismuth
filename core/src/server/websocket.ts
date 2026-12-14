@@ -104,7 +104,8 @@ export type WsDeps = {
     effectiveMemoryDir(): string | undefined
 }
 
-/** Handles the terminal, chat and ui WebSocket upgrade requests; undefined for any other request. */
+/** Handles the terminal, chat and ui WebSocket upgrade requests; undefined for any other request.
+ *  The access gate (access.ts) has already checked the credential, host and origin. */
 export function handleUpgrade(
     req: Request,
     url: URL,
@@ -124,20 +125,7 @@ export function handleUpgrade(
             rows < 1 ||
             rows > 500
         ) {
-            return withCors(error('bad cols/rows', 400))
-        }
-        const origin = req.headers.get('origin')
-        // Allow:
-        // - same-origin (no Origin header, e.g. Tauri webview)
-        // - localhost/127.0.0.1 on any port (Vite dev server, the Tauri webview, browser-based local dev)
-        // - tauri://localhost (Tauri scheme on some platforms)
-        const allowed =
-            !origin ||
-            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-            /^tauri:\/\//.test(origin) ||
-            /^https?:\/\/10\.\d+\.\d+\.\d+(:\d+)?$/.test(origin)
-        if (!allowed) {
-            return withCors(error('forbidden origin', 403))
+            return withCors(error('bad cols/rows', 400), req)
         }
         // Reattach: a reconnecting/reloading client passes its stable term id. If
         // its PTY is still alive (within the post-disconnect grace window), pipe to
@@ -180,25 +168,15 @@ export function handleUpgrade(
             // grace timer reclaim it if no socket reconnects.
             if (createdNew) killSession(session.id)
             else scheduleSessionKill(session.id, reattachGraceMs())
-            return withCors(error('upgrade failed', 400))
+            return withCors(error('upgrade failed', 400), req)
         }
         return new Response(null, { status: 101 }) // upgrade response is sent by Bun
     }
 
-    // Chat WebSocket upgrade — drives the headless Claude Code chat driver. Same origin
-    // allow-list as /terminal. Read-path (not a vault mutation): the client may pass a
-    // stable `chatId` to resume conversation continuity across reconnects; otherwise one
-    // is generated.
+    // Chat WebSocket upgrade — drives the headless Claude Code chat driver. Read-path (not a vault
+    // mutation): the client may pass a stable `chatId` to resume conversation continuity across
+    // reconnects; otherwise one is generated.
     if (req.method === 'GET' && url.pathname === '/chat') {
-        const origin = req.headers.get('origin')
-        const allowed =
-            !origin ||
-            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-            /^tauri:\/\//.test(origin) ||
-            /^https?:\/\/10\.\d+\.\d+\.\d+(:\d+)?$/.test(origin)
-        if (!allowed) {
-            return withCors(error('forbidden origin', 403))
-        }
         const chatId = url.searchParams.get('chatId') || newChatId()
         // `rebind=1` marks a RECONNECT (the client had this chat open and lost the socket) as
         // opposed to a first open — it lets the open handler tell the client when the session
@@ -207,26 +185,19 @@ export function handleUpgrade(
         const upgraded = server.upgrade(req, {
             data: { kind: 'chat', chatId, rebind } as ChatWsData,
         })
-        if (!upgraded) return withCors(error('upgrade failed', 400))
+        if (!upgraded) return withCors(error('upgrade failed', 400), req)
         return new Response(null, { status: 101 })
     }
 
-    // UI-control WebSocket — the core→frontend command channel (core/src/uiControl.ts). Same
-    // origin allow-list as /terminal + /chat. `?w=<id>` is the window's stable id (windowId.ts);
-    // absent → "main" (the primary window). Registered on open, keyed by that id.
+    // UI-control WebSocket — the core→frontend command channel (core/src/uiControl.ts). `?w=<id>`
+    // is the window's stable id (windowId.ts); absent → "main" (the primary window). Registered on
+    // open, keyed by that id.
     if (req.method === 'GET' && url.pathname === '/ui') {
-        const origin = req.headers.get('origin')
-        const allowed =
-            !origin ||
-            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-            /^tauri:\/\//.test(origin) ||
-            /^https?:\/\/10\.\d+\.\d+\.\d+(:\d+)?$/.test(origin)
-        if (!allowed) return withCors(error('forbidden origin', 403))
         const windowId = url.searchParams.get('w') || 'main'
         const upgraded = server.upgrade(req, {
             data: { kind: 'ui', windowId } as UiWsData,
         })
-        if (!upgraded) return withCors(error('upgrade failed', 400))
+        if (!upgraded) return withCors(error('upgrade failed', 400), req)
         return new Response(null, { status: 101 })
     }
     return undefined

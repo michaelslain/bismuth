@@ -6,7 +6,7 @@
 // testable under Bun); this file is the module-scope singleton PdfPages.tsx actually uses, plus
 // the freshness wiring that keeps it correct as files change underneath it. Mirrors
 // `noteCache.ts`'s shape for the SSE + rename/delete listeners.
-import { apiBase } from '../api'
+import { apiBase, ownerToken } from '../api'
 import { onServerChange } from '../serverVersion'
 import { buildAssetUrl } from './assetUrl'
 import type { Highlight } from '../../../core/src/drawing/model'
@@ -137,7 +137,7 @@ export function cancelSelfWrite(path: string): void {
 
 const stillFresh = createFreshness<LoadedPdf>({
     apiBase,
-    buildUrl: buildAssetUrl,
+    buildUrl: (base, key) => buildAssetUrl(base, key, ownerToken()),
     fetch: (url, init) => fetch(url, init),
     dropStash: dropStashFor,
 })

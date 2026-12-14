@@ -3,7 +3,7 @@
 // headlessly; these hit live routes and therefore need one small fetch wrapper. Kept
 // dependency-light so any server-talking group can import a stable contract.
 import { fail, flag, optionalVault } from './args'
-import { readRunRecords, resolveRunRegistryBase } from '../../core/src/runRegistry'
+import { resolveRunRegistryBase, tokenForPort } from '../../core/src/runRegistry'
 
 /** Builds the "could not reach" message for a failed connection to `base`. Lets each
  *  caller keep its own wording (e.g. "server" vs "Bismuth app") while sharing `call`. */
@@ -51,13 +51,10 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
  * core this request is about to hit.
  *
  * FAILS SAFE, NEVER FABRICATES: a missing run dir, an unreadable/malformed record, a live
- * core whose record predates this feature (no `token` field), or a `base` that doesn't parse
- * as a URL / isn't a loopback host — all resolve to `undefined`. `call()` then sends NO token
- * header at all, and the server's own `requestChannel` 403s exactly as it would for a bare
- * curl with no header. This function must never guess or invent a token: a wrong guess is
- * indistinguishable from a real one to `resolveRequestChannel`'s `===` compare, so "no header"
- * is the only sound fallback — this is what makes the CLI's identity honest rather than a
- * bypass.
+ * core whose record carries no `token` field, or a `base` that doesn't parse as a URL / isn't a
+ * loopback host — all resolve to `undefined`. `call()` then sends NO token header at all, and the
+ * server's gate answers 401, which `call()` turns into {@link REFUSED_MESSAGE}. This function must
+ * never guess or invent a token: "no header" is the only sound fallback.
  */
 function ownerTokenFor(base: string): string | undefined {
     let url: URL
@@ -70,13 +67,16 @@ function ownerTokenFor(base: string): string | undefined {
     const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
     if (!Number.isFinite(port)) return undefined
     try {
-        return readRunRecords().find(r => r.port === port)?.token
+        return tokenForPort(port)
     } catch {
         // readRunRecords() is already internally tolerant (missing dir / malformed file / no
         // liveness), but this call site must never let a token lookup crash a CLI invocation.
         return undefined
     }
 }
+
+const REFUSED_MESSAGE =
+    'the running Bismuth refused the request because the CLI could not find its token — restart Bismuth, or run this command as the same user that started it'
 
 /** The readable part of an error response body: the `error` string of a JSON `{ error }` body in full
  *  (a route that answers that way wrote a sentence for a person — e.g. POST /gcal/sync's 403 outside the
@@ -96,12 +96,10 @@ function errorMessageOf(text: string): string {
  *  `errLabel(base)` if given, else the generic "start one with `bismuth serve`" message.
  *
  *  Attaches `X-Bismuth-Token` (core/src/ownerToken.ts) whenever `base` names a local core
- *  this machine's run registry has a token for (see {@link ownerTokenFor}) — the CLI IS the
- *  vault owner's own hand, so it identifies itself as "owner" exactly like the app's frontend
- *  already does via `window.__BISMUTH_OWNER_TOKEN__`, unlocking the owner-only routes
- *  (`GET /chat/sessions` et al.) that were previously unreachable from a shell. This is a
- *  per-call, best-effort identity attach, not a widened server-side trust boundary: it never
- *  fabricates a token and never touches `core/src/server.ts`'s own `requestChannel` checks. */
+ *  this machine's run registry has a token for (see {@link ownerTokenFor}): core answers every
+ *  request without that token with a 401, and the CLI turns a 401 into {@link REFUSED_MESSAGE}.
+ *  The token is a per-call, best-effort identity attach; it is never fabricated.
+ */
 export async function call(
     base: string,
     method: string,
@@ -129,6 +127,7 @@ export async function call(
         )
     }
     const text = await res.text()
+    if (res.status === 401) fail(REFUSED_MESSAGE)
     if (!res.ok)
         fail(`${method} ${path} → ${res.status}: ${errorMessageOf(text)}`)
     try {
@@ -170,6 +169,7 @@ export async function tryCall(
             body: body !== undefined ? JSON.stringify(body) : undefined,
             signal: AbortSignal.timeout(timeoutMs),
         })
+        if (res.status === 401) return { error: 401, message: REFUSED_MESSAGE }
         if (!res.ok) return { error: res.status, message: errorMessageOf(await res.text().catch(() => '')) }
         return { value: await res.json() }
     } catch (e) {

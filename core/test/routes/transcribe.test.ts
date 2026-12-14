@@ -10,6 +10,7 @@ import { TRANSCRIPT_START } from '../../src/transcript'
 import { readRunRecords } from '../../src/runRegistry'
 import { makeVault, tempDir } from '../helpers'
 import { EPUB_IMAGE, sampleEpub } from '../epubFixture'
+import { agentFetch, ownerFetch } from '../support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-book-run-')
 
@@ -49,7 +50,7 @@ async function withServer(files: Record<string, string>, fn: (base: string, vaul
 }
 
 const post = (base: string, token: string, body: unknown) =>
-    fetch(`${base}/transcribe`, {
+    (token ? ownerFetch : agentFetch)(`${base}/transcribe`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(token ? { 'X-Bismuth-Token': token } : {}) },
         body: JSON.stringify(body),
@@ -68,7 +69,7 @@ test('pages-limited run keeps the other pages of the transcript', async () => {
         setTranscribeEngines({ ai: async () => [{ page: 2, text: 'TWO' }] })
         const res = await post(base, token, { file: 'a.pdf', engine: 'ai', pages: [2] })
         expect((await res.json()).pages).toEqual([{ page: 2, chars: 3 }])
-        const got = await (await fetch(`${base}/transcript?file=a.pdf`, { headers: { 'X-Bismuth-Token': token } })).json()
+        const got = await (await ownerFetch(`${base}/transcript?file=a.pdf`, { headers: { 'X-Bismuth-Token': token } })).json()
         expect(got.pages).toEqual([
             { page: 1, text: 'one' },
             { page: 2, text: 'TWO' },
@@ -99,7 +100,7 @@ test('on-device transcribe writes the marked block into a.png.md', async () => {
         expect(md).toContain(TRANSCRIPT_START)
         expect(md).toContain('hello page')
         expect(md).toContain('transcribed: on-device')
-        const got = await (await fetch(`${base}/transcript?file=a.png`, { headers: { 'X-Bismuth-Token': token } })).json()
+        const got = await (await ownerFetch(`${base}/transcript?file=a.png`, { headers: { 'X-Bismuth-Token': token } })).json()
         expect(got.engine).toBe('on-device')
         expect(typeof got.at).toBe('string')
         expect(got.pages).toEqual([{ page: 1, text: 'hello page' }])
@@ -165,7 +166,7 @@ test('a hidden page is 403 for a restricted caller on both routes and works for 
         { 'h.png': PNG, 'h.png.md': '---\nvisibility: hidden\n---\n' },
         async (base, _vault, token) => {
             expect((await post(base, '', { file: 'h.png' })).status).toBe(403)
-            expect((await fetch(`${base}/transcript?file=h.png`)).status).toBe(403)
+            expect((await agentFetch(`${base}/transcript?file=h.png`)).status).toBe(403)
             expect((await post(base, token, { file: 'h.png' })).status).toBe(200)
         },
     )
@@ -173,13 +174,13 @@ test('a hidden page is 403 for a restricted caller on both routes and works for 
 
 test('GET /transcript is empty for a page with no transcript', async () => {
     await withServer({ 'a.png': PNG }, async (base, _vault, token) => {
-        const res = await fetch(`${base}/transcript?file=a.png`, { headers: { 'X-Bismuth-Token': token } })
+        const res = await ownerFetch(`${base}/transcript?file=a.png`, { headers: { 'X-Bismuth-Token': token } })
         expect(await res.json()).toEqual({ pages: [] })
     })
 })
 
 const postTo = (base: string, token: string, path: string, body: unknown) =>
-    fetch(`${base}${path}`, {
+    (token ? ownerFetch : agentFetch)(`${base}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(token ? { 'X-Bismuth-Token': token } : {}) },
         body: JSON.stringify(body),
@@ -425,12 +426,12 @@ test('the math reader setup routes answer the owner only, and a start runs the i
     try {
         await withServer({}, async (base, _vault, token) => {
             const auth = { 'X-Bismuth-Token': token }
-            expect((await fetch(`${base}/transcribe/setup`)).status).toBe(403)
-            expect((await fetch(`${base}/transcribe/setup`, { method: 'POST' })).status).toBe(403)
-            const status = await (await fetch(`${base}/transcribe/setup`, { headers: auth })).json()
+            expect((await agentFetch(`${base}/transcribe/setup`)).status).toBe(403)
+            expect((await agentFetch(`${base}/transcribe/setup`, { method: 'POST' })).status).toBe(403)
+            const status = await (await ownerFetch(`${base}/transcribe/setup`, { headers: auth })).json()
             expect(typeof status.installed).toBe('boolean')
             expect(Array.isArray(status.missing)).toBe(true)
-            const started = await (await fetch(`${base}/transcribe/setup`, { method: 'POST', headers: auth })).json()
+            const started = await (await ownerFetch(`${base}/transcribe/setup`, { method: 'POST', headers: auth })).json()
             expect(['running', 'done']).toContain(started.state)
         })
     } finally {
@@ -444,7 +445,7 @@ test('GET /epub/info lists the chapters, GET /epub/resource serves an entry, a m
     await withServer({}, async (base, vault, token) => {
         writeFileSync(join(vault, 'book.epub'), sampleEpub())
         const headers = token ? { 'X-Bismuth-Token': token } : undefined
-        const info = await fetch(`${base}/epub/info?path=book.epub`, { headers })
+        const info = await ownerFetch(`${base}/epub/info?path=book.epub`, { headers })
         expect(info.status).toBe(200)
         expect(await info.json()).toEqual({
             title: 'The Book',
@@ -453,14 +454,14 @@ test('GET /epub/info lists the chapters, GET /epub/resource serves an entry, a m
                 { index: 2, title: 'Second' },
             ],
         })
-        const img = await fetch(`${base}/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/images/x.png')}`, { headers })
+        const img = await ownerFetch(`${base}/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/images/x.png')}`, { headers })
         expect(img.status).toBe(200)
         expect(img.headers.get('content-type')).toBe('image/png')
         expect(new Uint8Array(await img.arrayBuffer())).toEqual(EPUB_IMAGE)
-        const miss = await fetch(`${base}/epub/resource?path=book.epub&entry=nope.png`, { headers })
+        const miss = await ownerFetch(`${base}/epub/resource?path=book.epub&entry=nope.png`, { headers })
         expect(miss.status).toBe(404)
-        expect((await fetch(`${base}/epub/info?path=gone.epub`, { headers })).status).toBe(404)
-        expect((await fetch(`${base}/epub/info?path=a.pdf`, { headers })).status).toBe(400)
+        expect((await ownerFetch(`${base}/epub/info?path=gone.epub`, { headers })).status).toBe(404)
+        expect((await ownerFetch(`${base}/epub/info?path=a.pdf`, { headers })).status).toBe(400)
     })
 })
 
@@ -468,11 +469,11 @@ test('GET /epub/resource serves only images, with nosniff and a sandbox CSP; an 
     await withServer({}, async (base, vault, token) => {
         writeFileSync(join(vault, 'book.epub'), sampleEpub())
         const headers = token ? { 'X-Bismuth-Token': token } : undefined
-        const img = await fetch(`${base}/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/images/x.png')}`, { headers })
+        const img = await ownerFetch(`${base}/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/images/x.png')}`, { headers })
         expect(img.status).toBe(200)
         expect(img.headers.get('x-content-type-options')).toBe('nosniff')
         expect(img.headers.get('content-security-policy')).toBe('sandbox')
-        const doc = await fetch(`${base}/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/text/a.xhtml')}`, { headers })
+        const doc = await ownerFetch(`${base}/epub/resource?path=book.epub&entry=${encodeURIComponent('OEBPS/text/a.xhtml')}`, { headers })
         expect(doc.status).toBe(404)
     })
 })
@@ -480,7 +481,7 @@ test('GET /epub/resource serves only images, with nosniff and a sandbox CSP; an 
 test('GET /epub/info on a non-epub file is EPUB_INVALID 400', async () => {
     await withServer({}, async (base, vault, token) => {
         writeFileSync(join(vault, 'bad.epub'), 'not a zip')
-        const r = await fetch(`${base}/epub/info?path=bad.epub`, { headers: token ? { 'X-Bismuth-Token': token } : undefined })
+        const r = await ownerFetch(`${base}/epub/info?path=bad.epub`, { headers: token ? { 'X-Bismuth-Token': token } : undefined })
         expect(r.status).toBe(400)
     })
 })
@@ -501,7 +502,7 @@ test('POST /transcribe on an epub writes transcribed: epub and a section per cha
 test('POST /transcript/lines on an epub is refused 422', async () => {
     await withServer({}, async (base, vault, token) => {
         writeFileSync(join(vault, 'book.epub'), sampleEpub())
-        const r = await fetch(`${base}/transcript/lines`, {
+        const r = await (token ? ownerFetch : agentFetch)(`${base}/transcript/lines`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...(token ? { 'X-Bismuth-Token': token } : {}) },
             body: JSON.stringify({ file: 'book.epub' }),

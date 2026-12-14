@@ -100,6 +100,6 @@ timeout: 120
 
 The daemon polls the trigger directory, deletes each trigger before processing it, runs the stored prompt in a fresh session and writes `done` or `failed` into the state file. The runtime writes the completion, never the model.
 
-The app routes are `POST /buttons/press` and `POST /buttons/states`, which returns the stored states for a list of keys; both answer `403` without the owner token. A rejected press shows as `failed // <message>` on the row. The editor widget mounts the same row component the chat bubble uses. Trust for note buttons is kept in the device's app storage.
+The app routes are `POST /buttons/press` and `POST /buttons/states`, which returns the stored states for a list of keys; both are owner only, so a request lowered to the `chat` or `daemon` channel gets `403`. A rejected press shows as `failed // <message>` on the row. The editor widget mounts the same row component the chat bubble uses. Trust for note buttons is kept in the device's app storage.
 
 Source: `core/src/buttons/buttonBlock.ts`, `core/src/buttons/buttonState.ts`, `core/src/routes/daemon.ts`, `daemon/src/daemon/buttons.ts`, `app/src/buttons/ButtonBlockView.tsx`, `app/src/buttons/ButtonRow.tsx`, `app/src/editor/buttonBlock.ts`, `cli/src/commands/button.ts`

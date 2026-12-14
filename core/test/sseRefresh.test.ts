@@ -24,6 +24,7 @@ import {
     WATCH_TEST_TIMEOUT_MS,
     type VaultFrame,
 } from './support/vaultEvents'
+import { ownerFetch } from './support/ownerFetch'
 
 /** Opens the event stream, runs `trigger`, and returns the first frame `match` accepts. */
 async function waitForFrame(
@@ -57,7 +58,7 @@ test(
         const base = `http://localhost:${server.port}`
         try {
             // Prime so the SSE response has flushed headers before we start reading.
-            await fetch(`${base}/create`, {
+            await ownerFetch(`${base}/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: 'prime-folder.md', kind: 'file' }),
@@ -73,7 +74,7 @@ test(
             )
             expect(frame.dirty?.tree).toBe(true)
 
-            const tree = await (await fetch(`${base}/tree`)).text()
+            const tree = await (await ownerFetch(`${base}/tree`)).text()
             expect(tree).toContain('BrandNewFolder')
         } finally {
             server.stop(true)
@@ -93,7 +94,7 @@ test(
         const server = createServer({ vault, memory, port: 0 })
         const base = `http://localhost:${server.port}`
         try {
-            await fetch(`${base}/create`, {
+            await ownerFetch(`${base}/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: 'prime-note.md', kind: 'file' }),
@@ -112,7 +113,7 @@ test(
             )
             expect(frame.dirty?.tree).toBe(true)
 
-            const tree = await (await fetch(`${base}/tree`)).text()
+            const tree = await (await ownerFetch(`${base}/tree`)).text()
             expect(tree).toContain('BrandNewNote')
         } finally {
             server.stop(true)
@@ -128,7 +129,7 @@ test(
         const server = createServer({ vault, memory, port: 0 })
         const base = `http://localhost:${server.port}`
         try {
-            await fetch(`${base}/create`, {
+            await ownerFetch(`${base}/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: 'prime-api.md', kind: 'file' }),
@@ -139,7 +140,7 @@ test(
                 vault,
                 p => p.paths.includes('ViaApi.md'),
                 async () => {
-                    await fetch(`${base}/create`, {
+                    await ownerFetch(`${base}/create`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -151,7 +152,7 @@ test(
             )
             expect(frame.dirty?.tree).toBe(true)
 
-            const tree = await (await fetch(`${base}/tree`)).text()
+            const tree = await (await ownerFetch(`${base}/tree`)).text()
             expect(tree).toContain('ViaApi')
         } finally {
             server.stop(true)
@@ -174,7 +175,7 @@ test(
         const server = createServer({ vault, memory, port: 0 })
         const base = `http://localhost:${server.port}`
         try {
-            await fetch(`${base}/create`, {
+            await ownerFetch(`${base}/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: 'EditMe.md', kind: 'file' }),
@@ -185,7 +186,7 @@ test(
                 vault,
                 p => p.paths.includes('EditMe.md'),
                 async () => {
-                    await fetch(`${base}/file`, {
+                    await ownerFetch(`${base}/file`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -233,14 +234,14 @@ test(
                     release()
                     // The scan has seeded (or declined to seed) every note once it reports.
                     for (let i = 0; i < 200; i++) {
-                        const r = await (await fetch(`${base}/tasks/migration`)).json()
+                        const r = await (await ownerFetch(`${base}/tasks/migration`)).json()
                         if (r.ran !== null) return
                         await new Promise(resolve => setTimeout(resolve, 10))
                     }
                 },
             )
             expect(frame.dirty?.tree).toBe(true)
-            const tree = await (await fetch(`${base}/tree`)).text()
+            const tree = await (await ownerFetch(`${base}/tree`)).text()
             expect(tree).toContain('BootBorn')
         } finally {
             release()

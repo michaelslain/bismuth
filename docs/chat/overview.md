@@ -431,7 +431,7 @@ The daemon runs Claude sessions with the vault as `cwd`, so its sessions land in
 The daemon's ids come from the union of two files: `<vault>/.daemon/session-ids`, written by the daemon as it mints each session, and `<vault>/.daemon/session-ids-legacy`, written once by core (`core/src/chatDaemonLegacy.ts`) from a scan that recognizes sessions by the exact prompts the daemon composed.
 A wrong match would hide your own conversation, so anything undecidable, such as an assistant-first transcript or a user merely discussing crons, counts as yours. The list paginates until it has `limit` sessions of the requested scope.
 
-The CLI's `chat list`, `chat read` and `chat search` (`cli/src/commands/chat.ts`) wrap these routes. `cli/src/http.ts` attaches the per-boot owner token from `~/.bismuth/run/<vault>.json` when it can read it, which is what makes the CLI count as the owner.
+The CLI's `chat list`, `chat read` and `chat search` (`cli/src/commands/chat.ts`) wrap these routes. `cli/src/http.ts` attaches the per-boot owner token from `~/.bismuth/run/<vault>.json` when it can read it, which is what makes the CLI count as the owner; without it core refuses the request with `401`.
 The separation between your shell and an agent is `BISMUTH_AGENT_CHANNEL`, an environment variable Bismuth sets when it spawns an agent, not a cryptographic boundary. `chat` is left unclassified in `core/src/visibilityCliGate.ts`, so a restricted vault refuses it under an agent channel.
 For a Bismuth-spawned agent, the real stop is the OS-sandbox deny-read on the run-record file.
 

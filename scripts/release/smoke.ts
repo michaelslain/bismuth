@@ -349,7 +349,9 @@ export async function smoke(argv: string[]): Promise<number> {
             await step('terminal echoes', async () => {
                 const typed = WIN ? "echo ('SMOKE_' + (40+2))\r" : 'echo SMOKE_$((40+2))\r'
                 const seen = await new Promise<string>((res, rej) => {
-                    const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal?cols=80&rows=24&termId=smoke`)
+                    const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal?cols=80&rows=24&termId=smoke`, {
+                        headers: { 'x-bismuth-token': token },
+                    } as unknown as string[]) // Bun's client takes headers; the DOM type does not say so
                     ws.binaryType = 'arraybuffer'
                     let out = ''
                     const timer = setTimeout(() => {

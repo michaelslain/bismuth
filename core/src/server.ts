@@ -24,6 +24,7 @@ import { opencodeClient } from './chatProviders/opencode/opencode'
 import { writeRunRecord } from './runRegistry'
 import { pruneTmpFiles } from './tmpFiles'
 import { mintOwnerToken, resolveRequestChannel, type RequestChannel } from './ownerToken'
+import { credentialOf, refuseAccess } from './server/access'
 import {
     reconcileSettings,
     loadAppConfig,
@@ -73,6 +74,9 @@ export interface CoreConfig {
     vault: string
     memory?: string
     port?: number
+    /** The owner token this server accepts. Absent: `BISMUTH_OWNER_TOKEN`, else a fresh one. A
+     *  standalone entry passes it here after taking it out of the environment. */
+    ownerToken?: string
     /** Test seam for the /opencode/* routes: resolves the shared opencode server's client, or null
      *  when opencode is absent. Defaults to the real lookup. A rejection counts as null. */
     opencodeClient?: () => Promise<Awaited<ReturnType<typeof opencodeClient>>>
@@ -412,26 +416,28 @@ export function createServer(cfg: CoreConfig) {
         }
     }
 
-    // --- Owner-token gate (closes the unauthenticated HTTP content oracle — see ownerToken.ts) ---
-    // Minted fresh per boot, held only in memory + this vault's 0600 run record. A request
-    // presenting it via X-Bismuth-Token is the vault's OWN app/CLI — every content route below
-    // stays unfiltered for it, exactly as before this gate existed. Every other request is treated
-    // as an agent acting on the owner's behalf (chat or daemon, defaulting to the stricter daemon)
-    // and gets the SAME visibility filter that already gates Claude's own tools, so the HTTP API
-    // can never see more than the tool-level gate does.
+    // --- Owner token (see ownerToken.ts, server/access.ts) ---
+    // Minted fresh per boot, held only in memory + this vault's 0600 run record. The gate in front
+    // of `fetch` below serves a request only when it presents a credential derived from it: the
+    // vault's own app/CLI. A credential may lower itself to the chat or daemon channel with
+    // X-Bismuth-Channel, and those channels get the SAME visibility filter that already gates
+    // Claude's own tools, so the HTTP API never shows an agent more than the tool-level gate does.
     //
-    // BISMUTH_OWNER_TOKEN lets WHOEVER SPAWNED this process supply the value instead of us minting
-    // our own — required so that spawner can also hand the SAME value to the frontend it's about
-    // to point at us: the Tauri shell (app/src-tauri/src/lib.rs's start_backend, which injects
-    // window.__BISMUTH_OWNER_TOKEN__) and the dev script (app/scripts/dev.ts, which sets
-    // VITE_OWNER_TOKEN for the same value). Without this override, core would mint its OWN random
-    // token that neither of those could ever guess, and the app's own requests would be
-    // (indistinguishable from an agent's and therefore) filtered. Absent (bare `bun run
-    // core/src/server.ts`, `bismuth serve`, tests) → mint fresh, exactly as before.
-    const ownerToken = process.env.BISMUTH_OWNER_TOKEN || mintOwnerToken()
+    // Whoever SPAWNED this process can supply the value instead of us minting our own, so it can
+    // also hand the SAME value to the frontend it points at us: the Tauri shell (app/src-tauri/src/
+    // lib.rs's start_backend, which injects window.__BISMUTH_OWNER_TOKEN__) and the dev script
+    // (app/scripts/dev.ts, which sets VITE_OWNER_TOKEN). The standalone entry reads
+    // BISMUTH_OWNER_TOKEN, removes it from the environment and passes it as `cfg.ownerToken`; the
+    // environment is the fallback for a caller that did not. Absent both (tests) → mint fresh.
+    const ownerToken =
+        cfg.ownerToken || process.env.BISMUTH_OWNER_TOKEN || mintOwnerToken()
 
     function requestChannel(req: Request): RequestChannel {
-        return resolveRequestChannel(req.headers, ownerToken)
+        return resolveRequestChannel(
+            req.headers,
+            ownerToken,
+            credentialOf(req, new URL(req.url), ownerToken) === 'signature',
+        )
     }
 
     const denyEntriesForRequest = createDenyEntries({
@@ -654,10 +660,12 @@ export function createServer(cfg: CoreConfig) {
         idleTimeout: 255,
         async fetch(req, server) {
             const url = new URL(req.url)
-            if (req.method === 'OPTIONS') return withCors(new Response(null))
+            const refused = refuseAccess(req, url, ownerToken)
+            if (refused) return refused
+            if (req.method === 'OPTIONS') return withCors(new Response(null), req)
             // A mod's `bismuth.fetch` never reaches a Bismuth core, whatever address led here.
             if (req.headers.has(MOD_FETCH_HEADER))
-                return withCors(error('a mod cannot fetch from the app itself', 403))
+                return withCors(error('a mod cannot fetch from the app itself', 403), req)
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade
@@ -670,11 +678,8 @@ export function createServer(cfg: CoreConfig) {
 
     // Drop this core's discovery record (~/.bismuth/run/<vault>.json = {port, vault, pid, token}) now
     // that Bun.serve has bound its (possibly dynamic) port, so an out-of-app caller — the `bismuth
-    // app …` CLI, the launchd daemon — can find which port serves this vault, AND (new) this boot's
-    // owner token, giving a future owner-side CLI caller a path to read it and present it (nothing
-    // in THIS change makes the `bismuth` CLI itself do so yet — see the integrator note in
-    // ownerToken.ts; until it does, a bare `bismuth api …` is treated as a non-owner "daemon"-channel
-    // request, same as any other tokenless caller).
+    // app …` CLI, the launchd daemon — can find which port serves this vault AND this boot's owner
+    // token, which it presents on every request (cli/src/http.ts).
     // Best-effort; cleaned up on exit. Written 0600 (runRegistry.ts) since it now carries a secret.
     if (typeof server.port === 'number') {
         writeRunRecord({

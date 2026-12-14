@@ -164,12 +164,13 @@ class EmbedWidget extends WidgetType {
             //   (1) sandbox WITHOUT `allow-same-origin` → the artifact's document gets an OPAQUE origin,
             //       so it can't script-read this app's DOM/localStorage/cookies. NEVER add
             //       allow-same-origin: that hands the frame our real origin and full same-origin access.
-            //   (2) BUT sandbox alone does NOT protect the vault: relative URLs inside the artifact
-            //       resolve against its document URL (= the core server), and the API is unauthenticated
-            //       with Access-Control-Allow-Origin:* (withCors), so `fetch('/file?path=private.md')`
-            //       from inside the artifact SUCCEEDS (ACAO:* matches the frame's null origin). The
-            //       second half is the `connect-src 'none'` CSP that GET /asset stamps on served .html
-            //       (see core/src/server.ts) — it kills fetch/XHR/WS/EventSource + external subresources.
+            //   (2) The artifact's relative URLs resolve against its document URL (= the core server),
+            //       but every core request needs the owner token: a header, or a `sig` for this one
+            //       address (signedUrl.ts). The artifact holds neither the token nor a signature for
+            //       any other address, so `fetch('/file?path=private.md')` from inside it is refused.
+            //       The `connect-src 'none'` CSP that GET /asset stamps on served .html (see
+            //       core/src/server.ts) stays as well: it blocks fetch/XHR/WS/EventSource and
+            //       external subresources.
             frame.setAttribute('sandbox', 'allow-scripts') // (.sandbox is a read-only DOMTokenList; set the attr)
             frame.src = s.page ? `${s.src}#${s.page}` : s.src // `#region=form` → the artifact's location.hash
             wrap.appendChild(frame)

@@ -9,7 +9,7 @@ A mechanism that should work because it resembles a verified one is listed as no
 |---|---|---|
 | Resolving a note's level and building the deny list | Yes | Unit tests |
 | `bismuth` CLI as an AI session, both entry paths | Yes | Tests that spawn the real CLI |
-| HTTP content routes without the owner token | Yes | Server tests |
+| HTTP content routes on a lowered channel, and without the owner token | Yes | Server tests |
 | Claude Code in-app chat, a direct read of a hidden note | Yes | Live test, opt-in |
 | Claude Code sandbox options | Yes, as option shape | Unit tests |
 | OS read-deny (Seatbelt) against real reads | Partly | One macOS-only test reads the token file under a real profile; the rest are hand-run probes |
@@ -23,7 +23,7 @@ Four kinds of evidence back the claims below.
 - Unit tests call the pure resolvers and builders directly. They run in the normal suite.
 - Spawned-CLI leak tests (`cli/test/visibilityLeak*.test.ts`) start the real `bismuth` binary the two ways an agent reaches it, with `BISMUTH_AGENT_CHANNEL` set (the CLI's own gate) and with only `BISMUTH_MCP_CHANNEL` set (the MCP path).
   Each case has an owner counterpart with neither set, proving the owner is not restricted.
-- Server tests start a core server with an owner token and call routes with and without it.
+- Server tests start a core server with an owner token and call routes with it, lowered to the `chat` or `daemon` channel, and without it, which the gate refuses.
 - Live tests spawn a real `claude` and spend model calls. They run only when `BISMUTH_LIVE_TESTS=1` and the `claude` binary is present (`core/test/liveGate.ts`).
 
 Everything else on this page that is not one of these is a hand-run probe, and the page says so.
@@ -94,9 +94,9 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 
 ## The local HTTP API
 
-`core/test/ownerToken.test.ts` and `core/test/server.test.ts` start a server and call each route without the token and with it. Without the token, a hidden note's content is absent or refused with 403; with the token, it is returned.
+`core/test/ownerToken.test.ts` and `core/test/server.test.ts` start a server and call each route as the owner and lowered to the `daemon` channel. On the lowered channel a hidden note's content is absent or refused with 403; as the owner, it is returned. `core/test/server/access.test.ts` pins that a request with no token or a wrong one is refused `401` on every route.
 
-| Route | Verified without token | Verified with token |
+| Route | Verified on a lowered channel | Verified as the owner |
 |---|---|---|
 | `GET /file`, `GET /meta`, `GET /base` | 403 | 200 |
 | `POST /search`, `POST /rows`, `GET /vault-data` | Hidden hits and rows omitted | Included |
@@ -107,8 +107,7 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | `GET /relay/snapshot` | Redacted | Full |
 | `GET /chat/sessions`, `GET /chat/session-messages`, `POST /chat/search` | Refused | Served |
 | Daemon cron, process and page deletes | Refused | Served |
-| A request with no channel header | Filtered as `daemon`, the stricter channel | n/a |
-| A mismatched or empty token | Not owner | n/a |
+| A request with no credential, or a mismatched or empty token | `401`, refused before any route runs | n/a |
 | Harmless routes such as `/version` | Stay open | Open |
 | `GET /tree`, `GET /templates`, `GET /graph/views`, `POST /daily-note`, `GET /settings` | Not filtered | Not filtered |
 

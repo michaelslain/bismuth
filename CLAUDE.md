@@ -137,6 +137,9 @@ They override framework habits, and most violations compile, render and pass tes
   and flow arrays.
 - **A new graph source uses `buildGraphFromNotes`** (`graphBuilder.ts`); a directory walk uses
   `walkDir`, which skips dot-entries unless `allowDot` opts them in.
+- **Every route sits behind one gate** (`core/src/server/access.ts`): a request without a credential
+  derived from the owner token is refused. An address a browser requests without headers goes in
+  `SIGNED_PATHS` and is signed in the app (`app/src/signedUrl.ts`).
 - **A mutation marks the paths it writes** (`core/src/selfWriteMarks.ts`) so the watcher drops its
   own echo.
 - **The CLI owns every feature; MCP is a thin adapter.** A new capability is a `bismuth` command,
@@ -161,8 +164,8 @@ They override framework habits, and most violations compile, render and pass tes
   `mcp/src/compiled.ts`; neither asks.
 - **`PORT=` does nothing.** `core/src/server.ts` takes `--port` and otherwise uses 4321; a second
   `dev:browser` dies with `EADDRINUSE`. Two instances: `docs/overview/install.md`.
-- **Dev needs one owner token for both halves** (`app/scripts/dev.ts` mints it). Without it, content
-  routes 403 or silently filter once a vault marks anything `chat-only`/`hidden`.
+- **Dev needs one owner token for both halves** (`app/scripts/dev.ts` mints it). Without it, core
+  refuses the app's requests with 401.
 - **Settings are schema-first and sparse.** `core/src/schema/settingsSchema.ts` is the source of
   truth; `app/src/settings.ts` mirrors it (`settings.parity.test.ts`); an absent key is its default.
   There is no settings GUI: `.settings` opens in the editor like a note.

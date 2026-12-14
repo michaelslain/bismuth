@@ -67,6 +67,7 @@ import { CHAT_BACKENDS } from '../src/chatProviders/backends'
 import { makeSampleVault, tempDir } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
 import { createFrameWaiter } from './support/frameWaiter'
+import { ownerSocketUrl } from './support/ownerFetch'
 
 const FAKE_AGENT_SCRIPT = join(import.meta.dir, 'support', 'fakeAcpAgent.ts')
 /** Must match fakeAcpAgent.ts's own FAKE_TURN_TEXT constant. */
@@ -118,7 +119,7 @@ async function openChatWs(
 ): Promise<ChatSocket> {
     const q = new URLSearchParams({ chatId })
     if (opts.rebind) q.set('rebind', '1')
-    const ws = new WebSocket(`${base}/chat?${q.toString()}`)
+    const ws = new WebSocket(ownerSocketUrl(`${base}/chat?${q.toString()}`))
     const { frames, push, waitFor } = createFrameWaiter<Frame>()
     let closeCode: number | undefined
     let onClosed: ((code: number) => void) | undefined

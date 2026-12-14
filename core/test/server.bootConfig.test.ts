@@ -5,6 +5,7 @@ import { attachLayout } from '../src/layout-cache'
 import { reconcileSettings } from '../src/settings'
 import { makeVault, tempDir, waitForFsQuiet } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
+import { ownerFetch } from './support/ownerFetch'
 
 // Gated with shouldRunSlowTests: each test here waits on the real watcher (waitForFsQuiet waits for
 // a fresh watch to go live, seconds under load, then server boot and a 500 ms settle), which
@@ -68,9 +69,9 @@ t(
             warmLayout: true,
         })
         try {
-            await fetch(`${url}/tree`)
+            await ownerFetch(`${url}/tree`)
             await Bun.sleep(500) // the async loadAppConfig of a 2-file vault settles in well under this
-            const { version } = await (await fetch(`${url}/version`)).json()
+            const { version } = await (await ownerFetch(`${url}/version`)).json()
             expect(version).toBe(0)
         } finally {
             stop()
@@ -86,16 +87,16 @@ t(
             files: { 'a.md': '# a\n[[b]]', 'b.md': '# b' },
         })
         try {
-            const first = await (await fetch(`${url}/graph`)).json()
+            const first = await (await ownerFetch(`${url}/graph`)).json()
             expect(first.layoutPending).toBe(true)
             let settled = first
             for (let i = 0; i < 100 && settled.layoutPending; i++) {
                 await Bun.sleep(100)
-                settled = await (await fetch(`${url}/graph`)).json()
+                settled = await (await ownerFetch(`${url}/graph`)).json()
             }
             expect(settled.layoutPending).toBeUndefined()
             await Bun.sleep(500)
-            const { version } = await (await fetch(`${url}/version`)).json()
+            const { version } = await (await ownerFetch(`${url}/version`)).json()
             expect(version).toBe(1)
         } finally {
             stop()
@@ -109,7 +110,7 @@ t(
     async () => {
         const { url, stop } = await startTestServer({ files: {} })
         try {
-            const res = await fetch(`${url}/tree`, { method: 'OPTIONS' })
+            const res = await ownerFetch(`${url}/tree`, { method: 'OPTIONS' })
             expect(res.headers.get('Access-Control-Max-Age')).toBe('600')
         } finally {
             stop()

@@ -16,6 +16,7 @@ import { readRunRecords } from '../src/runRegistry'
 import type { AppError } from '../src/error'
 import { makeVault, tempDir } from './helpers'
 import { pdfOfBars, pdfOfTransparentPngs, withPageCount, type BarPage } from './pdfFixtures'
+import { ownerFetch } from './support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR ??= tempDir('bismuth-pdfmergewrite-run-')
 
@@ -118,7 +119,7 @@ describe('a plan names the pages it was made from', () => {
         try {
             const token = readRunRecords().find(r => r.vault === v)?.token ?? ''
             const call = (expect: unknown) =>
-                fetch(`http://localhost:${server.port}/pdf/pages`, {
+                ownerFetch(`http://localhost:${server.port}/pdf/pages`, {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', 'X-Bismuth-Token': token },
                     body: JSON.stringify({ file: 'n.pdf', order: [{ page: 2 }, { page: 1 }], expect }),

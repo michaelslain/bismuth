@@ -20,6 +20,7 @@ import {
     serializeDoc,
     type Highlight,
 } from '../src/drawing/model'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 const TOKEN = 'pdf-highlight-routes-token'
 const prevToken = process.env.BISMUTH_OWNER_TOKEN
@@ -72,7 +73,7 @@ function withServer<T>(
         const vault = makeVault(files)
         const server = createServer({ vault, port: 0 })
         const post = (route: string, body: unknown) =>
-            fetch(`http://localhost:${server.port}${route}`, {
+            ownerFetch(`http://localhost:${server.port}${route}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -91,7 +92,7 @@ function withServer<T>(
 describe('GET /pdf/highlights', () => {
     const get = (vault: string, route: string) => {
         const server = createServer({ vault, port: 0 })
-        return fetch(`http://localhost:${server.port}${route}`, {
+        return ownerFetch(`http://localhost:${server.port}${route}`, {
             headers: { 'X-Bismuth-Token': TOKEN },
         }).finally(() => server.stop(true))
     }
@@ -126,11 +127,11 @@ describe('GET /pdf/highlights', () => {
         try {
             const base = `http://localhost:${server.port}`
             // tokenless = an agent, the strictest channel
-            const direct = await fetch(`${base}/pdf/highlights?path=secret/h.pdf`)
+            const direct = await agentFetch(`${base}/pdf/highlights?path=secret/h.pdf`)
             expect(direct.status).toBe(403)
-            const viaLink = await fetch(`${base}/pdf/highlights?path=link.pdf`)
+            const viaLink = await agentFetch(`${base}/pdf/highlights?path=link.pdf`)
             expect(viaLink.status).toBe(403)
-            const owner = await fetch(`${base}/pdf/highlights?path=link.pdf`, {
+            const owner = await ownerFetch(`${base}/pdf/highlights?path=link.pdf`, {
                 headers: { 'X-Bismuth-Token': TOKEN },
             })
             expect(owner.status).toBe(200)
@@ -149,9 +150,9 @@ describe('GET /pdf/highlights', () => {
         const server = createServer({ vault, port: 0 })
         try {
             const base = `http://localhost:${server.port}`
-            expect((await fetch(`${base}/asset?path=link.pdf`)).status).toBe(403)
-            expect((await fetch(`${base}/asset?path=ok.pdf`)).status).toBe(200)
-            const owner = await fetch(`${base}/asset?path=link.pdf`, {
+            expect((await agentFetch(`${base}/asset?path=link.pdf`)).status).toBe(403)
+            expect((await agentFetch(`${base}/asset?path=ok.pdf`)).status).toBe(200)
+            const owner = await ownerFetch(`${base}/asset?path=link.pdf`, {
                 headers: { 'X-Bismuth-Token': TOKEN },
             })
             expect(owner.status).toBe(200)

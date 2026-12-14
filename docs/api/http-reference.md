@@ -5,21 +5,23 @@ It serves a vault's files, graph, bases, tasks, settings, daemon state and chat 
 Use this page when you call it from a script, an integration or a debugging session and need a route's request, response, access rule or side effect.
 
 ```bash
-curl -s http://localhost:4321/version
+TOKEN=$(jq -r .token "$BISMUTH_RUN_RECORD")
+
+curl -s -H "X-Bismuth-Token: $TOKEN" "$BISMUTH_API/version"
 # {"version":42}
 
-curl -s -X POST http://localhost:4321/search \
+curl -s -X POST "$BISMUTH_API/search" \
     -H 'content-type: application/json' \
     -H "X-Bismuth-Token: $TOKEN" \
     -d '{"query":"neural net","opts":{"caseSensitive":false,"wholeWord":false,"regex":false}}'
 ```
 
-`$TOKEN` is the running core's owner token, which makes you the vault owner instead of an agent; see [Who is calling](#who-is-calling-channels-and-visibility-gating). The CLI wraps many of these routes; see the [CLI reference](../cli/reference.md).
+Every request carries the running core's owner token in `X-Bismuth-Token`; a request without it is refused `401`. An app terminal tab sets `$BISMUTH_API` (the app's core listens on a port chosen at launch) and `$BISMUTH_RUN_RECORD`, which names the core's run record; elsewhere read the file for your vault in `~/.bismuth/run`. See [Who is calling](#who-is-calling-channels-and-visibility-gating). The CLI wraps many of these routes and finds the token itself; see the [CLI reference](../cli/reference.md).
 
 This page covers server basics, who is calling, then the routes by area:
 
-- [Server basics](#server-basics): dispatch, errors, CORS, change events
-- [Visibility gating](#who-is-calling-channels-and-visibility-gating): the owner, chat and daemon channels
+- [Server basics](#server-basics): dispatch, access, errors, CORS, change events
+- [Who is calling](#who-is-calling-channels-and-visibility-gating): the credential, and the owner, chat and daemon channels
 - Routes by area:
   [files and notes](#files-and-notes), [attachments](#attachments-and-uploads), [search](#search), [graph](#graph), [bases and rows](#bases-and-rows), [tasks](#tasks), [flashcards](#flashcards),
   [settings and themes](#settings-and-themes), [daemon](#daemon), [memory recall](#memory-recall), [chat history and agents](#chat-history-and-agents), [Google Calendar](#google-calendar),
@@ -32,9 +34,36 @@ A request is routed by the exact key `<METHOD> <pathname>`.
 A key with no handler returns `404` with the body `not found`.
 The WebSocket upgrades `GET /chat`, `GET /ui` and `GET /terminal` are matched before the route tables.
 An `OPTIONS` request to any path returns an empty response with the CORS headers.
+One access gate runs before all of this; see [Access](#access).
 
 Startup takes `--vault` (required), `--memory` (optional) and `--port` (default `4321`).
 The server listens on `127.0.0.1` only, so no other device on the network can reach it; `http://localhost:<port>` still answers. A route handler runs under a 255-second idle timeout, the longest Bun allows, so slow routes such as `POST /daemon/setup` are not cut off.
+
+### Access
+
+One gate decides every HTTP request and every WebSocket upgrade, and it refuses by default. A request is served only when it carries a credential derived from the running core's [owner token](#who-is-calling-channels-and-visibility-gating):
+
+| Credential | Where it goes | Accepted on |
+|---|---|---|
+| The token | The `X-Bismuth-Token` header | Every route and upgrade |
+| A signature | The `sig` query parameter | `GET /asset`, `GET /epub/resource`, `GET /events`, and the `/terminal`, `/chat` and `/ui` upgrades |
+
+A signature is the hex HMAC-SHA256 of the request's path and query, keyed by the token, so it opens exactly one address. It exists for what a browser requests without headers: an image, a PDF, an event stream and a WebSocket.
+
+Two requests need no credential: `OPTIONS`, and `GET /gcal/callback`, where Google redirects the browser.
+
+| Request | Status and body |
+|---|---|
+| No credential, or a wrong one | `401` `owner token required` |
+| An `Origin` outside the allow-list | `403` `forbidden origin` |
+| A `Host` that is not `localhost`, `127.0.0.1` or `[::1]` | `403` `forbidden host` |
+
+The allowed origins are `http://` or `https://` with the host `localhost`, `127.0.0.1` or `[::1]` on any port, `tauri://localhost`, and `http://tauri.localhost` or `https://tauri.localhost`. A request with no `Origin` header passes the origin check. The two `403` refusals apply with or without a credential.
+
+```bash
+curl -s -w ' %{http_code}\n' http://localhost:4321/version
+# owner token required 401
+```
 
 ### How errors look
 
@@ -55,8 +84,9 @@ A missing required query parameter is `400` with the body `missing ?<param>=`.
 
 ### CORS
 
-Every response carries `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET,PUT,POST,OPTIONS`, `Access-Control-Allow-Headers: Content-Type, X-Bismuth-Token` and `Access-Control-Max-Age: 600`.
-Any local web page can therefore call the server, which is why routes that run commands, delete data or change credentials require the owner token.
+A request from an allowed origin gets `Access-Control-Allow-Origin` set to that origin, never `*`, plus `Access-Control-Allow-Methods: GET,PUT,POST,OPTIONS`, `Access-Control-Allow-Headers: Content-Type, X-Bismuth-Token, If-None-Match, Range` and `Access-Control-Max-Age: 600`.
+A request from any other origin is refused and gets no CORS header. Every response carries `Vary: Origin`.
+A web page can read a response only from an allowed origin, and only when its request carries the credential.
 
 ### Cache invalidation and change events
 
@@ -74,29 +104,33 @@ Routes that write a note mark the path as self-written first, so the file watche
 
 ## Who is calling: channels and visibility gating
 
-Every request resolves to one of three channels, and the channel decides how much of the vault a route returns.
+Every served request resolves to one of three channels, and the channel decides how much of the vault a route returns.
 
 | Channel | How a request gets it | Sees |
 |---|---|---|
-| `owner` | `X-Bismuth-Token` equals this boot's token | Everything. Never filtered. |
-| `chat` | No valid token, header `X-Bismuth-Channel: chat` | Everything except notes marked `hidden`. |
-| `daemon` | No valid token, any other header state | Only notes with no restriction. The default for a bare `curl`. |
+| `owner` | A valid credential and no `X-Bismuth-Channel` header | Everything. Never filtered. |
+| `chat` | A valid credential and the header `X-Bismuth-Channel: chat` | Everything except notes marked `hidden`. |
+| `daemon` | A valid credential and the header `X-Bismuth-Channel: daemon` | Only notes with no restriction. |
 
+A valid credential is the owner; the header only lowers a caller to a stricter channel, and never raises one. A caller with no credential is refused, not filtered.
 The app and the CLI attach the token automatically.
-A core started by a spawner can be handed a fixed token through `BISMUTH_OWNER_TOKEN`; otherwise it mints a random one on each boot and writes it to the vault's run record under `~/.bismuth/run` with mode `0600`.
+A core started by a spawner can be handed a fixed token through `BISMUTH_OWNER_TOKEN`, which the standalone core and `bismuth serve` read and then remove from their environment, so nothing they spawn inherits it; otherwise it mints a random one on each boot.
+The core writes the token to the vault's run record, `~/.bismuth/run/<vault>.json`, with mode `0600`. When a second core serves the same vault, the record also lists the other live cores under `others`, each with its port and token.
+A second core, or a script that calls core by hand, takes the token from that record.
+An app terminal tab gets `BISMUTH_RUN_RECORD`, the path of its core's record, and never the token itself.
 Notes are restricted by a `visibility` frontmatter value or a folder rule in `.settings`; see [visibility](../vault/visibility.md).
 
 Routes use four access rules. The tables below name the rule in the access column.
 
-| Access | Behaviour for a non-owner request |
+| Access | Behaviour for a request on the `chat` or `daemon` channel |
 |---|---|
-| open | Not gated. |
+| open | Not gated by visibility. |
 | filtered | `200`, with restricted notes dropped from the result. Nothing in the response says a note was left out. |
 | path-gated | `403` with the body `forbidden` when the requested path (or its resolved path) is restricted. |
-| owner only | `403` for every non-owner request, because the route runs commands, changes credentials, deletes data or returns content with no single path to check. |
+| owner only | `403` for every request lowered to `chat` or `daemon`, because the route runs commands, changes credentials, deletes data or returns content with no single path to check. |
 | write-gated | `403` with the body `forbidden`, and nothing written, when the path (as given or as it resolves through symlinks) is restricted for the channel or sits in `.settings`, `.daemon/` or `.mods/`. |
 
-`GET /relay/snapshot` is the one route that redacts a field instead of refusing: it drops each subagent's `lastMessage` for non-owners.
+`GET /relay/snapshot` is the one route that redacts a field instead of refusing: it drops each subagent's `lastMessage` for a lowered channel.
 
 An owner-only refusal is the plain body `forbidden`, except for the opencode and free-agent routes, which answer `{"error":"forbidden"}`. `GET /tree` annotates every entry with its resolved visibility but never hides one, because a file's existence is not treated as secret. `PUT /file` is the one write-gated route; the other writes are not filtered.
 
@@ -136,9 +170,9 @@ When the body also carries `baseText`, the write proceeds only if the file still
 On a mismatch nothing is written and the response is `409` with the JSON body `{current}`, the file's text on disk, so the caller can merge.
 Without `baseText` the write is unconditional.
 
-A request without the owner token is refused `403` before anything is read or written when its path is restricted for its channel, or when it sits in `.settings`, `.daemon/` or `.mods/`, the areas the owner-only settings, daemon and mods routes guard.
+A request on a lowered channel is refused `403` before anything is read or written when its path is restricted for its channel, or when it sits in `.settings`, `.daemon/` or `.mods/`, the areas the owner-only settings, daemon and mods routes guard.
 The check runs on the path as given and on where it resolves through symlinks, and it ignores case, so `.SETTINGS` and a link into `.daemon/` are refused too.
-An ordinary note stays writable without the token.
+An ordinary note stays writable on a lowered channel.
 
 A `GET /file` for `.settings` first fills in any missing defaults, so a vault that never had settings returns a seeded file instead of an empty editor.
 
@@ -161,9 +195,9 @@ These routes move binary data. None of them invalidates caches, because attachme
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /asset` | `?path=` required, resolved filename-first | The file's bytes with a `Content-Type` from its extension, `Accept-Ranges: bytes`, an `ETag` and `Last-Modified` from the file's size and modification time, and `Cache-Control: private, max-age=60` (`private, no-cache` for a PDF). A `Range` request gets `206`; a matching `If-None-Match` gets `304`. `404 asset not found`. | path-gated on both the resolved and raw path; none |
+| `GET /asset` | `?path=` required, resolved filename-first; a browser element carries `sig` | The file's bytes with a `Content-Type` from its extension, `Accept-Ranges: bytes`, an `ETag` and `Last-Modified` from the file's size and modification time, and `Cache-Control: private, max-age=60` (`private, no-cache` for a PDF). A `Range` request gets `206`; a matching `If-None-Match` gets `304`. `404 asset not found`. | path-gated on both the resolved and raw path; none |
 | `GET /epub/info` | `?path=` required, an `.epub` | The book's table of contents: `{title, chapters: [{index, title}]}` with `index` 1-based in reading order and `title` empty for a chapter with none. `400` for a path that is not an epub or not a readable one (`EPUB_INVALID`), `404 epub not found`. | path-gated; none |
-| `GET /epub/resource` | `?path=` and `?entry=` required, `entry` a path inside the epub's zip | One image entry's bytes with a `Content-Type` from its extension, `Cache-Control: private, max-age=60`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; an entry that is not an image answers `404`; a chapter's `![alt](epub:<entry>)` image reads from here. `404 entry not found`, otherwise errors as `GET /epub/info`. | path-gated; none |
+| `GET /epub/resource` | `?path=` and `?entry=` required, `entry` a path inside the epub's zip; a browser element carries `sig` | One image entry's bytes with a `Content-Type` from its extension, `Cache-Control: private, max-age=60`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; an entry that is not an image answers `404`; a chapter's `![alt](epub:<entry>)` image reads from here. `404 entry not found`, otherwise errors as `GET /epub/info`. | path-gated; none |
 | `GET /pdf/highlights` | `?path=` the PDF | `{writable, pages}`, the highlights the PDF file holds per page, read without pdf.js; `writable: false` carries a `reason`. `404 pdf not found`. | path-gated on both the resolved and raw path; none |
 | `POST /asset` | `?path=` target, raw bytes as the body | `{path}` actually used; a name clash gets a unique suffix. | open; none |
 | `POST /asset/fetch` | `{url, path}` | `{path}` actually used. | owner only; none |
@@ -231,9 +265,14 @@ Notes on the deny list are dropped before `k` is applied, so a hidden best match
 
 Two optional body fields apply only to an `owner` request, which sees everything by default. `channel` (`daemon` or anything else, read as `chat`) picks whose chat view the hits follow. `agent` (`chat` or `daemon`) picks whose deny list is applied before fusion, so a caller acting for an agent gets that agent's view. On any other channel both fields are ignored and the request's own channel decides.
 
+With `$TOKEN` set as in the opening example, this call asks as the chat channel:
+
+With `$TOKEN` set as in the opening example, this call asks as the chat channel:
+
 ```bash
 curl -s -X POST http://localhost:4321/search/hybrid \
     -H 'content-type: application/json' \
+    -H "X-Bismuth-Token: $TOKEN" \
     -H 'X-Bismuth-Channel: chat' \
     -d '{"query":"how do I plan a launch","limit":3}'
 ```
@@ -254,7 +293,7 @@ curl -s -X POST http://localhost:4321/search/hybrid \
 A node is `{id, label, kind, state?, folder?, parent?, position?, position2d?, community?, communityLabel?, daemon?}`, where `kind` is `note`, `memory`, `agent`, `tag`, `self`, `daemon`, `cron` or `process`.
 `position` is `[x, y, z]` and `position2d` is `[x, y]`.
 An edge is `{from, to, kind}` with `kind` one of `link`, `message`, `about`, `tag`, `open`, `supervises`.
-A restricted node and every edge touching it are dropped for non-owners.
+A restricted node and every edge touching it are dropped on a lowered channel.
 
 `GET /graph/views` computes the per-brain layouts when the user switches graph mode, and caches them on the live graph object, so a later `GET /graph` includes `views`.
 
@@ -496,7 +535,7 @@ A page already `done`, `dismissed` or `working` returns its status with `already
 `POST /daemon/pages/mark-failed` sets a stuck `working` page to `failed`; it leaves a page already `done`, `failed` or `dismissed` unchanged. `POST /daemon/pages/archive` deletes the page and its sidecar whatever its status, and answers `409` while the page is `working`.
 
 `POST /buttons/press` presses a prompt button in a ` ```button ` fence: `host` is `{kind: 'note', path}` or `{kind: 'chat', chatId}`, `body` is the fence body and `index` the button's position in it.
-A note press is refused `not-found` unless the note on disk holds a fence with exactly that body; a press on a button still `working` within its timeout plus a minute is refused `running`. Both button routes answer `403` without the owner token. See [buttons](../editor/buttons.md).
+A note press is refused `not-found` unless the note on disk holds a fence with exactly that body; a press on a button still `working` within its timeout plus a minute is refused `running`. Both button routes answer `403` on a lowered channel. See [buttons](../editor/buttons.md).
 
 ## Memory recall
 
@@ -515,7 +554,7 @@ The ledger clears on `session-start` with source `compact` or `clear` and expire
 
 The settings `daemon.recall.enabled` and `daemon.recall.midTurn` are read on each call (absent means true), `embeddings.enabled` is read on each call (absent means false), and the memory directory is read only when `daemon.enabled` is true.
 Any request carrying an `Origin` header is refused with `403 cross-origin recall refused`, since relay hooks send none.
-Recall returns only notes visible to the daemon channel, so the route needs no token.
+Recall returns only notes visible to the daemon channel, and, like every route, needs the credential.
 
 ## Chat history and agents
 
@@ -564,7 +603,7 @@ These routes share these errors, as JSON:
 
 ### Free agent (`/agents/free`)
 
-Two owner-only routes manage the one-click opencode install, which downloads opencode's official release into `~/.bismuth/agents/bin/opencode` so chat can use free models. Non-owner requests get `403 {error: "forbidden"}`.
+Two owner-only routes manage the one-click opencode install, which downloads opencode's official release into `~/.bismuth/agents/bin/opencode` so chat can use free models. A lowered channel gets `403 {error: "forbidden"}`.
 
 | Route | Request | Response |
 |---|---|---|
@@ -616,13 +655,13 @@ The relay routes keep an in-memory registry of agent sessions in the app's termi
 | `POST /relay/session/end` | `{sessionId}` | `{ok: true}`. `400 missing sessionId`. | open; registry only |
 | `POST /relay/subagent/start` | `{parentSessionId, agentId, agentType?, workflowId?}` | `{ok: true}`. `400 missing parentSessionId/agentId`. | open; registry only |
 | `POST /relay/subagent/stop` | `{agentId, lastMessage?}` | `{ok: true}`. `400 missing agentId`. | open; registry only |
-| `GET /relay/snapshot` | none | `{sessions, subagents}` | redacted for non-owners; none |
+| `GET /relay/snapshot` | none | `{sessions, subagents}` | redacted on a lowered channel; none |
 | `GET /ui/windows` | none | `[{id, label, activeTabId, tabCount}]`, `[]` when none. | open; none |
 | `POST /ui/command` | `{windowId?, action, args?}` | The window's reply `{ok, result?, error?}`. | open; none |
 
 The relay plugin's hooks post to the four ingest routes; they are best-effort and their errors are ignored.
 `backend` is the id of the reporting agent CLI and defaults to `claude`; `agentType` defaults to `agent`.
-For `GET /relay/snapshot`, a non-owner request gets the same shape with each subagent's `lastMessage` removed; every bookkeeping field is returned to everyone.
+For `GET /relay/snapshot`, a request on a lowered channel gets the same shape with each subagent's `lastMessage` removed; every bookkeeping field is returned to everyone.
 
 `POST /ui/command` sends `action` to the target window over its `/ui` socket.
 The route requires only a non-empty `action`; the app handles `list-tabs`, `open-tab`, `close-tab`, `focus-tab`, `rename-tab`, `pin-tab`, `reorder-tab`, `split-pane`, `scroll-pane`, `zoom-pane` and `run-command`.
@@ -670,7 +709,7 @@ See [self-update](../overview/self-update.md).
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /version` | none | `{version}` | open; none |
-| `GET /events` | none | A server-sent event stream. | open; none |
+| `GET /events` | `sig` for a browser `EventSource` | A server-sent event stream. | open; none |
 
 `version` starts at 0 and rises on every vault change, so a client can poll it when the stream drops. The frontend keeps one `EventSource` and falls back to polling `GET /version`.
 
@@ -690,8 +729,7 @@ The snapshot frame is `{"version":42,"paths":[]}` with no `dirty` field. `paths`
 ## WebSockets
 
 Three upgrades are handled before the route tables.
-All share one origin rule: a request is allowed with no `Origin` header, or with an origin matching `http(s)://localhost` or `127.0.0.1` on any port, `tauri://…`, or `http(s)://10.x.x.x` on any port.
-Any other origin gets `403 forbidden origin`.
+All pass the [access gate](#access) first: a browser opens each with a `sig` query parameter that signs that one address, and a client that can send headers uses `X-Bismuth-Token`. A missing or wrong credential is `401 owner token required`, and an origin outside the allow-list is `403 forbidden origin`.
 A failed upgrade is `400 upgrade failed`; success is the Bun-managed `101`.
 
 | Upgrade | Query | Purpose |
@@ -757,7 +795,10 @@ A clean close kills the PTY. Any other close keeps it for 30 seconds (`BISMUTH_T
 It owns the state: the graph, tree, rows and tasks caches, the file watcher, the SSE registry, the owner token, `version` and the self-write marks.
 It builds a single `RouteContext` and merges per-area route factories from `core/src/routes/`.
 Each area exports a read factory (`vault`, `graph`, `settings`, `bases`, `book`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `system`, `memory`, `mods`) and, where it writes the vault, a mutating factory.
-`core/src/server/` holds the pieces `createServer` composes: `dispatch.ts` (request routing), `websocket.ts`, `watchers.ts`, `invalidation.ts`, `mutatingHandler.ts`, `denyMemo.ts` and `gcalTicker.ts`.
+`core/src/server/` holds the pieces `createServer` composes: `access.ts` (the access gate), `dispatch.ts` (request routing), `websocket.ts`, `watchers.ts`, `invalidation.ts`, `mutatingHandler.ts`, `denyMemo.ts` and `gcalTicker.ts`.
+
+`refuseAccess` (`core/src/server/access.ts`) runs first in `createServer`'s `fetch`, before the WebSocket upgrade and the route tables. It checks the `Host` and `Origin` allow-lists, then `credentialOf`, which accepts the `X-Bismuth-Token` header or, on a `GET` of one of the six paths in `SIGNED_PATHS`, a `sig` that matches the HMAC of `signaturePayload(url)` (`core/src/urlSignature.ts`). The app signs an address with `signUrl` (`app/src/signedUrl.ts`). A route added to the tables is covered by the gate; a new address a browser requests without headers is added to `SIGNED_PATHS` and signed in the app.
+`resolveRequestChannel` (`core/src/ownerToken.ts`) turns the credential and the `X-Bismuth-Channel` header into the channel a route reads through `ctx.requestChannel`.
 
 The read table holds reads and the writes that do not touch the vault, such as daemon files and credentials.
 A route that must refuse the agent channel wraps its handler in `ownerOnly(ctx, handler)` (`core/src/routes/ownerOnly.ts`), which answers `403 forbidden` unless the request came on the owner channel.
@@ -769,4 +810,4 @@ With paths it fingerprints the changed notes (wikilinks, tags, icon) to decide w
 The route key set is pinned by `core/test/routes/routeTable.test.ts`, so a route moved between modules cannot appear, vanish or change method unnoticed.
 The in-process backend for mobile (`core/src/localBackend.ts`) answers the same keys without HTTP and refuses the machine-level ones, including doctor, status-bar trust and the daemon cron and process routes, with `501`; see the [mobile overview](../mobile/overview.md).
 
-Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/routes/ownerOnly.ts`, `core/src/writeGate.ts`, `core/src/ownerToken.ts`, `core/src/sse.ts`
+Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/server/access.ts`, `core/src/urlSignature.ts`, `core/src/routes/ownerOnly.ts`, `core/src/writeGate.ts`, `core/src/ownerToken.ts`, `core/src/runRegistry.ts`, `core/src/processEnv.ts`, `core/src/sse.ts`, `app/src/signedUrl.ts`

@@ -3,6 +3,7 @@ import { test, expect, spyOn } from 'bun:test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
+import { ownerFetch } from './support/ownerFetch'
 
 // Throwaway machine dirs for the two boot writes createServer makes against a vault path: the
 // daemon machine registry (registerVaultRoot) and the run registry (writeRunRecord). Neither may
@@ -296,7 +297,7 @@ async function callGcalRoute(
         })
         guard = guardFetch()
         server = createServer({ vault: calendarVault(), port: 0 })
-        const res = await fetch(`http://localhost:${server.port}${path}`, {
+        const res = await ownerFetch(`http://localhost:${server.port}${path}`, {
             method,
             headers:
                 body === undefined

@@ -13,8 +13,23 @@ import {
 } from '../src/appErrors'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 describe('parseAppErrorReport', () => {
+    test('stores no signature in any field', () => {
+        const sig = 'a'.repeat(64)
+        const url = `http://localhost:4321/asset?path=a.pdf&sig=${sig}`
+        const out = parseAppErrorReport({
+            kind: 'caught',
+            message: `failed ${url}`,
+            stack: `at load (${url}:1:2)`,
+            source: url,
+            where: `GET ${url}`,
+        })
+        expect(JSON.stringify(out)).not.toContain('sig=')
+        expect(out?.message).toBe('failed http://localhost:4321/asset?path=a.pdf')
+    })
+
     test('keeps a valid report and drops unknown fields', () => {
         expect(
             parseAppErrorReport({
@@ -214,7 +229,7 @@ describe('POST /app-errors', () => {
         const server = createServer({ vault, port: 0 })
         const url = `http://localhost:${server.port}/app-errors`
         const post = (body: unknown, headers: Record<string, string> = {}) =>
-            fetch(url, {
+            (headers['X-Bismuth-Token'] === TOKEN ? ownerFetch : agentFetch)(url, {
                 method: 'POST',
                 body: JSON.stringify(body),
                 headers: { 'Content-Type': 'application/json', ...headers },
@@ -222,7 +237,7 @@ describe('POST /app-errors', () => {
         const report = { kind: 'error', message: 'TypeError: boom', source: 'App.tsx:3:4' }
         try {
             expect((await post(report)).status).toBe(403)
-            expect((await post(report, { 'X-Bismuth-Token': 'nope' })).status).toBe(403)
+            expect((await post(report, { 'X-Bismuth-Token': 'nope' })).status).toBe(401)
             expect(
                 (await post({ kind: 'nope' }, { 'X-Bismuth-Token': TOKEN })).status,
             ).toBe(400)
@@ -249,8 +264,8 @@ describe('POST /app-errors', () => {
         const server = createServer({ vault, port: 0 })
         const url = `http://localhost:${server.port}/feedback/errors`
         try {
-            expect((await fetch(url)).status).toBe(403)
-            const res = await fetch(url, { headers: { 'X-Bismuth-Token': TOKEN } })
+            expect((await agentFetch(url)).status).toBe(403)
+            const res = await ownerFetch(url, { headers: { 'X-Bismuth-Token': TOKEN } })
             expect(res.status).toBe(200)
             const { errors } = (await res.json()) as { errors: { message: string }[] }
             expect(errors.map(e => e.message)).toEqual(['newer', 'older'])
@@ -269,13 +284,13 @@ describe('POST /app-errors', () => {
             'X-Bismuth-Token': TOKEN,
         }
         try {
-            const bad = await fetch(`${base}/delete`, {
+            const bad = await ownerFetch(`${base}/delete`, {
                 method: 'POST',
                 body: '{not json',
                 headers,
             })
             expect(bad.status).toBe(500)
-            const missing = await fetch(`${base}/no-such-route`, { headers })
+            const missing = await ownerFetch(`${base}/no-such-route`, { headers })
             expect(missing.status).toBe(404)
             const entries = readAppErrors()
             expect(entries).toHaveLength(1)

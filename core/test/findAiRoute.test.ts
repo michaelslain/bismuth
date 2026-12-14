@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test'
 import { createServer } from '../src/server'
 import { readRunRecords } from '../src/runRegistry'
 import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-findai-run-')
 
@@ -13,7 +14,7 @@ async function withServer(files: Record<string, string>, fn: (post: (body: unkno
     try {
         const token = readRunRecords().find(r => r.vault === vault)?.token ?? ''
         await fn(body =>
-            fetch(`http://localhost:${server.port}/find-ai`, {
+            (token ? ownerFetch : agentFetch)(`http://localhost:${server.port}/find-ai`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', ...(token ? { 'X-Bismuth-Token': token } : {}) },
                 body: JSON.stringify(body),

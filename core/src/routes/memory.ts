@@ -39,15 +39,14 @@ export default function memoryRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
     return {
-        // Read table, no invalidate, no owner token. Prompt and tool recall return daemon-visible
+        // Read table, no invalidate. Prompt and tool recall return daemon-visible
         // notes only (isMemoryNoteVisibleToDaemon). Session-start composes the brain block for the
         // request's channel: a caller presenting `X-Bismuth-Channel: chat` or the owner token gets
         // the chat view, anything else the stricter daemon view. The service reads `.settings`
         // live, so a daemon.recall toggle applies on the next call.
         'POST /memory/recall': async req => {
-            // Tokenless + CORS `*` + text/plain-tolerant body means any web page could read memory
-            // excerpts. Relay hooks use bun's fetch (no Origin) and the chat calls in-process, so a
-            // browser-originated request is refused outright.
+            // Relay hooks use bun's fetch (no Origin) and the chat calls in-process, so a
+            // browser-originated request is refused outright, even from an origin the gate allows.
             if (req.headers.get('origin') !== null)
                 return error('cross-origin recall refused', 403)
             let body: unknown

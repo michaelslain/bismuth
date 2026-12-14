@@ -234,3 +234,42 @@ describe('writeCodexHooksFiles (effectful, tmp dir)', () => {
         ).not.toThrow()
     })
 })
+
+describe('codexHookScriptSource token', () => {
+    test('the script sends the token of the core on its relay port, from the BISMUTH_RUN_RECORD file', async () => {
+        const seen: (string | null)[] = []
+        const server = Bun.serve({
+            port: 0,
+            fetch(req) {
+                seen.push(req.headers.get('x-bismuth-token'))
+                return new Response('{}')
+            },
+        })
+        const dir = tempDir('codex-hook-token-')
+        try {
+            const script = join(dir, 'hook.ts')
+            const rec = join(dir, 'rec.json')
+            await Bun.write(script, codexHookScriptSource())
+            await Bun.write(
+                rec,
+                JSON.stringify({ port: 1, vault: '/v', pid: 1, token: 'x', others: [{ port: server.port, pid: 2, token: 'tok-codex' }] }),
+            )
+            const run = async (env: Record<string, string>) => {
+                const proc = Bun.spawn(['bun', 'run', script, 'session-start'], {
+                    stdin: new Blob([JSON.stringify({ session_id: 's1', cwd: '/x' })]),
+                    stdout: 'pipe',
+                    stderr: 'pipe',
+                    env: { ...process.env, CLAUDE_TERMINAL_ID: 't1', CLAUDE_RELAY_URL: `http://localhost:${server.port}`, ...env },
+                })
+                await proc.exited
+                return proc.exitCode
+            }
+            expect(await run({ BISMUTH_RUN_RECORD: rec })).toBe(0)
+            expect(await run({ BISMUTH_RUN_RECORD: join(dir, 'missing.json') })).toBe(0)
+            expect(seen).toEqual(['tok-codex', null])
+        } finally {
+            server.stop(true)
+            rmSync(dir, { recursive: true, force: true })
+        }
+    })
+})

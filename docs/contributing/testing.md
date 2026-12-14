@@ -207,17 +207,18 @@ A test that needs a DOM can install `happy-dom` explicitly with `new GlobalWindo
 
 ### An HTTP endpoint
 
-Start the real server on a free port with `createServer({ vault, memory, port: 0 })` and call it with `fetch`. Always stop it in a `finally` block, or the port leaks between tests.
+Start the real server on a free port with `createServer({ vault, memory, port: 0 })` and call it with `ownerFetch` from `core/test/support/ownerFetch.ts`, which adds the owner token the core wrote to its run record; a plain `fetch` is refused `401`. `agentFetch(url, init, channel)` makes the same call lowered to the `chat` or `daemon` channel, and `ownerSocketUrl(url)` signs a WebSocket address. Always stop the server in a `finally` block, or the port leaks between tests.
 
 ```ts
 import { createServer } from '../src/server'
 import { makeSampleVault } from './helpers'
+import { ownerFetch } from './support/ownerFetch'
 
 test('GET /my-route returns the right shape', async () => {
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     try {
-        const res = await fetch(`http://localhost:${server.port}/my-route`)
+        const res = await ownerFetch(`http://localhost:${server.port}/my-route`)
         expect(res.status).toBe(200)
     } finally {
         server.stop(true)
@@ -375,6 +376,7 @@ Several tests exist to fail when two things that must agree drift apart. If one 
 | Test | Fails when |
 |---|---|
 | `core/test/routes/routeTable.test.ts` | The set of `METHOD /path` routes `createServer` serves differs from the expected list |
+| `core/test/server/access.test.ts` | A route or socket `createServer` serves answers without a valid credential, or a signature opens more than its one address |
 | `app/src/settings.parity.test.ts` | A settable schema leaf has no default in the frontend store, or no `doc` string |
 | `core/test/schema/settingsSchema.test.ts` | The top-level section list, or the keybinding id set, differs from the schema |
 | `core/test/upgrade/schemaSnapshot.test.ts` | Any schema default, type, bound or enum changed without re-blessing |
@@ -430,4 +432,4 @@ The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `c
 `.githooks/pre-push` runs `scripts/check-docs.ts --pre-push`, which checks relative `.md` links, `page.md#heading` anchors, the history-word lint, the `bun run` scripts CLAUDE.md cites, and workspace parity, then warns when source changed without docs.
 Run `bun run scripts/check-docs.ts` by hand to check a docs change.
 
-Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/testHang.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/stdioStreams.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`
+Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/testHang.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/src/processEnv.ts`, `core/test/stdioStreams.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`

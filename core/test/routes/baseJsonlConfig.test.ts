@@ -6,6 +6,7 @@ import { createServer } from '../../src/server'
 import { makeVault } from '../helpers'
 import { flattenBaseViews } from '../../src/bases/flattenViews'
 import { vaultSection } from '../../src/doctor/sections/vault'
+import { ownerFetch } from '../support/ownerFetch'
 
 const ROWS = '{"title":"a","n":1}\n{"title":"b",  "n":2}\n'
 const BASE = `{"type":"base","view":"table"}\n${ROWS}`
@@ -24,7 +25,7 @@ async function withServer(
 }
 
 const post = (base: string, route: string, body: unknown) =>
-    fetch(`${base}${route}`, {
+    ownerFetch(`${base}${route}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

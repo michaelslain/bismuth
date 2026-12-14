@@ -71,7 +71,7 @@ The exclusion rules live in `.git/info/exclude` and are kept current on every sn
 | `bin/`, `docs/`, `.version` | The installed `bismuth` CLI, `bismuth-mcp`, `bismuth-daemon` and the docs tree | Yes; the app reinstalls them on launch. On Windows the binaries are `bismuth.exe` and `bismuth-mcp.exe`, there is no daemon, and no symlink: `bin/` stays the CLI's home and you add that folder to `PATH` once (`bismuth install` prints the PowerShell command) |
 | `layout-cache/` | One JSON layout per graph signature, plus a warm-start seed per vault | Yes; layouts recompute |
 | `daemon/` | Machine identity and daemon state | See [daemon storage](../daemon/storage.md) |
-| `run/` | One record per running core: port, vault, pid and the owner token (mode `0600`) | Yes while no core is running |
+| `run/` | One record per running core: port, vault, pid, the owner token (mode `0600`) and, when a second core serves the same vault, the other live cores under `others` | Yes while no core is running |
 | `logs/app-errors.jsonl` | Every error the app hit (uncaught, caught, and backend `5xx` answers), one JSON line each, each stamped with the build that hit it, read by `bismuth errors`; past 512 KB it keeps its newest entries, at most 500 and at most 256 KB | Yes; `bismuth errors clear` empties it |
 | `gcal/` | Google OAuth credentials, tokens and the sync manifest | Deleting disconnects Google Calendar |
 | `chat/models.json` | The model last used in each chat session | Yes; sessions fall back to their default model |

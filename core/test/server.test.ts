@@ -19,6 +19,7 @@ import { openVaultEvents, WATCH_TEST_TIMEOUT_MS } from './support/vaultEvents'
 import * as visibility from '../src/visibility'
 import * as engine from '../src/engine'
 import { configureParsedNotes, parsedNoteStats } from '../src/parsedNotes'
+import { agentFetch, ownerFetch, ownerSocketUrl } from './support/ownerFetch'
 
 // Isolate the daemon machine dir + the legacy claude-bot source for the WHOLE file. A
 // daemon-enabled server (the merged-brain test) runs migrateDaemonState on boot AND again from
@@ -103,7 +104,7 @@ test('GET /graph returns the merged brain graph', async () => {
         // appConfig loads async at boot, so poll briefly until the daemon-gated 3rd brain lands.
         let g: any
         for (let i = 0; i < 40; i++) {
-            g = await (await fetch(`${base}/graph`)).json()
+            g = await (await ownerFetch(`${base}/graph`)).json()
             if (g.nodes.some((n: any) => n.id === 'mem:michael-profile')) break
             await new Promise(r => setTimeout(r, 25))
         }
@@ -116,10 +117,10 @@ test('GET /graph returns the merged brain graph', async () => {
             kind: 'about',
         })
 
-        const before = await (await fetch(`${base}/file?path=essay.md`)).text()
+        const before = await (await ownerFetch(`${base}/file?path=essay.md`)).text()
         expect(before).toContain('Essay')
 
-        const meta = await (await fetch(`${base}/meta?path=housing.md`)).json()
+        const meta = await (await ownerFetch(`${base}/meta?path=housing.md`)).json()
         expect(meta).toEqual({
             status: 'in-progress',
             priority: 1,
@@ -142,7 +143,7 @@ test('GET /graph loads when the daemon is on but its memory folder does not exis
         // then the answer to that build must still be the vault graph.
         const res = await until(
             async () => {
-                const r = await fetch(`${base}/graph`)
+                const r = await ownerFetch(`${base}/graph`)
                 return { status: r.status, body: await r.text() }
             },
             r =>
@@ -166,7 +167,7 @@ test('GET /config returns the launch vault and memory paths', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const cfg = await (await fetch(`${base}/config`)).json()
+        const cfg = await (await ownerFetch(`${base}/config`)).json()
         expect(cfg).toEqual({ vault, memory })
     } finally {
         server.stop(true)
@@ -178,12 +179,12 @@ test('GET /abs-path resolves a vault-relative path to an absolute one (404 when 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const r = await fetch(`${base}/abs-path?path=essay.md`)
+        const r = await ownerFetch(`${base}/abs-path?path=essay.md`)
         expect(r.status).toBe(200)
         const { path } = (await r.json()) as { path: string }
         expect(path).toBe(join(vault, 'essay.md'))
 
-        const missing = await fetch(`${base}/abs-path?path=does-not-exist.png`)
+        const missing = await ownerFetch(`${base}/abs-path?path=does-not-exist.png`)
         expect(missing.status).toBe(404)
         // #38: never cache a miss — the file can be created/renamed into place moments later (a
         // pasted screenshot, a race with the file watcher), and a long-lived HTTP cache (a packaged
@@ -201,14 +202,14 @@ test("GET /asset streams a vault file's bytes; a miss is never cached (#38)", as
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const r = await fetch(`${base}/asset?path=essay.md`)
+        const r = await ownerFetch(`${base}/asset?path=essay.md`)
         expect(r.status).toBe(200)
         expect(await r.text()).toContain('Essay')
         // The hit path keeps its intentional short cache (re-opening a note shouldn't re-walk the
         // vault for filename-first resolution every time).
         expect(r.headers.get('cache-control')).toBe('private, max-age=60')
 
-        const missing = await fetch(`${base}/asset?path=does-not-exist.png`)
+        const missing = await ownerFetch(`${base}/asset?path=does-not-exist.png`)
         expect(missing.status).toBe(404)
         // See the /abs-path case above: a "not found" asset must never be cached, or a client that
         // hit the miss before the file existed (or before a resolution bug was fixed) would keep
@@ -229,7 +230,7 @@ test('GET /asset stamps a locked-down CSP on embedded .html (blocks vault exfil)
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const html = await fetch(`${base}/asset?path=viz.html`)
+        const html = await ownerFetch(`${base}/asset?path=viz.html`)
         expect(html.status).toBe(200)
         expect(html.headers.get('content-type')).toContain('text/html')
         const csp = html.headers.get('content-security-policy')
@@ -242,7 +243,7 @@ test('GET /asset stamps a locked-down CSP on embedded .html (blocks vault exfil)
         expect(csp).toContain("script-src 'unsafe-inline'")
 
         // A .md asset is served as plain text, never framed as a live document → no CSP.
-        const md = await fetch(`${base}/asset?path=essay.md`)
+        const md = await ownerFetch(`${base}/asset?path=essay.md`)
         expect(md.status).toBe(200)
         expect(md.headers.get('content-security-policy')).toBeNull()
     } finally {
@@ -255,7 +256,7 @@ test('relay ingest routes reject missing required fields', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     const post = (path: string, body: unknown) =>
-        fetch(`${base}${path}`, {
+        ownerFetch(`${base}${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(body),
@@ -283,7 +284,7 @@ test('POST /relay/session + /relay/subagent/start reach the relay registry', asy
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     const post = (path: string, body: unknown) =>
-        fetch(`${base}${path}`, {
+        ownerFetch(`${base}${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(body),
@@ -340,7 +341,7 @@ test('GET /relay/snapshot: owner gets the full snapshot, non-owner gets it redac
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     const post = (path: string, body: unknown) =>
-        fetch(`${base}${path}`, {
+        ownerFetch(`${base}${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(body),
@@ -365,7 +366,7 @@ test('GET /relay/snapshot: owner gets the full snapshot, non-owner gets it redac
         // Owner: full snapshot, lastMessage included.
         const token = readRunRecords().find(r => r.vault === vault)?.token
         expect(token).toBeTruthy()
-        const withToken = await fetch(`${base}/relay/snapshot`, {
+        const withToken = await ownerFetch(`${base}/relay/snapshot`, {
             headers: { 'X-Bismuth-Token': token! },
         })
         expect(withToken.status).toBe(200)
@@ -387,7 +388,7 @@ test('GET /relay/snapshot: owner gets the full snapshot, non-owner gets it redac
         )
 
         // Non-owner (no token at all — the CLI's real posture): 200 with a redacted body, not 403.
-        const noToken = await fetch(`${base}/relay/snapshot`)
+        const noToken = await agentFetch(`${base}/relay/snapshot`)
         expect(noToken.status).toBe(200)
         const rawText = await noToken.text()
         // The one assertion that actually proves no leak: the seeded content string must not appear
@@ -425,7 +426,7 @@ test('POST /set-properties applies batched frontmatter writes across notes in on
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/set-properties`, {
+        const res = await ownerFetch(`${base}/set-properties`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -438,16 +439,16 @@ test('POST /set-properties applies batched frontmatter writes across notes in on
         })
         expect(res.status).toBe(200)
         const essay = (await (
-            await fetch(`${base}/meta?path=essay.md`)
+            await ownerFetch(`${base}/meta?path=essay.md`)
         ).json()) as Record<string, unknown>
         expect(essay.status).toBe('Done')
         expect(essay.order).toBe(2)
         const housing = (await (
-            await fetch(`${base}/meta?path=housing.md`)
+            await ownerFetch(`${base}/meta?path=housing.md`)
         ).json()) as Record<string, unknown>
         expect(housing.order).toBe(0)
         // A vanished note in the batch is skipped, not fatal.
-        const ok2 = await fetch(`${base}/set-properties`, {
+        const ok2 = await ownerFetch(`${base}/set-properties`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -463,7 +464,7 @@ test('POST /set-properties applies batched frontmatter writes across notes in on
         })
         expect(await res.json()).toEqual({ skipped: [] })
         const essay2 = (await (
-            await fetch(`${base}/meta?path=essay.md`)
+            await ownerFetch(`${base}/meta?path=essay.md`)
         ).json()) as Record<string, unknown>
         expect(essay2.flag).toBe(true)
     } finally {
@@ -476,7 +477,7 @@ test('GET /daemon/snapshot returns crons + processes + daemon liveness (never th
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/daemon/snapshot`)
+        const res = await ownerFetch(`${base}/daemon/snapshot`)
         expect(res.status).toBe(200)
         const snap = await res.json()
         expect(typeof snap.daemon.running).toBe('boolean')
@@ -494,13 +495,13 @@ test('writing a .daemon/pages/*.md page bumps dirty.tree (the DAEMON_PAGE_RE noi
     const base = `http://localhost:${server.port}`
     try {
         // Prime — gets SSE headers flushed (see the identical prime step in the /events tests above).
-        await fetch(`${base}/file`, {
+        await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'prime.md', contents: 'x' }),
         })
 
-        const res = await fetch(`${base}/events`)
+        const res = await ownerFetch(`${base}/events`)
         const reader = res.body!.getReader()
         const decoder = new TextDecoder()
 
@@ -509,7 +510,7 @@ test('writing a .daemon/pages/*.md page bumps dirty.tree (the DAEMON_PAGE_RE noi
         // definitions had before DAEMON_DEF_RE).
         // The app writes a page as the owner: an agent channel may not write into .daemon/.
         const token = readRunRecords().find(r => r.vault === vault)?.token
-        await fetch(`${base}/file`, {
+        await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -677,7 +678,7 @@ test('GET /daemon/pages + POST /daemon/pages/resolve round-trip end-to-end', asy
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const pages = await (await fetch(`${base}/daemon/pages`)).json()
+        const pages = await (await ownerFetch(`${base}/daemon/pages`)).json()
         expect(pages).toHaveLength(1)
         expect(pages[0]).toMatchObject({
             path: '.daemon/pages/reply-drafts.md',
@@ -686,7 +687,7 @@ test('GET /daemon/pages + POST /daemon/pages/resolve round-trip end-to-end', asy
         })
 
         // Dismiss (no daemon round-trip): resolves immediately, no trigger.
-        const dismiss = await fetch(`${base}/daemon/pages/resolve`, {
+        const dismiss = await ownerFetch(`${base}/daemon/pages/resolve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -699,11 +700,11 @@ test('GET /daemon/pages + POST /daemon/pages/resolve round-trip end-to-end', asy
             alreadyResolved: false,
         })
 
-        const after = await (await fetch(`${base}/daemon/pages`)).json()
+        const after = await (await ownerFetch(`${base}/daemon/pages`)).json()
         expect(after[0].status).toBe('dismissed')
 
         // Unknown action → 400.
-        const bad = await fetch(`${base}/daemon/pages/resolve`, {
+        const bad = await ownerFetch(`${base}/daemon/pages/resolve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -727,7 +728,7 @@ test('POST /daemon/pages/mark-failed force-writes failed with no daemon involvem
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/daemon/pages/resolve`, {
+        await ownerFetch(`${base}/daemon/pages/resolve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -735,16 +736,16 @@ test('POST /daemon/pages/mark-failed force-writes failed with no daemon involvem
                 actionId: 'send',
             }),
         })
-        let pages = await (await fetch(`${base}/daemon/pages`)).json()
+        let pages = await (await ownerFetch(`${base}/daemon/pages`)).json()
         expect(pages[0].status).toBe('working')
 
-        const res = await fetch(`${base}/daemon/pages/mark-failed`, {
+        const res = await ownerFetch(`${base}/daemon/pages/mark-failed`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: '.daemon/pages/stuck.md' }),
         })
         expect(res.ok).toBe(true)
-        pages = await (await fetch(`${base}/daemon/pages`)).json()
+        pages = await (await ownerFetch(`${base}/daemon/pages`)).json()
         expect(pages[0].status).toBe('failed')
     } finally {
         server.stop(true)
@@ -756,7 +757,7 @@ test('GET /version returns { version: <number> }', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await (await fetch(`${base}/version`)).json()
+        const res = await (await ownerFetch(`${base}/version`)).json()
         expect(typeof res.version).toBe('number')
     } finally {
         server.stop(true)
@@ -768,7 +769,7 @@ test('GET /file with missing path parameter returns 400', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/file`)
+        const res = await ownerFetch(`${base}/file`)
         expect(res.status).toBe(400)
     } finally {
         server.stop(true)
@@ -780,7 +781,7 @@ test('GET /file with nonexistent file returns empty string with 200', async () =
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/file?path=nonexistent.md`)
+        const res = await ownerFetch(`${base}/file?path=nonexistent.md`)
         expect(res.status).toBe(200)
         const text = await res.text()
         expect(text).toBe('')
@@ -798,7 +799,7 @@ test('GET /file on an existing but unreadable path is an error, never an empty 2
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/file?path=locked.draw`)
+        const res = await ownerFetch(`${base}/file?path=locked.draw`)
         expect(res.status).toBeGreaterThanOrEqual(400)
         expect(await res.text()).not.toBe('')
     } finally {
@@ -811,8 +812,11 @@ test('OPTIONS request returns CORS headers', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/graph`, { method: 'OPTIONS' })
-        expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+        const res = await ownerFetch(`${base}/graph`, {
+            method: 'OPTIONS',
+            headers: { Origin: 'http://localhost:1420' },
+        })
+        expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:1420')
         expect(res.headers.get('Access-Control-Allow-Methods')).toContain('GET')
     } finally {
         server.stop(true)
@@ -824,7 +828,7 @@ test('GET /meta with missing path parameter returns 400', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/meta`)
+        const res = await ownerFetch(`${base}/meta`)
         expect(res.status).toBe(400)
     } finally {
         server.stop(true)
@@ -836,7 +840,7 @@ test('GET /meta for nonexistent file returns empty object', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/meta?path=nonexistent.md`)
+        const res = await ownerFetch(`${base}/meta?path=nonexistent.md`)
         const data = await res.json()
         expect(data).toEqual({})
     } finally {
@@ -849,7 +853,7 @@ test('GET /tree returns array of { path } entries', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/tree`)
+        const res = await ownerFetch(`${base}/tree`)
         const entries = await res.json()
         expect(Array.isArray(entries)).toBe(true)
         expect(entries.every((e: any) => typeof e.path === 'string')).toBe(true)
@@ -869,7 +873,7 @@ test("GET /tree surfaces a note's `icon` frontmatter", async () => {
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const entries = await (await fetch(`${base}/tree`)).json()
+        const entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({
             path: 'fire.md',
             icon: '🔥',
@@ -887,14 +891,14 @@ test('POST /folder-icon sets a directory icon surfaced on GET /tree', async () =
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/folder-icon`, {
+        const res = await ownerFetch(`${base}/folder-icon`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'projects', icon: 'Folder' }),
         })
         expect(res.status).toBe(200)
 
-        const entries = await (await fetch(`${base}/tree`)).json()
+        const entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({
             path: 'projects',
             icon: 'Folder',
@@ -911,14 +915,14 @@ test('POST /folder-icon with empty icon removes a previously-set directory icon'
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     const post = (body: unknown) =>
-        fetch(`${base}/folder-icon`, {
+        ownerFetch(`${base}/folder-icon`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         })
     try {
         await post({ path: 'projects', icon: 'Folder' })
-        let entries = await (await fetch(`${base}/tree`)).json()
+        let entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({
             path: 'projects',
             icon: 'Folder',
@@ -926,7 +930,7 @@ test('POST /folder-icon with empty icon removes a previously-set directory icon'
         })
 
         await post({ path: 'projects', icon: '' })
-        entries = await (await fetch(`${base}/tree`)).json()
+        entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({ path: 'projects', kind: 'dir' })
     } finally {
         server.stop(true)
@@ -939,7 +943,7 @@ test('POST /folder-icon persists folderIcons into settings.yaml', async () => {
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/folder-icon`, {
+        await ownerFetch(`${base}/folder-icon`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'projects', icon: 'Folder' }),
@@ -960,13 +964,13 @@ test('POST /folder-icon bumps the version so the sidebar refetches', async () =>
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
-        await fetch(`${base}/folder-icon`, {
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
+        await ownerFetch(`${base}/folder-icon`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'projects', icon: 'Folder' }),
         })
-        const v1 = (await (await fetch(`${base}/version`)).json()).version
+        const v1 = (await (await ownerFetch(`${base}/version`)).json()).version
         expect(v1).toBeGreaterThan(v0)
     } finally {
         server.stop(true)
@@ -979,7 +983,7 @@ test('POST /folder-icon rejects a path that escapes the vault', async () => {
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/folder-icon`, {
+        const res = await ownerFetch(`${base}/folder-icon`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: '../escape', icon: 'Folder' }),
@@ -996,14 +1000,14 @@ test('POST /folder-visibility sets a directory visibility surfaced on GET /tree,
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/folder-visibility`, {
+        const res = await ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'private', visibility: 'hidden' }),
         })
         expect(res.status).toBe(200)
 
-        const entries = await (await fetch(`${base}/tree`)).json()
+        const entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({
             path: 'private',
             kind: 'dir',
@@ -1026,14 +1030,14 @@ test('POST /folder-visibility with null visibility removes a previously-set dire
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     const post = (body: unknown) =>
-        fetch(`${base}/folder-visibility`, {
+        ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         })
     try {
         await post({ path: 'private', visibility: 'hidden' })
-        let entries = await (await fetch(`${base}/tree`)).json()
+        let entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({
             path: 'private',
             kind: 'dir',
@@ -1042,7 +1046,7 @@ test('POST /folder-visibility with null visibility removes a previously-set dire
         })
 
         await post({ path: 'private', visibility: null })
-        entries = await (await fetch(`${base}/tree`)).json()
+        entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({ path: 'private', kind: 'dir' })
         expect(entries).toContainEqual({ path: 'private/a.md', kind: 'file' })
     } finally {
@@ -1056,7 +1060,7 @@ test('POST /folder-visibility persists folderVisibility into settings.yaml', asy
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/folder-visibility`, {
+        await ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'private', visibility: 'hidden' }),
@@ -1077,13 +1081,13 @@ test('POST /folder-visibility bumps the version so the sidebar refetches', async
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
-        await fetch(`${base}/folder-visibility`, {
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
+        await ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'private', visibility: 'hidden' }),
         })
-        const v1 = (await (await fetch(`${base}/version`)).json()).version
+        const v1 = (await (await ownerFetch(`${base}/version`)).json()).version
         expect(v1).toBeGreaterThan(v0)
     } finally {
         server.stop(true)
@@ -1096,7 +1100,7 @@ test('POST /folder-visibility rejects a path that escapes the vault', async () =
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/folder-visibility`, {
+        const res = await ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: '../escape', visibility: 'hidden' }),
@@ -1113,7 +1117,7 @@ test('POST /folder-visibility rejects a value outside the two-literal union', as
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/folder-visibility`, {
+        const res = await ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'private', visibility: 'all' }),
@@ -1131,12 +1135,12 @@ test("GET /tree: an explicit file-level visibility overrides an ancestor folder'
     const server = createServer({ vault: dir, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/folder-visibility`, {
+        await ownerFetch(`${base}/folder-visibility`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'private', visibility: 'hidden' }),
         })
-        const entries = await (await fetch(`${base}/tree`)).json()
+        const entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({
             path: 'private/a.md',
             kind: 'file',
@@ -1157,7 +1161,7 @@ test('GET /vault-data returns a row per note with file meta + frontmatter', asyn
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const rows = await (await fetch(`${base}/vault-data`)).json()
+        const rows = await (await ownerFetch(`${base}/vault-data`)).json()
         expect(Array.isArray(rows)).toBe(true)
         const housing = rows.find((r: any) => r.file.name === 'housing')
         expect(housing).toBeDefined()
@@ -1173,7 +1177,7 @@ test('PUT /file writes file and returns ok', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/file`, {
+        const res = await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1198,7 +1202,7 @@ test('PUT /file with matching baseText writes normally', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/file`, {
+        const res = await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1224,7 +1228,7 @@ test('PUT /file with stale baseText 409s with current on-disk content and does N
         // client last read it but BEFORE the client's autosave PUT lands.
         await writeNote(vault, 'concurrent.md', 'externally edited content\n')
 
-        const res = await fetch(`${base}/file`, {
+        const res = await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             // The client still believes the file holds the ORIGINAL content it loaded.
@@ -1254,7 +1258,7 @@ test('PUT /file without baseText writes unconditionally (unchanged legacy behavi
     const base = `http://localhost:${server.port}`
     try {
         await writeNote(vault, 'concurrent.md', 'externally edited content\n')
-        const res = await fetch(`${base}/file`, {
+        const res = await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1276,7 +1280,7 @@ test('POST /backup schedules a coalesced snapshot', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/backup`, { method: 'POST' })
+        const res = await ownerFetch(`${base}/backup`, { method: 'POST' })
         const data = await res.json()
         // Backups are now debounced/coalesced (not committed synchronously), so the route just
         // acknowledges it scheduled one.
@@ -1291,7 +1295,7 @@ test('GET /graph does not emit a synthetic self node', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const g = await (await fetch(`${base}/graph`)).json()
+        const g = await (await ownerFetch(`${base}/graph`)).json()
         expect(g.nodes.some((n: any) => n.id === 'self')).toBe(false)
         expect(g.nodes.some((n: any) => n.kind === 'self')).toBe(false)
     } finally {
@@ -1304,8 +1308,8 @@ test('graph caching: second request returns same graph without rebuild', async (
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const first = await (await fetch(`${base}/graph`)).json()
-        const second = await (await fetch(`${base}/graph`)).json()
+        const first = await (await ownerFetch(`${base}/graph`)).json()
+        const second = await (await ownerFetch(`${base}/graph`)).json()
         expect(first.nodes.length).toBe(second.nodes.length)
         expect(first.edges.length).toBe(second.edges.length)
     } finally {
@@ -1318,8 +1322,8 @@ test('version increments are consistent', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v1 = await (await fetch(`${base}/version`)).json()
-        const v2 = await (await fetch(`${base}/version`)).json()
+        const v1 = await (await ownerFetch(`${base}/version`)).json()
+        const v2 = await (await ownerFetch(`${base}/version`)).json()
         expect(v1.version).toBeLessThanOrEqual(v2.version)
     } finally {
         server.stop(true)
@@ -1334,7 +1338,7 @@ test('config endpoint returns vault and memory paths', async () => {
     })
     const base = `http://localhost:${server.port}`
     try {
-        const cfg = await (await fetch(`${base}/config`)).json()
+        const cfg = await (await ownerFetch(`${base}/config`)).json()
         expect(cfg.vault).toBe('/custom/vault')
         expect(cfg.memory).toBe('/custom/memory')
     } finally {
@@ -1347,7 +1351,7 @@ test('config endpoint handles undefined memory', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const cfg = await (await fetch(`${base}/config`)).json()
+        const cfg = await (await ownerFetch(`${base}/config`)).json()
         expect(cfg.memory).toBeNull()
     } finally {
         server.stop(true)
@@ -1359,7 +1363,7 @@ test('POST /create then /move then /delete then /restore round-trips a file', as
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     const post = (path: string, body: unknown) =>
-        fetch(`${base}${path}`, {
+        ownerFetch(`${base}${path}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -1368,7 +1372,7 @@ test('POST /create then /move then /delete then /restore round-trips a file', as
         expect(
             (await post('/create', { path: 'fresh.md', kind: 'file' })).status,
         ).toBe(200)
-        let paths = (await (await fetch(`${base}/tree`)).json()).map(
+        let paths = (await (await ownerFetch(`${base}/tree`)).json()).map(
             (e: any) => e.path,
         )
         expect(paths).toContain('fresh.md')
@@ -1377,7 +1381,7 @@ test('POST /create then /move then /delete then /restore round-trips a file', as
             (await post('/move', { from: 'fresh.md', to: 'renamed.md' }))
                 .status,
         ).toBe(200)
-        paths = (await (await fetch(`${base}/tree`)).json()).map(
+        paths = (await (await ownerFetch(`${base}/tree`)).json()).map(
             (e: any) => e.path,
         )
         expect(paths).toContain('renamed.md')
@@ -1387,7 +1391,7 @@ test('POST /create then /move then /delete then /restore round-trips a file', as
             await post('/delete', { path: 'renamed.md' })
         ).json()
         expect(typeof trashPath).toBe('string')
-        paths = (await (await fetch(`${base}/tree`)).json()).map(
+        paths = (await (await ownerFetch(`${base}/tree`)).json()).map(
             (e: any) => e.path,
         )
         expect(paths).not.toContain('renamed.md')
@@ -1395,7 +1399,7 @@ test('POST /create then /move then /delete then /restore round-trips a file', as
         expect(
             (await post('/restore', { trashPath, to: 'renamed.md' })).status,
         ).toBe(200)
-        paths = (await (await fetch(`${base}/tree`)).json()).map(
+        paths = (await (await ownerFetch(`${base}/tree`)).json()).map(
             (e: any) => e.path,
         )
         expect(paths).toContain('renamed.md')
@@ -1409,7 +1413,7 @@ test('POST /create returns 409 on collision', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/create`, {
+        const res = await ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'essay.md', kind: 'file' }),
@@ -1426,7 +1430,7 @@ test('POST /set-property writes a frontmatter key reflected in /vault-data and /
     const base = `http://localhost:${server.port}`
     try {
         // housing.md starts at status: in-progress — flip it to done.
-        const res = await fetch(`${base}/set-property`, {
+        const res = await ownerFetch(`${base}/set-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1437,13 +1441,13 @@ test('POST /set-property writes a frontmatter key reflected in /vault-data and /
         })
         expect(res.status).toBe(200)
 
-        const rows = await (await fetch(`${base}/vault-data`)).json()
+        const rows = await (await ownerFetch(`${base}/vault-data`)).json()
         const housing = rows.find((r: any) => r.file.name === 'housing')
         expect(housing.note.status).toBe('done')
         // other keys are preserved
         expect(housing.note.priority).toBe(1)
 
-        const meta = await (await fetch(`${base}/meta?path=housing.md`)).json()
+        const meta = await (await ownerFetch(`${base}/meta?path=housing.md`)).json()
         expect(meta.status).toBe('done')
     } finally {
         server.stop(true)
@@ -1455,8 +1459,8 @@ test('POST /set-property bumps the version so views refetch', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
-        await fetch(`${base}/set-property`, {
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
+        await ownerFetch(`${base}/set-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1465,7 +1469,7 @@ test('POST /set-property bumps the version so views refetch', async () => {
                 value: 'todo',
             }),
         })
-        const v1 = (await (await fetch(`${base}/version`)).json()).version
+        const v1 = (await (await ownerFetch(`${base}/version`)).json()).version
         expect(v1).toBeGreaterThan(v0)
     } finally {
         server.stop(true)
@@ -1477,7 +1481,7 @@ test("POST /set-property returns 404 for a path that doesn't exist (no silent cr
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/set-property`, {
+        const res = await ownerFetch(`${base}/set-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1499,13 +1503,13 @@ test('POST /delete-property removes a frontmatter key, keeping the others', asyn
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/delete-property`, {
+        const res = await ownerFetch(`${base}/delete-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'housing.md', key: 'priority' }),
         })
         expect(res.status).toBe(200)
-        const meta = await (await fetch(`${base}/meta?path=housing.md`)).json()
+        const meta = await (await ownerFetch(`${base}/meta?path=housing.md`)).json()
         expect(meta.priority).toBeUndefined()
         expect(meta.status).toBe('in-progress') // siblings preserved
     } finally {
@@ -1523,7 +1527,7 @@ test('POST /delete-property drops the whole block when removing the last key (no
             'iconned.md',
             '---\nicon: House\n---\n# Title\n\nbody\n',
         )
-        const res = await fetch(`${base}/delete-property`, {
+        const res = await ownerFetch(`${base}/delete-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'iconned.md', key: 'icon' }),
@@ -1542,13 +1546,13 @@ test('POST /move bumps the version so the sidebar refetches', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
-        await fetch(`${base}/move`, {
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
+        await ownerFetch(`${base}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'essay.md', to: 'essay2.md' }),
         })
-        const v1 = (await (await fetch(`${base}/version`)).json()).version
+        const v1 = (await (await ownerFetch(`${base}/version`)).json()).version
         expect(v1).toBeGreaterThan(v0)
     } finally {
         server.stop(true)
@@ -1562,7 +1566,7 @@ test('GET /cards/decks returns decks with due counts', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const decks = await (await fetch(`${base}/cards/decks`)).json()
+        const decks = await (await ownerFetch(`${base}/cards/decks`)).json()
         expect(decks.find((d: any) => d.name === 'math').due).toBe(1)
     } finally {
         server.stop(true)
@@ -1576,10 +1580,10 @@ test('GET /cards/due returns due cards; POST /cards/review schedules them', asyn
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const due = await (await fetch(`${base}/cards/due`)).json()
+        const due = await (await ownerFetch(`${base}/cards/due`)).json()
         expect(due.length).toBe(1)
         const id = due[0].id
-        const res = await fetch(`${base}/cards/review`, {
+        const res = await ownerFetch(`${base}/cards/review`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id, response: 'good' }),
@@ -1603,7 +1607,7 @@ test('GET /cards/all returns every card regardless of due date', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const all = await (await fetch(`${base}/cards/all`)).json()
+        const all = await (await ownerFetch(`${base}/cards/all`)).json()
         expect(all.length).toBe(2)
     } finally {
         server.stop(true)
@@ -1617,7 +1621,7 @@ test('POST /cards/review with an unknown card id returns 404', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/cards/review`, {
+        const res = await ownerFetch(`${base}/cards/review`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: 'm.md::99::0', response: 'good' }),
@@ -1636,7 +1640,7 @@ test('GET /cards/note returns all cards for one note (tagless ok)', async () => 
     const base = `http://localhost:${server.port}`
     try {
         const cards = await (
-            await fetch(`${base}/cards/note?path=${encodeURIComponent('n.md')}`)
+            await ownerFetch(`${base}/cards/note?path=${encodeURIComponent('n.md')}`)
         ).json()
         expect(cards.length).toBe(2)
     } finally {
@@ -1650,17 +1654,17 @@ test('GET /events frame includes the changed path on mutation', async () => {
     const base = `http://localhost:${server.port}`
     try {
         // Prime — gets headers flushed so the SSE response actually starts streaming.
-        await fetch(`${base}/create`, {
+        await ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'prime-paths.md', kind: 'file' }),
         })
-        const res = await fetch(`${base}/events`)
+        const res = await ownerFetch(`${base}/events`)
         const reader = res.body!.getReader()
         const decoder = new TextDecoder()
 
         // Trigger another mutation we'll wait for.
-        await fetch(`${base}/create`, {
+        await ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'tracked-path.md', kind: 'file' }),
@@ -1703,7 +1707,7 @@ test('GET /settings returns parsed app settings with defaults', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const s = await (await fetch(`${base}/settings`)).json()
+        const s = await (await ownerFetch(`${base}/settings`)).json()
         expect(s.appearance.theme).toBe('ink')
         expect(s.graph.nodeSize).toBe(6)
         expect(s.properties).toBeUndefined()
@@ -1722,7 +1726,7 @@ test('GET /schema returns the property registry from settings.yaml', async () =>
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const schema = await (await fetch(`${base}/schema`)).json()
+        const schema = await (await ownerFetch(`${base}/schema`)).json()
         expect(schema.due.type).toBe('date')
         expect(schema.rating.type).toBe('number')
     } finally {
@@ -1752,7 +1756,7 @@ test('GET /file writes the sparse settings seed when missing at read time', asyn
         // moment of the read — the exact state a stale/never-booted server leaves behind.
         await initializeSettings(vault) // drain any pending boot write deterministically
         rmSync(join(vault, '.settings'))
-        const res = await fetch(`${base}/file?path=.settings`)
+        const res = await ownerFetch(`${base}/file?path=.settings`)
         const text = await res.text()
         expect(res.status).toBe(200)
         expect(text).toBe(SETTINGS_SEED) // the seed's header, not a blank editor — and no keys
@@ -1768,13 +1772,13 @@ test('editing settings.yaml refreshes GET /schema without restart', async () => 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const before = await (await fetch(`${base}/schema`)).json()
+        const before = await (await ownerFetch(`${base}/schema`)).json()
         expect(before.due.type).toBe('date')
         expect(before.rating).toBeUndefined()
 
         // Rewrite via PUT /file (the path the frontend uses, as the owner) then poll the schema.
         const token = readRunRecords().find(r => r.vault === vault)?.token
-        await fetch(`${base}/file`, {
+        await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -1786,7 +1790,7 @@ test('editing settings.yaml refreshes GET /schema without restart', async () => 
             }),
         })
 
-        const after = await (await fetch(`${base}/schema`)).json()
+        const after = await (await ownerFetch(`${base}/schema`)).json()
         expect(after.rating.type).toBe('number')
         expect(after.due).toBeUndefined()
     } finally {
@@ -1801,14 +1805,14 @@ test('GET /events streams a version event after a mutating call', async () => {
     try {
         // Prime the version counter so the server sends an immediate snapshot when the
         // SSE stream connects. Without this, Bun won't flush response headers until the
-        // first enqueue — causing `await fetch('/events')` to hang.
-        await fetch(`${base}/create`, {
+        // first enqueue — causing `await ownerFetch('/events')` to hang.
+        await ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'prime.md', kind: 'file' }),
         })
 
-        const res = await fetch(`${base}/events`)
+        const res = await ownerFetch(`${base}/events`)
         expect(res.headers.get('content-type')).toContain('text/event-stream')
         const reader = res.body!.getReader()
         const decoder = new TextDecoder()
@@ -1845,12 +1849,12 @@ test('GET /base returns config + rows for a type:base file', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/base?file=Cal.md`)
+        const res = await ownerFetch(`${base}/base?file=Cal.md`)
         expect(res.status).toBe(200)
         const data = await res.json()
         expect(data.config.view.type).toBe('calendar')
         expect(data.rows[0].note.title).toBe('X')
-        const missing = await fetch(`${base}/base?file=Nope.md`)
+        const missing = await ownerFetch(`${base}/base?file=Nope.md`)
         expect(missing.status).toBe(404)
     } finally {
         server.stop(true)
@@ -1867,8 +1871,8 @@ test('POST /row/update edits a base row and bumps version', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
-        const res = await fetch(`${base}/row/update`, {
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
+        const res = await ownerFetch(`${base}/row/update`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1878,9 +1882,9 @@ test('POST /row/update edits a base row and bumps version', async () => {
             }),
         })
         expect(res.ok).toBe(true)
-        const data = await (await fetch(`${base}/base?file=Cal.md`)).json()
+        const data = await (await ownerFetch(`${base}/base?file=Cal.md`)).json()
         expect(data.rows[0].note.title).toBe('Z')
-        const v1 = (await (await fetch(`${base}/version`)).json()).version
+        const v1 = (await (await ownerFetch(`${base}/version`)).json()).version
         expect(v1).toBeGreaterThan(v0)
     } finally {
         server.stop(true)
@@ -1897,7 +1901,7 @@ test('POST /row/update appends a new row when index is null', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/row/update`, {
+        await ownerFetch(`${base}/row/update`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1906,7 +1910,7 @@ test('POST /row/update appends a new row when index is null', async () => {
                 note: { id: 2, title: 'B' },
             }),
         })
-        const data = await (await fetch(`${base}/base?file=Cal.md`)).json()
+        const data = await (await ownerFetch(`${base}/base?file=Cal.md`)).json()
         expect(data.rows.length).toBe(2)
         expect(data.rows[1].note.title).toBe('B')
     } finally {
@@ -1930,7 +1934,7 @@ test('POST /row/update rejects a missing index instead of appending a duplicate'
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/row/update`, {
+        const res = await ownerFetch(`${base}/row/update`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1939,7 +1943,7 @@ test('POST /row/update rejects a missing index instead of appending a duplicate'
             }),
         })
         expect(res.status).toBe(400)
-        const data = await (await fetch(`${base}/base?file=Cal.md`)).json()
+        const data = await (await ownerFetch(`${base}/base?file=Cal.md`)).json()
         expect(data.rows.length).toBe(1)
         expect(data.rows[0].note.title).toBe('A')
     } finally {
@@ -1957,13 +1961,13 @@ test('POST /row/delete rejects a missing index instead of deleting row 0', async
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/row/delete`, {
+        const res = await ownerFetch(`${base}/row/delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ file: 'Cal.md' }),
         })
         expect(res.status).toBe(400)
-        const data = await (await fetch(`${base}/base?file=Cal.md`)).json()
+        const data = await (await ownerFetch(`${base}/base?file=Cal.md`)).json()
         expect(data.rows.length).toBe(2)
         expect(data.rows[0].note.title).toBe('A')
     } finally {
@@ -1984,7 +1988,7 @@ test('POST /row/update rejects a non-integer NUMBER, not just a missing key', as
     const base = `http://localhost:${server.port}`
     try {
         for (const index of [2.5, 0.5]) {
-            const res = await fetch(`${base}/row/update`, {
+            const res = await ownerFetch(`${base}/row/update`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2015,13 +2019,13 @@ test('POST /row/delete removes the row the caller named, and only that one', asy
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/row/delete`, {
+        const res = await ownerFetch(`${base}/row/delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ file: 'Cal.md', index: 1 }),
         })
         expect(res.ok).toBe(true)
-        const data = await (await fetch(`${base}/base?file=Cal.md`)).json()
+        const data = await (await ownerFetch(`${base}/base?file=Cal.md`)).json()
         // the MIDDLE row went, which is the thing a splice(0, 1) bug would have hidden
         expect(
             data.rows.map((r: { note: { title: string } }) => r.note.title),
@@ -2039,7 +2043,7 @@ test('POST /row/reorder rejects a missing index instead of moving row 0', async 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/row/reorder`, {
+        const res = await ownerFetch(`${base}/row/reorder`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ file: 'Cal.md', to: 2 }),
@@ -2061,7 +2065,7 @@ test('POST /cards/review (row-based) advances a flashcard base row', async () =>
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/cards/review`, {
+        const res = await ownerFetch(`${base}/cards/review`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2071,7 +2075,7 @@ test('POST /cards/review (row-based) advances a flashcard base row', async () =>
             }),
         })
         expect(res.ok).toBe(true)
-        const data = await (await fetch(`${base}/base?file=Deck.md`)).json()
+        const data = await (await ownerFetch(`${base}/base?file=Deck.md`)).json()
         expect(data.rows[0].note.interval).toBe(1)
         expect(typeof data.rows[0].note.due).toBe('string')
     } finally {
@@ -2097,7 +2101,7 @@ test('POST /rows resolves a scoped-tasks spec via base composition', async () =>
     const base = `http://localhost:${server.port}`
     try {
         const rows = await (
-            await fetch(`${base}/rows`, {
+            await ownerFetch(`${base}/rows`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2121,7 +2125,7 @@ test('POST /rows notes source serves cached vault rows that a file edit invalida
     const base = `http://localhost:${server.port}`
     const resolveNotes = async () =>
         (await (
-            await fetch(`${base}/rows`, {
+            await ownerFetch(`${base}/rows`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2132,7 +2136,7 @@ test('POST /rows notes source serves cached vault rows that a file edit invalida
     try {
         // Populate the shared cache via /vault-data, then resolve a notes spec — it filters
         // the cached array rather than rescanning, and only "a" carries the tag.
-        await fetch(`${base}/vault-data`)
+        await ownerFetch(`${base}/vault-data`)
         expect((await resolveNotes()).map(r => r.file.name)).toEqual(['a'])
         // A new tagged note invalidates the cache; the next resolution rebuilds and sees it.
         // Poll rather than sleeping past the debounce — the condition waited for is the one
@@ -2162,7 +2166,7 @@ test('POST /set-setting and POST /open-folder refuse a request without the owner
     const base = `http://localhost:${server.port}`
     try {
         const post = (path: string, body: unknown) =>
-            fetch(`${base}${path}`, {
+            agentFetch(`${base}${path}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
@@ -2191,7 +2195,7 @@ test('POST /set-setting merges one key and preserves the rest of settings.yaml',
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/set-setting`, {
+        const res = await ownerFetch(`${base}/set-setting`, {
             method: 'POST',
             headers: ownerJsonHeaders(vault),
             body: JSON.stringify({
@@ -2201,7 +2205,7 @@ test('POST /set-setting merges one key and preserves the rest of settings.yaml',
         })
         expect(res.status).toBe(200)
 
-        const settings = await (await fetch(`${base}/settings`)).json()
+        const settings = await (await ownerFetch(`${base}/settings`)).json()
         expect(settings.appearance.uiFont).toBe('Monaspace Neon') // changed key
         expect(settings.appearance.theme).toBe('ink') // reconciled default present
 
@@ -2219,7 +2223,7 @@ test('POST /set-setting rejects a non-array path with 400', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/set-setting`, {
+        const res = await ownerFetch(`${base}/set-setting`, {
             method: 'POST',
             headers: ownerJsonHeaders(vault),
             body: JSON.stringify({ path: 'appearance.theme', value: 'light' }),
@@ -2237,7 +2241,7 @@ test('GET /templates lists .md files in the templates folder', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const list = await (await fetch(`${base}/templates`)).json()
+        const list = await (await ownerFetch(`${base}/templates`)).json()
         const names = list.map((t: any) => t.name).sort()
         expect(names).toEqual(['Daily', 'Meeting'])
         expect(list.find((t: any) => t.name === 'Daily').path).toBe(
@@ -2253,7 +2257,7 @@ test('GET /templates returns [] when the folder is absent', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const list = await (await fetch(`${base}/templates`)).json()
+        const list = await (await ownerFetch(`${base}/templates`)).json()
         expect(list).toEqual([])
     } finally {
         server.stop(true)
@@ -2279,7 +2283,7 @@ test("POST /daily-note creates today's note from the template, then reopens it w
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     const call = (id: string) =>
-        fetch(`${base}/daily-note`, {
+        ownerFetch(`${base}/daily-note`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id }),
@@ -2319,7 +2323,7 @@ test('POST /daily-note bumps version only on create (SSE carries the new path), 
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     const call = () =>
-        fetch(`${base}/daily-note`, {
+        ownerFetch(`${base}/daily-note`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: 'journal' }),
@@ -2330,7 +2334,7 @@ test('POST /daily-note bumps version only on create (SSE carries the new path), 
         // before taking the baseline.
         const events = await openVaultEvents(base, vault)
         const from = await events.quiesce()
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
 
         // First call CREATES the note → it broadcasts an SSE frame naming the new path and
         // bumps the version. We don't assert an exact delta: writing the note also triggers
@@ -2366,7 +2370,7 @@ test('GET /graph/views returns 2nd/3rd-brain view layouts', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const views = await fetch(`${base}/graph/views`).then(r => r.json())
+        const views = await ownerFetch(`${base}/graph/views`).then(r => r.json())
         expect(views).toHaveProperty('second')
         expect(views).toHaveProperty('third')
         expect(typeof views.second.pos3d).toBe('object')
@@ -2383,8 +2387,8 @@ test('after /graph/views, /graph includes the view layouts', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/graph/views`).then(r => r.json())
-        const g = await fetch(`${base}/graph`).then(r => r.json())
+        await ownerFetch(`${base}/graph/views`).then(r => r.json())
+        const g = await ownerFetch(`${base}/graph`).then(r => r.json())
         expect(g.views).toBeDefined()
         expect(g.views.second).toBeDefined()
         expect(g.views.third).toBeDefined()
@@ -2399,8 +2403,8 @@ test('GET /graph is consistent across concurrent requests', async () => {
     const base = `http://localhost:${server.port}`
     try {
         const [a, b] = await Promise.all([
-            fetch(`${base}/graph`).then(r => r.json()),
-            fetch(`${base}/graph`).then(r => r.json()),
+            ownerFetch(`${base}/graph`).then(r => r.json()),
+            ownerFetch(`${base}/graph`).then(r => r.json()),
         ])
         expect(a.nodes.length).toBe(b.nodes.length)
         expect(a.edges.length).toBe(b.edges.length)
@@ -2414,8 +2418,8 @@ test('a structural mutation invalidates the cached /graph', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const before = await fetch(`${base}/graph`).then(r => r.json())
-        await fetch(`${base}/create`, {
+        const before = await ownerFetch(`${base}/graph`).then(r => r.json())
+        await ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2423,7 +2427,7 @@ test('a structural mutation invalidates the cached /graph', async () => {
                 kind: 'file',
             }),
         })
-        const after = await fetch(`${base}/graph`).then(r => r.json())
+        const after = await ownerFetch(`${base}/graph`).then(r => r.json())
         expect(after.nodes.length).toBe(before.nodes.length + 1)
     } finally {
         server.stop(true)
@@ -2443,7 +2447,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
     try {
         // Fire 3 concurrent POST /set-setting requests that each modify a different key
         const requests = [
-            fetch(`${base}/set-setting`, {
+            ownerFetch(`${base}/set-setting`, {
                 method: 'POST',
                 headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
@@ -2451,7 +2455,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
                     value: 'cathode',
                 }),
             }),
-            fetch(`${base}/set-setting`, {
+            ownerFetch(`${base}/set-setting`, {
                 method: 'POST',
                 headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
@@ -2459,7 +2463,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
                     value: 'Monaspace Neon',
                 }),
             }),
-            fetch(`${base}/set-setting`, {
+            ownerFetch(`${base}/set-setting`, {
                 method: 'POST',
                 headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
@@ -2473,7 +2477,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
         expect(responses.every(r => r.status === 200)).toBe(true)
 
         // Verify all three changes were persisted (none clobbered)
-        const settings = await (await fetch(`${base}/settings`)).json()
+        const settings = await (await ownerFetch(`${base}/settings`)).json()
         expect(settings.appearance.theme).toBe('cathode')
         expect(settings.appearance.uiFont).toBe('Monaspace Neon')
         expect(settings.graph.nodeSize).toBe(10)
@@ -2507,12 +2511,12 @@ test('daemon routes: status + devices read shared state, owner round-trips', asy
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const status = await (await fetch(`${base}/daemon/status`)).json()
+        const status = await (await ownerFetch(`${base}/daemon/status`)).json()
         expect(status.running).toBe(false) // no daemon.pid written
         expect(status.thisDeviceId).toBe('dev-a')
         expect(status.owner).toBeNull() // unclaimed
 
-        const devices = await (await fetch(`${base}/daemon/devices`)).json()
+        const devices = await (await ownerFetch(`${base}/daemon/devices`)).json()
         expect(devices.ownerDeviceId).toBeNull()
         expect(devices.devices.map((d: any) => d.deviceId).sort()).toEqual([
             'dev-a',
@@ -2521,7 +2525,7 @@ test('daemon routes: status + devices read shared state, owner round-trips', asy
 
         // Claim dev-b as owner; the response + a follow-up read both reflect it.
         const claimed = await (
-            await fetch(`${base}/daemon/owner`, {
+            await ownerFetch(`${base}/daemon/owner`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ deviceId: 'dev-b' }),
@@ -2535,11 +2539,11 @@ test('daemon routes: status + devices read shared state, owner round-trips', asy
             'updatedAt',
         ])
 
-        const after = await (await fetch(`${base}/daemon/status`)).json()
+        const after = await (await ownerFetch(`${base}/daemon/status`)).json()
         expect(after.owner.ownerDeviceId).toBe('dev-b')
 
         // An unknown device is rejected with a 400.
-        const bad = await fetch(`${base}/daemon/owner`, {
+        const bad = await ownerFetch(`${base}/daemon/owner`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ deviceId: 'nope' }),
@@ -2577,7 +2581,7 @@ test('daemon cron/process writes: owner-gated, validate, round-trip, 404 unknown
         const token = readRunRecords().find(r => r.vault === vault)?.token
         expect(token).toBeTruthy()
         const post = (path: string, body: unknown, withToken = false) =>
-            fetch(`${base}${path}`, {
+            (withToken ? ownerFetch : agentFetch)(`${base}${path}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -2735,7 +2739,7 @@ test('GET /daemon/install returns a never-throwing install status', async () => 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/daemon/install`)
+        const res = await ownerFetch(`${base}/daemon/install`)
         expect(res.ok).toBe(true)
         const status = await res.json()
         expect(typeof status.installed).toBe('boolean')
@@ -2754,8 +2758,8 @@ test('POST /daemon/setup is a read-table system action (no vault mutation)', asy
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const v0 = (await (await fetch(`${base}/version`)).json()).version
-        const res = await fetch(`${base}/daemon/setup`, { method: 'POST' })
+        const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
+        const res = await ownerFetch(`${base}/daemon/setup`, { method: 'POST' })
         expect(res.status).not.toBe(404)
         if (res.ok) {
             const result = await res.json()
@@ -2763,7 +2767,7 @@ test('POST /daemon/setup is a read-table system action (no vault mutation)', asy
             expect(typeof result.binPath).toBe('string')
         }
         // Not a mutation: the vault version must be unchanged.
-        const v1 = (await (await fetch(`${base}/version`)).json()).version
+        const v1 = (await (await ownerFetch(`${base}/version`)).json()).version
         expect(v1).toBe(v0)
     } finally {
         server.stop(true)
@@ -2781,7 +2785,7 @@ test('POST /tasks/toggle sinks the completed task to the bottom of its block', a
     const base = `http://localhost:${server.port}`
     try {
         // Complete the middle task (line 1) — it should drop below the still-open ones.
-        await fetch(`${base}/tasks/toggle`, {
+        await ownerFetch(`${base}/tasks/toggle`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ path: 'todo.md', line: 1 }),
@@ -2809,7 +2813,7 @@ test('POST /tasks/toggle preserves CRLF line endings', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/tasks/toggle`, {
+        await ownerFetch(`${base}/tasks/toggle`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ path: 'todo.md', line: 0 }),
@@ -2830,7 +2834,7 @@ test('POST /tasks/toggle rejects a control-character status and leaves the file 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/tasks/toggle`, {
+        const res = await ownerFetch(`${base}/tasks/toggle`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ path: 'todo.md', line: 1, status: '\n' }),
@@ -2853,7 +2857,7 @@ test('POST /tasks/reschedule rewrites the named date field in bracket form', asy
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/tasks/reschedule`, {
+        const res = await ownerFetch(`${base}/tasks/reschedule`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -2894,7 +2898,7 @@ test('POST /tasks/reschedule leaves a stale emoji date beside the new bracket fi
     }
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/tasks/reschedule`, {
+        await ownerFetch(`${base}/tasks/reschedule`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -2922,7 +2926,7 @@ test('GET /tasks/migration reports what the boot-time migration converted', asyn
     try {
         const report = await until(
             async () =>
-                (await (await fetch(`${base}/tasks/migration`)).json()) as {
+                (await (await ownerFetch(`${base}/tasks/migration`)).json()) as {
                     ran: boolean | null
                     blocked?: boolean
                     changed?: number
@@ -2966,7 +2970,7 @@ test('GET /tasks/migration hides a deny-listed note from a non-owner', async () 
         const owner = await until(
             async () =>
                 (await (
-                    await fetch(`${base}/tasks/migration`, {
+                    await ownerFetch(`${base}/tasks/migration`, {
                         headers: { 'X-Bismuth-Token': token! },
                     })
                 ).json()) as {
@@ -2986,7 +2990,7 @@ test('GET /tasks/migration hides a deny-listed note from a non-owner', async () 
         expect(owner.changed).toBe(2)
         expect(owner.flagged).toHaveLength(1)
 
-        const anon = await (await fetch(`${base}/tasks/migration`)).json()
+        const anon = await (await agentFetch(`${base}/tasks/migration`)).json()
         expect(anon.files).toEqual([{ file: 'todo.md', changed: 1 }])
         expect(anon.flagged).toEqual([])
         expect(anon.skipped).toEqual([])
@@ -3010,7 +3014,7 @@ test('POST /tasks/reschedule rejects a line out of range', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/tasks/reschedule`, {
+        const res = await ownerFetch(`${base}/tasks/reschedule`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3038,7 +3042,7 @@ test('POST /tasks/archive removes resolved tasks from a single note', async () =
     const base = `http://localhost:${server.port}`
     try {
         const res = await (
-            await fetch(`${base}/tasks/archive`, {
+            await ownerFetch(`${base}/tasks/archive`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ path: 'todo.md' }),
@@ -3059,7 +3063,7 @@ test('POST /tasks/archive with no path sweeps the whole vault', async () => {
     const base = `http://localhost:${server.port}`
     try {
         const res = await (
-            await fetch(`${base}/tasks/archive`, {
+            await ownerFetch(`${base}/tasks/archive`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({}),
@@ -3085,7 +3089,7 @@ test("POST /search-prompt returns 400 when Claude Code isn't installed", async (
     const realWhich = searchPromptDeps.whichClaude
     searchPromptDeps.whichClaude = () => null // simulate no `claude` on PATH
     try {
-        const res = await fetch(`${base}/search-prompt`, {
+        const res = await ownerFetch(`${base}/search-prompt`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3121,7 +3125,7 @@ test('POST /search-prompt maps a stubbed model result to a byte-exact snippet', 
         resultText: undefined,
     })
     try {
-        const res = await fetch(`${base}/search-prompt`, {
+        const res = await ownerFetch(`${base}/search-prompt`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3176,7 +3180,7 @@ test('POST /search-prompt rejects a hallucinated path (not in the candidate set)
         resultText: undefined,
     })
     try {
-        const res = await fetch(`${base}/search-prompt`, {
+        const res = await ownerFetch(`${base}/search-prompt`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ query: 'essay religion materialism' }),
@@ -3197,8 +3201,8 @@ test('app control: /ui/windows lists a connected window; /ui/command relays thro
     const base = `http://localhost:${server.port}`
     try {
         // No window connected yet.
-        expect(await (await fetch(`${base}/ui/windows`)).json()).toEqual([])
-        const noWin = await fetch(`${base}/ui/command`, {
+        expect(await (await ownerFetch(`${base}/ui/windows`)).json()).toEqual([])
+        const noWin = await ownerFetch(`${base}/ui/command`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ action: 'list-tabs' }),
@@ -3224,7 +3228,7 @@ test('app control: /ui/windows lists a connected window; /ui/command relays thro
                 },
             ],
         }
-        const ws = new WebSocket(`ws://localhost:${server.port}/ui?w=w1`)
+        const ws = new WebSocket(ownerSocketUrl(`ws://localhost:${server.port}/ui?w=w1`))
         await new Promise<void>((res, rej) => {
             ws.onopen = () => res()
             ws.onerror = () => rej(new Error('ws error'))
@@ -3247,7 +3251,7 @@ test('app control: /ui/windows lists a connected window; /ui/command relays thro
         // registry — is exactly what the assertions below read.
         const windows = await until(
             async () =>
-                (await (await fetch(`${base}/ui/windows`)).json()) as unknown[],
+                (await (await ownerFetch(`${base}/ui/windows`)).json()) as unknown[],
             w => w.length === 1,
         )
         expect(windows).toHaveLength(1)
@@ -3259,7 +3263,7 @@ test('app control: /ui/windows lists a connected window; /ui/command relays thro
 
         // list-tabs round-trips through the socket.
         const reply = await (
-            await fetch(`${base}/ui/command`, {
+            await ownerFetch(`${base}/ui/command`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ action: 'list-tabs' }),
@@ -3281,7 +3285,7 @@ test('app control: run-command blocklist + open-tab chat exclusion are enforced 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const blocked = await fetch(`${base}/ui/command`, {
+        const blocked = await ownerFetch(`${base}/ui/command`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3291,7 +3295,7 @@ test('app control: run-command blocklist + open-tab chat exclusion are enforced 
         })
         expect(blocked.status).toBe(403)
 
-        const chat = await fetch(`${base}/ui/command`, {
+        const chat = await ownerFetch(`${base}/ui/command`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3301,7 +3305,7 @@ test('app control: run-command blocklist + open-tab chat exclusion are enforced 
         })
         expect(chat.status).toBe(403)
 
-        const splitChat = await fetch(`${base}/ui/command`, {
+        const splitChat = await ownerFetch(`${base}/ui/command`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3322,7 +3326,7 @@ test('app control: open-tab resolves the path against the vault and refuses a mi
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     const received: unknown[] = []
-    const ws = new WebSocket(`ws://localhost:${server.port}/ui?w=w1`)
+    const ws = new WebSocket(ownerSocketUrl(`ws://localhost:${server.port}/ui?w=w1`))
     try {
         await new Promise<void>((res, rej) => {
             ws.onopen = () => res()
@@ -3349,11 +3353,11 @@ test('app control: open-tab resolves the path against the vault and refuses a mi
         )
         await until(
             async () =>
-                (await (await fetch(`${base}/ui/windows`)).json()) as unknown[],
+                (await (await ownerFetch(`${base}/ui/windows`)).json()) as unknown[],
             w => w.length === 1,
         )
         const openTab = (content: string) =>
-            fetch(`${base}/ui/command`, {
+            ownerFetch(`${base}/ui/command`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ action: 'open-tab', args: { content } }),
@@ -3375,7 +3379,7 @@ test('app control: open-tab resolves the path against the vault and refuses a mi
 
         // split-pane resolves and refuses its content the same way.
         const split = (content: string) =>
-            fetch(`${base}/ui/command`, {
+            ownerFetch(`${base}/ui/command`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({
@@ -3404,7 +3408,7 @@ test("app control: run-command refuses an id that isn't in the catalog at all (4
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await fetch(`${base}/ui/command`, {
+        const res = await ownerFetch(`${base}/ui/command`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3425,7 +3429,7 @@ test('POST /daemon/pages creates a validated page under .daemon/pages and lists 
     const base = `http://localhost:${server.port}`
     try {
         const created = await (
-            await fetch(`${base}/daemon/pages`, {
+            await ownerFetch(`${base}/daemon/pages`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({
@@ -3452,11 +3456,11 @@ test('POST /daemon/pages creates a validated page under .daemon/pages and lists 
         expect(raw).toContain('type: daemon-page')
         expect(raw).toContain('- id: send')
 
-        const pages = await (await fetch(`${base}/daemon/pages`)).json()
+        const pages = await (await ownerFetch(`${base}/daemon/pages`)).json()
         expect(pages.some((p: any) => p.slug === 'reply-drafts')).toBe(true)
 
         // Duplicate slug is refused (409).
-        const dup = await fetch(`${base}/daemon/pages`, {
+        const dup = await ownerFetch(`${base}/daemon/pages`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ slug: 'reply-drafts' }),
@@ -3464,7 +3468,7 @@ test('POST /daemon/pages creates a validated page under .daemon/pages and lists 
         expect(dup.status).toBe(409)
 
         // A slug with a slash is rejected (400).
-        const bad = await fetch(`${base}/daemon/pages`, {
+        const bad = await ownerFetch(`${base}/daemon/pages`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ slug: 'a/b' }),
@@ -3488,12 +3492,12 @@ test("GET /asset is channel-filtered: a hidden asset's BYTES are not readable wi
     const base = `http://localhost:${server.port}`
     try {
         // Tokenless = an agent. Defaults to the strictest channel and must be refused.
-        const agent = await fetch(`${base}/asset?path=Private/diagram.md`)
+        const agent = await agentFetch(`${base}/asset?path=Private/diagram.md`)
         expect(agent.status).toBe(403)
         expect(await agent.text()).not.toContain('SENTINEL-ASSET')
 
         // A visible asset is still served tokenless — the gate must not break ordinary embeds.
-        const ok = await fetch(`${base}/asset?path=essay.md`)
+        const ok = await agentFetch(`${base}/asset?path=essay.md`)
         expect(ok.status).toBe(200)
     } finally {
         server.stop(true)
@@ -3517,9 +3521,9 @@ test('the per-request deny list is cached per vault version, and invalidated by 
     const walkSpy = spyOn(visibility, 'buildDenyPaths')
     try {
         // Two tokenless reads of a VISIBLE note: the second must hit the memo, not re-walk the vault.
-        const first = await fetch(`${base}/file?path=essay.md`)
+        const first = await agentFetch(`${base}/file?path=essay.md`)
         expect(first.status).toBe(200)
-        const second = await fetch(`${base}/file?path=essay.md`)
+        const second = await agentFetch(`${base}/file?path=essay.md`)
         expect(second.status).toBe(200)
         expect(walkSpy).toHaveBeenCalledTimes(1)
 
@@ -3534,7 +3538,7 @@ test('the per-request deny list is cached per vault version, and invalidated by 
         // being waited for is the one the test then asserts, so a timeout here fails with the
         // same signal a bad sleep would have — just deterministically.
         const after = await until(
-            () => fetch(`${base}/file?path=Private/secret.md`),
+            () => agentFetch(`${base}/file?path=Private/secret.md`),
             r => r.status === 200,
         )
         expect(after.status).toBe(200)
@@ -3554,7 +3558,7 @@ test('POST /move produces exactly ONE structural invalidation, not two', async (
         // not a wave of the move.
         const events = await openVaultEvents(base, vault, memory)
         const from = await events.quiesce()
-        await fetch(`${base}/move`, {
+        await ownerFetch(`${base}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'essay.md', to: 'essay2.md' }),
@@ -3593,7 +3597,7 @@ test('an EXTERNAL write inside the suppression window is still reported', async 
 
         // The API write — its OWN watcher echo is exactly what the suppression is meant to
         // swallow, and it does: this is reported once, inline, by mutatingHandler itself.
-        await fetch(`${base}/set-property`, {
+        await ownerFetch(`${base}/set-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3644,7 +3648,7 @@ test('a non-throwing rejection (404 on a stale path) does not leave its path fal
         const from = await events.quiesce()
 
         // ghost.md never existed — set-property 404s via `return error(...)`, not a throw.
-        const setRes = await fetch(`${base}/set-property`, {
+        const setRes = await ownerFetch(`${base}/set-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3692,7 +3696,7 @@ test('a rejected mutation (destination already exists) does not leave its paths 
 
         // housing.md already exists (makeSampleVault) — renaming essay.md onto it must 409 and
         // must not touch either file: moveEntry checks the destination BEFORE it renames.
-        const moveRes = await fetch(`${base}/move`, {
+        const moveRes = await ownerFetch(`${base}/move`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ from: 'essay.md', to: 'housing.md' }),
@@ -3731,7 +3735,7 @@ test('POST /daemon/name: owner-gated, validates, writes identity.md, status read
         const token = readRunRecords().find(r => r.vault === vault)?.token
         expect(token).toBeTruthy()
         const post = (body: unknown, withToken = true) =>
-            fetch(`${base}/daemon/name`, {
+            (withToken ? ownerFetch : agentFetch)(`${base}/daemon/name`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -3744,7 +3748,7 @@ test('POST /daemon/name: owner-gated, validates, writes identity.md, status read
         const res = await post({ name: ' ada ' })
         expect(res.status).toBe(200)
         expect(await res.json()).toEqual({ name: 'ada' })
-        const status = await (await fetch(`${base}/daemon/status`)).json()
+        const status = await (await ownerFetch(`${base}/daemon/status`)).json()
         expect(status.name).toBe('ada')
     } finally {
         server.stop(true)
@@ -3754,7 +3758,7 @@ test('POST /daemon/name: owner-gated, validates, writes identity.md, status read
 /** Resolves once the boot task-migration scan has reported (`ran` stays null until it does). */
 async function migrationSettled(base: string): Promise<void> {
     await until(
-        async () => (await (await fetch(`${base}/tasks/migration`)).json()).ran,
+        async () => (await (await ownerFetch(`${base}/tasks/migration`)).json()).ran,
         ran => ran !== null,
     )
 }
@@ -3769,12 +3773,12 @@ test('an edit through the API is parsed once, then served to /graph and the rows
     const base = `http://localhost:${server.port}`
     try {
         await migrationSettled(base)
-        await fetch(`${base}/graph`)
-        await fetch(`${base}/vault-data`)
+        await ownerFetch(`${base}/graph`)
+        await ownerFetch(`${base}/vault-data`)
         const before = parsedNoteStats()
         expect(before.entries).toBeGreaterThan(0)
 
-        const put = await fetch(`${base}/file`, {
+        const put = await ownerFetch(`${base}/file`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3784,9 +3788,9 @@ test('an edit through the API is parsed once, then served to /graph and the rows
         })
         expect(put.status).toBe(200)
 
-        const graph = await (await fetch(`${base}/graph`)).json()
+        const graph = await (await ownerFetch(`${base}/graph`)).json()
         expect(graph.nodes.map((n: any) => n.id)).toContain('tag:parsedonce')
-        const rows = await (await fetch(`${base}/vault-data`)).json()
+        const rows = await (await ownerFetch(`${base}/vault-data`)).json()
         const essay = rows.find((r: any) => r.file.path === 'essay.md')
         expect(essay.file.tags).toContain('parsedonce')
 
@@ -3816,8 +3820,8 @@ test('an external delete or folder rename of cached notes leaves no stale parse 
         const events = await openVaultEvents(base, vault, memory)
         await events.quiesce()
         await events.close()
-        await fetch(`${base}/graph`) // also waits out a warm-up build still in flight
-        await fetch(`${base}/vault-data`)
+        await ownerFetch(`${base}/graph`) // also waits out a warm-up build still in flight
+        await ownerFetch(`${base}/vault-data`)
         // With no client connected nothing re-parses, so the count only falls as the watcher's
         // flushes drop entries; a stale entry keeps it above the target until the deadline.
         const entries = async () => parsedNoteStats().entries
@@ -3880,13 +3884,13 @@ test('structural edits with no SSE client build no graph; a later GET /graph is 
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     const create = (path: string) =>
-        fetch(`${base}/create`, {
+        ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path, kind: 'file' }),
         })
     try {
-        await fetch(`${base}/graph`) // the boot build, shared with the boot warm-up
+        await ownerFetch(`${base}/graph`) // the boot build, shared with the boot warm-up
         const baseline = build.mock.calls.length
         for (const name of ['One.md', 'Two.md', 'Three.md']) await create(name)
         // An absence cannot be polled for: the warm-up would have started building in the same turn
@@ -3894,7 +3898,7 @@ test('structural edits with no SSE client build no graph; a later GET /graph is 
         await new Promise(r => setTimeout(r, 150))
         expect(build.mock.calls.length).toBe(baseline)
 
-        const graph = await (await fetch(`${base}/graph`)).json()
+        const graph = await (await ownerFetch(`${base}/graph`)).json()
         expect(graph.nodes.map((n: any) => n.id)).toEqual(
             expect.arrayContaining(['One', 'Two', 'Three']),
         )
@@ -3916,12 +3920,12 @@ test('with an SSE client connected, a structural edit rebuilds the graph once fo
         // A boot write the watcher reports late is a structural flush of its own, and with a
         // client connected it rebuilds the graph; let those land before the baseline.
         await events.quiesce()
-        await fetch(`${base}/graph`)
+        await ownerFetch(`${base}/graph`)
         // The client's arrival lets the parked warm-up run; wait for its pass on the current graph.
         await migrationSettled(base)
         await new Promise(r => setTimeout(r, 100))
         const baseline = build.mock.calls.length
-        await fetch(`${base}/create`, {
+        await ownerFetch(`${base}/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'Warm.md', kind: 'file' }),
@@ -3950,7 +3954,7 @@ test('POST /buttons/press + /buttons/states round-trip end-to-end', async () => 
         const token = readRunRecords().find(r => r.vault === vault)?.token
         expect(token).toBeTruthy()
         const post = (path: string, payload: unknown, withToken = true) =>
-            fetch(`${base}${path}`, {
+            (withToken ? ownerFetch : agentFetch)(`${base}${path}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

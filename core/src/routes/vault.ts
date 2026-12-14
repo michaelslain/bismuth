@@ -356,15 +356,10 @@ export default function vaultRoutes(
         // FILENAME-FIRST (resolveAsset), streams the bytes with a Content-Type inferred from the
         // extension (Bun.file). Read-only; traversal is guarded inside resolveAsset/resolveInVault.
         //
-        // NOT gated by the owner-token filter (deliberate, documented gap — see docs/vault/visibility.md
-        // and the audit that closed the rest of this oracle): this URL is handed straight to a native
-        // `<img src>`/`<embed>`/`<video src>`/`<source>` element (app/src/PreviewView.tsx, CardsView.tsx,
-        // embedSpec.ts) — none of which can attach a custom header, so gating this route would 403 the
-        // OWNER's own image/PDF/audio/video embeds with no way for the frontend to prove who it is. A
-        // hidden note's BINARY attachment therefore stays reachable by an agent that already knows (or
-        // guesses) its path, same class as the existing "existence isn't secret" gap (`ls -la`, /tree's
-        // badge) — now extended to binary bytes specifically. Closing it needs a different mechanism
-        // (e.g. a short-lived signed asset URL) and is out of scope for this pass.
+        // This URL is handed straight to a native `<img src>`/`<embed>`/`<video src>`/`<source>`
+        // element (app/src/PreviewView.tsx, CardsView.tsx, embedSpec.ts), none of which can attach a
+        // header, so the app signs the address (app/src/signedUrl.ts) and the access gate
+        // (server/access.ts) accepts that signature for exactly this URL. The signature is the owner's.
         'GET /asset': async (req, url) => {
             const path = requireQueryParam(url, 'path')
             const abs = await resolveAsset(cfg.vault, path)
@@ -434,10 +429,10 @@ export default function vaultRoutes(
             // SECURITY — a `.html` asset embedded via `![[viz.html]]` is served as text/html and framed
             // as a LIVE document (sandboxed iframe, sandbox="allow-scripts", opaque origin — see
             // app/src/editor/embedBlock.ts). The sandbox alone does NOT protect the vault: relative URLs
-            // inside the artifact resolve against THIS server (its document URL), and the API is
-            // unauthenticated with Access-Control-Allow-Origin:* (withCors, ~line 102 above), so a
-            // malicious artifact's `fetch('/file?path=private.md')` would SUCCEED (ACAO:* matches the
-            // frame's null origin). This CSP is the load-bearing second half: `connect-src 'none'` kills
+            // inside the artifact resolve against THIS server (its document URL). The access gate
+            // (server/access.ts) asks every route for the owner token, a signed address opens only
+            // itself, and the frame's `null` origin is refused, so the artifact has no way in. This CSP
+            // is the second half and holds on its own: `connect-src 'none'` kills
             // fetch/XHR/WebSocket/EventSource, `form-action 'none'` blocks form POSTs, and `default-src
             // 'none'` + the narrow allowances block every external subresource — while a self-contained
             // artifact still runs FULLY (inline <script>/<style>, inline SVG, data:/blob: images/scripts).
@@ -454,11 +449,8 @@ export default function vaultRoutes(
         // app" / "Reveal in Finder" affordances, which need a real filesystem path to hand to the OS
         // opener. Read-only; 404 when nothing matches (never cached — see GET /asset above).
         //
-        // Owner-token gate: unlike /asset (below — a native `<img src>`/`<embed>`/`<video>` load that
-        // CANNOT carry a custom header, so it stays ungated), this route is only ever called via the
-        // frontend's own fetch() (api.ts's absPath()), which — like every other transport call —
-        // attaches X-Bismuth-Token. Gating it costs the owner nothing and closes a residual leak (an
-        // agent learning a hidden note's real filesystem path). resolveAsset resolves FILENAME-FIRST
+        // Filtered by channel like `/asset`. The app calls it through `api.ts`'s `absPath()`, which
+        // sends X-Bismuth-Token. resolveAsset resolves FILENAME-FIRST
         // (the query `path` may be a bare basename that lives anywhere in the vault), so the deny
         // check runs on the RESOLVED path (relative() unjoins resolveAsset's `join(root, hit.rel)`
         // back to a vault-relative form with no realpath/symlink assumptions), not the raw query.

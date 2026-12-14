@@ -1,9 +1,11 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { sweepTempDirs, tempDir } from './tempDirs'
 
 const BIN = join(import.meta.dir, '..', 'bin')
 
-type Hit = { path: string; body: any; channel: string | null }
+type Hit = { path: string; body: any; channel: string | null; token: string | null }
 let hits: Hit[] = []
 let mode: 'ok' | '500' | 'slow' = 'ok'
 
@@ -12,14 +14,22 @@ const server = Bun.serve({
     async fetch(req) {
         const path = new URL(req.url).pathname
         const body = await req.json().catch(() => null)
-        hits.push({ path, body, channel: req.headers.get('x-bismuth-channel') })
+        hits.push({
+            path,
+            body,
+            channel: req.headers.get('x-bismuth-channel'),
+            token: req.headers.get('x-bismuth-token'),
+        })
         if (path !== '/memory/recall') return new Response('{}')
         if (mode === '500') return new Response('boom', { status: 500 })
         if (mode === 'slow') await Bun.sleep(4000)
         return Response.json({ context: 'CTX', injected: ['a'] })
     },
 })
-afterAll(() => server.stop(true))
+afterAll(() => {
+    server.stop(true)
+    sweepTempDirs()
+})
 beforeEach(() => {
     hits = []
     mode = 'ok'
@@ -178,4 +188,33 @@ test('recall requests carry the chat channel header', async () => {
     await run('session-start-hook.ts', { session_id: 's1', cwd: '/x', source: 'startup' })
     expect(recallHits().length).toBeGreaterThan(0)
     expect(recallHits().every(h => h.channel === 'chat')).toBe(true)
+})
+
+test('every post carries the token from the run record, and recall keeps the chat channel', async () => {
+    const file = join(tempDir('bismuth-recall-rec-'), 'rec.json')
+    writeFileSync(
+        file,
+        JSON.stringify({ port: 1, vault: '/v', pid: 1, token: 'x', others: [{ port: server.port, pid: 2, token: 'tok-recall' }] }),
+    )
+    const r = await run(
+        'session-start-hook.ts',
+        { session_id: 's1', cwd: '/x', source: 'startup' },
+        { BISMUTH_RUN_RECORD: file },
+    )
+    expect(r.out).toBe(expected('SessionStart'))
+    expect(hits.length).toBeGreaterThan(1)
+    expect(hits.every(h => h.token === 'tok-recall')).toBe(true)
+    expect(recallHits().every(h => h.channel === 'chat')).toBe(true)
+    expect(r.out).not.toContain('tok-recall')
+})
+
+test('with no run record the hooks send no token and still print and exit 0', async () => {
+    const r = await run(
+        'session-start-hook.ts',
+        { session_id: 's1', source: 'startup' },
+        { BISMUTH_RUN_RECORD: '/nonexistent/rec.json' },
+    )
+    expect(r.out).toBe(expected('SessionStart'))
+    expect(r.code).toBe(0)
+    expect(hits.every(h => h.token === null)).toBe(true)
 })

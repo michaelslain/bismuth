@@ -18,6 +18,7 @@ import { readRunRecords, runRecordPath, runKey } from '../src/runRegistry'
 import { buildDenyPaths } from '../src/visibility'
 import { buildChatSandboxOption } from '../src/chat'
 import { makeVault, makeSampleVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 // Isolate the run registry for this whole file: writeRunRecord/readRunRecords must never touch
 // the real ~/.bismuth/run while these tests boot throwaway servers (mirrors the module-scope
@@ -32,11 +33,60 @@ function tokenFor(vault: string): string {
     return rec.token
 }
 
+/** A request the way the caller named in its headers makes it: the owner when it presents a token
+ *  itself, otherwise an agent on the daemon channel (the tokenless posture). */
+const call = (url: string, init?: RequestInit) =>
+    new Headers(init?.headers).has('x-bismuth-token')
+        ? ownerFetch(url, init)
+        : agentFetch(url, init)
+
 // ---- resolveRequestChannel — PURE, table-driven -----------------------------------------------
 
 test('resolveRequestChannel: a matching X-Bismuth-Token is the owner, unconditionally', () => {
     const headers = new Headers({ 'X-Bismuth-Token': 'secret123' })
     expect(resolveRequestChannel(headers, 'secret123')).toBe('owner')
+})
+
+test('resolveRequestChannel: a valid token with X-Bismuth-Channel: chat lowers itself to chat', () => {
+    const headers = new Headers({
+        'X-Bismuth-Token': 'secret123',
+        'X-Bismuth-Channel': 'chat',
+    })
+    expect(resolveRequestChannel(headers, 'secret123')).toBe('chat')
+})
+
+test('resolveRequestChannel: a valid token with X-Bismuth-Channel: daemon lowers itself to daemon', () => {
+    const headers = new Headers({
+        'X-Bismuth-Token': 'secret123',
+        'X-Bismuth-Channel': 'daemon',
+    })
+    expect(resolveRequestChannel(headers, 'secret123')).toBe('daemon')
+})
+
+test('resolveRequestChannel: a valid token with an unrecognized channel stays the owner', () => {
+    const headers = new Headers({
+        'X-Bismuth-Token': 'secret123',
+        'X-Bismuth-Channel': 'owner',
+    })
+    expect(resolveRequestChannel(headers, 'secret123')).toBe('owner')
+})
+
+test('resolveRequestChannel: a wrong token with chat is chat, with nothing else is daemon', () => {
+    expect(
+        resolveRequestChannel(
+            new Headers({
+                'X-Bismuth-Token': 'nope',
+                'X-Bismuth-Channel': 'chat',
+            }),
+            'secret123',
+        ),
+    ).toBe('chat')
+    expect(
+        resolveRequestChannel(
+            new Headers({ 'X-Bismuth-Token': 'nope' }),
+            'secret123',
+        ),
+    ).toBe('daemon')
 })
 
 test('resolveRequestChannel: a mismatched token falls through to the channel header', () => {
@@ -95,6 +145,7 @@ test('OPTIONS preflight for X-Bismuth-Token: Access-Control-Allow-Headers must n
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
+        // a browser preflight carries no credential; the gate exempts OPTIONS
         const res = await fetch(`${base}/file?path=whatever.md`, {
             method: 'OPTIONS',
             headers: {
@@ -123,14 +174,14 @@ const WIN_ALIASES = [
     'C:secret.md',
 ]
 
-test.skipIf(process.platform !== 'win32')('GET /file and /meta refuse every Windows alias of a hidden note without the token', async () => {
+test.skipIf(process.platform !== 'win32')('GET /file and /meta refuse every Windows alias of a hidden note to an agent', async () => {
     const vault = makeVault({ 'secret.md': '---\nvisibility: hidden\n---\nWINALIAS-SECRET\n' })
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
         for (const route of ['file', 'meta'])
             for (const alias of WIN_ALIASES) {
-                const res = await fetch(`${base}/${route}?path=${encodeURIComponent(alias)}`)
+                const res = await agentFetch(`${base}/${route}?path=${encodeURIComponent(alias)}`)
                 expect(res.status, `${route} ${alias}`).toBe(403)
                 expect(await res.text()).not.toContain('WINALIAS-SECRET')
             }
@@ -145,10 +196,10 @@ test.skipIf(process.platform === 'win32')('off Windows a colon or trailing dot i
     const base = `http://localhost:${server.port}`
     try {
         for (const alias of ['secret.md::$DATA', 'secret.md.']) {
-            const res = await fetch(`${base}/file?path=${encodeURIComponent(alias)}`)
+            const res = await agentFetch(`${base}/file?path=${encodeURIComponent(alias)}`)
             expect(await res.text()).not.toContain('WINALIAS-SECRET')
         }
-        expect((await fetch(`${base}/file?path=secret.md`)).status).toBe(403)
+        expect((await agentFetch(`${base}/file?path=secret.md`)).status).toBe(403)
     } finally {
         server.stop(true)
     }
@@ -167,13 +218,13 @@ test('T-H1: GET /file — a hidden note 403s without the token and never leaks i
     try {
         const token = tokenFor(vault)
 
-        const noTokenHidden = await fetch(`${base}/file?path=secret.md`)
+        const noTokenHidden = await call(`${base}/file?path=secret.md`)
         expect(noTokenHidden.status).toBe(403)
         expect(await noTokenHidden.text()).not.toContain(
             'TOKEN-OWNERTOKEN-SECRET-1',
         )
 
-        const withTokenHidden = await fetch(`${base}/file?path=secret.md`, {
+        const withTokenHidden = await ownerFetch(`${base}/file?path=secret.md`, {
             headers: { 'X-Bismuth-Token': token },
         })
         expect(withTokenHidden.status).toBe(200)
@@ -181,7 +232,7 @@ test('T-H1: GET /file — a hidden note 403s without the token and never leaks i
             'TOKEN-OWNERTOKEN-SECRET-1',
         )
 
-        const noTokenPublic = await fetch(`${base}/file?path=public.md`)
+        const noTokenPublic = await call(`${base}/file?path=public.md`)
         expect(noTokenPublic.status).toBe(200)
         expect(await noTokenPublic.text()).toContain('Public')
     } finally {
@@ -200,7 +251,7 @@ test("T-H2: POST /search omits a hidden note's hits without the token, includes 
     const search = async (
         headers?: Record<string, string>,
     ): Promise<Array<{ path: string }>> =>
-        (await fetch(`${base}/search`, {
+        (await call(`${base}/search`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...headers },
             body: JSON.stringify({
@@ -228,7 +279,7 @@ test("T-H3: POST /rows omits a hidden note's row without the token, includes it 
     const rows = async (
         headers?: Record<string, string>,
     ): Promise<Array<{ file: { path: string } }>> =>
-        (await fetch(`${base}/rows`, {
+        (await call(`${base}/rows`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...headers },
             body: JSON.stringify({ spec: { kind: 'notes' } }),
@@ -257,11 +308,11 @@ test("GET /vault-data mirrors POST /rows' filtering (same underlying feed)", asy
     try {
         const token = tokenFor(vault)
         const noToken = (await (
-            await fetch(`${base}/vault-data`)
+            await call(`${base}/vault-data`)
         ).json()) as Array<{ file: { path: string } }>
         expect(noToken.map(r => r.file.path)).toEqual(['public.md'])
         const withToken = (await (
-            await fetch(`${base}/vault-data`, {
+            await ownerFetch(`${base}/vault-data`, {
                 headers: { 'X-Bismuth-Token': token },
             })
         ).json()) as Array<{ file: { path: string } }>
@@ -283,7 +334,7 @@ test("GET /graph drops a hidden note's node (and every edge touching it) without
     const base = `http://localhost:${server.port}`
     try {
         const token = tokenFor(vault)
-        const noToken = (await (await fetch(`${base}/graph`)).json()) as {
+        const noToken = (await (await call(`${base}/graph`)).json()) as {
             nodes: Array<{ id: string }>
             edges: Array<{ from: string; to: string }>
         }
@@ -295,7 +346,7 @@ test("GET /graph drops a hidden note's node (and every edge touching it) without
         ).toBe(false)
 
         const withToken = (await (
-            await fetch(`${base}/graph`, {
+            await ownerFetch(`${base}/graph`, {
                 headers: { 'X-Bismuth-Token': token },
             })
         ).json()) as { nodes: Array<{ id: string }> }
@@ -332,7 +383,7 @@ test("GET /graph carries no hidden note's title in any community label, for a to
     try {
         const token = tokenFor(vault)
         const owner = (await (
-            await fetch(`${base}/graph`, {
+            await ownerFetch(`${base}/graph`, {
                 headers: { 'X-Bismuth-Token': token },
             })
         ).json()) as Labelled
@@ -340,7 +391,7 @@ test("GET /graph carries no hidden note's title in any community label, for a to
         // assertion can fail.
         expect(labels(owner)).toContain(HIDDEN_TITLE)
 
-        const daemon = (await (await fetch(`${base}/graph`)).json()) as Labelled
+        const daemon = (await (await call(`${base}/graph`)).json()) as Labelled
         expect(daemon.nodes.length).toBeGreaterThan(0)
         for (const l of labels(daemon))
             expect(l ?? '').not.toContain(HIDDEN_TITLE)
@@ -358,12 +409,12 @@ test("GET /tasks omits a hidden note's task line without the token", async () =>
     const base = `http://localhost:${server.port}`
     try {
         const token = tokenFor(vault)
-        const noToken = (await (await fetch(`${base}/tasks`)).json()) as Array<{
+        const noToken = (await (await call(`${base}/tasks`)).json()) as Array<{
             path: string
         }>
         expect(noToken.map(t => t.path)).toEqual(['public.md'])
         const withToken = (await (
-            await fetch(`${base}/tasks`, {
+            await ownerFetch(`${base}/tasks`, {
                 headers: { 'X-Bismuth-Token': token },
             })
         ).json()) as Array<{ path: string }>
@@ -384,17 +435,17 @@ test('GET /base and GET /meta 403 a hidden note without the token, 200 with it',
     const base = `http://localhost:${server.port}`
     try {
         const token = tokenFor(vault)
-        expect((await fetch(`${base}/base?file=secret.md`)).status).toBe(403)
+        expect((await call(`${base}/base?file=secret.md`)).status).toBe(403)
         expect(
             (
-                await fetch(`${base}/base?file=secret.md`, {
+                await ownerFetch(`${base}/base?file=secret.md`, {
                     headers: { 'X-Bismuth-Token': token },
                 })
             ).status,
         ).toBe(200)
 
-        expect((await fetch(`${base}/meta?path=secret.md`)).status).toBe(403)
-        const withToken = await fetch(`${base}/meta?path=secret.md`, {
+        expect((await call(`${base}/meta?path=secret.md`)).status).toBe(403)
+        const withToken = await ownerFetch(`${base}/meta?path=secret.md`, {
             headers: { 'X-Bismuth-Token': token },
         })
         expect(withToken.status).toBe(200)
@@ -410,12 +461,12 @@ test('GET /abs-path 403s a hidden note without the token, 200 with it', async ()
     const base = `http://localhost:${server.port}`
     try {
         const token = tokenFor(vault)
-        expect((await fetch(`${base}/abs-path?path=secret.md`)).status).toBe(
+        expect((await call(`${base}/abs-path?path=secret.md`)).status).toBe(
             403,
         )
         expect(
             (
-                await fetch(`${base}/abs-path?path=secret.md`, {
+                await ownerFetch(`${base}/abs-path?path=secret.md`, {
                     headers: { 'X-Bismuth-Token': token },
                 })
             ).status,
@@ -434,12 +485,12 @@ test('GET /cards/note 403s a hidden note without the token, 200 with it', async 
     const base = `http://localhost:${server.port}`
     try {
         const token = tokenFor(vault)
-        expect((await fetch(`${base}/cards/note?path=secret.md`)).status).toBe(
+        expect((await call(`${base}/cards/note?path=secret.md`)).status).toBe(
             403,
         )
         expect(
             (
-                await fetch(`${base}/cards/note?path=secret.md`, {
+                await ownerFetch(`${base}/cards/note?path=secret.md`, {
                     headers: { 'X-Bismuth-Token': token },
                 })
             ).status,
@@ -449,7 +500,7 @@ test('GET /cards/note 403s a hidden note without the token, 200 with it', async 
     }
 })
 
-test('T-H4: X-Bismuth-Channel absent defaults to the daemon (stricter) filter, not chat', async () => {
+test('T-H4: channel daemon is stricter than chat for a chat-only note', async () => {
     const vault = makeVault({
         'chatOnly.md':
             '---\nvisibility: chat-only\n---\nTOKEN-CHATONLY-VISIBLE-TO-CHAT\n',
@@ -457,14 +508,16 @@ test('T-H4: X-Bismuth-Channel absent defaults to the daemon (stricter) filter, n
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        // No channel header at all -> defaults to daemon -> a chat-only note is NOT visible to it.
-        const noHeader = await fetch(`${base}/file?path=chatOnly.md`)
+        // daemon channel -> a chat-only note is NOT visible
+        const noHeader = await call(`${base}/file?path=chatOnly.md`)
         expect(noHeader.status).toBe(403)
         // An explicit chat channel -> a chat-only note IS visible to chat (that's the tier's whole
         // point — see visibility.ts's isVisibleToChat).
-        const chatHeader = await fetch(`${base}/file?path=chatOnly.md`, {
-            headers: { 'X-Bismuth-Channel': 'chat' },
-        })
+        const chatHeader = await agentFetch(
+            `${base}/file?path=chatOnly.md`,
+            undefined,
+            'chat',
+        )
         expect(chatHeader.status).toBe(200)
         expect(await chatHeader.text()).toContain(
             'TOKEN-CHATONLY-VISIBLE-TO-CHAT',
@@ -474,17 +527,17 @@ test('T-H4: X-Bismuth-Channel absent defaults to the daemon (stricter) filter, n
     }
 })
 
-test('harmless routes stay tokenless — no auth requirement leaks onto non-content-returning routes', async () => {
+test('harmless routes answer a daemon-channel caller', async () => {
     const { vault } = await makeSampleVault()
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        expect((await fetch(`${base}/version`)).status).toBe(200)
-        expect((await fetch(`${base}/terminal/info`)).status).toBe(200)
-        expect((await fetch(`${base}/tree`)).status).toBe(200)
-        expect((await fetch(`${base}/config`)).status).toBe(200)
-        expect((await fetch(`${base}/settings`)).status).toBe(200)
-        expect((await fetch(`${base}/schema`)).status).toBe(200)
+        expect((await call(`${base}/version`)).status).toBe(200)
+        expect((await call(`${base}/terminal/info`)).status).toBe(200)
+        expect((await call(`${base}/tree`)).status).toBe(200)
+        expect((await call(`${base}/config`)).status).toBe(200)
+        expect((await call(`${base}/settings`)).status).toBe(200)
+        expect((await call(`${base}/schema`)).status).toBe(200)
     } finally {
         server.stop(true)
     }
@@ -497,29 +550,29 @@ test('GET /chat/sessions, GET /chat/session-messages, POST /chat/search are owne
     try {
         const token = tokenFor(vault)
 
-        expect((await fetch(`${base}/chat/sessions`)).status).toBe(403)
+        expect((await call(`${base}/chat/sessions`)).status).toBe(403)
         expect(
             (
-                await fetch(`${base}/chat/sessions`, {
+                await ownerFetch(`${base}/chat/sessions`, {
                     headers: { 'X-Bismuth-Token': token },
                 })
             ).status,
         ).toBe(200)
 
         expect(
-            (await fetch(`${base}/chat/session-messages?id=nonexistent`))
+            (await call(`${base}/chat/session-messages?id=nonexistent`))
                 .status,
         ).toBe(403)
         expect(
             (
-                await fetch(`${base}/chat/session-messages?id=nonexistent`, {
+                await ownerFetch(`${base}/chat/session-messages?id=nonexistent`, {
                     headers: { 'X-Bismuth-Token': token },
                 })
             ).status,
         ).toBe(200)
 
         const searchReq = (headers?: Record<string, string>) =>
-            fetch(`${base}/chat/search`, {
+            call(`${base}/chat/search`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...headers },
                 body: JSON.stringify({ query: 'hi' }),
@@ -538,7 +591,7 @@ test('POST /daemon/cron/delete, /daemon/process/delete and /daemon/pages/archive
     try {
         const token = tokenFor(vault)
         const post = (path: string, body: unknown, headers?: Record<string, string>) =>
-            fetch(`${base}${path}`, {
+            call(`${base}${path}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...headers },
                 body: JSON.stringify(body),

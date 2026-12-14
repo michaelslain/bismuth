@@ -10,7 +10,11 @@ export const commands: CommandMap = {
             const portArg = flag(args, 'port')
             // Loaded on use: the server adds ~0.05s to every CLI start.
             const { createServer } = await import('../../../core/src/server')
+            const { takeOwnerTokenFromEnv } = await import('../../../core/src/ownerToken')
+            // Before the server spawns anything: no shell or agent it starts inherits the token.
+            const ownerToken = takeOwnerTokenFromEnv()
             const s = createServer({
+                ownerToken,
                 vault: requireVault(args),
                 memory: memoryDir(args),
                 port: portArg ? Number(portArg) : 4321,

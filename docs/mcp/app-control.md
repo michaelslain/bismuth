@@ -40,7 +40,7 @@ A path that names no file fails with exit code 1 and `404: no file "<path>" in t
 
 With one window open, every command targets it. With none, the command fails with `no Bismuth window is open`; with several it fails and asks for `--window <id>`, which `app windows` lists.
 
-Which running app the command reaches is decided in this order: `--api <url>`, the `BISMUTH_API` variable, `CLAUDE_RELAY_URL`, the app registered for the command's vault in `~/.bismuth/run`, and finally `http://localhost:4321`. The command's vault is `--vault`, else `BISMUTH_VAULT`, else the nearest ancestor of the working directory holding a `.settings` file; with no vault at all, the only running app. So `bismuth app …` run anywhere inside a vault reaches the app serving that vault, even with several apps running. A terminal tab inside the app already has `BISMUTH_API` set, so `bismuth app …` there drives its own window with no flags.
+Which running app the command reaches is decided in this order: `--api <url>`, the `BISMUTH_API` variable, `CLAUDE_RELAY_URL`, the app registered for the command's vault in `~/.bismuth/run`, and finally `http://localhost:4321`. The command's vault is `--vault`, else `BISMUTH_VAULT`, else the nearest ancestor of the working directory holding a `.settings` file; with no vault at all, the only running app. The command sends that app's owner token, read from the same run record; with no readable token the app answers `401`. So `bismuth app …` run anywhere inside a vault reaches the app serving that vault, even with several apps running. A terminal tab inside the app already has `BISMUTH_API` set, so `bismuth app …` there drives its own window with no flags.
 
 ## Inbox pages without a window
 

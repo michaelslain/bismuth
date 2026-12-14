@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createServer } from '../src/server'
 import { makeVault } from './helpers'
 import { tempDir } from './tempDirs'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 const TOKEN = 'status-bar-test-token'
 const prevToken = process.env.BISMUTH_OWNER_TOKEN
@@ -32,10 +33,13 @@ async function withServer(files: Record<string, string>, fn: (base: string) => P
     }
 }
 
+// A caller that does not present the owner token is an agent.
+const fetchAs = (headers: Record<string, string>) =>
+    headers['X-Bismuth-Token'] === owner['X-Bismuth-Token'] ? ownerFetch : agentFetch
 const getBar = (base: string, headers: Record<string, string> = owner) =>
-    fetch(`${base}/status-bar`, { headers })
+    fetchAs(headers)(`${base}/status-bar`, { headers })
 const postTrust = (base: string, command: unknown, headers: Record<string, string> = owner) =>
-    fetch(`${base}/status-bar/trust`, {
+    fetchAs(headers)(`${base}/status-bar/trust`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ command }),

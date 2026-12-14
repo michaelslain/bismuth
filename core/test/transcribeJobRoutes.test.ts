@@ -10,6 +10,7 @@ import { setTranscribeEngines } from '../src/transcribe'
 import { resetTranscribeJobs, transcribeJobSettled } from '../src/transcribeJob'
 import { readRunRecords } from '../src/runRegistry'
 import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-transcribejob-run-')
 
@@ -37,8 +38,9 @@ async function withServer(files: Record<string, string>, fn: (api: {
         const url = (p: string) => `http://localhost:${server.port}${p}`
         await fn(
             {
-                get: (p, r) => fetch(url(p), { headers: headers(r) }),
-                post: (p, body, r) => fetch(url(p), { method: 'POST', headers: headers(r), body: JSON.stringify(body) }),
+                get: (p, r) => (token && !r ? ownerFetch : agentFetch)(url(p), { headers: headers(r) }),
+                post: (p, body, r) =>
+                    (token && !r ? ownerFetch : agentFetch)(url(p), { method: 'POST', headers: headers(r), body: JSON.stringify(body) }),
             },
             vault,
         )

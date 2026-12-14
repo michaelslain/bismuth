@@ -6,6 +6,7 @@ import { createServer } from '../../src/server'
 import { readRunRecords } from '../../src/runRegistry'
 import { makeVault, tempDir } from '../helpers'
 import { openVaultEvents, WATCH_TEST_TIMEOUT_MS } from '../support/vaultEvents'
+import { agentFetch, ownerFetch } from '../support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-mods-run-')
 
@@ -47,7 +48,7 @@ async function withServer(
         const base = `http://localhost:${server.port}`
         const owner: Record<string, string> = { 'X-Bismuth-Token': token }
         const call = (method: string, path: string, body?: unknown, headers = owner) =>
-            fetch(`${base}${path}`, {
+            (headers['X-Bismuth-Token'] === token ? ownerFetch : agentFetch)(`${base}${path}`, {
                 method,
                 headers: { ...headers, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
                 body: body === undefined ? undefined : JSON.stringify(body),

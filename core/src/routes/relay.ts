@@ -78,10 +78,9 @@ export default function relayRoutes(
         // carry `lastMessage` (its SubagentStop last_assistant_message) — free-text output that can
         // quote vault content the same way a chat transcript snippet can — but unlike GET
         // /chat/sessions et al. there IS a non-sensitive projection: everything except lastMessage is
-        // bookkeeping (ids, types, timestamps, cwd, backend), so a non-owner caller gets that
-        // redacted view instead of a blanket 403. `bismuth relay list` runs from a shell and never
-        // carries an owner token (see cli/src/http.ts) — a blanket gate made the route unreachable by
-        // its only caller. See redactSnapshot() in relay.ts for the field-by-field classification.
+        // bookkeeping (ids, types, timestamps, cwd, backend), so a caller on a lowered (chat or
+        // daemon) channel gets that redacted view instead of a blanket 403. See redactSnapshot() in
+        // relay.ts for the field-by-field classification.
         'GET /relay/snapshot': async req => {
             const snap = relaySnapshot()
             return ok(

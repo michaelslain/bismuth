@@ -1,0 +1,76 @@
+// core/src/server/access.ts
+// The one gate in front of every HTTP request and websocket upgrade. It is default-deny: a request
+// is served only when it carries a valid credential, both derived from this boot's owner token
+// (ownerToken.ts):
+//
+//   1. the `X-Bismuth-Token` header, for everything that can send headers;
+//   2. a `sig` query param (urlSignature.ts), for the requests a browser makes without headers:
+//      GET /asset, GET /epub/resource, GET /events and the /terminal, /chat and /ui upgrades. The
+//      signature covers one address, so a page that reads its own URL opens nothing else.
+//
+// `OPTIONS` preflight and `GET /gcal/callback` (Google redirects the browser there; it carries its
+// own state) need no credential. A request whose `Origin` is outside the allow-list, or whose `Host`
+// is not a loopback name, is refused 403 with or without a credential.
+import { createHmac } from 'node:crypto'
+import { tokenMatches } from '../ownerToken'
+import { error, withCors } from '../routes/context'
+import { SIGNATURE_PARAM, signaturePayload } from '../urlSignature'
+
+/** `http(s)://localhost|127.0.0.1|[::1]` on any port, the Tauri webview's origins. */
+const ORIGIN_ALLOWED =
+    /^(https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|tauri:\/\/localhost|https?:\/\/tauri\.localhost)$/
+
+/** A `Host` header naming this machine's loopback, with or without a port. */
+const HOST_ALLOWED = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i
+
+/** The requests a browser makes without headers, which prove themselves with a signature. */
+const SIGNED_PATHS = new Set([
+    '/asset',
+    '/epub/resource',
+    '/events',
+    '/terminal',
+    '/chat',
+    '/ui',
+])
+
+/** True for no `Origin` header (`null` here) or an origin in the allow-list. The header value
+ *  `null` (an opaque origin, such as a sandboxed iframe) is refused. */
+export function allowedOrigin(origin: string | null): boolean {
+    return origin === null || ORIGIN_ALLOWED.test(origin)
+}
+
+/** Which credential a request carries, or undefined. A signature counts only on a GET of one of
+ *  the six header-less requests, for that exact url. */
+export function credentialOf(
+    req: Request,
+    url: URL,
+    token: string,
+): 'token' | 'signature' | undefined {
+    if (!token) return undefined
+    if (tokenMatches(req.headers.get('x-bismuth-token'), token)) return 'token'
+    if (req.method !== 'GET' || !SIGNED_PATHS.has(url.pathname)) return undefined
+    const sig = url.searchParams.get(SIGNATURE_PARAM)
+    if (!sig) return undefined
+    const expected = createHmac('sha256', token)
+        .update(signaturePayload(url))
+        .digest('hex')
+    return tokenMatches(sig, expected) ? 'signature' : undefined
+}
+
+/** The refusal for a request that may not be served, or undefined when it may. A 401 is a missing
+ *  or wrong credential; a 403 is a foreign host or origin. */
+export function refuseAccess(
+    req: Request,
+    url: URL,
+    token: string,
+): Response | undefined {
+    if (!HOST_ALLOWED.test(req.headers.get('host') ?? url.host))
+        return withCors(error('forbidden host', 403), req)
+    if (!allowedOrigin(req.headers.get('origin')))
+        return withCors(error('forbidden origin', 403), req)
+    if (req.method === 'OPTIONS') return undefined
+    if (req.method === 'GET' && url.pathname === '/gcal/callback') return undefined
+    if (!credentialOf(req, url, token))
+        return withCors(error('owner token required', 401), req)
+    return undefined
+}

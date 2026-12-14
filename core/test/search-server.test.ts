@@ -3,6 +3,7 @@ import { createServer } from '../src/server'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeVault, tempDir } from './helpers'
+import { ownerFetch } from './support/ownerFetch'
 
 describe('search + replace endpoints', () => {
     test('POST /search returns ranked grouped results', async () => {
@@ -14,7 +15,7 @@ describe('search + replace endpoints', () => {
         const s = createServer({ vault, memory, port: 0 })
         const base = `http://localhost:${s.port}`
         try {
-            const res = await fetch(`${base}/search`, {
+            const res = await ownerFetch(`${base}/search`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -43,7 +44,7 @@ describe('search + replace endpoints', () => {
         const s = createServer({ vault, memory, port: 0 })
         const base = `http://localhost:${s.port}`
         try {
-            const res = await fetch(`${base}/search`, {
+            const res = await ownerFetch(`${base}/search`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -72,7 +73,7 @@ describe('search + replace endpoints', () => {
         const s = createServer({ vault, memory, port: 0 })
         const base = `http://localhost:${s.port}`
         try {
-            const res = await fetch(`${base}/replace`, {
+            const res = await ownerFetch(`${base}/replace`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

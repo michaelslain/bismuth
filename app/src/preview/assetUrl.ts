@@ -7,11 +7,19 @@
 // (…12.49.07 AM.png), plus ordinary spaces and a `/` folder separator, all of which must
 // survive as query-safe bytes so `resolveAsset` finds the file (an under-encoded `src` 404s →
 // a blank image).
+//
+// With the owner `token` the url carries a `sig` (signedUrl.ts): an `<img>` or `<iframe>` cannot send
+// the token header. Never store a signed url: it is for the element that shows it, now.
+import { signUrl } from '../signedUrl'
 
 /** `${base}/asset?path=<encoded>` — `encodeURIComponent` percent-encodes spaces (`%20`),
  *  U+202F (`%E2%80%AF`), `/` (`%2F`), `&`/`?`/`#` and other reserved chars so the whole
  *  vault-relative path rides in the `path` query param intact. `base` may be an absolute
  *  origin (`http://localhost:62617`) or "" for a same-origin relative URL. */
-export function buildAssetUrl(base: string, target: string): string {
-    return `${base}/asset?path=${encodeURIComponent(target)}`
+export function buildAssetUrl(
+    base: string,
+    target: string,
+    token?: string,
+): string {
+    return signUrl(`${base}/asset?path=${encodeURIComponent(target)}`, token)
 }

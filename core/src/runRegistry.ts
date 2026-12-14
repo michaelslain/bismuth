@@ -28,6 +28,9 @@ export interface RunRecord {
     vault: string
     pid: number
     token?: string
+    /** Live cores on the same vault whose record this one replaced: their port, pid and token stay
+     *  reachable through {@link tokenForPort} while they run. Absent in a record with none. */
+    others?: { port: number; pid: number; token?: string }[]
 }
 
 /** `~/.bismuth/run` — where each running core drops its discovery record. Overridable via
@@ -54,6 +57,15 @@ let cleanupInstalled = false
 /** The live record this core's write replaced: another core already serving the same vault. */
 let replacedRecord: RunRecord | null = null
 
+/** The raw text of `file`, or null when it cannot be read. */
+function readText(file: string): string | null {
+    try {
+        return readFileSync(file, 'utf8')
+    } catch {
+        return null
+    }
+}
+
 /** The record on disk for `vault`, or null when missing or unreadable. */
 function readRunRecordFile(vault: string): RunRecord | null {
     try {
@@ -61,6 +73,22 @@ function readRunRecordFile(vault: string): RunRecord | null {
         return rec && typeof rec.pid === 'number' && typeof rec.port === 'number' ? rec : null
     } catch {
         return null
+    }
+}
+
+/** The record a dead owner leaves to the cores still serving its vault: the first live one in
+ *  `others` takes it over. Null when none is live. */
+function promoteLiveOther(rec: RunRecord): RunRecord | null {
+    const [next, ...rest] = (Array.isArray(rec.others) ? rec.others : []).filter(
+        o => o && typeof o.port === 'number' && typeof o.pid === 'number' && pidAlive(o.pid),
+    )
+    if (!next) return null
+    return {
+        port: next.port,
+        vault: rec.vault,
+        pid: next.pid,
+        token: next.token,
+        ...(rest.length ? { others: rest } : {}),
     }
 }
 
@@ -78,6 +106,21 @@ export function writeRunRecord(rec: RunRecord): void {
         const file = runRecordPath(rec.vault)
         const prior = readRunRecordFile(rec.vault)
         replacedRecord = prior && prior.pid !== rec.pid && pidAlive(prior.pid) ? prior : null
+        const others = [
+            ...(replacedRecord
+                ? [{ port: prior!.port, pid: prior!.pid, token: prior!.token }]
+                : []),
+            ...(Array.isArray(prior?.others) ? prior!.others : []),
+        ].filter(
+            (o, i, all) =>
+                o &&
+                typeof o.port === 'number' &&
+                typeof o.pid === 'number' &&
+                o.pid !== rec.pid &&
+                pidAlive(o.pid) &&
+                all.findIndex(x => x.pid === o.pid) === i,
+        )
+        if (others.length > 0) rec = { ...rec, others }
         // 0600: this record now carries the boot's owner token (ownerToken.ts) — a per-process
         // secret that must not be world-readable. writeFileAtomicSync applies the mode to a fresh
         // tmp file at CREATE time and renames that inode onto `file`, so the mode survives rather
@@ -99,6 +142,23 @@ export function writeRunRecord(rec: RunRecord): void {
     }
 }
 
+/** The owner token of the live core listening on `port`: a record's own, or one of its `others`.
+ *  A dead pid is never returned. Undefined when nothing live matches or the record has no token. */
+export function tokenForPort(port: number): string | undefined {
+    for (const r of readRunRecords()) {
+        if (r.port === port && r.token) return r.token
+        for (const o of Array.isArray(r.others) ? r.others : [])
+            if (o && o.port === port && o.token && typeof o.pid === 'number' && pidAlive(o.pid))
+                return o.token
+    }
+    return undefined
+}
+
+/** Path of the record this core wrote, or undefined before it has written one. */
+export function ownRunRecordPath(): string | undefined {
+    return cleanupVault ? runRecordPath(cleanupVault) : undefined
+}
+
 /**
  * An exiting core's cleanup. The record is removed only when it is still `pid`'s own: a record a
  * newer core wrote since is left alone. When this core had replaced a live core's record
@@ -109,6 +169,7 @@ export function releaseRunRecord(
     pid: number,
     previous: RunRecord | null = null,
 ): void {
+    const text = readText(runRecordPath(vault))
     const current = readRunRecordFile(vault)
     if (current && current.pid !== pid) return
     if (previous && previous.pid !== pid && pidAlive(previous.pid)) {
@@ -123,7 +184,22 @@ export function releaseRunRecord(
             /* fall through to delete our own */
         }
     }
-    if (current) deleteRunRecord(vault)
+    if (current) {
+        const next = promoteLiveOther(current)
+        // A record another core rewrote since the read is newer: it is left as written.
+        if (next && readText(runRecordPath(vault)) !== text) return
+        if (next) {
+            try {
+                writeFileAtomicSync(runRecordPath(vault), JSON.stringify(next, null, 2), {
+                    mode: 0o600,
+                })
+                return
+            } catch {
+                /* fall through to delete */
+            }
+        }
+        deleteRunRecord(vault)
+    }
 }
 
 export function deleteRunRecord(vault: string): void {
@@ -170,8 +246,9 @@ export function readRunRecords(): RunRecord[] {
     for (const n of names) {
         const file = join(dir, n)
         let rec: RunRecord
+        const text = readText(file)
         try {
-            rec = JSON.parse(readFileSync(file, 'utf8')) as RunRecord
+            rec = JSON.parse(text ?? '') as RunRecord
         } catch {
             continue // malformed/unreadable — skip, leave it for a future pass to reconsider
         }
@@ -184,6 +261,18 @@ export function readRunRecords(): RunRecord[] {
             continue // wrong shape — skip without pruning (be conservative about deleting the unknown)
         }
         if (!pidAlive(rec.pid)) {
+            const next = promoteLiveOther(rec)
+            // A record rewritten since the read belongs to a newer core: skip, the next read sees it.
+            if (next && readText(file) !== text) continue
+            if (next) {
+                try {
+                    writeFileAtomicSync(file, JSON.stringify(next, null, 2), { mode: 0o600 })
+                    out.push(next)
+                    continue
+                } catch {
+                    /* fall through to delete */
+                }
+            }
             try {
                 unlinkSync(file)
             } catch {

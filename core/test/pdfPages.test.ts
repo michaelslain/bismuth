@@ -15,6 +15,7 @@ import { createServer } from '../src/server'
 import { createLocalBackend } from '../src/localBackend'
 import { readRunRecords } from '../src/runRegistry'
 import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-pdfpages-run-')
 
@@ -295,7 +296,7 @@ describe('POST /pdf/pages', () => {
         try {
             const token = readRunRecords().find(r => r.vault === vault)?.token ?? ''
             const call = (body: unknown, path = '/pdf/pages', restricted = false) =>
-                fetch(`http://localhost:${server.port}${path}`, {
+                (token && !restricted ? ownerFetch : agentFetch)(`http://localhost:${server.port}${path}`, {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', ...(token && !restricted ? { 'X-Bismuth-Token': token } : {}) },
                     body: JSON.stringify(body),

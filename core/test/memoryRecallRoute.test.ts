@@ -2,12 +2,13 @@ import { test, expect } from 'bun:test'
 import { createServer } from '../src/server'
 import { makeSampleVault } from './helpers'
 import { recallWithin } from '../src/memoryRecall'
+import { ownerFetch } from './support/ownerFetch'
 
 test('POST /memory/recall: browser Origin refused 403, no Origin 200', async () => {
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     const post = (headers: Record<string, string>) =>
-        fetch(`http://localhost:${server.port}/memory/recall`, {
+        ownerFetch(`http://localhost:${server.port}/memory/recall`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...headers },
             body: JSON.stringify({

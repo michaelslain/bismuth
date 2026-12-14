@@ -7,6 +7,7 @@ import { configureVaultEmbed, isSemanticUnavailable } from '../src/vaultEmbed'
 import { configureChatEmbed } from '../src/chatEmbed'
 import { encodeProjectDir } from '@bismuth/memory'
 import { sweepTempDirs, tempDir } from './tempDirs'
+import { agentFetch } from './support/ownerFetch'
 
 afterAll(sweepTempDirs)
 const savedConfig = process.env.CLAUDE_CONFIG_DIR
@@ -66,7 +67,8 @@ async function post(port: number, headers: Record<string, string>, body: object)
 
 async function postRaw(port: number, headers: Record<string, string>, body: object) {
     for (let i = 0; i < 60; i++) {
-        const res = await fetch(`http://127.0.0.1:${port}/search/semantic`, {
+        // every caller here is an agent: no headers is the daemon channel, `chat` lowers to chat
+        const res = await agentFetch(`http://127.0.0.1:${port}/search/semantic`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...headers },
             body: JSON.stringify(body),

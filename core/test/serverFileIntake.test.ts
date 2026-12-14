@@ -4,6 +4,7 @@ import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createServer } from '../src/server'
 import { makeSampleVault, tempDir } from './helpers'
+import { ownerFetch } from './support/ownerFetch'
 
 // Point the chat scratch dir at a throwaway location for this whole file. Without it, both the
 // POST /tmp-file route AND createServer()'s boot-time prune would reach into the real
@@ -53,7 +54,7 @@ test('POST /convert/heic returns JPEG bytes for a real HEIC', async () => {
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     try {
-        const r = await fetch(`http://localhost:${server.port}/convert/heic`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/convert/heic`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
             body: heic! as unknown as BodyInit,
@@ -74,7 +75,7 @@ test('POST /convert/heic rejects non-HEIC bytes with 400, not 500', async () => 
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     try {
-        const r = await fetch(`http://localhost:${server.port}/convert/heic`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/convert/heic`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
             body: new TextEncoder().encode(
@@ -93,7 +94,7 @@ test('POST /tmp-file stages bytes outside the vault and returns the absolute pat
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     try {
-        const r = await fetch(
+        const r = await ownerFetch(
             `http://localhost:${server.port}/tmp-file?name=${encodeURIComponent('report.pdf')}`,
             {
                 method: 'POST',
@@ -123,7 +124,7 @@ test('POST /tmp-file cannot be walked out of the scratch dir by a hostile name',
     const server = createServer({ vault, memory, port: 0 })
     try {
         const hostile = '../../../../../../tmp/bismuth-escaped-marker.txt'
-        const r = await fetch(
+        const r = await ownerFetch(
             `http://localhost:${server.port}/tmp-file?name=${encodeURIComponent(hostile)}`,
             {
                 method: 'POST',
@@ -149,7 +150,7 @@ test('POST /tmp-file requires a name', async () => {
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     try {
-        const r = await fetch(`http://localhost:${server.port}/tmp-file`, {
+        const r = await ownerFetch(`http://localhost:${server.port}/tmp-file`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
             body: new TextEncoder().encode('x') as unknown as BodyInit,

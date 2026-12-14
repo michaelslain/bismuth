@@ -240,8 +240,7 @@ export function resetRelay(): void {
 
 /**
  * Non-owner projection of a snapshot: drops every CONTENT field while preserving every
- * BOOKKEEPING field, so a non-owner caller — `bismuth relay list` runs from a shell and never
- * carries an owner token, see `GET /relay/snapshot` in server.ts — still gets orchestration
+ * BOOKKEEPING field, so a caller on a lowered channel still gets orchestration
  * awareness (which sessions/subagents are alive, their ids/types/timestamps/cwd/backend) without
  * any free text leaving the owner boundary.
  *

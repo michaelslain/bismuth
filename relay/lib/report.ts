@@ -8,6 +8,8 @@
 // per-session via `claude --plugin-dir <relay>` so it isn't even present outside app
 // terminals, but the env gate is a cheap belt-and-suspenders guard.
 
+import { coreHeaders } from './auth.ts'
+
 const BUDGET_MS = 2000
 
 /** Subset of the Claude Code hook stdin payload we consume (see relay-merge-spec). */
@@ -86,9 +88,10 @@ export async function readHookInput(): Promise<HookInput> {
 /** POST to a relay endpoint, best-effort: 2s timeout, all errors swallowed. */
 export async function postRelay(path: string, body: unknown): Promise<void> {
     try {
-        await fetch(`${relayUrl().replace(/\/+$/, '')}${path}`, {
+        const base = relayUrl().replace(/\/+$/, '')
+        await fetch(`${base}${path}`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json', ...coreHeaders(base) },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(BUDGET_MS),
         })

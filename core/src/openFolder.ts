@@ -102,7 +102,7 @@ export interface SpawnOptions {
         env: Record<string, string | undefined>,
     ) => { pid: number; kill: () => void; exited?: Promise<number> }
     /** Injectable readiness probe (tests) — defaults to fetching /version. */
-    probe?: (url: string) => Promise<boolean>
+    probe?: (url: string, token: string) => Promise<boolean>
 }
 
 function defaultSpawn(
@@ -121,9 +121,11 @@ function defaultSpawn(
     return { pid: proc.pid, kill: () => proc.kill(), exited: proc.exited }
 }
 
-async function defaultProbe(url: string): Promise<boolean> {
+export async function defaultProbe(url: string, token: string): Promise<boolean> {
     try {
-        const r = await fetch(`${url}/version`)
+        const r = await fetch(`${url}/version`, {
+            headers: { 'x-bismuth-token': token },
+        })
         return r.ok
     } catch {
         return false
@@ -187,7 +189,7 @@ export async function spawnVaultBackend(
         const deadline = Date.now() + (opts.waitMs ?? 8000)
         let died = false
         while (Date.now() < deadline) {
-            if (await probe(url)) return { url, port, vault, pid: child.pid }
+            if (await probe(url, opts.ownerToken)) return { url, port, vault, pid: child.pid }
             if (exitCode !== null) {
                 died = true
                 lastExit = exitCode

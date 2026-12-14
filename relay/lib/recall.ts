@@ -1,6 +1,7 @@
 // Client for core's POST /memory/recall. Core owns ranking, dedup and settings; the hooks only
 // forward the payload and print what comes back. No in-hook fallback: core unreachable → null.
 import { relayUrl } from './report.ts'
+import { coreHeaders } from './auth.ts'
 
 // Mirrors core/src/memoryRecall.ts (relay must not import core).
 export type RecallMode = 'prompt' | 'tool' | 'session-start' | 'subagent'
@@ -41,12 +42,14 @@ export async function requestRecall(
     timeoutMs: number,
 ): Promise<string | null> {
     try {
+        const base = relayUrl().replace(/\/+$/, '')
         const res = await fetch(
-            `${relayUrl().replace(/\/+$/, '')}/memory/recall`,
+            `${base}/memory/recall`,
             {
                 method: 'POST',
                 headers: {
                     'content-type': 'application/json',
+                    ...coreHeaders(base),
                     // Relay hooks run in the user's own terminal tabs: the chat channel.
                     'x-bismuth-channel': 'chat',
                 },

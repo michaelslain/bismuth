@@ -115,7 +115,7 @@ cd app
 bun run dev:browser
 ```
 
-This starts the backend on port 4321 and Vite on port 1420, and stops both on Ctrl-C. Open `http://localhost:1420/`. It mints one owner token per run and gives it to both halves, so your requests count as the vault's owner. Vite fails immediately if 1420 is taken instead of picking another port.
+This starts the backend on port 4321 and Vite on port 1420, and stops both on Ctrl-C. Open `http://localhost:1420/`. It mints one owner token per run and gives it to both halves, so core serves the app's requests as the vault's owner and refuses any request without it. Vite fails immediately if 1420 is taken instead of picking another port.
 
 ### Run with the native window
 
@@ -235,6 +235,6 @@ The shortcut Cmd+Ctrl+Opt+Shift+R calls `reset_first_run`, which deletes the `in
 
 ## How it works: CORS
 
-Core answers every request with `Access-Control-Allow-Origin: *`, methods `GET,PUT,POST,OPTIONS`, and headers `Content-Type, X-Bismuth-Token`, so Vite on any port and the Tauri webview reach it with no proxy.
+Core answers a request from `localhost`, `127.0.0.1` or `[::1]` on any port, or from the Tauri webview, with that origin in `Access-Control-Allow-Origin`, methods `GET,PUT,POST,OPTIONS`, and headers `Content-Type, X-Bismuth-Token, If-None-Match, Range`, so Vite on any port and the Tauri webview reach it with no proxy. It never answers with `*`, and an origin outside that list gets `403 forbidden origin`; see [Access](../api/http-reference.md#access).
 
 Source: `package.json`, `app/package.json`, `app/scripts/dev.ts`, `app/scripts/devVault.ts`, `app/scripts/tauri.ts`, `app/scripts/signingIdentity.ts`, `app/scripts/build-core-sidecar.ts`, `app/scripts/build-daemon-sidecar.ts`, `app/scripts/build-notifier.ts`, `app/scripts/build-service.ts`, `app/scripts/build-vision.ts`, `app/scripts/stubHelper.ts`, `app/scripts/bundle-relay.ts`, `app/scripts/buildUtils.ts`, `app/scripts/postbuild-clean.ts`, `app/vite.config.ts`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Entitlements.plist`, `app/src-tauri/src/lib.rs`, `app/src/index.tsx`, `app/src/api.ts`, `app/src/intro/introSlides.ts`, `app/src/intro/VaultIntro.tsx`, `app/src/intro/MorphOverlay.tsx`, `app/src/intro/morph/snapshotSlide.ts`, `app/src/intro/morph/morphPlan.ts`, `app/src/intro/morph/morphFrame.ts`, `app/src/intro/firstRunHandoff.ts`, `app/src/chat/chatSessions.ts`, `app/src/storageKeys.ts`, `core/src/server.ts`, `core/src/server/cli.ts`, `core/src/ownerWatch.ts`, `core/src/embedWorker.ts`, `core/src/routes/context.ts`, `core/src/bismuthInstall.ts`, `core/src/daemonInstall.ts`, `cli/src/commands/install.ts`

@@ -10,7 +10,7 @@ import { backoffDelay } from './debounce'
 import { settings } from './settings'
 import { resolveAppearance } from './themes'
 import { customThemeOverrides } from './customThemes'
-import { api, wsBase } from './api'
+import { api, socketUrl } from './api'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
 import { ensureContrast } from './terminalAnsi'
 import { terminalLineHeight } from './terminalMetrics'
@@ -818,7 +818,9 @@ export function TerminalTab(props: {
         const termIdParam = encodeURIComponent(props.id)
         const connectWs = () => {
             ws = new WebSocket(
-                `${wsBase()}/terminal?cols=${term!.cols}&rows=${term!.rows}&termId=${termIdParam}`,
+                socketUrl(
+                    `/terminal?cols=${term!.cols}&rows=${term!.rows}&termId=${termIdParam}`,
+                ),
             )
             ws.binaryType = 'arraybuffer'
 

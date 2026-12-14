@@ -79,7 +79,7 @@ A non-2xx reply fails with `<METHOD> <path> → <status>: <message>`, using the 
 A server command presents itself as the vault owner when it can. It attaches an `X-Bismuth-Token` header holding the running core's per-boot secret, read from the core's run record in `~/.bismuth/run` (mode `0600`).
 
 The token attaches only when the target host is loopback (`localhost`, `127.0.0.1`, `::1`) and a run record with the same port carries a token.
-In every other case the CLI sends no header, and the server answers as it would to a plain `curl`: owner-only routes return `403` and `relay list` returns the redacted snapshot.
+In every other case the CLI sends no header, the server refuses the request with `401`, and the CLI prints `the running Bismuth refused the request because the CLI could not find its token — restart Bismuth, or run this command as the same user that started it`.
 
 Attaching the token does not check who is asking. The line between a person's shell and a Bismuth-spawned agent is the `BISMUTH_AGENT_CHANNEL` variable plus an OS-sandbox deny-read on the run record, covered in [visibility](../vault/visibility.md).
 
@@ -280,7 +280,7 @@ The row form activates when both `--file` and `--index` are present. The three f
 
 ## chat
 
-Reads, hides and deletes the owner's chat history (terminal and in-app sessions). The routes are owner-only, so these commands rely on the [owner token](#understand-owner-identity-on-server-commands) and need a running server. A plain `curl` gets `403`.
+Reads, hides and deletes the owner's chat history (terminal and in-app sessions). The routes are owner-only, so these commands rely on the [owner token](#understand-owner-identity-on-server-commands) and need a running server. A request without the token gets `401`, and one lowered to the `chat` or `daemon` channel gets `403`.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
@@ -863,7 +863,7 @@ A command with an MCP twin declares its arguments in `args` (`CommandArgs` in `c
 `cli/test/mcpArgParity.test.ts` scans the source of `run` (`cli/test/commandArgScan.ts`) and fails when the body reads a flag the declaration omits, declares a flag the body never reads, or hands `args` to a helper that `ARG_HELPERS` does not list.
 `cli/src/baseResolve.ts` resolves an extensionless base path for `base`, `row`, `calendar` and `card review --file`.
 The visibility gate in `core/src/visibilityCliGate.ts` runs once in `index.ts` before any command, so no invocation skips it.
-Server commands share `cli/src/http.ts`: `resolveCore` picks the address and `call` attaches the owner token and turns failures into messages.
+Server commands share `cli/src/http.ts`: `resolveCore` picks the address and `call` attaches the owner token and turns failures into messages, a `401` into the refusal sentence under [owner identity](#understand-owner-identity-on-server-commands).
 The run registry is `core/src/runRegistry.ts`; a core that exits removes only a record naming its own pid, and restores the record of a live core it had replaced for the same vault.
 `history` parses each session log with `memory/src/sessionHistory.ts`, which reuses the turn folding in `memory/src/transcript.ts`.
 `image describe` calls `describeImage` in `core/src/imageDescribe.ts`, which sends the bytes to Haiku through the Agent SDK and records a content hash in `describedHash`.

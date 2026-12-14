@@ -9,13 +9,14 @@ import { sweepTempDirs, tempDir } from './tempDirs'
 afterAll(sweepTempDirs)
 
 function startMockRelay() {
-    const requests: { path: string; body: any }[] = []
+    const requests: { path: string; body: any; token: string | null }[] = []
     const server = Bun.serve({
         port: 0,
         async fetch(req) {
             requests.push({
                 path: new URL(req.url).pathname,
                 body: await req.json().catch(() => undefined),
+                token: req.headers.get('x-bismuth-token'),
             })
             return new Response('{}')
         },
@@ -44,6 +45,7 @@ test('registerSession posts session, terminal and cwd', async () => {
             {
                 path: '/relay/session',
                 body: { sessionId: 's1', terminalId: 't1', cwd: '/x' },
+                token: null,
             },
         ])
     } finally {
@@ -86,7 +88,7 @@ test('hook posts the payload and exits 0 inside a terminal', async () => {
         )
         expect(code).toBe(0)
         expect(m.requests).toEqual([
-            { path: '/relay/session', body: { sessionId: 'sess', terminalId: 'tab9', cwd: '/w' } },
+            { path: '/relay/session', body: { sessionId: 'sess', terminalId: 'tab9', cwd: '/w' }, token: null },
         ])
     } finally {
         m.server.stop(true)
@@ -102,6 +104,22 @@ test('hook is a no-op (exit 0, no post) without CLAUDE_TERMINAL_ID', async () =>
         )
         expect(code).toBe(0)
         expect(m.requests).toHaveLength(0)
+    } finally {
+        m.server.stop(true)
+    }
+})
+
+test('hook sends the token the run record holds for the relay port', async () => {
+    const m = startMockRelay()
+    try {
+        const rec = join(tempDir('bismuth-relay-hook-rec-'), 'rec.json')
+        writeFileSync(rec, JSON.stringify({ port: m.server.port, vault: '/v', pid: 1, token: 'tok-1' }))
+        const code = await runHook(
+            { CLAUDE_TERMINAL_ID: 'tab9', CLAUDE_RELAY_URL: m.url, BISMUTH_RUN_RECORD: rec },
+            JSON.stringify({ session_id: 'sess', cwd: '/w' }),
+        )
+        expect(code).toBe(0)
+        expect(m.requests.map(r => r.token)).toEqual(['tok-1'])
     } finally {
         m.server.stop(true)
     }

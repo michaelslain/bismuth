@@ -55,7 +55,7 @@ import {
     Switch,
     untrack,
 } from 'solid-js'
-import { api, apiBase } from './api'
+import { api, apiBase, ownerToken } from './api'
 import type { NoteCandidate } from './editor/wikilink'
 import { previewKind, type PreviewKind } from './preview/previewKind'
 import { buildAssetUrl } from './preview/assetUrl'
@@ -296,7 +296,7 @@ export function PreviewView(props: {
     // `src` for the image <img>: GET /asset, resolved filename-first by the backend. Built
     // through the pure, unit-tested `buildAssetUrl` so the space/U+202F/`/` encoding that lets
     // macOS-screenshot filenames load can never silently regress.
-    const assetUrl = () => buildAssetUrl(apiBase(), path())
+    const assetUrl = () => buildAssetUrl(apiBase(), path(), ownerToken())
     const imgSrc = () => (props.imageSrc ? props.imageSrc() : assetUrl())
     const inkable = () => kind() === 'image' || kind() === 'pdf'
     // The bar's open-in-default-app / reveal buttons: real Tauri, or a story

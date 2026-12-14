@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createServer } from '../src/server'
 import { isOwnerWriteArea, normalizeVaultRel } from '../src/writeGate'
 import { makeVault } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 const TOKEN = 'file-write-gate-token'
 const prevToken = process.env.BISMUTH_OWNER_TOKEN
@@ -53,12 +54,22 @@ function withServer(
         const vault = makeVault(files)
         prep?.(vault)
         const server = createServer({ vault, port: 0 })
-        const put: Put = (body, headers = {}) =>
-            fetch(`http://localhost:${server.port}/file`, {
+        // The owner sends its token; every other caller is an agent on its own channel.
+        const put: Put = (body, headers = {}) => {
+            const url = `http://localhost:${server.port}/file`
+            const init = {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json', ...headers },
                 body: JSON.stringify(body),
-            })
+            }
+            return 'X-Bismuth-Token' in headers
+                ? ownerFetch(url, init)
+                : agentFetch(
+                      url,
+                      init,
+                      headers['X-Bismuth-Channel'] === 'chat' ? 'chat' : 'daemon',
+                  )
+        }
         try {
             await run(vault, put)
         } finally {
@@ -155,7 +166,7 @@ describe('PUT /file by channel', () => {
 test('core listens on loopback only', async () => {
     const server = createServer({ vault: makeVault({ 'a.md': 'a' }), port: 0 })
     try {
-        const ok = await fetch(`http://127.0.0.1:${server.port}/version`)
+        const ok = await ownerFetch(`http://127.0.0.1:${server.port}/version`)
         expect(ok.status).toBe(200)
         const lan = Object.values(networkInterfaces())
             .flat()

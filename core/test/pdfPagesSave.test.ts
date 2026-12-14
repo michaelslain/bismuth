@@ -16,6 +16,7 @@ import { readTranscript, writeTranscriptPage } from '../src/transcript'
 import { createLocalBackend } from '../src/localBackend'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
+import { ownerFetch } from './support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-pagessave-run-')
 
@@ -301,7 +302,7 @@ describe('a save running', () => {
         const server = createServer({ vault, port: 0 })
         try {
             const put = (contents: string) =>
-                fetch(`http://localhost:${server.port}/file`, { method: 'PUT', body: JSON.stringify({ path: 'p.pdf.draw', contents, baseText: ink([1, 2, 3]) }) })
+                ownerFetch(`http://localhost:${server.port}/file`, { method: 'PUT', body: JSON.stringify({ path: 'p.pdf.draw', contents, baseText: ink([1, 2, 3]) }) })
             let late: Promise<Response> | undefined
             setFileAccess({
                 ...real,

@@ -4,6 +4,7 @@ import { readMcpRegisterWith } from '../settings'
 import { ensureBismuthInstalled } from '../bismuthInstall'
 import { bootDoctor } from '../doctor/routes'
 import { startOwnerWatchdog } from '../ownerWatch'
+import { takeOwnerTokenFromEnv } from '../ownerToken'
 import type { CoreConfig } from '../server'
 import { cliArg } from './cliArg'
 
@@ -11,6 +12,8 @@ import { cliArg } from './cliArg'
 export function runStandalone(
     createServer: (cfg: CoreConfig) => { port: number | undefined },
 ): void {
+    // First, before anything is spawned: the token must not reach a shell, agent or tool that core starts.
+    const ownerToken = takeOwnerTokenFromEnv()
     const vault = cliArg('vault') ?? process.env.BISMUTH_VAULT
     const memory = cliArg('memory') ?? process.env.BISMUTH_MEMORY
     if (!vault || !memory) {
@@ -24,6 +27,7 @@ export function runStandalone(
         vault,
         memory,
         port: portArg ? Number(portArg) : 4321,
+        ownerToken,
     })
     console.log(`core listening on http://localhost:${s.port}`)
 

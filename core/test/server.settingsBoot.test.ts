@@ -3,6 +3,7 @@ import { stringify } from 'yaml'
 import { createServer } from '../src/server'
 import { DEFAULTS } from '../src/schema/settingsSchema'
 import { makeVault, tempDir } from './helpers'
+import { ownerTokenForPort } from './support/ownerFetch'
 
 process.env.BISMUTH_DAEMON_DIR = tempDir('bismuth-setboot-machine-')
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-setboot-run-')
@@ -23,7 +24,9 @@ test('the first GET /settings waits for the boot reconcile, so a legacy dump pin
     try {
         // in-process, in the same tick as boot: the reconcile cannot have finished yet
         const res = await server.fetch(
-            new Request(`http://localhost:${server.port}/settings`),
+            new Request(`http://localhost:${server.port}/settings`, {
+                headers: { 'X-Bismuth-Token': ownerTokenForPort(server.port!) },
+            }),
         )
         const body = (await res.json()) as any
         expect(body.appearance.tokens).toEqual({})

@@ -290,7 +290,8 @@ async function startCore(port: number, vault: string) {
     )
     for (let i = 0; i < 150; i++) {
         try {
-            if ((await fetch(`http://localhost:${port}/version`)).ok) break
+            // core refuses a request without its token (401): any answer means it is up
+            if ((await fetch(`http://localhost:${port}/version`)).status > 0) break
         } catch {}
         await Bun.sleep(100)
     }

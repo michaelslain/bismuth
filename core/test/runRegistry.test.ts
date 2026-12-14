@@ -19,6 +19,7 @@ import {
     resolveRunRegistryBase,
     runKey,
     runRecordPath,
+    tokenForPort,
 } from '../src/runRegistry'
 
 // A pid that's essentially guaranteed to be free (mirrors core/test/daemon.test.ts's convention).
@@ -317,4 +318,113 @@ test('an exiting core whose predecessor is dead removes its own record', () => {
     writeRunRecord({ port: 2222, vault, pid: process.pid })
     releaseRunRecord(vault, process.pid, { port: 1111, vault, pid: DEAD_PID })
     expect(readRunRecords().some(r => r.vault === vault)).toBe(false)
+})
+
+test('a second core on the vault keeps the first one\'s port and token in others', () => {
+    const vault = '/vaults/shared-4'
+    const sleeper = Bun.spawn(['sleep', '30'])
+    try {
+        writeFileSync(
+            runRecordPath(vault),
+            JSON.stringify({ port: 1111, vault, pid: sleeper.pid, token: 'first' }),
+        )
+        writeRunRecord({ port: 2222, vault, pid: process.pid, token: 'second' })
+        const rec = JSON.parse(readFileSync(runRecordPath(vault), 'utf8'))
+        expect(rec.others).toEqual([{ port: 1111, pid: sleeper.pid, token: 'first' }])
+        expect(statSync(runRecordPath(vault)).mode & 0o777).toBe(0o600)
+        expect(tokenForPort(2222)).toBe('second')
+        expect(tokenForPort(1111)).toBe('first')
+        expect(tokenForPort(3333)).toBeUndefined()
+    } finally {
+        sleeper.kill()
+    }
+})
+
+test('tokenForPort never returns a dead core\'s token', () => {
+    const vault = '/vaults/shared-5'
+    writeFileSync(
+        runRecordPath(vault),
+        JSON.stringify({
+            port: 2222,
+            vault,
+            pid: process.pid,
+            token: 'live',
+            others: [{ port: 1111, pid: DEAD_PID, token: 'dead' }],
+        }),
+    )
+    expect(tokenForPort(2222)).toBe('live')
+    expect(tokenForPort(1111)).toBeUndefined()
+})
+
+test('a record without others still parses and a dead predecessor is not kept', () => {
+    const vault = '/vaults/shared-6'
+    writeFileSync(
+        runRecordPath(vault),
+        JSON.stringify({ port: 1111, vault, pid: DEAD_PID, token: 'dead' }),
+    )
+    writeRunRecord({ port: 2222, vault, pid: process.pid, token: 'live' })
+    const rec = JSON.parse(readFileSync(runRecordPath(vault), 'utf8'))
+    expect(rec.others).toBeUndefined()
+    expect(readRunRecords().find(r => r.vault === vault)?.token).toBe('live')
+})
+
+test('a dead main pid with a live core in others keeps the record for that core', () => {
+    const vault = '/vaults/shared-7'
+    const sleeper = Bun.spawn(['sleep', '30'])
+    try {
+        writeFileSync(
+            runRecordPath(vault),
+            JSON.stringify({
+                port: 2222,
+                vault,
+                pid: DEAD_PID,
+                token: 'dead',
+                others: [{ port: 1111, pid: sleeper.pid, token: 'first' }],
+            }),
+        )
+        expect(readRunRecords().find(r => r.vault === vault)?.port).toBe(1111)
+        expect(statSync(runRecordPath(vault)).mode & 0o777).toBe(0o600)
+        expect(tokenForPort(1111)).toBe('first')
+        expect(tokenForPort(2222)).toBeUndefined()
+    } finally {
+        sleeper.kill()
+    }
+})
+
+test('an exiting core with a dead predecessor leaves the live core in others', () => {
+    const vault = '/vaults/shared-8'
+    const sleeper = Bun.spawn(['sleep', '30'])
+    try {
+        writeFileSync(
+            runRecordPath(vault),
+            JSON.stringify({
+                port: 2222,
+                vault,
+                pid: process.pid,
+                token: 'mine',
+                others: [{ port: 1111, pid: sleeper.pid, token: 'first' }],
+            }),
+        )
+        releaseRunRecord(vault, process.pid, { port: 3333, vault, pid: DEAD_PID })
+        const rec = JSON.parse(readFileSync(runRecordPath(vault), 'utf8'))
+        expect(rec).toEqual({ port: 1111, vault, pid: sleeper.pid, token: 'first' })
+        expect(tokenForPort(1111)).toBe('first')
+    } finally {
+        sleeper.kill()
+    }
+})
+
+test('a record whose owner and others are all dead is removed', () => {
+    const vault = '/vaults/shared-9'
+    writeFileSync(
+        runRecordPath(vault),
+        JSON.stringify({
+            port: 2222,
+            vault,
+            pid: DEAD_PID,
+            others: [{ port: 1111, pid: DEAD_PID - 1, token: 'dead' }],
+        }),
+    )
+    expect(readRunRecords().some(r => r.vault === vault)).toBe(false)
+    expect(readdirSync(dir).length).toBe(0)
 })

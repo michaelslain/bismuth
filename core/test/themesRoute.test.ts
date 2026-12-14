@@ -5,6 +5,7 @@ import { makeVault } from './helpers'
 import { WATCH_TEST_TIMEOUT_MS } from './support/vaultEvents'
 import { THEMES } from '../src/theme/tokens'
 import { themeTemplate } from '../src/theme/customTheme'
+import { ownerFetch } from './support/ownerFetch'
 
 const dusk = themeTemplate({ label: 'Dusk', extends: 'ink', tokens: { accent: THEMES.ink.accent } })
 
@@ -21,7 +22,7 @@ test('GET /themes lists a valid and an invalid theme', async () => {
     await withServer(
         { '.themes/dusk.yaml': dusk, '.themes/bad.yaml': "label: Bad\ntokens:\n  accent: 'purple-ish'\n" },
         async base => {
-            const feed = (await (await fetch(`${base}/themes`)).json()) as {
+            const feed = (await (await ownerFetch(`${base}/themes`)).json()) as {
                 themes: { name: string; label: string; tokens: Record<string, unknown>; colors: Record<string, unknown>; extends: string }[]
                 invalid: { name: string; diagnostics: { field: string }[] }[]
             }
@@ -40,7 +41,7 @@ test('appearance.theme naming a valid custom theme round-trips through GET /sett
     await withServer(
         { '.themes/dusk.yaml': dusk, '.settings': 'appearance:\n  theme: dusk\n' },
         async base => {
-            const s = (await (await fetch(`${base}/settings`)).json()) as { appearance: { theme: string } }
+            const s = (await (await ownerFetch(`${base}/settings`)).json()) as { appearance: { theme: string } }
             expect(s.appearance.theme).toBe('dusk')
         },
     )
@@ -50,7 +51,7 @@ test('appearance.theme naming an invalid custom theme falls back to ink', async 
     await withServer(
         { '.themes/bad.yaml': 'extends: nope\n', '.settings': 'appearance:\n  theme: bad\n' },
         async base => {
-            const s = (await (await fetch(`${base}/settings`)).json()) as { appearance: { theme: string } }
+            const s = (await (await ownerFetch(`${base}/settings`)).json()) as { appearance: { theme: string } }
             expect(s.appearance.theme).toBe('ink')
         },
     )
@@ -59,7 +60,7 @@ test('appearance.theme naming an invalid custom theme falls back to ink', async 
 test('GET /tree lists .themes yaml files, and a theme written after boot appears', async () => {
     await withServer({ '.themes/dusk.yaml': dusk }, async base => {
         const paths = async () =>
-            ((await (await fetch(`${base}/tree`)).json()) as { path: string }[]).map(e => e.path)
+            ((await (await ownerFetch(`${base}/tree`)).json()) as { path: string }[]).map(e => e.path)
         expect(await paths()).toEqual(expect.arrayContaining(['.themes', '.themes/dusk.yaml']))
     })
 })
@@ -69,7 +70,7 @@ test('a theme created while the server runs dirties the tree', async () => {
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        await fetch(`${base}/tree`) // warm the tree cache
+        await ownerFetch(`${base}/tree`) // warm the tree cache
         await Bun.sleep(300)
         await Bun.write(`${vault}/.themes/late.yaml`, themeTemplate({ label: 'Late', extends: 'ink' }))
         // The tree goes dirty once the watcher delivers the write, which a busy FSEvents can hold
@@ -78,7 +79,7 @@ test('a theme created while the server runs dirties the tree', async () => {
         let seen = false
         while (!seen && Date.now() < deadline) {
             await Bun.sleep(200)
-            const tree = (await (await fetch(`${base}/tree`)).json()) as { path: string }[]
+            const tree = (await (await ownerFetch(`${base}/tree`)).json()) as { path: string }[]
             seen = tree.some(e => e.path === '.themes/late.yaml')
         }
         expect(seen).toBe(true)

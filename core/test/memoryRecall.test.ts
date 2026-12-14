@@ -15,6 +15,7 @@ import { createServer } from '../src/server'
 import { makeSampleVault } from './helpers'
 import { agentPrompts } from '@bismuth/memory'
 import type { MemoryNote } from '@bismuth/memory'
+import { ownerFetch } from './support/ownerFetch'
 
 afterAll(sweepTempDirs)
 
@@ -194,7 +195,7 @@ test('POST /memory/recall: malformed body 400, valid body 200 JSON', async () =>
     writeFileSync(join(vault, '.settings'), 'daemon:\n  recall:\n    enabled: true\n')
     const server = createServer({ vault, memory, port: 0 })
     const post = (body: unknown) =>
-        fetch(`http://localhost:${server.port}/memory/recall`, {
+        ownerFetch(`http://localhost:${server.port}/memory/recall`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: typeof body === 'string' ? body : JSON.stringify(body),

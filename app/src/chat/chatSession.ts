@@ -47,7 +47,7 @@ import {
     transcriptAfterHistory,
 } from './chatReconnect'
 import { applySubagentFrame, subagentsFromHistory } from './chatSubagents'
-import { api, wsBase } from '../api'
+import { api, socketUrl } from '../api'
 import { flushEditorByPath } from '../editorRegistry'
 import {
     applyChatFrame,
@@ -1000,7 +1000,9 @@ export function createChatSession(
         const isReconnect = reconnectAttempt > 0
         const rebind = isReconnect ? '&rebind=1' : ''
         ws = new WebSocket(
-            `${wsBase()}/chat?chatId=${encodeURIComponent(activeChatId())}${rebind}`,
+            socketUrl(
+                `/chat?chatId=${encodeURIComponent(activeChatId())}${rebind}`,
+            ),
         )
         ws.onopen = () => {
             reconnectAttempt = 0

@@ -86,6 +86,19 @@ export const apiBase = (): string => transport.base()
  *  `__BISMUTH_API__` and `?api=` are only known at runtime. */
 export const wsBase = (): string => apiBase().replace(/^http/, 'ws')
 
+/** A websocket url on this backend, signed (a browser socket cannot send the token header).
+ *  `pathAndQuery` is complete (`/chat?chatId=…&rebind=…`): the signature covers every param, so it
+ *  is added last, at connect time. */
+export const socketUrl = (pathAndQuery: string): string =>
+    signUrl(`${wsBase()}${pathAndQuery}`, OWNER_TOKEN)
+
+/** This window's owner token, for the places that build a signed url themselves (`buildAssetUrl`).
+ *  It never goes into a url as is: only `signUrl`'s signature does. */
+export const ownerToken = (): string | undefined => OWNER_TOKEN
+
+const epubResourcePath = (base: string, path: string, entry: string): string =>
+    `${base}/epub/resource?path=${encodeURIComponent(path)}&entry=${encodeURIComponent(entry)}`
+
 // Owner token (see core/src/ownerToken.ts): identifies THIS window as the vault's own app/editor
 // — not an agent process — so core's content routes (GET /file, POST /search, …) keep serving
 // everything unfiltered, exactly as before that gate existed. Resolved the same way as `BASE`
@@ -112,6 +125,8 @@ const OWNER_TOKEN = resolveOwnerToken(
         .__BISMUTH_OWNER_TOKEN__,
 )
 
+import { buildAssetUrl } from './preview/assetUrl'
+import { signUrl } from './signedUrl'
 import type { UiWindowInfo } from '../../core/src/uiControl'
 import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
@@ -474,8 +489,10 @@ export function httpTransport(base: string): Transport {
             return path
         },
         assetUrl: (target: string) =>
-            `${base}/asset?path=${encodeURIComponent(target)}`,
-        eventsUrl: () => `${base}/events`,
+            buildAssetUrl(base, target, OWNER_TOKEN),
+        eventsUrl: () => signUrl(`${base}/events`, OWNER_TOKEN),
+        epubResourceUrl: (path: string, entry: string) =>
+            signUrl(epubResourcePath(base, path, entry), OWNER_TOKEN),
         base: () => base,
     }
 }
@@ -724,7 +741,7 @@ export const api = {
     /** `src`-able URL of one entry (an image) inside an epub, built like the other GET urls. */
     epubResourceUrl: (path: string, entry: string): string =>
         transport.epubResourceUrl?.(path, entry) ??
-        `${transport.base()}/epub/resource?path=${encodeURIComponent(path)}&entry=${encodeURIComponent(entry)}`,
+        signUrl(epubResourcePath(transport.base(), path, entry), OWNER_TOKEN),
     /** The transcript a page file's companion note holds. */
     storedTranscript: (file: string) =>
         getJson<{ engine?: TranscriptEngine; at?: string; pages: PageText[] }>(
