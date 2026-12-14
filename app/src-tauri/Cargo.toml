@@ -26,6 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-shell = "2"
+getrandom = "0.3"
 
 # macOS-only: set the per-vault dock icon at startup (NSApplication.setApplicationIconImage),
 # lift the WKWebView 60fps rAF cap, and print export documents to PDF through an off-screen
