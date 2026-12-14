@@ -135,11 +135,19 @@ The pre-commit gate (`bun run gate`) checks nothing on a merged tip with nothing
 ## Wait for another test run
 
 A gate, `bun run test:fast` and `bun run gate:tree` take a machine-wide test lock and wait while another run holds it.
-Parallel suites from several checkouts make the watcher tests time out, so only one suite runs at a time; a single `bun test <file>` takes no lock.
-While waiting, the gate prints `[test lock] waiting` and the holder's owner line every 30 seconds.
+Parallel suites from several checkouts make the watcher tests time out, and two suites side by side each take so much longer that they finish no sooner on average, so only one suite runs at a time; a single `bun test <file>` takes no lock.
+Runs take the lock in the order they asked for it.
+While waiting, the gate prints `[test lock] waiting`, the holder's owner line and how many runs are ahead, every 30 seconds.
+
+A run still going after 15 minutes is stuck: it is stopped, fails, and frees the lock for the next run.
+Only time the machine is awake counts, so closing the laptop does not fail a healthy run.
+The failure ends with a `[test run hung]` line naming a log with the run's processes, a stack sample of the busiest one and the output so far.
+Nothing reruns it for you.
+On a machine where a healthy run needs longer, set `BISMUTH_TEST_HANG_MINUTES`.
 
 The lock is the directory `.claude/coord/test.lock` in the main checkout, shared by every worktree; its `owner` file names the holder and, as `at=`, when it took the lock in epoch milliseconds.
-A run waiting for the lock writes `test.lock.waiting/<pid>` beside it, removed once it takes the lock or exits.
+Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line.
+A run ahead in line that leaves a free lock alone for a few seconds, such as a suspended process, is passed over.
 Each release appends a JSON line to `.claude/coord/test-lock-history.jsonl` with the label, the checkout, and how long the run held the lock and waited for it; tools read the holder, the waiters and that history to estimate when the lock frees up.
 A lock whose holder process has exited is taken over.
 A lock made by hand (`mkdir` of the directory, with no `pid=` in its owner line) is waited on until it is removed or an hour old; a session holding one runs its gates with `BISMUTH_TEST_LOCK_HELD=1`, or they wait on its own lock.
@@ -413,6 +421,7 @@ Path literals and paths built from `import.meta.dir` are read from the file with
 The parallel phase passes `--timings` with the per-file durations of earlier runs (`.git/bismuth-gate/timings.json`, refreshed by `--update-timings`), so Bun starts the slowest files first.
 A selection is passed as `./`-prefixed paths, because a bare path is a substring match.
 `scripts/passCache.ts` reads and writes the pass records (`isGreen`, `recordPass`), and `scripts/testLock.ts` holds the test lock (`acquireTestLock`).
+`runPhases` in `scripts/fastTests.ts` gives each run the deadline `HANG_MS` from `scripts/testHang.ts`, which counts awake time (`awakeDeadline`), saves the log under `.git/bismuth-gate/hangs/`, and kills only the stuck run's own process tree (`stopHungRun`).
 
 The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `cli/test/cliHarness.ts`, because Bun runs files in parallel but the tests inside one file one at a time.
 
@@ -421,4 +430,4 @@ The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `c
 `.githooks/pre-push` runs `scripts/check-docs.ts --pre-push`, which checks relative `.md` links, `page.md#heading` anchors, the history-word lint, the `bun run` scripts CLAUDE.md cites, and workspace parity, then warns when source changed without docs.
 Run `bun run scripts/check-docs.ts` by hand to check a docs change.
 
-Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/stdioStreams.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`
+Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/testHang.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/stdioStreams.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`
