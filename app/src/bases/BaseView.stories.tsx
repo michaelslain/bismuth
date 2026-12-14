@@ -457,6 +457,25 @@ function crumbGap(): number {
     return px
 }
 
+/** Cram, shuffle, cards, then the host's gear and source: one row of icons, centre to centre at one
+ *  pitch whichever of them is a toggle, a command, on or off. */
+function expectEvenIconRow(canvasElement: HTMLElement): void {
+    const icons = [
+        ...canvasElement.querySelectorAll<HTMLElement>(
+            '[data-testid="vb-actions"] button',
+        ),
+    ]
+        .filter(isLaidOut)
+        .map(button => button.querySelector('svg') as SVGElement)
+    expect(icons.length).toBeGreaterThanOrEqual(4)
+    const centres = icons.map(el => {
+        const r = el.getBoundingClientRect()
+        return r.left + r.width / 2
+    })
+    const pitches = centres.slice(1).map((c, i) => c - centres[i])
+    expect(Math.max(...pitches) - Math.min(...pitches)).toBeLessThan(1)
+}
+
 /** Full width — every control the flashcards bar contributes is present at once, none collapsed,
  *  and a mid-session progress rule with real width (a fresh deck's is legitimately 0%, which would
  *  make "the rule renders" indistinguishable from "the rule is missing"). */
@@ -475,8 +494,12 @@ export const Flashcards: Story = {
     play: async ({ canvasElement }) => {
         await expectOneBar(canvasElement)
         const canvas = within(canvasElement)
-        expect(isLaidOut(canvas.getByText('cards'))).toBe(true)
-        expect(isLaidOut(canvas.getByText('cram'))).toBe(true)
+        // Icons only, even with room to spare: no word on the bar, the name on the button.
+        for (const name of ['cram', 'shuffle', 'cards']) {
+            expect(canvas.queryByText(name)).toBeNull()
+            expect(isLaidOut(canvas.getByLabelText(name))).toBe(true)
+        }
+        expectEvenIconRow(canvasElement)
         // The tally at full length, not its abbreviation.
         expect(isLaidOut(canvas.getByText('HARD'))).toBe(true)
         expect(isLaidOut(canvas.getByText('H'))).toBe(false)
@@ -522,8 +545,8 @@ export const Flashcards: Story = {
  *  hardcoded — the wrapper is the only place a width can be set.
  *
  *  502px pane = 466px content box (the bar's `padding: 0 18px` is outside the query), which sits
- *  between the ladder's late-words tier (480) and its drop-1 tier (465): cram and cards are down to
- *  their icons, the tally is abbreviated, and `data-bar-drop="1"` has NOT fired yet. That last part
+ *  between the ladder's late-words tier (480) and its drop-1 tier (465): the
+ *  tally is abbreviated, and `data-bar-drop="1"` has NOT fired yet. That last part
  *  is the half of the pair that makes the next story mean something — and this is also the exact
  *  width at which the un-abbreviated tally fused the two groups together. */
 export const FlashcardsTight: Story = {
@@ -557,9 +580,7 @@ export const FlashcardsTight: Story = {
         // Abbreviated, not whole: the swap tier (640) fired, the drop tier (465) did not.
         expect(isLaidOut(canvas.getByText('HARD'))).toBe(false)
         expect(isLaidOut(canvas.getByText('H'))).toBe(true)
-        // Late words are gone at 480 — CRAM's own label, not the whole control.
-        expect(isLaidOut(canvas.getByText('cram'))).toBe(false)
-        // The word is gone and the control is the bare IconButton twin: cram off = `unselected`.
+        // The same bare icons as the wide bar: cram off = `unselected`.
         const cramIcon = canvas.getByLabelText('cram')
         expect(isLaidOut(cramIcon)).toBe(true)
         expect(cramIcon.getAttribute('aria-pressed')).toBe('false')
@@ -569,9 +590,8 @@ export const FlashcardsTight: Story = {
     },
 }
 
-/** CRAM ON, TIGHT. The same 502px pane as FlashcardsTight (466px content box, under the 480px late
- *  tier) with a session whose cram flag is on: the cram twin (ui/BarTwin.tsx) is its bare `[⚡]`
- *  icon half, bracketed because it is ON, and the worded half is gone. Asserts the icon brackets
+/** CRAM ON, TIGHT. The same 502px pane as FlashcardsTight with a session whose cram flag is on: the
+ *  icon is bracketed, `[⚡]`, because it is ON. Asserts the icon brackets
  *  are drawn (the aria-hidden spans from ui/IconBrackets.tsx, not pseudo-elements) and the
  *  pressed state is true — an off cram would draw none. */
 const CRAM_PATH = 'decks/vocab-cram.md'
@@ -588,20 +608,20 @@ export const FlashcardsCramOnTight: Story = {
     play: async ({ canvasElement }) => {
         await expectOneBar(canvasElement)
         const canvas = within(canvasElement)
-        expect(isLaidOut(canvas.getByText('cram'))).toBe(false)
         const cramIcon = canvas.getByLabelText('cram')
         expect(isLaidOut(cramIcon)).toBe(true)
         expect(cramIcon.getAttribute('aria-pressed')).toBe('true')
-        expect(cramIcon.getAttribute('data-bar-twin-half')).toBe('icon')
         const brackets = [
             ...cramIcon.querySelectorAll<HTMLElement>('[aria-hidden="true"]'),
         ].filter(el => /^[\[\]]$/.test((el.textContent ?? '').trim()))
         expect(brackets.length).toBe(2)
         for (const b of brackets) expect(isLaidOut(b)).toBe(true)
+        // The lit brackets fill room the off toggle already reserved, so the row keeps its pitch.
+        expectEvenIconRow(canvasElement)
     },
 }
 
-/** SHUFFLE, WIDE: the `[⤨ shuffle]` twin sits beside `[⚡ cram]` in the config region. Clicking it
+/** SHUFFLE, WIDE: the shuffle icon sits beside the cram icon in the actions region. Clicking it
  *  turns it on (pressed, brackets lit), adds `// shuffled` to the count, and deals the due cards in
  *  a random order; clicking it again goes back to deck order. Try it: click shuffle, then grade a
  *  few cards. */

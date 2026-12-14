@@ -18,7 +18,6 @@ import IconButton from '../ui/IconButton'
 import Text from '../ui/Text'
 import Readout from '../ui/Readout'
 import { type ViewBarSlots } from '../ui/ViewBar'
-import BarTwin from '../ui/BarTwin'
 import TextButton from '../ui/TextButton'
 import BarLabel from '../ui/BarLabel'
 import IconBar from '../ui/IconBar'
@@ -116,7 +115,7 @@ export type FlashcardsBarState = {
 }
 
 /**
- * The deck's contribution to whichever view bar it lands in. Four REGIONS, not one block — the
+ * The deck's contribution to whichever view bar it lands in. Three REGIONS, not one block — the
  * same shape calendar/components/Toolbar.tsx's `calendarSlots()` returns, and for the same reason:
  * a flashcards base is always a `type: base` md FILE, so BaseView's bar is ALWAYS drawn, and a
  * second header of the view's own stacked straight underneath it. That measured 36 + 94 = 130px of
@@ -124,8 +123,8 @@ export type FlashcardsBarState = {
  *
  *   locus    — the count. "where am I inside this deck", which is exactly what `locus` asks.
  *   readouts — the session tally.
- *   config   — CRAM: it governs what this session reviews and whether it writes scheduling.
- *   actions  — CARDS: the one thing here that opens something.
+ *   actions  — the CRAM and SHUFFLE toggles and CARDS, icons only, in one row with the host's own
+ *              gear and source icons.
  *
  * PROGRESS IS NOT ONE OF THEM — it is the `.fcmeter` AsciiMeter drawn on the deck's own STAGE
  * (below, in the render body), not in the bar. The 30-cell meter is ~210px of glyphs, which no
@@ -219,40 +218,37 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
                 </Text>
             </div>
         ),
-        config: (
+        actions: (
             <>
-                {/* The word goes LATE, not early: a lightning bolt does not say "cram" (the same case
-                    as the calendar's TODAY). Below that tier the twin's bare half takes over, so an
-                    off toggle never draws icon-only brackets (ui/BarTwin.tsx). */}
-                <BarTwin
-                    drop="late"
+                {/* Bare icons at every width: `bracketRoom` and the off toggles reserve the same
+                    unpainted brackets as the host's gear and source icons after them, so the row
+                    keeps one pitch and nothing moves when a toggle lights. */}
+                <IconButton
                     icon="Zap"
                     label="cram"
                     title="Cram: review every card, no scheduling changes"
-                    active={state.cram()}
+                    variant={state.cram() ? 'selected' : 'unselected'}
                     onClick={() => state.onToggleCram()}
                 />
-                <BarTwin
-                    drop="late"
+                <IconButton
                     icon="Shuffle"
                     label="shuffle"
                     title="Shuffle: review the cards in a random order"
-                    active={state.shuffled()}
+                    variant={state.shuffled() ? 'selected' : 'unselected'}
                     onClick={() => state.onToggleShuffle()}
                     data-testid="fc-shuffle"
                 />
+                <Show when={state.canEditCards()}>
+                    <IconButton
+                        icon="Layers"
+                        label="cards"
+                        title="Cards: browse, add, edit and delete every card in this deck"
+                        bracketRoom
+                        quiet
+                        onClick={() => state.onCards()}
+                    />
+                </Show>
             </>
-        ),
-        actions: (
-            <Show when={state.canEditCards()}>
-                <BarTwin
-                    drop="early"
-                    icon="Layers"
-                    label="cards"
-                    title="Browse, add, edit, and delete every card in this deck"
-                    onClick={() => state.onCards()}
-                />
-            </Show>
         ),
     }
 }

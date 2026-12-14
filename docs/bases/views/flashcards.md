@@ -54,13 +54,13 @@ The stage shows one card at a time and a progress meter. Flip the card, then gra
 
 The grade keys work only after the card is flipped. All four are rebindable keybindings (`flashcard-flip`, `flashcard-hard`, `flashcard-good`, `flashcard-easy`); see [Keybindings](../../settings/keybindings.md). The grade buttons show the current key under each label.
 
-A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **hard**, **good** and **easy** tally. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
+A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **hard**, **good** and **easy** tally. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
 
 Your place in a deck (position, tally, cram and shuffle state) survives switching tabs, but not reloading the app.
 
 ## Cram a deck
 
-Click **cram** in the toolbar to review every card regardless of due date. Cram never writes a schedule.
+Click the cram icon (a lightning bolt) in the toolbar to review every card regardless of due date. Cram never writes a schedule.
 
 - Cards loop until each one is graded **easy**; **good** and **hard** bring the card back on a later pass.
 - The progress meter and the position count show cards mastered so far.
@@ -69,7 +69,7 @@ Click **cram** in the toolbar to review every card regardless of due date. Cram 
 
 ## Shuffle a deck
 
-Click **shuffle** in the toolbar to review the cards in a random order. The toolbar count reads `n / total // shuffled` while it is on, and clicking **shuffle** again goes back to deck order.
+Click the shuffle icon (crossed arrows) in the toolbar to review the cards in a random order. The toolbar count reads `n / total // shuffled` while it is on, and clicking the icon again goes back to deck order.
 
 - Turning shuffle on or off keeps the tally and starts again at the front of the new order, on the card's front face.
 - Grading a card never re-deals: the rest keep their order. The same order comes back after switching tabs.
@@ -92,7 +92,7 @@ Each of the three buttons, and grading, is ignored until the previous edit, rese
 
 ## Manage every card in the deck
 
-Click **cards** in the toolbar to open the **edit cards** modal. It has two tabs.
+Click the cards icon (stacked layers) in the toolbar to open the **edit cards** modal. It has two tabs.
 
 **cards** lists every card with editable front and back cells (markdown preview, raw text while focused). Drag the `#` handle to reorder: a line marks where the card lands, before any card or after the last, and Escape cancels the drag. Up and Down on a focused handle move the card one place. Each row has reset and delete buttons, and a draft row at the bottom adds a card: Enter in front moves to back, Enter in back adds it. **reset all progress** in the footer resets every card after a second click within four seconds.
 
@@ -115,7 +115,7 @@ The modal saves each edit as you make it and refreshes the review queue when it 
 
 - The layout grades and edits the rows stored in the base file's body, addressed by position. A view (a base with a `source:`) lists its resolved rows, but a grade or edit then targets the base file's own body instead of the card's note: it fails with "row not found" when the body is empty, or writes a different row when it is not. Keep a deck's cards in the base file.
 - The layout ignores the base's `filters`, `sort` and `limit`; every row is a card.
-- In an embedded ` ```query ` block nothing is written: grades are not saved, and the edit, reset and delete buttons and **cards** are hidden.
+- In an embedded ` ```query ` block nothing is written: grades are not saved, and the edit, reset and delete buttons and the cards icon are hidden.
 - Cram never saves a schedule. A deck reviewed only in cram is still due afterwards.
 - A deck in an embedded ` ```query ` block sends no card to chat, and its shuffle starts over each time the block mounts.
 - A deck whose file is hidden from the ai sends no card to chat (see [Visibility](../../vault/visibility.md)).
