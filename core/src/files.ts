@@ -1,7 +1,6 @@
 import { join, dirname, resolve, sep } from 'node:path'
 import {
     mkdirSync,
-    renameSync,
     existsSync,
     writeFileSync,
     statSync,
@@ -17,7 +16,8 @@ import { createError } from './error'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
-import { writeFileAtomic } from './atomicWrite'
+import { writeFileAtomic, renameWithRetrySync } from './atomicWrite'
+import { toPosix } from './posixPath'
 import {
     isTreeListedName,
     isCompanionable,
@@ -127,7 +127,7 @@ async function scanVault(
             dot: false,
             ...opts,
         }))
-            out.push(rel)
+            out.push(toPosix(rel))
     } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || existsSync(root))
             throw e
@@ -622,7 +622,7 @@ function carrySidecars(
                         stampedTrashPath(t.split('/').pop()!),
                     )
                     mkdirSync(dirname(trashAbs), { recursive: true })
-                    renameSync(tAbs, trashAbs)
+                    renameWithRetrySync(tAbs, trashAbs)
                 } else {
                     // A sidecar already at the destination is by construction an ORPHAN: the
                     // caller just proved the destination MAIN entry didn't exist (moveEntry
@@ -635,7 +635,7 @@ function carrySidecars(
                 }
             }
             mkdirSync(dirname(tAbs), { recursive: true })
-            renameSync(fAbs, tAbs)
+            renameWithRetrySync(fAbs, tAbs)
         } catch {
             /* best-effort — the note/file operation itself already succeeded */
         }
@@ -652,7 +652,7 @@ export function deleteEntry(
         throw createError('ENOENT', `does not exist: ${path}`, 404)
     const trashAbs = join(root, trashPath)
     mkdirSync(dirname(trashAbs), { recursive: true })
-    renameSync(fromAbs, trashAbs)
+    renameWithRetrySync(fromAbs, trashAbs)
     // Sidecars ride into the trash under the SAME stamped name, so a later restore
     // (moveEntry(trashPath, to)) carries them back to the restored path automatically.
     carrySidecars(root, path, trashPath, statSync(trashAbs).isDirectory())
@@ -735,7 +735,7 @@ export function moveEntry(root: string, from: string, to: string): void {
             )
     }
     mkdirSync(dirname(toAbs), { recursive: true })
-    renameSync(fromAbs, toAbs)
+    renameWithRetrySync(fromAbs, toAbs)
     // Image-markup sidecars follow their file (and restores carry them back — see
     // carrySidecars). Co-located .draw sidecars inside a moved directory moved with it already.
     carrySidecars(root, from, to, statSync(toAbs).isDirectory())

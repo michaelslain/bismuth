@@ -394,7 +394,8 @@ function logFindings(ctx: DoctorContext): Finding[] {
 export const daemonSection: DoctorSection = {
     id: 'daemon',
     title: 'daemon',
-    check: async ctx => [
+    // Windows has no daemon (core/src/daemonInstall.ts): nothing to find, nothing to repair.
+    check: async ctx => ctx.platform === 'win32' ? [] : [
         ...unitFindings(ctx),
         ...(await serviceFindings(ctx)),
         ...skewFindings(ctx),

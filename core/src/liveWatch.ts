@@ -1,6 +1,7 @@
 import { watch, writeFileSync, statSync, unlinkSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { toPosix } from './posixPath'
 
 /**
  * A recursive fs.watch that does not lose the changes made while it is starting up.
@@ -35,6 +36,8 @@ export type LiveWatchOptions = {
     probeIntervalMs?: number
     /** Test seam — defaults to node:fs watch. */
     watchFn?: typeof watch
+    /** Test seam — the platform whose path separator the watcher's file names use. */
+    platform?: NodeJS.Platform
 }
 
 const PROBE_PREFIX = '.bismuth-watch-probe-'
@@ -138,7 +141,7 @@ export function watchLive(
     let watcher: ReturnType<typeof watch>
     try {
         watcher = watchFn(root, { recursive: true }, (_event, filename) => {
-            const name = filename == null ? null : String(filename)
+            const name = filename == null ? null : toPosix(String(filename), opts.platform)
             if (name === probeName) {
                 goLive()
                 return

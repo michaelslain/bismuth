@@ -5,6 +5,7 @@
 // publishes on the release asset. A mismatch, a missing digest, a non-2xx or an archive with no
 // `opencode` inside leaves NOTHING at the final path — the binary only appears via an atomic rename
 // after every check passed.
+import { isUnderPath } from './posixPath'
 import {
     chmodSync,
     lstatSync,
@@ -183,7 +184,7 @@ export async function installFreeAgent(
             })
         }
         // a broken binary we put there ourselves is replaced; anyone else's is reported
-        if (!existing.startsWith(io.binDir + '/'))
+        if (!isUnderPath(existing, io.binDir))
             return fail(`opencode is installed but did not run: ${v.stderr.trim()}`)
         rmSync(existing, { force: true })
     }
@@ -300,7 +301,7 @@ export function getFreeAgentStatus(ioIn?: Partial<FreeAgentIO>): FreeAgentStatus
         opencode: {
             installed: !!path,
             path,
-            managed: !!path && path.startsWith(io.binDir + '/'),
+            managed: !!path && isUnderPath(path, io.binDir) && path !== io.binDir,
         },
         claude: { installed: !!io.which('claude') },
         backends: AUTO_ORDER.map(id => ({

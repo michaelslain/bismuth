@@ -28,6 +28,16 @@ import {
 } from 'node:fs'
 import { execFile } from 'node:child_process'
 
+/** Said wherever the daemon would install or start on Windows, which has no service helper yet. */
+export const DAEMON_UNAVAILABLE_ON_WINDOWS = 'the daemon is not available on Windows yet'
+
+/** Why the daemon cannot be installed on this platform, or null when it can. */
+export function daemonUnavailable(
+    platform: NodeJS.Platform = process.platform,
+): string | null {
+    return platform === 'win32' ? DAEMON_UNAVAILABLE_ON_WINDOWS : null
+}
+
 /** Stable installed path of the daemon binary (env override BISMUTH_DAEMON_BIN). */
 export function daemonBinPath(): string {
     return (
@@ -74,13 +84,19 @@ export interface InstallStatus {
     installed: boolean
     running: boolean
     binPath: string
+    /** Present when this platform has no daemon: the sentence to show instead of an install button. */
+    unavailable?: string
 }
 
 /** Query the installed daemon (`<bin> --status` → { installed, running }). Never throws. */
 export async function installStatus(
     timeoutMs: number = 5000,
+    platform: NodeJS.Platform = process.platform,
 ): Promise<InstallStatus> {
     const bin = daemonBinPath()
+    const unavailable = daemonUnavailable(platform)
+    if (unavailable)
+        return { installed: false, running: false, binPath: bin, unavailable }
     if (!existsSync(bin))
         return { installed: false, running: false, binPath: bin }
     try {
@@ -103,6 +119,8 @@ export interface SetupResult {
     ok: boolean
     binPath: string
     error?: string
+    /** Present when this platform has no daemon. Not a failure to retry: there is nothing to run. */
+    unavailable?: string
 }
 
 let setupInFlight: Promise<SetupResult> | null = null
@@ -111,7 +129,13 @@ let setupInFlight: Promise<SetupResult> | null = null
  *  the daemon is running: `--ensure-installed` waits for it and exits 1 when it never comes up.
  *  Concurrent callers (the boot install, a doctor repair, the setup dialog) share one child:
  *  two at once would each reload the service and restart the daemon twice. */
-export function runSetup(timeoutMs: number = 60000): Promise<SetupResult> {
+export function runSetup(
+    timeoutMs: number = 60000,
+    platform: NodeJS.Platform = process.platform,
+): Promise<SetupResult> {
+    const unavailable = daemonUnavailable(platform)
+    if (unavailable)
+        return Promise.resolve({ ok: false, binPath: daemonBinPath(), error: unavailable, unavailable })
     setupInFlight ??= doRunSetup(timeoutMs).finally(() => {
         setupInFlight = null
     })
@@ -200,6 +224,7 @@ export function placeDaemonBinary(src: string, bin: string, link: boolean): void
 export async function installDaemonFromBundle(): Promise<void> {
     const bundle = process.env.BISMUTH_DAEMON_BUNDLE
     if (!bundle) return // dev / not the bundled app
+    if (daemonUnavailable()) return // Windows: no daemon to place
     const src = join(bundle, 'bin', 'bismuth-daemon')
     if (!existsSync(src)) return
     const bin = daemonBinPath()

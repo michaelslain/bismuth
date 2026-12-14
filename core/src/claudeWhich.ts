@@ -93,8 +93,13 @@ export function nvmBinPaths(
 // $USER/$HOME were both correct. Cheap insurance: duplicates in PATH are harmless.
 export function claudeLookupPath(
     env: Record<string, string | undefined> = process.env,
+    platform: NodeJS.Platform = process.platform,
 ): string {
-    return [env.PATH, ...installBinDirs(env)].filter(Boolean).join(':')
+    // Windows separates PATH entries with `;` (a `:` is the drive letter's) and may spell the
+    // variable `Path`.
+    const sep = platform === 'win32' ? ';' : ':'
+    const base = platform === 'win32' ? (env.PATH ?? env.Path) : env.PATH
+    return [base, ...installBinDirs(env, platform)].filter(Boolean).join(sep)
 }
 
 // The install dirs claudeLookupPath appends after the caller's PATH, in search order: Homebrew,
@@ -104,7 +109,19 @@ export function claudeLookupPath(
 // to the PATH it hands its sessions and cron workers (daemon/src/lib/childEnv.ts).
 export function installBinDirs(
     env: Record<string, string | undefined> = process.env,
+    platform: NodeJS.Platform = process.platform,
 ): string[] {
+    // Windows: no Homebrew or POSIX dirs; npm's global bin (where `claude.cmd`/`codex.cmd` land) and
+    // the per-user dirs the installers use.
+    if (platform === 'win32')
+        return [
+            join(homedir(), '.bun', 'bin'),
+            join(homedir(), '.local', 'bin'),
+            ...(env.APPDATA ? [join(env.APPDATA, 'npm')] : []),
+            ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'Programs', 'claude')] : []),
+            BISMUTH_BIN_DIR,
+            FREE_AGENT_BIN_DIR,
+        ]
     return [
         '/opt/homebrew/bin',
         '/usr/local/bin',
@@ -142,6 +159,7 @@ export function whichClaude(): string | null {
 // absolute path, so it needs no PATH either. Best-effort: any failure yields null (caller leaves
 // USER/LOGNAME unset rather than poisoning them with a fake value).
 function realUsername(): string | null {
+    if (process.platform === 'win32') return null // no `id`; Windows names the user in USERNAME
     try {
         const r = Bun.spawnSync(['/usr/bin/id', '-un'])
         if (r.exitCode !== 0) return null
