@@ -30,13 +30,24 @@ What to do: whatever you were doing may not have finished; check it and retry. R
 
 ## Updates
 
+The banner at the top of the window and the toasts below carry the update wording; [self-update](self-update.md) explains what each step does. The banner reads `Bismuth <version> is available` for a downloaded copy and `Bismuth update available — <n> commits behind` for a build from source, then **update** (**download** for a copy that cannot update itself) and a dismiss **x**. While an update runs, its readout reads `Downloading… <n>%` (the percent once the size is known), `Installing…`, `Pulling…`, `Building… (a few min)`, `Cancelling…` or `Relaunching…`, and **cancel** replaces **update**.
+
 | Message | Meaning and action |
 |---|---|
 | `Checking for a Bismuth update…` | The **Update Bismuth…** command is asking the update service. Wait. |
-| `Bismuth is already up to date` | There is nothing to pull. |
-| `Updating Bismuth (<n> commits behind)…` | An update is downloading. It moves through `Pulling update…`, `Building update… (a few min)` and `Relaunching…`; the app restarts itself. |
-| `Update failed: <reason>` | The pull or build failed. Retry; [self-update](self-update.md) lists each failure reason. |
-| `This build can't self-update (not built from source)` | Self-update only runs for a build made from source. |
+| `Bismuth is up to date` | The command found nothing newer. |
+| `Bismuth is already up to date` | An update run started and found nothing to install. |
+| `Updating Bismuth to <version>…` | A downloaded copy is updating to that release. |
+| `Updating Bismuth (<n> commits behind)…` | A build from source is updating. |
+| `Pulling update…`, `Building update… (a few min)` | A build from source is pulling and rebuilding. |
+| `Downloading update… <n>%`, `Installing update…` | A downloaded copy is fetching, checking and installing the release; the percent appears once the size is known. |
+| `Relaunching…` | The update is ready and the app is quitting to reopen itself. |
+| `Cancelling update…`, `Update cancelled` | A cancel was asked for, then took effect. |
+| `Couldn't cancel the update: <reason>` | The cancel request failed; the update carries on. |
+| `Update failed: <reason>` | The update failed. Retry; [self-update](self-update.md#what-if-an-update-fails) lists each failure reason. |
+| `Bismuth <version> is available, but this copy can't update itself` | A copy installed from a `.deb`, or one in a folder it cannot replace. The **download** action opens the release page. |
+| `Couldn't reach GitHub to check for updates` | A downloaded copy could not read the release list. Retry when online. |
+| `This build can't self-update (not built from source)` | The copy is a dev run or has no build information, so it has no updater. |
 | `Can't read the update source — grant Bismuth Files & Folders access in System Settings` | macOS blocked access to the source folder. Grant the permission and retry. |
 | `No upstream configured to update from` | The checkout has no `origin/main` to compare against. |
 | `Update source unavailable — couldn't check for updates` | The update service could not run its check. Retry later. |
@@ -127,4 +138,4 @@ Two mechanisms keep a quiet vault's stream alive. The backend writes a `: keepal
 
 Toasts come from `pushToast`; a failure toast comes from `pushFailureToast`, which also records the failure through `recordError.ts`; the error toast is pushed by `errorReport.ts`, installed in `index.tsx`, which also posts the error to `POST /app-errors` (`core/src/appErrors.ts`); the connection toast is pushed by `serverVersion.ts` and the label rendered by the status bar. Each folder you open gets its own backend process on its own port (`POST /open-folder`), and its window is pinned to that backend with `?api=<url>`, so two open folders share no caches, watchers or tabs.
 
-Source: `app/src/errorReport.ts`, `app/src/recordError.ts`, `app/src/ui/toastStore.ts`, `app/src/index.tsx`, `core/src/appErrors.ts`, `app/src/serverVersion.ts`, `app/src/App.tsx`, `app/src/doctorToast.ts`, `app/src/UpdateBanner.tsx`, `app/src/shell/StatusBar.tsx`, `app/src/shell/InboxIndicator.tsx`, `app/src/ExportView.tsx`, `app/src/Editor.tsx`, `app/src/ui/ToastHost.tsx`, `core/src/server.ts`, `core/src/openFolder.ts`, `core/src/statusBarItems.ts`
+Source: `app/src/errorReport.ts`, `app/src/recordError.ts`, `app/src/ui/toastStore.ts`, `app/src/index.tsx`, `core/src/appErrors.ts`, `app/src/serverVersion.ts`, `app/src/App.tsx`, `app/src/doctorToast.ts`, `app/src/UpdateBanner.tsx`, `app/src/updateFailure.ts`, `app/src/updateRun.ts`, `app/src/shell/StatusBar.tsx`, `app/src/shell/InboxIndicator.tsx`, `app/src/ExportView.tsx`, `app/src/Editor.tsx`, `app/src/ui/ToastHost.tsx`, `core/src/server.ts`, `core/src/openFolder.ts`, `core/src/statusBarItems.ts`

@@ -1,17 +1,54 @@
 # Install and run Bismuth
 
-Bismuth installs on macOS by building the app from source and dragging it into `/Applications`; engineers can also run it from source with hot reload, either in a browser or in a native window. This page covers both paths, the one-time code-signing setup that keeps macOS permissions across updates, and the errors you can hit on startup. After installing, open [Getting started](getting-started.md) for your first vault.
+Bismuth installs from a download on macOS, Linux and Windows, or builds from source; engineers can also run it from source with hot reload, either in a browser or in a native window. This page covers the download, the source build, the one-time code-signing setup that keeps macOS permissions across source builds, and the errors you can hit on startup. After installing, open [Getting started](getting-started.md) for your first vault.
+
+## Download Bismuth
+
+Every release is on [github.com/michaelslain/bismuth/releases](https://github.com/michaelslain/bismuth/releases). Download the file for your system from the newest release; `<v>` is the version:
+
+| System | File |
+|---|---|
+| macOS, Apple silicon | `Bismuth_<v>_macos_arm64.dmg` |
+| macOS, Intel | `Bismuth_<v>_macos_intel.dmg` |
+| Linux, any distribution | `Bismuth_<v>_linux_x64.AppImage` |
+| Linux, Debian and Ubuntu | `Bismuth_<v>_linux_x64.deb` |
+| Windows | `Bismuth_<v>_windows_x64_setup.exe` |
+
+The builds carry no Apple or Microsoft signature, so macOS and Windows warn the first time you open one. The release's `SHA256SUMS` file lists the checksum of every download.
+
+### Open Bismuth the first time on macOS
+
+1. Open the dmg and drag **Bismuth** to **Applications**. Run it from Applications, not from the dmg: a copy running from the dmg cannot update itself.
+2. Open Bismuth. macOS refuses and says it cannot verify the app.
+3. Open System Settings, then Privacy & Security, scroll to the message about Bismuth and click **Open Anyway**. Confirm in the dialog that follows.
+
+macOS asks once; later launches open normally. From a terminal, `xattr -dr com.apple.quarantine /Applications/Bismuth.app` clears the same flag.
+
+### Open Bismuth the first time on Windows
+
+1. Run the setup file. It installs for your user only, so it asks for no administrator rights.
+2. When SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**.
+
+The background [daemon](../daemon/overview.md) is not available on Windows: the app runs without it, and the daemon setup window says so.
+
+### Open Bismuth the first time on Linux
+
+Make the AppImage executable, then run it:
 
 ```bash
-git clone https://github.com/michaelslain/bismuth.git
-cd bismuth
-bun install
-bun run build:app     # builds the app (a few minutes), then opens the dmg
+chmod +x Bismuth_<v>_linux_x64.AppImage
+./Bismuth_<v>_linux_x64.AppImage
 ```
 
-## Install the app (macOS)
+For the deb, run `sudo apt install ./Bismuth_<v>_linux_x64.deb`, which also installs the libraries it depends on. An AppImage updates itself; a deb cannot, so you install a newer deb yourself.
 
-You need these tools first:
+### Updates
+
+A downloaded copy checks GitHub Releases for a newer version and offers it in a banner. Each update is checked against Bismuth's own signing key before it is installed, and an update that fails the check is discarded. A copy that cannot replace itself, such as a deb or a copy running from a dmg, offers a **download** button for the release page instead. [Self-update](self-update.md) covers the banner. A build from source keeps updating through git, as the same page describes.
+
+## Build the app from source
+
+Building from source makes the macOS app and dmg with `bun run build:app`, and the Linux or Windows installers with `bun run tauri build` in `app/`. You need these tools first:
 
 | Tool | Minimum | Needed for |
 |---|---|---|
@@ -29,10 +66,15 @@ cargo --version && rustc --version
 
 Tauri may need further system packages; see the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
-Then build and install:
+Then clone and build:
+
+```bash
+git clone https://github.com/michaelslain/bismuth.git
+cd bismuth
+```
 
 1. Run `bun install` once at the repo root. Bun installs every workspace in one pass; `npm install` and `yarn` do not understand the workspaces.
-2. Run `bun run build:app` from the repo root. It builds the frontend, the backend binary, the daemon binary and the tools bundle, wraps them in a `.app` and a `.dmg`, deletes the loose `.app` so macOS lists one Bismuth, and opens the dmg.
+2. On macOS, run `bun run build:app` from the repo root. It builds the frontend, the backend binary, the daemon binary and the tools bundle, wraps them in a `.app` and a `.dmg`, deletes the loose `.app` so macOS lists one Bismuth, and opens the dmg.
 3. Drag **Bismuth** to **Applications**, eject the dmg and launch it.
 
 A Finder window may flash open and shut during the build. That is the dmg being styled, not the installer.
@@ -157,15 +199,15 @@ Other symptoms are indexed in [Troubleshooting](troubleshooting.md).
 
 ## How it works: the bundled app
 
-A release build ships its own backend. `app/scripts/build-core-sidecar.ts` compiles `core/src/server.ts` into a standalone binary at `app/src-tauri/binaries/bismuth-core-<target-triple>`, and `tauri.conf.json` lists it under `bundle.externalBin`. On launch, `app/src-tauri/src/lib.rs` (release builds only) picks a free port, mints a 32-byte owner token from `/dev/urandom`, and spawns the sidecar as `bismuth-core --vault <V> --memory <M> --port <free>` with `BISMUTH_OWNER_TOKEN` set. It injects `window.__BISMUTH_API__`, `window.__BISMUTH_OWNER_TOKEN__` and `window.__BISMUTH_VAULT__` into the webview before any app code runs, and kills the sidecar when the app exits. If `/dev/urandom` cannot be read, the sidecar does not start. New window and Open folder windows are built by the `open_app_window` command, which injects the window's backend and the same owner token; core spawns an Open folder backend with that token as its `BISMUTH_OWNER_TOKEN`, so every window counts as the owner of its vault.
+A release build ships its own backend. `app/scripts/build-core-sidecar.ts` compiles `core/src/server.ts` into a standalone binary at `app/src-tauri/binaries/bismuth-core-<target-triple>`, and `tauri.conf.json` lists it under `bundle.externalBin`. On launch, `app/src-tauri/src/lib.rs` (release builds only) picks a free port, mints a 32-byte owner token from the operating system's random source, and spawns the sidecar as `bismuth-core --vault <V> --memory <M> --port <free>` with `BISMUTH_OWNER_TOKEN` set. It injects `window.__BISMUTH_API__`, `window.__BISMUTH_OWNER_TOKEN__` and `window.__BISMUTH_VAULT__` into the webview before any app code runs, and kills the sidecar when the app exits. If that source fails, the sidecar does not start. New window and Open folder windows are built by the `open_app_window` command, which injects the window's backend and the same owner token; core spawns an Open folder backend with that token as its `BISMUTH_OWNER_TOKEN`, so every window counts as the owner of its vault.
 
-A crash or a force-quit skips that kill, so the sidecar watches the app itself. `lib.rs` passes the app's pid as `BISMUTH_APP_PID`; the sidecar's entry (`core/src/server/cli.ts`) checks it every 5 seconds and exits once the app has exited. That check runs on the sidecar's JS thread, so the sidecar also starts a small `sh` watchdog (`startOwnerWatchdog` in `core/src/ownerWatch.ts`) that SIGKILLs it if it is still alive 20 seconds after the app exits, and ends as soon as the sidecar does. The embedding and reranker workers the sidecar starts exit when their stdin closes or when their parent changes (`watchParent`), so a worker never outlives the sidecar.
+A crash or a force-quit skips that kill, so the sidecar watches the app itself. `lib.rs` passes the app's pid as `BISMUTH_APP_PID` (with `BISMUTH_APP_EXE`, the running executable, and `BISMUTH_ORT_DIR`, the embedding library's folder, both on every OS); the sidecar's entry (`core/src/server/cli.ts`) checks it every 5 seconds and exits once the app has exited. That check runs on the sidecar's JS thread, so the sidecar also starts a small `sh` watchdog (`startOwnerWatchdog` in `core/src/ownerWatch.ts`) that SIGKILLs it if it is still alive 20 seconds after the app exits, and ends as soon as the sidecar does. The embedding and reranker workers the sidecar starts exit when their stdin closes or when their parent changes (`watchParent`), so a worker never outlives the sidecar.
 
 The sidecar signs with `app/src-tauri/Entitlements.plist`, which grants `allow-jit` (without it the compiled Bun runs about 6.5 times slower) and `disable-library-validation` (without it every terminal tab fails to load its PTY library).
 
-A Finder-launched app has no shell environment, so `lib.rs` reads the saved vault from `config.json` in the app config directory, `~/Library/Application Support/com.bismuth.app/`. A saved vault must exist as a directory; memory is always `<vault>/.daemon/memory`. `set_last_vault` rewrites `config.json` when you open another folder as a new brain.
+A Finder-launched app has no shell environment, so `lib.rs` reads the saved vault from `config.json` in the app config directory (on macOS, `~/Library/Application Support/com.bismuth.app/`). A saved vault must exist as a directory; memory is always `<vault>/.daemon/memory`. `set_last_vault` rewrites `config.json` when you open another folder as a new brain.
 
-The `beforeBuildCommand` runs `predmg:clean`, `prebundle:relay`, `build:bismuth-tools`, `build`, `build:core-sidecar`, `build:daemon-sidecar` and `build:notifier` in order. `predmg:clean` detaches leftover `dmg.*` scratch volumes and mounted Bismuth installer volumes under `/Volumes`, and deletes `rw.*.dmg` files that a failed earlier build can leave behind, so a rebuild repairs itself.
+The `beforeBuildCommand` runs `predmg:clean`, `prebundle:relay`, `build:bismuth-tools`, `build`, `build:core-sidecar`, `build:daemon-sidecar`, `build:notifier`, `build:service` and `build:vision` in order. `predmg:clean` detaches leftover `dmg.*` scratch volumes and mounted Bismuth installer volumes under `/Volumes`, and deletes `rw.*.dmg` files that a failed earlier build can leave behind, so a rebuild repairs itself.
 
 Three resources are staged next to the sidecar, and `lib.rs` passes their paths to it:
 
@@ -175,9 +217,9 @@ Three resources are staged next to the sidecar, and `lib.rs` passes their paths 
 | `resources/bismuth-tools` | `BISMUTH_INSTALL_SRC` | `ensureBismuthInstalled` copies the CLI, MCP and `docs/` to `~/.bismuth`, links `bismuth` onto `PATH` and registers the MCP; skipped when the bundled hash in `~/.bismuth/.version` is unchanged |
 | `resources/daemon` | `BISMUTH_DAEMON_BUNDLE` | `installDaemonFromBundle` places the daemon at `~/.bismuth/bin` (a link into the app, or a copy) and registers the launchd or systemd service |
 
-A second `externalBin`, `bismuth-notify`, is the daemon's desktop-notification helper. `app/scripts/build-notifier.ts` compiles `app/src-tauri/notifier/main.swift` with `swiftc` into `binaries/bismuth-notify-<target-triple>`; off macOS it writes a stub, because Tauri refuses to build while any `externalBin` is missing. `dev:app` builds it on the spot when it is absent. [Pages](../daemon/pages.md#desktop-notifications) covers how the daemon uses it.
+A second `externalBin`, `bismuth-notify`, is the daemon's desktop-notification helper. `app/scripts/build-notifier.ts` compiles `app/src-tauri/notifier/main.swift` with `swiftc` into `binaries/bismuth-notify-<target-triple>`; off macOS it writes a stub that exits 1 (`app/scripts/stubHelper.ts`), because Tauri refuses to build while any `externalBin` is missing. `dev:app` builds the notifier on the spot when it is absent. [Pages](../daemon/pages.md#desktop-notifications) covers how the daemon uses it.
 
-A third, `bismuth-service`, registers the daemon's launchd agent as Bismuth's own background item. `app/scripts/build-service.ts` compiles `app/src-tauri/service/main.swift` the same way, and `bundle.macOS.files` places the agent's plist at `Contents/Library/LaunchAgents/com.bismuth.daemon.plist`. [Lifecycle](../daemon/lifecycle.md#app-agent) covers how the daemon registers it.
+`bismuth-service` registers the daemon's launchd agent as Bismuth's own background item. `app/scripts/build-service.ts` compiles `app/src-tauri/service/main.swift` the same way, and `bundle.macOS.files` places the agent's plist at `Contents/Library/LaunchAgents/com.bismuth.daemon.plist`. [Lifecycle](../daemon/lifecycle.md#app-agent) covers how the daemon registers it. A fourth, `bismuth-vision`, is the helper core runs to read handwriting and scans with Apple's Vision framework; `app/scripts/build-vision.ts` builds it, and off macOS it is a stub too.
 
 The daemon is a standalone service, not a Tauri child, because it must outlive the app to keep firing crons. It updates with the app, so there is no separate daemon updater.
 
@@ -195,4 +237,4 @@ The shortcut Cmd+Ctrl+Opt+Shift+R calls `reset_first_run`, which deletes the `in
 
 Core answers every request with `Access-Control-Allow-Origin: *`, methods `GET,PUT,POST,OPTIONS`, and headers `Content-Type, X-Bismuth-Token`, so Vite on any port and the Tauri webview reach it with no proxy.
 
-Source: `package.json`, `app/package.json`, `app/scripts/dev.ts`, `app/scripts/devVault.ts`, `app/scripts/tauri.ts`, `app/scripts/signingIdentity.ts`, `app/scripts/build-core-sidecar.ts`, `app/scripts/build-daemon-sidecar.ts`, `app/scripts/build-notifier.ts`, `app/scripts/bundle-relay.ts`, `app/scripts/buildUtils.ts`, `app/scripts/postbuild-clean.ts`, `app/vite.config.ts`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Entitlements.plist`, `app/src-tauri/src/lib.rs`, `app/src/index.tsx`, `app/src/api.ts`, `app/src/intro/introSlides.ts`, `app/src/intro/VaultIntro.tsx`, `app/src/intro/MorphOverlay.tsx`, `app/src/intro/morph/snapshotSlide.ts`, `app/src/intro/morph/morphPlan.ts`, `app/src/intro/morph/morphFrame.ts`, `app/src/intro/firstRunHandoff.ts`, `app/src/chat/chatSessions.ts`, `app/src/storageKeys.ts`, `core/src/server.ts`, `core/src/server/cli.ts`, `core/src/ownerWatch.ts`, `core/src/embedWorker.ts`, `core/src/routes/context.ts`, `core/src/bismuthInstall.ts`, `core/src/daemonInstall.ts`, `cli/src/commands/install.ts`
+Source: `package.json`, `app/package.json`, `app/scripts/dev.ts`, `app/scripts/devVault.ts`, `app/scripts/tauri.ts`, `app/scripts/signingIdentity.ts`, `app/scripts/build-core-sidecar.ts`, `app/scripts/build-daemon-sidecar.ts`, `app/scripts/build-notifier.ts`, `app/scripts/build-service.ts`, `app/scripts/build-vision.ts`, `app/scripts/stubHelper.ts`, `app/scripts/bundle-relay.ts`, `app/scripts/buildUtils.ts`, `app/scripts/postbuild-clean.ts`, `app/vite.config.ts`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Entitlements.plist`, `app/src-tauri/src/lib.rs`, `app/src/index.tsx`, `app/src/api.ts`, `app/src/intro/introSlides.ts`, `app/src/intro/VaultIntro.tsx`, `app/src/intro/MorphOverlay.tsx`, `app/src/intro/morph/snapshotSlide.ts`, `app/src/intro/morph/morphPlan.ts`, `app/src/intro/morph/morphFrame.ts`, `app/src/intro/firstRunHandoff.ts`, `app/src/chat/chatSessions.ts`, `app/src/storageKeys.ts`, `core/src/server.ts`, `core/src/server/cli.ts`, `core/src/ownerWatch.ts`, `core/src/embedWorker.ts`, `core/src/routes/context.ts`, `core/src/bismuthInstall.ts`, `core/src/daemonInstall.ts`, `cli/src/commands/install.ts`

@@ -68,7 +68,7 @@ The exclusion rules live in `.git/info/exclude` and are kept current on every sn
 
 | Path | Holds | Safe to delete? |
 |---|---|---|
-| `bin/`, `docs/`, `.version` | The installed `bismuth` CLI, `bismuth-mcp`, `bismuth-daemon` and the docs tree | Yes; the app reinstalls them on launch |
+| `bin/`, `docs/`, `.version` | The installed `bismuth` CLI, `bismuth-mcp`, `bismuth-daemon` and the docs tree | Yes; the app reinstalls them on launch. On Windows the binaries are `bismuth.exe` and `bismuth-mcp.exe`, there is no daemon, and no symlink: `bin/` stays the CLI's home and you add that folder to `PATH` once (`bismuth install` prints the PowerShell command) |
 | `layout-cache/` | One JSON layout per graph signature, plus a warm-start seed per vault | Yes; layouts recompute |
 | `daemon/` | Machine identity and daemon state | See [daemon storage](../daemon/storage.md) |
 | `run/` | One record per running core: port, vault, pid and the owner token (mode `0600`) | Yes while no core is running |
@@ -133,7 +133,7 @@ The Bases row cache is held in memory only and clears when the server version ad
 
 ### Machine directory
 
-`bismuthHome()` in `core/src/bismuthHome.ts` returns `~/.bismuth[/...]`. Several subdirectories accept an override variable (`BISMUTH_RUN_DIR`, `BISMUTH_GCAL_DIR`, `BISMUTH_CHAT_DIR`, `BISMUTH_TMP_DIR`, `BISMUTH_TRUST_FILE`, `BISMUTH_DAEMON_DIR`, `BISMUTH_LAYOUT_CACHE_DIR`). The layout cache stays outside the vault because a write inside it would trip the file watcher and loop invalidate, rebuild and rewrite; it is pruned to `BISMUTH_LAYOUT_CACHE_MAX_ENTRIES` files (default 1000), oldest first. The cache key and warm-start seeds are explained in [knowledge graph](../graph/overview.md#layout-cache-and-warm-starts). Run records are written atomically with mode `0600` because they carry the owner token (`core/src/runRegistry.ts`). `writeFileAtomicSync` and `writeFileAtomic` in `core/src/atomicWrite.ts` write `<dir>/.<name>.<pid>.<seq>.tmp` and rename it over the target; the dot prefix keeps the temp file out of the vault tree walk. `vaultCacheKey` is the sha1 hex of the vault path, the key for a vault's per-vault cache entries under `cache/`.
+`bismuthHome()` in `core/src/bismuthHome.ts` returns `~/.bismuth[/...]`. Several subdirectories accept an override variable (`BISMUTH_RUN_DIR`, `BISMUTH_GCAL_DIR`, `BISMUTH_CHAT_DIR`, `BISMUTH_TMP_DIR`, `BISMUTH_TRUST_FILE`, `BISMUTH_DAEMON_DIR`, `BISMUTH_LAYOUT_CACHE_DIR`). The layout cache stays outside the vault because a write inside it would trip the file watcher and loop invalidate, rebuild and rewrite; it is pruned to `BISMUTH_LAYOUT_CACHE_MAX_ENTRIES` files (default 1000), oldest first. The cache key and warm-start seeds are explained in [knowledge graph](../graph/overview.md#layout-cache-and-warm-starts). Run records are written atomically with mode `0600` because they carry the owner token (`core/src/runRegistry.ts`). `writeFileAtomicSync` and `writeFileAtomic` in `core/src/atomicWrite.ts` write `<dir>/.<name>.<pid>.<seq>.tmp` and rename it over the target; the dot prefix keeps the temp file out of the vault tree walk. On Windows a rename over a file another process holds open (a virus scanner, the search indexer) fails for a moment with `EPERM`, `EACCES` or `EBUSY`, so the write retries the rename for up to about 0.6 seconds before it fails with the original error; other platforms never retry (`renameWithRetry`). `vaultCacheKey` is the sha1 hex of the vault path, the key for a vault's per-vault cache entries under `cache/`.
 
 ### App config
 

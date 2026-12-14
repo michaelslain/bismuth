@@ -15,6 +15,11 @@ daemon:
 - Inbox pages appear on the daemon page when the daemon wants you to approve or dismiss something. See [pages](pages.md).
 - The `.daemon` folder shows in the file tree under the daemon's name. With the daemon off it is hidden.
 
+## Does the daemon run on Windows?
+
+No. The daemon service has no Windows installer, so the app runs on Windows without it. **Set up daemon…** opens a panel that shows `the daemon is not available on Windows yet` in place of the install buttons, `bismuth daemon setup` prints the same sentence as `unavailable` and exits 0, and `bismuth doctor` reports nothing about the daemon there.
+Everything on this page that needs the service (crons, background processes, memory, inbox pages) needs macOS or Linux.
+
 ## Turn it on
 
 1. Open the vault in Bismuth once. Opening a vault registers it in `~/.bismuth/daemon/vaults.json`, the list the daemon reads to find vaults.
@@ -145,6 +150,6 @@ Matching notes by meaning, not only by words, is the separate `embeddings.enable
 
 ## How it works
 
-On launch the bundled app links `~/.bismuth/bin/bismuth-daemon` to the compiled `bismuth-daemon` binary inside the app (a copy on Linux or outside `/Applications`) and runs it with `--ensure-installed`. On macOS, an app in `/Applications` signed with an Apple Team ID registers the daemon as its own background item, listed as Bismuth in Login Items; any other install, a self-signed or ad-hoc build included, writes a launchd agent (`~/Library/LaunchAgents/com.bismuth.daemon.plist`). On Linux it writes a systemd user unit (`~/.config/systemd/user/bismuth-daemon.service`) on Linux. Both restart the daemon if it exits. The service is not a child of the app, which is why it outlives it. [Lifecycle](lifecycle.md) covers boot, shutdown and the reconcile loop.
+On launch the bundled app links `~/.bismuth/bin/bismuth-daemon` to the compiled `bismuth-daemon` binary inside the app (a copy on Linux or outside `/Applications`) and runs it with `--ensure-installed`. On macOS, an app in `/Applications` signed with an Apple Team ID registers the daemon as its own background item, listed as Bismuth in Login Items; any other install, a self-signed or ad-hoc build included, writes a launchd agent (`~/Library/LaunchAgents/com.bismuth.daemon.plist`). On Linux it writes a systemd user unit (`~/.config/systemd/user/bismuth-daemon.service`). Windows installs nothing (`daemonUnavailable`). Both restart the daemon if it exits. The service is not a child of the app, which is why it outlives it. [Lifecycle](lifecycle.md) covers boot, shutdown and the reconcile loop.
 
 Source: `core/src/daemonInstall.ts`, `daemon/src/daemon/index.ts`, `daemon/src/lib/platform.ts`, `daemon/src/lib/registry.ts`, `cli/src/commands/daemon.ts`, `app/src/daemon/DaemonSetupModal.tsx`, `app/src/intro/firstRunHandoff.ts`

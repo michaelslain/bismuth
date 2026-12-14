@@ -10,7 +10,7 @@
 // `apply` reports `{phase:"error", message:"self-update unavailable …"}`. A release build's status
 // carries a `release` object (current, latest, page, and `manual` when the copy cannot replace
 // itself). All three are read/trigger-only: `apply` starts in the BACKGROUND and returns
-// immediately (poll `update status` or `GET /update/progress` via `bismuth api` for phase).
+// immediately (poll `bismuth api GET /update/progress` for the phase).
 // API base resolution is `resolveCore` (http.ts, already shared by app.ts/chat.ts/gcal.ts/
 // relay.ts): --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → the run registry → localhost:4321.
 import type { CommandMap } from '../types'
@@ -35,7 +35,7 @@ export const commands: CommandMap = {
     },
     'update apply': {
         summary:
-            'Update and relaunch: pull + rebuild (source build) or download + install (release build); returns immediately, poll `update status` for progress',
+            'Update and relaunch: pull + rebuild (source build) or download + install (release build); returns immediately, poll `bismuth api GET /update/progress` for the phase',
         usage: '[--api <url>] [--pretty]',
         run: async args =>
             out(
@@ -50,7 +50,7 @@ export const commands: CommandMap = {
     },
     'update cancel': {
         summary:
-            'Cancel a running update (answers once it has stopped: phase `cancelled`, or `ready` if too late; a release install cannot be cancelled)',
+            'Cancel a running update (answers once it has stopped: phase `cancelled`, or `ready` if too late; a download can be cancelled until it starts installing)',
         usage: '[--api <url>] [--pretty]',
         run: async args =>
             out(

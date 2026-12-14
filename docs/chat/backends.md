@@ -19,6 +19,8 @@ Bismuth finds an agent's binary on your `PATH`, then in the usual install direct
 
 A CLI you installed yourself (npm, Homebrew, the Claude Code installer) wins over a bundled copy, so the Claude app alone is enough to run Claude Code chats.
 
+On Windows the install directories are `~/.bun/bin`, `~/.local/bin`, npm's global folder (`%APPDATA%\npm`), `%LOCALAPPDATA%\Programs\claude`, and Bismuth's own bin and free-agent folders. npm installs an agent there as `<name>.cmd`, a batch file Bun cannot start as a program, so Bismuth reads the shim and starts the program it names directly; a shim of any other shape, or a `.bat`, runs through `cmd.exe` with every argument escaped. A vault with hidden notes refuses chat on Windows whatever the backend ([visibility on Windows](../vault/visibility.md#can-i-use-hidden-notes-on-windows)).
+
 ## Which backend should I use?
 
 Use Claude Code unless you have a reason not to. It is the default, the most deeply integrated, and the only backend that covers every surface and can enforce a vault's [visibility](../vault/visibility.md) restrictions.
@@ -182,7 +184,7 @@ Add a file to `bench/backendBench/scenarios/` that default-exports an array of s
 ### The catalog
 
 `core/src/agentBackends/catalog.ts` holds one `BackendDescriptor` per backend: id, display label, the binary to resolve on PATH, an install hint, an optional login command, and a `BackendCapabilities` object. The file has zero imports by design.
-The binary resolves through `whichBinary` (`core/src/claudeWhich.ts`), against `claudeLookupPath`: your `PATH`, then `installBinDirs()` (the install directories, ending with `appBundledBinDirs()` and the free agent's directory). The daemon appends the same `installBinDirs()` to the `PATH` it hands its sessions and cron workers (`daemon/src/lib/childEnv.ts`), and the first-run intro's `detect_agents` Tauri command searches the same directories.
+The binary resolves through `whichBinary` (`core/src/claudeWhich.ts`), against `claudeLookupPath`: your `PATH`, then `installBinDirs()` (the install directories, ending with `appBundledBinDirs()` and the free agent's directory; the Windows list is shorter and `;`-separated). `agentSpawn` in the same file turns a Windows `.cmd` shim into the argv to spawn. The daemon appends the same `installBinDirs()` to the `PATH` it hands its sessions and cron workers (`daemon/src/lib/childEnv.ts`), and the first-run intro's `detect_agents` Tauri command searches the same directories.
 The server's chat router, the `.settings` schema and the frontend all read it, including the iPad and browser bundle where nothing may statically pull in Bun or `node:fs` ([mobile](../mobile/overview.md)). Anything effectful (resolving a binary, spawning it, registering MCP) lives elsewhere.
 
 - The `chat.provider` enum in `.settings` and its documentation string are generated from `BACKEND_IDS`, and `BackendId` derives from the same array. Adding a backend is one array entry plus one descriptor.
