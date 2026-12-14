@@ -117,4 +117,23 @@ describe('version places', () => {
         expect(r.status).toBe(0)
         expect(r.stdout.trim()).toBe('3.4.5')
     })
+
+    it('reads and writes CRLF copies of all seven places, keeping their line endings', () => {
+        const root = scratch()
+        for (const f of FILES) {
+            const text = readFileSync(join(root, f), 'utf8').replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')
+            writeFileSync(join(root, f), text)
+        }
+        expect(readVersions(root)).toHaveLength(7)
+        const before = agreedVersion(root)
+        setVersions(root, '9.8.7')
+        expect(agreedVersion(root)).toBe('9.8.7')
+        for (const f of FILES) {
+            const text = readFileSync(join(root, f), 'utf8')
+            expect(text.replace(/\r\n/g, '')).not.toContain('\n')
+        }
+        const r = run(root, '--set', before)
+        expect(r.status).toBe(0)
+        expect(agreedVersion(root)).toBe(before)
+    })
 })

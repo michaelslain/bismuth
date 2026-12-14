@@ -135,6 +135,14 @@ describe('release.yml', () => {
         expect(violations(mutate('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0', 'actions/cache@v4 # latest')).some(x => x.includes('actions/cache is not pinned'))).toBe(true)
         expect(violations(mutate('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0', 'evil/action@main # pinned later')).some(x => x.includes('evil/action is not pinned'))).toBe(true)
     })
+    test('every Windows job turns autocrlf off before checkout', () => {
+        for (const name of ['build', 'update-test']) {
+            const steps = parse(RAW).jobs[name]!.steps
+            const crlf = steps.findIndex(s => s.run?.includes('core.autocrlf false'))
+            expect(crlf).toBeGreaterThan(-1)
+            expect(crlf).toBeLessThan(steps.findIndex(s => s.uses?.startsWith('actions/checkout')))
+        }
+    })
     test('the mac signature check runs before the update test', () => {
         const steps = parse(RAW).jobs['update-test']!.steps
         const at = (n: string) => steps.findIndex(s => s.name === n)
