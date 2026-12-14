@@ -1,6 +1,6 @@
 # Daemon
 
-The daemon is Bismuth's background agent. One machine process serves every vault whose `daemon.enabled` setting is on: it fires each vault's scheduled prompts (crons), supervises its background processes, keeps its memory graph, and files inbox pages when it needs your approval. It runs as a launchd or systemd service, so it keeps working while the app is closed. To turn it on, follow [Set up the daemon](setup.md).
+The daemon is Bismuth's background agent. One machine process serves every vault whose `daemon.enabled` setting is on: it fires each vault's scheduled prompts (crons), supervises its background processes, keeps its memory graph, and files inbox pages when it needs your approval. It runs as a launchd or systemd service, so it keeps working while the app is closed. It is not available on Windows; see [Set up the daemon](setup.md#does-the-daemon-run-on-windows). To turn it on, follow [Set up the daemon](setup.md).
 
 A vault's daemon is a folder of plain markdown. This is `<vault>/.daemon/` for a vault with one cron and a few memory notes:
 

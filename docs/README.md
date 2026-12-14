@@ -14,9 +14,12 @@ server.
 The graph joins both, so a note and a memory about it sit in one structure. The 3rd brain exists
 only when the [daemon](daemon/overview.md) is enabled.
 
-## Quickstart: install Bismuth on macOS
+## Quickstart: install Bismuth
 
-Bismuth installs by building it from source. You need [Bun](https://bun.sh/docs/installation) and
+Download the file for your system from
+[github.com/michaelslain/bismuth/releases](https://github.com/michaelslain/bismuth/releases); the
+[first-open steps](overview/install.md#download-bismuth) cover the warning macOS and Windows show.
+To build it from source on macOS instead, you need [Bun](https://bun.sh/docs/installation) and
 Rust:
 
 ```bash
@@ -36,7 +39,7 @@ bun run build:app
 ## Start here
 
 - [Getting started](overview/getting-started.md) — first run: pick a vault, write and link notes, open the graph
-- [Install and run Bismuth](overview/install.md) — install the macOS app, or build and run it from source
+- [Install and run Bismuth](overview/install.md) — download Bismuth for macOS, Linux or Windows, or build and run it from source
 - [Glossary](overview/glossary.md) — the terms everyone uses for the app, the docs and the code, each defined in a line and linked to its page
 - [Troubleshooting](overview/troubleshooting.md) — symptom to fix, for the problems people actually hit
 - [Migrating from an older version](overview/migrating.md) — what an older vault or install contains and what to do
@@ -159,6 +162,7 @@ Agents read these before acting; the MCP server's instructions name each one.
 - [Data flow](overview/data-flow.md) — file watch to caches to SSE to the frontend
 - [Testing](contributing/testing.md) — the test runner, the commit and push gates, guard tests
 - [Visual checks](contributing/visual-checks.md) — Storybook and the `bench/` tools that verify the UI
+- [Releasing](contributing/releasing.md) — cut a release with a version tag, what the release workflow builds, signs and tests, and the secrets it reads
 - [Chat providers](chat/providers.md) — the provider seam behind every chat backend
 - [Mobile (iPad and iOS)](mobile/overview.md) — the in-process backend and its two seams
 - [Third-party notices](overview/third-party-notices.md) — attribution for bundled fonts and icons

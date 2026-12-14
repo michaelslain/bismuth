@@ -21,11 +21,11 @@ Add a dependency with `cd <workspace> && bun add <package>`.
 | `relay/` | `@bismuth/relay` | A Claude Code plugin whose hooks report terminal sessions and inject memory | `relay/hooks/hooks.json` |
 | `services/feedback/` | none | The hosted feedback relay: a standalone Bun service, deployed on its own, that emails feedback on; see [Feedback](../overview/feedback.md) | `services/feedback/server.ts` |
 | `bench/` | none | Visual-check and benchmark scripts; see [Visual checks](visual-checks.md) | `bench/verify.ts` |
-| `scripts/` | none | The pre-commit gate, the docs check, the design-system gate, code generators | `scripts/gate.ts` |
+| `scripts/` | none | The pre-commit gate, the docs check, the design-system gate, code generators, and `release/`, the release build's scripts ([Releasing](releasing.md)) | `scripts/gate.ts` |
 | `docs/` | none | This documentation tree | `docs/README.md` |
 | `design/` | none | `baseline.json`, the design-system gate's accepted-debt ratchet | `design/baseline.json` |
 
-`DESIGN.md` at the repo root holds the design system and the `governance:` block the design-system gate reads. `.githooks/` holds the git hooks. The root `dependencies` (`@napi-rs/canvas`, `pdf-lib`, `perfect-freehand`) serve `core/src/drawing/`.
+`DESIGN.md` at the repo root holds the design system and the `governance:` block the design-system gate reads. `.githooks/` holds the git hooks, and `.github/workflows/release.yml` the release workflow. The root `dependencies` (`@napi-rs/canvas`, `pdf-lib`, `perfect-freehand`) serve `core/src/drawing/`.
 
 ## Where do I add things?
 
@@ -149,7 +149,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
 | Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
-| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts`, `openFolder.ts`, `runRegistry.ts`, `ownerToken.ts` |
+| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts` (the update state and the git update), `releaseUpdate.ts` and `minisign.ts` (the update of a downloaded build: fetch the release manifest, check the signature, swap the app), `openFolder.ts`, `runRegistry.ts`, `ownerToken.ts` |
 | Mobile | `localBackend.ts`, the in-process backend used where no HTTP server can run |
 
 | Subdirectory | Holds | Open first |
@@ -181,7 +181,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `app/src/` | The frontend source (below) | `index.tsx`, `App.tsx` |
 | `app/.storybook/` | Storybook 9 config; `preview.ts` projects the real theme tokens and installs a fake transport | `preview.ts` |
 | `app/src-tauri/` | The Tauri shell: spawns the `core` sidecar and injects the API base and owner token | `src/lib.rs` |
-| `app/scripts/` | The dev launcher, the sidecar builds, installer and icon generators | `dev.ts` |
+| `app/scripts/` | The dev launcher, the sidecar and helper builds, installer and icon generators | `dev.ts` |
 | `app/test/` | Tests that sit outside `src/` | `settings.test.ts` |
 
 ### Top-level files in `app/src/`

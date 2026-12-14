@@ -144,6 +144,13 @@ The daemon never throws on this. When a vault has any restricted note and `daemo
 
 The mechanism behind each value is described under [Per-backend/per-channel enforcement](#per-backendper-channel-enforcement).
 
+## Can I use hidden notes on Windows?
+
+No chat starts on Windows in a vault that hides a note or a chat from it, with any backend. Windows has no OS sandbox to keep an AI session's shell away from the hidden files, and the permission rules alone stop only the file tools, so Bismuth refuses instead of running unprotected. The chat shows a `visibility-refused` message that gives only a count: unhide them, or open the vault on macOS or Linux.
+A vault with no hidden note, or only `chat-only` ones, chats as usual, because `chat-only` notes are visible to chat. The daemon is not available on Windows ([Daemon setup](../daemon/setup.md)).
+
+On Windows a hidden note stays hidden from the HTTP API under every spelling Windows accepts for it: either slash, any case, a `C:\…` or `\\?\` form, a `name::$DATA` stream suffix, trailing dots and spaces, and an 8.3 short name such as `PRIVAT~1`.
+
 ## Can an AI session still search a vault with hidden notes?
 
 Yes. A Claude chat or daemon session searches a restricted vault with `grep`, `rg` and `find` through its Bash tool, and the sandbox refuses to open each hidden file. The search returns every other note's matches, plus a `cannot read <file>: Operation not permitted` warning for each hidden file it skipped.
@@ -342,6 +349,9 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   `isDeniedPath` compares paths after resolving `.` and `..`, collapsing slashes, normalising Unicode to NFC and case-folding.
   It also matches anything under a restricted entry.
   A raw string comparison is never used for a live check.
+  On Windows `normalizeForCompare` also folds `\` to `/`, drops a drive letter or `\\?\` prefix to a rooted key, and strips a `:stream` suffix and trailing dots and spaces from each segment (`winSegment`).
+  An 8.3 short name cannot be expanded from a string, so `readDeniedPath` (`core/src/readDenied.ts`) also checks a read as the file system resolves it, and the file routes and `PUT /file` refuse a short name that resolves to nothing.
+  `PUT /file` applies the same segment rules to the owner-guarded areas (`normalizeVaultRel` in `core/src/writeGate.ts`).
 - MCP tool coverage.
   The MCP `bismuth_cli` tool and the raw CLI share one gate.
   Every spawner sets `BISMUTH_MCP_CHANNEL`, and an unset value defaults to `daemon`.
@@ -390,6 +400,8 @@ Landlock and bubblewrap on Linux are untested, so `checkSandboxWrapperAvailabili
 The chat router calls it from its session-creating verbs in `core/src/chatProviders/index.ts`.
 It allows everything when nothing is restricted, and refuses in three more cases: the walk is undetermined, the backend id is unknown (validated before `backendOf()` could substitute the default backend's answer), and the catalog says `none` for that channel.
 
+When the backend's catalog value is `native` but the platform has no OS sandbox (`osSandboxAvailable`, false on Windows), the gate refuses with `noSandboxRefusalMessage`; `createSession` in `core/src/chat.ts` applies the same check to a Claude chat.
+
 One chokepoint matters because separately written drivers cannot be kept in agreement by review, and a new backend is refused by default: its catalog entry starts at `none`, and the router reads the catalog rather than trusting the driver.
 `core/test/agentBackends/visibilityGate.test.ts` pins this.
 The refusal reaches the app as a `visibility-refused` `ChatFrame` error carrying the backend id and a count built by `visibilityRefusalMessage`; `app/src/chat/ChatSetupGate.tsx` renders it.
@@ -404,4 +416,4 @@ Memory frontmatter is parsed by hand; a duplicate `visibility` key resolves to t
 Recall injects no past chats in a vault that restricts any note or folder, because a transcript may quote a restricted note; per-chat levels alone do not stop it.
 Recall drops a note hidden a moment ago at once: the server clears its cached deny plans whenever the file watcher reports a change.
 
-Source: `core/src/visibility.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

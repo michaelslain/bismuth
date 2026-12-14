@@ -12,7 +12,7 @@ bismuth relay list      # from another tab: the session and its subagents appear
 
 ## How do I open a terminal?
 
-Run the **Open Terminal** command from the command palette, or press `` Mod+` `` or `Mod+J` (the `terminal` keybinding; rebind it under `keybindings` in `.settings`). The tab starts a login shell in the vault directory, using `$SHELL` (or `/bin/sh` when unset).
+Run the **Open Terminal** command from the command palette, or press `` Mod+` `` or `Mod+J` (the `terminal` keybinding; rebind it under `keybindings` in `.settings`). The tab starts a login shell in the vault directory, using `$SHELL`, else `/bin/sh` (PowerShell on Windows).
 
 - Reload and reconnect. Reloading the window or a network drop keeps the shell running. The tab reattaches to the same process for 30 seconds, with its working directory and environment intact.
 - Closing. Closing the tab, or exiting the shell, ends the process. When the shell exits, the tab closes itself, unless the shell died within 750 ms of connecting; then the tab stays open showing `[process exited]` so a startup error stays readable.
@@ -133,7 +133,7 @@ A backend whose binary does not resolve still gets a spec with `realPath: null`,
 Those bytes never appear in a path, zsh splits them with `(ps:\x1e:)` flags, and the non-zsh script splits them with `IFS`, so no `jq` or `python` is needed.
 
 The zsh init (`relay/shim/zdotdir/.zshrc`) defines one function per spec. A `hooks` entry runs the real binary with `--plugin-dir "$BISMUTH_RELAY_PLUGIN"`; a `wrapper` entry runs it through `relay/bin/wrap.ts`.
-Its sibling files keep your shell normal: `.zshenv` and `.zprofile` re-source yours, since redirecting `ZDOTDIR` would otherwise skip them. The shell starts as a login shell (`loginShellArgs()` returns `-l`), so Homebrew, bun and nvm `PATH` entries from `.zprofile` apply as in a normal terminal.
+Its sibling files keep your shell normal: `.zshenv` and `.zprofile` re-source yours, since redirecting `ZDOTDIR` would otherwise skip them. The shell starts as a login shell (`loginShellArgs()` returns `-l`; on Windows it returns no flag, or `-NoLogo` for PowerShell), so Homebrew, bun and nvm `PATH` entries from `.zprofile` apply as in a normal terminal.
 `.zshrc` restores `ZDOTDIR` to `$HOME` first and repairs `HISTFILE` when macOS's `/etc/zshrc` pointed it at the shim directory.
 
 For non-zsh shells, `relay/shim/claude` is a plain `exec "$BISMUTH_REAL_CLAUDE" --plugin-dir "$BISMUTH_RELAY_PLUGIN" "$@"`, and `relay/shim/agent-shim` is a multi-call script: `buildWrapperShimDir` creates one symlink per resolvable wrapper-mode backend, and the script looks up its own invoked name in `BISMUTH_SHIM_SPECS`.
@@ -221,4 +221,4 @@ It waits for the primary font with `document.fonts.load` before constructing xte
 - Subagents cannot spawn subagents, so the tree is two levels deep: session, then subagents.
 - A `claude` session outside an app terminal never loads the plugin, and its hooks would no-op without `CLAUDE_TERMINAL_ID` anyway.
 
-Source: `core/src/terminal.ts`, `app/src/terminalMetrics.ts`, `core/src/relay.ts`, `core/src/routes/relay.ts`, `core/src/claudeWhich.ts`, `app/src/Terminal.tsx`, `app/src/terminalLinks.ts`, `relay/hooks/hooks.json`, `relay/bin/`, `relay/lib/report.ts`, `relay/lib/recall.ts`, `relay/shim/claude`, `relay/shim/agent-shim`, `relay/shim/zdotdir/`, `core/src/agentBackends/catalog.ts`, `cli/src/commands/relay.ts`, `core/test/terminal.test.ts`, `core/test/relay.test.ts`, `relay/test/wrap.test.ts`
+Source: `core/src/terminal.ts`, `core/src/shell.ts`, `app/src/terminalMetrics.ts`, `core/src/relay.ts`, `core/src/routes/relay.ts`, `core/src/claudeWhich.ts`, `app/src/Terminal.tsx`, `app/src/terminalLinks.ts`, `relay/hooks/hooks.json`, `relay/bin/`, `relay/lib/report.ts`, `relay/lib/recall.ts`, `relay/shim/claude`, `relay/shim/agent-shim`, `relay/shim/zdotdir/`, `core/src/agentBackends/catalog.ts`, `cli/src/commands/relay.ts`, `core/test/terminal.test.ts`, `core/test/relay.test.ts`, `relay/test/wrap.test.ts`

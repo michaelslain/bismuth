@@ -141,7 +141,7 @@ A `run:` item runs a shell command in the vault folder and shows the first line 
     align: right
 ```
 
-The command runs with `/bin/sh -c`, with the vault as working directory and standard input closed. It is killed after 5 seconds. The segment shows the first non-empty output line, ANSI codes stripped, capped at 120 characters.
+The command runs with `/bin/sh -c` (`cmd.exe /c` on Windows, so write it in `cmd` syntax there), with the vault as working directory and standard input closed. It is killed after 5 seconds. The segment shows the first non-empty output line, ANSI codes stripped, capped at 120 characters.
 If the output is empty and the exit code is non-zero, the first line of error output shows as the error. The result is cached for `every` seconds, so a burst of file changes never re-runs it.
 
 Keep `run:` to one line: no `|` or `>` multi-line block, and chain commands with `;` or `&&`.
@@ -207,7 +207,7 @@ To clear the key, set `homePage` to `""`.
 
 `core/src/statusBarEval.ts` evaluates items into segments, concurrently and in list order. It never throws; a per-item failure becomes the segment's `error`. File counts and task statistics are computed only when a template references them, and at most once per evaluation.
 
-`core/src/statusBarRun.ts` runs shell items: `/bin/sh -c`, working directory the vault, the server's environment minus `BISMUTH_OWNER_TOKEN` and `VITE_OWNER_TOKEN` plus `BISMUTH_VAULT`, standard input ignored, its own process group so a timeout kills the shell and everything it spawned.
+`core/src/statusBarRun.ts` runs shell items: the command goes through `shellCommandArgv` (`core/src/shell.ts`), which gives `/bin/sh -c`, or `cmd.exe /d /s /c` on Windows. The working directory is the vault, the environment is the server's minus `BISMUTH_OWNER_TOKEN` and `VITE_OWNER_TOKEN` plus `BISMUTH_VAULT`, and standard input is ignored. A timeout kills the shell and everything it spawned: through its own process group, or `taskkill /T` on Windows.
 `core/src/statusBarTrust.ts` stores and checks the approval hashes.
 
 The app polls the owner-only `GET /status-bar` every `min(shortest every, 60)` seconds, at least 1, while any `run:` or unapproved segment exists. It also refetches on each server version bump and each `statusBar` change.
@@ -221,4 +221,4 @@ See the [HTTP reference](../api/http-reference.md#post-status-bartrust). The in-
 
 `homeContent` in `app/src/homePage.ts` turns `settings.homePage` into the new-tab content. The stored value never reaches the app, so `settings.homePage` is always empty and `homeContent` returns the graph.
 
-Source: `core/src/schema/settingsSchema.ts`, `core/src/settingsSerialize.ts`, `core/src/statusBarItems.ts`, `core/src/statusBarEval.ts`, `core/src/statusBarRun.ts`, `core/src/statusBarTrust.ts`, `core/src/routes/settings.ts`, `core/src/routes/ownerOnly.ts`, `core/src/localBackend.ts`, `app/src/shell/statusBarFeed.ts`, `app/src/App.tsx`, `app/src/homePage.ts`, `cli/src/commands/api.ts`, `cli/src/commands/settings.ts`
+Source: `core/src/schema/settingsSchema.ts`, `core/src/settingsSerialize.ts`, `core/src/statusBarItems.ts`, `core/src/statusBarEval.ts`, `core/src/statusBarRun.ts`, `core/src/shell.ts`, `core/src/statusBarTrust.ts`, `core/src/routes/settings.ts`, `core/src/routes/ownerOnly.ts`, `core/src/localBackend.ts`, `app/src/shell/statusBarFeed.ts`, `app/src/App.tsx`, `app/src/homePage.ts`, `cli/src/commands/api.ts`, `cli/src/commands/settings.ts`
