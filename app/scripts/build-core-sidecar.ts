@@ -42,7 +42,7 @@ import {
 const here = import.meta.dir
 const appDir = join(here, '..') // app/
 const repoRoot = join(appDir, '..') // repo root
-const serverEntry = join(repoRoot, 'core', 'src', 'server.ts')
+const serverEntry = join(repoRoot, 'core', 'src', 'sidecar.ts')
 // The layout worker (core/src/layoutRunner.ts) is loaded by URL at runtime, which the bundler does not
 // follow: a compile embeds a worker only when it is passed as an extra entrypoint. Without it
 // the sidecar still works, but layoutRunner logs `[layout] worker unavailable` and every settle runs

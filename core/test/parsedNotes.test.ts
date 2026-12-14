@@ -13,6 +13,7 @@ import {
     getParsedNote,
     getParsedNotes,
     parsedNoteStats,
+    parsedRoot,
 } from '../src/parsedNotes'
 import { tempDir } from './helpers'
 
@@ -344,4 +345,10 @@ test('a markdown note that starts with a brace still yields links and tags', asy
     const note = await getParsedNote(root, 'a.md')
     expect(note!.links).toEqual(['B'])
     expect(note!.tags).toEqual(['t'])
+})
+
+test('both separators make one root key on windows, and a posix backslash stays a name', () => {
+    expect(parsedRoot('C:\\v\\.daemon\\memory', 'win32')).toBe('C:/v/.daemon/memory')
+    expect(parsedRoot('C:\\v/.daemon/memory/', 'win32')).toBe('C:/v/.daemon/memory')
+    expect(parsedRoot('/v/a\\b/', 'darwin')).toBe('/v/a\\b')
 })

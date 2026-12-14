@@ -55,7 +55,11 @@ let misses = 0
 
 const NO_STAT: FileStat = { size: 0, mtimeMs: 0, ctimeMs: 0, birthtimeMs: 0 }
 
-const rootOf = (root: string): string => root.replace(/\/+$/, '')
+/** A root as it starts a key: `/` separators, no trailing one. On Windows a root arrives with either
+ *  separator (`join` gives `\`, a vault-relative forget gives `/`), and both must make one key. */
+export const parsedRoot = (root: string, platform: NodeJS.Platform = process.platform): string =>
+    (platform === 'win32' ? root.replace(/\\/g, '/') : root).replace(/\/+$/, '')
+const rootOf = (root: string): string => parsedRoot(root)
 const keyOf = (root: string, rel: string): string => `${rootOf(root)}/${rel}`
 const tokenOf = (root: string, key: string): string =>
     `${resetEpoch}/${keyGens.get(key) ?? 0}/${rootEpochs.get(rootOf(root)) ?? 0}`
