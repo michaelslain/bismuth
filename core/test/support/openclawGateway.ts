@@ -33,8 +33,9 @@
 // CONFIRMED LIVE: sending SIGTERM to the DIRECT CHILD (the handle this module holds) reliably brings
 // down the grandchild too (the launcher forwards the signal / waits and exits) — verified via `ps`
 // showing zero matching processes within 2s of a plain `proc.kill()`. No process-group tricks needed.
-// stop() still races a grace-period timeout and escalates to SIGKILL as defense-in-depth (the same
-// belt-and-suspenders posture mockLlm.ts's stopProcess takes), and the TEST FILE's own afterEach does
+// The exception: a gateway that spins in its own shutdown ignores SIGTERM and outlives its launcher at
+// full CPU, so stop() notes the whole tree first and SIGKILLs, by pid, whatever is left after a grace
+// period (`stopProcess`). The TEST FILE's own afterEach does
 // an independent `ps`-based verification that nothing survives, rather than trusting this module's
 // resolution alone — `pid` below (the direct child's,
 // i.e. the launcher's own pid — the one `ps` showed the grandchild's teardown rides along with) is
@@ -49,6 +50,8 @@
 // module does not re-verify that itself (it only owns the process, not the config content) — it
 // relies on the caller (openclawMocked.test.ts, via backendMockEnv) having done so.
 import { connect, createServer } from 'node:net'
+import { spawnSync } from 'node:child_process'
+import { killTreeNow, parsePs, pidsToKill, processTree, type Proc } from '../../../scripts/testHang'
 import { whichBinary } from '../../src/claudeWhich'
 
 /** The "[gateway] ready" stdout line, matched only as a COMPLETE line (trailing newline required) of
@@ -74,13 +77,7 @@ const STOP_GRACE_MS = 5_000
  *  once at module load, not per start() call. */
 const liveProcs = new Set<ReturnType<typeof Bun.spawn>>()
 function killAllLiveProcs(): void {
-    for (const proc of liveProcs) {
-        try {
-            proc.kill()
-        } catch {
-            /* already exited */
-        }
-    }
+    for (const proc of liveProcs) killTreeNow(proc.pid)
     liveProcs.clear()
 }
 process.on('exit', killAllLiveProcs)
@@ -182,12 +179,7 @@ export function startOpenclawGateway(
             if (settled) return
             settled = true
             clearTimeout(timer)
-            try {
-                proc.kill()
-            } catch {
-                /* already exited */
-            }
-            reject(reason)
+            void stopProcess(proc).finally(() => reject(reason))
         }
 
         const timer = setTimeout(() => {
@@ -276,27 +268,39 @@ function acceptsConnection(port: number): Promise<boolean> {
     })
 }
 
-/** Graceful SIGTERM, escalating to SIGKILL after STOP_GRACE_MS if the process (and, per this
- *  module's header, its grandchild) hasn't exited yet. Always resolves once `proc.exited` settles,
- *  so the caller's next assertion never races a still-shutting-down Gateway holding its port. */
-async function stopProcess(proc: ReturnType<typeof Bun.spawn>): Promise<void> {
+const listProcesses = (): Proc[] =>
+    parsePs(
+        spawnSync('ps', ['-axo', 'pid=,ppid=,pcpu=,command='], {
+            encoding: 'utf8',
+            env: { ...process.env, LC_ALL: 'C' },
+            maxBuffer: 64 * 1024 ** 2,
+        }).stdout ?? '',
+    )
+
+/** SIGTERM to the launcher, then SIGKILL to whatever it started that is still running after
+ *  STOP_GRACE_MS. The launcher can exit while its gateway spins in its own shutdown and ignores
+ *  SIGTERM, so the gateway's pid is noted before the launcher goes. Resolves once all are gone. */
+export async function stopProcess(proc: ReturnType<typeof Bun.spawn>, graceMs = STOP_GRACE_MS): Promise<void> {
+    const before = processTree(listProcesses(), proc.pid)
+    // Empty once the launcher was reaped earlier: its pid may then belong to another process.
+    if (!before.length) return
     try {
         proc.kill()
     } catch {
         /* already exited */
     }
-    const timedOut = await Promise.race([
-        proc.exited.then(() => false),
-        new Promise<boolean>(resolve =>
-            setTimeout(() => resolve(true), STOP_GRACE_MS),
-        ),
-    ])
-    if (timedOut) {
+    const left = () => {
+        const now = listProcesses()
+        return pidsToKill(proc.pid, before, now).filter(pid => now.some(p => p.pid === pid))
+    }
+    const deadline = Date.now() + graceMs
+    while (Date.now() < deadline && left().length) await Bun.sleep(100)
+    for (const pid of left()) {
         try {
-            proc.kill(9)
+            process.kill(pid, 'SIGKILL')
         } catch {
             /* already exited */
         }
-        await proc.exited
     }
+    await proc.exited
 }
