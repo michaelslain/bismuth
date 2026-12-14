@@ -20,6 +20,43 @@ jobs:
             - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
               with: { bun-version: 1.4.0 }
             - run: bun install --frozen-lockfile
+            - name: sidecar starts
+              continue-on-error: true
+              run: |
+                  mkdir -p probe d && cd d
+                  echo 'console.log("main", import.meta.main, "|", Bun.main, "|", import.meta.path)' > one.ts
+                  echo 'console.log("worker")' > two.ts
+                  echo 'await Bun.build({entrypoints:["./one.ts"],compile:{outfile:"a1.exe"}});await Bun.build({entrypoints:["./one.ts","./two.ts"],compile:{outfile:"a2.exe"}});await Bun.build({entrypoints:["./one.ts"],compile:{outfile:"a3.exe",windows:{hideConsole:true}}})' > b.ts
+                  bun b.ts; for x in a1 a2 a3; do echo "$x: $(./$x.exe 2>&1) exit $?"; done | tee ../probe/main.txt
+            - name: npm shim
+              continue-on-error: true
+              run: |
+                  mkdir -p shim && cd shim && npm init -y > /dev/null && npm i --silent cowsay@1.6.0
+                  cat node_modules/.bin/cowsay.cmd | tee ../probe/shim.cmd
+                  cat > t.ts <<'T'
+                  import { agentSpawn } from '../core/src/claudeWhich'
+                  const bin = import.meta.dir + '\\node_modules\\.bin\\cowsay.cmd'
+                  for (const arg of ['%PATH%', '"&calc', 'a b\\', 'two\nlines']) {
+                      const s = agentSpawn(bin, [arg])
+                      const p = Bun.spawnSync(s.cmd, s.options as object)
+                      console.log(JSON.stringify(s.cmd), '\n', p.stdout.toString(), p.stderr.toString(), p.exitCode)
+                  }
+                  T
+                  bun t.ts 2>&1 | tee ../probe/shim.txt
+            - name: path spellings
+              continue-on-error: true
+              run: |
+                  mkdir -p pv/Private && echo secret > pv/Private/secret.md && cat > p.ts <<'T'
+                  import { readFileSync, realpathSync } from 'node:fs'
+                  const v = process.cwd() + '\\pv'
+                  for (const r of ['Private\\secret.md', 'private\\SECRET.MD', 'Private\\secret.md::$DATA', 'Private\\secret.md.', 'Private \\secret.md', 'PRIVAT~1\\secret.md', 'Private\\SECRET~1.MD']) {
+                      let a = '', b = ''
+                      try { a = 'opens ' + readFileSync(v + '\\' + r, 'utf8').trim() } catch (e) { a = String((e as any).code) }
+                      try { b = realpathSync.native(v + '\\' + r) } catch (e) { b = String((e as any).code) }
+                      console.log(r, '|', a, '|', b)
+                  }
+                  T
+                  bun p.ts 2>&1 | tee probe/paths.txt
             - run: cd app && bun run build:bismuth-tools
             - name: tests
               run: |
