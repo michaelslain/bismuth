@@ -2286,14 +2286,14 @@ async function runTurnLegacy(
             'This opencode version cannot run a command from a chat turn.',
             'error',
         )
-    const started = agentSpawn(s.bin, cliArgs)
-    const args = started.cmd
-    // Wrapped only when `profilePath` is non-null (something restricted AND the OS wrapper is
-    // available — see above); an unrestricted vault's argv is byte-identical to before this gate
-    // existed, never paying sandbox-exec's overhead.
-    const wrappedArgs = wrapArgv(args, profilePath)
     let proc: ReturnType<typeof Bun.spawn>
     try {
+        // Inside the try: it refuses a message a Windows shim cannot be handed safely.
+        const started = agentSpawn(s.bin, cliArgs)
+        // Wrapped only when `profilePath` is non-null (something restricted AND the OS wrapper is
+        // available — see above); an unrestricted vault's argv is byte-identical to before this gate
+        // existed, never paying sandbox-exec's overhead.
+        const wrappedArgs = wrapArgv(started.cmd, profilePath)
         proc = Bun.spawn(wrappedArgs, {
             ...started.options,
             cwd: s.cwd,

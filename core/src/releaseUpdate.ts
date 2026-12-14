@@ -379,22 +379,26 @@ export interface WindowsHelper {
     setupExe: string
     cleanupDir: string
     pids: number[]
+    /** Written as the script's first act, which is how the launcher knows it runs. */
+    startedFile: string
     /** The installed app, opened again when the setup fails (a setup that works opens it itself). */
     appExe?: string
 }
 
-/** The command that starts the Windows helper and returns once it runs. The helper has to outlive
+/** The command that starts the Windows helper and exits 0 once its script runs, or 1 when it has not
+ *  within 30 seconds (a policy can refuse scripts whatever the flags say). The helper has to outlive
  *  core, and only a process PowerShell's own Start-Process made does: Windows ends core's ordinary
  *  children with it, and a `detached` spawn has no console, where powershell.exe exits 0 without
  *  running its script. */
-export function windowsHelperLaunch(script: string): string[] {
+export function windowsHelperLaunch(script: string, startedFile: string): string[] {
     const args = `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${script}"`
     return [
         'powershell.exe',
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `$ErrorActionPreference = 'Stop'; Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList ${ps(args)}`,
+        `$ErrorActionPreference = 'Stop'; Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList ${ps(args)}; ` +
+            `foreach ($i in 1..60) { if (Test-Path -LiteralPath ${ps(startedFile)}) { exit 0 }; Start-Sleep -Milliseconds 500 }; exit 1`,
     ]
 }
 
@@ -405,10 +409,13 @@ export function windowsHelperScript(h: WindowsHelper): string {
     const pids = h.pids.filter(p => Number.isInteger(p) && p > 0)
     return `$ErrorActionPreference = 'Continue'
 # Bismuth self-update helper (generated). Wait for the app to quit, then run the setup passively.
+Set-Content -LiteralPath ${ps(h.startedFile)} -Value ''
 foreach ($p in @(${pids.join(', ')})) {
     try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}
 }
 Start-Sleep -Seconds 1
+# gone when the launcher gave up on this helper: the app was told, and is still open
+if (-not (Test-Path -LiteralPath ${ps(h.setupExe)})) { exit }
 $ok = $false
 try {
     $s = Start-Process -FilePath ${ps(h.setupExe)} -ArgumentList '/P', '/R', '/UPDATE' -PassThru
@@ -607,10 +614,11 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             const setup = join(tmp, 'Bismuth_setup.exe')
             renameSync(file, setup)
             const script = join(tmp, 'update.ps1')
+            const startedFile = join(tmp, 'started')
             const pids = [Number(appPid), deps.pid ?? process.pid]
-            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids, appExe: env.BISMUTH_APP_EXE })}`)
+            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids, startedFile, appExe: env.BISMUTH_APP_EXE })}`)
             // waited for: the app quits on `ready`, and core with it
-            const started = await runCmd(windowsHelperLaunch(script))
+            const started = await runCmd(windowsHelperLaunch(script, startedFile))
             if (started.code !== 0) throw new Failed('the installer could not be started')
             keepTmp = true
         } else {
