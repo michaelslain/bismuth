@@ -1,6 +1,6 @@
 // app/src/chat/ChatTranscript.tsx — ChatTranscript.module.css is the ONLY importer of its module.
 // The scrollable message list: owns its own scroll container, follow-bottom tracking + the
-// "Latest" jump pill, the vault names a message's links resolve against, the floating
+// jump to the latest message, the vault names a message's links resolve against, the floating
 // selection "Reply" button, and the bubble right-click menu (Reply/Copy). Renders each TurnItem via
 // ChatUserTurn/ChatAssistantTurn/ChatSystemNote, plus the transient "awaiting reply" and per-turn
 // error rows. Rendered in the chat tab and the daemon page, driven by a `ChatSession`
@@ -27,6 +27,7 @@ import IconTextButton from '../ui/IconTextButton'
 import TextButton from '../ui/TextButton'
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu'
 import Popover from '../ui/Popover'
+import DashRule from '../ui/DashRule'
 import { copyText } from '../ui/copyText'
 import ChatTurnColumn from './ChatTurnColumn'
 import ChatTurnLabel from './ChatTurnLabel'
@@ -87,7 +88,7 @@ export type ChatTranscriptProps = {
     onSend?: (text: string) => void
     /** Selection-reply button + bubble context menu "Reply". */
     onReply: (text: string) => void
-    /** Subscribe to appends (pass session.onAppend). Follow-bottom + "Latest" pill live here. */
+    /** Subscribe to appends (pass session.onAppend). Follow-bottom + the jump to the latest live here. */
     subscribeAppend?: (listener: (force: boolean) => void) => () => void
     /** 'pane' (default): the list's own inline padding. 'flush': none, so the turn column's left
      *  edge is the host's — the daemon page aligns transcript, composer and controls on one edge. */
@@ -136,6 +137,8 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     )
 
     const [following, setFollowing] = createSignal(true)
+    /** Scrolled up off the live tail, with something to go back to. */
+    const away = () => !following() && props.items.length > 0
     const [selReply, setSelReply] = createSignal<{
         x: number
         y: number
@@ -164,7 +167,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     }
     onCleanup(endGlide)
 
-    /** Animate the list down to the live tail (the "latest" pill). Instant under reduced motion. */
+    /** Animate the list down to the live tail (the `latest` button). Instant under reduced motion. */
     const glideToBottom = () => {
         endGlide()
         const cs = getComputedStyle(list)
@@ -192,7 +195,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     }
 
     const scrollToBottom = (force = false, smooth = false) => {
-        // A forced jump (the pill, a sent message) wins over a restore still holding its spot.
+        // A forced jump (the button, a sent message) wins over a restore still holding its spot.
         if (force) {
             endRestore()
             setFollowing(true)
@@ -372,6 +375,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                     class={styles['chat-list']}
                     classList={{
                         [styles['chat-list--flush']]: props.inset === 'flush',
+                        [styles['chat-list--away']]: away(),
                     }}
                     ref={list!}
                     data-chat-list
@@ -443,15 +447,30 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                         {turnNotice()}
                     </Show>
                 </div>
-                {/* Floating jump-back pill while the user has scrolled up off the live tail. */}
-                <Show when={!following() && props.items.length > 0}>
-                    <IconTextButton
-                        icon="ArrowDown"
-                        class={styles['chat-jump-bottom']}
-                        onClick={() => scrollToBottom(true, true)}
+                {/* The way back to the live tail while the user has scrolled up off it: the app's dashed
+                    line with the button in it, on ground the list's mask keeps clear of text. */}
+                <Show when={away()}>
+                    <div
+                        class={styles.latest}
+                        classList={{
+                            [styles['latest--flush']]: props.inset === 'flush',
+                        }}
+                        data-chat-latest=""
                     >
-                        latest
-                    </IconTextButton>
+                        <div class={styles['latest-side']}>
+                            <DashRule />
+                        </div>
+                        <IconTextButton
+                            icon="ArrowDown"
+                            class={styles['latest-button']}
+                            onClick={() => scrollToBottom(true, true)}
+                        >
+                            latest
+                        </IconTextButton>
+                        <div class={styles['latest-side']}>
+                            <DashRule />
+                        </div>
+                    </div>
                 </Show>
                 {/* Floating "Reply" on an active text selection inside a bubble. onMouseDown +
                     preventDefault keeps the selection alive so onReply quotes it before it collapses.

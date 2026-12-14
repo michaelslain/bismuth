@@ -19,7 +19,7 @@ The daemon page also hosts an inline chat with the same composer and controls ([
 
 A reply keeps streaming when you switch tabs or panes: the connection and transcript live in a session that outlasts the view. Closing the tab ends the session. Coming back to a chat returns it to where you left it: scrolled up in it, the same message is at the top; on its last message, it is on its last message, however much arrived while you were away. The spot lasts until the app reloads.
 
-Scrolled up off the newest message, a `latest` button floats over the transcript. Pressing it scrolls smoothly down to the newest message, landing on the end of a reply that is still streaming; with reduced motion on (the system setting, or a `motion-scale` of 0) it jumps there at once. While you sit on the newest message, new text keeps it in view without animating.
+Scrolled up off the newest message, a dashed line with a `latest` button in it sits between the transcript and the message box, and the text stops above it. Pressing it scrolls smoothly down to the newest message, landing on the end of a reply that is still streaming; with reduced motion on (the system setting, or a `motion-scale` of 0) it jumps there at once. While you sit on the newest message, new text keeps it in view without animating.
 
 ## What do I need installed?
 

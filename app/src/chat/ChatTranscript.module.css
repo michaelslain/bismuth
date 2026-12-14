@@ -1,6 +1,6 @@
 /* ChatTranscript.module.css — ChatTranscript.tsx is the ONLY importer. The scrollable transcript
-   shell (list wrapper + list + empty-state slot), the jump-to-latest and selection-reply floating
-   pills. The two transient non-turn rows (awaiting-reply, per-turn error) are ChatNote's. Moved from
+   shell (list wrapper + list + empty-state slot), the jump-to-latest line and the floating
+   selection reply. The two transient non-turn rows (awaiting-reply, per-turn error) are ChatNote's. Moved from
    ChatTranscript.module.css's old (pre-extraction) contents; the per-turn rows themselves now live
    in ChatUserTurn.module.css/ChatAssistantTurn.module.css, and the prose register in
    ChatTextBubble.module.css. `--chat-*` custom properties carry a plain-token fallback (see
@@ -75,15 +75,54 @@
     width: 100%;
 }
 
-/* Jump back to the live tail after scrolling up — `[↓ latest]`, an IconTextButton now
-   (button-family migration, Acceptance line 10: every migrated command is bracketed, no filled
-   pill). This class is PLACEMENT ONLY — position/inset/transform to float it over the transcript;
-   the look (brackets, colour, hover) comes entirely from IconTextButton's own props. */
-.chat-jump-bottom {
+/* The way back to the live tail while scrolled up: `- - - [↓ latest] - - -`, one control tall at the
+   transcript's bottom edge and as wide as the reading column. */
+.latest {
     position: absolute;
-    bottom: 14px;
-    left: 50%;
-    transform: translateX(-50%);
+    inset: auto var(--note-gutter) 0;
+    height: var(--h-control);
+    max-width: var(--chat-column);
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    pointer-events: none;
+}
+.latest--flush {
+    inset-inline: 0;
+}
+.latest-button {
+    flex: none;
+    pointer-events: auto;
+}
+/* Each rule draws whole dashes only and falls short of its side by up to one pitch; the two start
+   from the column's outer edges, so both ends line up with the composer box below. */
+.latest-side {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+}
+.latest-side:last-child {
+    justify-content: flex-end;
+}
+/* The text stops above that line. The list is MASKED, not covered, so the pane's own ground shows
+   there whatever a chat's tint makes it; the second layer keeps the scrollbar whole. */
+.chat-list--away {
+    --latest-clear: calc(var(--h-control) - var(--sp-2));
+    mask:
+        linear-gradient(black, black) right / var(--sp-5) 100% no-repeat,
+        linear-gradient(
+            to top,
+            transparent var(--latest-clear),
+            black calc(var(--latest-clear) + var(--sp-6))
+        );
+}
+.chat-list--away.chat-list--flush {
+    mask: linear-gradient(
+        to top,
+        transparent var(--latest-clear),
+        black calc(var(--latest-clear) + var(--sp-6))
+    );
 }
 
 /* Floating "Reply" anchored to a text selection inside a message bubble — a `[reply]` TextButton

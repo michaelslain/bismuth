@@ -330,3 +330,23 @@ export function longFrames(turns: number): ChatFrame[] {
     }
     return frames
 }
+
+/** Exchanges of full-width prose, so lines of text run behind whatever floats over the list. */
+export const proseFrames = (turns: number): ChatFrame[] =>
+    Array.from({ length: turns }, (_, i): ChatFrame[] => [
+        {
+            type: 'user-message',
+            text: `How should I plan week ${i + 1} of the reading group?`,
+        },
+        {
+            type: 'assistant-text',
+            text: [
+                `For week ${i + 1}, start from what people said they struggled with last time rather than from the next chapter. Ask everyone to bring one passage they could not explain to a friend, and open with two of those; the discussion that follows usually covers the chapter anyway, and nobody has to pretend they finished it.`,
+                '',
+                'Keep the second half for writing. Twenty quiet minutes is enough for a page, and reading a page aloud is short enough that everyone gets a turn. People who arrived unprepared still leave with something of their own, which is what brings them back the week after.',
+                '',
+                'If the room is tired, drop the writing and keep the passages. A shorter meeting that ends on a good question beats a full agenda that ends on the clock, and the notes people keep their reviews in will show you which one it was.',
+            ].join('\n'),
+        },
+        { type: 'result', isError: false, numTurns: 1, costUsd: 0.01 },
+    ]).flat()

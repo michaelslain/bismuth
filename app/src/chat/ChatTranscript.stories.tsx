@@ -15,6 +15,8 @@ import {
 import { createSignal, Show, type Component } from 'solid-js'
 import { createStore, produce } from 'solid-js/store'
 import ChatTranscript from './ChatTranscript'
+import ChatSessionBody from './ChatSessionBody'
+import { makeStubChatSession } from './_stubChatSession'
 import {
     applyChatFrame,
     buildTranscript,
@@ -36,6 +38,7 @@ import {
     TOOL_CALL_ITEMS,
     WIDE_CONTENT_ITEMS,
     longFrames,
+    proseFrames,
 } from './_transcriptFixtures'
 
 const meta = {
@@ -749,7 +752,81 @@ export const ShortConversation: Story = {
     play: LongConversation.play,
 }
 
-/** Scroll a long chat up and press the floating "latest" pill: the list glides down to the live
+/** A chat of long paragraphs over the real composer, scrolled up. */
+const ProseChat: Component<{ width: string; inset?: 'flush' }> = props => {
+    const items = buildTranscript(proseFrames(8))
+    const session = makeStubChatSession({ transcript: items })
+    return (
+        <div
+            style={{
+                width: props.width,
+                height: '540px',
+                display: 'flex',
+                'flex-direction': 'column',
+            }}
+        >
+            <ChatSessionBody
+                variant={props.inset === 'flush' ? 'column' : 'pane'}
+                session={session}
+                placeholder="Message bismuth"
+                persona="bismuth"
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        </div>
+    )
+}
+
+/** Scroll up as a person does, then check the line: it spans the composer box, and the text is
+ *  masked off before it reaches the button. */
+const scrolledUp: Story['play'] = async ({ canvasElement }) => {
+    await noteProseReady(canvasElement, 1)
+    const list = listIn(canvasElement)
+    // A wheel is what ends the mount-time restore when a person scrolls.
+    await fireEvent.wheel(list)
+    list.scrollTop = 560
+    list.dispatchEvent(new Event('scroll'))
+    const button = await within(canvasElement).findByRole('button', {
+        name: 'latest',
+    })
+    const row = button.closest<HTMLElement>('[data-chat-latest]')!
+    await expect(getComputedStyle(list).maskImage).toContain('linear-gradient')
+    const rules = [...row.querySelectorAll('[data-dash-rule]')].map(r =>
+        r.getBoundingClientRect(),
+    )
+    const box = row.getBoundingClientRect()
+    await expect(rules).toHaveLength(2)
+    await expect(Math.abs(rules[0].left - box.left)).toBeLessThan(1)
+    await expect(Math.abs(rules[1].right - box.right)).toBeLessThan(1)
+}
+
+/** Scrolled up in a chat of long paragraphs: the text ends above a dashed line that carries
+ *  `[↓ latest]`. Scroll to see lines pass under it, or press it to go down. */
+export const LatestOverProse: Story = {
+    render: () => <ProseChat width="760px" />,
+    play: scrolledUp,
+}
+
+/** The same in a narrow pane. */
+export const LatestNarrow: Story = {
+    render: () => <ProseChat width="360px" />,
+    play: scrolledUp,
+}
+
+/** The same in a pane wider than the reading column: the line stops at the column. */
+export const LatestWide: Story = {
+    render: () => <ProseChat width="1100px" />,
+    play: scrolledUp,
+}
+
+/** The same on the daemon page, whose transcript has no side gutter. */
+export const LatestFlush: Story = {
+    render: () => <ProseChat width="640px" inset="flush" />,
+    play: scrolledUp,
+}
+
+/** Scroll a long chat up and press `[↓ latest]`: the list glides down to the live
  *  tail rather than jumping, and lands on it even while a reply keeps streaming in. Scroll up and
  *  press it again to watch. */
 export const JumpToLatest: Story = {
