@@ -172,5 +172,7 @@ Agents read these before acting; the MCP server's instructions name each one.
 Bismuth is copyright © 2026 Michael Slain and free software under the [GNU Affero General Public
 License, version 3](../LICENSE) (`AGPL-3.0-only`). You may use, change and share it. Anyone who
 distributes a copy or a changed version, or lets people use a changed version over a network, must
-offer those people its source code under the same license. Bundled fonts and icons keep their own
+offer those people its source code under the same license. One
+[additional permission](../ADDITIONAL-PERMISSION.md) lets copies include Anthropic's Claude Agent SDK,
+which is not open source. Bundled fonts and icons keep their own
 licenses, listed in [Third-party notices](overview/third-party-notices.md).
