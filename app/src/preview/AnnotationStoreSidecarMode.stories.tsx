@@ -45,11 +45,9 @@ function recordingTransport(files: Record<string, string>): Transport {
     const t = fakeTransport({ files, binaries: { [PATH]: encryptedBytes! } })
     return {
         ...t,
-        put: async (path, body) => {
-            const b = body as { path?: string; contents?: string }
-            if (path === '/file' && b.path === SIDECAR && b.contents)
-                sidecarPuts.push(parseDoc(b.contents))
-            return t.put(path, body)
+        writeFileChecked: async (path, contents, baseText) => {
+            if (path === SIDECAR) sidecarPuts.push(parseDoc(contents))
+            return t.writeFileChecked(path, contents, baseText)
         },
     }
 }

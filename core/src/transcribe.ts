@@ -18,7 +18,10 @@ import {
     type PageText,
     type TranscribeEngine,
     type TranscriptEngine,
+    withCompanion,
 } from './transcript'
+import { pagesFingerprint } from './pdfFingerprint'
+import { settlePagesFor } from './pdfPagesSave'
 import { DEFAULTS } from './schema/settingsSchema'
 import { addMarks, marksOnPage, removeMarks } from './bookMarks'
 import type { TextLine } from './visionOcr'
@@ -281,6 +284,7 @@ export async function transcribe(
         const pager = createPager(root, req, opts, { kind, abs, companion, target, settings, requested })
         return pager.run()
     }
+    const stillThere = samePages(root, req.file)
     let pages: PageText[]
     let engine: TranscriptEngine
     let auto: AutoRun | undefined
@@ -302,13 +306,16 @@ export async function transcribe(
         engine = auto.engine
     }
     // A run limited to some pages replaces only those pages; the rest of the stored transcript stays.
-    let out = pages
-    if (req.pages?.length) {
-        const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
-        const got = new Set(pages.map(p => p.page))
-        out = [...prev.filter(p => !got.has(p.page)), ...pages].sort((a, b) => a.page - b.page)
-    }
-    await writeTranscript(root, companion, out, engine, kind, { book: req.book, mark: opts.mark })
+    await editCompanion(root, req.file, async () => {
+        await stillThere()
+        let out = pages
+        if (req.pages?.length) {
+            const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
+            const got = new Set(pages.map(p => p.page))
+            out = [...prev.filter(p => !got.has(p.page)), ...pages].sort((a, b) => a.page - b.page)
+        }
+        await writeTranscript(root, companion, out, engine, kind, { book: req.book, mark: opts.mark })
+    })
     return {
         ok: true,
         companion,
@@ -434,19 +441,18 @@ async function transcribeAuto(
     }
 }
 
-const companionLocks = new Map<string, Promise<unknown>>()
-/** Run `fn` after every earlier write to the same companion note finished, so a read-modify-write
- *  of one page never undoes another. */
-export function withCompanion<T>(rel: string, fn: () => Promise<T>): Promise<T> {
-    const run = (companionLocks.get(rel) ?? Promise.resolve()).then(fn, fn)
-    companionLocks.set(rel, run.catch(() => {}))
-    return run
+/** A read-modify-write of `file`'s companion note: a save of its pages that was cut short is finished
+ *  first, then `fn` waits its turn. */
+export async function editCompanion<T>(root: string, file: string, fn: () => Promise<T>): Promise<T> {
+    await settlePagesFor(await getFileAccess(), root, file)
+    return withCompanion(companionPathFor(file), fn)
 }
 
 /** The transcript stored in a page file's companion; `{ pages: [] }` when there is none. */
 export async function readStoredTranscript(root: string, file: string): Promise<StoredTranscript> {
     checkPageFile(file)
     const files = await getFileAccess()
+    await settlePagesFor(files, root, file)
     const md = await files.readNote(root, companionPathFor(file)).catch(() => '')
     const pages = readTranscript(md)
     if (pages.length === 0) return { pages: [] }
@@ -474,7 +480,7 @@ export async function markTranscript(
     if (!add || !remove) throw new AppError('EINVAL', 'add and remove must be lists of strings', 400)
     const files = await getFileAccess()
     const companion = companionPathFor(req.file)
-    return withCompanion(companion, async () => {
+    return editCompanion(root, req.file, async () => {
         const current = await files.readNote(root, companion).catch(() => '')
         if (readTranscript(current).length === 0) throw new AppError('ENOENT', `no transcript for ${req.file}`, 404)
         const next = addMarks(removeMarks(current, page, remove), page, add)
@@ -502,7 +508,7 @@ export async function approveTranscriptCheck(
     const files = await getFileAccess()
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const companion = companionPathFor(req.file)
-    const checks = await withCompanion(companion, () =>
+    const checks = await editCompanion(root, req.file, () =>
         writeApprovedCheck(root, companion, page, req.line ?? '', kind, { mark: opts.mark }),
     )
     return { ok: true, companion, checks }
@@ -519,6 +525,34 @@ export async function transcriptLines(
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const abs = `${root.replace(/\/+$/, '')}/${req.file}`
     return { pages: await engineFor('lines')(abs, req.pages) }
+}
+
+/** Asks whether a PDF still has the pages it had when this was made: text read from them is stored by page
+ *  number, and would land on another page. Reads the PDF again only once the file changed. */
+function samePages(root: string, file: string): () => Promise<void> {
+    const read = async () => {
+        const files = await getFileAccess()
+        const stat = isPdfPath(file) ? await files.statNote(root, file) : null
+        const key = stat && `${stat.mtimeMs} ${stat.size}`
+        const pages = async () => {
+            const bytes = stat && (await files.readBinary(root, file).catch(() => null))
+            return bytes && pagesFingerprint(bytes, file).catch(() => null)
+        }
+        return { key, pages }
+    }
+    let seen: string | null
+    const before = read().then(async r => {
+        seen = r.key
+        return r.pages()
+    })
+    return async () => {
+        const was = await before
+        const now = await read()
+        if (now.key === seen) return
+        if ((await now.pages()) !== was)
+            throw new AppError('PDF_CHANGED', `the pages of ${file} changed while they were being read; transcribe it again`, 409)
+        seen = now.key
+    }
 }
 
 type PagerCtx = {
@@ -557,7 +591,13 @@ function createPager(root: string, req: TranscribeRequest, opts: TranscribeOpts,
     let aiSkipped: string | undefined
     const escalated = new Set<number>()
     let askPending: number[] = []
-    const check = () => throwIfCancelled(opts.signal)
+    /** Set once the PDF's pages changed: no later page can be stored either, so the run ends. */
+    let moved: unknown
+    const check = () => {
+        throwIfCancelled(opts.signal)
+        if (moved) throw moved
+    }
+    const stillThere = samePages(root, req.file)
 
     const emit = (page: number, patch: Partial<TranscribePageState>) => {
         const prev: TranscribePageState = states.get(page) ?? { page, status: 'queued' }
@@ -576,7 +616,11 @@ function createPager(root: string, req: TranscribeRequest, opts: TranscribeOpts,
         const { page, text } = got
         check()
         const files = await getFileAccess()
-        await withCompanion(companion, async () => {
+        await editCompanion(root, req.file, async () => {
+            await stillThere().catch(e => {
+                moved = e
+                throw e
+            })
             const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
             const merged = [...prev.filter(p => p.page !== page), got].sort((a, b) => a.page - b.page)
             await writeTranscript(root, companion, merged, engine, kind, { book: req.book, mark: opts.mark })

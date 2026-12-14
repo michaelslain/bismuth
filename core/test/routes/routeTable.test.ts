@@ -39,6 +39,7 @@ const EXPECTED = [
     'GET /mods/file',
     'GET /opencode/providers',
     'GET /pdf/highlights',
+    'GET /pdf/pages',
     'GET /property-schemas',
     'GET /relay/snapshot',
     'GET /schema',

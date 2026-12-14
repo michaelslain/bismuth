@@ -148,6 +148,7 @@ The header line holds these keys.
 | `margin` | `{ right: number }?` | Image and PDF sidecars only |
 | `dark` | `boolean?` | PDF sidecars only |
 | `mergeMethod` | `"algorithm" \| "ai"?` | PDF sidecars only |
+| `arranged` | `string?` | PDF sidecars only |
 
 Any other top-level key in the header is kept when the file is read and rewritten.
 
@@ -202,6 +203,7 @@ An image or PDF sidecar can carry these extra fields.
 | `margin` | `{ right }` | Strip width as a fraction of the page's rendered width, clamped to 0..2. Turning the strip on sets 0.4, dragging its line sets 0.1 to 2, turning it off removes the key |
 | `dark` | `boolean` | This PDF's dark mode, written by the moon button. `false` keeps the PDF light under a dark `appearance.pdfDarkMode` default; an absent key follows that default |
 | `mergeMethod` | `"algorithm" \| "ai"` | What matches the pages when a newer version is [merged into this PDF](../vault/pdf-merge.md), written by the display panel's `merge by` row; an absent key follows the `pdfMerge.method` setting |
+| `arranged` | string | A random id, new each time [the PDF's pages are rearranged](../vault/pdf-pages.md). Ink, bookmarks and highlights made beside another one are refused, since they sit on other pages |
 
 The PDF's outline is not stored; it is read from the PDF each time.
 

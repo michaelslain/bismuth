@@ -64,6 +64,11 @@ export function propertyNoteFor(path: string): string | null {
     return isCompanionable(path) ? companionPathFor(path) : null
 }
 
+/** The end of the name of a record of a PDF's pages being saved (pdfPagesSave.ts). No leading dot: the
+ *  iPad's file plugin refuses dot-prefixed names. */
+export const SAVE_RECORD = '.pages-save'
+export const pagesSaveFor = (pdf: string): string => `${pdf}${SAVE_RECORD}`
+
 /** The ink-annotation sidecar for a binary file — `photo.png` → `photo.png.draw`. */
 export function inkSidecarFor(binaryPath: string): string {
     return `${binaryPath}.draw`

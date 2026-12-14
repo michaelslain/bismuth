@@ -46,6 +46,8 @@ export type BookPageEditorProps = {
     /** Something else is running (a merge being compared): the note shows moving dots, the controls
      *  wait but `cancel`, which stops it, and the save keeps its label. */
     waiting?: boolean
+    /** The pages are being read: the controls wait, but `cancel`, and nothing says so (it takes a moment). */
+    held?: boolean
     onMove: (from: number, to: number) => void
     onRemove: (index: number) => void
     /** Files dropped before tile `at` (`at` = tiles.length appends). */
@@ -102,7 +104,7 @@ const Thumb: Component<{ tile: EditTile; shade?: BookPageEditorProps['shade'] }>
 const BookPageEditor: Component<BookPageEditorProps> = props => {
     let picker: HTMLInputElement | undefined
     let mergePicker: HTMLInputElement | undefined
-    const held = () => !!(props.busy || props.waiting)
+    const held = () => !!(props.busy || props.waiting || props.held)
     // The page being dragged (pointer events: HTML5 drag-and-drop never reaches the app's WKWebView).
     const [dragging, setDragging] = createSignal<number | null>(null)
     // Where a drop lands: before tile `at` (tiles.length = after the last).

@@ -117,6 +117,11 @@ export function tauriFileAccess(): FileAccess {
             }
         },
 
+        removeFile: async (root, rel) => {
+            const full = join(root, rel)
+            if (await stat(full).then(() => true, () => false)) await remove(full)
+        },
+
         statNote: async (root, rel): Promise<FileStat | null> => {
             try {
                 const st = await stat(join(root, rel))

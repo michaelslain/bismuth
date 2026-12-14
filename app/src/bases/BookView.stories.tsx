@@ -15,6 +15,8 @@ import { fakeTransport } from '../ui/_fakeTransport'
 import { AppError } from '../../../core/src/error'
 import { inkSidecarFor } from '../../../core/src/fileKinds'
 import ViewBar, { Crumb, type ViewBarSlots } from '../ui/ViewBar'
+import { pdfBytesPageCount } from '../../../core/src/pdfPages'
+import { pagesFingerprint } from '../../../core/src/pdfFingerprint'
 import pdfFixtureUrl from '../../../core/test/drawing/fixtures/pdfkit-highlights.pdf?url'
 import type { Row, ViewConfig } from '../../../core/src/bases/types'
 import BookView from './BookView'
@@ -48,14 +50,34 @@ const PDF_PATH = 'scans/lecture.pdf'
 const ARTICLE_PATH = 'articles/rivers.pdf'
 const imagePath = (n: number) => `pages/page-${n}.png`
 
+/** `api.pdfPageInfo` answers as the server does, from the pdf being served right now. */
+function fakePageInfo(): () => void {
+    const original = api.pdfPageInfo
+    api.pdfPageInfo = async (file: string) => {
+        const bytes = new Uint8Array(await (await fetch(api.assetUrl(file))).arrayBuffer())
+        return { pages: await pdfBytesPageCount(bytes, file), of: await pagesFingerprint(bytes, file) }
+    }
+    return () => {
+        api.pdfPageInfo = original
+    }
+}
+/** Open the sorter and wait until it has read which pages are on disk, so its controls answer. */
+const openSorter = async (root: HTMLElement) => {
+    const c = within(root)
+    await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+    await waitFor(() => expect(c.getByRole('button', { name: '+ blank page' })).toBeEnabled(), { timeout: 8000 })
+}
+
 /** Serves the fixture pages through the real `api.assetUrl` seam; any other path 404s. */
 function serveFixtures(count: number, landscape = false) {
     for (let n = 1; n <= count; n++) IMAGES.set(imagePath(n), pageImage(n, landscape))
     const original = api.assetUrl
     api.assetUrl = (target: string) =>
         IMAGES.get(target) ?? (target === PDF_PATH ? pdfFixtureUrl : '/book-fixture-missing.png')
+    const restoreInfo = fakePageInfo()
     return () => {
         api.assetUrl = original
+        restoreInfo()
     }
 }
 
@@ -1321,6 +1343,19 @@ export const EditPages: Story = {
 }
 
 let pdfOrders: unknown[] = []
+let inkReads = 0
+/** Count the reads of the open pdf's ink from here on. */
+function countInkReads(): () => void {
+    inkReads = 0
+    const read = api.read
+    api.read = async (path: string) => {
+        if (path === `${PDF_PATH}.draw`) inkReads++
+        return read(path)
+    }
+    return () => {
+        api.read = read
+    }
+}
 /** A PDF read on its own: its sorter has one tile per PDF page and `+ blank page`; adding a blank
  *  page, removing page 1 and saving rewrites the PDF as the rest of its pages and the blank one. */
 export const PdfEditPages: Story = {
@@ -1328,6 +1363,7 @@ export const PdfEditPages: Story = {
     beforeEach: () => {
         const restore = serveFixtures(0)
         pdfOrders = []
+        const uncount = countInkReads()
         const original = api.pdfPages
         api.pdfPages = async (_file: string, order: unknown[]) => {
             pdfOrders.push(order)
@@ -1335,6 +1371,7 @@ export const PdfEditPages: Story = {
         }
         return () => {
             restore()
+            uncount()
             api.pdfPages = original
         }
     },
@@ -1355,13 +1392,96 @@ export const PdfEditPages: Story = {
         const c = within(canvasElement)
         await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
         const pages = Number(readout(canvasElement)!.match(/\/ (\d+)$/)![1])
-        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await waitFor(() => expect(inkReads).toBeGreaterThan(0))
+        const reads = inkReads
+        await openSorter(canvasElement)
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile]').length).toBe(pages))
+        // the pages are the ones the reader drew: its ink stays, undo and all
+        await expect(inkReads).toBe(reads)
         await userEvent.click(c.getByRole('button', { name: '+ blank page' }))
         within(canvasElement.querySelectorAll<HTMLElement>('[data-book-edit-tile]')[0]).getByRole('button', { name: 'remove page' }).click()
         await userEvent.click(c.getByRole('button', { name: 'save' }))
         await waitFor(() => expect(pdfOrders.length).toBe(1), { timeout: 8000 })
         await expect(pdfOrders[0]).toEqual([...Array.from({ length: pages - 1 }, (_, i) => ({ page: i + 2 })), { blank: true }])
+    },
+}
+
+/** Serve a pdf of `n` pages, each with its number on it, as what is on disk now. */
+function servePages(n: number): () => void {
+    const doc = new jsPDF()
+    for (let p = 1; p <= n; p++) {
+        if (p > 1) doc.addPage()
+        doc.setFontSize(40)
+        doc.text(`disk ${p}`, 20, 60)
+    }
+    const url = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' }))
+    const served = api.assetUrl
+    api.assetUrl = (target: string) => (target === PDF_PATH ? url : served(target))
+    return () => {
+        api.assetUrl = served
+        URL.revokeObjectURL(url)
+    }
+}
+let growBack: (() => void)[] = []
+/** Another program adds pages to the pdf, once before its sorter opens and once while it is open. The
+ *  sorter opens on every page on disk; the save made from the older pages is refused, and the sorter
+ *  starts over with the new page in it. */
+export const PdfEditPagesChangedOnDisk: Story = {
+    name: 'PDF edit pages changed on disk',
+    beforeEach: () => {
+        const restore = serveFixtures(0)
+        pdfOrders = []
+        growBack = []
+        const uncount = countInkReads()
+        const original = api.pdfPages
+        api.pdfPages = async (file, order, _with, expect) => {
+            pdfOrders.push(order)
+            if (expect !== (await api.pdfPageInfo(file)).of)
+                throw new Error('lecture.pdf has other pages now than when they were read, so nothing was saved; read its pages again')
+            return { pages: order.length }
+        }
+        return () => {
+            for (const back of growBack.reverse()) back()
+            restore()
+            uncount()
+            api.pdfPages = original
+        }
+    },
+    render: () => {
+        const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+        return (
+            <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
+                <div data-testid="book-bar">
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                </div>
+                <div style={{ flex: 1, 'min-height': 0 }}>
+                    <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
+                </div>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        growBack.push(servePages(6))
+        const reads = inkReads
+        await openSorter(canvasElement)
+        // the ink is read again with the pages: kept from the older ones, it would be saved over the file
+        await waitFor(() => expect(inkReads).toBeGreaterThan(reads))
+        await waitFor(() => expect(tileCount(canvasElement)).toBe(6), { timeout: 8000 })
+        growBack.push(servePages(7))
+        const remove = within(canvasElement.querySelectorAll<HTMLElement>('[data-book-edit-tile]')[0]!).getByRole('button', { name: 'remove page' })
+        await waitFor(() => expect(remove).toBeEnabled())
+        remove.click()
+        await waitFor(() => expect(tileCount(canvasElement)).toBe(5))
+        await userEvent.click(c.getByRole('button', { name: 'save' }))
+        await waitFor(() => expect(tileCount(canvasElement)).toBe(7), { timeout: 8000 })
+        await expect(toasts().some(t => t.message.startsWith("couldn't save the pages: lecture.pdf has other pages now"))).toBe(true)
+        await expect(c.getByRole('button', { name: 'save' })).toBeDisabled()
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile] canvas').length).toBe(7), { timeout: 8000 })
+        await expect(pdfOrders.length).toBe(1)
+        // the removal's undo stands for the pages before: it is gone with them
+        await expect(toasts().some(t => t.message === 'removed page 1')).toBe(false)
     },
 }
 
@@ -1422,7 +1542,7 @@ export const PdfMergeVersion: Story = {
         await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
         mergePages = Number(readout(canvasElement)!.match(/\/ (\d+)$/)![1])
         const n = mergePages
-        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await openSorter(canvasElement)
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile]').length).toBe(n))
         // the newer copy: the same pages, the last one written on, and two more
         const doc = new jsPDF()
@@ -1446,6 +1566,8 @@ export const PdfMergeVersion: Story = {
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile]').length).toBe(n))
         await expect(c.getByText('drag a page to move it')).toBeTruthy()
         await expect(c.getByRole('button', { name: 'save' })).toBeDisabled()
+        // the pages on disk are read again first
+        await waitFor(() => expect(c.getByRole('button', { name: 'merge a new version' })).toBeEnabled())
         await userEvent.upload(canvasElement.querySelector<HTMLInputElement>('input[type=file][accept="application/pdf,.pdf"]')!, file)
         await waitFor(() => expect(c.getByText(summary)).toBeTruthy(), { timeout: 8000 })
         await userEvent.click(c.getByRole('button', { name: 'save' }))
@@ -1517,7 +1639,7 @@ export const PdfMergeComparing: Story = {
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
         await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
-        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await openSorter(canvasElement)
         const doc = new jsPDF()
         doc.text('page 1', 20, 60)
         doc.addPage()
@@ -1536,7 +1658,7 @@ export const PdfMergeComparing: Story = {
         await new Promise(r => setTimeout(r, 300))
         await expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull()
         // picked again and left to run, it counts to the end and lays the merge out
-        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await openSorter(canvasElement)
         await userEvent.upload(canvasElement.querySelector<HTMLInputElement>('input[type=file][accept="application/pdf,.pdf"]')!, file)
         await waitFor(() => expect(c.getByText('merging lecture v2.pdf // 0 updated // 1 new')).toBeTruthy(), { timeout: 10000 })
         await expect(c.queryByRole('status')).toBeNull()
@@ -1630,10 +1752,9 @@ const renderMerge = () => {
 }
 /** Open the sorter on the fixture pdf and pick a newer copy of it (two pages more) to merge in. */
 const openAndPick = async (root: HTMLElement) => {
-    const c = within(root)
     await waitFor(() => expect(readout(root)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
     matchPages = Number(readout(root)!.match(/\/ (\d+)$/)![1])
-    await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+    await openSorter(root)
     await waitFor(() => expect(root.querySelectorAll('[data-book-edit-tile]').length).toBe(matchPages))
     const doc = new jsPDF()
     for (let p = 1; p <= matchPages + 2; p++) {
@@ -1744,7 +1865,7 @@ export const PdfMergeSaveRefused: Story = {
         await expect(canvasElement.querySelector('[data-book-page-editor]')).toBeTruthy()
         await expect(tileCount(canvasElement)).toBe(matchPages + 2)
         await expect(c.getByText(summaryOf('algorithm'))).toBeTruthy()
-        await expect(c.getByRole('button', { name: 'save' })).toBeEnabled()
+        await waitFor(() => expect(c.getByRole('button', { name: 'save' })).toBeEnabled())
     },
 }
 
@@ -1861,7 +1982,9 @@ export const PdfSaveWhilePrefetchWaits: Story = {
         const url = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' }))
         const originalAsset = api.assetUrl
         api.assetUrl = (target: string) => (target === PDF_PATH ? url : originalAsset(target))
+        const restoreInfo = fakePageInfo()
         const restore = () => {
+            restoreInfo()
             api.assetUrl = originalAsset
             URL.revokeObjectURL(url)
         }
@@ -1910,7 +2033,7 @@ export const PdfSaveWhilePrefetchWaits: Story = {
         await waitFor(() => expect(readout(canvasElement)).toBe(`p. 1 / ${pages}`), { timeout: 8000 })
         // the spreads either side are waiting for an idle moment
         await waitFor(() => expect(heldIdle.length).toBeGreaterThan(0), { timeout: 8000 })
-        await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+        await openSorter(canvasElement)
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile]').length).toBe(pages))
         within(canvasElement.querySelectorAll<HTMLElement>('[data-book-edit-tile]')[0]).getByRole('button', { name: 'remove page' }).click()
         await userEvent.click(c.getByRole('button', { name: 'save' }))

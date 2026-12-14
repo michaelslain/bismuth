@@ -9,19 +9,21 @@ import {
     chmodSync,
     constants,
 } from 'node:fs'
-import { open, readdir, stat } from 'node:fs/promises'
+import { open, readdir, rm, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
-import { writeFileAtomic, renameWithRetrySync } from './atomicWrite'
+import { createFileAtomic, writeFileAtomic, renameWithRetrySync } from './atomicWrite'
 import { toPosix } from './posixPath'
 import {
     isTreeListedName,
     isCompanionable,
     companionPathFor,
+    isPdfPath,
+    pagesSaveFor,
     binaryForCompanion,
 } from './fileKinds'
 
@@ -450,9 +452,19 @@ export async function writeBinaryAtomic(
     if (!exists) mkdirSync(dirname(asked), { recursive: true })
     const full = exists ? realpathSync(asked) : asked
     const mode = exists ? statSync(full).mode & 0o7777 : undefined
-    await writeFileAtomic(full, bytes, mode === undefined ? {} : { mode })
+    await writeFileAtomic(full, bytes, mode === undefined ? { sync: true } : { mode, sync: true })
     // the create mode is masked by the umask; the exact mode of the replaced file is put back
     if (mode !== undefined) chmodSync(full, mode)
+}
+
+/** Create a vault-relative file, whole or not at all; false when there is one already. */
+export async function createBinary(root: string, rel: string, bytes: Uint8Array): Promise<boolean> {
+    return createFileAtomic(resolveInVault(root, rel), bytes)
+}
+
+/** Delete a vault-relative file for good (no trash): for the app's own working files, never a user's. */
+export async function removeFile(root: string, rel: string): Promise<void> {
+    await rm(resolveInVault(root, rel), { force: true })
 }
 
 /** Append bytes to an existing file, which must still be `expectedSize` long: the caller computed the
@@ -572,6 +584,8 @@ function carrySidecars(
                         },
                     ]
                   : []),
+              // A save of a PDF's pages cut short is finished from its record, wherever the PDF is by then.
+              ...(isPdfPath(from) ? [{ from: pagesSaveFor(from), to: pagesSaveFor(to), kind: 'other' as const }] : []),
               ...(isPageMove
                   ? [
                         {

@@ -36,6 +36,11 @@ export interface FileAccess {
     /** Write raw bytes to a vault-relative path, creating parent dirs. Atomic where the platform
      *  allows: a reader never sees a half-written file. */
     writeBinary(root: string, rel: string, bytes: Uint8Array): Promise<void>
+    /** Create a file, whole or not at all; false when there is one already. Optional: without it only one
+     *  process writes the vault, so looking first is enough. */
+    createBinary?(root: string, rel: string, bytes: Uint8Array): Promise<boolean>
+    /** Delete one file. Resolves when it is already gone. */
+    removeFile(root: string, rel: string): Promise<void>
     /** Append bytes to an existing file that must still be `expectedSize` long (rejects otherwise).
      *  Optional: a PDF increment then falls back to writeBinary of the whole file. */
     appendBinary?(root: string, rel: string, bytes: Uint8Array, expectedSize: number): Promise<void>
@@ -73,6 +78,8 @@ export async function getFileAccess(): Promise<FileAccess> {
         writeNote: files.writeNote,
         readBinary: files.readBinary,
         writeBinary: files.writeBinaryAtomic,
+        createBinary: files.createBinary,
+        removeFile: files.removeFile,
         appendBinary: files.appendBinary,
         statNote: async (root, rel) => {
             const st = await stat(join(root, rel)).catch(() => null)

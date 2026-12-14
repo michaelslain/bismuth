@@ -1557,18 +1557,55 @@ const BookView: Component<BookViewProps> = props => {
     const pdfFile = () => (props.files?.length === 1 && kindOf(props.files[0]) === 'pdf' ? props.files[0] : undefined)
     const canEditPages = () => !!pdfFile() || (!props.files && !!props.basePath && props.ownsRows)
     const thumbs = createFaceLoader(faceDeps(200, 260), 400)
+    const pagesInOrder = (n: number): Staged[] => Array.from({ length: n }, (_, at) => ({ key: `p${at}`, kind: 'page' as const, at }))
     const openPageEditor = () => {
-        const n = pdfFile() ? leaves().length : refs().length
-        setStaged(Array.from({ length: n }, (_, at) => ({ key: `p${at}`, kind: 'page' as const, at })))
+        setStaged(pagesInOrder(pdfFile() ? leaves().length : refs().length))
         setStagedDirty(false)
+        void readOpenPages()
+    }
+    // the fingerprint of the pdf's pages the sorter's tiles stand for: a save sends it, so a pdf whose
+    // pages changed on disk since is refused instead of losing the ones that arrived
+    let pagesOf: string | undefined
+    // the sorter is held while its pages are read, so every edit is made on the pages on disk
+    const [readingPages, setReadingPages] = createSignal(false)
+    let readSeq = 0
+    const saveInk = async (file: string) => {
+        if (!(await flushAnnotationStore(file))) throw new Error('what is drawn on them could not be saved')
+    }
+    /** Read which pages the open pdf holds on disk and lay those out: the reader may have drawn it before
+     *  another program changed it. */
+    const readOpenPages = async () => {
+        const file = pdfFile()
+        const seq = ++readSeq
+        pagesOf = undefined
+        if (!file) return
+        setReadingPages(true)
+        try {
+            // the ink may be read again with the pages, so what is unsaved goes first
+            await saveInk(file)
+            const now = await api.pdfPageInfo(file)
+            if (seq !== readSeq) return
+            pagesOf = now.of
+            readAgainUnless(file, now.of)
+            if (staged()?.length !== now.pages) setStaged(pagesInOrder(now.pages))
+        } catch (e) {
+            if (seq !== readSeq) return
+            closePageEditor()
+            pushFailureToast(`couldn't read the pages: ${(e as Error).message}`, e)
+        } finally {
+            if (seq === readSeq) setReadingPages(false)
+        }
     }
     // a remove's undo only means something while the sorter is open
     let undoToasts: number[] = []
+    const dropUndos = () => {
+        for (const id of undoToasts) dismissToast(id)
+        undoToasts = []
+    }
     // ── merge a newer version: its pages are read from the picked bytes until save or cancel ──
     // `matched` 0: no page in common, so every newer page was added after the old ones
     // `data`: the picked file, sent again when the pages are saved
-    // `of`: the open pdf's pages as they were matched; save sends it so a pdf changed meanwhile is refused
-    type Merging = { key: string; name: string; data: string; matched: number; of: string }
+    type Merging = { key: string; name: string; data: string; matched: number }
     const [merging, setMerging] = createSignal<Merging | null>(null)
     const [methodPick, setMethodPick] = createSignal<MergeMethod | undefined>()
     const mergeMethod = (): MergeMethod => (props.mergeMethod ? props.mergeMethod() : (methodPick() ?? asMergeMethod(settings.pdfMerge.method)))
@@ -1598,8 +1635,9 @@ const BookView: Component<BookViewProps> = props => {
     }
     const closePageEditor = () => {
         stopComparing()
-        for (const id of undoToasts) dismissToast(id)
-        undoToasts = []
+        readSeq++
+        setReadingPages(false)
+        dropUndos()
         endMerge()
         setStaged(null)
     }
@@ -1669,7 +1707,7 @@ const BookView: Component<BookViewProps> = props => {
         )
     /** Every page of the old pdf in order, as the sorter opens: the old pages a plan names. */
     const plainPages = (plan: { kept: number; updated: number; only: number }): Staged[] =>
-        Array.from({ length: plan.kept + plan.updated + plan.only }, (_, at) => ({ key: `p${at}`, kind: 'page' as const, at }))
+        pagesInOrder(plan.kept + plan.updated + plan.only)
     /** The sorter as it was before the merge: `undo merge` puts it back. */
     let beforeMerge: Staged[] = []
     const mergeNote = createMemo(() => {
@@ -1682,17 +1720,20 @@ const BookView: Component<BookViewProps> = props => {
         const m = merging()
         return m ? mergeSummary(m.name, !!m.matched, staged() ?? []) : undefined
     })
-    // the `of` of the last plan made for each file, to tell a pdf that changed since
+    // the `of` each file's pages were last read as, to tell a pdf that changed since
     const seenOf = new Map<string, string>()
-    /** The open pdf changed on disk: its pictures and count are read again. Unlike `afterRewrite` it keeps
-     *  `counts`, so the grid stays up while it recounts; the reader's unsaved ink is not touched. */
-    const reloadOpen = (file: string) => {
-        loader.forget(file)
-        thumbs.forget(file)
-        forgetPdf(file)
-        asked.delete(file)
-        setRecount(n => n + 1)
-    }
+    // which pages the reader draws when it opens, so opening the sorter on them reads nothing again and
+    // keeps the ink's undo
+    createEffect(() => {
+        const file = pdfFile()
+        if (!file || seenOf.has(file)) return
+        void api.pdfPageInfo(file).then(
+            now => {
+                if (!seenOf.has(file)) seenOf.set(file, now.of)
+            },
+            () => {},
+        )
+    })
     type Matched = { plan: Awaited<ReturnType<typeof api.pdfMergePlan>>; data: string } | { error: Error } | undefined
     /** Ask the server to match the pages of `name` with the open PDF by `method`, while the head says
      *  how it goes. Undefined when it was stopped meanwhile: a late answer is dropped. */
@@ -1733,8 +1774,7 @@ const BookView: Component<BookViewProps> = props => {
             // opened: read it again unless the pages are those of the last plan. Almost every tile of a merge
             // is a page of the newer pdf, so redrawing the few old ones costs little; a pdf reordered at
             // the same length must not show the old pictures.
-            if (seenOf.get(file) !== plan.of) reloadOpen(file)
-            seenOf.set(file, plan.of)
+            readAgainUnless(file, plan.of)
             return { plan, data }
         } catch (e) {
             return stillComparing() ? { error: e as Error } : undefined
@@ -1745,7 +1785,7 @@ const BookView: Component<BookViewProps> = props => {
     }
     /** Plan the merge of `f` into the open PDF and lay the result out in the sorter, unsaved. */
     const mergeIn = async (f: File, method?: MergeMethod) => {
-        if (!pdfFile() || savingPages() || comparing()) return
+        if (!pdfFile() || savingPages() || comparing() || readingPages()) return
         if (!/\.pdf$/i.test(f.name)) return pushToast('only a pdf can be merged in')
         const use: MergeMethod = method ?? mergeMethod()
         let bytes = new Uint8Array()
@@ -1785,16 +1825,18 @@ const BookView: Component<BookViewProps> = props => {
         endMerge()
         const key = `::merge/${++mergeSeq}/${f.name}`
         holdPdfBytes(key, bytes)
-        setMerging({ key, name: f.name, data: r.data, matched: r.plan.kept + r.plan.updated, of: r.plan.of })
+        setMerging({ key, name: f.name, data: r.data, matched: r.plan.kept + r.plan.updated })
+        pagesOf = r.plan.of
         stage(stagedOfPlan(r.plan.steps))
     }
     const undoMerge = () => {
         // their undo no longer applies to the pages put back
-        for (const id of undoToasts) dismissToast(id)
-        undoToasts = []
+        dropUndos()
         setStaged(beforeMerge)
         setStagedDirty(false)
         endMerge()
+        // the pdf may have changed while the merge was laid out
+        void readOpenPages()
     }
     const addBlank = (at: number) => {
         const next = [...(staged() ?? [])]
@@ -1808,24 +1850,34 @@ const BookView: Component<BookViewProps> = props => {
             r.onerror = () => reject(r.error ?? new Error('could not read the file'))
             r.readAsDataURL(f)
         })
-    /** Everything that held the old pages of `file` reads it again. */
-    const afterRewrite = (file: string) => {
+    /** Everything that held the old pages of `file` reads it again: pictures, count, ink and transcript.
+     *  Keeps `counts`, so the sorter stays up while the pages are counted. */
+    const rereadAll = (file: string) => {
         loader.forget(file)
         thumbs.forget(file)
         forgetPdf(file)
+        asked.delete(file)
+        setRecount(n => n + 1)
         pdfReplaced(file)
         retireAnnotationStore(file)
-        asked.delete(file)
         seenOf.delete(file)
+        setShown(undefined)
+        void loadTranscript(file)
+        setSidecarsRev(n => n + 1)
+    }
+    /** Read all of it again unless the pages last read were `of`: ink kept from another order would be
+     *  saved back over the file. */
+    const readAgainUnless = (file: string, of: string) => {
+        if (seenOf.get(file) !== of) rereadAll(file)
+        seenOf.set(file, of)
+    }
+    const afterRewrite = (file: string) => {
         setCounts(m => {
             const n = new Map(m)
             n.delete(file)
             return n
         })
-        setRecount(n => n + 1)
-        setShown(undefined)
-        void loadTranscript(file)
-        setSidecarsRev(n => n + 1)
+        rereadAll(file)
     }
     const saveRows = (list: Staged[]) =>
         saveBookRows(
@@ -1838,9 +1890,26 @@ const BookView: Component<BookViewProps> = props => {
                 intake: (file, base) => intakeFiles({ files: [file] }, base),
             },
         )
+    /** A save that failed because the pdf has other pages now, or that wrote the pdf and then failed: the
+     *  reader and its ink are read again, and the sorter starts over from the pages on disk. A merge
+     *  stays laid out; it is undone or cancelled by hand. Any other failure leaves the sorter as it is. */
+    const afterFailedSave = async () => {
+        const file = pdfFile()
+        if (!file || !staged()) return
+        const now = await api.pdfPageInfo(file).catch(() => undefined)
+        if (!now || now.of === pagesOf) return
+        rereadAll(file)
+        if (staged() && !merging()) {
+            // an undo would put back tiles of pages that are gone, and leave out the ones that came
+            dropUndos()
+            setStaged(pagesInOrder(now.pages))
+            setStagedDirty(false)
+            void readOpenPages()
+        }
+    }
     const savePages = async () => {
         const list = staged()
-        if (!list || savingPages()) return
+        if (!list || savingPages() || readingPages()) return
         setSavingPages(true)
         try {
             const file = pdfFile()
@@ -1863,9 +1932,11 @@ const BookView: Component<BookViewProps> = props => {
                     ),
                 )
                 // unsaved ink or boxes go first, so nothing writes the old page order after
-                await flushAnnotationStore(file)
-                await api.pdfPages(file, order, m && list.some(st => st.kind === 'with') ? { data: m.data, name: m.name } : undefined, m?.of)
+                await saveInk(file)
+                const { of } = await api.pdfPages(file, order, m && list.some(st => st.kind === 'with') ? { data: m.data, name: m.name } : undefined, pagesOf)
                 afterRewrite(file)
+                // what the reader loads next, so opening the sorter again reads nothing twice
+                if (of) seenOf.set(file, of)
             } else {
                 await saveRows(list)
                 props.onChange()
@@ -1874,6 +1945,7 @@ const BookView: Component<BookViewProps> = props => {
             closePageEditor()
         } catch (e) {
             pushFailureToast(`couldn't save the pages: ${(e as Error).message}`, e)
+            await afterFailedSave()
         } finally {
             setSavingPages(false)
         }
@@ -2299,6 +2371,7 @@ const BookView: Component<BookViewProps> = props => {
                             dirty={stagedDirty()}
                             busy={savingPages()}
                             waiting={!!comparing()}
+                            held={readingPages()}
                             onMove={moveStaged}
                             onRemove={removeStaged}
                             onAddFiles={addStaged}

@@ -17,6 +17,7 @@ function vanishingAccess(vault: Record<string, string>, gone: string[]): FileAcc
         },
         writeNote: async () => {},
         readBinary: async () => new Uint8Array(),
+        removeFile: async () => {},
         writeBinary: async () => {},
         statNote: async () => null,
         listDir: async () => [],

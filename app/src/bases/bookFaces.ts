@@ -210,6 +210,16 @@ export function releasePdfBytes(key: string): void {
     forgetPdf(key)
 }
 
+/** PDFs whose document is dropped when the file is rewritten under it: its unread pages would be read from
+ *  the new bytes at the old offsets, and a reopened book would draw the old pages. The geometry stays. */
+const watched = new Set<string>()
+async function watchReplaced(file: string): Promise<void> {
+    if (watched.has(file)) return
+    watched.add(file)
+    const { onPdfReplaced } = await import('../preview/pdfDocCache')
+    onPdfReplaced(file, () => dropDoc(file))
+}
+
 async function pdfDoc(file: string): Promise<PdfDoc> {
     const hit = pdfDocs.get(file)
     if (hit) {
@@ -217,6 +227,7 @@ async function pdfDoc(file: string): Promise<PdfDoc> {
         pdfDocs.set(file, hit)
         return hit
     }
+    if (!heldBytes.has(file)) void watchReplaced(file)
     const p = (async () => {
         const [{ api }, setup] = await Promise.all([import('../api'), import('../preview/pdfjsSetup')])
         const held = heldBytes.get(file)
@@ -242,9 +253,13 @@ async function pdfDoc(file: string): Promise<PdfDoc> {
 
 /** Close `file`'s cached document and forget its page geometry: its pages were rewritten. */
 export function forgetPdf(file: string): void {
+    pdfGeoms.delete(file)
+    dropDoc(file)
+}
+
+function dropDoc(file: string): void {
     const doc = pdfDocs.get(file)
     pdfDocs.delete(file)
-    pdfGeoms.delete(file)
     if (doc && !inflight.get(file)) void doc.then(d => d.loadingTask.destroy()).catch(() => undefined)
 }
 

@@ -301,6 +301,7 @@ describe('resolveBaseRows realPath rooting (FileAccess seam)', () => {
             readNote: async () => '---\ntype: base\n---\n',
             writeNote: async () => {},
             readBinary: async () => new Uint8Array(),
+            removeFile: async () => {},
             writeBinary: async () => {},
             statNote: async () => null,
             listDir: async () => [],

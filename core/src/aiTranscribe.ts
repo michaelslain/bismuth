@@ -37,8 +37,8 @@ const MEDIA_TYPES: Record<string, string> = {
     '.webp': 'image/webp',
 }
 
-/** The backend a target names: an explicit id wins; `auto` follows the chat provider setting
- *  (itself possibly `auto`, then the first installed backend). */
+/** The backend a target names: an explicit id wins; `auto` follows the chat provider setting;
+ *  unset or itself `auto`, that is the first installed backend. */
 export function resolveAiBackend(
     target: AiTarget,
     chatProvider: unknown,
@@ -47,7 +47,8 @@ export function resolveAiBackend(
     if (isBackendId(target.provider)) return target.provider
     return resolveBackendId(
         target.provider === AUTO_PROVIDER ? undefined : target.provider,
-        chatProvider,
+        // settings are sparse: a vault that never set chat.provider reads as undefined here
+        chatProvider ?? AUTO_PROVIDER,
         installed,
     )
 }

@@ -11,6 +11,10 @@ describe('resolveAiBackend', () => {
         expect(resolveAiBackend({ provider: 'auto' }, 'opencode', () => [])).toBe('opencode')
         expect(resolveAiBackend({ provider: 'auto' }, 'auto', () => ['opencode'])).toBe('opencode')
     })
+    test('auto with no chat provider set -> first installed, not a fixed one', () => {
+        expect(resolveAiBackend({ provider: 'auto' }, undefined, () => ['opencode'])).toBe('opencode')
+        expect(resolveAiBackend({ provider: '' }, undefined, () => ['opencode'])).toBe('opencode')
+    })
     test('explicit id wins, unknown falls through', () => {
         expect(resolveAiBackend({ provider: 'opencode' }, 'claude', () => [])).toBe('opencode')
         expect(resolveAiBackend({ provider: 'nope' }, 'opencode', () => [])).toBe('opencode')

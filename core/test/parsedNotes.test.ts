@@ -251,6 +251,7 @@ test('a FileAccess with only list/read/stat serves the cache (the mobile seam)',
         },
         writeNote: async () => {},
         readBinary: async () => new Uint8Array(),
+        removeFile: async () => {},
         writeBinary: async () => {},
         statNote: async (_r, rel) => ({
             size: files[rel]!.length,

@@ -1,41 +1,32 @@
 // bench/pdfMergeFit.ts — fit the two cuts a PDF merge rests on (core/src/pdfMergePlan.ts) on real
-// scanned PDFs, then check them on a real pair of versions held out of the fit:
-//   SAME_MIN   the likeness above which two pages can be the same page scanned again
+// scanned PDFs, then check them on real pairs of versions held out of the fit:
+//   SAME_MIN   how far an old page must stand out on a newer one to be the same page scanned again
 //   ADDED_MIN  the patch of new ink at which the same page counts as written on
-//   LONE_MIN   the likeness at which one page alike, with no second page alike in order, is still the
-//              same page
+// It also prints UNLIKE, the middle score of two different pages.
 //
 // For every page of the scan given (each page one JPEG, as a phone scanner writes them) it makes:
 //   rescan   the page as a scanner exports it again: cropped 0-4% a side, turned up to 0.8 degrees,
 //            greyer or cleaner, smaller, re-encoded as JPEG
 //   one line a rescan with one line of another page's writing under the page's last line (pages
 //            whose writing runs to the foot have no room and are left out)
-// and scores each against the page (pageMatch). --fit-pair adds a real pair of versions whose pages are
-// known (--truth, `old:new` page numbers from 1; `old:new?` marks a page written on past matching,
-// counted on neither side), with half-empty pages on both sides: its pairs of different pages are what
-// a likeness that trusts blank paper gets wrong.
-// SAME_MIN is the lowest likeness any page shows against itself, a rescan or a known pair, so every
-// page can still match; pairs of different pages at or over it are counted (the scan's pages within 3
-// of each other, the fit pair's), since the plan lines pages up in order rather than trusting one
-// score. A pair missed costs more than a pair of different pages over the cut: a missed page is read
-// as written on, or pairs with the wrong page. ADDED_MIN is the added-ink cut with the fewest pages on
-// the wrong side between rescans and one-line pages; ties take the middle of the widest gap. LONE_MIN
-// trusts one score alone, so it sits over every pair of different pages measured (each page of the scan
-// against every other page's rescan, wherever it sits, and the fit pair's), halfway to the lowest
-// same-page likeness above them.
-// --twice names pages of the scan that are one page scanned twice (`a:b`, from 1, the second one
-// perhaps written on since): their pairs are the same page, so they count as neither different pages
-// nor rescans.
+// and scores the scan against its rescans. --fit-pair adds a real pair of versions whose pages are known
+// (--truth, every `old:new` pair of page numbers from 1; a trailing `~`, written on since, is allowed).
+// SAME_MIN is the cut with the fewest pages on the wrong side between pairs of different pages and
+// pages with their own rescan or known newer version, and ADDED_MIN the one between the added ink of
+// rescans and of one-line pages; ties take the middle of the widest gap.
+// --twice names pages of the scan that are one page scanned twice (`a:b`, from 1): their pairs count as
+// neither different pages nor rescans.
 // Each held-out check plans another real pair with the fitted cuts and compares the plan with its
-// --expect, one word per merged page (keep update add only), in order; --pair/--expect repeat.
+// --expect, every `old:new` pair it should hold, in any order; --pair/--expect repeat.
 // Usage: bun bench/pdfMergeFit.ts <scan.pdf> [--twice "11:12 ..."] --fit-pair <old.pdf> <new.pdf>
-//            --truth "4:2 5:3 3:1? ..." --pair <old.pdf> <new.pdf> --expect "add add keep ..."
+//            --truth "1:1 2:2 3:3~ ..." --pair <old.pdf> <new.pdf> --expect "1:3 2:4 ..."
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type * as Canvas from '@napi-rs/canvas'
 import type * as PdfLib from 'pdf-lib'
-import { pageInk } from '../core/src/pdfMerge'
-import { ADDED_MIN, INK_H, INK_W, LONE_MIN, pageMatch, planMerge, SAME_MIN } from '../core/src/pdfMergePlan'
+import { mergeEvidence, pageLooks } from '../core/src/pdfMerge'
+import { ADDED_MIN, planMerge, SAME_MIN, standOut, UNLIKE } from '../core/src/pdfMergePlan'
+import { addedInk, INK_H, INK_W } from '../core/src/pdfPageLikeness'
 
 // both live in core's dependencies, not the repo root's
 const fromCore = createRequire(join(import.meta.dir, '../core/package.json'))
@@ -50,7 +41,7 @@ const truthAt = argv.indexOf('--truth')
 const file = argv[0]
 if (!file || file.startsWith('--') || !argv.includes('--pair') || !argv.includes('--expect') || fitAt < 0 || truthAt < 0) {
     console.error(
-        'usage: bun bench/pdfMergeFit.ts <scan.pdf> [--twice "11:12 ..."] --fit-pair <old.pdf> <new.pdf> --truth "4:2 5:3 3:1? ..." --pair <old.pdf> <new.pdf> --expect "add add keep ..."',
+        'usage: bun bench/pdfMergeFit.ts <scan.pdf> [--twice "11:12 ..."] --fit-pair <old.pdf> <new.pdf> --truth "1:1 2:2 3:3~ ..." --pair <old.pdf> <new.pdf> --expect "1:3 2:4 ..."',
     )
     process.exit(2)
 }
@@ -59,18 +50,23 @@ const heldOut = argv.flatMap((a, k) => {
     if (a !== '--pair') return []
     const e = argv.indexOf('--expect', k)
     if (e < 0) throw new Error('--pair needs an --expect after it')
-    return [{ old: argv[k + 1]!, new: argv[k + 2]!, expected: argv[e + 1]!.trim().split(/\s+/) }]
+    return [{ old: argv[k + 1]!, new: argv[k + 2]!, expected: argv[e + 1]! }]
 })
 const [fitOld, fitNew] = [argv[fitAt + 1]!, argv[fitAt + 2]!]
-// known pairs of the fit pair, 0-based; `?` pairs are the same page written on past matching
-const truth = argv[truthAt + 1]!
-    .trim()
-    .split(/\s+/)
-    .map(t => {
-        const m = /^(\d+):(\d+)(\?)?$/.exec(t)
-        if (!m) throw new Error(`--truth: ${t} is not old:new`)
-        return { old: +m[1]! - 1, new: +m[2]! - 1, past: !!m[3] }
-    })
+/** `1:3 2:4~` as 0-based `old:new` keys. */
+const pairsOf = (text: string) =>
+    new Set(
+        text
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .map(t => {
+                const m = /^(\d+):(\d+)~?$/.exec(t)
+                if (!m) throw new Error(`${t} is not old:new`)
+                return `${+m[1]! - 1}:${+m[2]! - 1}`
+            }),
+    )
+const truth = pairsOf(argv[truthAt + 1]!)
 
 // pages of the scan that are one page scanned twice, 0-based, both ways round
 const twiceAt = argv.indexOf('--twice')
@@ -118,13 +114,13 @@ const jpegs = doc.getPages().map((p, i) => {
     return s.contents
 })
 const imgs = await Promise.all(jpegs.map(j => loadImage(Buffer.from(j))))
-const base = await pageInk(bytes)
+const base = await pageLooks(bytes)
 
 /** Where page `i` has room for one more line under its writing (a share of its height), or null when
  *  its writing runs to the foot; and its inkiest band, a line of writing to copy. A row counts as
  *  written when it holds a twentieth of the inkiest row's ink. */
 function bands(i: number): { under: number | null; inky: number } {
-    const g = base[i]!
+    const g = base[i]!.ink
     const rows = Array.from({ length: INK_H }, (_, r) => g.slice(r * INK_W, (r + 1) * INK_W).reduce((s, v) => s + v, 0))
     const most = Math.max(...rows)
     let last = 0
@@ -212,90 +208,65 @@ if (process.env.FIT_DEBUG) {
     await Bun.write(join(process.env.FIT_DEBUG, 'rescan.pdf'), rescanPdf)
     await Bun.write(join(process.env.FIT_DEBUG, 'line.pdf'), linePdf)
 }
-const rescans = await pageInk(rescanPdf)
-const lines = await pageInk(linePdf)
-const rescan = rescans.map((g, i) => pageMatch(base[i]!, g))
+const rescans = await pageLooks(rescanPdf)
+const lines = await pageLooks(linePdf)
+const rescanAdded = rescans.map((g, i) => addedInk(base[i]!.ink, g.ink))
 // a page whose writing runs to its foot has no room for a line: it is left out of the one-line class
-const roomy = base.map((_, i) => bands(i).under !== null)
-const oneLine = lines.flatMap((g, i) => (roomy[i] ? [pageMatch(base[i]!, g)] : []))
-const lineIndex = roomy.flatMap((r, i) => (r ? [i] : []))
-const different: number[] = []
-const anyDifferent: number[] = []
-for (let a = 0; a < base.length; a++)
-    for (let b = 0; b < base.length; b++)
-        if (a !== b && !twice.has(`${a}:${b}`)) {
-            const s = pageMatch(base[a]!, rescans[b]!).same
-            anyDifferent.push(s)
-            if (Math.abs(a - b) <= 3) different.push(s)
-        }
+const roomy = base.flatMap((_, i) => (bands(i).under === null ? [] : [i]))
+const lineAdded = roomy.map(i => addedInk(base[i]!.ink, lines[i]!.ink))
 
-const [fa, fb] = await Promise.all([
-    pageInk(new Uint8Array(await Bun.file(fitOld).arrayBuffer())),
-    pageInk(new Uint8Array(await Bun.file(fitNew).arrayBuffer())),
-])
-const fitMatch = fa.map(g => fb.map(h => pageMatch(g, h)))
-const isKnown = (i: number, j: number) => truth.some(t => t.old === i && t.new === j)
-const fitSame = truth.filter(t => !t.past).map(t => fitMatch[t.old]![t.new]!.same)
-const fitDifferent: number[] = []
-fitMatch.forEach((row, i) => row.forEach((m, j) => isKnown(i, j) || fitDifferent.push(m.same)))
-
-const maxRescanAdded = Math.max(...rescan.map(m => m.added))
-const minLineAdded = Math.min(...oneLine.map(m => m.added))
-const sameMin = Math.min(...rescan.map(m => m.same), ...fitSame)
-const addedMin = fewestWrong(
-    rescan.map(m => m.added),
-    oneLine.map(m => m.added),
-).cut
-const allSame = [...rescan.map(m => m.same), ...fitSame]
-const mostDifferent = Math.max(...anyDifferent, ...fitDifferent)
-const sameOver = allSame.filter(v => v > mostDifferent)
-const loneMin = sameOver.length ? (mostDifferent + Math.min(...sameOver)) / 2 : mostDifferent
-const rescanWrong = rescan.flatMap((m, i) => (m.added >= addedMin ? [`p${i + 1}`] : []))
-const lineWrong = oneLine.flatMap((m, k) => (m.added < addedMin ? [`p${lineIndex[k]! + 1}`] : []))
+const unlike: number[] = [] // how much of each page is found on each different one
+type Scored = { at: string; s: number }
+const same: Scored[] = []
+const different: Scored[] = []
 const r2 = (x: number) => x.toFixed(2)
-console.log(`${file}: ${base.length} pages`)
-console.log(
-    `  rescan:   likeness ${r2(Math.min(...rescan.map(m => m.same)))}..${r2(Math.max(...rescan.map(m => m.same)))}, added ink at most ${r2(maxRescanAdded)}`,
-)
-console.log(
-    `  one line (${oneLine.length} pages with room under their writing): likeness ${r2(Math.min(...oneLine.map(m => m.same)))}..${r2(Math.max(...oneLine.map(m => m.same)))}, added ink at least ${r2(minLineAdded)}`,
-)
-console.log(
-    `  different pages (within 3 of each other): likeness up to ${r2(Math.max(...different))}, ${different.filter(s => s >= sameMin).length} of ${different.length} at or over the fitted SAME_MIN`,
-)
-console.log(`fit pair ${fitOld} -> ${fitNew}:`)
-console.log(
-    `  known pairs: likeness ${truth.map(t => `${t.old + 1}->${t.new + 1} ${r2(fitMatch[t.old]![t.new]!.same)}${t.past ? ' (written past matching)' : ''}`).join(', ')}`,
-)
-console.log(
-    `  different pages: likeness up to ${r2(Math.max(...fitDifferent))}, ${fitDifferent.filter(s => s >= sameMin).length} of ${fitDifferent.length} at or over the fitted SAME_MIN`,
-)
-console.log(`fit: SAME_MIN ${sameMin.toFixed(3)} (code has ${SAME_MIN}), ADDED_MIN ${addedMin.toFixed(3)} (code has ${ADDED_MIN})`)
-console.log(
-    `  LONE_MIN ${loneMin.toFixed(3)} (code has ${LONE_MIN}): different pages anywhere reach ${r2(mostDifferent)}; ${allSame.length - sameOver.length} of ${allSame.length} same pages fall under it`,
-)
-console.log(
-    `  on the wrong side of ADDED_MIN: rescans read as written on ${rescanWrong.join(' ') || 'none'}; one-line pages read as untouched ${lineWrong.join(' ') || 'none'}`,
-)
-let ok = true
+const least = (v: Scored[]) => v.reduce((a, b) => (b.s < a.s ? b : a))
+const most = (v: Scored[]) => v.reduce((a, b) => (b.s > a.s ? b : a))
+/** Every page of one pair of versions scored, into the two classes. */
+async function score(name: string, a: typeof base, b: typeof base, isSame: (i: number, j: number) => boolean | null) {
+    const { like } = await mergeEvidence(a, b)
+    const out = standOut(like, b.length)
+    const mine: [Scored[], Scored[]] = [[], []]
+    out.forEach((row, i) =>
+        row.forEach((s, j) => {
+            const known = isSame(i, j)
+            if (known === false) unlike.push(like[i]![j]!)
+            if (known !== null) mine[known ? 0 : 1].push({ at: `${name} ${i + 1}:${j + 1}`, s })
+        }),
+    )
+    same.push(...mine[0])
+    different.push(...mine[1])
+    console.log(`${name}: ${mine[0].length} same pages stand out ${r2(least(mine[0]).s)} (${least(mine[0]).at}) and up; ${mine[1].length} different ones up to ${r2(most(mine[1]).s)} (${most(mine[1]).at})`)
+}
+const open = async (f: string) => pageLooks(new Uint8Array(await Bun.file(f).arrayBuffer()))
 
+await score('rescan', base, rescans, (i, j) => (i === j ? true : twice.has(`${i}:${j}`) ? null : false))
+await score('one line', base, lines, (i, j) => (i === j ? true : twice.has(`${i}:${j}`) ? null : false))
+await score('fit pair', await open(fitOld), await open(fitNew), (i, j) => truth.has(`${i}:${j}`))
+
+const sameMin = fewestWrong(
+    different.map(p => p.s),
+    same.map(p => p.s),
+).cut
+const wrong = [...same.filter(p => p.s < sameMin), ...different.filter(p => p.s >= sameMin)]
+const typical = [...unlike].sort((a, b) => a - b)[unlike.length >> 1]!
+const addedMin = fewestWrong(rescanAdded, lineAdded).cut
+const rescanWrong = rescanAdded.flatMap((v, i) => (v >= addedMin ? [`p${i + 1}`] : []))
+const lineWrong = lineAdded.flatMap((v, k) => (v < addedMin ? [`p${roomy[k]! + 1}`] : []))
+console.log(`fit: SAME_MIN ${sameMin.toFixed(3)} (code has ${SAME_MIN}), ADDED_MIN ${addedMin.toFixed(3)} (code has ${ADDED_MIN}), UNLIKE ${typical.toFixed(2)} (code has ${UNLIKE})`)
+console.log(`  on the wrong side of SAME_MIN: ${wrong.map(p => `${p.at} ${r2(p.s)}`).join(', ') || 'none'}`)
+console.log(`  on the wrong side of ADDED_MIN: rescans read as written on ${rescanWrong.join(' ') || 'none'}; one-line pages read as untouched ${lineWrong.join(' ') || 'none'}`)
+
+let ok = true
 for (const h of heldOut) {
-    const [a, b] = await Promise.all([
-        pageInk(new Uint8Array(await Bun.file(h.old).arrayBuffer())),
-        pageInk(new Uint8Array(await Bun.file(h.new).arrayBuffer())),
-    ])
-    const match = a.map(g => b.map(n => pageMatch(g, n)))
-    const steps = planMerge(match, b.length, { sameMin, addedMin, loneMin })
-    const got = steps.map(s => s.kind)
-    const pass = got.join(' ') === h.expected.join(' ')
-    ok &&= pass
-    console.log(`held out ${h.old} -> ${h.new}: ${pass ? 'PASS' : 'FAIL'}`)
-    console.log(`  got    ${got.join(' ')}`)
-    if (!pass) console.log(`  wanted ${h.expected.join(' ')}`)
-    for (const s of steps)
-        if (s.kind === 'keep' || s.kind === 'update')
-            console.log(
-                `  old ${s.page + 1} -> new ${s.from + 1}: likeness ${r2(match[s.page]![s.from]!.same)}, added ink ${match[s.page]![s.from]!.added.toFixed(3)} (${s.kind})`,
-            )
+    const evidence = await mergeEvidence(await open(h.old), await open(h.new))
+    const steps = planMerge(evidence, { sameMin, addedMin })
+    const got = new Set(steps.flatMap(s => (s.kind === 'keep' || s.kind === 'update' ? [`${s.page}:${s.from}`] : [])))
+    const want = pairsOf(h.expected)
+    const name = (k: string) => k.split(':').map(n => +n + 1).join(':')
+    const missed = [...want].filter(k => !got.has(k)).map(name)
+    const extra = [...got].filter(k => !want.has(k)).map(name)
+    ok &&= missed.length + extra.length === 0
+    console.log(`held out ${h.old} -> ${h.new}: ${want.size - missed.length} of ${want.size} pages right${missed.length ? `; missed ${missed.join(' ')}` : ''}${extra.length ? `; WRONG ${extra.join(' ')}` : ''}`)
 }
 process.exit(ok ? 0 : 1)

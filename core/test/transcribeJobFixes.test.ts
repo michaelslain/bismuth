@@ -5,7 +5,8 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
-import { setTranscribeEngines, withCompanion, type TranscriptionSettings } from '../src/transcribe'
+import { rewritePdfPages } from '../src/pdfPages'
+import { setTranscribeEngines, type TranscriptionSettings } from '../src/transcribe'
 import {
     cancelTranscribeJob,
     decideTranscribeMath,
@@ -14,7 +15,7 @@ import {
     transcribeJobSettled,
     transcribeJobState,
 } from '../src/transcribeJob'
-import { readTranscript, writeTranscriptPage } from '../src/transcript'
+import { readTranscript, writeTranscriptPage, withCompanion } from '../src/transcript'
 import { makeVault } from './helpers'
 
 const settings: TranscriptionSettings = { auto: true, engine: 'auto', math: 'fast', provider: 'auto', model: '' }
@@ -103,6 +104,27 @@ describe('onlyMissing on a job', () => {
         expect(transcribeJobState('a.pdf')!.state).toBe('done')
         expect(reads).toEqual([1, 2, 3, 4].filter(n => !have.includes(n)))
         expect((await stored(root, 'a.pdf')).map(p => p.page)).toEqual([1, 2, 3, 4])
+    })
+
+    test('pages rearranged meanwhile end the run, with nothing stored under another page', async () => {
+        for (const engine of ['auto', 'ai'] as const) {
+            const root = makeVault({})
+            await pdf(root, 'a.pdf', 4)
+            const reads: number[] = []
+            const read = async (_abs: string, _kind: unknown, pages?: number[]) => {
+                const n = pages![0]!
+                reads.push(n)
+                if (n === 2) await rewritePdfPages(root, 'a.pdf', [{ page: 2 }, { page: 1 }, { page: 3 }])
+                return [{ page: n, text: `page ${n}`, confidence: 0.9 }]
+            }
+            setTranscribeEngines({ onDevice: read, ai: read })
+            startTranscribeJob(root, { file: 'a.pdf', engine, math: 'fast' }, { settings })
+            await transcribeJobSettled('a.pdf')
+            expect(transcribeJobState('a.pdf')!.state).toBe('failed')
+            expect(reads).toEqual([1, 2])
+            expect((await stored(root, 'a.pdf')).map(p => [p.page, p.text])).toEqual([[2, 'page 1']])
+            resetTranscribeJobs()
+        }
     })
 
     test('with every page stored it reads nothing', async () => {

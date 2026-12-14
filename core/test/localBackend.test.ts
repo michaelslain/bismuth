@@ -30,6 +30,7 @@ function memVault(initial: Record<string, string>): {
             files[rel] = contents
         },
         readBinary: async () => new Uint8Array(),
+        removeFile: async () => {},
         writeBinary: async () => {},
         statNote: async (_root, rel) =>
             rel in files

@@ -22,7 +22,8 @@
 import { buildGraph } from './engine'
 import { attachLayout, computeViewLayouts } from './layout-cache'
 import { getFileAccess } from './fileAccess'
-import { approveTranscriptCheck, checkPageFile, markTranscript, readStoredTranscript, transcribe, type TranscribeRequest } from './transcribe'
+import { besidePages, settlePagesFor } from './pdfPagesSave'
+import { approveTranscriptCheck, checkPageFile, editCompanion, markTranscript, readStoredTranscript, transcribe, type TranscribeRequest } from './transcribe'
 import { writeTranscriptPage } from './transcript'
 import {
     editPdfHighlights,
@@ -115,6 +116,15 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
         } catch {
             return null
         }
+    }
+
+    /** A note's text, '' only when there is none: one that cannot be read throws, so nothing is written over it. */
+    async function readNoteOrEmpty(rel: string): Promise<string> {
+        const access = await fa()
+        return access.readNote(vault, rel).catch(async e => {
+            if ((await access.statNote(vault, rel)) === null) return ''
+            throw e
+        })
     }
 
     /** `<vault>/.themes/*.yaml` through FileAccess (never throws: no dir = no custom themes). */
@@ -216,6 +226,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return [] // listTemplates needs a dir walk — follow-up
             case 'GET /file': {
                 const p = q('path')
+                await settlePagesFor(await fa(), vault, p)
                 try {
                     return await (await fa()).readNote(vault, p)
                 } catch (e) {
@@ -268,7 +279,13 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
 
             // ---- content-only writes ----
             case 'PUT /file': {
-                await access.writeNote(vault, b.path, b.contents)
+                // checked and written as one step, like the server's PUT /file
+                const conflict = await besidePages(access, vault, b.path, async () => {
+                    const current = b.baseText === undefined ? undefined : (await readNoteOrEmpty(b.path))
+                    if (current !== b.baseText) return { conflict: true, current }
+                    await access.writeNote(vault, b.path, b.contents)
+                })
+                if (conflict) return conflict
                 emit([b.path])
                 return 'ok'
             }
@@ -504,6 +521,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             }
 
             case 'GET /pdf/highlights': {
+                await settlePagesFor(await fa(), vault, q('path'))
                 const io = highlightIOFor(await fa(), vault)
                 const read = await readStoredPdfHighlights(io, q('path'))
                 if (!read) throw new AppError('ENOENT', 'pdf not found', 404)
@@ -511,13 +529,13 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             }
             case 'POST /pdf/highlights': {
                 const io = highlightIOFor(await fa(), vault)
-                const result = await editPdfHighlights(io, b.path, b.edits)
+                const result = await besidePages(await fa(), vault, b.path, () => editPdfHighlights(io, b.path, b.edits, undefined, b.arranged))
                 emit([b.path])
                 return result
             }
             case 'POST /pdf/highlights/migrate': {
                 const io = highlightIOFor(await fa(), vault)
-                const result = await migrateSidecarHighlights(io, b.path)
+                const result = await besidePages(await fa(), vault, b.path, () => migrateSidecarHighlights(io, b.path))
                 if (result.moved) emit([b.path, inkSidecarFor(b.path)])
                 return result
             }
@@ -542,9 +560,13 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 if (!Number.isInteger(b.page) || b.page < 1)
                     throw new AppError('EINVAL', 'page must be a positive integer', 400)
                 if (typeof b.text !== 'string') throw new AppError('EINVAL', 'text must be a string', 400)
-                await writeTranscriptPage(vault, companionPathFor(b.file), b.page, b.text, kind)
+                await editCompanion(vault, b.file, () => writeTranscriptPage(vault, companionPathFor(b.file), b.page, b.text, kind))
                 emit([companionPathFor(b.file)])
                 return { ok: true }
+            }
+            case 'GET /pdf/pages': {
+                const { pdfPageCount } = await import('./pdfPages')
+                return pdfPageCount(vault, q('path'))
             }
             case 'POST /pdf/pages': {
                 // pdf-lib is pure JS, so the rewrite runs here as it does on the desktop; only a HEIC

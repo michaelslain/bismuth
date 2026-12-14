@@ -92,9 +92,12 @@ export function createStoreShare(
         }
     }
 
-    /** Saves whatever the live store of `binary` holds unsaved; resolves at once when none is open. */
-    async function flush(binary: string): Promise<void> {
-        await entries.get(binary)?.store.flush()
+    /** Saves whatever the live store of `binary` holds unsaved, and answers whether all of it is on disk
+     *  now; at once when none is open. */
+    async function flush(binary: string): Promise<boolean> {
+        const store = entries.get(binary)?.store
+        await store?.flush()
+        return !store?.unsaved?.()
     }
 
     /** The file under `binary`'s store was rewritten (its pages moved): the next acquire gets a
@@ -122,8 +125,9 @@ export function storeEpoch(binary: string): number {
     return epochs().get(binary) ?? 0
 }
 
-/** Save the open store of `binary` before something else rewrites the file under it. */
-export function flushAnnotationStore(binary: string): Promise<void> {
+/** Save the open store of `binary` before something else rewrites the file under it. False when its
+ *  edits could not be saved. */
+export function flushAnnotationStore(binary: string): Promise<boolean> {
     return shared.flush(binary)
 }
 

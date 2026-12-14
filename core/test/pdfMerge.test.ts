@@ -4,8 +4,9 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { mergeOrder, mergePdf, pageInk, planPdfMerge } from '../src/pdfMerge'
-import { ADDED_MIN, pageMatch, SAME_MIN } from '../src/pdfMergePlan'
+import { mergeEvidence, mergeOrder, mergePdf, pageLooks, planPdfMerge } from '../src/pdfMerge'
+import { ADDED_MIN, planMerge } from '../src/pdfMergePlan'
+import { addedInk, newPage, oldPage, pageLikeness, type PageLook } from '../src/pdfPageLikeness'
 import { rewritePdfPages } from '../src/pdfPages'
 import { applyPdfHighlightEdits, readPdfHighlights } from '../src/drawing/pdfHighlights'
 import { emptyDoc, parseDoc, serializeDoc } from '../src/drawing/model'
@@ -35,13 +36,15 @@ async function vault(old: Spec[], next: Spec[]) {
     return v
 }
 
-describe('pageInk + pageMatch', () => {
+const like = (a: PageLook, b: PageLook) => pageLikeness(oldPage(a), newPage(b), 4)
+
+describe('drawn pages compared', () => {
     test('the same page reframed is alike with nothing added, a line written on adds ink', async () => {
-        const [a, moved, written] = await pageInk(await pdf([{ id: 1 }, { id: 1, shift: 8 }, { id: 1, extra: true }]))
-        const same = pageMatch(a!, moved!)
-        expect(same.same).toBeGreaterThan(SAME_MIN)
-        expect(same.added).toBeLessThan(ADDED_MIN)
-        expect(pageMatch(a!, written!).added).toBeGreaterThanOrEqual(ADDED_MIN)
+        const [a, moved, written] = await pageLooks(await pdf([{ id: 1 }, { id: 1, shift: 8 }, { id: 1, extra: true }]))
+        expect(like(a!, moved!)).toBeGreaterThan(0.8)
+        expect(addedInk(a!.ink, moved!.ink)).toBeLessThan(ADDED_MIN)
+        expect(like(a!, written!)).toBeGreaterThan(0.8)
+        expect(addedInk(a!.ink, written!.ink)).toBeGreaterThanOrEqual(ADDED_MIN)
     })
 })
 
@@ -91,9 +94,9 @@ describe('mergePdf', () => {
         await mergePdf(v, 'n.pdf', { file: 'n2.pdf' })
 
         const merged = readFileSync(path)
-        const got = await pageInk(merged)
-        const want = await pageInk(readFileSync(join(v, 'n2.pdf')))
-        expect(got.map((g, i) => pageMatch(want[i]!, g).same > 0.99)).toEqual([true, true, true, true])
+        const got = await pageLooks(merged)
+        const want = await pageLooks(readFileSync(join(v, 'n2.pdf')))
+        expect(got.map((g, i) => like(want[i]!, g) > 0.99)).toEqual([true, true, true, true])
 
         const hls = await readPdfHighlights(merged)
         expect(hls.pages.map(p => p.length)).toEqual([1, 0, 1, 0])
@@ -119,14 +122,14 @@ describe('mergePdf', () => {
 })
 
 describe('progress and stopping', () => {
-    test('the plan counts each page of both pdfs drawn, then each old page matched, the total once both are open', async () => {
+    test('the plan counts each page of both pdfs drawn, then compared, the total once both are open', async () => {
         const v = await vault([{ id: 1 }, { id: 2 }], [{ id: 1 }, { id: 2 }, { id: 3 }])
         const seen: { done: number; total: number }[] = []
         await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { onProgress: p => seen.push(p) })
-        // 2 + 3 pages drawn, then 2 old pages matched
-        expect(seen.at(-1)).toEqual({ done: 7, total: 7 })
+        // 2 + 3 pages drawn, then the 3 newer pages compared and the 2 old ones looked at closer
+        expect(seen.at(-1)).toEqual({ done: 10, total: 10 })
         expect(seen.map(p => p.done)).toEqual([...seen.map(p => p.done)].sort((a, b) => a - b))
-        expect(seen.filter(p => p.total > 0).every(p => p.total === 7)).toBe(true)
+        expect(seen.filter(p => p.total > 0).every(p => p.total === 10)).toBe(true)
     })
 
     test('a run asked to stop ends with MERGE_STOPPED before drawing every page', async () => {
@@ -181,7 +184,7 @@ describe('routes', () => {
             const order = mergeOrder(plan.steps as never)
             const wrote = await call('/pdf/pages', { file: 'n.pdf', order, with: w })
             expect(wrote.status).toBe(200)
-            expect(await wrote.json()).toEqual({ pages: 3 })
+            expect(await wrote.json()).toMatchObject({ pages: 3 })
             expect(readTranscript(readFileSync(join(v, 'n.pdf.md'), 'utf8')).map(p => p.page)).toEqual([1])
         } finally {
             server.stop(true)
@@ -194,7 +197,7 @@ describe('routes', () => {
         const err = await be.dispatch('POST', '/pdf/merge/plan', { file: 'n.pdf', with: { file: 'n2.pdf' } }).catch(e => e)
         expect((err as AppError).code).toBe('MERGE_UNAVAILABLE')
         expect(await be.dispatch('POST', '/pdf/merge/progress', { id: 'x' })).toEqual({ done: 0, total: 0 })
-        expect(await be.dispatch('POST', '/pdf/pages', { file: 'n.pdf', order: [{ page: 1 }, { with: 2 }], with: { file: 'n2.pdf' } })).toEqual({ pages: 2 })
+        expect(await be.dispatch('POST', '/pdf/pages', { file: 'n.pdf', order: [{ page: 1 }, { with: 2 }], with: { file: 'n2.pdf' } })).toMatchObject({ pages: 2 })
     })
 })
 
@@ -316,5 +319,61 @@ describe('the ai method', () => {
         } finally {
             server.stop(true)
         }
+    })
+})
+
+describe('typed pages', () => {
+    const WORDS = 'the river bank holds many small stones while early settlers carried water over long winding paths through quiet valleys and measured every season by the colour of grass'.split(' ')
+    /** Each page its own text, light body type set full or a few lines at `at`, or nothing for `_`. */
+    const typed = async (pages: (number | '_')[], lines = 46, from = 720) => {
+        const { PDFDocument, StandardFonts } = await import('pdf-lib')
+        const doc = await PDFDocument.create()
+        const font = await doc.embedFont(StandardFonts.TimesRoman)
+        for (const p of pages) {
+            const page = doc.addPage([612, 792])
+            if (p === '_') continue
+            let at = p * 7919
+            for (let l = 0; l < lines; l++) {
+                const words: string[] = []
+                while (words.join(' ').length < 80) words.push(WORDS[(at = (at * 1103515245 + 12345) & 0x7fffffff) % WORDS.length]!)
+                page.drawText(words.join(' '), { x: 72, y: from - l * 14, size: 11.5, font })
+            }
+        }
+        return doc.save()
+    }
+    const plan = async (a: Uint8Array, b: Uint8Array) =>
+        planMerge(await mergeEvidence(await pageLooks(a), await pageLooks(b))).map(s =>
+            s.kind === 'add' ? `+${s.from}` : s.kind === 'only' ? `~${s.page}` : `${s.kind === 'keep' ? '=' : '>'}${s.page}:${s.from}`,
+        )
+
+    test('light type is not taken for an empty page: other pages never replace it', async () => {
+        expect(await plan(await typed([1, 2, 3]), await typed([6, 7, 8]))).toEqual(['~0', '~1', '~2', '+0', '+1', '+2'])
+        expect(await plan(await typed([1, 2, 3]), await typed([1, 4, 2, 3]))).toEqual(['=0:0', '+1', '=1:2', '=2:3'])
+    })
+
+    test('a few lines at the foot are a page too', async () => {
+        expect(await plan(await typed([1, 2], 2, 50), await typed([1, 5], 2, 50))).toEqual(['=0:0', '~1', '+1'])
+    })
+
+    test('copies of one form merge with an unchanged copy of themselves', async () => {
+        const pdf = await typed([9, 9, 9, 4])
+        expect(await plan(pdf, pdf)).toEqual(['=0:0', '=1:1', '=2:2', '=3:3'])
+    })
+
+    test('a page with next to nothing on it is not taken for an empty one', async () => {
+        const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
+        const faint = async (text: string, shade: number) => {
+            const doc = await PDFDocument.load(await typed([1, '_', 2]))
+            const font = await doc.embedFont(StandardFonts.TimesRoman)
+            doc.getPage(1).drawText(text, { x: 200, y: 400, size: 11.5, font, color: rgb(shade, shade, shade) })
+            return doc.save()
+        }
+        for (const old of [await faint('x = 4', 0), await faint('a whole sentence in pale grey', 0.86)])
+            expect(await plan(old, await typed([1, '_', 2]))).toEqual(['=0:0', '~1', '+1', '=2:2'])
+    })
+
+    test('an empty page is never replaced by a written one', async () => {
+        expect(await plan(await typed([1, '_', 2]), await typed([1, 3, 2]))).toEqual(['=0:0', '~1', '+1', '=2:2'])
+        expect(await plan(await typed([1, '_', 2]), await typed([1, '_', 2]))).toEqual(['=0:0', '=1:1', '=2:2'])
     })
 })

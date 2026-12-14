@@ -1,3 +1,5 @@
+import { getFileAccess } from './fileAccess'
+import { settleAllPages } from './pdfPagesSave'
 import { isEmbedWorker } from './embedWorkerBoot'
 import { join } from 'node:path'
 import { statSync } from 'node:fs'
@@ -185,6 +187,10 @@ export function createServer(cfg: CoreConfig) {
     // settings reconcile so the switch is read from the settled file.
     imageDescribeDeps.marks = selfWriteMarks
     imageDescribeDeps.written = paths => invalidate(...paths)
+    // a save of a PDF's pages that a crash cut short is finished before its ink is read again
+    void getFileAccess()
+        .then(fa => settleAllPages(fa, cfg.vault))
+        .catch(e => console.error('[pdf pages] looking for saves cut short failed:', e))
     void bootReconcile.then(() => {
         syncVaultEmbeddings(cfg.vault)
         void syncImageDescriptions(cfg.vault)

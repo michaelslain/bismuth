@@ -172,18 +172,31 @@ async function applyAndWrite(
     }
 }
 
+async function arrangedOf(io: HighlightIO, pdf: string): Promise<string | null> {
+    try {
+        return parseDoc((await io.readText(inkSidecarFor(pdf))) ?? '').arranged ?? null
+    } catch {
+        return null
+    }
+}
+
 /** One read-modify-write of the PDF: removes match by geometry id against the file as it is now,
- *  adds that already exist are skipped, every other object is kept. */
+ *  adds that already exist are skipped, every other object is kept. With `arranged` (the mark of the sidecar
+ *  the edits were made beside, null for none) they are refused once the pages were rearranged, since they
+ *  name pages by number. */
 export async function editPdfHighlights(
     io: HighlightIO,
     pdf: string,
     edits: PdfHighlightEdits,
     deps?: PdfHighlightDeps,
+    arranged?: string | null,
 ): Promise<{ ok: true; rewrote: boolean }> {
     assertPdfPath(pdf)
     const bytes = await io.readBinary(pdf)
     if (!bytes) throw new AppError('ENOENT', `not found: ${pdf}`, 404)
     if (!edits.add.length && !edits.remove.length) return { ok: true, rewrote: false }
+    if (arranged !== undefined && arranged !== (await arrangedOf(io, pdf)))
+        throw new AppError('PDF_CHANGED', `the pages of ${pdf} were rearranged, so these highlights were not saved`, 409)
     const d = await resolveDeps(deps)
     const r = await applyAndWrite(io, pdf, bytes, edits, d)
     // `rewrote`: the file's existing bytes changed, so an open document's range reads are stale.

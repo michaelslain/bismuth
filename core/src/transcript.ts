@@ -203,6 +203,15 @@ function addBook(md: string, book: string): string {
     })
 }
 
+const companionLocks = new Map<string, Promise<unknown>>()
+/** Run `fn` after every earlier write to the same companion note finished, so a read-modify-write
+ *  of one page never undoes another. */
+export function withCompanion<T>(rel: string, fn: () => Promise<T>): Promise<T> {
+    const run = (companionLocks.get(rel) ?? Promise.resolve()).then(fn, fn)
+    companionLocks.set(rel, run.catch(() => {}))
+    return run
+}
+
 /** Read the companion (empty when missing), merge the transcript, optionally file it under a book,
  *  write it back. `rel` is the vault-relative companion path. */
 export async function writeTranscript(

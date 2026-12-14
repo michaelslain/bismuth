@@ -23,6 +23,9 @@ export type AnnotationStore = {
     resetHistory: () => void
     /** Write any pending edit now. */
     flush: () => Promise<void>
+    /** Whether an edit is still not on disk: after a `flush`, one whose save failed. Optional so a
+     *  story's stand-in store can leave it out. */
+    unsaved?: () => boolean
     /** A PDF's highlights as they are in the PDF file (index = page): replaces the doc's
      *  highlights without an undo entry and resets the undo history. Called when a document loads
      *  or reloads after an external change. Arriving while edits are unsaved, it saves them first

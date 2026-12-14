@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import { getFileAccess, setFileAccess } from '../src/fileAccess'
 import { mergePdf, planPdfMerge } from '../src/pdfMerge'
-import { pagesFingerprint, rewritePdfPages } from '../src/pdfPages'
+import { pagesFingerprint } from '../src/pdfFingerprint'
+import { rewritePdfPages } from '../src/pdfPages'
 import { applyPdfHighlightEdits } from '../src/drawing/pdfHighlights'
 import { mergeRunProgress, startMergeRun, stopMergeRun, endMergeRun } from '../src/pdfMergeRuns'
 import { BACKENDS } from '../src/agentBackends/catalog'
@@ -126,7 +127,7 @@ describe('a plan names the pages it was made from', () => {
             writeFileSync(join(v, 'n.pdf'), await pdfOfBars([{ id: 1 }, { id: 2 }, { id: 3 }]))
             const res = await call(of)
             expect(res.status).toBe(409)
-            expect(await res.text()).toContain('changed since its pages were matched')
+            expect(await res.text()).toContain('has other pages now than when they were read')
             writeFileSync(join(v, 'n.pdf'), await pdfOfBars([{ id: 1 }, { id: 2 }]))
             expect((await call(of)).status).toBe(200)
         } finally {

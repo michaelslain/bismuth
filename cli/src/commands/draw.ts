@@ -1,3 +1,4 @@
+import { besidePages } from '../../../core/src/pdfPagesSave'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { CommandMap } from '../types'
 import {
@@ -194,7 +195,7 @@ async function migrateOne(vault: string, pdf: string): Promise<string> {
     if (!bytes) throw createError('ENOENT', `highlights migrate: no such file: ${pdf}`)
     const state = await readPdfHighlights(bytes)
     if (!state.writable) return `${pdf}: kept in sidecar (${state.reason})`
-    const { moved, writable } = await migrateSidecarHighlights(io, pdf)
+    const { moved, writable } = await besidePages(await getFileAccess(), vault, pdf, () => migrateSidecarHighlights(io, pdf))
     return writable ? `${pdf}: moved ${moved}` : `${pdf}: kept in sidecar (unreadable)`
 }
 

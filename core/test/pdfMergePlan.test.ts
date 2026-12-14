@@ -1,164 +1,134 @@
-// core/test/pdfMergePlan.test.ts — planMerge: the same pages lined up in order (kept, or updated when
-// written on), the rest paired by position, new pages where the newer version has them, old-only
-// pages kept; pageMatch's likeness and added ink.
+// core/test/pdfMergePlan.test.ts — planMerge: a newer page is an old one only when the old page's writing
+// is on it, wherever it sits; every other page of either version is kept. And planFromMatches.
 import { describe, expect, test } from 'bun:test'
-import { ADDED_MIN, INK_H, INK_W, LONE_MIN, pageMatch, planFromMatches, planMerge, SAME_MIN, type MergeStep, type PageAnswer, type PageMatch } from '../src/pdfMergePlan'
+import { planFromMatches, planMerge, SAME_MIN, standOut, UNLIKE, type MergeEvidence, type MergeStep, type PageAnswer } from '../src/pdfMergePlan'
 
-/** Pages named by letters: the same letter is the same page, `A'` is A written on. */
-function matrix(old: string[], next: string[]): PageMatch[][] {
-    return old.map(o =>
-        next.map(n =>
-            o === n
-                ? { same: 0.95, added: 0.01 }
-                : n.replace(/'+$/, '') === o.replace(/'+$/, '')
-                  ? { same: 0.8, added: 0.3 }
-                  : { same: 0.1, added: 0.5 },
-        ),
-    )
+/** Pages named by letters: the same letter is the same page, `A'` is A written on, `_` is blank. */
+function evidence(old: string[], next: string[]): MergeEvidence {
+    const bare = (p: string) => p.replace(/'+$/, '')
+    return {
+        like: old.map(o => next.map(n => (o === '_' || bare(o) !== bare(n) ? 0.35 : o === n ? 0.95 : 0.8))),
+        same: (i, j) => old[i] === next[j],
+        added: (i, j) => (old[i] === next[j] ? 0.01 : 0.3),
+        blankOld: old.map(p => p === '_'),
+        blankNew: next.map(p => p === '_'),
+    }
 }
 const show = (steps: MergeStep[]) =>
     steps.map(s =>
         s.kind === 'keep' ? `=${s.page}` : s.kind === 'update' ? `${s.page}>${s.from}` : s.kind === 'add' ? `+${s.from}` : `~${s.page}`,
     )
-const plan = (old: string[], next: string[]) => show(planMerge(matrix(old, next), next.length))
+const plan = (old: string, next: string) => show(planMerge(evidence(old.split(' '), next.split(' '))))
 
 describe('planMerge', () => {
-    test('pages appended at the end are added, the rest kept', () => {
-        expect(plan(['A', 'B', 'C'], ['A', 'B', 'C', 'D', 'E'])).toEqual(['=0', '=1', '=2', '+3', '+4'])
+    test('pages appended are added, pages written on are updated, the rest kept', () => {
+        expect(plan('A B C', 'A B C D E')).toEqual(['=0', '=1', '=2', '+3', '+4'])
+        expect(plan('A B C D', "X Y A B C' D Z")).toEqual(['+0', '+1', '=0', '=1', '2>4', '=3', '+6'])
+        expect(plan('A B C', 'A X B C')).toEqual(['=0', '+1', '=1', '=2'])
     })
 
-    test('the last page written on and a page appended: it is updated, the other added', () => {
-        expect(plan(['A', 'B', 'C'], ['A', 'B', "C'", 'D'])).toEqual(['=0', '=1', '2>2', '+3'])
-    })
-
-    test('pages added before and after, one page written on', () => {
-        expect(plan(['A', 'B', 'C', 'D'], ['X', 'Y', 'A', 'B', "C'", 'D', 'Z'])).toEqual(['+0', '+1', '=0', '=1', '2>4', '=3', '+6'])
-    })
-
-    test('a page in the middle that no longer matches is updated in place', () => {
-        const m = matrix(['A', 'B', 'C'], ['A', 'X', 'C'])
-        expect(show(planMerge(m, 3))).toEqual(['=0', '1>1', '=2'])
-    })
-
-    test('a page inserted in the middle is added there', () => {
-        expect(plan(['A', 'B', 'C'], ['A', 'X', 'B', 'C'])).toEqual(['=0', '+1', '=1', '=2'])
+    test('a different page where an old one was never takes its place: both are kept', () => {
+        expect(plan('A B C', 'A X C')).toEqual(['=0', '~1', '+1', '=2'])
+        expect(plan('A B C D E', 'X D E F')).toEqual(['~0', '~1', '~2', '+0', '=3', '=4', '+3'])
     })
 
     test('a page the newer version lacks stays after the page it followed', () => {
-        expect(plan(['A', 'B', 'C', 'D'], ['A', 'C', 'D'])).toEqual(['=0', '~1', '=2', '=3'])
-        expect(plan(['A', 'B', 'C'], ['B', 'C'])).toEqual(['~0', '=1', '=2'])
+        expect(plan('A B C D', 'A C D')).toEqual(['=0', '~1', '=2', '=3'])
+        expect(plan('A B C', 'B C')).toEqual(['~0', '=1', '=2'])
     })
 
-    test('a page that moved takes its old page at the new place', () => {
-        expect(plan(['A', 'B', 'C', 'D'], ['A', 'C', 'D', 'B'])).toEqual(['=0', '=2', '=3', '=1'])
+    test('a moved page is found at its new place, and the page now in its old place is not mistaken for it', () => {
+        expect(plan('A B C D', 'A C D B')).toEqual(['=0', '=2', '=3', '=1'])
+        // B moved to the end and X, Y written where it was; D left out
+        expect(plan('A B C D E', "A X Y C E B'")).toEqual(['=0', '+1', '+2', '=2', '~3', '=4', '1>5'])
     })
 
-    test('a sparse page that looks like a later page does not pull the order apart', () => {
-        // old page 2 (C) also looks like the newer page Z at the end, more than like its own rescan
-        const m = matrix(['A', 'B', 'C', 'D', 'E'], ['A', 'B', "C'", 'D', 'E', 'Z'])
-        m[2]![5] = { same: 0.9, added: 0.05 }
-        m[2]![2] = { same: 0.5, added: 0.3 }
-        expect(show(planMerge(m, 6))).toEqual(['=0', '=1', '2>2', '=3', '=4', '+5'])
-    })
-
-    test('pages before the first match pair counting back from it', () => {
-        // the newer copy starts at old page 2, which was written over past matching since
-        expect(plan(['A', 'B', 'C', 'D', 'E'], ['X', 'D', 'E', 'F'])).toEqual(['~0', '~1', '2>0', '=3', '=4', '+3'])
-        expect(plan(['A', 'B', 'C'], ['X', 'Y', 'B', 'C'])).toEqual(['+0', '0>1', '=1', '=2'])
+    test('one page in common is enough, and pulls no other page with it', () => {
+        expect(plan('A B C D', "X D' Y Z")).toEqual(['~0', '~1', '~2', '+0', '3>1', '+2', '+3'])
+        expect(plan('A', 'A')).toEqual(['=0'])
     })
 
     test('nothing in common: every old page stays and the newer pages are added after them', () => {
-        expect(plan(['A', 'B'], ['X', 'Y', 'Z'])).toEqual(['~0', '~1', '+0', '+1', '+2'])
-        expect(plan(['A', 'B', 'C'], ['X'])).toEqual(['~0', '~1', '~2', '+0'])
+        expect(plan('A B', 'X Y Z')).toEqual(['~0', '~1', '+0', '+1', '+2'])
     })
 
-    test('one page alike under LONE_MIN is not a page in common: a newer copy of only new pages goes after the old ones', () => {
-        // the newer copy's last page, a half-empty one, looks like old page C; nothing is replaced
-        const m = matrix(['A', 'B', 'C', 'D'], ['X', 'Y', 'Z'])
-        m[2]![2] = { same: (SAME_MIN + LONE_MIN) / 2, added: 0.02 }
-        expect(show(planMerge(m, 3))).toEqual(['~0', '~1', '~2', '~3', '+0', '+1', '+2'])
+    test('two new pages alike one old page: the closer one takes it, the other is added', () => {
+        const e = evidence(['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D', 'Z'])
+        e.like[1]![4] = 0.9
+        expect(show(planMerge(e))).toEqual(['=0', '=1', '=2', '=3', '+4'])
     })
 
-    test('one page alike past LONE_MIN takes its old page, the rest go after the old ones', () => {
-        // a newer copy of the pages written since, carrying old page D rescanned with its lines crossed
-        // out: D is updated in place, X goes before it and Y, Z after, and no old page is paired by position
-        const m = matrix(['A', 'B', 'C', 'D'], ['X', 'D', 'Y', 'Z'])
-        m[3]![1] = { same: LONE_MIN + 0.03, added: 0.24 }
-        expect(show(planMerge(m, 4))).toEqual(['~0', '~1', '~2', '+0', '3>1', '+2', '+3'])
+    test('identical pages pair in page order', () => {
+        const e = evidence(['A', 'B', 'C', 'D', 'E'], ['A', 'B', 'C', 'D', 'E'])
+        for (const i of [1, 2]) for (const j of [1, 2]) e.like[i]![j] = 0.95
+        expect(show(planMerge(e))).toEqual(['=0', '=1', '=2', '=3', '=4'])
     })
 
-    test('a lone match pulls no other page into place: a pair alike under LONE_MIN stays apart', () => {
-        const m = matrix(['A', 'B', 'C', 'D'], ['X', 'D', 'Y', 'Z'])
-        m[3]![1] = { same: LONE_MIN + 0.03, added: 0.01 }
-        m[1]![3] = { same: LONE_MIN - 0.05, added: 0.02 } // a different page that looks like B
-        expect(show(planMerge(m, 4))).toEqual(['~0', '~1', '~2', '+0', '=3', '+2', '+3'])
+    test('copies of one form pair with themselves, though none stands out from the others', () => {
+        const e = evidence(['F', 'F', 'F', 'A'], ['F', 'F', 'F', 'A'])
+        expect(Math.max(...standOut(e.like, 4)[0]!)).toBeLessThan(SAME_MIN)
+        expect(show(planMerge(e))).toEqual(['=0', '=1', '=2', '=3'])
+        expect(plan('F F F A', 'F F A X')).toEqual(['=0', '=1', '~2', '=3', '+3'])
     })
 
-    test('every old page is used once, every new page appears once, in order', () => {
-        const steps = planMerge(matrix(['A', 'B', 'C', 'D'], ['D', 'X', "B'", 'A', 'Y']), 5)
-        const olds = steps.flatMap(s => (s.kind === 'add' ? [] : [s.page]))
-        expect(new Set(olds).size).toBe(olds.length)
-        expect(olds.sort()).toEqual([0, 1, 2, 3])
-        expect(steps.flatMap(s => (s.kind === 'only' ? [] : [s.from]))).toEqual([0, 1, 2, 3, 4])
+    test('a blank page takes only the blank one between the same neighbours', () => {
+        expect(plan('A _ B', 'A _ B')).toEqual(['=0', '=1', '=2'])
+        expect(plan('A _ B', 'A X _ B')).toEqual(['=0', '+1', '=1', '=2'])
+        // a written page never takes its place: the reader may have drawn on it
+        expect(plan('A _ B', 'A X B')).toEqual(['=0', '~1', '+1', '=2'])
+        expect(plan('A _ B', 'A B')).toEqual(['=0', '~1', '=2'])
+        expect(plan('A B', '_ A B')).toEqual(['+0', '=0', '=1'])
+    })
+
+    test('over random versions no page of either is lost, and an old page only ever meets itself', () => {
+        let seed = 11
+        const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >> 8) % n)
+        for (let round = 0; round < 400; round++) {
+            const old = Array.from({ length: 1 + rand(9) }, (_, i) => `p${i}`)
+            const next = old.filter(() => rand(4) > 0).map(p => (rand(3) === 0 ? `${p}'` : p))
+            for (let k = rand(4); k > 0; k--) next.splice(rand(next.length + 1), 0, `n${k}`)
+            if (next.length > 1 && rand(2)) next.push(next.splice(rand(next.length), 1)[0]!)
+            if (next.length === 0) next.push('n9')
+            const steps = planMerge(evidence(old, next))
+            expect(steps.flatMap(s => (s.kind === 'add' ? [] : [s.page])).sort((a, b) => a - b)).toEqual(old.map((_, i) => i))
+            expect(steps.flatMap(s => (s.kind === 'only' ? [] : [s.from]))).toEqual(next.map((_, j) => j))
+            for (const s of steps) {
+                if (s.kind === 'keep' || s.kind === 'update') expect(next[s.from]!.replace("'", '')).toBe(old[s.page]!)
+                if (s.kind === 'add') expect(next[s.from]!.startsWith('n')).toBe(true)
+            }
+        }
     })
 })
 
-describe('pageMatch', () => {
-    /** A page of handwriting: lines of ink, `rows` of them, each a little different in length. */
-    const page = (rows: number[], shift = 0) => {
-        const g = new Float32Array(INK_W * INK_H)
-        for (const r of rows)
-            for (let x = 3; x < 3 + 20 + ((r * 7) % 14); x++) {
-                const y = r + shift
-                if (y >= 0 && y < INK_H) g[y * INK_W + x] = 0.4
-            }
-        return g
-    }
-    const rows = [5, 9, 13, 17, 21, 25, 29]
-
-    test('the same page framed two cells lower is alike and has nothing added', () => {
-        const m = pageMatch(page(rows), page(rows, 2))
-        expect(m.same).toBeGreaterThan(SAME_MIN)
-        expect(m.added).toBeLessThan(ADDED_MIN)
+describe('standOut', () => {
+    test('pages that all look alike do not stand out, the very same drawing does', () => {
+        // typed pages: every pair scores 0.7, the third one is the same page
+        const out = standOut([[0.7, 0.72, 0.7], [0.7, 0.7, 0.71], [0.7, 0.7, 1]], 3)
+        expect(out[0]![1]!).toBeLessThan(0.1)
+        expect(out[2]![2]!).toBe(1)
     })
 
-    test('the same page with a line written under it has ink added', () => {
-        const m = pageMatch(page(rows), page([...rows, 35]))
-        expect(m.same).toBeGreaterThan(SAME_MIN)
-        expect(m.added).toBeGreaterThanOrEqual(ADDED_MIN)
+    test('two one-page pdfs are held against how alike unrelated pages are', () => {
+        expect(standOut([[0.45]], 1)[0]![0]!).toBeLessThan(SAME_MIN)
+        expect(standOut([[0.8]], 1)[0]![0]!).toBeGreaterThan(SAME_MIN)
     })
+})
 
-    test('another page is not alike', () => {
-        expect(pageMatch(page(rows), page([40, 44, 48, 52])).same).toBeLessThan(SAME_MIN)
-    })
-
-    /** A half-empty page: a few lines of words at the top, the rest paper. `seed` sets where the words
-     *  break, so two seeds are two different notes written in the same band. */
-    const note = (seed: number, shift = 0) => {
-        const g = new Float32Array(INK_W * INK_H)
-        for (let r = 3; r < 15; r += 3) {
-            let x = 2 + ((seed * 5 + r) % 4)
-            while (x < INK_W - 2) {
-                const len = 2 + ((seed * 13 + r * 7 + x * 3) % 6)
-                for (let k = 0; k < len && x + k < INK_W - 2; k++) {
-                    const y = r + shift
-                    if (y >= 0 && y < INK_H) g[y * INK_W + x + k] = 0.3 + 0.1 * ((x + k + seed) % 3)
-                }
-                x += len + 2 + ((seed + x) % 3)
-            }
+describe('standOut over a large table', () => {
+    test('each score is held against the middle of the others in its row and column', () => {
+        let seed = 5
+        const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) % 40 / 40
+        const mid = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1]! : 0)
+        for (const [rows, cols] of [[1, 1], [1, 4], [2, 2], [5, 3], [6, 9]] as const) {
+            const like = Array.from({ length: rows }, () => Array.from({ length: cols }, rand))
+            const out = standOut(like, cols)
+            like.forEach((row, i) =>
+                row.forEach((l, j) => {
+                    const rest = Math.max(UNLIKE, mid(row.filter((_, k) => k !== j)), mid(like.filter((_, k) => k !== i).map(r => r[j]!)))
+                    expect(out[i]![j]!).toBeCloseTo(rest >= 1 ? 0 : (l - rest) / (1 - rest), 9)
+                }),
+            )
         }
-        return g
-    }
-
-    test('two half-empty pages with different notes in the same band are not alike', () => {
-        // the paper they share below their notes says nothing about whether they are the same page
-        expect(pageMatch(note(1), note(2)).same).toBeLessThan(SAME_MIN)
-        expect(pageMatch(note(1), note(1, 1)).same).toBeGreaterThan(SAME_MIN)
-    })
-
-    test('two blank pages are alike, a blank and a written page are not', () => {
-        expect(pageMatch(page([]), page([])).same).toBe(1)
-        expect(pageMatch(page([]), page(rows)).same).toBe(0)
     })
 })
 

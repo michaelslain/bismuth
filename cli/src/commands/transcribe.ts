@@ -7,6 +7,7 @@ import { companionPathFor } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
 import { writeTranscriptPage } from '../../../core/src/transcript'
 import {
+    editCompanion,
     approveTranscriptCheck,
     transcribe,
     checkPageFile,
@@ -138,7 +139,8 @@ export const commands: CommandMap = {
             const companion = companionPathFor(file)
             if (!fileExists(vault, file) || isDeniedPath(entries, file) || isDeniedPath(entries, companion))
                 throw createError('ENOENT', `transcript set: no such file: ${file}`)
-            await writeTranscriptPage(vault, companion, page, text ?? (await Bun.stdin.text()), kind)
+            const words = text ?? (await Bun.stdin.text())
+            await editCompanion(vault, file, () => writeTranscriptPage(vault, companion, page, words, kind))
             out({ ok: true, companion, page }, args)
         },
     },

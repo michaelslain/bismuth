@@ -19,10 +19,11 @@
 import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
+import { flushSidecarsAtOrUnder } from '../editorRegistry'
 import createAnnotationStore from './createAnnotationStore'
-import { setTransport } from '../api'
+import { api, setTransport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
-import { emptyDoc, serializeDoc } from '../../../core/src/drawing/model'
+import { emptyDoc, parseDoc, serializeDoc } from '../../../core/src/drawing/model'
 import type { AnnotationStore } from './annotationTypes'
 
 const meta = {
@@ -122,10 +123,10 @@ export const EditNoOpsWhenUnchanged: Story = {
         putCalls = 0
         storeForEditTest = undefined
         const t = fakeTransport({ files: {} })
-        const originalPut = t.put.bind(t)
-        t.put = (p, body) => {
+        const write = t.writeFileChecked.bind(t)
+        t.writeFileChecked = (...args) => {
             putCalls++
-            return originalPut(p, body)
+            return write(...args)
         }
         setTransport(t)
         return <EditHost />
@@ -210,10 +211,10 @@ export const CorruptSidecarIsNeverOverwritten: Story = {
         const t = fakeTransport({
             files: { [CORRUPT_SIDECAR]: '{"v":1}\n{not json\n' },
         })
-        const originalPut = t.put.bind(t)
-        t.put = (p, body) => {
+        const write = t.writeFileChecked.bind(t)
+        t.writeFileChecked = (...args) => {
             corruptPuts++
-            return originalPut(p, body)
+            return write(...args)
         }
         setTransport(t)
         return <CorruptHost />
@@ -231,5 +232,131 @@ export const CorruptSidecarIsNeverOverwritten: Story = {
         await settle()
         expect(corruptPuts).toBe(0)
         expect(store.doc()).toBeNull()
+    },
+}
+
+const SHARED_SIDECAR = 'assets/shared.png.draw'
+const pen = (n: number) => ({ t: 'pen' as const, c: '#000', w: 2, pts: [n, n, 255] })
+const inkOf = (pages: number[][], arranged?: string) =>
+    serializeDoc({ ...emptyDoc(), ...(arranged ? { arranged } : {}), pages: pages.map(ns => ({ strokes: ns.map(pen) })) })
+const strokesOf = (pages?: { strokes: { pts: number[] }[] }[]) =>
+    pages?.map(p => p.strokes.map(s => s.pts[0]))
+let sharedStore: AnnotationStore | undefined
+
+function SharedHost() {
+    const store = createAnnotationStore(() => SHARED_SIDECAR, () => 'assets/shared.png')
+    sharedStore = store
+    return <div data-testid="annotation-store-host">loadState: {store.loadState()}</div>
+}
+
+/** Another window writes the same ink file: strokes on other pages are combined, and ink drawn on pages
+ *  that have since been rearranged is refused instead of landing on the wrong page. */
+export const InkChangedElsewhere: Story = {
+    render: () => {
+        sharedStore = undefined
+        setTransport(fakeTransport({ files: { [SHARED_SIDECAR]: inkOf([[1], [2], [3]]) } }))
+        return <SharedHost />
+    },
+    play: async () => {
+        const onDisk = async () => strokesOf(parseDoc(await api.read(SHARED_SIDECAR)).pages)
+        const draw = (page: number, n: number) =>
+            sharedStore!.edit(d => ({
+                ...d,
+                pages: d.pages.map((p, i) => (i === page ? { ...p, strokes: [...p.strokes, pen(n)] } : p)),
+            }))
+        const held = () => strokesOf(sharedStore?.doc()?.pages as never)
+        await waitFor(() => expect(sharedStore?.loadState()).toBe('ready'), { timeout: 5000 })
+
+        await api.write(SHARED_SIDECAR, inkOf([[1], [2, 20], [3]]))
+        draw(0, 10)
+        await sharedStore!.flush()
+        expect(await onDisk()).toEqual([[1, 10], [2, 20], [3]])
+        await waitFor(() => expect(held()).toEqual([[1, 10], [2, 20], [3]]))
+
+        await api.write(SHARED_SIDECAR, inkOf([[3], [1, 10], [2, 20]], 'moved'))
+        draw(0, 11)
+        await sharedStore!.flush()
+        expect(await onDisk()).toEqual([[3], [1, 10], [2, 20]])
+    },
+}
+
+const mark = (id: string) => ({ id, c: '#ffee00', rects: [{ x: 1, y: 1, w: 5, h: 5 }] })
+const SHARED_PDF_SIDECAR = 'docs/shared.pdf.draw'
+let sharedPdfStore: AnnotationStore | undefined
+
+function SharedPdfHost() {
+    const store = createAnnotationStore(() => SHARED_PDF_SIDECAR, () => 'docs/shared.pdf')
+    sharedPdfStore = store
+    return <div data-testid="annotation-store-host">loadState: {store.loadState()}</div>
+}
+
+/** A PDF's highlights stay on screen when only its ink file changed elsewhere; a half-written file leaves
+ *  the view alone and is merged once it is whole. After the PDF's pages were rearranged nothing is added
+ *  until the PDF is shown anew, and then the same store goes on saving, with ink for the new order. */
+export const PdfInkChangedElsewhere: Story = {
+    render: () => {
+        sharedPdfStore = undefined
+        setTransport(fakeTransport({ files: { [SHARED_PDF_SIDECAR]: inkOf([[1], [2]]) } }))
+        return <SharedPdfHost />
+    },
+    play: async () => {
+        const store = () => sharedPdfStore!
+        const onDisk = async () => strokesOf(parseDoc(await api.read(SHARED_PDF_SIDECAR)).pages)
+        const draw = (page: number, n: number) =>
+            store().edit(d => ({
+                ...d,
+                pages: d.pages.map((p, i) => (i === page ? { ...p, strokes: [...p.strokes, pen(n)] } : p)),
+            }))
+        const held = () => strokesOf(store().doc()?.pages as never)
+        const highlights = () => store().doc()?.pages.map(p => p.highlights?.map(h => h.id) ?? [])
+        await waitFor(() => expect(sharedPdfStore?.loadState()).toBe('ready'), { timeout: 5000 })
+        store().setPdfHighlights([[mark('pdf-1')], []])
+
+        await api.write(SHARED_PDF_SIDECAR, inkOf([[1], [2, 20]]))
+        draw(0, 10)
+        await store().flush()
+        await waitFor(() => expect(held()).toEqual([[1, 10], [2, 20]]))
+        expect(highlights()).toEqual([['pdf-1'], []])
+
+        // moved or deleted from the tree: the pending stroke is still saved first
+        draw(0, 11)
+        await flushSidecarsAtOrUnder('docs/shared.pdf')
+        expect(await onDisk()).toEqual([[1, 10, 11], [2, 20]])
+
+        await api.write(SHARED_PDF_SIDECAR, 'half a fi')
+        draw(0, 12)
+        await store().flush()
+        expect(store().unsaved?.()).toBe(true)
+        expect(held()).toEqual([[1, 10, 11, 12], [2, 20]])
+        await api.write(SHARED_PDF_SIDECAR, inkOf([[1, 10, 11], [2, 20, 21]]))
+        await store().flush()
+        expect(await onDisk()).toEqual([[1, 10, 11, 12], [2, 20, 21]])
+        await waitFor(() => expect(held()).toEqual([[1, 10, 11, 12], [2, 20, 21]]))
+
+        // the file is gone: what is on screen goes back whole with the next stroke
+        await api.write(SHARED_PDF_SIDECAR, '')
+        draw(1, 22)
+        await store().flush()
+        expect(await onDisk()).toEqual([[1, 10, 11, 12], [2, 20, 21, 22]])
+
+        // a report of the PDF while a stroke is unsaved
+        draw(1, 23)
+        store().setPdfHighlights([[], [mark('pdf-2')]])
+        await waitFor(() => expect(highlights()).toEqual([[], ['pdf-2']]))
+        expect(held()).toEqual([[1, 10, 11, 12], [2, 20, 21, 22, 23]])
+
+        const moved = [[2, 20], [1, 10]]
+        await api.write(SHARED_PDF_SIDECAR, inkOf(moved, 'moved'))
+        draw(0, 13)
+        await store().flush()
+        draw(0, 14)
+        await store().flush()
+        expect(await onDisk()).toEqual(moved)
+        store().setPdfHighlights([[mark('pdf-3')], []])
+        await waitFor(() => expect(held()).toEqual(moved))
+        expect(highlights()).toEqual([['pdf-3'], []])
+        draw(1, 15)
+        await store().flush()
+        expect(await onDisk()).toEqual([[2, 20], [1, 10, 15]])
     },
 }

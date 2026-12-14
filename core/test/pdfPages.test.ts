@@ -5,8 +5,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { AppError } from '../src/error'
-import { remapDrawingDoc, rewritePdfPages, pdfPageCount, type PageSource } from '../src/pdfPages'
+import { remapDrawingDoc } from '../src/pdfPagesSave'
+import { rewritePdfPages, pdfPageCount, type PageSource } from '../src/pdfPages'
 import { applyPdfHighlightEdits, readPdfHighlights } from '../src/drawing/pdfHighlights'
+import { pagesFingerprint } from '../src/pdfFingerprint'
 import { emptyDoc, parseDoc, serializeDoc, type DrawingDoc } from '../src/drawing/model'
 import { readTranscript } from '../src/transcript'
 import { createServer } from '../src/server'
@@ -108,9 +110,10 @@ describe('rewritePdfPages', () => {
         const r = await rewritePdfPages(vault, 'p.pdf', [{ page: 3 }, { page: 1 }, { page: 2 }], {
             mark: p => marked.push(p),
         })
-        expect(r).toEqual({ pages: 3 })
+        expect(r).toEqual(await pdfPageCount(vault, 'p.pdf'))
+        expect(r.pages).toBe(3)
         expect(await widths(join(vault, 'p.pdf'))).toEqual([103, 101, 102])
-        expect(marked).toEqual([['p.pdf', 'p.pdf.draw', 'p.pdf.md']])
+        expect(marked.flat()).toEqual(['p.pdf.pages-save', 'p.pdf', 'p.pdf.draw', 'p.pdf.md', 'p.pdf.pages-save'])
 
         const doc = parseDoc(readFileSync(join(vault, 'p.pdf.draw'), 'utf8'))
         expect(doc.pages.map(p => p.strokes[0].pts[0])).toEqual([3, 1, 2])
@@ -192,15 +195,17 @@ describe('rewritePdfPages', () => {
             stderr: 'ignore',
         })
         expect(await proc.exited).toBe(0)
-        expect(await rewritePdfPages(vault, 'p.pdf', [{ page: 1 }, { file: 'photo.heic' }])).toEqual({ pages: 2 })
+        expect(await rewritePdfPages(vault, 'p.pdf', [{ page: 1 }, { file: 'photo.heic' }])).toMatchObject({ pages: 2 })
         expect(await widths(join(vault, 'p.pdf'))).toEqual([101, 101])
     })
 
-    test('no sidecar and no companion are written when there were none', async () => {
+    test('with no ink and no companion, only the mark of the new page order is written', async () => {
         const vault = makeVault({})
         writeFileSync(join(vault, 'q.pdf'), await pdfBytes(2))
         await rewritePdfPages(vault, 'q.pdf', [{ page: 2 }, { page: 1 }])
-        expect(existsSync(join(vault, 'q.pdf.draw'))).toBe(false)
+        const draw = parseDoc(readFileSync(join(vault, 'q.pdf.draw'), 'utf8'))
+        expect(draw.arranged).toBeString()
+        expect(draw.pages).toEqual([{ strokes: [] }, { strokes: [] }])
         expect(existsSync(join(vault, 'q.pdf.md'))).toBe(false)
         expect(await widths(join(vault, 'q.pdf'))).toEqual([102, 101])
     })
@@ -209,7 +214,7 @@ describe('rewritePdfPages', () => {
         const vault = await vaultWith(2)
         const marked: string[][] = []
         const before = readFileSync(join(vault, 'p.pdf'))
-        expect(await rewritePdfPages(vault, 'p.pdf', [{ page: 1 }, { page: 2 }], { mark: p => marked.push(p) })).toEqual({ pages: 2 })
+        expect(await rewritePdfPages(vault, 'p.pdf', [{ page: 1 }, { page: 2 }], { mark: p => marked.push(p) })).toMatchObject({ pages: 2 })
         expect(marked).toEqual([])
         expect(readFileSync(join(vault, 'p.pdf')).equals(before)).toBe(true)
     })
@@ -262,7 +267,20 @@ describe('rewritePdfPages', () => {
 
     test('pdfPageCount', async () => {
         const vault = await vaultWith(3)
-        expect(await pdfPageCount(vault, 'p.pdf')).toEqual({ pages: 3 })
+        expect(await pdfPageCount(vault, 'p.pdf')).toEqual({
+            pages: 3,
+            of: await pagesFingerprint(readFileSync(join(vault, 'p.pdf')), 'p.pdf'),
+        })
+    })
+
+    test('a page that arrived after the order was made is not lost', async () => {
+        const vault = await vaultWith(3)
+        const { of } = await pdfPageCount(vault, 'p.pdf')
+        writeFileSync(join(vault, 'p.pdf'), await pdfBytes(4))
+        const e = await code(rewritePdfPages(vault, 'p.pdf', [{ page: 2 }, { page: 1 }, { page: 3 }], { expect: of }))
+        expect(e).toMatchObject({ status: 409, message: expect.stringContaining('has other pages now') })
+        expect(await widths(join(vault, 'p.pdf'))).toEqual([101, 102, 103, 104])
+        expect(readFileSync(join(vault, 'p.pdf.draw'), 'utf8')).toBe(sidecar())
     })
 })
 
@@ -292,7 +310,7 @@ describe('POST /pdf/pages', () => {
         await withServer({}, async (call, vault) => {
             const res = await call({ file: 'p.pdf', order: [{ page: 3 }, { page: 1 }] })
             expect(res.status).toBe(200)
-            expect(await res.json()).toEqual({ pages: 2 })
+            expect(await res.json()).toMatchObject({ pages: 2 })
             expect(await widths(join(vault, 'p.pdf'))).toEqual([103, 101])
         })
     })
@@ -344,7 +362,7 @@ describe('in-process backend', () => {
     test('POST /pdf/pages and POST /transcript/page', async () => {
         const vault = await vaultWith(3)
         const be = createLocalBackend({ vault } as Parameters<typeof createLocalBackend>[0])
-        expect(await be.dispatch('POST', '/pdf/pages', { file: 'p.pdf', order: [{ page: 2 }, { blank: true }] })).toEqual({ pages: 2 })
+        expect(await be.dispatch('POST', '/pdf/pages', { file: 'p.pdf', order: [{ page: 2 }, { blank: true }] })).toMatchObject({ pages: 2 })
         expect(await widths(join(vault, 'p.pdf'))).toEqual([102, 102])
         expect(await be.dispatch('POST', '/transcript/page', { file: 'p.pdf', page: 1, text: 'hi' })).toEqual({ ok: true })
         expect(readTranscript(readFileSync(join(vault, 'p.pdf.md'), 'utf8'))[0]).toEqual({ page: 1, text: 'hi' })

@@ -1291,12 +1291,9 @@ function recordingTransport(
     }
     return {
         ...t,
-        put: async (path, body) => {
-            const b = body as { path?: string; contents?: string }
-            if (path === '/file' && b.path === ANNOT_SIDECAR && b.contents) {
-                sidecarPuts.push(parseDoc(b.contents))
-            }
-            return put(path, body)
+        writeFileChecked: async (path, contents, baseText) => {
+            if (path === ANNOT_SIDECAR) sidecarPuts.push(parseDoc(contents))
+            return t.writeFileChecked(path, contents, baseText)
         },
         postJson: async <T,>(path: string, body: unknown) => {
             if (path !== '/pdf/highlights' && path !== '/pdf/highlights/migrate')
@@ -3781,14 +3778,9 @@ export const ImageDrawExitCancelsStroke: Story = {
         })
         setTransport({
             ...t,
-            put: async (path, body) => {
-                const b = body as { path?: string }
-                if (
-                    path === '/file' &&
-                    b.path === inkSidecarFor(MEASURED_IMAGE_PATH)
-                )
-                    measuredSidecarPuts++
-                return t.put(path, body)
+            writeFileChecked: async (path, contents, baseText) => {
+                if (path === inkSidecarFor(MEASURED_IMAGE_PATH)) measuredSidecarPuts++
+                return t.writeFileChecked(path, contents, baseText)
             },
         })
         return (

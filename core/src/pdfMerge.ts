@@ -1,6 +1,6 @@
 // core/src/pdfMerge.ts
-// Merge a newer version of a PDF into the one in the vault: draw every page of both small as a map of
-// its ink, match the pages (pdfMergePlan.ts), and either return the plan or write it through
+// Merge a newer version of a PDF into the one in the vault: draw every page of both small as maps of
+// its ink, compare them (pdfPageLikeness.ts), match the pages (pdfMergePlan.ts), and either return the plan or write it through
 // rewritePdfPages. Desktop and CLI only: pdf.js and @napi-rs/canvas draw the pages, so the iPad's
 // in-process core never imports this module.
 import { createCanvas } from '@napi-rs/canvas'
@@ -10,18 +10,10 @@ import { inkSidecarFor, isPdfPath } from './fileKinds'
 import { mergeMethodOf } from './drawing/mergeMethod'
 import { parseDoc } from './drawing/model'
 import { loadPdfjs, PdfjsCanvasFactory } from './drawing/pdfHighlightText'
-import { pagesFingerprint, pdfBytesPageCount, rewritePdfPages, type PageSource, type WithPdf } from './pdfPages'
-import {
-    asMergeMethod,
-    INK_H,
-    INK_W,
-    pageMatch,
-    planFromMatches,
-    planMerge,
-    type MergeMethod,
-    type MergeStep,
-    type PageMatch,
-} from './pdfMergePlan'
+import { pagesFingerprint, sha } from './pdfFingerprint'
+import { pdfBytesPageCount, rewritePdfPages, type PageSource, type WithPdf } from './pdfPages'
+import { asMergeMethod, planFromMatches, planMerge, type MergeEvidence, type MergeMethod, type MergeStep } from './pdfMergePlan'
+import { addedInk, DETAIL_H, DETAIL_W, INK_H, INK_W, newPage, oldPage, pageLikeness, type PageLook } from './pdfPageLikeness'
 import type { AiMergeDeps } from './pdfMergeAi'
 import type { MergeRunProgress } from './pdfMergeRuns'
 
@@ -47,14 +39,19 @@ export type InkHooks = {
     stopped?: () => boolean
 }
 
+/** How long the comparison runs before it lets the server answer others, in ms. */
+const BUSY_MS = 30
 /** A turn of the event loop. pdf.js draws on this thread and its awaits settle as microtasks, and
  *  matching is plain arithmetic, so without one after each step the server answers nothing else
  *  (the progress poll, other panes) until the whole plan is made. */
 const yieldTurn = () => new Promise(r => setTimeout(r, 0))
 
-/** Every page of `bytes` as an INK_W x INK_H map of ink: how much darker than its paper each area is,
- *  so grey, shaded or cleaned-up scans of one page map alike. The page is stretched to the map. */
-export async function pageInk(bytes: Uint8Array, hooks: InkHooks = {}): Promise<Float32Array[]> {
+/** Darkness at which the detail map stops: past it a stroke is a stroke, however the scan was inked. */
+const DETAIL_TOP = 0.5
+
+/** Every page of `bytes` as its maps of ink: how much darker than its paper each area is, so grey,
+ *  shaded or cleaned-up scans of one page map alike. The page is stretched to the maps. */
+export async function pageLooks(bytes: Uint8Array, hooks: InkHooks = {}): Promise<PageLook[]> {
     const pdfjs = await loadPdfjs()
     const task = pdfjs.getDocument({
         data: new Uint8Array(bytes),
@@ -65,7 +62,7 @@ export async function pageInk(bytes: Uint8Array, hooks: InkHooks = {}): Promise<
     })
     try {
         const doc = (await task.promise) as unknown as { numPages: number; getPage(n: number): Promise<PdfjsPage> }
-        const out: Float32Array[] = []
+        const out: PageLook[] = []
         hooks.opened?.(doc.numPages)
         for (let n = 1; n <= doc.numPages; n++) {
             if (hooks.stopped?.()) throw new AppError('MERGE_STOPPED', 'the comparison was stopped', 409)
@@ -81,22 +78,14 @@ export async function pageInk(bytes: Uint8Array, hooks: InkHooks = {}): Promise<
             // make every highlighted page look written on
             await page.render({ canvasContext: ctx, viewport: vp, canvas, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise
             const px = ctx.getImageData(0, 0, w, h).data
+            const blank = px.every((c, i) => c === px[i % 4])
+            const exact = await sha(new Uint8Array(px.buffer, px.byteOffset, px.byteLength))
             const grey = new Float32Array(w * h)
             for (let i = 0; i < w * h; i++) grey[i] = 0.299 * px[i * 4]! + 0.587 * px[i * 4 + 1]! + 0.114 * px[i * 4 + 2]!
             const paper = brightestNear(grey, w, h, PAPER_R)
-            const sum = new Float32Array(INK_W * INK_H)
-            const count = new Float32Array(INK_W * INK_H)
-            for (let y = 0; y < h; y++) {
-                const row = Math.min(INK_H - 1, Math.floor((y * INK_H) / h)) * INK_W
-                for (let x = 0; x < w; x++) {
-                    const i = y * w + x
-                    const k = row + Math.min(INK_W - 1, Math.floor((x * INK_W) / w))
-                    sum[k] += Math.max(0, (paper[i]! - grey[i]!) / Math.max(paper[i]!, 1) - PAPER_GRAIN)
-                    count[k]++
-                }
-            }
-            for (let k = 0; k < sum.length; k++) sum[k] = count[k] ? sum[k]! / count[k]! : 0
-            out.push(sum)
+            const dark = new Float32Array(w * h)
+            for (let i = 0; i < w * h; i++) dark[i] = Math.max(0, (paper[i]! - grey[i]!) / Math.max(paper[i]!, 1) - PAPER_GRAIN)
+            out.push({ ink: averaged(dark, w, h), detail: detailOf(dark, w, h), exact, blank })
             page.cleanup()
             hooks.drew?.()
             await yieldTurn()
@@ -108,6 +97,82 @@ export async function pageInk(bytes: Uint8Array, hooks: InkHooks = {}): Promise<
         throw new AppError('PDF_UNREADABLE', 'cannot draw the pdf pages', 400)
     } finally {
         await (task as unknown as { destroy(): Promise<void> }).destroy().catch(() => {})
+    }
+}
+
+/** `dark` (w x h) averaged down to the ink map. */
+function averaged(dark: Float32Array, w: number, h: number): Float32Array {
+    const sum = new Float32Array(INK_W * INK_H)
+    const count = new Float32Array(INK_W * INK_H)
+    for (let y = 0; y < h; y++) {
+        const row = Math.min(INK_H - 1, Math.floor((y * INK_H) / h)) * INK_W
+        for (let x = 0; x < w; x++) {
+            const k = row + Math.min(INK_W - 1, Math.floor((x * INK_W) / w))
+            sum[k] += dark[y * w + x]!
+            count[k]++
+        }
+    }
+    for (let k = 0; k < sum.length; k++) sum[k] = count[k] ? sum[k]! / count[k]! : 0
+    return sum
+}
+
+/** `dark` (w x h) stretched to the detail map: each row the mean of the drawn rows it covers. */
+function detailOf(dark: Float32Array, w: number, h: number): Float32Array {
+    const out = new Float32Array(DETAIL_W * DETAIL_H)
+    for (let y = 0; y < DETAIL_H; y++) {
+        const top = (y * h) / DETAIL_H
+        const foot = ((y + 1) * h) / DETAIL_H
+        for (let x = 0; x < DETAIL_W; x++) {
+            const at = Math.min(w - 1, Math.floor((x * w) / DETAIL_W))
+            let sum = 0
+            for (let r = Math.floor(top); r < Math.min(h, Math.ceil(foot)); r++)
+                sum += (Math.min(r + 1, foot) - Math.max(r, top)) * Math.min(DETAIL_TOP, dark[r * w + at]!)
+            out[y * DETAIL_W + x] = sum / (foot - top)
+        }
+    }
+    return out
+}
+
+/** Newer pages looked at again for each old page, and the ways of lining each up tried then: every way
+ *  that mattered on the measured pairs is among the first four. */
+const CLOSER_PAGES = 3
+const CLOSER_TRIES = 4
+
+/** What the pages of two drawn PDFs say about each other, for `planMerge`: every old page looked up on
+ *  every newer one, then each old page's likeliest ones looked at again. `pause` runs after each pair,
+ *  `matched` after each newer page of the first pass and each old page of the second. */
+export async function mergeEvidence(
+    a: PageLook[],
+    b: PageLook[],
+    hooks: { pause?: () => void | Promise<void>; matched?: () => void } = {},
+): Promise<MergeEvidence> {
+    const olds = a.map(oldPage)
+    const like = a.map(() => new Array<number>(b.length).fill(0))
+    // one newer page at a time: readied for comparing, a page takes about 2 MB
+    for (let j = 0; j < b.length; j++) {
+        const n = newPage(b[j]!)
+        for (let i = 0; i < olds.length; i++) {
+            like[i]![j] = pageLikeness(olds[i]!, n)
+            await hooks.pause?.()
+        }
+        hooks.matched?.()
+    }
+    // the likeliest few get a closer look, so the page itself is not missed for being lined up badly
+    for (let i = 0; i < olds.length; i++) {
+        const row = like[i]!
+        const likeliest = [...row.keys()].sort((x, y) => row[y]! - row[x]!).slice(0, CLOSER_PAGES)
+        for (const j of likeliest) {
+            row[j] = pageLikeness(olds[i]!, newPage(b[j]!), CLOSER_TRIES)
+            await hooks.pause?.()
+        }
+        hooks.matched?.()
+    }
+    return {
+        like,
+        same: (i, j) => a[i]!.exact === b[j]!.exact,
+        added: (i, j) => addedInk(a[i]!.ink, b[j]!.ink),
+        blankOld: a.map(p => p.blank),
+        blankNew: b.map(p => p.blank),
     }
 }
 
@@ -163,8 +228,8 @@ async function withBytes(root: string, w: WithPdf): Promise<Uint8Array> {
 export type PlanOptions = {
     /** What matches the pages; absent: the PDF's own, else the vault's `pdfMerge.method` setting. */
     method?: MergeMethod
-    /** Steps done so far, after each one: a page of either PDF drawn, or an old page matched against
-     *  the newer ones; `total` is 0 until both PDFs are open. */
+    /** Steps done so far, after each one: a page of either PDF drawn, or compared with the other's
+     *  pages; `total` is 0 until both PDFs are open. */
     onProgress?: (p: MergeRunProgress) => void
     /** Asked before each page: true stops the plan with `MERGE_STOPPED`. */
     stopped?: () => boolean
@@ -229,12 +294,12 @@ export async function planPdfMerge(root: string, rel: string, w: WithPdf, opts: 
         await checkCount(newerName(w), theirs, answers.length)
         return summary('ai', of, planFromMatches(answers, aiMine))
     }
-    // The steps are every page of both PDFs drawn (both at once), then each old page matched against
-    // every newer one, which takes about as long as drawing a page; known once both are open.
+    // The steps are every page of both PDFs drawn (both at once), then each newer page compared with
+    // every old one, then each old page looked at closer; known once both are open.
     const counts: (number | undefined)[] = [undefined, undefined]
     let done = 0
     const report = () => {
-        const total = counts[0] !== undefined && counts[1] !== undefined ? 2 * counts[0] + counts[1] : 0
+        const total = counts[0] !== undefined && counts[1] !== undefined ? 2 * (counts[0] + counts[1]) : 0
         opts.onProgress?.({ done, total })
     }
     const hooks = (side: 0 | 1): InkHooks => ({
@@ -250,18 +315,23 @@ export async function planPdfMerge(root: string, rel: string, w: WithPdf, opts: 
     })
     // both files are read before either is drawn, so a drawing that stops early always has a listener
     const theirs = await withBytes(root, w)
-    const [a, b] = await Promise.all([pageInk(mine, hooks(0)), pageInk(theirs, hooks(1))])
-    const scores: PageMatch[][] = []
-    for (const g of a) {
-        if (opts.stopped?.()) throw new AppError('MERGE_STOPPED', 'the comparison was stopped', 409)
-        scores.push(b.map(h => pageMatch(g, h)))
-        done++
-        report()
-        await yieldTurn()
-    }
+    const [a, b] = await Promise.all([pageLooks(mine, hooks(0)), pageLooks(theirs, hooks(1))])
+    let last = performance.now()
+    const evidence = await mergeEvidence(a, b, {
+        pause: async () => {
+            if (performance.now() - last < BUSY_MS) return
+            await yieldTurn()
+            if (opts.stopped?.()) throw new AppError('MERGE_STOPPED', 'the comparison was stopped', 409)
+            last = performance.now()
+        },
+        matched: () => {
+            done++
+            report()
+        },
+    })
     await checkCount(rel, mine, a.length)
     await checkCount(newerName(w), theirs, b.length)
-    return summary('algorithm', of, planMerge(scores, b.length))
+    return summary('algorithm', of, planMerge(evidence))
 }
 
 const newerName = (w: WithPdf) => ('file' in w ? w.file : w.name)

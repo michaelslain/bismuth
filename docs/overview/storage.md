@@ -35,7 +35,7 @@ A vault is any folder you point Bismuth at. The sidebar lists the file types bel
 | Trash | `.trash/<epoch-ms>-<name>` | Deleting moves here; restoring moves back |
 | Daemon brain | `.daemon/` | Shown in the sidebar only while `daemon.enabled` is on |
 
-A companion note and a `.draw` sidecar are hidden in the sidebar while the image or PDF they belong to exists, and the export artifacts `*.draw.png` and `*.draw.pdf` are never listed. A move, delete or restore carries a file's sidecars with it.
+A companion note and a `.draw` sidecar are hidden in the sidebar while the image or PDF they belong to exists, and the export artifacts `*.draw.png` and `*.draw.pdf` are never listed. A move, delete or restore carries a file's sidecars with it. A `<file>.pdf.pages-save` file exists only while a PDF's pages are being [rewritten](../vault/pdf-pages.md).
 
 `.settings` holds nothing secret. Google Calendar credentials and tokens live in `~/.bismuth/gcal`, outside every vault.
 

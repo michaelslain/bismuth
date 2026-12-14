@@ -760,9 +760,13 @@ export const api = {
     /** Answer the running job's math question: re-read math pages properly, or keep the fast text. */
     decideTranscribeMath: (file: string, choice: 'careful' | 'fast' | 'ai') =>
         postJson<TranscribeJobState>('/transcribe/job/math', { file, choice }),
-    /** Rewrite a pdf's pages to exactly `order`; ink, highlights and transcript follow their page. */
+    /** How many pages the pdf on disk has and their fingerprint (`of`), which `pdfPages` takes as `expect`. */
+    pdfPageInfo: (file: string) => getJson<{ pages: number; of: string }>(`/pdf/pages?path=${encodeURIComponent(file)}`),
+    /** Rewrite a pdf's pages to exactly `order`; ink, highlights and transcript follow their page.
+     *  With `expect`, a pdf that has other pages by then is refused and nothing is written. Answers the pages as `pdfPageInfo`
+     *  would after it. */
     pdfPages: (file: string, order: PageSource[], withPdf?: WithPdf, expect?: string) =>
-        postJson<{ pages: number }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}), ...(expect ? { expect } : {}) }),
+        postJson<{ pages: number; of?: string }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}), ...(expect ? { expect } : {}) }),
     /** Which pages a newer version of the pdf keeps, updates and adds; writes nothing. With `id`, the
      *  plan's progress is read and the plan stopped by that id while it runs. With `method`, that
      *  one matches the pages; the plan says which one did. */
@@ -919,10 +923,13 @@ export const api = {
 
     // A PDF's highlights are annotations inside the PDF file. One call is one read-modify-write of
     // the file; a PDF Bismuth cannot rewrite rejects (409 PDF_NOT_WRITABLE).
-    editPdfHighlights: (path: string, edits: PdfHighlightEdits) =>
+    // `arranged` is the mark of the sidecar they were made beside: rearranged since, they are refused
+    // (409 PDF_CHANGED).
+    editPdfHighlights: (path: string, edits: PdfHighlightEdits, arranged: string | null) =>
         postJson<{ ok: true; rewrote?: boolean }>('/pdf/highlights', {
             path,
             edits,
+            arranged,
         }),
     // The PDF's highlights as the server's light reader sees them; no pdf.js text extraction.
     pdfHighlights: (path: string) =>

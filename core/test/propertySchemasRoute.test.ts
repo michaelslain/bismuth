@@ -79,6 +79,7 @@ function settingsOnly(raw: string | null): FileAccess {
             rel === '.settings' && raw !== null ? raw : missing(),
         writeNote: async () => {},
         readBinary: async () => new Uint8Array(),
+        removeFile: async () => {},
         writeBinary: async () => {},
         statNote: async (_root, rel) =>
             rel === '.settings' && raw !== null

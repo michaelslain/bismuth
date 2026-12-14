@@ -4,7 +4,7 @@ import {
     transcriptLines,
     markTranscript,
     approveTranscriptCheck,
-    withCompanion,
+    editCompanion,
     transcribe,
     checkPageFile,
     readStoredTranscript,
@@ -14,7 +14,7 @@ import {
 } from '../transcribe'
 import { isDeniedPath } from '../visibility'
 import { writeTranscriptPage } from '../transcript'
-import { rewritePdfPages, type PageSource, type WithPdf } from '../pdfPages'
+import { pdfPageCount, rewritePdfPages, type PageSource, type WithPdf } from '../pdfPages'
 import { inkSidecarFor, isPdfPath } from '../fileKinds'
 import { markerStatus, startMarkerSetup } from '../markerSetup'
 import {
@@ -220,7 +220,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                         return error('page must be a positive integer', 400)
                     if (typeof body.text !== 'string') return error('text must be a string', 400)
                     const companion = companionPathFor(body.file)
-                    await withCompanion(companion, () =>
+                    await editCompanion(ctx.cfg.vault, body.file, () =>
                         writeTranscriptPage(ctx.cfg.vault, companion, body.page, body.text, kind, {
                             mark: ctx.markSelfWritten,
                         }),
@@ -233,6 +233,18 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
             },
             body => (typeof body?.file === 'string' ? companionPathFor(body.file) : undefined),
         ),
+        // How many pages a pdf has and what they are (`of`), which POST /pdf/pages takes as `expect`.
+        'GET /pdf/pages': async (req, url) => {
+            const path = requireQueryParam(url, 'path')
+            if (!isPdfPath(path)) return error('path must be a pdf', 400)
+            if (!(await visible(ctx, req, path))) return error('forbidden', 403)
+            try {
+                return ok(await pdfPageCount(ctx.cfg.vault, path))
+            } catch (e) {
+                if (e instanceof AppError) return error(e.message, e.statusCode)
+                throw e
+            }
+        },
         // Rewrite a pdf's pages (keep, move, delete, insert images / pdfs / blanks); ink, highlights
         // and transcript follow their page. Every file the order pulls pages from must be visible too.
         'POST /pdf/pages': ctx.mutatingHandler(

@@ -92,6 +92,9 @@ export interface DrawingDoc {
     /** What matches the pages when a newer version is merged into this one PDF (a binary's sidecar only).
      *  Absent = follow the `pdfMerge.method` setting. */
     mergeMethod?: MergeMethod
+    /** Names the last time the PDF's pages were rearranged (a PDF's sidecar only). Ink from a sidecar with
+     *  another one sits on other pages. */
+    arranged?: string
 }
 // `border`/`borderSoft` feed the paper ground (grid/dot/ruled) so it tracks the theme's
 // own hairline tokens (bismuth-design/ascii-extended/PORTING.md §2c) instead of a derived wash.

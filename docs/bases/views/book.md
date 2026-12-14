@@ -99,7 +99,7 @@ The page sorter adds, moves and removes pages. Open it with the grid icon (`edit
 
 Nothing is written until `save`; `cancel` leaves the book as it was. In a book base, `save` edits the base's rows: a removed page's row is deleted, an added file is copied into the attachment folder and gets a row, and the rows are put in the sorter's order. One tile stands for one row, so a PDF row moves and goes as a whole and its tile reads `lecture.pdf // 12 pages`. A book with a `source:` has no sorter.
 
-On a PDF read on its own, `save` rewrites the PDF itself: one tile is one PDF page, and each page's highlights, ink, bookmarks and transcript move with it. Only JPEG, PNG and PDF files can be added to a PDF. [Rewrite a PDF's pages](../../vault/pdf-pages.md) describes the rewrite and its `bismuth pdf pages` command. An image read on its own has no sorter.
+On a PDF read on its own, `save` rewrites the PDF itself: one tile is one PDF page, and each page's highlights, ink, bookmarks and transcript move with it. If another program changes the PDF's pages while the sorter is open, `save` writes nothing and the sorter starts over from the pages on disk. Only JPEG, PNG and PDF files can be added to a PDF. [Rewrite a PDF's pages](../../vault/pdf-pages.md) describes the rewrite and its `bismuth pdf pages` command. An image read on its own has no sorter.
 
 ## Transcription
 

@@ -27,6 +27,7 @@ import { invalidateChatVisibility } from '../chat'
 import { convertHeicToJpeg } from '../heic'
 import { stageTmpFile } from '../tmpFiles'
 import { getFileAccess } from '../fileAccess'
+import { besidePages, settlePagesFor } from '../pdfPagesSave'
 import {
     editPdfHighlights,
     highlightIOFor,
@@ -209,6 +210,7 @@ export default function vaultRoutes(
             // channel can't see this path is refused outright, never served empty-or-partial.
             const denyEntries = await denyEntriesForRequest(req)
             if (readDenied(denyEntries, path)) return error('forbidden', 403)
+            await settlePagesFor(await getFileAccess(), cfg.vault, path)
             // Only a MISSING file is an empty body (a brand-new note/drawing). Any other read
             // failure (EACCES, EIO, EISDIR) must surface as an error: an empty 200 reads to a
             // client as "nothing here", and a drawing page then opens an editable blank doc whose
@@ -293,30 +295,34 @@ export default function vaultRoutes(
                 (await agentWriteRefused(req, path))
             )
                 return error('forbidden', 403)
-            if (baseText !== undefined) {
-                const onDisk = await readNoteOrEmpty(cfg.vault, path)
-                if (onDisk !== baseText) {
-                    // Nothing is written on a 409 — do NOT mark, there's no write to echo.
-                    return new Response(JSON.stringify({ current: onDisk }), {
-                        status: 409,
-                        headers: { 'Content-Type': 'application/json' },
-                    })
+            // checked and written as one step beside a save of the pdf's pages, which moves its side files
+            const refused = await besidePages(await getFileAccess(), cfg.vault, path, async () => {
+                if (baseText !== undefined) {
+                    const onDisk = await readNoteOrEmpty(cfg.vault, path)
+                    if (onDisk !== baseText) {
+                        // Nothing is written on a 409 — do NOT mark, there's no write to echo.
+                        return new Response(JSON.stringify({ current: onDisk }), {
+                            status: 409,
+                            headers: { 'Content-Type': 'application/json' },
+                        })
+                    }
                 }
-            }
-            // PUT /file bypasses mutatingHandler (it's in the read-table routes, not
-            // mutatingRoutes — see the table comment at the top of the file), so it must mark
-            // its own write for self-write suppression exactly like mutatingHandler does: mark
-            // on intent before the write, unmark on a throw (nothing was written), rearm once
-            // the write actually resolves. Without this every save produced TWO SSE events —
-            // this handler's own invalidate() below, then the OS watcher noticing its own echo
-            // a beat later and scheduling a second, identical one.
-            markSelfWritten([path])
-            try {
-                await writeNote(cfg.vault, path, contents)
-            } catch (e) {
-                unmarkSelfWritten([path])
-                throw e
-            }
+                // PUT /file bypasses mutatingHandler (it's in the read-table routes, not
+                // mutatingRoutes — see the table comment at the top of the file), so it must mark
+                // its own write for self-write suppression exactly like mutatingHandler does: mark
+                // on intent before the write, unmark on a throw (nothing was written), rearm once
+                // the write actually resolves. Without this every save produced TWO SSE events —
+                // this handler's own invalidate() below, then the OS watcher noticing its own echo
+                // a beat later and scheduling a second, identical one.
+                markSelfWritten([path])
+                try {
+                    await writeNote(cfg.vault, path, contents)
+                } catch (e) {
+                    unmarkSelfWritten([path])
+                    throw e
+                }
+            })
+            if (refused) return refused
             rearmSelfWritten([path])
             await invalidate(path)
             return ok()
@@ -339,6 +345,7 @@ export default function vaultRoutes(
             } catch {
                 return error('pdf not found', 404)
             }
+            await settlePagesFor(await getFileAccess(), cfg.vault, path)
             const io = highlightIOFor(await getFileAccess(), cfg.vault)
             const read = await readStoredPdfHighlights(io, path)
             if (!read) return error('pdf not found', 404)
@@ -897,12 +904,13 @@ export function vaultMutatingRoutes(
         // Bismuth cannot rewrite answers 409 PDF_NOT_WRITABLE and nothing is written.
         'POST /pdf/highlights': mutatingHandler(
             async req => {
-                const { path, edits } = (await req.json()) as {
+                const { path, edits, arranged } = (await req.json()) as {
                     path: string
+                    arranged?: string | null
                     edits: PdfHighlightEdits
                 }
                 const io = highlightIOFor(await getFileAccess(), cfg.vault)
-                return Response.json(await editPdfHighlights(io, path, edits))
+                return Response.json(await besidePages(await getFileAccess(), cfg.vault, path, () => editPdfHighlights(io, path, edits, undefined, arranged)))
             },
             b => b.path,
         ),
@@ -911,7 +919,7 @@ export function vaultMutatingRoutes(
             async req => {
                 const { path } = (await req.json()) as { path: string }
                 const io = highlightIOFor(await getFileAccess(), cfg.vault)
-                return Response.json(await migrateSidecarHighlights(io, path))
+                return Response.json(await besidePages(await getFileAccess(), cfg.vault, path, () => migrateSidecarHighlights(io, path)))
             },
             b =>
                 typeof b.path === 'string'

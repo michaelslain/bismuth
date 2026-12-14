@@ -34,9 +34,9 @@ test('a compiled binary draws the ink of every scanned page', async () => {
     const main = join(dir, 'main.ts')
     writeFileSync(
         main,
-        `import { pageInk } from ${JSON.stringify(entry)}\n` +
-            `const ink = await pageInk(new Uint8Array(await Bun.file(process.argv[2]).arrayBuffer()))\n` +
-            `console.log(JSON.stringify(ink.map(m => m.reduce((a, b) => a + b, 0))))\n`,
+        `import { pageLooks } from ${JSON.stringify(entry)}\n` +
+            `const ink = await pageLooks(new Uint8Array(await Bun.file(process.argv[2]).arrayBuffer()))\n` +
+            `console.log(JSON.stringify(ink.map(m => m.ink.reduce((a, b) => a + b, 0))))\n`,
     )
     const bin = join(dir, 'probe')
     const build = spawnSync('bun', ['build', '--compile', main, '--outfile', bin], { cwd: join(import.meta.dir, '..'), encoding: 'utf8' })

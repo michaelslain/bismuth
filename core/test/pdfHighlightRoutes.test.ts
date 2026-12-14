@@ -318,6 +318,7 @@ describe('in-process backend', () => {
                 if (!v) throw new Error(`ENOENT ${rel}`)
                 return v
             },
+            removeFile: async () => {},
             writeBinary: async (_r, rel, bytes) => {
                 seen.push(rel)
                 bin.set(rel, bytes)
