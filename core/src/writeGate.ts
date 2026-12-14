@@ -18,9 +18,12 @@ export function normalizeVaultRel(rel: string, platform: NodeJS.Platform = proce
     let p = rel.replace(/\\/g, '/')
     if (platform === 'win32') {
         p = p.replace(/^\/\/[?.]\//, '').replace(/^[a-zA-Z]:/, '')
-        p = p.split('/').map(winSegment).join('/')
     }
-    const n = posix.normalize(p).replace(/^\/+/, '')
+    p = posix.normalize(p)
+    // `..` resolves first, as `path.win32.resolve` does; then each segment loses what Windows
+    // ignores, and one left empty (`...`, ` `, `:x`) drops
+    if (platform === 'win32') p = p.split('/').map(winSegment).filter(s => s !== '').join('/')
+    const n = p.replace(/^\/+/, '')
     return n === '.' ? '' : n.replace(/^\.\//, '')
 }
 

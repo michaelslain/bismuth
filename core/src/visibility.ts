@@ -957,9 +957,9 @@ export function normalizeForCompare(
     }
     const rooted = drive !== '' || p.startsWith('/')
     const segs: string[] = []
-    for (const s of p.split('/')) {
-        // `name::$DATA`, `name.` and `name ` all open `name` on Windows
-        const seg = win ? winSegment(s) : s
+    // `..` is resolved on the raw segments, the way `path.win32.resolve` does: `...`, ` ` and `:x`
+    // are ordinary names until the end, so `Private/.../../secret.md` is `Private/secret.md`.
+    for (const seg of p.split('/')) {
         if (seg === '' || seg === '.') continue
         if (seg === '..') {
             const last = segs[segs.length - 1]
@@ -970,7 +970,10 @@ export function normalizeForCompare(
         }
         segs.push(seg)
     }
-    return (drive + (rooted ? '/' : '') + segs.join('/')).toLowerCase().normalize('NFC')
+    // `name::$DATA`, `name.` and `name ` all open `name` on Windows; a segment that is only that
+    // (`...`, ` `, `:x`) names nothing and drops
+    const out = win ? segs.map(winSegment).filter(s => s !== '') : segs
+    return (drive + (rooted ? '/' : '') + out.join('/')).toLowerCase().normalize('NFC')
 }
 
 /** Does `p` start at a filesystem root (`/…`, or `C:\…` / `C:/…` on Windows) rather than at the
@@ -1059,9 +1062,30 @@ export function findDeniedEntry(
     for (const { key, entry } of keys) {
         for (const form of forms) {
             if (form === key || form.startsWith(`${key}/`)) return entry
+            if (platform === 'win32' && couldBeShortNameOf(form, key)) return entry
         }
     }
     return undefined
+}
+
+/** An 8.3 short name: `PRIVAT~1`, `SECRET~1.MD` (compared lower-case). */
+const SHORT_NAME = /^[^.]{1,6}~\d{1,6}(\.[^.]{0,3})?$/
+
+/** Windows only. Could `form` name the hidden path `key` by an 8.3 short name? True when `form` has
+ *  at least as many segments as `key`, one of them is a short name, and every segment of `key`
+ *  either equals the form's or faces a short name there. The short name is never expanded here (no
+ *  string can), so a visible file named like one, at the same depth, is refused too: the safe side. */
+function couldBeShortNameOf(form: string, key: string): boolean {
+    const f = form.split('/')
+    const k = key.split('/')
+    if (f.length < k.length) return false
+    let short = false
+    for (let i = 0; i < k.length; i++) {
+        if (f[i] === k[i]) continue
+        if (!SHORT_NAME.test(f[i]!)) return false
+        short = true
+    }
+    return short
 }
 
 /** Is `candidate` one of the restricted entries? See {@link findDeniedEntry} — use this for every

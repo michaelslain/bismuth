@@ -3,6 +3,7 @@
 // from `openclaw models list --json` (a local catalog read, which works without a gateway) and the
 // effort levels from the `thought_level` config option the bridge does send.
 import type { AcpModelEntry } from './protocol'
+import { agentSpawn } from '../../claudeWhich'
 
 export interface AgentModelList {
     models: { key: string; name: string }[]
@@ -85,7 +86,9 @@ export async function listAgentModels(
     timeoutMs = 20_000,
 ): Promise<AgentModelList> {
     try {
-        const proc = Bun.spawn([bin, ...args], {
+        const started = agentSpawn(bin, args)
+        const proc = Bun.spawn(started.cmd, {
+            ...started.options,
             cwd,
             env,
             stdin: 'ignore',

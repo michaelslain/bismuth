@@ -19,6 +19,7 @@
 //   - `opencode serve` speaks a new HTTP API (under `/api`, behind a password) that
 //     @opencode-ai/sdk 1.x cannot drive; server mode drives it through opencodeV2Client.ts. Everything
 //     below is the RUN-mode argv, which a v2 chat uses only in a restricted vault.
+import { agentSpawn } from '../../claudeWhich'
 
 /** The major version out of `opencode --version` stdout (`opencode v2.0.32`, `1.18.4`), or null
  *  when nothing version-shaped is there. Pure. */
@@ -68,7 +69,9 @@ export function opencodeMajor(bin: string): Promise<number | null> {
     if (!hit) {
         hit = (async () => {
             try {
-                const proc = Bun.spawn([bin, '--version'], {
+                const started = agentSpawn(bin, ['--version'])
+                const proc = Bun.spawn(started.cmd, {
+                    ...started.options,
                     stdout: 'pipe',
                     stderr: 'ignore',
                 })

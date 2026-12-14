@@ -17,12 +17,14 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { openclawSessionKey, type PrivateEraser } from './acp/agents'
+import { agentSpawn } from '../claudeWhich'
 
 /** Runs one CLI command to completion. Injected so tests never spawn a real agent. */
 export type RunCli = (argv: string[], cwd: string) => Promise<void>
 
 export const runCli: RunCli = async (argv, cwd) => {
-    const proc = Bun.spawn(argv, { cwd, stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' })
+    const started = agentSpawn(argv[0]!, argv.slice(1))
+    const proc = Bun.spawn(started.cmd, { ...started.options, cwd, stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' })
     await proc.exited
 }
 

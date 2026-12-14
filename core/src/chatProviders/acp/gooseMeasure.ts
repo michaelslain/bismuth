@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { charsToTokens, gooseProfileEnv, type GooseProfile } from './gooseBudget'
+import { agentSpawn } from '../../claudeWhich'
 
 const cache = new Map<string, number | null>()
 
@@ -64,7 +65,9 @@ export async function measureGooseOpening(
     try {
         const args = ['run', '--no-session', '-t', 'ok']
         if (extension) args.push('--with-extension', extension)
-        const proc = Bun.spawn([bin, ...args], {
+        const started = agentSpawn(bin, args)
+        const proc = Bun.spawn(started.cmd, {
+            ...started.options,
             cwd: state,
             stdin: 'ignore',
             stdout: 'ignore',

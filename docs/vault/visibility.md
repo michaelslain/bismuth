@@ -349,8 +349,9 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   `isDeniedPath` compares paths after resolving `.` and `..`, collapsing slashes, normalising Unicode to NFC and case-folding.
   It also matches anything under a restricted entry.
   A raw string comparison is never used for a live check.
-  On Windows `normalizeForCompare` also folds `\` to `/`, drops a drive letter or `\\?\` prefix to a rooted key, and strips a `:stream` suffix and trailing dots and spaces from each segment (`winSegment`).
-  An 8.3 short name cannot be expanded from a string, so `readDeniedPath` (`core/src/readDenied.ts`) also checks a read as the file system resolves it, and the file routes and `PUT /file` refuse a short name that resolves to nothing.
+  On Windows `normalizeForCompare` also folds `\` to `/`, drops a drive letter or `\\?\` prefix to a rooted key, resolves `.` and `..` on the segments as written, and then strips a `:stream` suffix and trailing dots and spaces from each segment (`winSegment`), dropping a segment that is left empty.
+  An 8.3 short name cannot be expanded from a string, so `findDeniedEntry` refuses a name of that shape that could stand for a hidden path at the same depth, and `readDeniedPath` (`core/src/readDenied.ts`) also checks a read as the file system resolves it.
+  The file routes and `PUT /file` refuse a short name that resolves to nothing.
   `PUT /file` applies the same segment rules to the owner-guarded areas (`normalizeVaultRel` in `core/src/writeGate.ts`).
 - MCP tool coverage.
   The MCP `bismuth_cli` tool and the raw CLI share one gate.
