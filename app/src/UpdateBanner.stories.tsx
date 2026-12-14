@@ -1,5 +1,6 @@
-// Visual spec for <UpdateBanner> — the slim top bar shown when the source-built app is
-// behind origin/main. UpdateBanner takes no data props; it reads a MODULE-LEVEL signal
+// Visual spec for <UpdateBanner> — the slim top bar shown when a newer Bismuth is available:
+// commits on origin/main for a source build, a newer GitHub release for a downloaded one.
+// UpdateBanner takes no data props; it reads a MODULE-LEVEL signal
 // (updateCheck.ts's `updateStatus`) that only fills in from a real GET /update/status —
 // updateCheck.ts calls `startUpdateChecks()` unconditionally at import time, which checks
 // once immediately and then polls, but the shared fakeTransport has no /update/status route

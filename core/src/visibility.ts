@@ -26,6 +26,7 @@
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
 import { readFolderVisibilityResult } from './folderVisibility'
@@ -942,14 +943,22 @@ export function normalizeForCompare(
     // On Windows `\` is a separator, a drive letter roots a path and a `\\?\` prefix is the same
     // path again; case is folded below on every OS. A hidden note is denied under either slash and
     // any case, and an absolute `C:\…` spelling lands on the same key as the entry's own `abs`.
-    let p = platform === 'win32' ? raw.replace(/\\/g, '/').replace(/^\/\/\?\//, '') : raw
+    const win = platform === 'win32'
+    let p = raw
+    if (win) {
+        p = raw.replace(/\\/g, '/').replace(/^\/\/[?.]\//, '')
+        // `\\?\UNC\srv\share\x` is `\\srv\share\x`
+        if (/^unc\//i.test(p) && /^[\\/]{2}[?.][\\/]/.test(raw)) p = `//${p.slice(4)}`
+    }
     let drive = ''
-    if (platform === 'win32' && /^[a-zA-Z]:\//.test(p)) {
-        drive = p.slice(0, 2)
-        p = p.slice(2)
+    if (win && /^[a-zA-Z]:/.test(p)) {
+        if (p[2] === '/') drive = p.slice(0, 2)
+        p = p.slice(2) // `C:Private\x` is relative to the drive's current folder
     }
     const rooted = drive !== '' || p.startsWith('/')
     const segs: string[] = []
+    // `..` is resolved on the raw segments, the way `path.win32.resolve` does: `...`, ` ` and `:x`
+    // are ordinary names until the end, so `Private/.../../secret.md` is `Private/secret.md`.
     for (const seg of p.split('/')) {
         if (seg === '' || seg === '.') continue
         if (seg === '..') {
@@ -961,7 +970,10 @@ export function normalizeForCompare(
         }
         segs.push(seg)
     }
-    return (drive + (rooted ? '/' : '') + segs.join('/')).toLowerCase().normalize('NFC')
+    // `name::$DATA`, `name.` and `name ` all open `name` on Windows; a segment that is only that
+    // (`...`, ` `, `:x`) names nothing and drops
+    const out = win ? segs.map(winSegment).filter(s => s !== '') : segs
+    return (drive + (rooted ? '/' : '') + out.join('/')).toLowerCase().normalize('NFC')
 }
 
 /** Does `p` start at a filesystem root (`/…`, or `C:\…` / `C:/…` on Windows) rather than at the
@@ -970,7 +982,7 @@ export function isRootedForCompare(
     p: string,
     platform: NodeJS.Platform = process.platform,
 ): boolean {
-    return p.startsWith('/') || (platform === 'win32' && /^[a-zA-Z]:[\\/]/.test(p))
+    return p.startsWith('/') || (platform === 'win32' && /^(?:[a-zA-Z]:)?[\\/]/.test(p))
 }
 
 /** Precomputed comparison keys for one entry list, cached per array identity. Callers pass the same
@@ -1034,16 +1046,46 @@ export function findDeniedEntry(
     const c = normalizeForCompare(candidate, platform)
     if (c) forms.push(c)
     if (root !== null && !isRootedForCompare(candidate, platform)) {
-        const resolved = normalizeForCompare(`${root}/${candidate}`, platform)
+        const resolved = normalizeForCompare(
+            `${root}/${platform === 'win32' ? c : candidate}`,
+            platform,
+        )
         if (resolved && resolved !== c) forms.push(resolved)
+    }
+    if (platform === 'win32' && root !== null && /^[\\/](?![\\/])/.test(candidate)) {
+        // `\Users\m\Vault\x` is on the vault's own drive
+        const drive = /^(?:[a-z]:|\/[^/]+\/[^/]+)/.exec(root)?.[0] ?? ''
+        const withDrive = drive + c
+        if (withDrive && !forms.includes(withDrive)) forms.push(withDrive)
     }
     if (forms.length === 0) return undefined
     for (const { key, entry } of keys) {
         for (const form of forms) {
             if (form === key || form.startsWith(`${key}/`)) return entry
+            if (platform === 'win32' && couldBeShortNameOf(form, key)) return entry
         }
     }
     return undefined
+}
+
+/** An 8.3 short name: `PRIVAT~1`, `SECRET~1.MD` (compared lower-case). */
+const SHORT_NAME = /^[^.]{1,6}~\d{1,6}(\.[^.]{0,3})?$/
+
+/** Windows only. Could `form` name the hidden path `key` by an 8.3 short name? True when `form` has
+ *  at least as many segments as `key`, one of them is a short name, and every segment of `key`
+ *  either equals the form's or faces a short name there. The short name is never expanded here (no
+ *  string can), so a visible file named like one, at the same depth, is refused too: the safe side. */
+function couldBeShortNameOf(form: string, key: string): boolean {
+    const f = form.split('/')
+    const k = key.split('/')
+    if (f.length < k.length) return false
+    let short = false
+    for (let i = 0; i < k.length; i++) {
+        if (f[i] === k[i]) continue
+        if (!SHORT_NAME.test(f[i]!)) return false
+        short = true
+    }
+    return short
 }
 
 /** Is `candidate` one of the restricted entries? See {@link findDeniedEntry} — use this for every

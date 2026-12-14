@@ -97,8 +97,9 @@ export default function systemRoutes(
             return ok(await doctorApply(cfg.vault, opts))
         }),
 
-        // Git-based self-update (core/src/selfUpdate.ts). Auto-detects when the source build is
-        // behind origin/main; apply pulls + rebuilds + relaunches. System actions (not vault
+        // Self-update (core/src/selfUpdate.ts). Auto-detects when the source build is
+        // behind origin/main; apply pulls + rebuilds + relaunches. A release build downloads and
+        // installs the newest release instead of pulling. System actions (not vault
         // mutations), so READ routes. Apply returns immediately; the build runs in background.
         // `?fresh=1` skips a release build's 30-minute manifest cache.
         'GET /update/status': async req => {

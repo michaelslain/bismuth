@@ -26,6 +26,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeLookupPath } from './claudeWhich'
+import { killProcessTree } from './shell'
 import {
     CANT_UPDATE,
     checkRelease,
@@ -148,6 +149,12 @@ export async function runProc(
             detached: true,
         })
         const kill = () => {
+            if (process.platform === 'win32') {
+                // no process groups: taskkill /T walks the tree
+                killProcessTree(proc.pid)
+                proc.kill()
+                return
+            }
             try {
                 process.kill(-proc.pid, 'SIGTERM')
             } catch {
@@ -683,8 +690,8 @@ export async function runPipeline(
 function spawnRelauncher(newApp: string, appPath: string, cleanupDir?: string): void {
     const appPid = process.env.BISMUTH_APP_PID ?? ''
     const logPath = join(tmpdir(), 'bismuth-update.log')
-    // Self-deleting + atomic swap: move DEST aside to a backup first, then ditto into place;
-    // restore the backup if ditto fails so a failed copy never leaves the user with no app.
+    // Self-deleting: copy the new app beside DEST, move DEST aside, rename the copy in; a failure
+    // puts the old app back and opens it.
     const script = macHelperScript({ newApp, dest: appPath, appPid, cleanupDir })
     const scriptPath = join(
         tmpdir(),

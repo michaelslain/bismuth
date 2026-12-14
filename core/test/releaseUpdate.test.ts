@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     RELEASE_PUBLIC_KEY,
@@ -786,4 +786,25 @@ test.skipIf(process.platform !== 'darwin')('macos: two helpers on one destinatio
     expect(readFileSync(join(dest, 'Contents', 'marker'), 'utf8')).toBe('new app')
     expect(readFileSync(join(dest, 'Contents', 'files', 'f1499'), 'utf8')).toBe('new app')
     expect(readdirSync(join(dir, 'Applications'))).toEqual(['Bismuth.app'])
+})
+
+test.skipIf(process.platform !== 'darwin')('macos: a swap that fails leaves the old app in place and opens it again', async () => {
+    const dir = tempDir('rel-mac-fail-')
+    const apps = join(dir, 'Applications')
+    const dest = fakeApp(apps, 'old app')
+    const newApp = fakeApp(join(dir, 'src'), 'new app')
+    const opened = join(dir, 'opened')
+    const opener = join(dir, 'open.sh')
+    writeFileSync(opener, `#!/bin/bash\necho "$1" > '${opened}'\n`, { mode: 0o700 })
+    const script = join(dir, 'relaunch.sh')
+    writeFileSync(script, macHelperScript({ newApp, dest, appPid: '', open: opener }), { mode: 0o700 })
+    chmodSync(apps, 0o500)
+    try {
+        expect(await Bun.spawn(['/bin/bash', script], { stderr: 'ignore' }).exited).toBe(1)
+    } finally {
+        chmodSync(apps, 0o700)
+    }
+    expect(readFileSync(join(dest, 'Contents', 'marker'), 'utf8')).toBe('old app')
+    expect(readFileSync(opened, 'utf8').trim()).toBe(dest)
+    expect(readdirSync(apps)).toEqual(['Bismuth.app'])
 })

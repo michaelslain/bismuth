@@ -17,6 +17,7 @@ import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
 import { ownerOnly } from './ownerOnly'
 import { isOwnerWriteArea, normalizeVaultRel } from '../writeGate'
+import { readDeniedPath, hasShortName } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
@@ -47,6 +48,7 @@ import {
     resolveFolderVisibility,
     isDeniedPath,
     buildDenyPaths,
+    type DenyEntry,
     type Visibility,
 } from '../visibility'
 import { filterByPath } from '../visibilityFilter'
@@ -101,13 +103,15 @@ export default function vaultRoutes(
      *  the vault or nothing on the way can be resolved. */
     const resolvedVaultRel = (rel: string): string | null => {
         try {
-            const root = realpathSync(cfg.vault)
+            // `.native` returns Windows long names, so an 8.3 spelling (`PRIVAT~1`) resolves to its own
+            const realpath = process.platform === 'win32' ? realpathSync.native : realpathSync
+            const root = realpath(cfg.vault)
             let probe = resolveInVault(cfg.vault, rel)
             const tail: string[] = []
             for (;;) {
                 let real: string
                 try {
-                    real = realpathSync(probe)
+                    real = realpath(probe)
                 } catch {
                     const parent = dirname(probe)
                     if (parent === probe) return null
@@ -122,6 +126,8 @@ export default function vaultRoutes(
             return null
         }
     }
+    const readDenied = (denied: DenyEntry[], rel: string): boolean =>
+        readDeniedPath(denied, rel, resolvedVaultRel)
     /** Whether an agent channel's `PUT /file` to `rel` is refused: an owner-guarded area, or a
      *  path hidden from that channel, by the path as given or as it resolves through symlinks. */
     const agentWriteRefused = async (req: Request, rel: string): Promise<boolean> => {
@@ -129,6 +135,8 @@ export default function vaultRoutes(
         const forms = [normalizeVaultRel(rel)]
         const real = resolvedVaultRel(rel)
         if (real !== null) forms.push(real)
+        // An 8.3 short name cannot be expanded from a string: one that does not resolve is refused
+        else if (process.platform === 'win32' && hasShortName(rel)) return true
         return forms.some(
             form => isOwnerWriteArea(form) || isDeniedPath(denied, form),
         )
@@ -200,7 +208,7 @@ export default function vaultRoutes(
             // (`curl 'localhost:4321/file?path=Private/secret.md'`) — a non-owner request whose
             // channel can't see this path is refused outright, never served empty-or-partial.
             const denyEntries = await denyEntriesForRequest(req)
-            if (isDeniedPath(denyEntries, path)) return error('forbidden', 403)
+            if (readDenied(denyEntries, path)) return error('forbidden', 403)
             // Only a MISSING file is an empty body (a brand-new note/drawing). Any other read
             // failure (EACCES, EIO, EISDIR) must surface as an error: an empty 200 reads to a
             // client as "nothing here", and a drawing page then opens an editable blank doc whose
@@ -220,7 +228,7 @@ export default function vaultRoutes(
         'GET /epub/info': async (req, url) => {
             const path = requireQueryParam(url, 'path')
             if (!isEpubPath(path)) return error('path must be an epub', 400)
-            if (isDeniedPath(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
+            if (readDenied(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
             const bytes = await readEpubBytes(path)
             if (!bytes) return error('epub not found', 404, { 'Cache-Control': 'no-store' })
             try {
@@ -238,7 +246,7 @@ export default function vaultRoutes(
             const path = requireQueryParam(url, 'path')
             const entry = requireQueryParam(url, 'entry')
             if (!isEpubPath(path)) return error('path must be an epub', 400)
-            if (isDeniedPath(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
+            if (readDenied(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
             const bytes = await readEpubBytes(path)
             if (!bytes) return error('epub not found', 404, { 'Cache-Control': 'no-store' })
             try {
@@ -557,7 +565,7 @@ export default function vaultRoutes(
         'GET /meta': async (req, url) => {
             const path = requireQueryParam(url, 'path')
             const denyEntries = await denyEntriesForRequest(req)
-            if (isDeniedPath(denyEntries, path)) return error('forbidden', 403)
+            if (readDenied(denyEntries, path)) return error('forbidden', 403)
             const noteText = await readNoteOrEmpty(cfg.vault, path)
             const { data } = parseFrontmatter(noteText)
             return ok(data)
@@ -743,10 +751,10 @@ export default function vaultRoutes(
                 return error('path, query and text are required', 400)
             }
             try {
-                if (isDeniedPath(await denyEntriesForRequest(req), body.path)) return error('forbidden', 403)
+                if (readDenied(await denyEntriesForRequest(req), body.path)) return error('forbidden', 403)
                 const { findAi, findAiNoun } = await import('../findAi')
                 const noun = findAiNoun(body.path)
-                if (isDeniedPath(await buildDenyPaths(cfg.vault, 'chat'), body.path)) {
+                if (readDenied(await buildDenyPaths(cfg.vault, 'chat'), body.path)) {
                     return error(`this ${noun} is hidden from ai`, 403)
                 }
                 const chatProvider = ((await readSettings(cfg.vault))?.data?.chat as { provider?: unknown } | undefined)

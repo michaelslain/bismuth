@@ -24,7 +24,7 @@ bismuth doctor --vault <path>        # also run the vault section on this vault
 bismuth doctor --json                # the raw report
 ```
 
-Sections: `install`, `legacy` (leftovers from older builds, such as the claude-bot service and old skill links), `daemon`, `runtime`, `backends`, and `vault`. The vault section runs
+Sections: `install`, `legacy` (leftovers from older builds, such as the claude-bot service and old skill links), `daemon`, `runtime`, `backends`, and `vault`. On Windows the `daemon` section finds nothing, because the daemon is not available there. The vault section runs
 only when a vault is given (`--vault` or `BISMUTH_VAULT`); without one the output says
 `vault checks skipped // pass --vault <path>`.
 
@@ -134,7 +134,8 @@ Ids are unique within a report. The human report pads the id column to at most 3
 | `backends.hermes-mcp` | hermes is installed but its own Python cannot import the MCP SDK, so hermes skips Bismuth's tool; the fix line gives the `uv tool install --reinstall` command, which doctor never runs. | none |
 | `install.not-installed` | Bismuth's machine-wide CLI and MCP are not installed (a dev checkout, usually). | none |
 | `install.version-skew` | The installed CLI/MCP tools differ from the ones bundled with this app. | reruns the installer (safe) |
-| `install.cli-link-missing` | The `bismuth` command is not linked onto PATH. | relinks it (safe) |
+| `install.cli-link-missing` | The `bismuth` command is not linked onto PATH (macOS and Linux). | relinks it (safe) |
+| `install.cli-not-on-path` | On Windows, `~/.bismuth/bin` holds `bismuth.exe` but that folder is not on `PATH`; the detail gives the PowerShell command that adds it. | none |
 | `install.cli-link-stale:<path>` | A `bismuth` link on PATH points at a Bismuth that is missing. | unlinks it, then relinks (safe) |
 | `install.mcp-claude-missing` | Claude has no `bismuth` MCP registration. | registers it (safe) |
 | `install.mcp-claude-stale` | Claude's `bismuth` MCP registration points at a stale binary. | re-registers it (safe) |

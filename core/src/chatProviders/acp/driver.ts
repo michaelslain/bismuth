@@ -42,7 +42,7 @@ import { claudeRetryEnv } from '../claudeBudget'
 import { sizeGooseChat } from './gooseSizing'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
 import { ensureClineMcp } from '../../agentBackends/mcpRegistrars'
-import { bismuthHome } from '../../bismuthHome'
+import { bismuthHome, installedBinaryName } from '../../bismuthHome'
 import { mcpBin } from '../../installedTools'
 import type { ChatFrame, ChatImage, ChatSink } from '../../chat'
 import {
@@ -58,7 +58,7 @@ import {
     seedLog,
     settlePrompt,
 } from '../sessionSink'
-import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
+import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import type { ChatBackend, ChatTurnContext } from '../backends'
 import type { BackendId } from '../../agentBackends/catalog'
 import {
@@ -154,7 +154,7 @@ export function buildMcpServers(
         // BISMUTH_DOCS_DIR, as every other registration sets them (bismuthInstall.ts's
         // installedMcpLaunch). Without BISMUTH_CLI it falls back to `bun run <repo>/cli/src/index.ts`,
         // a path only a dev checkout has, and every bismuth_cli call fails with "Module not found".
-        { name: 'BISMUTH_CLI', value: bismuthHome('bin', 'bismuth') },
+        { name: 'BISMUTH_CLI', value: bismuthHome('bin', installedBinaryName('bismuth')) },
         { name: 'BISMUTH_DOCS_DIR', value: bismuthHome('docs') },
     ]
     if (memoryDir) env.push({ name: 'BISMUTH_MEMORY_DIR', value: memoryDir })
@@ -470,7 +470,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // The user's own value wins over the agent's default.
         if (agent.spawnEnv) spawnEnv = { ...agent.spawnEnv, ...spawnEnv }
         try {
-            return Bun.spawn([bin, ...args], {
+            return Bun.spawn(agentSpawn(bin, args).cmd, {
+                ...agentSpawn(bin, args).options,
                 cwd,
                 stdin: 'pipe',
                 stdout: 'pipe',

@@ -1,6 +1,7 @@
 // app/src/UpdateBanner.tsx
-// A slim top bar shown when the source-built app is behind origin/main (auto-detected by
-// updateCheck.ts), and for as long as an update runs. `update` starts the shared run (updateRun.ts),
+// A slim top bar shown when a newer Bismuth is available (auto-detected by updateCheck.ts):
+// commits on origin/main for a source build, a newer GitHub release for a downloaded one,
+// and for as long as an update runs. `update` starts the shared run (updateRun.ts),
 // the same one the commands, auto-update and the CLI drive, so the phase readout and the `cancel`
 // that replaces `update` mid-run match the progress toast whoever started it.
 //

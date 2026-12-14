@@ -2,6 +2,7 @@
 // Spawn a child with stdin ignored, capture stdout/stderr, and kill it after `ms`. Never throws:
 // a spawn failure comes back as `{code: null, error}`. `timedOut` is true ONLY when the kill timer
 // fired — a child that crashes fast with no output is not a timeout, however silent it was.
+import { agentSpawn } from '../claudeWhich'
 
 export interface SpawnResult {
     code: number | null
@@ -17,8 +18,10 @@ export async function spawnWithTimeout(
     opts: { env?: Record<string, string | undefined>; cwd?: string } = {},
 ): Promise<SpawnResult> {
     try {
-        const proc = Bun.spawn(argv, {
+        const spawn = agentSpawn(argv[0]!, argv.slice(1))
+        const proc = Bun.spawn(spawn.cmd, {
             ...opts,
+            ...spawn.options,
             // Never inherit stdin: a CLI that decides to prompt would otherwise hang forever.
             stdin: 'ignore',
             stdout: 'pipe',

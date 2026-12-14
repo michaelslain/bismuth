@@ -76,7 +76,7 @@ import {
     seedLog,
     settlePrompt,
 } from '../sessionSink'
-import { claudeSpawnEnv, whichBinary } from '../../claudeWhich'
+import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import { titleFromPrompt } from '../titleFromPrompt'
 import { chatInstructionParts } from '../../chatInstructions'
 import { vaultSkillNote } from './opencodeSkills'
@@ -663,7 +663,8 @@ async function runCliText(
 ): Promise<string> {
     const argv = opencodeCliArgs(await opencodeMajor(bin), args)
     if (!argv) return ''
-    const proc = Bun.spawn([bin, ...argv], {
+    const proc = Bun.spawn(agentSpawn(bin, argv).cmd, {
+        ...agentSpawn(bin, argv).options,
         cwd,
         stdout: 'pipe',
         stderr: 'ignore',
@@ -2285,7 +2286,8 @@ async function runTurnLegacy(
             'This opencode version cannot run a command from a chat turn.',
             'error',
         )
-    const args = [s.bin, ...cliArgs]
+    const started = agentSpawn(s.bin, cliArgs)
+    const args = started.cmd
     // Wrapped only when `profilePath` is non-null (something restricted AND the OS wrapper is
     // available — see above); an unrestricted vault's argv is byte-identical to before this gate
     // existed, never paying sandbox-exec's overhead.
@@ -2293,6 +2295,7 @@ async function runTurnLegacy(
     let proc: ReturnType<typeof Bun.spawn>
     try {
         proc = Bun.spawn(wrappedArgs, {
+            ...started.options,
             cwd: s.cwd,
             stdin: viaStdin ? new Blob([text]) : 'ignore',
             stdout: 'pipe',
@@ -2618,7 +2621,8 @@ export async function sessionHistoryFrames(
             sessionId,
         ])
         if (!argv) return []
-        const proc = Bun.spawn([bin, ...argv], {
+        const proc = Bun.spawn(agentSpawn(bin, argv).cmd, {
+            ...agentSpawn(bin, argv).options,
             cwd,
             stdout: 'pipe',
             stderr: 'ignore',

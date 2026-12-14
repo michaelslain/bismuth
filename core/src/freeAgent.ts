@@ -16,7 +16,7 @@ import {
     rmSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { FREE_AGENT_BIN_DIR, whichBinary } from './claudeWhich'
+import { FREE_AGENT_BIN_DIR, agentSpawn, whichBinary } from './claudeWhich'
 import { tmpFilesDir } from './tmpFiles'
 import { AUTO_ORDER, BACKENDS, type BackendId } from './agentBackends/catalog'
 
@@ -115,7 +115,8 @@ async function defaultExec(
     opts?: { timeoutMs?: number },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
     try {
-        const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' })
+        const started = agentSpawn(cmd[0]!, cmd.slice(1))
+        const proc = Bun.spawn(started.cmd, { ...started.options, stdout: 'pipe', stderr: 'pipe' })
         const timer = opts?.timeoutMs
             ? setTimeout(() => proc.kill(), opts.timeoutMs)
             : undefined

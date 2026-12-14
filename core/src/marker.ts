@@ -21,6 +21,7 @@ import { delimiter, join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { isPdfPath } from './fileKinds'
 import { createError } from './error'
+import { killProcessTree } from './shell'
 
 /** A 1-based page selection, `3` / `1-4` / `1-3,7,9-10`. */
 const PAGES_RE = /^\d+(-\d+)?(,\d+(-\d+)?)*$/
@@ -248,6 +249,11 @@ export async function runTool(
     })
     let helpers: number[] = []
     const end = () => {
+        if (process.platform === 'win32') {
+            // no SIGSTOP or `ps` there: taskkill /T ends the engine and everything it started
+            killProcessTree(proc.pid)
+            return
+        }
         signal(proc.pid, 'SIGSTOP')
         helpers = descendants(proc.pid)
         signal(proc.pid, 'SIGKILL')

@@ -193,6 +193,7 @@ They override framework habits, and most violations compile, render and pass tes
   (`docs/overview/storage.md`).
 - **Mobile runs core in-process**: nothing may statically import Bun or `node:fs` on that path; go
   through `core/src/fileAccess.ts` and `app/src/api.ts`'s `Transport`.
+- **A release is built by tag, never by hand**: `bun scripts/release/version.ts --set <x.y.z>` rewrites every file that carries the version, and a pushed `v<x.y.z>` leaves a DRAFT release that a person publishes. A run without `TAURI_SIGNING_PRIVATE_KEY` stays green and creates no release; a draft is invisible to installed copies (`docs/contributing/releasing.md`).
 - **`GraphView` pauses rendering while `document.visibilityState === "hidden"`**, so a background
   tab samples a blank canvas; `bench/` drives its own Chrome for this reason.
 - **Source comments citing `bismuth-design/ascii/…`** name files readable only via
@@ -206,6 +207,7 @@ They override framework habits, and most violations compile, render and pass tes
 | where to add an endpoint, setting, command, keybinding, layout, token, page | `docs/contributing/codebase-map.md` ("Where do I add things?") |
 | tests and gates | `docs/contributing/testing.md` |
 | Storybook and `bench/` visual checks | `docs/contributing/visual-checks.md` |
+| releasing: a `v<version>` tag, the release workflow, its four secrets, the downloadable builds and their updates | `docs/contributing/releasing.md` |
 | HTTP routes | `docs/api/http-reference.md` |
 | CLI commands | `docs/cli/reference.md` (MCP↔CLI parity, `bismuth_cli`: `docs/mcp/overview.md`) |
 | file watch, caches, SSE | `docs/overview/data-flow.md` |

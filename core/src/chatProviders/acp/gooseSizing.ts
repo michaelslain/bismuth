@@ -4,7 +4,7 @@
 // local-model spawn with that profile's env, or the error to show when even the lean profile
 // cannot fit.
 import { tmpdir } from 'node:os'
-import { bismuthHome } from '../../bismuthHome'
+import { bismuthHome, installedBinaryName } from '../../bismuthHome'
 import type { ResolvedLocal } from '../../agentBackends/localModelProbe'
 import {
     charsToTokens,
@@ -37,7 +37,7 @@ export async function sizeGooseChat(o: {
     const env = { ...o.baseEnv, ...o.local.env }
     // The tool schema does not depend on the vault, so one placeholder vault keeps one cache entry.
     const extension = o.mcpBin
-        ? `bismuth:BISMUTH_VAULT=${tmpdir()} BISMUTH_CLI=${bismuthHome('bin', 'bismuth')} ${o.mcpBin}`
+        ? `bismuth:BISMUTH_VAULT=${tmpdir()} BISMUTH_CLI=${bismuthHome('bin', installedBinaryName('bismuth'))} ${o.mcpBin}`
         : undefined
     const full = await measureGooseOpening(o.bin, env, 'full', extension)
     if (full === null) return { kind: 'ready', local: o.local, profile: null }

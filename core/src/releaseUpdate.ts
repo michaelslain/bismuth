@@ -286,8 +286,25 @@ fi
 sleep 1
 BACKUP="$DEST.bak-$$"
 STAGED="$DEST.new-$$"
+# The app has quit: whatever fails from here on, put the old one back and open it again.
+finish() {
+  local code=$?
+  rm -f "$0"
+  if [[ -n "$CLEANUP" ]]; then rm -rf "$CLEANUP"; fi
+  if [[ $code -ne 0 ]]; then
+    if [[ ! -e "$DEST" && -e "$BACKUP" ]]; then mv "$BACKUP" "$DEST"; fi
+    if [[ -e "$DEST" ]]; then ${h.open ?? '/usr/bin/open'} "$DEST"; fi
+  fi
+  exit $code
+}
+trap finish EXIT
 if ! /usr/bin/ditto "$NEW" "$STAGED"; then rm -rf "$STAGED"; exit 1; fi
 if [[ -e "$DEST" ]]; then mv "$DEST" "$BACKUP"; fi
+if [[ -e "$DEST" ]]; then
+  rm -rf "$STAGED"
+  if [[ -e "$BACKUP" ]]; then rm -rf "$BACKUP"; fi
+  exit 0
+fi
 if mv "$STAGED" "$DEST"; then
   rm -rf "$BACKUP"
 else

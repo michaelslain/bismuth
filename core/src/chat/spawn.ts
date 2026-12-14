@@ -6,7 +6,7 @@ import {
     type HookInput,
     type Query,
 } from '@anthropic-ai/claude-agent-sdk'
-import { claudeSpawnEnv } from '../claudeWhich'
+import { claudeSdkSpawnOption, claudeSpawnEnv } from '../claudeWhich'
 import { recallServiceFor, recallWithin } from '../memoryRecall'
 import { can } from '../agentBackends/catalog'
 import { withoutCloudEnv } from '../agentBackends/localModel'
@@ -183,6 +183,7 @@ export function spawnChatQuery(
             prompt: session.input,
             options: {
                 pathToClaudeCodeExecutable: session.bin,
+                ...claudeSdkSpawnOption(),
                 cwd: session.cwd,
                 // Explicit `env` (SPREADING process.env, never replacing it — see the SDK's own doc comment
                 // on Options.env) so BISMUTH_AGENT_CHANNEL reaches this session's `claude` subprocess: the
