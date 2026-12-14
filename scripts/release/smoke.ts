@@ -372,13 +372,17 @@ export async function smoke(argv: string[]): Promise<number> {
 
         await step('embedder binding loads', () => {
             const binding = join(ort, 'onnxruntime_binding.node')
-            if (!existsSync(ort)) return 'skipped, no ort resource in this bundle'
-            if (!existsSync(binding)) throw new Error(`${binding} is missing`)
+            if (!existsSync(ort)) throw new Error(`no ort resource at ${ort}`)
+            if (!existsSync(binding)) {
+                if (MAC && process.arch === 'x64') return 'skipped, onnxruntime has no Intel Mac binding'
+                throw new Error(`${binding} is missing`)
+            }
+            // BUN_BE_BUN makes the compiled sidecar act as bun, so its own signature and runtime are tested.
             const r = run(
-                process.execPath,
+                parts.sidecar,
                 ['-e', 'const m={exports:{}};process.dlopen(m,process.env.BINDING);console.log("loaded")'],
                 60_000,
-                { ...process.env, BINDING: binding },
+                { ...process.env, BUN_BE_BUN: '1', BINDING: binding },
             )
             if (r.status !== 0 || !r.out.includes('loaded')) throw new Error(r.out.trim().slice(-400) || `status ${r.status}`)
         })

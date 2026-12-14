@@ -1,4 +1,4 @@
-// The release version: one number kept in six places, checked and rewritten together.
+// The release version: one number kept in seven places across six files, checked and rewritten together.
 //
 //   bun scripts/release/version.ts                prints the version; exits 1 when the places disagree
 //   bun scripts/release/version.ts --set 0.2.0    writes every place (bun install --frozen-lockfile still passes)

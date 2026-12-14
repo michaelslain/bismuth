@@ -75,7 +75,8 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             bun scripts/release/version.ts --tag "$GITHUB_REF_NAME"
           fi
-          echo "version=$(bun scripts/release/version.ts)" >> "$GITHUB_OUTPUT"
+          version="$(bun scripts/release/version.ts)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The certificate lives in a keychain of its own that is deleted at the end. Without the
       # secret this step does nothing and the build gets an ad-hoc signature.
@@ -107,7 +108,13 @@ jobs:
         env:
           BISMUTH_RELEASE_VERSION: ${{ steps.version.outputs.version }}
           NO_STRIP: 'true' # linuxdeploy's strip cuts the payload off Bun-compiled executables
-        run: bun run tauri build --verbose
+          NODE_OPTIONS: '--max-old-space-size=6144' # Vite runs out of heap on the Intel Mac runner
+        run: |
+          # linuxdeploy's patchelf corrupts a Bun-compiled executable; the guard skips those
+          if [ "$RUNNER_OS" = Linux ]; then export PATCHELF="$GITHUB_WORKSPACE/scripts/release/patchelfGuard.sh"; fi
+          # the cache restores older bundles; only this build's may be collected
+          rm -rf src-tauri/target/release/bundle
+          bun run tauri build --verbose
 
       - name: Repair AppImage
         if: runner.os == 'Linux'
@@ -117,7 +124,7 @@ jobs:
           done
 
       - name: Collect
-        run: bun scripts/release/collect.ts --out release-out
+        run: bun scripts/release/collect.ts --out release-out --require-all
 
       - name: Smoke
         run: bun scripts/release/smoke.ts --dir release-out
@@ -200,7 +207,7 @@ jobs:
           count=0
           for dir in ../release ../test-update; do
             while IFS= read -r f; do
-              bunx tauri signer sign "$f"
+              ./node_modules/.bin/tauri signer sign "$f"
               test -s "$f.sig"
               count=$((count + 1))
             done < <(find "$dir" -maxdepth 1 -type f \( -name '*.app.tar.gz' -o -name '*.AppImage' -o -name '*_setup.exe' \))
@@ -270,6 +277,16 @@ jobs:
         with:
           name: signed-test
           path: signed-test
+
+      # The Mac runners hold no certificate: this is the updater's own signature check, as a
+      # stranger's Mac runs it.
+      - name: Mac signature check
+        if: runner.os == 'macOS'
+        run: |
+          work="$(mktemp -d)"
+          tar -xzf bundle/Bismuth_*.app.tar.gz -C "$work"
+          codesign --verify --deep --strict --verbose=2 "$work/Bismuth.app"
+          codesign -dvv "$work/Bismuth.app" 2>&1 | grep -E '^(Authority|Signature|TeamIdentifier|Identifier)' || true
 
       - name: Update test
         if: runner.os != 'Linux'
