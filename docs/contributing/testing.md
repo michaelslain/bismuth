@@ -287,6 +287,11 @@ The preload also points `BISMUTH_LAYOUT_CACHE_DIR` at a temp directory, so the s
 It points `BISMUTH_RUN_DIR` at a fresh temp directory (one per file under `--parallel`), so a core a test boots never registers in the real `~/.bismuth/run`, and a CLI a test spawns never sees another worker's cores.
 It also points `BISMUTH_HOME` at a fresh temp directory, which replaces `~/.bismuth` for everything that resolves the machine-wide home through `bismuthHome()` (the daemon's `vaults.json`, the run registry, gcal credentials, the notifier pointer, scratch files). Under `bun test` (`NODE_ENV=test`) `bismuthHome()` throws when `BISMUTH_HOME` is unset, so run `bun test` from the repo root, where `bunfig.toml` loads the preload. The preload also makes `Bun.spawn` and `Bun.spawnSync` pass the current `process.env` to a child that gets no `env` of its own, because Bun's default is the environment the process started with and would drop every override above. `core/test/testHomeGuard.test.ts` fails when a machine-wide path resolves into the real `~/.bismuth` or a temp vault can reach the real registry.
 
+The preload gives the test process plain, synchronous `process.stdout` and `process.stderr` streams (`usePlainStdio` in `core/test/stdioStreams.ts`).
+Bun before 1.4.3 can spin forever inside `Bun.spawnSync` when it garbage-collects one of its own stdio streams during the call, and a parallel worker holds the streams of every file it has finished.
+`core/test/stdioStreams.test.ts` fails when a test file creates Bun's stream.
+Replace a stream in a test by assigning to `process.stderr`: `Object.defineProperty` creates Bun's stream first.
+
 ### A test that waits on the vault watcher
 
 A test file that waits on real file-watch events is listed in `WATCHER_TESTS` in `scripts/fastTests.ts`, so `bun run test:fast` and the gates run it alone, after the parallel phase.
@@ -416,4 +421,4 @@ The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `c
 `.githooks/pre-push` runs `scripts/check-docs.ts --pre-push`, which checks relative `.md` links, `page.md#heading` anchors, the history-word lint, the `bun run` scripts CLAUDE.md cites, and workspace parity, then warns when source changed without docs.
 Run `bun run scripts/check-docs.ts` by hand to check a docs change.
 
-Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`
+Source: `scripts/gate.ts`, `scripts/treeGate.ts`, `scripts/testGraph.ts`, `scripts/fastTests.ts`, `scripts/passCache.ts`, `scripts/testLock.ts`, `scripts/check-docs.ts`, `cli/test/cliHarness.ts`, `.githooks/pre-commit`, `.githooks/pre-push`, `bunfig.toml`, `package.json`, `tsconfig.base.json`, `core/test/setup.ts`, `core/test/testHomeGuard.test.ts`, `core/test/spawnEnv.ts`, `core/test/stdioStreams.ts`, `core/test/helpers.ts`, `core/test/tempDirs.ts`, `core/test/slowGate.ts`, `core/test/spawnBudget.ts`, `core/test/ports.ts`, `core/test/support/vaultEvents.ts`, `core/src/imageDescribe.ts`, `core/test/upgrade/`

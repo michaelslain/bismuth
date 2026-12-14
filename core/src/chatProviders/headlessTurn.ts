@@ -14,9 +14,19 @@ export type HeadlessTurn = {
     text: string
     images?: ChatImage[]
     timeoutMs?: number
+    /** Aborting ends the turn at once, closes and erases its chat like a finished turn, and rejects. */
+    signal?: AbortSignal
 }
 
 const DEFAULT_TIMEOUT_MS = 180_000
+
+/** Codes of the errors this module makes itself, so a caller can say them in its own words; a backend's
+ *  own error carries none of these. */
+export const TURN_TIMED_OUT = 'TURN_TIMED_OUT'
+export const TURN_ASKED = 'TURN_ASKED'
+export const TURN_FAILED = 'TURN_FAILED'
+
+const coded = (message: string, code: string) => Object.assign(new Error(message), { code })
 
 export function runHeadlessTurn(
     turn: HeadlessTurn,
@@ -27,6 +37,10 @@ export function runHeadlessTurn(
     const timeoutMs = turn.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
     return new Promise<string>((resolve, reject) => {
+        if (turn.signal?.aborted) {
+            reject(new Error(`${turn.backend} turn was stopped`))
+            return
+        }
         let text = ''
         let settled = false
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,6 +49,7 @@ export function runHeadlessTurn(
             if (settled) return
             settled = true
             if (timer) clearTimeout(timer)
+            turn.signal?.removeEventListener('abort', onAbort)
             try {
                 // erase the session (page image + text) from the backend's own store
                 backend.setPrivate(chatId, true)
@@ -50,27 +65,31 @@ export function runHeadlessTurn(
             else resolve(text)
         }
 
+        const onAbort = () => finish(new Error(`${turn.backend} turn was stopped`))
+        turn.signal?.addEventListener('abort', onAbort, { once: true })
+
         const sink = (frame: ChatFrame) => {
             if (settled) return
             if (frame.type === 'assistant-text') text += frame.text
             else if (frame.type === 'error') {
-                finish(new Error(frame.message || `${turn.backend} failed (${frame.code})`))
+                finish(frame.message ? new Error(frame.message) : coded(`${turn.backend} failed (${frame.code})`, TURN_FAILED))
             } else if (frame.type === 'result') {
                 if (frame.isError) {
-                    finish(new Error(text.trim() || `${turn.backend} turn failed`))
+                    finish(text.trim() ? new Error(text.trim()) : coded(`${turn.backend} turn failed`, TURN_FAILED))
                 } else finish()
             } else if (frame.type === 'done') finish()
             else if (frame.type === 'permission' || frame.type === 'question') {
                 finish(
-                    new Error(
+                    coded(
                         `${turn.backend} asked for ${frame.type === 'permission' ? frame.toolName : 'input'}; transcription allows no tools`,
+                        TURN_ASKED,
                     ),
                 )
             }
         }
 
         timer = setTimeout(
-            () => finish(new Error(`${turn.backend} turn timed out after ${timeoutMs} ms`)),
+            () => finish(coded(`${turn.backend} turn timed out after ${timeoutMs} ms`, TURN_TIMED_OUT)),
             timeoutMs,
         )
 

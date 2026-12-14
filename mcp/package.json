@@ -1,6 +1,7 @@
 {
   "name": "@bismuth/mcp",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "private": true,
   "description": "MCP server that auto-attaches to Bismuth terminal-tab Claude sessions (via the relay plugin) and serves the docs/ reference + the bismuth CLI, token-frugally.",

@@ -54,7 +54,9 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          # 1.4.3 or newer: an older bun can spin forever in spawnSync (oven-sh/bun#34069), and the
+          # compiled backend and daemon carry the bun they are built with
+          bun-version: 1.4.5
 
       - name: Linux packages
         if: runner.os == 'Linux'
@@ -181,7 +183,7 @@ jobs:
       - if: steps.key.outputs.signed == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       # No project script runs here: the key is in this job, so nothing the repo can run may be.
       - if: steps.key.outputs.signed == 'true'
@@ -268,7 +270,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       - name: Linux packages
         if: runner.os == 'Linux'

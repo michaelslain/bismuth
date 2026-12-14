@@ -3482,6 +3482,57 @@
     "max": null,
     "required": false
   },
+  "pdfMerge": {
+    "type": {
+      "kind": "object"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "pdfMerge.method": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "ai",
+        "algorithm"
+      ]
+    },
+    "default": "algorithm",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "pdfMerge.model": {
+    "type": "string",
+    "default": "",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "pdfMerge.provider": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "auto",
+        "claude",
+        "claude-code-acp",
+        "cline",
+        "codex",
+        "codex-acp",
+        "gemini",
+        "goose",
+        "hermes",
+        "openclaw",
+        "opencode"
+      ]
+    },
+    "default": "auto",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "properties": {
     "type": {
       "kind": "object"

@@ -16,6 +16,7 @@ import { createServer } from '../src/server'
 import { createLocalBackend } from '../src/localBackend'
 import { readRunRecords } from '../src/runRegistry'
 import { mergeRunProgress, startMergeRun, stopMergeRun } from '../src/pdfMergeRuns'
+import { BACKENDS } from '../src/agentBackends/catalog'
 import { pdfOfBars, pdfOfWidths, type BarPage } from './pdfFixtures'
 
 process.env.BISMUTH_RUN_DIR ??= tempDir('bismuth-pdfmerge-run-')
@@ -210,5 +211,110 @@ describe('the server while a plan runs', () => {
         })
         expect(doneWhenAnswered).toBeGreaterThan(0)
         expect(doneWhenAnswered).toBeLessThan(9)
+    })
+})
+
+describe('the ai method', () => {
+    // every backend counts as installed: `auto` picks whichever the chat provider default names
+    const installed = () => Object.keys(BACKENDS)
+    const answer = (a: { new: number; old: number | null; changed?: boolean }[]) => async () => JSON.stringify(a)
+
+    test('a merge whose answers move a page, leave one out and add one keeps each old page marks on its merged page', async () => {
+        const v = await vault([{ id: 1 }, { id: 2 }, { id: 3 }], [{ id: 3 }, { id: 1 }, { id: 9 }])
+        const path = join(v, 'n.pdf')
+        const hl = (x: number) => ({ id: `h${x}`, c: '#ffee00', rects: [{ x, y: 100, w: 60, h: 20 }] })
+        writeFileSync(path, await applyPdfHighlightEdits(readFileSync(path), { add: [{ page: 0, highlight: hl(100) }, { page: 1, highlight: hl(150) }, { page: 2, highlight: hl(200) }], remove: [] }))
+
+        // newer page 1 is old page 3, newer page 2 is old page 1, newer page 3 is new; old page 2 is left out
+        const plan = await mergePdf(v, 'n.pdf', { file: 'n2.pdf' }, { method: 'ai', deps: { installed, runTurn: answer([{ new: 1, old: 3, changed: false }, { new: 2, old: 1, changed: false }, { new: 3, old: null }]) } })
+        expect(plan.method).toBe('ai')
+        expect([plan.pages, plan.kept, plan.updated, plan.added, plan.only]).toEqual([4, 2, 0, 1, 1])
+        expect(plan.steps).toEqual([
+            { kind: 'keep', page: 2, from: 0 },
+            { kind: 'keep', page: 0, from: 1 },
+            { kind: 'only', page: 1 },
+            { kind: 'add', from: 2 },
+        ])
+
+        const merged = readFileSync(path)
+        const hls = await readPdfHighlights(merged)
+        expect(hls.pages.map(p => p.map(h => Math.round(h.rects[0]!.x)))).toEqual([[200], [100], [150], []])
+        const draw = parseDoc(readFileSync(join(v, 'n.pdf.draw'), 'utf8'))
+        expect(draw.pages.map(p => p.strokes[0]?.pts[0] ?? -1)).toEqual([3, 1, 2, -1])
+        expect(draw.bookmarks).toEqual([{ id: 'b3', page: 0, label: 'three' }])
+        expect(readTranscript(readFileSync(join(v, 'n.pdf.md'), 'utf8'))).toEqual([
+            { page: 1, text: 'three' },
+            { page: 2, text: 'one' },
+            { page: 3, text: 'two' },
+        ])
+    })
+
+    test('a changed page is updated: it keeps its marks but its text is read again', async () => {
+        const v = await vault([{ id: 1 }, { id: 2 }], [{ id: 1 }, { id: 2 }])
+        const plan = await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { method: 'ai', deps: { installed, runTurn: answer([{ new: 1, old: 1, changed: false }, { new: 2, old: 2, changed: true }]) } })
+        expect(plan.steps).toEqual([{ kind: 'keep', page: 0, from: 0 }, { kind: 'update', page: 1, from: 1 }])
+    })
+
+    test('the setting picks the method when none is given, and the plan says which ran', async () => {
+        const v = await vault([{ id: 1 }], [{ id: 1 }])
+        writeFileSync(join(v, '.settings'), 'pdfMerge:\n  method: ai\n')
+        const plan = await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { deps: { installed, runTurn: answer([{ new: 1, old: 1, changed: false }]) } })
+        expect(plan.method).toBe('ai')
+        // an explicit method beats the setting
+        expect((await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { method: 'algorithm' })).method).toBe('algorithm')
+    })
+
+    test('a turn that fails leaves the pdf, its companion and its .draw byte for byte as they were', async () => {
+        const v = await vault([{ id: 1 }, { id: 2 }], [{ id: 1 }, { id: 2 }])
+        const files = ['n.pdf', 'n.pdf.md', 'n.pdf.draw']
+        const before = files.map(f => readFileSync(join(v, f)))
+        const err = await mergePdf(v, 'n.pdf', { file: 'n2.pdf' }, { method: 'ai', deps: { installed, runTurn: async () => { throw new Error('logged out') } } }).catch(e => e)
+        expect((err as AppError).message).toBe('logged out')
+        expect(files.map(f => readFileSync(join(v, f)).equals(before[files.indexOf(f)]!))).toEqual([true, true, true])
+    })
+
+    test('a file hidden from ai is refused for ai on either channel, its companion counts, the algorithm is unaffected', async () => {
+        const v = await vault([{ id: 1 }], [{ id: 1 }])
+        writeFileSync(join(v, 'secret.pdf'), readFileSync(join(v, 'n2.pdf')))
+        writeFileSync(join(v, 'secret.pdf.md'), '---\nvisibility: hidden\n---\n')
+        const deps = { installed, runTurn: answer([{ new: 1, old: 1, changed: false }]) }
+        const err = await planPdfMerge(v, 'n.pdf', { file: 'secret.pdf' }, { method: 'ai', deps }).catch(e => e)
+        expect([(err as AppError).statusCode, (err as AppError).message]).toEqual([403, 'secret.pdf is hidden from ai; the algorithm can match it'])
+        writeFileSync(join(v, 'n.pdf.md'), '---\nvisibility: chat-only\n---\n')
+        expect(((await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { method: 'ai', deps }).catch(e => e)) as AppError).statusCode).toBe(403)
+        expect((await planPdfMerge(v, 'n.pdf', { file: 'secret.pdf' }, { method: 'algorithm' })).method).toBe('algorithm')
+    })
+
+    test('stopping a run ends its ai turn with MERGE_STOPPED in under a second', async () => {
+        const v = await vault([{ id: 1 }], [{ id: 1 }])
+        const run = startMergeRun('ai-run')
+        const runTurn = (t: { signal?: AbortSignal }) => new Promise<string>((_, reject) => t.signal?.addEventListener('abort', () => reject(new Error('turn stopped'))))
+        setTimeout(() => stopMergeRun('ai-run'), 150)
+        const t0 = Date.now()
+        const err = await planPdfMerge(v, 'n.pdf', { file: 'n2.pdf' }, { method: 'ai', ...run, deps: { installed, runTurn } }).catch(e => e)
+        expect((err as AppError).code).toBe('MERGE_STOPPED')
+        expect(Date.now() - t0).toBeLessThan(1000)
+    })
+
+    test('POST /pdf/merge/plan refuses a method that is neither algorithm nor ai', async () => {
+        const v = await vault([{ id: 1 }], [{ id: 1 }])
+        const server = createServer({ vault: v, port: 0 })
+        try {
+            const token = readRunRecords().find(r => r.vault === v)?.token ?? ''
+            const res = await fetch(`http://localhost:${server.port}/pdf/merge/plan`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'X-Bismuth-Token': token },
+                body: JSON.stringify({ file: 'n.pdf', with: { file: 'n2.pdf' }, method: 'magic' }),
+            })
+            expect(res.status).toBe(400)
+            const ok = await fetch(`http://localhost:${server.port}/pdf/merge/plan`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'X-Bismuth-Token': token },
+                body: JSON.stringify({ file: 'n.pdf', with: { file: 'n2.pdf' }, method: 'algorithm' }),
+            })
+            expect(((await ok.json()) as { method: string }).method).toBe('algorithm')
+        } finally {
+            server.stop(true)
+        }
     })
 })

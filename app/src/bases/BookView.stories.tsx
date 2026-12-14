@@ -23,6 +23,7 @@ import type { TranscriptionController } from './transcription'
 import { fakeTranscribe, type FakeOptions, type FakeTranscription } from './_transcriptionFake'
 import { bookPage, bookPageUrl } from './_bookPages'
 import { jsPDF } from 'jspdf'
+import type { MergeMethod } from '../../../core/src/pdfMergePlan'
 import { darkRgb } from './darkPage'
 import { ARTICLE_CHART, ARTICLE_PHOTO, buildArticlePdf } from '../preview/_articlePdf'
 import { paneMenuItemsOf, withPaneItems } from '../paneMenuExtras'
@@ -1364,8 +1365,10 @@ export const PdfEditPages: Story = {
     },
 }
 
-let mergeCalls: { order: unknown[]; with: unknown }[] = []
+let mergeCalls: { order: unknown[]; with: unknown; expect?: string }[] = []
 let mergePages = 0
+/** What the fake server names the open pdf's pages as matched. */
+const PLAN_OF = 'pages-of-lecture'
 /** A PDF read on its own merges a newer copy of itself: the sorter lays out the plan with the newer
  *  pages drawn from the picked file, `undo merge` puts the pages back, and save sends the order
  *  with the picked bytes. */
@@ -1379,6 +1382,8 @@ export const PdfMergeVersion: Story = {
         api.pdfMergePlan = async () => {
             const n = mergePages
             return {
+                method: 'algorithm' as const,
+                of: PLAN_OF,
                 steps: [
                     ...Array.from({ length: n - 1 }, (_, i) => ({ kind: 'keep' as const, page: i, from: i })),
                     { kind: 'update' as const, page: n - 1, from: n - 1 },
@@ -1388,8 +1393,8 @@ export const PdfMergeVersion: Story = {
                 pages: n + 2, kept: n - 1, updated: 1, added: 2, only: 0,
             }
         }
-        api.pdfPages = async (_file: string, order: unknown[], w?: unknown) => {
-            mergeCalls.push({ order, with: w })
+        api.pdfPages = async (_file: string, order: unknown[], w?: unknown, expect?: string) => {
+            mergeCalls.push({ order, with: w, expect })
             return { pages: order.length }
         }
         return () => {
@@ -1453,6 +1458,8 @@ export const PdfMergeVersion: Story = {
             { with: n + 2 },
         ])
         await expect((mergeCalls[0]!.with as { name: string }).name).toBe('lecture v2.pdf')
+        // the save names the pages the plan was made from, so a pdf changed since is refused
+        await expect(mergeCalls[0]!.expect).toBe(PLAN_OF)
     },
 }
 
@@ -1484,7 +1491,7 @@ export const PdfMergeComparing: Story = {
         api.pdfMergePlan = () => {
             polls = 0
             return new Promise(resolve => {
-                finishCompare = () => resolve({ steps: [{ kind: 'keep' as const, page: 0, from: 0 }, { kind: 'add' as const, from: 1 }], pages: 2, kept: 1, updated: 0, added: 1, only: 0 })
+                finishCompare = () => resolve({ method: 'algorithm' as const, of: PLAN_OF, steps: [{ kind: 'keep' as const, page: 0, from: 0 }, { kind: 'add' as const, from: 1 }], pages: 2, kept: 1, updated: 0, added: 1, only: 0 })
             })
         }
         return () => {
@@ -1534,6 +1541,304 @@ export const PdfMergeComparing: Story = {
         await waitFor(() => expect(c.getByText('merging lecture v2.pdf // 0 updated // 1 new')).toBeTruthy(), { timeout: 10000 })
         await expect(c.queryByRole('status')).toBeNull()
         await expect(c.getByText('2 // new')).toBeTruthy()
+    },
+}
+
+// ── merge method: what matches the pages, picked in the display panel ──
+type MergePlan = Awaited<ReturnType<typeof api.pdfMergePlan>>
+/** Every `api.pdfMergePlan` call, waiting for the play() to answer it: nothing resolves on a timer. */
+type MatchCall = { method?: MergeMethod; id?: string; withName: string; resolve: (p: MergePlan) => void; reject: (e: Error) => void }
+let matchCalls: MatchCall[] = []
+let matchStops: string[] = []
+let matchPolls = 0
+let matchPages = 0
+/** A save is refused as the server refuses a pdf whose pages changed after the match. */
+let refuseSave = false
+/** Takes the merge view out of the page, as closing its tab does. */
+let unmountMerge: () => void = () => {}
+/** The plan of `method` for a PDF of `matchPages` pages and a newer one of two more: both update the last page;
+ *  the algorithm adds the two newer pages, the ai only the first of them. */
+const planFor = (method: MergeMethod): MergePlan => {
+    const n = matchPages
+    const keep = Array.from({ length: n - 1 }, (_, i) => ({ kind: 'keep' as const, page: i, from: i }))
+    const add = method === 'ai' ? [n] : [n, n + 1]
+    return {
+        method,
+        of: PLAN_OF,
+        steps: [...keep, { kind: 'update' as const, page: n - 1, from: n - 1 }, ...add.map(from => ({ kind: 'add' as const, from }))],
+        pages: n + add.length,
+        kept: keep.length,
+        updated: 1,
+        added: add.length,
+        only: 0,
+    }
+}
+const answerMatch = (i: number, method: MergeMethod) => matchCalls[i]!.resolve(planFor(method))
+function installMatchFakes(method: MergeMethod) {
+    const restore = serveFixtures(0)
+    matchCalls = []
+    matchStops = []
+    matchPolls = 0
+    const original = { pages: api.pdfPages, plan: api.pdfMergePlan, progress: api.pdfMergeProgress, stop: api.pdfMergeStop }
+    const method0 = settings.pdfMerge.method
+    setSettings('pdfMerge', 'method', method)
+    mergeCalls = []
+    api.pdfMergeProgress = async () => {
+        matchPolls++
+        return { done: 0, total: 0 }
+    }
+    api.pdfMergeStop = async (id: string) => {
+        matchStops.push(id)
+        return { ok: true as const }
+    }
+    api.pdfMergePlan = (_file, w, o) =>
+        new Promise((resolve, reject) => matchCalls.push({ method: o?.method, id: o?.id, withName: 'name' in w ? w.name : '', resolve, reject }))
+    refuseSave = false
+    api.pdfPages = async (_file: string, order: unknown[], w?: unknown, expect?: string) => {
+        mergeCalls.push({ order, with: w, expect })
+        if (refuseSave) throw new Error('lecture.pdf changed since its pages were matched, so nothing was saved; merge again')
+        return { pages: order.length }
+    }
+    return () => {
+        restore()
+        setSettings('pdfMerge', 'method', method0)
+        api.pdfPages = original.pages
+        api.pdfMergePlan = original.plan
+        api.pdfMergeProgress = original.progress
+        api.pdfMergeStop = original.stop
+    }
+}
+const renderMerge = () => {
+    const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+    const [open, setOpen] = createSignal(true)
+    unmountMerge = () => setOpen(false)
+    return (
+        <>
+            <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
+                <div data-testid="book-bar">
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                </div>
+                <div style={{ flex: 1, 'min-height': 0 }}>
+                    <Show when={open()}>
+                        <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
+                    </Show>
+                </div>
+            </div>
+            <ToastHost />
+        </>
+    )
+}
+/** Open the sorter on the fixture pdf and pick a newer copy of it (two pages more) to merge in. */
+const openAndPick = async (root: HTMLElement) => {
+    const c = within(root)
+    await waitFor(() => expect(readout(root)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+    matchPages = Number(readout(root)!.match(/\/ (\d+)$/)![1])
+    await userEvent.click(c.getByRole('button', { name: 'edit pages' }))
+    await waitFor(() => expect(root.querySelectorAll('[data-book-edit-tile]').length).toBe(matchPages))
+    const doc = new jsPDF()
+    for (let p = 1; p <= matchPages + 2; p++) {
+        if (p > 1) doc.addPage()
+        doc.setFontSize(40)
+        doc.text(`page ${p}`, 20, 60)
+    }
+    const file = new File([doc.output('arraybuffer')], 'lecture v2.pdf', { type: 'application/pdf' })
+    await userEvent.upload(root.querySelector<HTMLInputElement>('input[type=file][accept="application/pdf,.pdf"]')!, file)
+}
+const tileCount = (root: HTMLElement) => root.querySelectorAll('[data-book-edit-tile]').length
+const summaryOf = (method: MergeMethod) => `merging lecture v2.pdf // 1 updated // ${method === 'ai' ? '1' : '2'} new`
+/** The display panel open, its `merge by` row in reach. */
+const panelOf = () => document.querySelector<HTMLElement>('[data-bar-settings-panel]')
+const openDisplay = async (root: HTMLElement) => {
+    await userEvent.click(within(root).getByRole('button', { name: 'display' }))
+    return waitFor(() => {
+        const p = panelOf()
+        expect(p).toBeTruthy()
+        return p!
+    })
+}
+const closeDisplay = async () => {
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(panelOf()).toBeNull())
+}
+const mergeBy = (panel: HTMLElement) =>
+    ['algorithm', 'ai'].filter(name => within(panel).getByRole('button', { name }).getAttribute('aria-pressed') === 'true')
+
+/** The method lives in the display panel, not in the sorter's head. It starts on the setting; `ai` picked
+ *  there matches this pdf's next merge, whose head counts the ai's seconds and then says only what the merge
+ *  holds. The panel is away while the sorter is open and whole again, the pick kept, once it closes. */
+export const PdfMergeMethodInDisplay: Story = {
+    name: 'PDF merge method in the display panel',
+    beforeEach: () => installMatchFakes('algorithm'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        const reading = await openDisplay(canvasElement)
+        await expect(within(reading).getByText('move by')).toBeTruthy()
+        await expect(within(reading).getByText('merge by')).toBeTruthy()
+        await expect(mergeBy(reading)).toEqual(['algorithm'])
+        await userEvent.click(within(reading).getByRole('button', { name: 'ai' }))
+        await waitFor(() => expect(mergeBy(panelOf()!)).toEqual(['ai']))
+        await closeDisplay()
+        // the setting is the default only: this pdf's pick leaves it alone
+        await expect(settings.pdfMerge.method).toBe('algorithm')
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(c.getByText(/^ai is matching pages with lecture v2\.pdf( \/\/ \d+ s)?$/)).toBeTruthy(), { timeout: 8000 })
+        await waitFor(() => expect(matchCalls.map(m => m.method)).toEqual(['ai']))
+        answerMatch(0, 'ai')
+        await waitFor(() => expect(c.getByText(summaryOf('ai'))).toBeTruthy())
+        await expect(tileCount(canvasElement)).toBe(matchPages + 1)
+        const head = canvasElement.querySelector<HTMLElement>('[data-book-page-editor]')!.firstElementChild as HTMLElement
+        for (const name of ['algorithm', 'ai']) await expect(within(head).queryByRole('button', { name })).toBeNull()
+        // the panel is the reader's: away while the sorter is open, whole again after it
+        await expect(c.queryByRole('button', { name: 'display' })).toBeNull()
+        await userEvent.click(c.getByRole('button', { name: 'cancel' }))
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull())
+        const after = await openDisplay(canvasElement)
+        for (const row of ['show', 'move by', 'layout', 'text size', 'merge by']) await expect(within(after).getByText(row)).toBeTruthy()
+        await expect(mergeBy(after)).toEqual(['ai'])
+    },
+}
+
+/** The ai failing on the first match: a failure toast with its message and `use the algorithm`, which
+ *  matches the same picked file again with the algorithm, with no second pick. */
+export const PdfMergeAiFails: Story = {
+    name: 'PDF merge ai fails',
+    beforeEach: () => installMatchFakes('ai'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        matchCalls[0]!.reject(new Error('ai gave an answer that is not a page match'))
+        await waitFor(() => expect(toasts().some(t => t.message === 'ai gave an answer that is not a page match')).toBe(true))
+        await expect(c.queryByRole('status')).toBeNull()
+        await expect(c.getByText('drag a page to move it')).toBeTruthy()
+        await userEvent.click(within(document.body).getByRole('button', { name: 'use the algorithm' }))
+        await waitFor(() => expect(matchCalls.length).toBe(2))
+        await expect(matchCalls[1]!.method).toBe('algorithm')
+        await expect(matchCalls[1]!.withName).toBe('lecture v2.pdf')
+        await waitFor(() => expect(c.getByText(/^comparing pages with lecture v2\.pdf/)).toBeTruthy())
+        answerMatch(1, 'algorithm')
+        await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy())
+    },
+}
+
+/** A save the server refuses, because the pdf's pages changed after they were matched, says so and keeps
+ *  the sorter open with the pages as they are; what was sent names the pages the plan was made from. */
+export const PdfMergeSaveRefused: Story = {
+    name: 'PDF merge save refused',
+    beforeEach: () => installMatchFakes('algorithm'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        answerMatch(0, 'algorithm')
+        await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy())
+        refuseSave = true
+        await userEvent.click(c.getByRole('button', { name: 'save' }))
+        await waitFor(() => expect(toasts().some(t => t.message.startsWith("couldn't save the pages: lecture.pdf changed since"))).toBe(true))
+        await expect(mergeCalls.length).toBe(1)
+        await expect(mergeCalls[0]!.expect).toBe(PLAN_OF)
+        await expect(canvasElement.querySelector('[data-book-page-editor]')).toBeTruthy()
+        await expect(tileCount(canvasElement)).toBe(matchPages + 2)
+        await expect(c.getByText(summaryOf('algorithm'))).toBeTruthy()
+        await expect(c.getByRole('button', { name: 'save' })).toBeEnabled()
+    },
+}
+
+/** The pdf on disk changed between opening the sorter and the plan (three pages more): the plan is of the
+ *  new pages, so the grid reads the pdf again and the `only` tile draws the page it names. */
+let diskPdfUrl: string | undefined
+export const PdfMergeDiskChanged: Story = {
+    name: 'PDF merge pdf changed on disk',
+    beforeEach: () => {
+        const restoreFakes = installMatchFakes('algorithm')
+        diskPdfUrl = undefined
+        const served = api.assetUrl
+        api.assetUrl = (target: string) => (target === PDF_PATH && diskPdfUrl ? diskPdfUrl : served(target))
+        return () => {
+            api.assetUrl = served
+            if (diskPdfUrl) URL.revokeObjectURL(diskPdfUrl)
+            diskPdfUrl = undefined
+            restoreFakes()
+        }
+    },
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        const n = matchPages
+        const doc = new jsPDF()
+        for (let p = 1; p <= n + 3; p++) {
+            if (p > 1) doc.addPage()
+            doc.setFontSize(40)
+            doc.text(`disk ${p}`, 20, 60)
+        }
+        diskPdfUrl = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' }))
+        // the plan is of the pdf as it is now: the newer copy's pages kept, the last old page only the old copy has
+        matchCalls[0]!.resolve({
+            method: 'algorithm',
+            of: 'pages-changed',
+            steps: [...Array.from({ length: n + 2 }, (_, i) => ({ kind: 'keep' as const, page: i, from: i })), { kind: 'only' as const, page: n + 2 }],
+            pages: n + 3,
+            kept: n + 2,
+            updated: 0,
+            added: 0,
+            only: 1,
+        })
+        await waitFor(() => expect(tileCount(canvasElement)).toBe(n + 3))
+        // every tile draws, the `only` one from the page that is on disk now
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile] canvas').length).toBe(n + 3), { timeout: 8000 })
+        // undo merge puts back every page on disk now, not the n the sorter opened with
+        await userEvent.click(within(canvasElement).getByRole('button', { name: 'undo merge' }))
+        await waitFor(() => expect(tileCount(canvasElement)).toBe(n + 3))
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile] canvas').length).toBe(n + 3), { timeout: 8000 })
+    },
+}
+
+/** The tab closing during an ai match stops it on the server, and the answer that arrives late changes
+ *  nothing. */
+export const PdfMergeUnmountWhileMatching: Story = {
+    name: 'PDF merge closed while matching',
+    beforeEach: () => installMatchFakes('ai'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        await waitFor(() => expect(c.getByRole('status')).toBeTruthy())
+        unmountMerge()
+        await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull())
+        await expect(matchStops).toEqual([matchCalls[0]!.id!])
+        const toastsBefore = toasts().length
+        answerMatch(0, 'ai')
+        // a macrotask later, the late plan has been read and dropped
+        await new Promise(r => setTimeout(r, 0))
+        await expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull()
+        await expect(toasts().length).toBe(toastsBefore)
+    },
+}
+
+/** Pages changed by hand after an ai failure: `use the algorithm` would replace them, so it asks to save or
+ *  cancel first and matches nothing. The failure toast stays until it is dismissed. */
+export const PdfMergeAiFailsThenEdit: Story = {
+    name: 'PDF merge ai fails after an edit',
+    beforeEach: () => installMatchFakes('ai'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        matchCalls[0]!.reject(new Error('ai is not installed'))
+        await waitFor(() => expect(toasts().some(t => t.message === 'ai is not installed')).toBe(true))
+        await expect(toasts().find(t => t.message === 'ai is not installed')!.persistent).toBe(true)
+        await userEvent.click(c.getByRole('button', { name: '+ blank page' }))
+        await userEvent.click(within(document.body).getByRole('button', { name: 'use the algorithm' }))
+        await waitFor(() => expect(toasts().some(t => t.message === 'save or cancel these changes first')).toBe(true))
+        await expect(matchCalls.length).toBe(1)
+        await expect(tileCount(canvasElement)).toBe(matchPages + 1)
     },
 }
 

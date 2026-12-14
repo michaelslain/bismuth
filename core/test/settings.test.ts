@@ -1418,6 +1418,10 @@ describe('appearance.tokens in the frontend feed', () => {
     })
 })
 
+test('merging a newer pdf defaults to the algorithm, auto provider and no model', () => {
+    expect((DEFAULTS as any).pdfMerge).toEqual({ method: 'algorithm', provider: 'auto', model: '' })
+})
+
 test('the transcription section defaults to auto engine, asking about math, auto provider and no model', () => {
     expect((DEFAULTS as any).transcription).toEqual({ auto: true, engine: 'auto', math: 'ask', provider: 'auto', model: '' })
 })

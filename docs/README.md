@@ -166,3 +166,11 @@ Agents read these before acting; the MCP server's instructions name each one.
 - [Chat providers](chat/providers.md) — the provider seam behind every chat backend
 - [Mobile (iPad and iOS)](mobile/overview.md) — the in-process backend and its two seams
 - [Third-party notices](overview/third-party-notices.md) — attribution for bundled fonts and icons
+
+## License
+
+Bismuth is copyright © 2026 Michael Slain and free software under the [GNU Affero General Public
+License, version 3](../LICENSE) (`AGPL-3.0-only`). You may use, change and share it. Anyone who
+distributes a copy or a changed version, or lets people use a changed version over a network, must
+offer those people its source code under the same license. Bundled fonts and icons keep their own
+licenses, listed in [Third-party notices](overview/third-party-notices.md).

@@ -5,13 +5,21 @@
 // reads the merged PDF and its transcript back from disk.
 // Usage: bun bench/pdfMergeE2E.ts --old <a.pdf> --new <b.pdf> [--companion <a.pdf.md>]
 //        [--expect "<summary after merging>"] [--core 6302] [--vite 6303] [--out <dir>]
+//        [--method algorithm|ai] [--provider <backend id>] [--pick] [--watchdog <seconds>]
 // Without --old/--new it builds a 3-page PDF and a newer 4-page one whose third page gained a line.
+// --method sets `pdfMerge.method` in the temp vault and plans with it (the default is algorithm).
+// --pick sets the OTHER method in `.settings` and picks --method in the reader's display panel before
+// the merge: the pick must win, be kept in the pdf's own sidecar and leave `.settings` alone.
+// Without `--provider`, an algorithm run never starts a backend: `pdfMerge.provider` names one that is
+// not installed.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { arg } from './args'
+import { arg, has } from './args'
 import { launchChrome } from './chromeSession'
 import { pageCountOf, pdfOfBars } from '../core/test/pdfFixtures'
+import { BACKEND_IDS } from '../core/src/agentBackends/catalog'
+import { installedBackendIds } from '../core/src/freeAgent'
 
 const ROOT = join(import.meta.dir, '..')
 const CORE = Number(arg('core', '6302'))
@@ -23,17 +31,35 @@ const OLD = arg('old', '')
 const NEW = arg('new', '')
 const COMPANION = arg('companion', '')
 const EXPECT = arg('expect', '')
+const METHOD = arg('method', 'algorithm')
+if (METHOD !== 'algorithm' && METHOD !== 'ai') throw new Error(`--method takes algorithm or ai: ${METHOD}`)
+const OTHER = METHOD === 'ai' ? 'algorithm' : 'ai'
+const PICK = has('pick')
+const PROVIDER = arg('provider', '')
+const WATCHDOG_S = Number(arg('watchdog', '900'))
+// a backend that cannot be found, so an algorithm run can never start a real one
+const MISSING = BACKEND_IDS.find(id => !installedBackendIds().includes(id)) ?? ''
+const PROVIDER_SETTING = PROVIDER || (METHOD === 'algorithm' ? MISSING : '')
 const results: { step: string; pass: boolean; note: string }[] = []
 const step = (name: string, pass: boolean, note = '') => {
     results.push({ step: name, pass, note })
     console.log(`${pass ? 'PASS' : 'FAIL'} ${name} ${note}`)
 }
 const procs: ChildProcess[] = []
+let closeChrome = () => {}
 const barsPdf = pdfOfBars
 const pageCount = pageCountOf
 const transcriptPages = (md: string) => [...md.matchAll(/^### Page (\d+)$/gm)].map(m => Number(m[1]))
 
 async function main() {
+    const dog = setTimeout(() => {
+        console.log(`FAIL watchdog: no finish in ${WATCHDOG_S} s`)
+        closeChrome()
+        procs.forEach(p => p.kill('SIGTERM'))
+        rmSync(VAULT, { recursive: true, force: true })
+        process.exit(1)
+    }, WATCHDOG_S * 1000)
+    dog.unref()
     rmSync(VAULT, { recursive: true, force: true })
     mkdirSync(join(VAULT, 'scans'), { recursive: true })
     mkdirSync(join(VAULT, 'incoming'), { recursive: true })
@@ -48,9 +74,9 @@ async function main() {
     else writeFileSync(newer, await barsPdf([{ id: 1 }, { id: 2 }, { id: 3, extra: true }, { id: 4 }]))
     if (COMPANION) copyFileSync(COMPANION, `${pdf}.md`)
     else writeFileSync(`${pdf}.md`, ['<!-- bismuth:transcript:start -->', '### Page 1', '', 'one', '', '### Page 2', '', 'two', '', '### Page 3', '', 'three', '<!-- bismuth:transcript:end -->', ''].join('\n'))
-    writeFileSync(join(VAULT, '.settings'), 'transcription:\n  auto: false\n  engine: on-device\n')
+    writeFileSync(join(VAULT, '.settings'), `transcription:\n  auto: false\n  engine: on-device\npdfMerge:\n  method: ${PICK ? OTHER : METHOD}\n${PROVIDER_SETTING ? `  provider: ${PROVIDER_SETTING}\n` : ''}`)
     const before = { pages: await pageCount(pdf), text: transcriptPages(readFileSync(`${pdf}.md`, 'utf8')) }
-    const plan = spawnSync('bun', [join(ROOT, 'cli/src/index.ts'), 'pdf', 'merge', 'scans/notebook.pdf', newerRel, '--vault', VAULT], { encoding: 'utf8', timeout: 120_000 })
+    const plan = spawnSync('bun', [join(ROOT, 'cli/src/index.ts'), 'pdf', 'merge', 'scans/notebook.pdf', newerRel, '--method', METHOD, '--vault', VAULT], { encoding: 'utf8', timeout: METHOD === 'ai' ? 900_000 : 120_000 })
     const planned = JSON.parse(plan.stdout || 'null') as { kept: number; updated: number; added: number; pages: number; steps: { kind: string; page?: number; from?: number }[] } | null
 
     const env = { ...process.env, BROWSER: 'none', BISMUTH_OWNER_TOKEN: TOKEN, BISMUTH_VAULT: VAULT, BISMUTH_MEMORY: join(VAULT, '.daemon/memory') }
@@ -70,6 +96,7 @@ async function main() {
     }
 
     const chrome = await launchChrome({ label: 'pdfMergeE2E', width: 1400, height: 900 })
+    closeChrome = () => chrome.close()
     const cdp = chrome.page
     const ev = async (expr: string) => {
         const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })
@@ -112,6 +139,19 @@ async function main() {
     await waitFor(() => clickButton('flip'))
     step('2 pages mode shows the book', !!(await waitFor(() => ev(`!!document.querySelector('[data-book] [data-book-page="right"]')`))))
     await Bun.sleep(1000)
+    if (PICK) {
+        const row = () =>
+            ev(`(() => { const p = document.querySelector('[data-bar-settings-panel]'); return p ? [...p.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent.trim()) : null })()`) as Promise<string[] | null>
+        // picking flip swapped the bar, which can leave the reader's own panel open
+        if (!(await row())) await pressButton('display')
+        const before = await waitFor(row)
+        step(`2a display panel starts on the setting, ${OTHER}`, !!before?.includes(OTHER), JSON.stringify(before))
+        await ev(`[...document.querySelectorAll('[data-bar-settings-panel] button')].find(b => b.textContent.trim() === ${JSON.stringify(METHOD)}).click()`)
+        step(`2b picking ${METHOD} shows it`, !!(await waitFor(async () => ((await row())?.includes(METHOD) ? true : null), 5_000)))
+        const kept = await waitFor(async () => (existsSync(`${pdf}.draw`) && readFileSync(`${pdf}.draw`, 'utf8').includes(`"mergeMethod":"${METHOD}"`) ? true : null), 10_000)
+        step("2c it is kept in the pdf's own sidecar, the setting untouched", !!kept && readFileSync(join(VAULT, '.settings'), 'utf8').includes(`method: ${OTHER}`))
+        if (await row()) await pressButton('display')
+    }
     step('3 edit pages opens', !!(await clickButton('edit pages')))
     const drawn = await waitFor(() => ev(`document.querySelectorAll('[data-book-edit-tile] canvas').length === ${before.pages}`))
     step('4 sorter draws every page', !!drawn)

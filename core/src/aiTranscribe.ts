@@ -52,6 +52,24 @@ export function resolveAiBackend(
     )
 }
 
+/** The backend `target` names, once it is known to be installed and to read images: the check every ai
+ *  feature that sends page images makes before drawing anything. */
+export function checkAiBackend(
+    target: AiTarget,
+    chatProvider: unknown,
+    installed: () => readonly string[],
+): BackendId {
+    const id = resolveAiBackend(target, chatProvider, installed)
+    const label = BACKENDS[id].label
+    if (!installed().includes(id)) {
+        throw new AppError('AI_UNAVAILABLE', `${label} is not installed on this machine`, 503)
+    }
+    if (!can(id, 'images')) {
+        throw new AppError('AI_UNAVAILABLE', `${label} cannot read images`, 503)
+    }
+    return id
+}
+
 export async function aiTranscribe(
     images: { page: number; path: string }[],
     target: AiTarget & { chatProvider?: unknown },
@@ -61,14 +79,7 @@ export async function aiTranscribe(
     } = {},
 ): Promise<PageText[]> {
     const installed = deps.installed ?? (() => installedBackendIds())
-    const id = resolveAiBackend(target, target.chatProvider, installed)
-    const label = BACKENDS[id].label
-    if (!installed().includes(id)) {
-        throw new AppError('AI_UNAVAILABLE', `${label} is not installed on this machine`, 503)
-    }
-    if (!can(id, 'images')) {
-        throw new AppError('AI_UNAVAILABLE', `${label} cannot read images`, 503)
-    }
+    const id = checkAiBackend(target, target.chatProvider, installed)
     const run = deps.runTurn ?? runHeadlessTurn
     const dir = await mkdtemp(join(tmpdir(), 'bismuth-transcribe-'))
     try {

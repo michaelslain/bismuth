@@ -550,7 +550,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 // pdf-lib is pure JS, so the rewrite runs here as it does on the desktop; only a HEIC
                 // image needs the desktop converter and answers 415.
                 const { rewritePdfPages } = await import('./pdfPages')
-                const r = await rewritePdfPages(vault, b.file, b.order, { with: b.with })
+                const r = await rewritePdfPages(vault, b.file, b.order, { with: b.with, expect: b.expect })
                 emit([b.file, inkSidecarFor(b.file), companionPathFor(b.file)])
                 return r
             }

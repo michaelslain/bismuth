@@ -39,7 +39,7 @@ An image becomes a page as wide as the page before it in the new order (the firs
 | Ink and bookmarks | the PDF's `.draw` sidecar |
 | Transcript text, `==marks==` included | the `<file>.pdf.md` companion note, renumbered to the page's new number |
 
-A deleted page takes its ink, bookmarks and transcript with it. A new page starts empty and has no text, so a book view transcribes it on its own. The sidecar's `margin`, `dark` and `paper` and the companion's frontmatter, tags and your own text stay as they were. A PDF with no sidecar or no companion gets none written.
+A deleted page takes its ink, bookmarks and transcript with it. A new page starts empty and has no text, so a book view transcribes it on its own. The sidecar's `margin`, `dark`, `mergeMethod` and `paper` and the companion's frontmatter, tags and your own text stay as they were. A PDF with no sidecar or no companion gets none written.
 
 The document outline and form fields stay behind, because the new file is built from the copied pages. The title, author, subject and keywords carry over.
 
