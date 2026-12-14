@@ -1,12 +1,17 @@
 import { test, expect } from 'bun:test'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { clearManifestCache, type ReleaseDeps } from '../src/releaseUpdate'
+import { makeTestKey, signBytes } from './minisignHelper'
+import { tempDir } from './helpers'
 import {
     cancelUpdate,
     getUpdateProgress,
     getUpdateStatus,
     runPipeline,
     runProc,
+    startUpdate,
     type GitRunner,
     type ProcRunner,
 } from '../src/selfUpdate'
@@ -511,4 +516,135 @@ test('runProc kills the whole process group, so a child cannot outlive the cance
     expect(r.stdout).toBe('')
     const left = Bun.spawnSync(['pgrep', '-f', 'sleep 31.75']).stdout.toString().trim()
     expect(left).toBe('')
+})
+
+// ---- a release build: the same three entry points, dispatched on the build origin ----
+
+const REL = { kind: 'release' as const, version: '0.1.0', sha: 'abc' }
+const GH = 'https://github.com/michaelslain/bismuth/releases/download/v0.2.0/'
+const LATEST = 'https://github.com/michaelslain/bismuth/releases/latest/download/latest.json'
+const relKey = makeTestKey()
+
+function releaseWorld(o: { appImageDir?: string; body?: Buffer; hang?: boolean; wrongSig?: boolean } = {}) {
+    clearManifestCache()
+    const dir = o.appImageDir ?? tempDir('su-rel-')
+    mkdirSync(join(dir, 'tmp'), { recursive: true })
+    const dest = join(dir, 'Bismuth.AppImage')
+    writeFileSync(dest, 'old', { mode: 0o755 })
+    const body = o.body ?? Buffer.from('new appimage')
+    const sig = signBytes(o.wrongSig ? makeTestKey() : relKey, body)
+    const fetched: string[] = []
+    const rd: ReleaseDeps = {
+        platform: 'linux',
+        arch: 'x64',
+        env: { APPIMAGE: dest, BISMUTH_APP_PID: '' },
+        publicKey: relKey.publicKeyText,
+        tmpRoot: join(dir, 'tmp'),
+        spawnDetached: () => {},
+        fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+            const url = String(input)
+            fetched.push(url)
+            if (url === LATEST)
+                return new Response(
+                    JSON.stringify({ version: '0.2.0', platforms: { 'linux-x86_64': { signature: sig, url: `${GH}a` } } }),
+                )
+            if (o.hang)
+                return new Response(
+                    new ReadableStream<Uint8Array>({
+                        start(c) {
+                            c.enqueue(new Uint8Array([1]))
+                            init?.signal?.addEventListener('abort', () => c.error(new Error('aborted')))
+                        },
+                    }),
+                )
+            return new Response(new Blob([new Uint8Array(body).buffer as ArrayBuffer]))
+        }) as unknown as typeof fetch,
+    }
+    return { dir, dest, rd, fetched }
+}
+
+test('getUpdateStatus on a release build answers from the manifest', async () => {
+    const w = releaseWorld()
+    const s = await getUpdateStatus({ origin: REL, release: w.rd })
+    expect(s).toMatchObject({ available: true, behind: 0, release: { current: '0.1.0', latest: '0.2.0' } })
+})
+
+test('startUpdate on a copy that cannot update itself ends in error before any download', async () => {
+    const w = releaseWorld()
+    const p = await startUpdate({}, { origin: REL, release: { ...w.rd, env: {} } })
+    expect(p).toEqual({ phase: 'error', message: "this copy can't update itself" })
+    expect(w.fetched).toEqual([])
+})
+
+test('startUpdate on a release build downloads, verifies and reaches ready', async () => {
+    const w = releaseWorld()
+    await startUpdate({}, { origin: REL, release: w.rd })
+    for (let i = 0; i < 400 && getUpdateProgress().phase !== 'ready'; i++) await Bun.sleep(10)
+    expect(getUpdateProgress().phase).toBe('ready')
+    expect(w.fetched).toEqual([LATEST, `${GH}a`])
+    expect(readdirSync(w.dir).some(n => n.startsWith('Bismuth.AppImage.new-'))).toBe(true)
+})
+
+test('a bad signature ends in error and the app file is untouched', async () => {
+    const w = releaseWorld({ wrongSig: true })
+    await startUpdate({}, { origin: REL, release: w.rd })
+    for (let i = 0; i < 400 && getUpdateProgress().phase === 'downloading'; i++) await Bun.sleep(10)
+    expect(getUpdateProgress().phase).toBe('error')
+    expect(readdirSync(w.dir).sort()).toEqual(['Bismuth.AppImage', 'tmp'])
+})
+
+test('cancel during a release download aborts it and leaves no partial file', async () => {
+    const w = releaseWorld({ hang: true })
+    await startUpdate({}, { origin: REL, release: w.rd })
+    while (!w.fetched.includes(`${GH}a`)) await Bun.sleep(5)
+    const p = await cancelUpdate()
+    expect(p.phase).toBe('cancelled')
+    expect(readdirSync(join(w.dir, 'tmp'))).toEqual([])
+})
+
+test('up to date and offline end the run without a download', async () => {
+    const w = releaseWorld()
+    await startUpdate({}, { origin: { ...REL, version: '0.2.0' }, release: w.rd })
+    expect(getUpdateProgress()).toEqual({ phase: 'idle', message: 'already up to date' })
+    clearManifestCache()
+    const off = await startUpdate({}, {
+        origin: REL,
+        release: { ...w.rd, fetch: (async () => { throw new Error('down') }) as unknown as typeof fetch },
+    })
+    expect(off).toEqual({ phase: 'error', message: "couldn't reach GitHub to check for updates" })
+})
+
+test('cancel from installing on answers with the state unchanged and the run goes on', async () => {
+    const w = releaseWorld()
+    let release!: () => void
+    const gate = new Promise<void>(r => (release = r))
+    // macOS branch, held inside `tar` so the phase is `installing` for as long as the gate is shut
+    mkdirSync(join(w.dir, 'Applications'), { recursive: true })
+    const rd: ReleaseDeps = {
+        ...w.rd,
+        platform: 'darwin',
+        arch: 'arm64',
+        env: { BISMUTH_APP_PATH: join(w.dir, 'Applications', 'Bismuth.app'), BISMUTH_APP_PID: '' },
+        run: async () => {
+            await gate
+            return { code: 1, stdout: '', stderr: '' }
+        },
+    }
+    const orig = rd.fetch!
+    rd.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const r = await orig(input, init)
+        if (String(input) !== LATEST) return r
+        const m = await r.json()
+        m.platforms['darwin-aarch64'] = m.platforms['linux-x86_64']
+        return new Response(JSON.stringify(m))
+    }) as unknown as typeof fetch
+    await startUpdate({}, { origin: REL, release: rd })
+    for (let i = 0; i < 400 && getUpdateProgress().phase !== 'installing'; i++) await Bun.sleep(5)
+    const during = getUpdateProgress()
+    expect(during.phase).toBe('installing')
+    expect(await cancelUpdate()).toBe(during)
+    expect(getUpdateProgress()).toBe(during)
+    release()
+    for (let i = 0; i < 400 && getUpdateProgress().phase === 'installing'; i++) await Bun.sleep(5)
+    expect(getUpdateProgress().phase).toBe('error') // the fake tar failed; it was not cancelled
 })

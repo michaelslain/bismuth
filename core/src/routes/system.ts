@@ -100,8 +100,10 @@ export default function systemRoutes(
         // Git-based self-update (core/src/selfUpdate.ts). Auto-detects when the source build is
         // behind origin/main; apply pulls + rebuilds + relaunches. System actions (not vault
         // mutations), so READ routes. Apply returns immediately; the build runs in background.
-        'GET /update/status': async (_, __) => {
-            return ok(await getUpdateStatus())
+        // `?fresh=1` skips a release build's 30-minute manifest cache.
+        'GET /update/status': async req => {
+            const fresh = new URL(req.url).searchParams.get('fresh') === '1'
+            return ok(await getUpdateStatus({ fresh }))
         },
 
         // `{ reset: true }` moves the clone's branch (its old HEAD kept on a backup branch), so
