@@ -284,8 +284,8 @@ test('DEFAULTS.keybindings materializes every catalog combo', () => {
 
 // --- Task 2: the 25 new rebindable-keys ids, on top of the original 24. ---
 
-test('KEYBINDING_CATALOG has exactly 61 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + 2 math-field)', () => {
-    expect(KEYBINDING_CATALOG.length).toBe(61)
+test('KEYBINDING_CATALOG has exactly 62 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + 2 math-field + flashcard-again)', () => {
+    expect(KEYBINDING_CATALOG.length).toBe(62)
 })
 
 test('every KEYBINDING_CATALOG id is unique', () => {
@@ -334,7 +334,7 @@ test('every KEYBINDING_CATALOG default is syntactically parseable', () => {
     }
 })
 
-test('the 25 new ids are present with their exact specified defaults', () => {
+test('the 26 new ids are present with their exact specified defaults', () => {
     const kb = objectFields(SETTINGS_SCHEMA.keybindings)
     const expected: Record<string, string> = {
         'open-completion': 'Ctrl+Space, Alt+Space, Mod+Shift+Space',
@@ -350,6 +350,7 @@ test('the 25 new ids are present with their exact specified defaults', () => {
         'undo-delete': 'Mod+Z',
         'delete-selection': 'Delete, Backspace, Mod+Delete, Mod+Backspace',
         'flashcard-flip': 'Space',
+        'flashcard-again': '0, `',
         'flashcard-hard': '1',
         'flashcard-good': '2',
         'flashcard-easy': '3',
@@ -363,7 +364,7 @@ test('the 25 new ids are present with their exact specified defaults', () => {
         'ui-dismiss': 'Escape',
         'ui-confirm': 'Enter',
     }
-    expect(Object.keys(expected).length).toBe(25)
+    expect(Object.keys(expected).length).toBe(26)
     for (const [id, combo] of Object.entries(expected)) {
         expect(kb[id]).toBeDefined()
         expect(kb[id].default).toBe(combo)
@@ -399,6 +400,7 @@ test('new keybinding defaults collide only where the plan says they deliberately
         'undo-delete': ['file tree'],
         'delete-selection': ['file tree'],
         'flashcard-flip': ['flashcards view'],
+        'flashcard-again': ['flashcards view'],
         'flashcard-hard': ['flashcards view'],
         'flashcard-good': ['flashcards view'],
         'flashcard-easy': ['flashcards view'],

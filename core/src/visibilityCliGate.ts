@@ -320,6 +320,10 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
     // Group-level: `folder-visibility` has no subcommands, so it is classified by `commandTier`'s
     // first-token fallthrough (it is in no allow set) and pinned here for the reader.
     'folder-visibility': 'refuse-when-restricted',
+    // Reads one package file and writes bases and attachments, printing no note content; the
+    // command itself refuses a denied --into, base, attachments folder or in-vault source. Its
+    // sibling `import obsidian` stays in the refuse tier.
+    'import anki': 'path-scoped',
 }
 
 /**

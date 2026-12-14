@@ -25,6 +25,7 @@ export interface CommandHandlers {
     openLinkProblems?: () => void | Promise<void>
     newSpreadsheet: () => void
     newDrawing: () => void | Promise<void>
+    importAnki: () => void
     // The "+" create chooser. Receives the triggering click (when run from a toolbar
     // button) so the menu can anchor under that button; falls back to a fixed spot
     // when invoked without an event (e.g. from the command palette).
@@ -176,6 +177,7 @@ export function bindCommands(
         'new-drawing': h.newDrawing,
         'new-chat': h.newChat,
         'quick-ask': h.quickAsk,
+        'import-anki': h.importAnki,
         export: h.exportActive,
         'archive-tasks': h.archiveTasks,
         'archive-all-tasks': h.archiveAllTasks,

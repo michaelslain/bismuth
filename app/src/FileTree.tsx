@@ -51,6 +51,7 @@ import { matchesKeybinding } from './keybindings'
 import Collapsible from './ui/Collapsible'
 import VisibilityBadge from './VisibilityBadge'
 import { EditableLabel } from './ui/EditableLabel'
+import { isAnkiPackage, type AnkiSource } from './ankiImportModel'
 import { planTreeUploads, dropFolderFromAttrs } from './fileTreeDrop'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
 import { claimNativeDrop } from './nativeDropRouting'
@@ -121,6 +122,8 @@ function folderAt(x: number, y: number): string | null {
 
 export function FileTree(props: {
     onOpen: (path: string) => void
+    /** An Anki package dropped on a folder ('' = the vault root): it is imported, never copied in. */
+    onImportAnki?: (drop: { source: AnkiSource; into: string }) => void
     activeFile?: string | null
     // Sidebar rows drag through App's shared pointer-drag controller (dnd/viewDrag) — native HTML5
     // drag doesn't fire from synthetic/WKWebView pointers, which silently no-op'd every move (Row 73).
@@ -1147,20 +1150,43 @@ export function FileTree(props: {
 
     /** Browser build: dropped `File`s carry only a basename (never a real filesystem path), so
      *  bytes come from `File.arrayBuffer()`. */
-    const uploadDroppedFiles = (targetDir: string, files: File[]) =>
-        uploadDroppedEntries(
+    const onlyOneDeck = (names: string[]) => {
+        if (names.filter(isAnkiPackage).length > 1)
+            pushToast('Anki decks import one at a time, so only the first was opened')
+    }
+    const uploadDroppedFiles = (targetDir: string, files: File[]) => {
+        const deck = files.find(f => isAnkiPackage(f.name))
+        if (deck)
+            props.onImportAnki?.({
+                source: { name: deck.name, bytes: () => deck.arrayBuffer() },
+                into: targetDir,
+            })
+        onlyOneDeck(files.map(f => f.name))
+        const rest = files.filter(f => !isAnkiPackage(f.name))
+        if (!rest.length) return
+        return uploadDroppedEntries(
             targetDir,
-            files.map(f => ({
+            rest.map(f => ({
                 name: f.name,
                 readBytes: () => f.arrayBuffer(),
             })),
         )
+    }
 
     /** Tauri native drag: `paths` are REAL absolute on-disk paths (nativeDrop.ts), read via the fs
      *  plugin the same way Editor.tsx's `embedNativePaths` does — dynamically imported so the
      *  browser build never pulls it in. A path that fails to read is treated as skipped (folded
      *  into the toast) rather than aborting the rest of the drop. */
-    async function uploadNativePaths(targetDir: string, paths: string[]) {
+    async function uploadNativePaths(targetDir: string, dropped: string[]) {
+        const deck = dropped.find(isAnkiPackage)
+        if (deck)
+            props.onImportAnki?.({
+                source: { name: deck.split('/').pop() ?? deck, path: deck },
+                into: targetDir,
+            })
+        onlyOneDeck(dropped)
+        const paths = dropped.filter(p => !isAnkiPackage(p))
+        if (!paths.length) return
         let readFile: (p: string) => Promise<Uint8Array>
         try {
             ;({ readFile } = await import('@tauri-apps/plugin-fs'))

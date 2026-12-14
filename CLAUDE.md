@@ -239,6 +239,7 @@ They override framework habits, and most violations compile, render and pass tes
 | saving a web page as a note (**Save web page…** in the palette, `bismuth clip <url>`), the `clip` setting | `docs/vault/web-clips.md` |
 | comments in notes (`%%…%%`, `==words==%%…%%`), the margin cards, what chat turns carry of them, `bismuth comment` | `docs/editor/comments.md` |
 | importing an Obsidian vault (`bismuth import obsidian`, its report, the app's first-run Obsidian import) | `docs/guides/converting-obsidian-to-bismuth.md` |
+| importing an Anki deck (the app's import dialog, `bismuth import anki`, what each part becomes) | `docs/guides/importing-anki.md` |
 | personal mods (`.mods/<id>/`, `bismuth mod`, the mods page, writing one) | `docs/guides/mods.md` |
 | mobile | `docs/mobile/overview.md` |
 | on-disk layout | `docs/overview/storage.md` |

@@ -50,6 +50,12 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'new-drawing', label: 'New drawing', icon: 'PenTool' },
     { id: 'new-chat', label: 'New chat', icon: 'MessageSquare' },
     {
+        id: 'import-anki',
+        label: 'Import from Anki…',
+        icon: 'Layers',
+        interactive: true,
+    },
+    {
         id: 'save-web-page',
         label: 'Save web page…',
         icon: 'Globe',

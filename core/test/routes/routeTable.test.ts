@@ -104,6 +104,7 @@ const EXPECTED = [
     'POST /gcal/credentials',
     'POST /gcal/disconnect',
     'POST /gcal/sync',
+    'POST /import/anki',
     'POST /links/accept',
     'POST /links/base',
     'POST /links/ignore',

@@ -40,6 +40,7 @@ These requests fail on a device. The in-process backend throws an `EINVAL` error
 | Changing settings from the app | `POST /set-setting`, `/folder-icon`; the app reads `.settings` but cannot write it |
 | Daily notes, backup, opening another vault | `POST /daily-note`, `/backup` (there is no `git` on the device), `/open-folder` |
 | Attachments | Uploading, downloading a remote image, HEIC conversion and staging a temp file all throw |
+| Importing an Anki deck | `POST /import/anki` answers 501, and the dialog says the import needs the desktop app |
 | Shell status segments | A `run:` segment returns `shell segments are desktop-only`; `POST /status-bar/trust` is refused |
 | The daemon | The cron and process writes (`/daemon/cron/*`, `/daemon/process/*`) are refused, because the in-process path has no owner channel. Every other `/daemon/*` route has no handler, so the daemon page cannot load |
 | Transcription | `POST /transcribe` and `POST /transcribe/job` read an epub's chapters in process; for any other file `POST /transcribe` answers 503 `VISION_UNAVAILABLE`, 503 `AI_UNAVAILABLE` when it asks for `ai`, or 503 `MARKER_UNAVAILABLE` when it asks for `marker`; reading a stored transcript with `GET /transcript` works. An epub opens with `GET /epub/info`, and its chapter images load as blob URLs cut from the book's bytes. Book pages render as `missing:` placeholders, because in-process asset URLs are not served |

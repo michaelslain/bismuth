@@ -3,6 +3,8 @@
 // strip", instead of the two hand-copies the view and the modal each carried. No framework
 // imports, so it is unit-testable headlessly (flashcardsActions.test.ts).
 import { backField, type CardDir } from './flashcardsQueue'
+import { memoryColumns } from '../../../core/src/srs/memoryColumns'
+import type { ReviewResponse } from '../../../core/src/srs/types'
 
 export type ScheduleColumns = { due: string; ease: string; interval: string }
 
@@ -20,14 +22,28 @@ export function scheduleColumns(
     }
 }
 
-/** Every column a "reset progress" strips — the forward triple, plus its `*Back` companions on a
+/** The grades a scheduler offers, in the order the review row draws them: `again` only exists under
+ *  FSRS, where it means the answer was forgotten. */
+export function gradesFor(scheduler: 'sm2' | 'fsrs'): ReviewResponse[] {
+    return scheduler === 'fsrs'
+        ? ['again', 'hard', 'good', 'easy']
+        : ['hard', 'good', 'easy']
+}
+
+/** Every column a "reset progress" strips: a direction's SM-2 triple and the three columns FSRS keeps
+ *  beside it (stability, difficulty, the review log), and the same for the `*Back` companions on a
  *  bidirectional deck. */
 export function resetKeys(
     base: ScheduleColumns,
     bidirectional: boolean,
 ): string[] {
-    const fwd = [base.due, base.ease, base.interval]
-    return bidirectional ? [...fwd, ...fwd.map(backField)] : fwd
+    const direction = (c: ScheduleColumns) => {
+        const m = memoryColumns(c.due)
+        return [c.due, c.ease, c.interval, m.stability, m.difficulty, m.reviews]
+    }
+    return bidirectional
+        ? [...direction(base), ...direction(scheduleColumns('rev', base))]
+        : direction(base)
 }
 
 /** A copy of `note` without the named columns; front/back and every other field survive. */

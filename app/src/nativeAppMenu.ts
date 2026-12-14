@@ -16,6 +16,7 @@ export interface AppMenuActions {
     newNote: () => void
     newFolder: () => void
     newBase: () => void
+    importAnki: () => void
     exportActive: () => void
     openSettings: () => void
     openSearch: () => void
@@ -80,6 +81,7 @@ export async function installAppMenu(
                 await item('New folder', a.newFolder),
                 await item('New base', a.newBase),
                 await sep(),
+                await item('Import from Anki…', a.importAnki),
                 await item('Export…', a.exportActive, keys.exportActive),
             ],
         })

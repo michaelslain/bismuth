@@ -46,7 +46,6 @@ import { switcherMatchNodeIds } from './palette/switcherMatches'
 import { TemplatePalette } from './palette/TemplatePalette'
 import { keybindingForCommand } from './commandKeybindings'
 import { bindCommands, resolveButtonCommands, type GraphMode } from './commands'
-import { BASE_VIEW_KINDS } from './baseViews'
 import { settings, setSettings, settingsHydrated } from './settings'
 import { MODS_TAB } from '../../core/src/mods/types'
 import { bootMods } from './mods/bootMods'
@@ -79,6 +78,9 @@ import { DaemonSetupModal } from './daemon/DaemonSetupModal'
 import { BismuthInstallModal } from './BismuthInstallModal'
 import FreeAgentSetupModal from './chat/FreeAgentSetupModal'
 import { GcalConnectModal } from './GcalConnectModal'
+import { createMenuItems } from './createMenu'
+import AnkiImportModal from './AnkiImportModal'
+import type { AnkiSource } from './ankiImportModel'
 import StatusTrustDialog from './shell/StatusTrustDialog'
 import { EditDictionaryModal } from './EditDictionaryModal'
 import SaveWebPage from './clip/SaveWebPage'
@@ -1367,6 +1369,13 @@ export default function App() {
                 pushFailureToast(`couldn't approve command: ${serverErrorText(e)}`, e),
             )
     }
+    // The command opens the dialog empty; an Anki package dropped on the file tree opens it with that
+    // file and the folder it was dropped on.
+    const [ankiDrop, setAnkiDrop] = createSignal<{ source: AnkiSource; into: string } | null>(null)
+    const importAnki = (drop: { source: AnkiSource; into: string } | null = null) => {
+        setAnkiDrop(drop)
+        openModal('import-anki')
+    }
     const gcalConnectOpen = () => modal() === 'gcal-connect'
     const openGcalConnect = () => openModal('gcal-connect')
     // "Sync Google Calendar" command — two-way sync with the configured base.
@@ -1407,52 +1416,13 @@ export default function App() {
     // covers palette/no-event invocations.
     const openCreateMenu = (e?: MouseEvent) => {
         const map = commands()
-        const items: MenuItem[] = []
-        const pushCmd = (id: string) => {
-            const c = map.get(id)
-            if (c)
-                items.push({
-                    label: c.label,
-                    icon: c.icon,
-                    onSelect: () => c.action(),
-                })
-        }
-        pushCmd('new-note')
-        pushCmd('new-folder')
-        // "New base" expands to a submenu — one entry per Bases view kind — each seeding a
-        // base with that view via the same bismuth-new → FileTree.doCreate path.
-        items.push({
-            label: 'New base',
-            icon: 'Database',
-            submenu: BASE_VIEW_KINDS.map(v => ({
-                label: v.label,
-                icon: v.icon,
-                onSelect: () =>
-                    window.dispatchEvent(
-                        new CustomEvent('bismuth-new', {
-                            detail: { kind: 'base', view: v.view },
-                        }),
-                    ),
-            })),
+        const items = createMenuItems({
+            command: id => map.get(id),
+            // seeds a base with that layout via the same bismuth-new → FileTree.doCreate path
+            newBase: view =>
+                window.dispatchEvent(new CustomEvent('bismuth-new', { detail: { kind: 'base', view } })),
+            dailyNoteIds: (settings.dailyNotes ?? []).map(dn => dn.id),
         })
-        pushCmd('new-spreadsheet')
-        pushCmd('new-drawing')
-        pushCmd('new-chat')
-        const hadStatic = items.length > 0
-        // Separator before the FIRST daily note that actually resolves (not the first
-        // config — some may not bind, e.g. a config with a blank id is skipped).
-        let hadDaily = false
-        for (const dn of settings.dailyNotes ?? []) {
-            const c = map.get(`daily-note:${dn.id}`)
-            if (!c) continue
-            items.push({
-                label: c.label,
-                icon: c.icon,
-                separatorBefore: hadStatic && !hadDaily,
-                onSelect: () => c.action(),
-            })
-            hadDaily = true
-        }
         const rect = (
             e?.currentTarget as HTMLElement | null
         )?.getBoundingClientRect()
@@ -1596,6 +1566,7 @@ export default function App() {
                 openLinkProblems,
                 newSpreadsheet,
                 newDrawing,
+                importAnki: () => importAnki(),
                 openCreateMenu,
                 createMenuOpen: () => createMenu() !== null,
                 openGraph,
@@ -1681,6 +1652,7 @@ export default function App() {
                 newNote,
                 newFolder,
                 newBase,
+                importAnki: () => importAnki(),
                 exportActive,
                 openSettings,
                 openSearch,
@@ -3272,6 +3244,7 @@ export default function App() {
                     tree={
                         <FileTree
                             onOpen={openFile}
+                            onImportAnki={importAnki}
                             activeFile={focusedContent()}
                             startItemDrag={startItemDrag}
                             dropHighlight={sidebarDropHighlight}
@@ -3663,6 +3636,14 @@ export default function App() {
                     <Show when={gcalConnectOpen()}>
                         <GcalConnectModal
                             onClose={() => closeModal('gcal-connect')}
+                        />
+                    </Show>
+                    <Show when={modal() === 'import-anki'}>
+                        <AnkiImportModal
+                            initialSource={ankiDrop()?.source}
+                            initialFolder={ankiDrop()?.into}
+                            onClose={() => closeModal('import-anki')}
+                            onImported={r => openFile(r.decks[0].path)}
                         />
                     </Show>
                     <Show when={modal() === 'status-trust'}>

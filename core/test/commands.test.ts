@@ -134,6 +134,7 @@ describe('interactive commands', () => {
         'bismuth-install',
         'free-agent-setup',
         'gcal-connect',
+        'import-anki',
         'add-comment',
     ]
 

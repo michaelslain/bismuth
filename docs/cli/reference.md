@@ -273,8 +273,8 @@ Lists and reviews flashcards. Syntax, scheduling and the `flashcards` tag requir
 | `card decks` | none | Lists decks with total and due counts. | no |
 | `card due` | `[--deck <name>]` | Lists cards due today, optionally for one deck. | no |
 | `card note` | `<path>` | Lists the cards in one note regardless of due date. | no |
-| `card review` | `<id> <response>` | Reviews a markdown card. `<id>` is `notePath::cardIndex::subIndex`; `<response>` is `hard`, `good` or `easy`. | no |
-| `card review` | `--file <base> --index <n> --response <hard\|good\|easy> [--dueField <c> --easeField <c> --intervalField <c>]` | Reviews a base row and rewrites its scheduling columns. | no |
+| `card review` | `<id> <response>` | Reviews a markdown card. `<id>` is `notePath::cardIndex::subIndex`; `<response>` is `again`, `hard`, `good` or `easy`. | no |
+| `card review` | `--file <base> --index <n> --response <again\|hard\|good\|easy> [--dueField <c> --easeField <c> --intervalField <c>]` | Reviews a base row and rewrites its scheduling columns. | no |
 
 The row form activates when both `--file` and `--index` are present. The three field flags apply only when all three are given; otherwise the default column names are used.
 
@@ -562,11 +562,14 @@ bismuth image describe photos/board.png
 
 ## import
 
-Converts a vault from another app into a Bismuth vault copy. Headless: it needs no vault and no running server. The conversion procedure and how to handle the report are in [converting an Obsidian vault to Bismuth](../guides/converting-obsidian-to-bismuth.md).
+Brings notes and cards over from another app. `import obsidian` makes a Bismuth copy of an Obsidian vault and needs no vault of its own; `import anki` writes into the vault named by `--vault`. Neither needs a running server. The Obsidian procedure and how to handle the report are in [converting an Obsidian vault to Bismuth](../guides/converting-obsidian-to-bismuth.md).
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `import obsidian` | `<folder> [--out <dir>] [--dry-run] [--pretty]` | Copies the Obsidian vault in `<folder>` to `--out` (default `<folder>-bismuth`), applies every fixed rewrite, validates the result, writes the report and prints a JSON summary. | no |
+| `import anki` | `<file> [--into <folder>] [--dry-run] [--pretty] [--vault <dir>]` | Imports an Anki package (`.apkg` or `.colpkg`) as flashcard bases, one per deck, with schedules, review history and media. | no |
+
+### import obsidian
 
 `<folder>` is the Obsidian vault's own folder, not a `--vault`. The command never writes to it, never follows a symbolic link in it, and never copies its top-level `.obsidian/`, `.trash/` or `.git/` folders. It reads `.obsidian/` for settings and the plugin list. A copied file keeps its modified date; creation dates are the import time.
 
@@ -590,7 +593,25 @@ bismuth import obsidian ~/vaults/notes --dry-run --pretty
 bismuth import obsidian ~/vaults/notes --out ~/vaults/notes-in-bismuth
 ```
 
-An agent is refused `import` in a vault that restricts anything, because the visibility gate does not list it.
+An agent is refused `import obsidian` in a vault that restricts anything, because the visibility gate does not list it.
+
+### import anki
+
+`import anki` writes each deck under `--into` (default `Anki`) and the media its cards use into the vault's attachments folder. What each part of a deck becomes is in [importing an Anki deck](../guides/importing-anki.md). It prints:
+
+| Field | Meaning |
+|---|---|
+| `into` | The vault-relative folder the decks are in. |
+| `decks` | `{path, cards, due}` per base written; `due` counts cards due today, new cards included. |
+| `cards`, `reviews` | Totals imported. |
+| `media` | `{copied, reused, missing}`; `missing` names files the package does not hold or that cannot be read. |
+| `skipped` | Cards left out, counted by reason. |
+
+`--dry-run` prints the same JSON and writes nothing. The command refuses with exit `1`, before writing anything, when the file is missing, damaged or not an Anki package, when it holds no cards, and when a base it would write exists with different content. An agent is refused when the package, `--into`, a base it would write or the attachments folder is hidden from agents.
+
+```bash
+bismuth import anki ~/Downloads/Spanish.apkg --into Languages --vault ~/vault
+```
 
 ## install and uninstall
 

@@ -1,0 +1,2 @@
+/* AnkiImportModal.module.css — what comes with the cards and what does not, read as one block. */
+.notes { display: flex; flex-direction: column; gap: var(--sp-2); overflow-wrap: anywhere; }

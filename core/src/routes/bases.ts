@@ -11,8 +11,8 @@ import {
     applyReview,
     decksFromCards,
 } from '../srs/cards'
-import { applyReviewToRow } from '../srs/reviewRow'
-import type { ReviewResponse } from '../srs/types'
+import { applyReviewToRow, scheduleFieldsFrom } from '../srs/reviewRow'
+import { isReviewResponse, type ReviewResponse } from '../srs/types'
 import type { Row, SourceSpec } from '../bases/types'
 import { isDeniedPath, type DenyEntry } from '../visibility'
 import { aiDenyEntries } from '../linkFix/rows'
@@ -252,6 +252,12 @@ export function basesMutatingRoutes(
                     easeField?: string
                     intervalField?: string
                 }
+                if (!isReviewResponse(body.response))
+                    throw new AppError(
+                        'EINVAL',
+                        'response must be one of again | hard | good | easy',
+                        400,
+                    )
                 // Row-based review (flashcard base): advance scheduling columns on the row.
                 if (body.file != null && body.index != null) {
                     const text = await readNote(cfg.vault, body.file)
@@ -267,14 +273,7 @@ export function basesMutatingRoutes(
                             `row not found: ${body.file}#${body.index}`,
                             400,
                         )
-                    const fields =
-                        body.dueField && body.easeField && body.intervalField
-                            ? {
-                                  due: body.dueField,
-                                  ease: body.easeField,
-                                  interval: body.intervalField,
-                              }
-                            : undefined
+                    const fields = scheduleFieldsFrom(body)
                     const note = applyReviewToRow(
                         row.note,
                         body.response,

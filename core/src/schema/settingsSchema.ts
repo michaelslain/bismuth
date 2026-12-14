@@ -907,6 +907,18 @@ export const SETTINGS_SCHEMA: Schema = {
         },
     }),
     srs: object({
+        scheduler: {
+            type: enumType(['sm2', 'fsrs']),
+            default: 'sm2',
+            doc: "How flashcard reviews are scheduled: 'sm2' grows a card's interval by its ease; 'fsrs' models how well each card is remembered and adds an 'again' grade for a forgotten one.",
+        },
+        desiredRetention: {
+            type: 'number',
+            default: 0.9,
+            min: 0.7,
+            max: 0.97,
+            doc: 'FSRS only: the chance of recall a card comes back at. Higher means shorter intervals and more reviews.',
+        },
         baseEase: {
             type: 'number',
             default: 250,

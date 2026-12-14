@@ -123,12 +123,35 @@ test('emptySession is a fresh zeroed session', () => {
     expect(emptySession()).toEqual({
         cram: false,
         pos: 0,
+        again: 0,
         good: 0,
         hard: 0,
         easy: 0,
         retired: [],
         shuffle: null,
     })
+})
+
+test('a session saved without an again count loads as 0, and one with it keeps it', () => {
+    saveSession('deck-legacy.md', {
+        cram: false,
+        pos: 1,
+        good: 2,
+        hard: 1,
+        easy: 0,
+        retired: [],
+    })
+    expect(loadSession('deck-legacy.md').again).toBe(0)
+    saveSession('deck-again.md', {
+        cram: false,
+        pos: 1,
+        again: 3,
+        good: 2,
+        hard: 1,
+        easy: 0,
+        retired: [],
+    })
+    expect(loadSession('deck-again.md').again).toBe(3)
 })
 
 test('loadSession returns a fresh session for an unseen or undefined key', () => {
@@ -149,7 +172,7 @@ test('saveSession then loadSession resumes the exact position and tally', () => 
     saveSession(key, mid)
     // A remount reads it back — the user returns to card 4 (pos 3) with their tally
     // and cram-mastered pool intact.
-    expect(loadSession(key)).toEqual(mid)
+    expect(loadSession(key)).toEqual({ ...mid, again: 0 })
 })
 
 test("loadSession returns a COPY so signal writes don't mutate the stored record", () => {
@@ -316,7 +339,7 @@ test('session persistence is unchanged (SessionState carries no frozen total)', 
     }
     saveSession(key, mid)
     const restored = loadSession(key)
-    expect(restored).toEqual(mid)
+    expect(restored).toEqual({ ...mid, again: 0 })
     // Re-anchoring on remount reconstructs the original due total from restored state:
     // 2 graded + (say) 2 still queued == 4 due at session start.
     expect(

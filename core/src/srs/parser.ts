@@ -1,5 +1,5 @@
 import type { ParsedCard, SchedulingInfo } from './types'
-import { parseScheduling, SR_COMMENT_RE } from './scheduler'
+import { parseScheduling, SR_COMMENT_RE, stripScheduling } from './scheduler'
 
 export const BASE_TAG = 'flashcards'
 export const CLOZE_RE = /==[^=]+==|\{\{[^}]+\}\}|\*\*[^*]+\*\*/g
@@ -36,12 +36,11 @@ function splitBlocks(body: string): { lines: string[]; start: number }[] {
     return blocks
 }
 
-/** Pull a trailing SR comment off a single line. Returns the cleaned line + comment text (or null). */
+/** Pull the SR comment (and the FSRS one beside it) off a single line. Returns the cleaned line
+ *  + the line itself as the text the schedule is read from (or null with no SR comment). */
 function splitInlineSr(line: string): { clean: string; sr: string | null } {
-    const m = line.match(SR_COMMENT_RE)
-    if (!m) return { clean: line, sr: null }
-    const clean = line.slice(0, m.index).trimEnd()
-    return { clean, sr: m[0] }
+    if (!SR_COMMENT_RE.test(line)) return { clean: line, sr: null }
+    return { clean: stripScheduling(line), sr: line }
 }
 
 function countCloze(text: string): number {

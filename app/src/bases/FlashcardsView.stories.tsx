@@ -7,6 +7,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { spyApi } from './_apiSpy'
+import { fakeAudioPlayback, silentWav, wasStopped } from './_silentWav'
 import { toasts, ToastHost } from '../ui/ToastHost'
 import { dismissToast } from '../ui/toastStore'
 import type { BaseConfig, Row } from '../../../core/src/bases/types'
@@ -15,6 +16,9 @@ import { buildQueue, saveSession, shuffleQueue } from './flashcardsQueue'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
 import { settings, setSettings } from '../settings'
 import { TabScopeContext } from '../ui/tabScopeContext'
+import Text from '../ui/Text'
+import { api } from '../api'
+import type { ViewBarSlots } from '../ui/ViewBar'
 
 const meta = {
     title: 'Bases/FlashcardsView',
@@ -1101,5 +1105,362 @@ export const Shuffled: Story = {
                 canvasElement.querySelector('[data-face="front"]')?.textContent,
             ).toContain(expected),
         )
+    },
+}
+
+// ── FSRS: the fourth grade, the tally, sounds, and a reset that clears what FSRS remembers ────
+
+/** FSRS on for one story; the returned function puts the setting back. */
+function fsrsOn(): () => void {
+    const prev = settings.srs.scheduler
+    setSettings('srs', 'scheduler', 'fsrs')
+    return () => setSettings('srs', 'scheduler', prev)
+}
+
+/** The tally as a person reads it: `innerText` leaves out what the bar's short/long swap hides. */
+function tallyText(canvasElement: HTMLElement): string {
+    const el = canvasElement.querySelector('[data-testid="fc-tally"]') as HTMLElement
+    return (el?.innerText ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** A deck pane with the tally the host's view bar would show above it (this story has no host bar):
+ *  the very slot `flashcardsSlots` builds, fed by the view's own `onBarSlots`. */
+function TalliedDeck(props: { path: string; rows: Row[]; cfg?: BaseConfig }) {
+    const [slots, setSlots] = createSignal<ViewBarSlots>()
+    return (
+        <div>
+            <div style={{ height: '28px', padding: '6px 18px' }}>{slots()?.readouts}</div>
+            <Pane w="1100px">
+                <FlashcardsView
+                    rows={props.rows}
+                    config={props.cfg ?? config}
+                    basePath={props.path}
+                    onReviewed={() => void reviewed.n++}
+                    onBarSlots={setSlots}
+                />
+            </Pane>
+        </div>
+    )
+}
+
+const buttonNames = (canvasElement: HTMLElement) =>
+    [...canvasElement.querySelectorAll<HTMLElement>('[class*="grade-row"] button')].map(
+        b => b.textContent?.trim(),
+    )
+const keyCaps = (canvasElement: HTMLElement) =>
+    [...canvasElement.querySelectorAll<HTMLElement>('[class*="grade-row"] [data-kbd]')].map(
+        k => k.textContent?.trim(),
+    )
+
+const FSRS_PATH = 'stories/flashcards-fsrs-demo.md'
+let fsrsSpy: ReturnType<typeof spyApi> | undefined
+
+const fsrsBeforeEach = (path: string) => () => {
+    reviewed.n = 0
+    saveSession(path, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+    const off = fsrsOn()
+    fsrsSpy = spyApi(['reviewCardRow'])
+    return () => {
+        off()
+        fsrsSpy!.restore()
+    }
+}
+
+/** FSRS: four grades, again first, keys 0 1 2 3 under them. Ends with the answer showing and the
+ *  again / hard / good / easy row on screen. */
+export const FsrsRevealed: Story = {
+    beforeEach: fsrsBeforeEach(FSRS_PATH),
+    render: () => <TalliedDeck path={FSRS_PATH} rows={DECK} />,
+    play: async ({ canvasElement }) => {
+        const card = () => canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        await waitFor(() => expect(card()).not.toBeNull())
+        await expect(tallyText(canvasElement)).toBe('again 0 hard 0 good 0 easy 0')
+        await userEvent.click(card())
+        await waitFor(() =>
+            expect(buttonNames(canvasElement)).toEqual(['again', 'hard', 'good', 'easy']),
+        )
+        await expect(keyCaps(canvasElement)).toEqual(['0', '1', '2', '3'])
+        // One baseline for the four words.
+        const tops = [
+            ...canvasElement.querySelectorAll<HTMLElement>('[class*="grade-row"] button'),
+        ].map(b => Math.round(b.getBoundingClientRect().top))
+        await expect(new Set(tops).size).toBe(1)
+    },
+}
+
+const FSRS_KEYS_PATH = 'stories/flashcards-fsrs-keys-demo.md'
+
+/** FSRS graded by keyboard: click the card, press 0 / 1 / 2 / 3, watch the tally above. Switching
+ *  the scheduler back to SM-2 mid-session drops the button and the key but keeps the count already
+ *  made. */
+export const FsrsGradedByKeyboard: Story = {
+    beforeEach: fsrsBeforeEach(FSRS_KEYS_PATH),
+    render: () => <TalliedDeck path={FSRS_KEYS_PATH} rows={DECK} />,
+    play: async ({ canvasElement }) => {
+        const card = () => canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        await waitFor(() => expect(card()).not.toBeNull())
+        await userEvent.click(card())
+        await waitFor(() => expect(buttonNames(canvasElement)).toHaveLength(4))
+
+        await userEvent.keyboard('0')
+        await waitFor(() => expect(tallyText(canvasElement)).toBe('again 1 hard 0 good 0 easy 0'))
+
+        // The scheduler switched under the running session: the row and the key follow with no
+        // remount, and the count already made stays.
+        await userEvent.click(card())
+        await waitFor(() => expect(buttonNames(canvasElement)).toHaveLength(4))
+        setSettings('srs', 'scheduler', 'sm2')
+        await waitFor(() => expect(buttonNames(canvasElement)).toEqual(['hard', 'good', 'easy']))
+        await userEvent.keyboard('0')
+        await new Promise(resolve => setTimeout(resolve, 200))
+        await expect(buttonNames(canvasElement)).toHaveLength(3) // `0` did nothing: still revealed
+        await expect(tallyText(canvasElement)).toContain('again 1')
+        setSettings('srs', 'scheduler', 'fsrs')
+        await waitFor(() => expect(buttonNames(canvasElement)).toHaveLength(4))
+
+        await userEvent.keyboard('1')
+        await waitFor(() => expect(tallyText(canvasElement)).toBe('again 1 hard 1 good 0 easy 0'))
+        await userEvent.click(card())
+        await userEvent.click(await within(canvasElement).findByRole('button', { name: 'good' }))
+        await waitFor(() => expect(tallyText(canvasElement)).toBe('again 1 hard 1 good 1 easy 0'))
+        await expect(fsrsSpy!.named('reviewCardRow').map(c => c.args[2])).toEqual([
+            'again',
+            'hard',
+            'good',
+        ])
+    },
+}
+
+const FSRS_CRAM_PATH = 'stories/flashcards-fsrs-cram-demo.md'
+
+/** FSRS in cram: `again` leaves the card in the pool like hard, so four agains never finish the
+ *  session; only easy retires a card. Nothing is written. */
+export const FsrsCram: Story = {
+    beforeEach: () => {
+        reviewed.n = 0
+        saveSession(FSRS_CRAM_PATH, { cram: true, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+        const off = fsrsOn()
+        fsrsSpy = spyApi(['reviewCardRow'])
+        return () => {
+            off()
+            fsrsSpy!.restore()
+        }
+    },
+    render: () => <TalliedDeck path={FSRS_CRAM_PATH} rows={DECK} />,
+    play: async ({ canvasElement }) => {
+        const card = () => canvasElement.querySelector('[data-flip-card]') as HTMLElement | null
+        const front = () => canvasElement.querySelector('[data-face="front"]')?.textContent ?? ''
+        await waitFor(() => expect(card()).not.toBeNull())
+        for (let i = 0; i < 4; i++) {
+            await userEvent.click(card()!)
+            await userEvent.keyboard('0')
+            await waitFor(() => expect(tallyText(canvasElement)).toContain(`again ${i + 1}`))
+        }
+        // Four cards, four agains: every card is still in the pool.
+        await expect(card()).not.toBeNull()
+        const seen = new Set<string>()
+        for (let i = 0; i < 4; i++) {
+            seen.add(front())
+            await userEvent.click(card()!)
+            await userEvent.keyboard('3')
+            await waitFor(() => expect(tallyText(canvasElement)).toContain(`easy ${i + 1}`))
+        }
+        await expect(seen.size).toBe(4)
+        await waitFor(() => expect(card()).toBeNull()) // all four easy: cram complete
+        await expect(fsrsSpy!.named('reviewCardRow')).toHaveLength(0)
+    },
+}
+
+// ── Sounds ────────────────────────────────────────────────────────────────────────────────────
+
+const SOUND_URLS: Record<string, string> = {
+    'q.wav': silentWav(600),
+    'a.wav': silentWav(600),
+    'bad.mp3': 'data:audio/mpeg;base64,AAAA',
+}
+const SOUND_DECK: Row[] = [
+    cardRow('sound-3', { front: 'no sound here', back: 'none either', due: today }),
+    cardRow('sound-1', { front: 'bonjour ![[q.wav]]', back: 'hello ![[a.wav]]', due: today }),
+    cardRow('sound-2', { front: 'plain front ![[q.wav]]', back: 'plain back', due: today }),
+]
+const BROKEN_DECK: Row[] = [
+    cardRow('sound-4', { front: 'broken ![[bad.mp3]]', back: 'file', due: today }),
+]
+const SOUND_PATH = 'stories/flashcards-sound-demo.md'
+const BROKEN_PATH = 'stories/flashcards-sound-broken-demo.md'
+const played: HTMLMediaElement[] = []
+
+const soundBeforeEach = (path: string) => () => {
+    played.length = 0
+    saveSession(path, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+    const realUrl = api.assetUrl
+    api.assetUrl = (t: string) => SOUND_URLS[t] ?? realUrl(t)
+    const restoreAudio = fakeAudioPlayback(played)
+    const spy = spyApi(['reviewCardRow'])
+    return () => {
+        api.assetUrl = realUrl
+        restoreAudio()
+        spy.restore()
+    }
+}
+const soundRender = (rows: Row[], path: string) => () => (
+    <>
+        <ToastHost />
+        <Pane w="1100px">
+            <FlashcardsView rows={rows} config={config} basePath={path} onReviewed={() => {}} />
+        </Pane>
+    </>
+)
+
+/** Cards with sound: the play button is the first of the card's own actions, plays the side showing
+ *  (the front's sound, then the answer's once revealed, or the front's again when the answer has
+ *  none), never flips the card, and `![[x.wav]]` never shows as text. Try it: click the play icon,
+ *  click it twice quickly, flip, grade. Ends on a card with sound, answer showing, play button visible. */
+export const WithSound: Story = {
+    beforeEach: soundBeforeEach(SOUND_PATH),
+    render: soundRender(SOUND_DECK, SOUND_PATH),
+    play: async ({ canvasElement }) => {
+        const card = () => canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        const playBtn = () =>
+            canvasElement.querySelector<HTMLElement>('[aria-label="Play this card\'s recording"]')
+        const actions = () => canvasElement.querySelector('[aria-label="Card actions"]') as HTMLElement
+        // A card with no sound has no button.
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-face="front"]')?.textContent).toContain('no sound here'),
+        )
+        await expect(playBtn()).toBeNull()
+        await userEvent.click(card())
+        await userEvent.keyboard('2')
+        await waitFor(() => expect(playBtn()).not.toBeNull())
+        // The sound is not text, and its button is the first of the card's actions, same size as the pencil.
+        await expect(canvasElement.textContent).not.toContain('![[')
+        await expect(actions().querySelector('button')).toBe(playBtn())
+        const pencil = within(canvasElement).getByLabelText('Edit this card')
+        await expect(playBtn()!.getBoundingClientRect().height).toBe(pencil.getBoundingClientRect().height)
+        await expect(playBtn()!.getBoundingClientRect().top).toBe(pencil.getBoundingClientRect().top)
+
+        // Clicking plays the front's sound and does not flip the card. While it plays the button is
+        // in its on state, and the boxes of edit, reset and delete (and the button itself) do not move.
+        const boxes = () =>
+            ["Play this card's recording", 'Edit this card', "Reset this card's progress", 'Delete this card'].map(l => {
+                const r = within(canvasElement).getByLabelText(l).getBoundingClientRect()
+                return [r.left, r.top, r.width, r.height]
+            })
+        // the card eases in to its size, so measure once it has arrived
+        await Promise.allSettled(canvasElement.getAnimations({ subtree: true }).map(a => a.finished))
+        const rest = boxes()
+        await expect(playBtn()!.getAttribute('aria-pressed')).not.toBe('true')
+        await userEvent.click(playBtn()!)
+        await waitFor(() => expect(playBtn()!.getAttribute('aria-pressed')).toBe('true'))
+        await expect(boxes()).toEqual(rest)
+        await expect(card().getAttribute('aria-pressed')).toBe('false')
+        await expect(played).toHaveLength(1)
+        await expect(played[0].src).toBe(SOUND_URLS['q.wav'])
+        // A second click restarts: a new element plays, the old one is stopped.
+        await userEvent.click(playBtn()!)
+        await expect(played).toHaveLength(2)
+        await expect(wasStopped(played[0])).toBe(true)
+        await waitFor(() => expect(playBtn()!.getAttribute('aria-pressed')).not.toBe('true'), { timeout: 3000 })
+
+        // Space on the focused button plays and does not flip.
+        playBtn()!.focus()
+        await userEvent.keyboard(' ')
+        await waitFor(() => expect(played).toHaveLength(3))
+        await expect(card().getAttribute('aria-pressed')).toBe('false')
+
+        // Flipping stops it, and the button now plays the answer's sound.
+        await userEvent.click(card())
+        await waitFor(() => expect(card().getAttribute('aria-pressed')).toBe('true'))
+        await expect(wasStopped(played[2])).toBe(true)
+        await userEvent.click(playBtn()!)
+        await waitFor(() => expect(played).toHaveLength(4))
+        await expect(played[3].src).toBe(SOUND_URLS['a.wav'])
+
+        // Grading leaves the card: the sound stops with it. Card 2's answer has none, so its button
+        // plays the front's sound again.
+        await userEvent.keyboard('2')
+        await waitFor(() => expect(canvasElement.querySelector('[data-face="front"]')?.textContent).toContain('plain front'))
+        await expect(wasStopped(played[3])).toBe(true)
+        await userEvent.click(card())
+        await userEvent.click(playBtn()!)
+        await waitFor(() => expect(played).toHaveLength(5))
+        await expect(played[4].src).toBe(SOUND_URLS['q.wav'])
+    },
+}
+
+/** A sound that will not load shows the app's failure toast and the button settles back. */
+export const SoundThatWillNotPlay: Story = {
+    beforeEach: soundBeforeEach(BROKEN_PATH),
+    render: soundRender(BROKEN_DECK, BROKEN_PATH),
+    play: async ({ canvasElement }) => {
+        const playBtn = () =>
+            canvasElement.querySelector<HTMLElement>('[aria-label="Play this card\'s recording"]')
+        await waitFor(() => expect(playBtn()).not.toBeNull())
+        await userEvent.click(playBtn()!)
+        await waitFor(() => expect(toasts().some(t => t.message.includes('Could not play bad.mp3'))).toBe(true), { timeout: 4000 })
+        await waitFor(() => expect(playBtn()!.getAttribute('aria-pressed')).not.toBe('true'))
+        toasts().forEach(t => dismissToast(t.id))
+    },
+}
+
+// ── Reset clears what FSRS remembers ──────────────────────────────────────────────────────────
+
+const RESET_PATH = 'stories/flashcards-reset-memory-demo.md'
+const MEMORY_NOTE = {
+    front: 'capital of Chile',
+    back: 'Santiago',
+    due: today,
+    ease: 250,
+    interval: 6,
+    dueStability: 9.4,
+    dueDifficulty: 4.1,
+    dueReviews: '2026-12-01:good 2026-12-07:good',
+    keep: 'a tag',
+}
+let resetSpy: ReturnType<typeof spyApi> | undefined
+let setStoredRows: (rows: Row[]) => void = () => {}
+
+/** The stored row shown beside the card: reset progress strips the SM-2 columns, FSRS's stability and
+ *  difficulty, and the review log, and nothing else. Try it: press the reset icon on the card. */
+export const ResetClearsMemory: Story = {
+    beforeEach: () => {
+        saveSession(RESET_PATH, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+        resetSpy = spyApi(['rowUpdate'], {
+            rowUpdate: (_file, _index, note) =>
+                setStoredRows([cardRow('chile', { ...(note as Record<string, unknown>) })]),
+        })
+        return resetSpy.restore
+    },
+    render: () => {
+        const [rows, setRows] = createSignal<Row[]>([cardRow('chile', { ...MEMORY_NOTE })])
+        setStoredRows = setRows
+        return (
+            <div style={{ display: 'flex', gap: '24px', 'align-items': 'flex-start' }}>
+                <Pane w="700px">
+                    <FlashcardsView
+                        rows={rows()}
+                        config={config}
+                        basePath={RESET_PATH}
+                        onReviewed={() => {}}
+                    />
+                </Pane>
+                <Text as="div" data-testid="stored-row" style={{ 'white-space': 'pre', padding: '12px' }}>
+                    {JSON.stringify(rows()[0].note, null, 2)}
+                </Text>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const stored = () => canvasElement.querySelector('[data-testid="stored-row"]')?.textContent ?? ''
+        await waitFor(() => expect(stored()).toContain('dueStability'))
+        await expect(stored()).toContain('dueReviews')
+        await userEvent.click(await within(canvasElement).findByLabelText("Reset this card's progress"))
+        await waitFor(() => expect(stored()).not.toContain('dueStability'))
+        await expect(JSON.parse(stored())).toEqual({
+            front: 'capital of Chile',
+            back: 'Santiago',
+            keep: 'a tag',
+        })
+        await expect(resetSpy!.named('rowUpdate')).toHaveLength(1)
     },
 }

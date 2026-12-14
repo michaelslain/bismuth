@@ -47,8 +47,8 @@ import {
     noteCards,
     applyReview,
 } from './srs/cards'
-import { applyReviewToRow } from './srs/reviewRow'
-import { DEFAULT_SRS } from './srs/scheduler'
+import { applyReviewToRow, scheduleFieldsFrom } from './srs/reviewRow'
+import { DEFAULT_SRS, type SrsConfig } from './srs/scheduler'
 import { buildVaultRows } from './basesData'
 import { searchVault } from './search'
 import { replaceInVault } from './replace'
@@ -68,7 +68,7 @@ import { loadSchemaSet } from './schema/namedSchemas'
 import { THEMES_DIR } from './theme/customTheme'
 import { themesFeedFromFiles } from './theme/themeFeed'
 import type { SourceSpec } from './bases/types'
-import type { ReviewResponse } from './srs/types'
+import { isReviewResponse, type ReviewResponse } from './srs/types'
 
 export interface LocalBackendConfig {
     vault: string
@@ -133,6 +133,19 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
     async function loadThemesFeed() {
         const names = await (await fa()).listDir(vault, THEMES_DIR)
         return themesFeedFromFiles(names, readOrNull)
+    }
+
+    /** The vault's own `srs` settings over the defaults; a missing or broken `.settings` is the defaults. */
+    async function srsConfig(): Promise<SrsConfig> {
+        try {
+            const merged = serializeSettingsFromText(
+                await readOrNull('.settings'),
+                [],
+            ) as { srs?: Partial<SrsConfig> }
+            return { ...DEFAULT_SRS, ...merged.srs }
+        } catch {
+            return DEFAULT_SRS
+        }
     }
 
     function notSupported(route: string): never {
@@ -475,6 +488,13 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return 'ok'
             }
             case 'POST /cards/review': {
+                if (!isReviewResponse(b.response))
+                    throw new AppError(
+                        'EINVAL',
+                        'response must be one of again | hard | good | easy',
+                        400,
+                    )
+                const srs = await srsConfig()
                 if (b.file != null && b.index != null) {
                     const text = await readOrNull(b.file)
                     if (text === null)
@@ -492,7 +512,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                         row.note,
                         b.response as ReviewResponse,
                         todayISO(),
-                        DEFAULT_SRS,
+                        srs,
+                        scheduleFieldsFrom(b),
                     )
                     await access.writeNote(
                         vault,
@@ -509,7 +530,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     b.response as ReviewResponse,
                     todayISO(),
                     b.question,
-                    DEFAULT_SRS,
+                    srs,
                 )
                 emit([])
                 return 'ok'
@@ -744,6 +765,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'POST /daemon/process/delete':
             case 'POST /daemon/logs/delete':
                 return notSupported(route)
+            case 'POST /import/anki':
+                throw new AppError('EINVAL', 'importing an anki deck needs the desktop app', 501)
 
             default:
                 throw new AppError(

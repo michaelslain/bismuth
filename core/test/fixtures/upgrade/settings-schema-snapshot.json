@@ -3066,6 +3066,13 @@
     "max": null,
     "required": false
   },
+  "keybindings.flashcard-again": {
+    "type": "keybind",
+    "default": "0, `",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings.flashcard-easy": {
     "type": "keybind",
     "default": "3",
@@ -3626,6 +3633,13 @@
     "max": 400,
     "required": false
   },
+  "srs.desiredRetention": {
+    "type": "number",
+    "default": 0.9,
+    "min": 0.7,
+    "max": 0.97,
+    "required": false
+  },
   "srs.easeStep": {
     "type": "number",
     "default": 20,
@@ -3666,6 +3680,19 @@
     "default": 130,
     "min": 50,
     "max": 250,
+    "required": false
+  },
+  "srs.scheduler": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "fsrs",
+        "sm2"
+      ]
+    },
+    "default": "sm2",
+    "min": null,
+    "max": null,
     "required": false
   },
   "statusBar": {

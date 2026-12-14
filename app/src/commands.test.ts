@@ -24,6 +24,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         openSearch: () => {},
         newSpreadsheet: () => {},
         newDrawing: () => {},
+        importAnki: () => {},
         openGraph: () => {},
         toggleGraphLocal: () => {},
         openDaemon: () => {},

@@ -2,7 +2,7 @@
    the end-of-session/empty summary and the progress meter are FlipCard, FlashcardsSummary and
    FlashcardsProgress, each with its own module; this file owns what is left.
 
-   OWNS: .flashcards-host, .count/.card-dir/.tally (+ .a/.g/.e/.tally-n — what the deck contributes
+   OWNS: .flashcards-host, .count/.card-dir/.tally (+ .r/.a/.g/.e/.tally-n — what the deck contributes
    to the HOST's view bar, see below), .stage, .grade-row, .cardwrap.
 
    DELETED, NOT MIGRATED (confirmed zero consumers): .deck-list/.deck-row/... (a standalone
@@ -31,6 +31,7 @@
    this row by the literal text "HARD"/"GOOD"/"EASY", so the DOM keeps its existing case and only the
    rendering changes. */
 .tally { display: flex; gap: var(--sp-6); font-size: var(--fs-ui); color: var(--text-muted); text-transform: lowercase; }
+.tally .r { --tally-n: var(--rose); }
 .tally .a { --tally-n: var(--violet); }
 .tally .g { --tally-n: var(--blue); }
 .tally .e { --tally-n: var(--green); }

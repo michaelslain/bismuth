@@ -8,6 +8,7 @@ import {
     applyReview,
     noteCards,
 } from '../../src/srs/cards'
+import { DEFAULT_SRS } from '../../src/srs/scheduler'
 
 async function vaultWith(files: Record<string, string>): Promise<string> {
     const dir = tempDir('bismuth-srs-')
@@ -78,6 +79,17 @@ test('applyReview appends standalone SR comment to a multi-line card', async () 
     await applyReview(vault, cards[0].id, 'easy', TODAY)
     const text = await readNote(vault, 'a.md')
     expect(text).toContain('Q\n?\nA\n<!--SR:!2026-05-31,4,270-->')
+})
+
+test('applyReview keeps text after the SR comment on a multi-line card', async () => {
+    const vault = await vaultWith({
+        'a.md': '#flashcards\n\nQ\n?\nA\n<!--SR:!2020-01-01,1,250--> ^block-id',
+    })
+    const cards = await collectCards(vault)
+    await applyReview(vault, cards[0].id, 'good', TODAY)
+    const text = await readNote(vault, 'a.md')
+    expect(text).toContain('Q\n?\nA\n<!--SR:!2026-05-30,3,250--> ^block-id')
+    expect((text.match(/<!--SR:/g) || []).length).toBe(1)
 })
 
 test('applyReview updates only the reviewed sub-card of a reversed card', async () => {
@@ -173,4 +185,46 @@ test('noteCards on a note with no card syntax returns empty', async () => {
         'prose.md': '# Heading\n\nJust some prose.',
     })
     expect(await noteCards(vault, 'prose.md')).toEqual([])
+})
+
+test('applyReview under fsrs writes and re-reads the memory pair in the comment', async () => {
+    const vault = await vaultWith({ 'm.md': '#flashcards\n\n2+2::4' })
+    const fsrs = { ...DEFAULT_SRS, scheduler: 'fsrs' as const }
+    const [card] = await dueCards(vault, TODAY)
+    await applyReview(vault, card.id, 'good', TODAY, undefined, fsrs)
+    const first = await readNote(vault, 'm.md')
+    expect(first).toContain('<!--SR:!2026-05-29,2,250--><!--FSRS:2.3065,2.1181-->')
+    await applyReview(vault, card.id, 'again', '2026-05-29', undefined, fsrs)
+    const second = await readNote(vault, 'm.md')
+    expect(second.match(/<!--SR:/g)?.length).toBe(1)
+    expect(second.match(/<!--FSRS:/g)?.length).toBe(1)
+    expect(second).toMatch(/<!--SR:!\d{4}-\d{2}-\d{2},1,250--><!--FSRS:[\d.]+,[\d.]+-->/)
+    const [again] = await collectCards(vault)
+    expect(again.question + again.answer).toBe('2+24')
+})
+
+test('the default scheduler writes no FSRS comment', async () => {
+    const vault = await vaultWith({ 'm.md': '#flashcards\n\n2+2::4' })
+    const [card] = await dueCards(vault, TODAY)
+    await applyReview(vault, card.id, 'good', TODAY)
+    expect(await readNote(vault, 'm.md')).not.toContain('FSRS')
+})
+
+test('a card an older app rewrote (FSRS comment before the SR one) reads clean and keeps its schedule', async () => {
+    const vault = await vaultWith({
+        'm.md': '#flashcards\n\nq::a <!--FSRS:8.2956,1--> <!--SR:!2026-06-16,20,250-->',
+        'n.md': '#flashcards\n\nq\n?\na\n<!--SR:!2026-05-09,8,250--><!--FSRS:8.2956,1-->',
+    })
+    const cards = await collectCards(vault)
+    expect(cards.map(c => [c.question, c.answer, c.due, c.interval])).toEqual([
+        ['q', 'a', '2026-06-16', 20],
+        ['q', 'a', '2026-05-09', 8],
+    ])
+})
+
+test('a card with a plain SR comment still parses and is due on its date', async () => {
+    const vault = await vaultWith({
+        'm.md': '#flashcards\n\nc::d <!--SR:!2026-05-27,5,250-->',
+    })
+    expect((await dueCards(vault, TODAY)).length).toBe(1)
 })

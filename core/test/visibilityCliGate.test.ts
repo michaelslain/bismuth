@@ -185,6 +185,15 @@ describe('decideCliGate', () => {
             ).allowed,
         ).toBe(false)
     })
+    test('`import anki` is path-scoped (it refuses hidden targets itself); `import obsidian` keeps the refuse tier', () => {
+        expect(commandTier(['import', 'anki', 'deck.apkg'])).toBe('path-scoped')
+        expect(decideCliGate(['import', 'anki', 'deck.apkg'], RESTRICTED).allowed).toBe(true)
+        expect(
+            decideCliGate(['import', 'anki', 'Private/secret.md'], RESTRICTED).allowed,
+        ).toBe(false)
+        expect(commandTier(['import', 'obsidian', 'folder'])).toBe('refuse-when-restricted')
+        expect(decideCliGate(['import', 'obsidian', 'folder'], RESTRICTED).allowed).toBe(false)
+    })
     test('allows `checkpoint advance`/`checkpoint ref` even when restricted — no content leaves either', () => {
         // Unlike `checkpoint diff`, these touch only a ref pointer. The daemon's own crons
         // (Feature #51 change-scoping) legitimately call these, and a restricted vault must not brick

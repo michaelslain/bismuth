@@ -273,9 +273,11 @@ function imageEmbedsToImgs(src: string): string {
         const size =
             (spec.width ? `width:${spec.width}px;` : '') +
             (spec.height ? `height:${spec.height}px;` : '')
+        // Wrapped in a span so marked reads the line as inline text: a bare `<img>` alone on a line
+        // is an HTML block, and everything after it up to a blank line skips markdown.
         return (
-            `<img class="bismuth-embed-img" src="${escapeAttr(spec.src)}" alt="${escapeAttr(spec.alt ?? '')}"` +
-            `${size ? ` style="${escapeAttr(size)}"` : ''} />`
+            `<span><img class="bismuth-embed-img" src="${escapeAttr(spec.src)}" alt="${escapeAttr(spec.alt ?? '')}"` +
+            `${size ? ` style="${escapeAttr(size)}"` : ''} /></span>`
         )
     })
 }

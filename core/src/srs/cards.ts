@@ -8,7 +8,8 @@ import {
     schedule,
     formatScheduling,
     BASE_EASE,
-    SR_COMMENT_RE,
+    stripScheduling,
+    trustedScheduling,
     DEFAULT_SRS,
     type SrsConfig,
 } from './scheduler'
@@ -221,7 +222,7 @@ export async function applyReview(
     const entries: SchedulingInfo[] = []
     for (let s = 0; s < pc.subCount; s++) {
         const prev = pc.scheduling[s] ?? null
-        if (s === subIndex) entries.push(schedule(prev, response, today, cfg))
+        if (s === subIndex) entries.push(schedule(trustedScheduling(prev), response, today, cfg))
         else if (prev) entries.push(prev)
         else entries.push(schedule(null, response, today, cfg))
     }
@@ -239,10 +240,11 @@ function rewriteCardSchedule(
     const lines = body.split('\n')
     if (pc.inlineSchedule) {
         const i = pc.startLine
-        const clean = lines[i].replace(SR_COMMENT_RE, '').trimEnd()
+        const clean = stripScheduling(lines[i])
         lines[i] = `${clean} ${srComment}`
     } else if (pc.scheduleLine >= 0) {
-        lines[pc.scheduleLine] = srComment
+        const rest = stripScheduling(lines[pc.scheduleLine]).trim()
+        lines[pc.scheduleLine] = rest ? `${srComment} ${rest}` : srComment
     } else {
         lines.splice(pc.endLine + 1, 0, srComment)
     }

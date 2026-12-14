@@ -48,6 +48,7 @@ import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
 import { default as agentsRoutes } from './routes/agents'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
+import ankiImportRoutes from './routes/ankiImport'
 import linksMutatingRoutes from './routes/links'
 import { default as transcribeRoutes, transcribeMutatingRoutes } from './routes/transcribe'
 import { registerAiTranscriber } from './transcribe'
@@ -502,6 +503,7 @@ export function createServer(cfg: CoreConfig) {
     }
     const routes: Record<string, Handler> = {
         ...agentsRoutes(ctx),
+        ...ankiImportRoutes(ctx),
         ...basesRoutes(ctx),
         ...transcribeRoutes(ctx),
         ...clipRoutes(ctx),

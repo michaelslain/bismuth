@@ -495,7 +495,7 @@ export const GrowsAfterOpen: Story = {
     },
 }
 
-/** The sidebar [+] chooser (App.tsx `openCreateMenu`): six rows (one opening a submenu), a divider,
+/** The sidebar [+] chooser (createMenu.ts): its rows (one opening a submenu), a divider,
  *  then the daily-note rows. */
 const CREATE_ITEMS: MenuItem[] = [
     { label: 'New note', icon: 'FilePlus', onSelect: noop },
@@ -511,6 +511,7 @@ const CREATE_ITEMS: MenuItem[] = [
     { label: 'New spreadsheet', icon: 'Table', onSelect: noop },
     { label: 'New drawing', icon: 'PenTool', onSelect: noop },
     { label: 'New chat', icon: 'MessageSquare', onSelect: noop },
+    { label: 'Import from Anki…', icon: 'Layers', onSelect: noop },
     { label: 'Create Daily Note: Journal', icon: 'BookOpen', separatorBefore: true, onSelect: noop },
     { label: 'Create Daily Note: Dream', icon: 'Sparkles', onSelect: noop },
 ]
@@ -605,9 +606,9 @@ export const CreateMenu: Story = {
             await expect(Math.abs(w - ((n - 1) * pitch + dash)), `separator ${n} dashes`).toBeLessThanOrEqual(0.5)
             await expect(room - w, 'separator ends within one gap').toBeLessThanOrEqual(pitch - dash + 0.5)
         }
-        // two sides of the one divider, and the six row pairs that do not straddle it
+        // two sides of the one divider, and every other pair of neighbouring rows
         await expect(Object.keys(gaps).filter(k => k.startsWith('sep')).length).toBe(2)
-        await expect(Object.keys(gaps).filter(k => k.startsWith('row')).length).toBe(6)
+        await expect(Object.keys(gaps).filter(k => k.startsWith('row')).length).toBe(CREATE_ITEMS.length - 2)
     },
 }
 

@@ -161,10 +161,11 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/bases/` | The Bases engine: lexer, parser, evaluator, filters, functions, sources, query, chart data, task rows, and the base file format (`baseFile.ts`: `.base.jsonl` and markdown read and write) | `query.ts`, `baseFile.ts` |
 | `core/src/webClip/` | Saving a web page as a note: download, extract, convert, defuse, write (the app's dialog is `app/src/clip/`) | `saveClip.ts`, `pageToNote.ts` |
 | `core/src/obsidianImport/` | The Obsidian importer behind `bismuth import obsidian`: one pure step per area (settings, tags, links, bases, tasks, flashcards, scan) over the vault's text, plus the report; `cli/src/obsidianImport.ts` does the copy, writes and validation | `types.ts`, `bases.ts` |
+| `core/src/ankiImport/` | The Anki importer behind `bismuth import anki` and the app's import dialog: package reader, template renderer, HTML to markdown, rows per deck; `run.ts` does the checks and writes, and `core/src/ankiImportRunner.ts` runs it in a worker for the app | `run.ts`, `convert.ts` |
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
 | `core/src/theme/` | Theme tokens, the design-token registry, custom themes, font families | `tokens.ts`, `designTokens.ts` |
 | `core/src/mods/` | Personal mods: the manifest format and protocol types, manifest validation, the store over `.mods/` and its fault record, the network proxy | `types.ts`, `modStore.ts` |
-| `core/src/srs/` | Flashcards: SM-2 scheduler, markdown card parser, row cards | `scheduler.ts` |
+| `core/src/srs/` | Flashcards: SM-2 and FSRS schedulers, markdown card parser, row cards | `scheduler.ts` |
 | `core/src/drawing/` | The `.draw` document model, geometry, 2D rendering, export, ink codec | `model.ts` |
 | `core/src/gcal/` | Google Calendar sync: OAuth, client, mapping, sync loop | `sync.ts` |
 | `core/src/chatProviders/` | The chat drivers: `acp/`, `codex/`, `opencode/`, and the `CHAT_BACKENDS` table | `backends.ts` |

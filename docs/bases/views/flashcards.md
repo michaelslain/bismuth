@@ -1,6 +1,6 @@
 # The flashcards layout
 
-The flashcards layout reviews a base's rows as spaced-repetition cards: each row is one card with a front, a back and three scheduling columns the reviewer fills in. How grades change the schedule (SM-2), and the separate markdown-card syntax, live in [Flashcards and spaced repetition](../../flashcards/srs.md).
+The flashcards layout reviews a base's rows as spaced-repetition cards: each row is one card with a front, a back and three scheduling columns the reviewer fills in. How grades change the schedule (SM-2 or FSRS), and the separate markdown-card syntax, live in [Flashcards and spaced repetition](../../flashcards/srs.md). Decks from Anki arrive as this layout; see [Importing an Anki deck](../../guides/importing-anki.md).
 
 ```markdown
 ---
@@ -48,13 +48,14 @@ The stage shows one card at a time and a progress meter. Flip the card, then gra
 | Key | Action |
 |---|---|
 | Space | Flip the card (also: click it) |
+| 0 or `` ` `` | Grade **again**: you forgot it (FSRS scheduler only) |
 | 1 | Grade **hard** |
 | 2 | Grade **good** |
 | 3 | Grade **easy** |
 
-The grade keys work only after the card is flipped. All four are rebindable keybindings (`flashcard-flip`, `flashcard-hard`, `flashcard-good`, `flashcard-easy`); see [Keybindings](../../settings/keybindings.md). The grade buttons show the current key under each label.
+The grade keys work only after the card is flipped. All of them are rebindable keybindings (`flashcard-flip`, `flashcard-again`, `flashcard-hard`, `flashcard-good`, `flashcard-easy`); see [Keybindings](../../settings/keybindings.md). The grade buttons show the current key under each label.
 
-A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **hard**, **good** and **easy** tally. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
+A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **hard**, **good** and **easy** tally, with **again** in front under FSRS. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
 
 Your place in a deck (position, tally, cram and shuffle state) survives switching tabs, but not reloading the app.
 
@@ -62,7 +63,7 @@ Your place in a deck (position, tally, cram and shuffle state) survives switchin
 
 Click the cram icon (a lightning bolt) in the toolbar to review every card regardless of due date. Cram never writes a schedule.
 
-- Cards loop until each one is graded **easy**; **good** and **hard** bring the card back on a later pass.
+- Cards loop until each one is graded **easy**; **again**, **good** and **hard** bring the card back on a later pass.
 - The progress meter and the position count show cards mastered so far.
 - When every card is easy, the stage shows **Cram complete**. An empty deck shows **No cards in this deck**.
 - Turning cram on or off restarts the session at the first card with an empty tally.
@@ -80,12 +81,16 @@ Click the shuffle icon (crossed arrows) in the toolbar to review the cards in a 
 
 While a deck is the file you are on, every chat message carries the card on screen: its front, its back, its position, and whether the answer is showing. Ask "explain this one" or "give me a mnemonic" without pasting the card. A chat split beside the deck counts, since the deck stays the file you are on. What the block holds and how it is filtered is in [Chat](../../chat/overview.md).
 
+## Play a card's sound
+
+A card side that embeds an audio file (`![[hola.mp3]]`) shows a play button in the card's corner instead of the embed. It plays the sounds of the side showing, in order, or the front's again when the answer has none. Flipping or leaving the card stops them, and a file that will not play says so in a toast.
+
 ## Edit, reset and delete the current card
 
 Three buttons sit on both faces of the card under review:
 
 - **Edit this card** opens a modal with **front** and **back** fields; saving writes the row and the card shows the new text straight away.
-- **Reset this card's progress** removes its scheduling columns (and the `Back` companions on a bidirectional deck), so the card is new again. Front, back and every other column stay.
+- **Reset this card's progress** removes its scheduling columns, the FSRS ones and the review history included (and the `Back` companions on a bidirectional deck), so the card is new again. Front, back and every other column stay.
 - **`[delete]`** (Delete this card) removes the row at once and moves to the next card, with an **Undo** toast. The session total drops by the deleted card's remaining reviews.
 
 Each of the three buttons, and grading, is ignored until the previous edit, reset or delete has reloaded the deck, so a second click never lands on a card that has already moved.
@@ -125,7 +130,7 @@ The modal saves each edit as you make it and refreshes the review queue when it 
 
 `BaseView` renders flashcards full-pane: it hands `FlashcardsView` the base's resolved rows (`data().rows`) and skips `runView`, which is why filters, sort and limit do not apply. Field names come from the `ViewConfig` that `parse.ts`'s `normalizeView` builds.
 
-The queue is pure and unit-tested in `flashcardsQueue.ts`: `buildQueue` (due filter, cram, bidirectional), `backField` (the `Back` suffix), `nextPosAfterGrade`, `nextCramPos` and `itemKey` (`<rowIndex>:<dir>`, the cram retire key), the pending-grade overlay (`withoutPending`, `livePending`) that hides a graded card until the refetch brings its new due date, `shuffleQueue`, which orders the queue by a hash of the session's seed and each card's `itemKey`, so a card leaving the queue leaves the rest in place, and the per-base-path session store (`loadSession`, `saveSession`), which keeps the seed as `shuffle` (null for deck order). `flashcardsActions.ts` holds `scheduleColumns`, `resetKeys` and `stripSchedule`.
+The queue is pure and unit-tested in `flashcardsQueue.ts`: `buildQueue` (due filter, cram, bidirectional), `backField` (the `Back` suffix), `nextPosAfterGrade`, `nextCramPos` and `itemKey` (`<rowIndex>:<dir>`, the cram retire key), the pending-grade overlay (`withoutPending`, `livePending`) that hides a graded card until the refetch brings its new due date, `shuffleQueue`, which orders the queue by a hash of the session's seed and each card's `itemKey`, so a card leaving the queue leaves the rest in place, and the per-base-path session store (`loadSession`, `saveSession`), which keeps the seed as `shuffle` (null for deck order). `flashcardsActions.ts` holds `scheduleColumns`, `resetKeys`, `stripSchedule` and `gradesFor` (the grades each scheduler offers). `cardSounds.ts` takes the audio embeds out of a side's text for `PlaySoundButton`.
 
 Writes go to the base file by row index: a grade is `POST /cards/review` with `file` and `index` (`api.reviewCardRow`, which runs `applyReviewToRow` in `core/src/srs/reviewRow.ts`); edits and resets are `api.rowUpdate`, reset all is `api.rowUpdateMany`, adds are `api.rowCreate`, deletes `api.rowDelete`, reorders `api.rowReorder`. The bulk parser is `parseBulk` in `cardsEdit.ts`. `CardsListEditor` drags the `#` handle with pointer events, which the desktop app's WKWebView delivers where HTML5 drag-and-drop does not, sharing its slot and edge-scroll geometry with the book's page sorter in `pageSortDrag.ts`.
 
@@ -133,4 +138,4 @@ After an edit, reset or delete the layout awaits `onReviewed`, which BaseView wi
 
 `FlashcardsView` publishes the card on screen to `publishFlashcard` in `app/src/chat/chatContext.ts`, keyed by the deck's base path, and clears it when no card shows or the view unmounts; `chatSession.ts` reads it with `getFlashcard(activeFile)` at send time.
 
-Source: `app/src/bases/FlashcardsView.tsx`, `app/src/chat/chatContext.ts`, `app/src/bases/flashcardsQueue.ts`, `app/src/bases/flashcardsActions.ts`, `app/src/bases/EditCardsModal.tsx`, `app/src/bases/CardsListEditor.tsx`, `app/src/bases/pageSortDrag.ts`, `app/src/bases/cardsEdit.ts`, `app/src/bases/BaseView.tsx`, `core/src/routes/bases.ts`, `core/src/srs/reviewRow.ts`
+Source: `app/src/bases/FlashcardsView.tsx`, `app/src/bases/cardSounds.ts`, `app/src/bases/PlaySoundButton.tsx`, `app/src/chat/chatContext.ts`, `app/src/bases/flashcardsQueue.ts`, `app/src/bases/flashcardsActions.ts`, `app/src/bases/EditCardsModal.tsx`, `app/src/bases/CardsListEditor.tsx`, `app/src/bases/pageSortDrag.ts`, `app/src/bases/cardsEdit.ts`, `app/src/bases/BaseView.tsx`, `core/src/routes/bases.ts`, `core/src/srs/reviewRow.ts`

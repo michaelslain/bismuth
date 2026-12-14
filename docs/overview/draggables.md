@@ -47,6 +47,7 @@ Where a drag starts does not change what it does. Dragging out of Finder while F
 - **The daemon page** has no chat session until a person arms it, and a drop arms it: a drop is a real user gesture that app control cannot forge. The dropped item waits until the session exists. A disabled daemon (`daemon.enabled: false`) accepts no drops. See [daemon setup](../daemon/setup.md).
 - **Terminal tabs** accept an OS or browser file drop: the file is uploaded into the attachment folder and its shell-quoted absolute path is typed at the prompt.
 - **The tab rail** reorders tabs. While a tab is dragged over the rail, the other tabs slide apart to open a slot, drawn as a typed box, where it lands, and the drop puts it there; a dragged tab stays on its own side of the pinned tabs. A pane dropped on the rail becomes its own tab at that slot, and a sidebar note opens as a tab there.
+- **The sidebar's file tree** copies a file from outside into the folder it is dropped on. An Anki deck (`.apkg`, `.colpkg`) opens the [import dialog](../guides/importing-anki.md#import-the-deck-in-the-app) for that folder instead (for `Anki` when it is dropped outside any folder), one deck at a time.
 - **A Bases card** accepts an image file, which is uploaded and embedded in the card; see [Kanban](../bases/views/kanban.md).
 
 ## How it works

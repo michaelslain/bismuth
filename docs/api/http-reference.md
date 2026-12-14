@@ -220,6 +220,7 @@ These routes move binary data. None of them invalidates caches, because attachme
 | `POST /pdf/merge/plan` | `{file, with, id?, method?}`, a vault PDF and its newer version as `{file}` or `{data, name}`; `method` is `algorithm` or `ai` (default: the PDF's own, else the `pdfMerge.method` setting); `id` is any string the caller picks, to follow and stop the run | Writes nothing. Answers `{method, of, steps, pages, kept, updated, added, only}`: what matched the pages, the fingerprint of the old pages to save with, and each merged page as `keep`, `update`, `add` or `only`. With no page in common the newer pages are added after the old ones. `ai` answers `403` for a PDF hidden from ai, `400 MERGE_TOO_LONG`, `502 AI_FAILED` or `AI_UNREADABLE`, and `503 AI_UNAVAILABLE` without its backend. A run stopped through `POST /pdf/merge/stop` answers `409 MERGE_STOPPED`; the iPad answers `503 MERGE_UNAVAILABLE`. See [Merge a newer version of a PDF](../vault/pdf-merge.md) | path-gated on both PDFs (`403 forbidden`); read-only |
 | `POST /pdf/merge/progress` | `{id}`, the `id` of a running plan | `{done, total}`: steps done and steps in all (each page of both PDFs drawn, then each page of the vault's PDF matched). `total` is 0 until both PDFs are open, and for the whole of an `ai` plan; an unknown or finished `id` answers `{done: 0, total: 0}`. `400` without a string `id` | open; read-only |
 | `POST /pdf/merge/stop` | `{id}`, the `id` of a running plan | Stops the plan at its next step, or ends the ai turn it waits on, so it answers `409 MERGE_STOPPED`. Answers `{ok: true}`, also for an unknown `id`. `400` without a string `id` | open; none |
+| `POST /import/anki` | `{file, into?, dryRun?}`; `file` is the absolute or `~/` path of an `.apkg` or `.colpkg` | What was imported, the same object [`bismuth import anki`](../cli/reference.md#import-anki) prints. `dryRun: true` answers it and writes nothing. A refused import is `400` with the reason, and writes nothing; one that fails while writing is `500` | owner only (`403 forbidden`); writes the decks and their media into the vault |
 | `POST /tmp-file` | `?name=` required, raw bytes | `{path}`, an absolute path outside the vault. | open; none |
 
 Uploads cap at 100 MB and return `413` above it. `POST /asset` and `POST /asset/fetch` reject a target with an empty, `.`, `..` or dot-prefixed segment (`400 invalid attachment path`), which keeps writes out of `.git/`.
@@ -378,7 +379,7 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | Base row | `{file, index, response, dueField?, easeField?, intervalField?}` |
 | Markdown card | `{id, response, question?}`, where `id` is `notePath::cardIndex::subIndex` |
 
-`response` is `hard`, `good` or `easy`. The three field names choose which scheduling columns to advance; give all three or none. Errors: `400 missing cardId` when neither form is complete, `400 row not found: <file>#<index>`, and `404` for an unknown markdown card id.
+`response` is `again`, `hard`, `good` or `easy`; anything else is a `400`. The three field names choose which scheduling columns to advance; give all three or none. Errors: `400 missing cardId` when neither form is complete, `400 row not found: <file>#<index>`, and `404` for an unknown markdown card id.
 
 ## Settings and themes
 

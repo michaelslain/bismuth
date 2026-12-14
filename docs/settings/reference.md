@@ -513,10 +513,12 @@ codex:
 
 ## `srs`
 
-Spaced-repetition scheduling for flashcards, SM-2 style. [Flashcards](../flashcards/srs.md) explains the model.
+Spaced-repetition scheduling for flashcards. [Flashcards](../flashcards/srs.md) explains the model.
 
 | Key | Type | Default | Bounds | Effect |
 |---|---|---|---|---|
+| `scheduler` | enum | `sm2` | `sm2`, `fsrs` | Which algorithm schedules reviews. The keys below except `desiredRetention` apply to `sm2` only. |
+| `desiredRetention` | number | `0.9` | 0.7 to 0.97 | With `fsrs`, the chance of recall a card comes back at. Higher means more reviews. |
 | `baseEase` | number | `250` | 130 to 400 | Starting ease factor of a new card. Higher means longer intervals. |
 | `easyBonus` | number | `1.3` | 1 to 2 | Extra interval multiplier when a card is rated easy. |
 | `lapsesIntervalChange` | number | `0.5` | 0.1 to 1 | Interval multiplier when a card is rated hard. |

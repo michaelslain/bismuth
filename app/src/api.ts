@@ -138,7 +138,7 @@ import type { TextLine } from '../../core/src/visionOcr'
 import type { GraphData, TreeEntry, ViewLayout } from '../../core/src/graph'
 import type { SearchOpts, SearchResult } from './searchOpts'
 import type { Task } from '../../core/src/tasks'
-import type { Card } from '../../core/src/srs/types'
+import type { Card, ReviewResponse } from '../../core/src/srs/types'
 import type { Row, ParsedBase, SourceSpec } from '../../core/src/bases/types'
 import type { Schema } from '../../core/src/schema/types'
 import type { PropertySchemaSet } from '../../core/src/schema/namedSchemas'
@@ -147,6 +147,7 @@ import type { DoctorReport } from '../../core/src/doctor/types'
 import type { FeedbackError, FeedbackPayload } from '../../core/src/feedbackContract'
 import type { AppErrorReport } from './errorReport'
 import type { DaemonStatus, DeviceList, Owner } from '../../core/src/daemon'
+import type { AnkiImportResult } from '../../core/src/ankiImport/run'
 import type { SavedClip } from '../../core/src/webClip/saveClip'
 import type { TranscribeJobRequest, TranscribeJobState } from '../../core/src/transcribeJobTypes'
 import type { DaemonSnapshot } from '../../core/src/daemonGraph'
@@ -536,6 +537,9 @@ export type CoreConfig = { vault: string; memory: string | null }
 export const api = {
     /** How core was launched (GET /config), through the transport: owner token, boot retry, mobile. */
     config: () => getJson<CoreConfig>('/config'),
+    /** Import an Anki package by its path on disk (POST /import/anki); `dryRun` only says what it would do. */
+    importAnki: (req: { file: string; into?: string; dryRun?: boolean }) =>
+        postJson<AnkiImportResult>('/import/anki', req),
     /** Every mod in `.mods/` with its switch, validity and last fault (GET /mods). */
     listMods: () => getJson<ModListEntry[]>('/mods'),
     /** One file of a mod's folder, for the loader (GET /mods/file). */
@@ -908,7 +912,7 @@ export const api = {
     reviewCardRow: (
         file: string,
         index: number,
-        response: 'hard' | 'good' | 'easy',
+        response: ReviewResponse,
         fields?: { due: string; ease: string; interval: string },
     ) =>
         post('/cards/review', {

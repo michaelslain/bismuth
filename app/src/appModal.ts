@@ -14,6 +14,7 @@ export type AppModal =
     | 'edit-dictionary'
     | 'save-web-page'
     | 'gcal-connect'
+    | 'import-anki'
     | 'status-trust'
 
 /** What is left open after `which` asks to close. Only the modal actually showing can close

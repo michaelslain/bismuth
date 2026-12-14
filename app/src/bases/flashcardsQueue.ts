@@ -327,6 +327,8 @@ export function canGrade(state: {
 export interface SessionState {
     cram: boolean
     pos: number
+    /** Forgotten cards (FSRS only). Absent in a session saved before `again` existed: loads as 0. */
+    again?: number
     good: number
     hard: number
     easy: number
@@ -340,6 +342,7 @@ export function emptySession(): SessionState {
     return {
         cram: false,
         pos: 0,
+        again: 0,
         good: 0,
         hard: 0,
         easy: 0,
@@ -359,7 +362,11 @@ const sessions = new Map<string, SessionState>()
 export function loadSession(key: string | undefined): SessionState {
     const saved = key ? sessions.get(key) : undefined
     return saved
-        ? { ...saved, retired: [...(saved.retired ?? [])] }
+        ? {
+              ...saved,
+              again: saved.again ?? 0,
+              retired: [...(saved.retired ?? [])],
+          }
         : emptySession()
 }
 

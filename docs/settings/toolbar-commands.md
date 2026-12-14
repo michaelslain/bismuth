@@ -64,7 +64,8 @@ The command `create-menu` (**Create new…**) is one button that opens a menu in
 4. New spreadsheet
 5. New drawing
 6. New chat
-7. A separator, then each daily-note command
+7. **Import from Anki…**, which opens the [deck import](../guides/importing-anki.md)
+8. A separator, then each daily-note command
 
 The menu opens under the button you clicked, or at a fixed spot when run from the palette.
 
@@ -103,6 +104,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `new-spreadsheet` | New spreadsheet | `Table` |  |
 | `new-drawing` | New drawing | `PenTool` |  |
 | `new-chat` | New chat | `MessageSquare` |  |
+| `import-anki` | Import from Anki… | `Layers` | yes |
 | `save-web-page` | Save web page… | `Globe` | yes |
 
 ### Notes and tasks

@@ -27,10 +27,13 @@ import { EditCardsModal } from './EditCardsModal'
 import FlashcardEditModal from './FlashcardEditModal'
 import FlipCard from './FlipCard'
 import GradeButton from './GradeButton'
+import PlaySoundButton from './PlaySoundButton'
+import { splitSounds } from './cardSounds'
 import FlashcardsSummary from './FlashcardsSummary'
 import FlashcardsProgress from './FlashcardsProgress'
 import {
     answerColumn,
+    gradesFor,
     promptColumn,
     resetKeys,
     scheduleColumns,
@@ -44,6 +47,7 @@ import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
 import type { KeybindingId } from '../../../core/src/keybindings'
 import { publishFlashcard } from '../chat/chatContext'
+import type { ReviewResponse } from '../../../core/src/srs/types'
 
 // Pure review-queue logic lives in its own module so it can be unit-tested headlessly
 // without importing this component (Solid client-only code, Solid client-only code). Import
@@ -75,9 +79,10 @@ export { buildQueue, nextPosAfterGrade, type QueueItem, type CardDir }
 /** Grade → keybinding id, matched via `matchesKeybinding` and shown on the key badge
  *  (`settings.keybindings[id]`) so a rebind changes both the match and the display. */
 const GRADE_KEYS: {
-    response: 'hard' | 'good' | 'easy'
+    response: ReviewResponse
     id: KeybindingId
 }[] = [
+    { response: 'again', id: 'flashcard-again' },
     { response: 'hard', id: 'flashcard-hard' },
     { response: 'good', id: 'flashcard-good' },
     { response: 'easy', id: 'flashcard-easy' },
@@ -91,6 +96,11 @@ function gradeKeyLabel(id: KeybindingId): string {
     return parseCombo(settings.keybindings[id])[0]?.[0] ?? ''
 }
 
+/** The first alternative of a binding ("0, `" -> "0"): the grade row shows one key under each word. */
+function firstCombo(combo: string | undefined): string | undefined {
+    return combo?.split(/,\s+/)[0]
+}
+
 /** Everything the deck's contribution to the view bar reads, as ACCESSORS. Plain values would be
  *  read once at construction and never again — the slots are built exactly once per mounted deck
  *  (see `onBarSlots` below), so a snapshot would freeze the count at "1 / 3" forever. */
@@ -102,6 +112,10 @@ export type FlashcardsBarState = {
     direction: () => string | undefined
     cram: () => boolean
     shuffled: () => boolean
+    again: () => number
+    /** Whether the tally has an `again` count: always with FSRS, and under SM-2 only while the
+     *  session still holds one made before the scheduler was switched. */
+    showAgain: () => boolean
     hard: () => number
     good: () => number
     easy: () => number
@@ -183,6 +197,19 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
                 data-bar-menu-label="tally"
                 data-testid="fc-tally"
             >
+                <Show when={state.showAgain()}>
+                    <Text as="span" inherit class={styles['r']}>
+                        <BarLabel long="AGAIN" short="A" />{' '}
+                        <Text
+                            as="span"
+                            inherit
+                            weight="bold"
+                            class={styles['tally-n']}
+                        >
+                            {state.again()}
+                        </Text>
+                    </Text>
+                </Show>
                 <Text as="span" inherit class={styles['a']}>
                     <BarLabel long="HARD" short="H" />{' '}
                     <Text
@@ -355,6 +382,7 @@ export function FlashcardsView(props: {
     // Per-session tally for the host bar's `readouts` region — one bucket per SM-2 grade so EASY
     // shows
     // distinctly (it used to be folded into GOOD, hiding it from the progress surface).
+    const [againCount, setAgainCount] = createSignal(restored.again ?? 0)
     const [hardCount, setHardCount] = createSignal(restored.hard)
     const [goodCount, setGoodCount] = createSignal(restored.good)
     const [easyCount, setEasyCount] = createSignal(restored.easy)
@@ -373,6 +401,7 @@ export function FlashcardsView(props: {
         saveSession(props.basePath, {
             cram: cram(),
             pos: pos(),
+            again: againCount(),
             good: goodCount(),
             hard: hardCount(),
             easy: easyCount(),
@@ -382,7 +411,7 @@ export function FlashcardsView(props: {
     })
 
     const current = () => (pos() < queue().length ? queue()[pos()] : null)
-    const graded = () => hardCount() + goodCount() + easyCount()
+    const graded = () => againCount() + hardCount() + goodCount() + easyCount()
     // Distinct cards mastered (rated "easy") this cram session — the cram progress
     // numerator, since re-reviews make the raw grade count (`graded`) exceed the deck.
     const mastered = () => retired().size
@@ -415,20 +444,38 @@ export function FlashcardsView(props: {
 
     // Prompt = the side being asked; answer = the side revealed. For a reverse card the
     // back column is the prompt and the front column is the answer.
-    const promptHtml = (it: QueueItem) =>
-        renderMarkdown(
+    // Each side is shown as text; its audio embeds leave the face and go to the play button.
+    const promptSide = (it: QueueItem) =>
+        splitSounds(
             String(
                 it.r.note[promptColumn(it.dir, frontField(), backField())] ??
                     '',
             ),
         )
-    const answerHtml = (it: QueueItem) =>
-        renderMarkdown(
+    const answerSide = (it: QueueItem) =>
+        splitSounds(
             String(
                 it.r.note[answerColumn(it.dir, frontField(), backField())] ??
                     '',
             ),
         )
+    const promptHtml = (it: QueueItem) => renderMarkdown(promptSide(it).text)
+    const answerHtml = (it: QueueItem) => renderMarkdown(answerSide(it).text)
+    // The sounds of the side showing: the prompt's while the front is up, the answer's once revealed
+    // (or the prompt's again when the answer has none).
+    const currentSounds = () => {
+        const c = current()
+        if (!c) return []
+        const prompt = promptSide(c).sounds
+        if (!revealed()) return prompt
+        const answer = answerSide(c).sounds
+        return answer.length > 0 ? answer : prompt
+    }
+    // The grades the scheduler offers, read live so a settings change redraws the row and the keys
+    // with no remount.
+    const grades = () => gradesFor(settings.srs.scheduler)
+    const gradeKeys = () =>
+        GRADE_KEYS.filter(g => grades().includes(g.response))
 
     // Which scheduling columns a direction advances (see flashcardsActions.ts).
     const baseSchedule = () => ({
@@ -437,7 +484,7 @@ export function FlashcardsView(props: {
         interval: intervalField(),
     })
 
-    const grade = async (response: 'hard' | 'good' | 'easy') => {
+    const grade = async (response: ReviewResponse) => {
         const c = current()
         // Single-advance lock: bail unless the answer is revealed AND no prior grade is
         // still settling. Guarding on `revealed` alone left an async gap where a
@@ -458,13 +505,14 @@ export function FlashcardsView(props: {
             if (persisted) setPending(p => new Map(p).set(key, pendingDue(c)))
             setRevealed(false)
         })
-        if (response === 'hard') setHardCount(n => n + 1)
+        if (response === 'again') setAgainCount(n => n + 1)
+        else if (response === 'hard') setHardCount(n => n + 1)
         else if (response === 'easy') setEasyCount(n => n + 1)
         else setGoodCount(n => n + 1)
         try {
             if (cram()) {
                 // Cram-until-easy: only an "easy" grade retires the card from the pool; a
-                // good/hard grade leaves it in so it resurfaces on a later wrap. nextCramPos
+                // again/good/hard grade leaves it in so it resurfaces on a later wrap. nextCramPos
                 // scans forward (wrapping) for the next still-unmastered card, or -1 when
                 // every card is easy → out-of-range pos shows the "Cram complete" screen.
                 const pool = new Set(retired())
@@ -505,6 +553,7 @@ export function FlashcardsView(props: {
     const resetTally = () => {
         setPos(0)
         setRevealed(false)
+        setAgainCount(0)
         setHardCount(0)
         setGoodCount(0)
         setEasyCount(0)
@@ -678,6 +727,7 @@ export function FlashcardsView(props: {
     // them outside its reveal button, so a click on one never triggers the flip.
     const cardActions = () => (
         <IconBar label="Card actions">
+            <PlaySoundButton sounds={currentSounds()} />
             <IconButton
                 icon="Pencil"
                 label="Edit this card"
@@ -713,8 +763,17 @@ export function FlashcardsView(props: {
                 /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
         )
             return
-        // Space on a focused action/grade button must activate it; only the flip card flips.
-        if (el?.tagName === 'BUTTON' && !el.hasAttribute('data-flip-card'))
+        // A focused action button keeps Space/Enter (they activate it) and only the flip card
+        // flips; every other grade key still reaches the grade row, so grading works right after a
+        // click on the play button. A grade rebound to Space or Enter stays with the button.
+        const gradeKey = gradeKeys().find(x =>
+            matchesKeybinding(e, settings.keybindings[x.id]),
+        )
+        if (
+            el?.tagName === 'BUTTON' &&
+            !el.hasAttribute('data-flip-card') &&
+            !(revealed() && gradeKey && !matchesKeybinding(e, 'Space, Enter'))
+        )
             return
         if (!current()) return
         if (matchesKeybinding(e, settings.keybindings['flashcard-flip'])) {
@@ -723,12 +782,9 @@ export function FlashcardsView(props: {
             return
         }
         if (revealed()) {
-            const g = GRADE_KEYS.find(x =>
-                matchesKeybinding(e, settings.keybindings[x.id]),
-            )
-            if (g) {
+            if (gradeKey) {
                 e.preventDefault()
-                void grade(g.response)
+                void grade(gradeKey.response)
             }
         }
     }
@@ -756,6 +812,8 @@ export function FlashcardsView(props: {
                         : undefined,
                 cram,
                 shuffled: () => shuffleSeed() !== null,
+                again: againCount,
+                showAgain: () => grades().includes('again') || againCount() > 0,
                 hard: hardCount,
                 good: goodCount,
                 easy: easyCount,
@@ -874,11 +932,11 @@ export function FlashcardsView(props: {
 
                         <Show when={revealed()}>
                             <div class={styles['grade-row']}>
-                                <For each={GRADE_KEYS}>
+                                <For each={gradeKeys()}>
                                     {g => (
                                         <GradeButton
                                             label={g.response}
-                                            combo={settings.keybindings[g.id]}
+                                            combo={firstCombo(settings.keybindings[g.id])}
                                             title={`${g.response} (${gradeKeyLabel(g.id)})`}
                                             onClick={() =>
                                                 void grade(g.response)

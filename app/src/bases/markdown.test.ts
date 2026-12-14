@@ -319,6 +319,19 @@ describe('image embeds', () => {
         expect(html).toContain('![[shot.png]]')
     })
 
+    test('text on the line after an image still reads as markdown', () => {
+        // a bare <img> alone on a line is an HTML block and marked skips markdown until a blank line
+        const bold = renderNoteBody('![[shot.png]]\n**bold** a_b')
+        expect(bold).toContain('<strong>bold</strong>')
+        expect(bold).not.toContain('**')
+        expect(bold).not.toContain('\\_')
+        const math = renderNoteBody('![[shot.png]]\n$x_1$')
+        expect(math).toContain('bismuth-math')
+        expect(math).not.toContain('$x_1$')
+        const generic = renderNoteBody('![[shot.png]]\nList\\<String>')
+        expect(generic).toContain('&lt;String&gt;')
+    })
+
     test('image extension matching is case-insensitive', () => {
         expect(renderMarkdown('![[Photo.JPG]]')).toContain('<img')
     })

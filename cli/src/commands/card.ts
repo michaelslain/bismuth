@@ -13,7 +13,7 @@ import {
     applyReview,
     isDue,
 } from '../../../core/src/srs/cards'
-import { applyReviewToRow } from '../../../core/src/srs/reviewRow'
+import { applyReviewToRow, scheduleFieldsFrom } from '../../../core/src/srs/reviewRow'
 import type { ReviewResponse } from '../../../core/src/srs/types'
 import { parseBaseFile } from '../../../core/src/bases/parse'
 import { upsertRow } from '../../../core/src/bases/rowOps'
@@ -28,7 +28,7 @@ import {
     isDeniedPath,
 } from '../../../core/src/visibilityFilter'
 
-const RESPONSES: ReviewResponse[] = ['hard', 'good', 'easy']
+const RESPONSES: ReviewResponse[] = ['again', 'hard', 'good', 'easy']
 
 /** Validate a review response string, failing with a clear message otherwise. */
 function asResponse(raw: string | undefined): ReviewResponse {
@@ -98,7 +98,7 @@ export const commands: CommandMap = {
     'card review': {
         summary:
             'Review a flashcard (markdown: <id> <response> | row: --file <base> --index <n> --response <r>)',
-        usage: '<id> <response> | --file <base> --index <n> --response <hard|good|easy> [--dueField <c> --easeField <c> --intervalField <c>]',
+        usage: '<id> <response> | --file <base> --index <n> --response <again|hard|good|easy> [--dueField <c> --easeField <c> --intervalField <c>]',
         run: async args => {
             const vault = requireVault(args)
             const fileArg = flag(args, 'file')
@@ -119,17 +119,11 @@ export const commands: CommandMap = {
                 const { rows } = parseBaseFile(text, { name, path: file })
                 const row = rows[index]
                 if (!row) fail(`row not found: ${file}#${index}`)
-                const dueField = flag(args, 'dueField')
-                const easeField = flag(args, 'easeField')
-                const intervalField = flag(args, 'intervalField')
-                const fields =
-                    dueField && easeField && intervalField
-                        ? {
-                              due: dueField,
-                              ease: easeField,
-                              interval: intervalField,
-                          }
-                        : undefined
+                const fields = scheduleFieldsFrom({
+                    dueField: flag(args, 'dueField'),
+                    easeField: flag(args, 'easeField'),
+                    intervalField: flag(args, 'intervalField'),
+                })
                 const note = applyReviewToRow(
                     row.note,
                     response,

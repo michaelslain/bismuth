@@ -5,13 +5,28 @@ export type CardType =
     | 'multi-reversed'
     | 'cloze'
 
-export type ReviewResponse = 'hard' | 'good' | 'easy'
+/** `again` means the answer was forgotten. Under SM-2 it schedules exactly like `hard`. */
+export type ReviewResponse = 'again' | 'hard' | 'good' | 'easy'
+
+export const REVIEW_RESPONSES: readonly ReviewResponse[] = [
+    'again',
+    'hard',
+    'good',
+    'easy',
+]
+
+export function isReviewResponse(x: unknown): x is ReviewResponse {
+    return typeof x === 'string' && REVIEW_RESPONSES.includes(x as ReviewResponse)
+}
 
 /** Per-sub-card scheduling state. A card with no entry yet is treated as new/unreviewed. */
 export interface SchedulingInfo {
     due: string // "YYYY-MM-DD"
     interval: number // whole days
     ease: number // integer, e.g. 250
+    /** FSRS memory state: both present, or neither (a card only SM-2 has scheduled). */
+    stability?: number // days until recall falls to 90%
+    difficulty?: number // 1 to 10
 }
 
 /** A card as parsed out of one block of note text. */

@@ -612,3 +612,63 @@ describe('personal mods', () => {
         ).rejects.toThrow(/not supported/i)
     })
 })
+
+describe('localBackend cards/review (in-process)', () => {
+    const base = (rows: string) =>
+        `{"type":"base","view":"flashcards"}\n${rows}\n`
+
+    test('uses the vault srs settings and the reverse columns', async () => {
+        const row = '{"front":"q","back":"a","dueBack":null}'
+        const { fa, files } = memVault({
+            '.settings': 'srs:\n  scheduler: fsrs\n',
+            'c.base.jsonl': base(row),
+        })
+        setFileAccess(fa)
+        const be = createLocalBackend({ vault: '/v' })
+        await be.dispatch('POST', '/cards/review', {
+            file: 'c.base.jsonl',
+            index: 0,
+            response: 'again',
+            dueField: 'dueBack',
+            easeField: 'easeBack',
+            intervalField: 'intervalBack',
+        })
+        const line = JSON.parse(files['c.base.jsonl'].split('\n')[1])
+        expect(line.dueBackStability).toBe(0.212)
+        expect(typeof line.dueBack).toBe('string')
+        expect('due' in line).toBe(false) // the forward side stays untouched
+    })
+
+    test('a missing or broken .settings falls back to sm2', async () => {
+        const variants: Record<string, string>[] = [{}, { '.settings': 'srs: [unclosed' }]
+        for (const settings of variants) {
+            const { fa, files } = memVault({
+                ...settings,
+                'c.base.jsonl': base('{"front":"q","back":"a"}'),
+            })
+            setFileAccess(fa)
+            const be = createLocalBackend({ vault: '/v' })
+            await be.dispatch('POST', '/cards/review', {
+                file: 'c.base.jsonl',
+                index: 0,
+                response: 'good',
+            })
+            const line = JSON.parse(files['c.base.jsonl'].split('\n')[1])
+            expect(line.interval).toBe(1)
+            expect('dueStability' in line).toBe(false)
+        }
+    })
+
+    test('an unknown response answers 400', async () => {
+        const { fa } = memVault({ 'c.base.jsonl': base('{"front":"q"}') })
+        setFileAccess(fa)
+        const be = createLocalBackend({ vault: '/v' })
+        await expect(
+            be.dispatch('POST', '/cards/review', {
+                file: 'c.base.jsonl',
+                index: 0,
+                response: 'meh',
+            }),
+        ).rejects.toMatchObject({ statusCode: 400 })
+    })
+})

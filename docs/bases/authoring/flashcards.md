@@ -1,6 +1,6 @@
 # flashcards
 
-A spaced-repetition (SM-2) review screen over a base's rows. The base is a collection: each row stored in the file's body is one card.
+A spaced-repetition review screen over a base's rows. The base is a collection: each row stored in the file's body is one card.
 
 ## Working example
 
@@ -18,7 +18,7 @@ bidirectional: false
   back: house
 ```
 
-Write only `front` and `back`. The reviewer writes `due`, `ease` and `interval` onto each row when it is graded.
+Write only `front` and `back`. The reviewer writes `due`, `ease` and `interval` onto each row when it is graded, plus `dueStability` and `dueDifficulty` when the vault's `srs.scheduler` is `fsrs`. Do not turn an Anki package into rows by hand: run `bismuth import anki <file>` (`docs/guides/importing-anki.md`).
 
 ## Config keys
 

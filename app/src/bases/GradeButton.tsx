@@ -4,7 +4,7 @@ import Kbd from '../ui/ascii/Kbd'
 import styles from './GradeButton.module.css'
 
 export type GradeButtonProps = {
-    /** The grade word, lowercase: "hard" | "good" | "easy". */
+    /** The grade word, lowercase: "again" | "hard" | "good" | "easy". */
     label: string
     /** The grade's live keybinding in the app's syntax ("1", "Mod+1"), typed under the
      *  label — pass `settings.keybindings[id]`, so a rebind changes the hint too. */

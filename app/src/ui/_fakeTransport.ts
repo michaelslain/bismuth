@@ -19,6 +19,7 @@
 // An unmapped GET throws
 // instead of guessing a shape, since a silently-wrong response is worse than a loud "add a case
 // here" error.
+import type { AnkiImportResult } from '../../../core/src/ankiImport/run'
 import type { ModListEntry } from '../../../core/src/mods/types'
 import { MODS_FIXTURE } from './_modsFixtures'
 import type {
@@ -160,6 +161,12 @@ export interface FakeTransportSeed {
      *  view's `onChange` refetch resolves from cache and a write never shows. Off by default —
      *  every existing caller keeps its fixed version and shared Row references. */
     versioned?: boolean
+    /** POST /import/anki (api.importAnki): what an import answers; throw for a refusal. */
+    ankiImport?: (req: {
+        file: string
+        into?: string
+        dryRun?: boolean
+    }) => AnkiImportResult | Promise<AnkiImportResult>
     /** The `links` source over `files` and the `/links/*` routes (accept edits the seeded note,
      *  undo restores it). Resolves `/rows` for a `links` spec (or any spec, when seeded). */
     links?: FakeLinksSeed
@@ -752,6 +759,10 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         },
         postJson: async <T>(path: string, body: unknown): Promise<T> => {
             const { pathname } = splitPath(path)
+            if (pathname === '/import/anki' && seed.ankiImport)
+                return (await seed.ankiImport(
+                    body as { file: string; into?: string; dryRun?: boolean },
+                )) as unknown as T
             if (pathname === '/mods/switch') {
                 const { id, on } = body as { id: string; on: boolean }
                 const m = modRows.find(r => r.id === id)

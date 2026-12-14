@@ -11,7 +11,9 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { BaseView } from './BaseView'
 import { fakeTranscribe } from './_transcriptionFake'
-import { setTransport } from '../api'
+import { api, setTransport } from '../api'
+import { toneWav } from './_silentWav'
+import { ToastHost } from '../ui/ToastHost'
 import {
     disarmFakeServerVersion,
     fakeTransport,
@@ -589,6 +591,90 @@ export const FlashcardsTight: Story = {
         expect(isLaidOut(canvas.getByLabelText('cards'))).toBe(true)
         // The two groups still read as two groups. Without the abbreviation this is ~9px.
         expect(groupGap(canvasElement)).toBeGreaterThanOrEqual(crumbGap())
+    },
+}
+
+const REVIEW_PATH = 'decks/french.md'
+const REVIEW_SOUNDS: Record<string, string> = {
+    'bonjour.wav': toneWav(700, 440),
+    'hello.wav': toneWav(700, 660),
+    'merci.wav': toneWav(700, 523),
+}
+const REVIEW_DECK: Row[] = [
+    cardRow('french-1', { front: 'bonjour ![[bonjour.wav]]', back: 'hello ![[hello.wav]]', due: fcToday }),
+    cardRow('french-2', { front: 'merci ![[merci.wav]]', back: 'thank you', due: fcToday }),
+    cardRow('french-3', { front: 'la bibliothèque', back: 'the library', due: fcToday }),
+    cardRow('french-4', { front: 'demain', back: 'tomorrow', due: fcToday }),
+]
+
+/** Reviewing a deck with the FSRS scheduler on, at whatever size the window is. Try it: the play
+ *  icon at the card's top right sounds a note; click the card to see the answer, then pick again,
+ *  hard, good or easy (or press 0 to 3) and watch the count in the bar. Opens on the first answer. */
+export const ReviewADeck: Story = {
+    beforeEach: () => {
+        const prev = settings.srs.scheduler
+        setSettings('srs', 'scheduler', 'fsrs')
+        saveSession(REVIEW_PATH, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+        const assetUrl = api.assetUrl
+        api.assetUrl = (t: string) => REVIEW_SOUNDS[t] ?? assetUrl(t)
+        setTransport(fakeTransport({ rows: REVIEW_DECK, files: { [REVIEW_PATH]: FLASHCARD_BASE_BODY } }))
+        return () => {
+            setSettings('srs', 'scheduler', prev)
+            api.assetUrl = assetUrl
+        }
+    },
+    render: () => (
+        <div style={{ height: '100vh', display: 'flex', 'flex-direction': 'column', overflow: 'hidden' }}>
+            <BaseView path={REVIEW_PATH} body={FLASHCARD_BASE_BODY} />
+            <ToastHost />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-flip-card]')).not.toBeNull())
+        await userEvent.click(canvasElement.querySelector('[data-flip-card]') as HTMLElement)
+        for (const grade of ['again', 'hard', 'good', 'easy']) {
+            const button = await within(canvasElement).findByRole('button', { name: new RegExp(`^\\W*${grade}`) })
+            await expect(button.getBoundingClientRect().bottom, `${grade} is in view`).toBeLessThanOrEqual(innerHeight)
+        }
+        await waitFor(() => expect(within(canvasElement).getByLabelText("Play this card's recording")).toBeVisible())
+    },
+}
+
+/** FSRS at the tight width: the tally gains `again` (short form `a 0 h 0 g 0 e 0`) and the two bar
+ *  groups still read as two, nothing overlapping or clipped. */
+export const FlashcardsFsrsTight: Story = {
+    beforeEach: () => {
+        const prev = settings.srs.scheduler
+        setSettings('srs', 'scheduler', 'fsrs')
+        return () => setSettings('srs', 'scheduler', prev)
+    },
+    render: () => <FlashcardsPane w="502px" path="decks/vocab-fsrs-tight.md" />,
+    play: async ({ canvasElement }) => {
+        await expectOneBar(canvasElement)
+        const canvas = within(canvasElement)
+        const tally = canvas.getByTestId('fc-tally')
+        await waitFor(() => expect(isLaidOut(tally)).toBe(true))
+        await expect(tally.innerText.replace(/\s+/g, ' ').trim()).toBe('a 0 h 0 g 0 e 0')
+        // The count and the tally keep their gap, and the tally ends inside the bar.
+        expect(groupGap(canvasElement)).toBeGreaterThanOrEqual(crumbGap())
+        const bar = canvasElement.querySelector('[data-viewbar]') as HTMLElement
+        expect(tally.getBoundingClientRect().right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
+        expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth)
+        // The again count is --rose; the other three keep their own colours.
+        const colour = (token: string) => {
+            const probe = document.createElement('span')
+            probe.style.color = `var(${token})`
+            canvasElement.appendChild(probe)
+            const c = getComputedStyle(probe).color
+            probe.remove()
+            return c
+        }
+        const nums = [...tally.querySelectorAll<HTMLElement>('span > span')].filter(
+            el => /^\d+$/.test(el.textContent ?? ''),
+        )
+        expect(nums.map(n => getComputedStyle(n).color)).toEqual(
+            ['--rose', '--violet', '--blue', '--green'].map(colour),
+        )
     },
 }
 

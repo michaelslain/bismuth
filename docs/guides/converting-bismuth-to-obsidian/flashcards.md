@@ -60,6 +60,7 @@ The Spaced Repetition plugin has the same `::`, `:::`, `?` and `??` forms. A dec
 
 - Cram mode writes nothing in Bismuth, so there is nothing to convert.
 - The `srs:` parameters (step 6), and any difference between SM-2 in Bismuth and the plugin's algorithm: scheduled dates carry over, but future intervals follow the plugin's rules.
+- A `<!--FSRS:...-->` comment beside an SR comment, and the `dueStability`, `dueDifficulty` and `dueReviews` columns: the plugin does not read FSRS state. Due dates and intervals carry over.
 - The row-card base itself (its view and field bindings) is replaced by the generated cards note.
 - Bismuth's "bold is always a cloze" behaviour (step 2), until the plugin is configured.
 - Per-sub-card due dates are preserved only through the SR comment; a card that Bismuth reviewed in a way the comment cannot express (rare) restarts.

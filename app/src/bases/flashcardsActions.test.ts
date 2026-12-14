@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import {
     answerColumn,
     promptColumn,
+    gradesFor,
     resetKeys,
     scheduleColumns,
     stripSchedule,
@@ -27,19 +28,43 @@ describe('scheduleColumns', () => {
     })
 })
 
-describe('resetKeys', () => {
-    it('is the forward triple on a one-way deck', () => {
-        expect(resetKeys(base, false)).toEqual(['due', 'ease', 'interval'])
+describe('gradesFor', () => {
+    it('sm2 has no again', () => {
+        expect(gradesFor('sm2')).toEqual(['hard', 'good', 'easy'])
     })
-    it('adds the Back companions on a bidirectional deck', () => {
+    it('fsrs adds again first', () => {
+        expect(gradesFor('fsrs')).toEqual(['again', 'hard', 'good', 'easy'])
+    })
+})
+
+describe('resetKeys', () => {
+    const memory = ['dueStability', 'dueDifficulty', 'dueReviews']
+    it('is the forward triple and its memory columns on a one-way deck', () => {
+        expect(resetKeys(base, false)).toEqual([
+            'due',
+            'ease',
+            'interval',
+            ...memory,
+        ])
+    })
+    it('adds the Back companions and their memory on a bidirectional deck', () => {
         expect(resetKeys(base, true)).toEqual([
             'due',
             'ease',
             'interval',
+            ...memory,
             'dueBack',
             'easeBack',
             'intervalBack',
+            'dueBackStability',
+            'dueBackDifficulty',
+            'dueBackReviews',
         ])
+    })
+    it('names the memory columns after a renamed due column', () => {
+        expect(
+            resetKeys({ due: 'next', ease: 'e', interval: 'i' }, false),
+        ).toEqual(['next', 'e', 'i', 'nextStability', 'nextDifficulty', 'nextReviews'])
     })
 })
 
@@ -67,6 +92,22 @@ describe('stripSchedule', () => {
         const out = stripSchedule(note, resetKeys(base, true))
         expect('dueBack' in out).toBe(false)
         expect(out.tag).toBe('keep')
+    })
+    it('a reset clears the memory columns and the review log in both directions', () => {
+        const full = {
+            ...note,
+            dueStability: 4.2,
+            dueDifficulty: 5,
+            dueReviews: 'x',
+            dueBackStability: 3,
+            dueBackDifficulty: 6,
+            dueBackReviews: 'y',
+        }
+        expect(stripSchedule(full, resetKeys(base, true))).toEqual({
+            front: 'q',
+            back: 'a',
+            tag: 'keep',
+        })
     })
 })
 

@@ -1,7 +1,8 @@
-// `bismuth import obsidian`: convert an Obsidian vault into a Bismuth vault copy.
-// Takes a folder, not --vault: the source is read-only and the result goes to --out.
+// `bismuth import obsidian`: convert an Obsidian vault into a Bismuth vault copy (takes a folder,
+// not --vault: the source is read-only and the result goes to --out).
+// `bismuth import anki`: convert an Anki package into flashcard bases inside the --vault.
 import type { CommandMap } from '../types'
-import { out, flag, bool, fail, positionals } from '../args'
+import { out, flag, bool, fail, positionals, requireVault } from '../args'
 import { importObsidian } from '../obsidianImport'
 
 export const commands: CommandMap = {
@@ -18,6 +19,31 @@ export const commands: CommandMap = {
             })
             const { report, ...summary } = r
             out(bool(args, 'dry-run') ? { ...summary, report } : summary, args)
+        },
+    },
+    'import anki': {
+        summary:
+            'Import an Anki package (.apkg or .colpkg) as flashcard bases, one per deck, keeping each card\'s schedule and review history',
+        usage: '<file> [--into <folder>] [--dry-run] [--vault <dir>]',
+        run: async args => {
+            const [file] = positionals(args)
+            if (!file) fail('<file> required: the .apkg or .colpkg to import')
+            const vault = requireVault(args)
+            // Loaded here so every other command starts without SQLite or the converter.
+            const { importAnki } = await import('../../../core/src/ankiImport/run')
+            try {
+                out(
+                    await importAnki(file, {
+                        vault,
+                        into: flag(args, 'into'),
+                        dryRun: bool(args, 'dry-run'),
+                        elsewhere: 'Pass --into <folder> to import somewhere else.',
+                    }),
+                    args,
+                )
+            } catch (e) {
+                fail((e as Error).message)
+            }
         },
     },
 }

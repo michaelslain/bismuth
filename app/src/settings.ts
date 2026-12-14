@@ -212,6 +212,8 @@ export interface Settings {
         installRelayHooks: boolean
     }
     srs: {
+        scheduler: 'sm2' | 'fsrs'
+        desiredRetention: number
         baseEase: number
         easyBonus: number
         lapsesIntervalChange: number

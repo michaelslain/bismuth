@@ -310,6 +310,12 @@ export const KEYBINDING_CATALOG = [
         doc: 'Flip the current flashcard between its front and back.',
     },
     {
+        id: 'flashcard-again',
+        label: 'Grade flashcard again',
+        default: '0, `',
+        doc: 'Grade the current flashcard Again (forgotten) and advance to the next one. Only with the FSRS scheduler.',
+    },
+    {
         id: 'flashcard-hard',
         label: 'Grade flashcard hard',
         default: '1',

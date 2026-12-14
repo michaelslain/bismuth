@@ -89,7 +89,8 @@ bun run build:app
 
 - [Task syntax](tasks/syntax.md) — a task line and its bracket fields: due dates, priority, recurrence
 - [Tasks-plugin query text](tasks/query-dsl.md) — how `tasks:` values written for the Obsidian Tasks plugin are read
-- [Flashcards and spaced repetition](flashcards/srs.md) — writing cards in notes, decks, and review scheduling
+- [Flashcards and spaced repetition](flashcards/srs.md) — writing cards in notes, decks, and review scheduling with SM-2 or FSRS
+- [Importing an Anki deck](guides/importing-anki.md) — from the app or `bismuth import anki <file>`, with schedules, review history and media
 - [Calendar events](calendar/overview.md) — events, recurrence and categories in a calendar base
 - [Google Calendar sync](gcal/overview.md) — two-way sync between a calendar base and Google Calendar
 
