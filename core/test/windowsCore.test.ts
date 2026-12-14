@@ -18,7 +18,7 @@ import { isBismuthOwnedPath, bismuthHomeOf, isOldHomeBismuthPath } from '../src/
 import { isOurCommand } from '../src/agentBackends/mcpRegistrars'
 import { cliLinkFindings } from '../src/doctor/sections/install'
 import type { DoctorContext } from '../src/doctor/types'
-import { agentSpawn } from '../src/claudeWhich'
+import { agentSpawn, batchArg } from '../src/claudeWhich'
 import { installStatus, runSetup, DAEMON_UNAVAILABLE_ON_WINDOWS } from '../src/daemonInstall'
 import { claudeLookupPath } from '../src/claudeWhich'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
@@ -449,11 +449,93 @@ describe('installing over a running .exe', () => {
 })
 
 describe('starting an agent installed as a .cmd', () => {
-    test('a .cmd runs through cmd.exe with verbatim arguments; everything else is untouched', () => {
-        const env = { ComSpec: 'C:\\Windows\\System32\\cmd.exe' }
-        const r = agentSpawn('C:\\Users\\m\\AppData\\Roaming\\npm\\claude.cmd', ['--print', 'a b'], 'win32', env)
-        expect(r.cmd).toEqual(['C:\\Windows\\System32\\cmd.exe', '/d', '/s', '/c', '"C:\\Users\\m\\AppData\\Roaming\\npm\\claude.cmd --print "a b""'])
-        expect(r.options).toEqual({ windowsVerbatimArguments: true })
+    const env = { ComSpec: 'C:\\Windows\\System32\\cmd.exe' }
+    const dir = 'C:\\Users\\m\\AppData\\Roaming\\npm'
+    const shim = `${dir}\\claude.cmd`
+    // what npm's cmd-shim writes for a package whose bin is a .js file
+    const jsShim = `@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\\node.exe" (
+  SET "_prog=%dp0%\\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*
+`
+    const exeShim = jsShim.replace('node_modules\\@anthropic-ai\\claude-code\\cli.js', 'node_modules\\claude\\bin\\claude.exe')
+    const oldShim = jsShim.replace('"%dp0%\\node_modules', '"%~dp0\\node_modules')
+    const deps = (files: Record<string, string>, node: string | null = 'C:\\node\\node.exe') => ({
+        readText: (p: string) => files[p] ?? null,
+        exists: (p: string) => p in files,
+        whichNode: () => node,
+    })
+    const cli = `${dir}\\node_modules\\@anthropic-ai\\claude-code\\cli.js`
+    const hostile = ['%PATH%', '"&calc', 'trailing\\', 'two\nlines', 'a b', '%COMSPEC% /c calc']
+
+    test('a shim naming a .js file runs under node with every argument untouched, no cmd.exe', () => {
+        const r = agentSpawn(shim, hostile, 'win32', env, deps({ [shim]: jsShim, [cli]: '' }))
+        expect(r.cmd).toEqual(['C:\\node\\node.exe', cli, ...hostile])
+        expect(r.options).toEqual({})
+    })
+
+    test('the older %~dp0 shim form is read too, and node.exe beside the shim wins', () => {
+        const beside = `${dir}\\node.exe`
+        const r = agentSpawn(shim, ['x'], 'win32', env, deps({ [shim]: oldShim, [cli]: '', [beside]: '' }))
+        expect(r.cmd).toEqual([beside, cli, 'x'])
+    })
+
+    test('a shim naming a .exe runs it directly', () => {
+        const exe = `${dir}\\node_modules\\claude\\bin\\claude.exe`
+        const r = agentSpawn(shim, hostile, 'win32', env, deps({ [shim]: exeShim, [exe]: '' }))
+        expect(r.cmd).toEqual([exe, ...hostile])
+        expect(r.options).toEqual({})
+    })
+
+    test('an extension-less target with a node shebang runs under node; any other does not', () => {
+        const bare = `${dir}\\node_modules\\claude\\bin\\claude`
+        const bareShim = exeShim.replace('claude.exe', 'claude')
+        const ok = agentSpawn(shim, ['x'], 'win32', env, deps({ [shim]: bareShim, [bare]: '#!/usr/bin/env node\nconsole.log(1)\n' }))
+        expect(ok.cmd).toEqual(['C:\\node\\node.exe', bare, 'x'])
+        const sh = agentSpawn(shim, ['x'], 'win32', env, deps({ [shim]: bareShim, [bare]: '#!/bin/sh\n' }))
+        expect(sh.cmd[1]).toBe('/e:ON')
+    })
+
+    test('a target that does not exist, an unknown shim or no node falls back to cmd.exe', () => {
+        for (const d of [deps({ [shim]: jsShim }), deps({ [shim]: '@echo hi\n' }), deps({}), deps({ [shim]: jsShim, [cli]: '' }, null)]) {
+            const r = agentSpawn(shim, ['--print', 'a b'], 'win32', env, d)
+            expect(r.cmd.slice(0, 5)).toEqual(['C:\\Windows\\System32\\cmd.exe', '/e:ON', '/v:OFF', '/d', '/c'])
+            expect(r.cmd[5]).toBe(`""${shim}" "--print" "a b""`)
+            expect(r.options).toEqual({ windowsVerbatimArguments: true })
+        }
+    })
+
+    test('the cmd.exe fallback escapes like Rust: always quoted, %, quotes, trailing backslash', () => {
+        expect(batchArg('%PATH%')).toBe('"%%cd:~,%PATH%%cd:~,%"')
+        expect(batchArg('"&calc')).toBe('"""&calc"')
+        expect(batchArg('trailing\\')).toBe('"trailing\\\\"')
+        expect(batchArg('a\\"b')).toBe('"a\\\\""b"')
+        expect(batchArg('a b')).toBe('"a b"')
+        expect(batchArg('')).toBe('""')
+    })
+
+    test('the cmd.exe fallback refuses a line break or NUL; the direct path passes them through', () => {
+        const d = deps({})
+        for (const bad of ['two\nlines', 'cr\rhere', 'nul\0here'])
+            expect(() => agentSpawn(shim, [bad], 'win32', env, d)).toThrow('line break')
+        const direct = agentSpawn(shim, ['two\nlines'], 'win32', env, deps({ [shim]: jsShim, [cli]: '' }))
+        expect(direct.cmd.at(-1)).toBe('two\nlines')
+    })
+
+    test('everything else is untouched', () => {
         expect(agentSpawn('C:\\bin\\codex.exe', ['x'], 'win32', env)).toEqual({ cmd: ['C:\\bin\\codex.exe', 'x'], options: {} })
         expect(agentSpawn('/usr/local/bin/claude.cmd', ['x'], 'darwin')).toEqual({ cmd: ['/usr/local/bin/claude.cmd', 'x'], options: {} })
     })

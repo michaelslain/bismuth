@@ -1,6 +1,6 @@
 import { bismuthHome } from './bismuthHome'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 
 // Where Bismuth's one-click "free agent" puts the opencode binary it downloads (core/src/freeAgent.ts).
@@ -145,21 +145,96 @@ export function whichBinary(name: string): string | null {
     return Bun.which(name, { PATH: claudeLookupPath() })
 }
 
+/** What `agentSpawn` reads from the machine; injectable so the Windows branches test anywhere. */
+export interface AgentSpawnDeps {
+    /** The start of a text file (a shim, a script's shebang line), or null when unreadable. */
+    readText(path: string): string | null
+    exists(path: string): boolean
+    /** `node` on the lookup PATH, or null. */
+    whichNode(): string | null
+}
+
+const defaultSpawnDeps: AgentSpawnDeps = {
+    readText(path) {
+        try {
+            return readFileSync(path).subarray(0, 8192).toString('utf8')
+        } catch {
+            return null
+        }
+    },
+    exists: existsSync,
+    whichNode: () => whichBinary('node'),
+}
+
+/** The program an npm cmd-shim runs, found without cmd.exe. A shim ends in
+ *  `"%dp0%\<path>" %*` (older ones `"%~dp0\<path>"`); the path is resolved against the shim's folder
+ *  and must exist. A `.exe` runs as is. A `.js`/`.cjs`/`.mjs` file, or an extension-less one whose
+ *  first line is a node shebang, runs under node (`node.exe` beside the shim, else the one on PATH).
+ *  Null when the shim is not of that shape, so the caller falls back to cmd.exe. */
+function shimCommand(bin: string, deps: AgentSpawnDeps): string[] | null {
+    const text = deps.readText(bin)
+    if (text === null) return null
+    const found = [...text.matchAll(/"%(?:~dp0|dp0%)\\([^"%\r\n]+)"\s*%\*/g)]
+    const rel = found[found.length - 1]?.[1]
+    if (!rel) return null
+    const target = win32.join(win32.dirname(bin), rel)
+    if (!deps.exists(target)) return null
+    if (/\.exe$/i.test(target)) return [target]
+    const viaNode = () => {
+        const beside = win32.join(win32.dirname(bin), 'node.exe')
+        const node = deps.exists(beside) ? beside : deps.whichNode()
+        return node ? [node, target] : null
+    }
+    if (/\.(js|cjs|mjs)$/i.test(target)) return viaNode()
+    if (win32.extname(target) === '' && /^#!.*\bnode\b/.test(deps.readText(target)?.split(/\r?\n/, 1)[0] ?? ''))
+        return viaNode()
+    return null
+}
+
+/** One argument for a `cmd.exe /c <batch file>` line, escaped the way Rust's standard library does
+ *  it: always quoted, `"` doubled, backslashes doubled where they stand before a quote or the end,
+ *  and `%` written as `%%cd:~,%` so cmd never expands a variable. A line break or NUL cannot be
+ *  carried through cmd at all, so it is an error. */
+export function batchArg(arg: string): string {
+    if (/[\r\n\0]/.test(arg)) throw new Error('an argument holds a line break or NUL, which cmd.exe cannot pass to a batch file')
+    let out = '"'
+    let backslashes = 0
+    for (const ch of arg) {
+        if (ch === '\\') {
+            backslashes++
+            out += ch
+            continue
+        }
+        if (ch === '"') out += '\\'.repeat(backslashes) + '""'
+        else if (ch === '%') out += '%%cd:~,%'
+        else out += ch
+        backslashes = 0
+    }
+    return `${out}${'\\'.repeat(backslashes)}"`
+}
+
 /** The argv to start an agent CLI found by `whichBinary`. npm installs agents on Windows as
- *  `<name>.cmd`, a batch file Bun cannot start as a program, so there the command runs through
- *  `cmd.exe /d /s /c "<quoted command>"` and `windowsVerbatimArguments` keeps Bun from quoting that
- *  string a second time (`options` is spread into the `Bun.spawn` options). Every other binary, and
- *  every other platform, is `[bin, ...args]` untouched. */
+ *  `<name>.cmd`, a batch file Bun cannot start as a program. Its shim is read and the program it
+ *  names is started directly (`shimCommand`), so the arguments, a person's chat text among them,
+ *  reach it untouched and no shell parses them. Only a shim of another shape, or a `.bat`, goes
+ *  through `cmd.exe /e:ON /v:OFF /d /c` with every argument escaped by `batchArg`;
+ *  `windowsVerbatimArguments` then keeps Bun from quoting that line again. Every other binary, and
+ *  every other platform, is `[bin, ...args]` untouched (`options` is spread into `Bun.spawn`). */
 export function agentSpawn(
     bin: string,
     args: string[],
     platform: NodeJS.Platform = process.platform,
     env: Record<string, string | undefined> = process.env,
+    deps: AgentSpawnDeps = defaultSpawnDeps,
 ): { cmd: string[]; options: { windowsVerbatimArguments?: true } } {
     if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(bin)) return { cmd: [bin, ...args], options: {} }
-    const quote = (a: string) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '""')}"`)
-    const line = [bin, ...args].map(quote).join(' ')
-    return { cmd: [env.ComSpec || 'cmd.exe', '/d', '/s', '/c', `"${line}"`], options: { windowsVerbatimArguments: true } }
+    const direct = shimCommand(bin, deps)
+    if (direct) return { cmd: [...direct, ...args], options: {} }
+    const line = [bin, ...args].map(batchArg).join(' ')
+    return {
+        cmd: [env.ComSpec || 'cmd.exe', '/e:ON', '/v:OFF', '/d', '/c', `"${line}"`],
+        options: { windowsVerbatimArguments: true },
+    }
 }
 
 // Resolve the real `claude` binary against the augmented PATH, or null when not found.
