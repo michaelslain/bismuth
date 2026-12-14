@@ -43,7 +43,14 @@ import {
     expect,
     test,
 } from 'bun:test'
-import { readFileSync, rmSync } from 'node:fs'
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
@@ -53,6 +60,7 @@ import {
     waitForPidFile,
     waitProcessesGone,
 } from '../support/acpFakeAgentProcess'
+import { useTempHome } from '../support/tempHome'
 import { shouldRunSlowTests } from '../slowGate'
 
 const FAKE_AGENT_SCRIPT = join(
@@ -129,6 +137,8 @@ describeOrSkipSlow(
         // up here unconditionally (a code-review finding: it was previously created with mkdtempSync and
         // never removed, leaving a `bismuth-acp-fake-echo-*` dir in $TMPDIR after every run).
         let echoDir: string | undefined
+        // An empty vault: a bare /tmp is too big for the hidden-file walk, and a chat there is refused.
+        let vaultDir = ''
         const chatIds: string[] = []
         // Pids this test itself caused to exist (via waitForPidFile, called once each test's own process is
         // confirmed up), verified gone in afterEach — mirrors acpAbortFakeAgent.test.ts's/
@@ -142,6 +152,7 @@ describeOrSkipSlow(
             // `undefined`, and afterEach's restore (`if (savedPath === undefined) delete process.env.PATH`)
             // would then strip PATH from the shared `bun test` process for every LATER test that spawns a
             // subprocess.
+            vaultDir = tempDir('bismuth-acp-fake-vault-')
             savedPath = process.env.PATH
             savedClineDir = process.env.CLINE_DIR
             savedShape = process.env.FAKE_ACP_MODEL_SHAPE
@@ -220,7 +231,7 @@ describeOrSkipSlow(
 
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'hello',
             })
@@ -279,7 +290,7 @@ describeOrSkipSlow(
 
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'hello',
             })
@@ -344,7 +355,7 @@ describeOrSkipSlow(
 
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'hello',
             })
@@ -399,7 +410,7 @@ describeOrSkipSlow(
             // frame, proving nothing about this second turn.
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'hello again',
             })
@@ -434,7 +445,7 @@ describeOrSkipSlow(
             // would find no session yet and silently no-op).
             CHAT_BACKENDS.cline.openSession({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink: sink1,
             })
 
@@ -454,7 +465,7 @@ describeOrSkipSlow(
             // race: nothing from THIS turn's prompt response has been emitted to sink1 yet.
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink: sink1,
                 text: 'hello',
             })
@@ -481,7 +492,7 @@ describeOrSkipSlow(
             } = makeChatFrameCollector(24_000)
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink: sink2,
                 text: 'hello',
             })
@@ -523,3 +534,383 @@ describeOrSkipSlow(
         }, 40_000)
     },
 )
+
+// The hidden-file confinement around the driver: both spawn sites run under it, each turn re-resolves it,
+// and a changed hidden set replaces the process with a confined one that loads the same session.
+// A confined agent writes only in its vault and its own state, so the stand-in records there: its pid file,
+// `modes`, echo and read log all sit at the root of the test's vault.
+describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files', () => {
+    useTempHome()
+    const HIDDEN = '---\nvisibility: hidden\n---\nSECRET-BODY\n'
+    let savedPath: string | undefined
+    let savedClineDir: string | undefined
+    let savedEnv: Record<string, string | undefined> = {}
+    let dirs: string[] = []
+    /** The vault of the running test, where its stand-in writes. */
+    let records = ''
+    let pidFile = ''
+    const chatIds: [keyof typeof CHAT_BACKENDS, string][] = []
+    const spawned: number[] = []
+    const FAKE_ENV = [
+        'FAKE_ACP_MODEL_SHAPE',
+        'FAKE_ACP_ECHO_FILE',
+        'FAKE_ACP_REPLAY_ON_LOAD',
+        'FAKE_ACP_REJECT_SESSION_LOAD',
+        'FAKE_ACP_REJECT_SESSION_LOAD_CODE',
+        'FAKE_ACP_REJECT_SESSION_LOAD_MESSAGE',
+        'CLINE_SESSION_BACKEND_MODE',
+    ]
+
+    function vault(open = false): string {
+        const root = tempDir('bismuth-acp-conf-vault-')
+        dirs.push(root)
+        records = root
+        pidFile = join(root, 'agent.pid')
+        writeFileSync(join(root, 'visible.md'), 'plain\n')
+        if (!open) {
+            mkdirSync(join(root, 'Private'))
+            writeFileSync(join(root, 'Private', 'a.md'), HIDDEN)
+        }
+        return root
+    }
+
+    /** A stand-in agent on PATH that records in the vault made last. */
+    function stub(name: string): string {
+        const dir = makeAcpFakeAgentStubDir(
+            'bismuth-acp-conf-stub-',
+            name,
+            FAKE_AGENT_SCRIPT,
+            pidFile,
+        )
+        dirs.push(dir)
+        // `--version` answers from a file and records no pid. A launch records the hub switch it was
+        // given, dies like a failed sandbox when `exit71` exists, and starts late when `slow` does.
+        const path = join(dir, name)
+        const at = (f: string) => JSON.stringify(join(dir, f))
+        writeFileSync(join(dir, 'version'), '3.0.76\n')
+        writeFileSync(
+            path,
+            readFileSync(path, 'utf8')
+                .replace('#!/bin/bash\n', `#!/bin/bash\n[ "$1" = "--version" ] && exec cat ${at('version')}\n`)
+                .replace(
+                    'exec bun run',
+                    `echo "$CLINE_SESSION_BACKEND_MODE" >> ${JSON.stringify(join(records, 'modes'))}\n` +
+                        `[ -f ${at('exit71')} ] && exit 71\n[ -f ${at('slow')} ] && sleep 2\nexec bun run`,
+                ),
+        )
+        process.env.PATH = `${dir}:${savedPath ?? ''}`
+        return dir
+    }
+
+    const lines = (f: string) => readEchoLines(f).map(l => l.method)
+
+    beforeEach(() => {
+        savedPath = process.env.PATH
+        savedClineDir = process.env.CLINE_DIR
+        savedEnv = Object.fromEntries(FAKE_ENV.map(k => [k, process.env[k]]))
+        dirs = []
+        records = pidFile = ''
+        process.env.FAKE_ACP_MODEL_SHAPE = 'new'
+    })
+
+    afterEach(async () => {
+        for (const [b, id] of chatIds.splice(0)) CHAT_BACKENDS[b].closeChat(id)
+        if (existsSync(pidFile)) {
+            const n = Number(readFileSync(pidFile, 'utf8').trim())
+            if (n > 0) spawned.push(n)
+        }
+        const alive = await waitProcessesGone(spawned.splice(0))
+        if (savedPath === undefined) delete process.env.PATH
+        else process.env.PATH = savedPath
+        if (savedClineDir === undefined) delete process.env.CLINE_DIR
+        else process.env.CLINE_DIR = savedClineDir
+        for (const [k, v] of Object.entries(savedEnv))
+            if (v === undefined) delete process.env[k]
+            else process.env[k] = v
+        for (const d of dirs) rmSync(d, { recursive: true, force: true })
+        if (alive.length) throw new Error(`fake agent pid(s) ${alive.join(', ')} survived closeChat`)
+    }, 30_000)
+
+    async function firstTurn(root: string, id: string) {
+        const col = makeChatFrameCollector(24_000)
+        chatIds.push(['cline', id])
+        CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        await col.waitFor(f => f.type === 'done')
+        return col
+    }
+
+    const doneCount = (c: { frames: { type: string }[] }) =>
+        c.frames.filter(f => f.type === 'done').length
+
+    test('a hidden-set change replaces the process and loads the same session before the prompt', async () => {
+        const root = vault()
+        const echo = join(root, 'echo.jsonl')
+        process.env.FAKE_ACP_ECHO_FILE = echo
+        process.env.FAKE_ACP_REPLAY_ON_LOAD = '1'
+        process.env.CLINE_DIR = join(stub('cline'), 'cline-home')
+        const id = 'acp-conf-swap-' + Date.now()
+        const col = await firstTurn(root, id)
+        const pid1 = Number(readFileSync(pidFile, 'utf8').trim())
+        spawned.push(pid1)
+        const sessionFrame = col.frames.find(f => f.type === 'session')
+        CHAT_BACKENDS.cline.setModel(id, 'fake-model-y')
+        CHAT_BACKENDS.cline.setEffort?.(id, 'High')
+        await new Promise(r => setTimeout(r, 300))
+
+        writeFileSync(join(root, 'Private', 'b.md'), HIDDEN)
+        CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'again' })
+        await waitForCondition(() => doneCount(col) >= 2, 20_000, 'a second done')
+
+        const pid2 = Number(readFileSync(pidFile, 'utf8').trim())
+        spawned.push(pid2)
+        expect(pid2).not.toBe(pid1)
+        expect(pidAlive(pid1)).toBe(false)
+        expect(col.frames.some(f => f.type === 'error')).toBe(false)
+        const m = lines(echo)
+        const second = m.indexOf('initialize', m.indexOf('session/prompt'))
+        expect(second).toBeGreaterThan(0)
+        const tail = m.slice(second)
+        expect(tail.indexOf('session/load')).toBeGreaterThan(0)
+        expect(tail.indexOf('session/load')).toBeLessThan(tail.indexOf('session/prompt'))
+        expect(m.filter(x => x === 'session/new').length).toBe(1)
+        const load = readEchoLines(echo).find(l => l.method === 'session/load')
+        expect((load!.params as { sessionId?: string }).sessionId).toBe(
+            (sessionFrame as { sessionId: string }).sessionId,
+        )
+        // Model and effort are put back on the new process.
+        const afterLoad = readEchoLines(echo).slice(m.indexOf('session/load'))
+        const values = afterLoad
+            .filter(l => l.method === 'session/set_config_option')
+            .map(l => (l.params as { value?: string }).value)
+        expect(values).toContain('fake-model-y')
+        expect(values).toContain('High')
+        // The replayed history is not recorded a second time.
+        const seen = CHAT_BACKENDS.cline
+            .transcriptLog!(id)!
+            .frames.filter(f => f.type === 'user-message')
+            .map(f => (f as { text: string }).text)
+        expect(seen).toEqual(['hello', 'again'])
+    }, 60_000)
+
+    test('a session the new process cannot load ends the turn and sends it nothing', async () => {
+        const root = vault()
+        const echo = join(root, 'echo.jsonl')
+        process.env.FAKE_ACP_ECHO_FILE = echo
+        process.env.CLINE_DIR = join(stub('cline'), 'cline-home')
+        const id = 'acp-conf-noload-' + Date.now()
+        const col = await firstTurn(root, id)
+        spawned.push(Number(readFileSync(pidFile, 'utf8').trim()))
+        process.env.FAKE_ACP_REJECT_SESSION_LOAD = '1'
+        process.env.FAKE_ACP_REJECT_SESSION_LOAD_CODE = '-32000'
+        process.env.FAKE_ACP_REJECT_SESSION_LOAD_MESSAGE = 'no such session'
+        writeFileSync(join(root, 'Private', 'b.md'), HIDDEN)
+        CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'again' })
+        await waitForCondition(() => doneCount(col) >= 2, 20_000, 'a second done')
+        spawned.push(Number(readFileSync(pidFile, 'utf8').trim()))
+        const err = col.frames.filter(f => f.type === 'error')
+        expect(err.length).toBe(1)
+        expect((err[0] as { message: string }).message).toContain('could not reload')
+        expect((err[0] as { message: string }).message).not.toContain('exited unexpectedly')
+        expect(lines(echo).filter(x => x === 'session/prompt').length).toBe(1)
+    }, 60_000)
+
+    /** A chat that answered once, with its echo file, then a second message sent after the vault hides
+     *  one more file: resolves once the replacement process has started. */
+    async function changeHiddenSet(id: string, mark: 'slow' | 'exit71') {
+        const root = vault()
+        const echo = join(root, 'echo.jsonl')
+        process.env.FAKE_ACP_ECHO_FILE = echo
+        const bin = stub('cline')
+        process.env.CLINE_DIR = join(bin, 'cline-home')
+        const col = await firstTurn(root, id)
+        const pid1 = Number(readFileSync(pidFile, 'utf8').trim())
+        spawned.push(pid1)
+        writeFileSync(join(bin, mark), '')
+        writeFileSync(join(root, 'Private', 'b.md'), HIDDEN)
+        const send = (text: string) =>
+            CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text })
+        send('again')
+        const pid = () => Number(readFileSync(pidFile, 'utf8').trim())
+        await waitForCondition(() => pid() > 0 && pid() !== pid1, 15_000, 'the replacement process')
+        spawned.push(pid())
+        return { col, echo, send, unmark: () => rmSync(join(bin, mark)) }
+    }
+
+    const prompts = (echo: string) =>
+        readEchoLines(echo)
+            .filter(l => l.method === 'session/prompt')
+            .map(l => JSON.stringify(l.params))
+
+    test('Stop while the process is replaced ends the turn unsent, and the chat stays open', async () => {
+        const id = 'acp-conf-stop-' + Date.now()
+        const { col, echo, send } = await changeHiddenSet(id, 'slow')
+        CHAT_BACKENDS.cline.abortTurn?.(id)
+        send('third')
+        await waitForCondition(() => doneCount(col) >= 3, 20_000, 'the stopped turn and the next one')
+        expect(prompts(echo).length).toBe(2)
+        expect(prompts(echo)[1]).toContain('third')
+        expect(prompts(echo).join()).not.toContain('again')
+        const results = col.frames.filter(f => f.type === 'result') as { isError: boolean }[]
+        expect(results.map(f => f.isError)).toEqual([false, false, false])
+        // Past the 8 s after which a Stop that went unanswered kills the agent.
+        await new Promise(r => setTimeout(r, 9000))
+        expect(CHAT_BACKENDS.cline.hasSession(id)).toBe(true)
+        expect(col.frames.some(f => f.type === 'error')).toBe(false)
+    }, 60_000)
+
+    test('a model picked while the process is replaced is set on the new one', async () => {
+        const id = 'acp-conf-pick-' + Date.now()
+        const { col, echo } = await changeHiddenSet(id, 'slow')
+        CHAT_BACKENDS.cline.setModel(id, 'fake-model-y')
+        await waitForCondition(() => doneCount(col) >= 2, 20_000, 'a second done')
+        const seen = readEchoLines(echo)
+        const load = seen.findIndex(l => l.method === 'session/load')
+        const pick = seen.findIndex(
+            l => l.method === 'session/set_config_option' &&
+                (l.params as { value?: string }).value === 'fake-model-y',
+        )
+        expect(load).toBeGreaterThan(0)
+        expect(pick).toBeGreaterThan(load)
+        expect(pick).toBeLessThan(seen.findLastIndex(l => l.method === 'session/prompt'))
+        const manifest = CHAT_BACKENDS.cline
+            .transcriptLog!(id)!
+            .header.find(f => f.type === 'manifest') as { manifest: { model: string } }
+        expect(manifest.manifest.model).toBe('fake-model-y')
+    }, 60_000)
+
+    test('a sandbox that cannot start is reported as a refusal, not as an exit', async () => {
+        const root = vault()
+        const bin = stub('cline')
+        process.env.CLINE_DIR = join(bin, 'cline-home')
+        writeFileSync(join(bin, 'exit71'), '')
+        const id = 'acp-conf-71-' + Date.now()
+        const col = makeChatFrameCollector(20_000)
+        chatIds.push(['cline', id])
+        CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        const err = await col.waitFor(f => f.type === 'error')
+        expect(err).toMatchObject({ code: 'visibility-refused', binary: 'cline' })
+        await waitForCondition(() => !CHAT_BACKENDS.cline.hasSession(id), 5_000, 'the session to close')
+        expect(col.frames.filter(f => f.type === 'error').length).toBe(1)
+    }, 30_000)
+
+    test('a sandbox that cannot start during a replacement refuses the turn, and the next one tries again', async () => {
+        const id = 'acp-conf-swap71-' + Date.now()
+        const { col, echo, send, unmark } = await changeHiddenSet(id, 'exit71')
+        await waitForCondition(() => doneCount(col) >= 2, 20_000, 'a second done')
+        const errors = () => col.frames.filter(f => f.type === 'error')
+        expect(errors()).toMatchObject([{ code: 'visibility-refused', binary: 'cline' }])
+        expect(CHAT_BACKENDS.cline.hasSession(id)).toBe(true)
+        expect(prompts(echo).length).toBe(1)
+        unmark()
+        send('third')
+        await waitForCondition(() => doneCount(col) >= 3, 20_000, 'a third done')
+        expect(errors().length).toBe(1)
+        expect(prompts(echo)[1]).toContain('third')
+    }, 60_000)
+
+    test('cline runs its tools in its own process whatever the user set in a vault that hides files, and keeps the user\'s setting in an open one', async () => {
+        process.env.CLINE_SESSION_BACKEND_MODE = 'hub'
+        for (const open of [false, true]) {
+            const root = vault(open)
+            const bin = stub('cline')
+            process.env.CLINE_DIR = join(bin, 'cline-home')
+            await firstTurn(root, `acp-conf-hub-${open}-${Date.now()}`)
+            spawned.push(Number(readFileSync(pidFile, 'utf8').trim()))
+            expect(readFileSync(join(root, 'modes'), 'utf8')).toBe(open ? 'hub\n' : 'local\n')
+        }
+    }, 60_000)
+
+    test('a chat whose vault gains a hidden file mid-chat gets the local mode on its swapped process', async () => {
+        delete process.env.CLINE_SESSION_BACKEND_MODE
+        const root = vault(true)
+        const bin = stub('cline')
+        process.env.CLINE_DIR = join(bin, 'cline-home')
+        const id = 'acp-conf-midhub-' + Date.now()
+        const col = await firstTurn(root, id)
+        spawned.push(Number(readFileSync(pidFile, 'utf8').trim()))
+        mkdirSync(join(root, 'Private'))
+        writeFileSync(join(root, 'Private', 'a.md'), HIDDEN)
+        CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'again' })
+        await waitForCondition(() => doneCount(col) >= 2, 20_000, 'a second done')
+        spawned.push(Number(readFileSync(pidFile, 'utf8').trim()))
+        expect(readFileSync(join(root, 'modes'), 'utf8')).toBe('\nlocal\n')
+    }, 60_000)
+
+    test('a cline older than the one tested is refused in a vault that hides files, and never spawned', async () => {
+        const root = vault()
+        const bin = stub('cline')
+        process.env.CLINE_DIR = join(bin, 'cline-home')
+        writeFileSync(join(bin, 'version'), '3.0.75\n')
+        const id = 'acp-conf-old-' + Date.now()
+        const col = makeChatFrameCollector(20_000)
+        chatIds.push(['cline', id])
+        CHAT_BACKENDS.cline.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        const err = await col.waitFor(f => f.type === 'error')
+        expect(err).toMatchObject({ code: 'visibility-refused' })
+        expect((err as { message: string }).message).toContain('Update Cline')
+        expect(existsSync(pidFile)).toBe(false)
+    }, 30_000)
+
+    test('both spawns of a retried launch run under the confinement', async () => {
+        const root = vault()
+        const hidden = join(root, 'Private', 'a.md')
+        const dir = tempDir('bismuth-acp-conf-gemini-')
+        dirs.push(dir)
+        const log = join(root, 'reads.log')
+        const bin = join(dir, 'gemini')
+        writeFileSync(
+            bin,
+            `#!/bin/bash\necho $$ > ${JSON.stringify(pidFile)}\n` +
+                `if cat ${JSON.stringify(hidden)} >/dev/null 2>&1; then echo READ >> ${JSON.stringify(log)}; else echo DENIED >> ${JSON.stringify(log)}; fi\n` +
+                `[ "$1" = "--experimental-acp" ] && exit 1\n` +
+                `exec bun run ${JSON.stringify(FAKE_AGENT_SCRIPT)} "$@"\n`,
+        )
+        chmodSync(bin, 0o755)
+        process.env.PATH = `${dir}:${savedPath ?? ''}`
+        const id = 'acp-conf-retry-' + Date.now()
+        const col = makeChatFrameCollector(24_000)
+        chatIds.push(['gemini', id])
+        CHAT_BACKENDS.gemini.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        // The first launch exits at once (a CLI that does not know the flag), so the driver spawns the
+        // fallback spelling: both launches record what the hidden file looked like to them.
+        const reads = () =>
+            existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
+        await waitForCondition(() => reads().length >= 2, 15_000, 'both launches')
+        // The fallback process outlives its session (the first exit already tore the chat down), so this
+        // test stops it by its own pid.
+        process.kill(Number(readFileSync(pidFile, 'utf8').trim()), 'SIGKILL')
+        expect(reads()).toEqual(['DENIED', 'DENIED'])
+    }, 40_000)
+
+    test('openclaw and the two adapters refuse a restricted vault without spawning', async () => {
+        const root = vault()
+        for (const [backend, bin] of [
+            ['openclaw', 'openclaw'],
+            ['claude-code-acp', 'npx'],
+            ['codex-acp', 'npx'],
+        ] as const) {
+            rmSync(pidFile, { force: true })
+            stub(bin)
+            const id = `acp-conf-refuse-${backend}-${Date.now()}`
+            const col = makeChatFrameCollector(10_000)
+            chatIds.push([backend, id])
+            CHAT_BACKENDS[backend].sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+            const f = await col.waitFor(x => x.type === 'error')
+            expect(f).toMatchObject({ code: 'visibility-refused' })
+            expect(existsSync(pidFile)).toBe(false)
+            expect(CHAT_BACKENDS[backend].hasSession(id)).toBe(false)
+        }
+    }, 30_000)
+
+    test('an adapter spawns as before in a vault that hides nothing', async () => {
+        const root = vault(true)
+        stub('npx')
+        const id = 'acp-conf-open-' + Date.now()
+        const col = makeChatFrameCollector(24_000)
+        chatIds.push(['claude-code-acp', id])
+        CHAT_BACKENDS['claude-code-acp'].sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        await col.waitFor(f => f.type === 'done')
+        spawned.push(Number(readFileSync(pidFile, 'utf8').trim()))
+        expect(col.frames.some(f => f.type === 'error')).toBe(false)
+    }, 40_000)
+})

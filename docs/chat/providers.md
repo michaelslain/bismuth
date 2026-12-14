@@ -7,7 +7,7 @@ The catalog of backends and the capability flags that decide which controls rend
 | Provider | Binary | Driver | Conversation lives in |
 | --- | --- | --- | --- |
 | `claude` | your `claude` | one long-lived Agent SDK `query()` per chat | the SDK session store, shared with terminal sessions |
-| `opencode` | your `opencode` | one shared `opencode serve` process (opencode 1 and 2), or a per-turn `opencode run` in a vault that hides notes | opencode's own store (`ses_…` ids) |
+| `opencode` | your `opencode` | one shared `opencode serve` process (opencode 1 and 2); a vault that hides notes gets its own | opencode's own store (`ses_…` ids) |
 | `codex` | your `codex`, or the copy the ChatGPT app bundles | a `codex exec --json` subprocess per turn | Codex's own rollout files under `~/.codex/sessions` |
 | every ACP backend | the agent's own CLI | one shared ACP driver, one subprocess per chat | the agent's own session |
 
@@ -48,7 +48,9 @@ These behaviours belong to opencode 2:
 - Denying a tool ends the reply. opencode 2 stops the turn after a declined call, so the chat shows the declined tool and the turn ends without an error.
 - A model that cannot be reached ends the turn with opencode's error after three failed attempts. opencode 2 on its own keeps retrying an unreachable provider with a growing delay, which reads as a chat that never answers; an offline local server is the usual cause.
 
-A vault that hides notes from AI runs every opencode turn in run mode instead, on either version ([visibility](../vault/visibility.md)). In run mode text and reasoning arrive a whole part at a time, tool permissions are approved automatically (except what your own opencode config denies), and images are refused with an error.
+A vault that hides notes from AI gets its own opencode server, held inside a macOS sandbox ([visibility](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes)). The chat offers the same features there.
+
+When opencode cannot start a server, its turns run in run mode. In run mode text and reasoning arrive a whole part at a time, tool permissions are approved automatically (except what your own opencode config denies), and images are refused with an error.
 On opencode 2, run mode also offers no `/` commands and no **Zen Free (rotating)** model. Run mode passes the picked agent as `--agent <name>` but shows no agent word, and opencode 1 sends the agent with each prompt.
 
 On either version, a turn that costs nothing shows no cost in its footer.
@@ -69,13 +71,13 @@ The Claude driver is `core/src/chat.ts`, with its spawn options in `core/src/cha
 
 ### The opencode driver
 
-`core/src/chatProviders/opencode/opencode.ts` prefers server mode and falls back to run mode when the installed opencode cannot serve or the vault restricts any note. A session's mode is decided once, at creation.
+`core/src/chatProviders/opencode/opencode.ts` prefers server mode and falls back to run mode when the installed opencode cannot serve. A session's mode is decided once, at creation.
 `opencodeCli.ts` reads `opencode --version` once per binary. The major picks the server client (`@opencode-ai/sdk` for opencode 1, `opencodeV2Client.ts` for opencode 2) and the run-mode argv.
 
 #### Server mode
 
 - Lifecycle: `opencodeServer.ts` starts one shared server lazily on the first opencode chat: `opencode serve --port 0 --hostname 127.0.0.1` (a random free port) with the same augmented PATH every Bismuth-spawned CLI uses.
-  It waits for the `server listening on <url>` banner (opencode 1 prefixes it with `opencode`), then binds the major's client to the URL. Every opencode chat and vault shares that one process.
+  It waits for the `server listening on <url>` banner (opencode 1 prefixes it with `opencode`), then binds the major's client to the URL. Every opencode chat in a vault that hides nothing shares that one process. A vault that hides notes gets a `serve` process of its own per hidden set, wrapped by `confineArgv` and stopped when idle.
   It is killed on process exit, and a startup failure resolves `null` so sessions fall back to run mode. The handle is `{version, client, url}`, and the driver branches on `version`.
   The bullets below describe opencode 1; [server mode on opencode 2](#server-mode-on-opencode-2) lists what differs.
 - Spawning. Bismuth uses the SDK's typed client but not its process-spawning helpers, which hardcode a bare `process.env` and cannot take the augmented PATH a Finder-launched app needs.
@@ -116,7 +118,7 @@ opencode 2's `serve` speaks a different HTTP API, which `opencodeV2Client.ts` dr
 - Tier and compact retry. `runTurnServerV2` picks the turn's tier (`chooseTier`, `opencodeBudget.ts`) before anything is sent, from the share of the model's detected window opencode fills before it compacts (`opencodeUsable`), and runs a `full` turn on the `default` server slot and a `brain` or `lean` turn on the `compact` slot. When a turn short of `lean` fails with a context overflow (`isContextOverflow` on the failed outcome or the retry give-up message, including opencode's `compaction.failed` for an opening request past its compaction threshold) before any frame reached the chat, it runs the same text once on the `compact` slot as `lean`; the `compact` slot is a second server whose config carries the compact profile. Both servers read opencode's one session store, so the retry continues the same session: `dropFailedAttempt` first reverts the session to before the failed attempt's user message (`POST …/revert/stage` with `files: false`, then `…/revert/commit`), so the turn holds one user message and earlier turns stay. A session the compact server does not know is created there and announced with a `session` frame. The model, keyed by `provider/model` and its detected window, is remembered for the process and its later turns run `lean`. A `lean` turn's instructions entry keeps the rendering note and the recall and drops the session-start brain block. The compact profile denies opencode's own `skill` tool, so its instructions name the vault's skills in one line each (`vaultSkillNote`: name, a description cut to 120 characters, the `SKILL.md` path; at most 12) and the model reads a skill's file with its read tool. A compact turn that still overflows ends with `contextOverflowMessage`. opencode 1 server mode shows that message without retrying.
 - Run-mode compact retry. Run mode picks the profile from the same tier and retries an overflowed turn by spawning `opencode run` with the compact config. `run` has no revert, so when the failed attempt started the session, the retry runs without `-s` in a new session, announced with a `session` frame, and `opencode session delete` erases the failed one. A later turn's retry continues its session with `-s`, so that session keeps the failed attempt's user message beside the retry's.
 - Session titles. A session the driver creates on opencode 2 is named from the first prompt (`titleFromPrompt`) before that prompt is sent: `PATCH /api/session/{id}` for a session made at open, the `title` field of `POST /api/session` for one made mid-turn. A titled session skips opencode's own title generation, a model call that runs ahead of the first turn.
-- Model groups and picks. Every `models` entry carries `group` from `modelGroupFor`, with `names` of `local` for the local model and each saved server's name. `setModel` waits for the model fetch in flight, then refuses an id the non-empty list does not hold (the rotate id excepted) or a cloud id while the local model is on.
+- Model groups and picks. Every `models` entry carries `group` from `modelGroupFor`, with `names` of `local` for the local model and each saved server's name. `setModel` waits for the model fetch in flight, then refuses an id the non-empty list does not hold (the rotate id excepted) or a cloud id while the local model is on. A model, effort, agent or permission mode picked before the session exists is kept and made again once it does, so the first turn runs on it.
 - Models, commands, credentials. `GET /api/model` (free when the first cost tier is $0 in and out), `GET /api/command`, and `GET /api/integration` for the `auth` frame, so a chat open spawns no CLI.
 
 #### Run mode
@@ -163,6 +165,7 @@ Its lifecycle matches opencode's run mode: a session map keyed by chat id, sink 
 - Models and effort. When a session opens, the driver runs `codex debug models` once (`readCodexModels`, 15 s limit) and sends the picker entries as the `models` frame, each with the effort levels the model lists (`low`, `medium`, `high`, `xhigh`, `max`, and `ultra` on some). With the local model on, or a model set in your Codex config, that model is added to the list when the catalog lacks it, with the levels every catalog model shares. If the command fails the frame is not sent and the dialog shows `no models reported`.
   `set_effort` takes a level the selected model lists (any lowercase word before the list is read) and sends it as `model_reasoning_effort`; anything else clears it. `set_model` passes `--model`. While the local model is on, a pick it does not serve is refused with a `model-refused` frame instead of running on another model.
 - Notices. A `Model metadata for <model> not found` item, which Codex emits for any model outside its catalog, is dropped in every mode, so the turn does not end as an error. A `Reconnecting... n/m` item is a retry notice, not a failure: only the turn's own `turn.failed` reports an error.
+- Hidden notes. In a vault that restricts the chat, `--sandbox workspace-write` is replaced by the permission profile from `resolveConfinement` ([visibility](../vault/visibility.md#the-codex-permission-profile)). `codex/mcpConfinement.ts` wraps the stdio MCP servers that `codex mcp list --json` names and the `notify` program, switches off Codex hooks, plugins and loopback HTTP servers, and refuses the turn when the list cannot be read.
 - Permissions: `codex exec` has no approval channel. The driver runs `--sandbox workspace-write` with `approval_policy="never"`, `permissionPrompts` and `permissionModes` are `false`, and the manifest is one empty static frame.
 - Stop kills the in-flight process and clears the queue; the non-zero exit is reported as a deliberate Stop.
 - Local model. With `localModel.enabled`, `resolveLocalSpawn('codex', …)` runs at the start of every turn ([local-models.md](local-models.md)). It also runs when a chat opens, new or reopened from history, so the controls row names the local model before the first turn.
@@ -187,6 +190,7 @@ The pure half (JSON-RPC envelopes, the `session/update` to `ChatFrame` translato
 
 - Handshake: `initialize` (`protocolVersion: 1`; client capabilities declare no `fs` and no `terminal`), then `session/new {cwd, mcpServers}`. A resume calls `session/load`, falling back to `session/resume` on a method-not-found error.
   If the handshake never completes, the chat shows `<label> did not complete the ACP handshake.`
+- Hidden notes: the process runs through `confineArgv`. `holdConfinement` checks the hidden set before each prompt, and when it changed starts a process held to the new set and reloads the session into it.
 - A turn is one `session/prompt` with a `text` block and one `{type:"image", data, mimeType}` block per attachment. ACP has no system-prompt field, so a session's first prompt from this process leads with a `<bismuth-chat-instructions>` text block holding `chatInstructions` (`acpInstructionBlocks`).
   `session/update` notifications stream as frames and the `stopReason` response ends the turn: `cancelled` is a clean Stop, `refusal` is reported as `isError`, and `max_tokens` counts as completed. Stop sends `session/cancel` and kills the process after a grace period if the agent never settles.
 - Model and effort: `detectModelShape` handles both shapes agents return: `configOptions` with `session/set_config_option`, and `models` with `session/set_model`.

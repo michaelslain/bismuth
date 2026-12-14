@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { afterAll, test, expect } from 'bun:test'
 import {
     existsSync,
     readFileSync,
@@ -6,15 +6,16 @@ import {
     symlinkSync,
     realpathSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createServer } from '../src/server'
+import { stopAllOpencodeServers } from '../src/chatProviders/opencode/opencodeServer'
 import {
     mintOwnerToken,
     resolveRequestChannel,
     ownerTokenDenyPath,
     ownerTokenDenyPaths,
 } from '../src/ownerToken'
-import { readRunRecords, runRecordPath, runKey } from '../src/runRegistry'
+import { readRunRecords, runRecordPath } from '../src/runRegistry'
 import { buildDenyPaths } from '../src/visibility'
 import { buildChatSandboxOption } from '../src/chat'
 import { makeVault, makeSampleVault, tempDir } from './helpers'
@@ -24,6 +25,22 @@ import { agentFetch, ownerFetch } from './support/ownerFetch'
 // the real ~/.bismuth/run while these tests boot throwaway servers (mirrors the module-scope
 // BISMUTH_DAEMON_DIR isolation at the top of server.test.ts).
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-ownertoken-run-')
+
+// A route here that asks opencode something starts a real `opencode serve`: it runs on a throwaway home
+// (never the user's own opencode config, auth or database) and is stopped when the file ends.
+const HOME_ENV = ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'] as const
+const savedHomeEnv = Object.fromEntries(HOME_ENV.map(k => [k, process.env[k]]))
+const tempHome = tempDir('bismuth-ownertoken-home-')
+process.env.HOME = tempHome
+for (const k of HOME_ENV.slice(1)) process.env[k] = join(tempHome, k.toLowerCase())
+
+afterAll(() => {
+    stopAllOpencodeServers()
+    for (const k of HOME_ENV) {
+        if (savedHomeEnv[k] === undefined) delete process.env[k]
+        else process.env[k] = savedHomeEnv[k]
+    }
+})
 
 /** This boot's owner token, read back off the run record `createServer` just wrote (synchronous
  *  — writeRunRecord runs before createServer returns, so no race/poll is needed). */
@@ -126,9 +143,9 @@ test('mintOwnerToken: a long random hex string, different every call', () => {
     expect(a).not.toBe(b)
 })
 
-test("ownerTokenDenyPath names the exact run-record file every channel's deny plan must cover", () => {
-    const vault = '/tmp/some-vault-path'
-    expect(ownerTokenDenyPath(vault)).toBe(runRecordPath(vault))
+test("ownerTokenDenyPath names the folder of every vault's run record, which each channel's deny plan must cover", () => {
+    for (const vault of ['/tmp/some-vault-path', '/tmp/another'])
+        expect(ownerTokenDenyPath()).toBe(dirname(runRecordPath(vault)))
 })
 
 // ---- CORS preflight: the browser must be ALLOWED TO SEND X-Bismuth-Token in the first place ----
@@ -722,15 +739,8 @@ test('ownerTokenDenyPaths emits the canonical spelling when the run dir is reach
     const saved = process.env.BISMUTH_RUN_DIR
     process.env.BISMUTH_RUN_DIR = link
     try {
-        const paths = ownerTokenDenyPaths('/some/vault')
-        const viaLink = join(link, `${runKey('/some/vault')}.json`)
-        const viaReal = join(
-            realpathSync(real),
-            `${runKey('/some/vault')}.json`,
-        )
-        expect(viaLink).not.toBe(viaReal) // the fixture is only meaningful if the two spellings differ
-        expect(paths).toContain(viaReal)
-        expect(paths).toContain(viaLink)
+        expect(realpathSync(real)).not.toBe(link)
+        expect(ownerTokenDenyPaths()).toEqual([link, realpathSync(real)])
     } finally {
         if (saved === undefined) delete process.env.BISMUTH_RUN_DIR
         else process.env.BISMUTH_RUN_DIR = saved
@@ -742,9 +752,7 @@ test('ownerTokenDenyPaths collapses to the single path when no link is involved'
     const saved = process.env.BISMUTH_RUN_DIR
     process.env.BISMUTH_RUN_DIR = dir
     try {
-        expect(ownerTokenDenyPaths('/some/vault')).toEqual([
-            join(dir, `${runKey('/some/vault')}.json`),
-        ])
+        expect(ownerTokenDenyPaths()).toEqual([dir])
     } finally {
         if (saved === undefined) delete process.env.BISMUTH_RUN_DIR
         else process.env.BISMUTH_RUN_DIR = saved

@@ -24,8 +24,9 @@
 // managedSettings/sandbox, the CLI/MCP gate, isDeniedPath's live checks) only ever restricts
 // what THIS walk found, so a file it misses is unprotected everywhere. See listVisibilityFiles
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
@@ -181,6 +182,8 @@ async function listVisibilityFiles(
     root: string,
     canonicalRoot: string,
     maxEntries: number = MAX_WALK_ENTRIES,
+    /** Filled with each folder that has a `.git`. */
+    repos: WalkedFile[] = [],
 ): Promise<WalkedFile[]> {
     const out: WalkedFile[] = []
     let budget = maxEntries
@@ -207,6 +210,7 @@ async function listVisibilityFiles(
             )
         }
         for (const d of entries) {
+            if (d.name === '.git') repos.push({ rel: relDir, canonicalAbs: canonDir })
             if (d.name === '.git' || d.name === '.settings') continue
             if (--budget < 0) {
                 throw new VisibilityUndeterminedError(
@@ -278,6 +282,14 @@ async function readHeadBytes(
     }
 }
 
+/** What a failed read of a file means: a file that is not there carries no value, and one that cannot
+ *  be read (mode 000, a device error) reads as hidden, since an agent running as the same user could
+ *  make it readable again. */
+function unreadableVisibility(e: unknown): FileVisibility {
+    const code = (e as NodeJS.ErrnoException | undefined)?.code
+    return code === 'ENOENT' || code === 'ENOTDIR' ? undefined : 'hidden'
+}
+
 /** A `.base.jsonl` base carries its config (incl. `visibility`) as JSON on line 1. Fails CLOSED
  *  for a `.base.jsonl` path whose line 1 cannot be read or parsed; any other file that merely
  *  starts with `{` is not a base and yields no explicit value. */
@@ -294,8 +306,8 @@ async function readJsonlBaseVisibility(
             const big = await readHeadBytes(absPath, MAX_FRONTMATTER_BYTES)
             text = stripBOM(big.text).trimStart()
             if (!text.includes('\n') && big.truncated) return closed
-        } catch {
-            return undefined
+        } catch (e) {
+            return unreadableVisibility(e)
         }
     }
     const nl = text.indexOf('\n')
@@ -321,8 +333,9 @@ async function readJsonlBaseVisibility(
  * covers essentially every real note's frontmatter block; only when that head is BOTH truncated
  * (there is more file beyond it) AND doesn't already contain a closing fence do we re-read up to
  * 64 KiB; if the fence is STILL not closed within 64 KiB the file reads as `hidden` (an uncapped
- * parser elsewhere could see a rule this bounded read cannot). Never throws — an unreadable or non-frontmatter-shaped file costs one small read and
- * returns undefined ("no explicit value", the folder cascade decides).
+ * parser elsewhere could see a rule this bounded read cannot). Never throws — a non-frontmatter-shaped file costs one small read and
+ * returns undefined ("no explicit value", the folder cascade decides). A file that cannot be read
+ * (a mode-000 note) reads as `hidden`; one deleted mid-walk is not there and carries no value.
  *
  * Fails CLOSED on what the author plausibly meant as a rule: a CLOSED frontmatter fence whose YAML
  * does not parse (or is not a map) AND whose text names `visibility`, or a `visibility:` value
@@ -343,8 +356,8 @@ async function readOwnVisibility(absPath: string): Promise<FileVisibility> {
     let head: { text: string; truncated: boolean }
     try {
         head = await readHeadBytes(absPath, HEAD_BYTES)
-    } catch {
-        return undefined
+    } catch (e) {
+        return unreadableVisibility(e)
     }
     let text = stripBOM(head.text)
     const lead = text.trimStart()
@@ -364,8 +377,8 @@ async function readOwnVisibility(absPath: string): Promise<FileVisibility> {
             // `visibility: hidden` that this bounded read cannot, so fail closed.
             if (big.truncated && !FRONTMATTER_CLOSED_RE.test(text))
                 return 'hidden'
-        } catch {
-            return undefined
+        } catch (e) {
+            return unreadableVisibility(e)
         }
     }
     const m = text.match(FRONTMATTER_REGEX)
@@ -505,6 +518,9 @@ export interface DenyEntry {
     /** `chat` for a past chat's session file (outside the vault, see memory/src/chatVisibility.ts);
      *  absent for a vault file. */
     kind?: 'chat'
+    /** On the first entry: every folder that a rule hides and that has a `.git`. Such a folder may hold no
+     *  file any more, so no entry leads to it, and its history still holds what was there. */
+    repos?: string[]
 }
 
 /** Every absolute spelling of one entry. */
@@ -546,7 +562,7 @@ const READ_CONCURRENCY = 64
  * docs/vault/visibility.md) is responsible for resolving the id to a label before calling this.
  *
  * The two ways out are stated explicitly, matching the non-negotiable that a refusal must never be
- * a dead end: switch to a backend that DOES enforce the gate (Claude Code, today), or unhide the
+ * a dead end: pick another agent (Claude Code enforces it), or unhide the
  * restricted notes.
  */
 export function visibilityRefusalMessage(
@@ -560,9 +576,9 @@ export function visibilityRefusalMessage(
         ...(chatCount ? [plural(chatCount, 'chat')] : []),
     ].join(' and ')
     return (
-        `This vault marks ${notes} off-limits to AI sessions, and Bismuth has no verified way to enforce ` +
-        `that on ${backendLabel}. Rather than run unprotected, this chat won't start — switch to Claude ` +
-        `Code (which does enforce it), or unhide them.`
+        `This vault marks ${notes} off-limits to AI sessions, and Bismuth cannot yet keep ${backendLabel} ` +
+        `away from single files. Rather than run unprotected, this chat won't start: pick another agent ` +
+        `(Claude Code is one), or unhide them.`
     )
 }
 
@@ -658,10 +674,12 @@ async function walkDenyEntries(
             `cannot resolve the vault root ${root}: ${e instanceof Error ? e.message : String(e)}`,
         )
     })
+    const repos: WalkedFile[] = []
     const walked = await listVisibilityFiles(
         root,
         canonicalRoot,
         opts.maxEntries,
+        repos,
     )
     const cascadeCache = new Map<string, Visibility>()
 
@@ -709,13 +727,18 @@ async function walkDenyEntries(
     const folderRestricts = Object.values(folderVisibility).some(
         v => !isVisibleToChannel(v, channel),
     )
-    if (
+    const trashHidden =
         folderRestricts ||
         resolved.some(
             f => !inTrash(f.rel) && !isVisibleToChannel(f.visibility, channel),
         )
-    )
+    if (trashHidden)
         for (const f of resolved) if (inTrash(f.rel)) f.visibility = 'hidden'
+    const hiddenRepos = repos.filter(
+        r =>
+            (trashHidden && inTrash(r.rel)) ||
+            !isVisibleToChannel(cascadeForDir(r.rel, folderVisibility, cascadeCache), channel),
+    )
 
     // Past chats hidden from this channel (`.settings` chatVisibility) are entries too, so every
     // consumer — the sandbox, managedSettings, the CLI gate, isDeniedPath — denies their session files
@@ -730,7 +753,7 @@ async function walkDenyEntries(
     //    macOS a vault opened as `/var/…` or `/tmp/…` canonicalizes to `/private/var/…` through a
     //    firmlink, and a tool reporting the path the session was actually started with would have
     //    matched nothing at all. Vaults under /Users are unaffected, which is why this hid so well.
-    return (
+    const entries: DenyEntry[] = (
         resolved
             .filter(f => !isVisibleToChannel(f.visibility, channel))
             // One ENTRY per file — `entries.length` stays a count of NOTES, which is what the refusal
@@ -745,8 +768,20 @@ async function walkDenyEntries(
                     ? { rel: f.rel, abs: f.abs }
                     : { rel: f.rel, abs: f.abs, aliases }
             })
-            .concat(chatEntries)
     )
+    if (hiddenRepos.length > 0) {
+        // A hidden folder with only its `.git` left still hides something: the `.git` is the entry.
+        // A `.git` link to a folder that is no repository names none, and a rule on it would reach that folder.
+        const only = entries.length === 0 && hiddenRepos.find(r => !isStrayGitLink(join(r.canonicalAbs, '.git')))
+        if (only) {
+            const { rel, canonicalAbs } = only
+            const abs = join(canonicalRoot, rel, '.git')
+            const aliases = Array.from(new Set([join(canonicalAbs, '.git'), join(root, rel, '.git')])).filter(a => a !== abs)
+            entries.push({ rel: join(rel, '.git'), abs, ...(aliases.length > 0 && { aliases }) })
+        }
+        if (entries[0]) entries[0].repos = Array.from(new Set(hiddenRepos.flatMap(r => [join(canonicalRoot, r.rel), r.canonicalAbs])))
+    }
+    return entries.concat(chatEntries)
 }
 
 /** The deny entries for past chats hidden from `channel`. A `chatVisibility` that does not parse is
@@ -763,7 +798,11 @@ async function chatDenyEntries(
         chats.rules,
         channel,
     )
-    return files.map(abs => ({ rel: abs, abs, kind: 'chat' as const }))
+    // The sandbox matches the resolved path, and `~/.claude` is often a link into a dotfiles folder.
+    return files.map(abs => {
+        const aliases = bothSpellings(abs).slice(1)
+        return { rel: abs, abs, ...(aliases.length > 0 && { aliases }), kind: 'chat' as const }
+    })
 }
 
 /**
@@ -796,15 +835,262 @@ export function absDenyPaths(entries: DenyEntry[]): string[] {
     return entries.flatMap(absForms)
 }
 
+/** The most that is read of a file git keeps a path in. Git itself takes no larger `.git` file. */
+const GIT_TEXT_MAX = 1024 * 1024
+
+/** How many times git follows one object store to the next (`objects/info/alternates`). */
+const ALTERNATES_DEPTH = 5
+
+/** What holds text in a git folder, for one that cannot be held whole. `logs/HEAD` tells git's own logs
+ *  from another program's. */
+const GIT_TEXT_PARTS = ['objects', 'logs/HEAD', 'logs/refs', 'modules', 'lfs', 'rr-cache', 'rebase-merge', 'rebase-apply', 'COMMIT_EDITMSG', 'MERGE_MSG', 'SQUASH_MSG']
+
+/** The names git itself puts in a git folder or an object store. */
+const GIT_NAMES =
+    /^(objects|refs|logs|info|hooks|branches|worktrees|modules|lfs|annex|rr-cache|rebase-merge|rebase-apply|sequencer|reftable|config(\.worktree)?|description|index|packed-refs|shallow|commondir|gitdir|locked|gc\.(log|pid)|[A-Z_]*(HEAD|MSG|MERGE_RR|MERGE_MODE|AUTO_MERGE)|fsmonitor-.*|.*\.lock|pack|[0-9a-f]{2}|tmp_.*|\.DS_Store)$/
+
+/** A path with a `.git` or `<name>.git` folder in it. */
+const GIT_PATH = /\.git(\/|$)/
+
+const isMissing = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '')
+
+/** The start of a regular file, or '' for anything else (a pipe would never answer). */
+function gitText(path: string): string {
+    let fd: number | undefined
+    try {
+        const st = statSync(path)
+        if (!st.isFile()) return ''
+        const buf = Buffer.alloc(Math.min(st.size, GIT_TEXT_MAX))
+        fd = openSync(path, 'r')
+        return buf.toString('utf8', 0, readSync(fd, buf, 0, buf.length, 0))
+    } catch {
+        return ''
+    } finally {
+        if (fd !== undefined) closeSync(fd)
+    }
+}
+
+/** The path a `.git` or `commondir` file names: all of it up to the last line end, as git reads it, and
+ *  its first line trimmed, as a person would. */
+function namedPaths(text: string, key: string): string[] {
+    const exact = text.startsWith(key) ? text.slice(key.length).replace(/[\r\n]+$/, '') : ''
+    const word = key.trim()
+    const line = text.split(/\r?\n/).find(l => l.startsWith(word)) ?? ''
+    return Array.from(new Set([exact, line.slice(word.length).trim()])).filter(p => p && !p.includes('\0'))
+}
+
+/** `path` from `base` one step at a time, the way the system opens it: `..` after a link leaves the
+ *  folder the link leads to. */
+function stepTo(base: string, path: string): string {
+    const steps = path.split('/').filter(s => s && s !== '.')
+    if (steps.length > 1024) return resolve(base, path)
+    let at = isAbsolute(path) ? '/' : realOr(base)
+    for (const s of steps) at = s === '..' ? dirname(at) : realOr(join(at, s))
+    return at
+}
+
+/** The paths `objects/info/alternates` lists, a quoted one unquoted as git does it. */
+function alternateLines(store: string): string[] {
+    const unquote = (l: string) => {
+        const bytes = Buffer.from(l.slice(1, l.lastIndexOf('"')), 'utf8').toString('latin1')
+        const plain = bytes.replace(/\\([0-7]{3}|.)/g, (_, c: string) =>
+            c.length === 3 ? String.fromCharCode(parseInt(c, 8)) : (({ n: '\n', t: '\t', r: '\r' })[c] ?? c))
+        return Buffer.from(plain, 'latin1').toString('utf8')
+    }
+    const lines = gitText(join(store, 'info', 'alternates')).split('\n')
+    return Array.from(new Set(lines.flatMap(l => [l, l.trim(), ...(l.startsWith('"') ? [unquote(l)] : [])])))
+        .filter(l => l && !l.startsWith('#') && !l.includes('\0'))
+}
+
+/** The folders of an object store that hold its objects: `pack` and those named by two hex digits. */
+function storeParts(store: string): string[] {
+    try {
+        return readdirSync(store).filter(n => n === 'pack' || /^[0-9a-f]{2}$/.test(n))
+    } catch {
+        return []
+    }
+}
+
+function hasObjects(dir: string, name: RegExp): boolean {
+    try {
+        return readdirSync(dir).some(f => name.test(f))
+    } catch {
+        return false
+    }
+}
+
+/** Whether `dir` is a git object store: it holds an object or a pack, or is laid out as an empty one. One
+ *  that may not be read counts as one. */
+function isObjectStore(dir: string): boolean {
+    try {
+        const names = readdirSync(dir)
+        if (names.includes('pack') && names.includes('info')) return true
+        return storeParts(dir).some(n => hasObjects(join(dir, n), n === 'pack' ? /\.pack$/ : /^[0-9a-f]{38,}$/))
+    } catch (e) {
+        return !isMissing(e)
+    }
+}
+
+/** Whether `dir` is a git folder, or enough of one to hold history. One that may not be read counts. */
+function isGitFolder(dir: string): boolean {
+    try {
+        readdirSync(dir)
+    } catch (e) {
+        return !isMissing(e)
+    }
+    return /^(ref:|[0-9a-f]{40})/.test(gitText(join(dir, 'HEAD'))) || isObjectStore(join(dir, 'objects'))
+}
+
+/** Whether `dot` is a link to a folder that holds no git history. */
+function isStrayGitLink(dot: string): boolean {
+    try {
+        return lstatSync(dot).isSymbolicLink() && statSync(dot).isDirectory() && !GIT_PATH.test(realOr(dot)) && !isGitFolder(dot)
+    } catch {
+        return false
+    }
+}
+
+/** One folder whatever it is called, or null when there is none. */
+function folderId(path: string): string | null {
+    try {
+        const st = statSync(path, { bigint: true })
+        return `${st.dev}:${st.ino}`
+    } catch {
+        return null
+    }
+}
+
 /**
- * The sandbox deny-read list: every restricted file, PLUS the vault's `.git` directory.
+ * Collects the git folders that hold the history of a vault's hidden files. `look` takes a folder and
+ * adds what its `.git` stands for: itself and, when it is a file or a link (a worktree, a submodule, a
+ * separate git folder), the folder it leads to, the shared one that folder's `commondir` names, and the
+ * object stores the repository borrows from, each of which may borrow in turn.
+ *
+ * A pointer is text anyone with write access can leave in the vault, so what it names is held only when
+ * it is a git folder or an object store. One that the vault is, or is inside, and one that also holds
+ * other things, is not held whole: the parts of it that hold history are. Never throws.
+ */
+function gitCollector(vaultRoots: string[]) {
+    const found = new Set<string>()
+    const around = new Set<string | null>()
+    for (const root of vaultRoots)
+        for (let d = root; ; d = dirname(d)) {
+            const id = folderId(d)
+            if (id) around.add(id)
+            if (d === dirname(d)) break
+        }
+    const holdsVault = (path: string) => around.has(folderId(path))
+    const real = new Set<string>()
+    const add = (path: string) => {
+        found.add(path)
+        real.add(realOr(path))
+    }
+    const isHeld = (path: string) => {
+        for (let d = path; ; d = dirname(d)) {
+            if (real.has(d)) return true
+            if (d === dirname(d)) return false
+        }
+    }
+    const onlyGit = (dir: string) => {
+        try {
+            return GIT_PATH.test(dir) || readdirSync(dir).every(n => GIT_NAMES.test(n))
+        } catch {
+            return true
+        }
+    }
+    const hold = (dir: string, parts: () => string[]) => {
+        if (!holdsVault(dir) && onlyGit(dir)) add(dir)
+        else for (const p of parts().map(n => join(dir, n))) if (existsSync(p) && !holdsVault(p)) add(p)
+    }
+    /** How far down its chain each object store was met; one met nearer is followed again. */
+    const depths = new Map<string, number>()
+    const addStore = (path: string, depth: number) => {
+        const store = realOr(path)
+        if ((depths.get(store) ?? Infinity) <= depth || !existsSync(store)) return
+        if (!GIT_PATH.test(store) && !isObjectStore(store)) return
+        depths.set(store, depth)
+        if (!isHeld(store)) hold(store, () => storeParts(store))
+        const pack = realOr(join(store, 'pack'))
+        if (!isHeld(pack) && !holdsVault(pack) && hasObjects(pack, /\.pack$/)) add(pack)
+        if (depth > ALTERNATES_DEPTH) return
+        for (const l of alternateLines(store)) addStore(resolve(store, l), depth + 1)
+    }
+    // By its name too: the disk it is on may not be mounted now.
+    const isGit = (path: string) => GIT_PATH.test(path) || isGitFolder(path)
+    const addFolder = (dir: string) => {
+        hold(dir, () => GIT_TEXT_PARTS)
+        const shared = namedPaths(gitText(join(dir, 'commondir')), '').map(p => stepTo(dir, p)).filter(isGit)
+        for (const s of shared) hold(s, () => GIT_TEXT_PARTS)
+        for (const d of [dir, ...shared]) addStore(join(d, 'objects'), 0)
+    }
+    const addTarget = (path: string) => {
+        if (isGit(path)) addFolder(path)
+    }
+    const look = (dir: string) => {
+        const dot = join(dir, '.git')
+        try {
+            const link = lstatSync(dot).isSymbolicLink()
+            if (!link && !holdsVault(dot)) add(dot)
+            const st = statSync(dot)
+            if (st.isDirectory()) {
+                if (link) addTarget(realOr(dot))
+                else addFolder(dot)
+            } else if (st.isFile())
+                for (const p of namedPaths(gitText(dot), 'gitdir: ')) {
+                    addTarget(stepTo(dir, p))
+                    addTarget(resolve(dir, p))
+                }
+            // Codex takes a rule on a link to mean what it leads to, so a link to anything else has none.
+            if (link && isHeld(realOr(dot))) found.add(dot)
+        } catch (e) {
+            if (!isMissing(e) && !isLink(dot)) found.add(dot)
+        }
+    }
+    return { found, look }
+}
+
+/**
+ * Every git folder whose history holds earlier text of the vault's notes: the vault's own `.git`
+ * (listed even when it is absent) and the `.git` of each folder above it. A vault kept inside a
+ * bigger repository, or one whose `.git` is a file pointing elsewhere (a worktree or a submodule),
+ * has its history where `<vault>/.git` is not, and `git -C .. show HEAD:<vault folder>/<note>` reads a
+ * hidden note back out of it. A repository nested in the vault holds the history of the hidden notes
+ * inside it, so the walk starts again from the folder of each hidden entry, each folder looked at
+ * once, and stops where it meets the vault. A `.git` that leads elsewhere is followed
+ * ({@link gitCollector}). A few stats per folder, no git process; every folder in both spellings, as
+ * {@link bothSpellings} gives them.
+ *
+ * `entries` must be the files themselves: a folder standing in for its files says nothing about the
+ * repositories inside it.
+ */
+export function gitHistoryPaths(vaultRoot: string, entries: DenyEntry[] = []): string[] {
+    const roots = new Set(bothSpellings(vaultRoot))
+    const { found, look } = gitCollector(Array.from(roots))
+    if (!isLink(join(vaultRoot, '.git'))) found.add(join(vaultRoot, '.git'))
+    const seen = new Set<string>()
+    const walk = (start: string, stop: boolean) => {
+        for (let d = start; !seen.has(d); d = dirname(d)) {
+            seen.add(d)
+            look(d)
+            if (d === dirname(d) || (stop && roots.has(d))) break
+        }
+    }
+    for (const start of roots) walk(start, false)
+    for (const e of entries)
+        if (e.kind !== 'chat') for (const dir of [...absForms(e).map(dirname), ...(e.repos ?? [])]) walk(dir, true)
+    return Array.from(new Set(Array.from(found).flatMap(p => (isLink(p) ? linkSpellings(p) : bothSpellings(p)))))
+}
+
+/**
+ * The sandbox deny-read list: every restricted file, PLUS the git history that holds their earlier text.
  *
  * `.git` is load-bearing and easy to miss. `core/src/backup.ts` git-snapshots the vault, so a note
  * hidden today was very likely committed in plaintext yesterday — and `git show HEAD:Private/secret.md`
  * or `git log -p` reads it straight back out with no reference to the working-tree path the deny list
  * covers. Red-teaming confirmed the read succeeds without this, and that adding
  * `(deny file-read* (subpath "<vault>/.git"))` blocks `git show`/`git log -p` while an ordinary
- * `cat public.md` keeps working.
+ * `cat public.md` keeps working. The history is not always in the vault's own `.git`:
+ * {@link gitHistoryPaths} lists the others.
  *
  * Deliberately NOT solved by rewriting history: the owner's backups are theirs, and scrubbing them
  * would destroy the very thing they exist for. We restrict the AGENT's view instead.
@@ -821,13 +1107,13 @@ export function sandboxDenyRead(
     const notes = entries.some(e => e.kind !== 'chat')
     return [
         ...absDenyPaths(entries),
-        ...(notes ? [join(vaultRoot, '.git')] : []),
+        ...(notes ? gitHistoryPaths(vaultRoot, entries) : []),
     ]
 }
 
 /**
- * THE deny-read list every agent spawn uses: {@link sandboxDenyRead} plus the owner-token run
- * record (`ownerToken.ts`'s {@link ownerTokenDenyPath}).
+ * THE deny-read list every agent spawn uses: {@link sandboxDenyRead} plus the folder of the owner-token
+ * run records (`ownerToken.ts`'s {@link ownerTokenDenyPath}), this vault's and every other open one's.
  *
  * The token is the one file whose contents defeat every other layer at once. It grants an HTTP
  * caller the `"owner"` channel — no visibility filter at all — and it lives OUTSIDE the vault
@@ -843,8 +1129,7 @@ export function sandboxDenyRead(
  * Gated on `entries.length > 0`, like everything else here. That gate is not a weakening: an
  * unrestricted vault is spawned with NO sandbox at all (both `buildChatSandboxOption` and
  * `buildQueryOptions` omit the option entirely), so there is no profile a token deny could ride in
- * on, and nothing for it to protect — the vault hides nothing, and the HTTP surface serves that
- * same nothing unfiltered to a tokenless caller already.
+ * on, and nothing for it to protect: the vault hides nothing.
  */
 export function buildSandboxDenyPaths(
     entries: DenyEntry[],
@@ -852,7 +1137,177 @@ export function buildSandboxDenyPaths(
 ): string[] {
     const base = sandboxDenyRead(entries, vaultRoot)
     if (base.length === 0) return []
-    return [...base, ...ownerTokenDenyPaths(vaultRoot)]
+    return [...base, ...ownerTokenDenyPaths()]
+}
+
+/** Vault paths an AI session may never name, even in a vault that restricts nothing: the rule files
+ *  and the daemon's process definitions (`command:` is spawned unsandboxed by the daemon). The CLI
+ *  gate (visibilityCliGate.ts) refuses these in any argv; the OS confinement below extends them. */
+export const AGENT_PROTECTED_PATHS: readonly string[] = [
+    '.settings',
+    'settings.yaml',
+    '.daemon/processes',
+]
+
+/** Vault paths a confined agent may read and never write, move or link. Each is a file or folder
+ *  that something outside the agent's sandbox later reads as rules or runs as code (the app, the
+ *  daemon, a later unconfined agent process), so writing one would lift the confinement of the next
+ *  turn. The first group is shared with the CLI gate. */
+export const VAULT_WRITE_PROTECTED_PATHS: readonly string[] = [
+    ...AGENT_PROTECTED_PATHS,
+    '.mods',
+    '.opencode',
+    'opencode.json',
+    'opencode.jsonc',
+    '.codex',
+    '.claude',
+    '.mcp.json',
+    // Project config of the other agents: each names MCP servers, hooks, plugins or scheduled runs that
+    // the user's own unconfined copy of that agent starts. Whole folders, because a missing one could
+    // otherwise be moved into place ready-made. `.goose` keeps its memory folder writable.
+    '.gemini',
+    '.cline',
+    '.clinerules',
+    '.hermes',
+    '.agents',
+    '.goose/recipes',
+    '.goose/plugins',
+    '.daemon/tmp/sandbox',
+    // Programs git runs for whoever uses it here next, the vault's own backups included, and the file that
+    // points it at another folder's.
+    '.git/hooks',
+    '.git/config',
+    '.git/commondir',
+]
+
+/** The environment an agent runs with, as far as it moves another program's files. */
+export type AgentEnv = Record<string, string | undefined>
+
+/** `path` and, when a folder on the way is a symlink, where it really is. Seatbelt matches the resolved
+ *  path only, and the file itself need not exist yet. */
+export function bothSpellings(path: string): string[] {
+    const tail: string[] = []
+    for (let at = path; at !== dirname(at); at = dirname(at)) {
+        try {
+            const real = join(realpathSync(at), ...tail)
+            return real === path ? [path] : [path, real]
+        } catch {
+            tail.unshift(basename(at))
+        }
+    }
+    return [path]
+}
+
+/** `path` with its symlinks followed, or as given when it does not exist. */
+export function realOr(path: string): string {
+    try {
+        return realpathSync(path)
+    } catch {
+        return path
+    }
+}
+
+function isLink(path: string): boolean {
+    try {
+        return lstatSync(path).isSymbolicLink()
+    } catch {
+        return false
+    }
+}
+
+/** {@link bothSpellings} of a link itself, not of what it leads to. */
+const linkSpellings = (path: string): string[] => bothSpellings(dirname(path)).map(d => join(d, basename(path)))
+
+/** Both spellings of each path, once. */
+const spelled = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(bothSpellings)))
+
+/** `env[key]` when it is an absolute path. A relative one means something else in every folder. */
+export function envPath(env: AgentEnv, key: string): string | undefined {
+    const v = env[key]?.trim()
+    return v && v.startsWith('/') ? v.replace(/(.)\/+$/, '$1') : undefined
+}
+
+function childDirs(dir: string, keep: (name: string) => boolean = () => true): string[] {
+    try {
+        return readdirSync(dir).filter(keep).sort().map(n => join(dir, n))
+    } catch {
+        return []
+    }
+}
+
+/** Where cline keeps its data and its database, by its own rules. */
+export function clineDirs(home: string, env: AgentEnv): { root: string; data: string; db: string } {
+    const root = envPath(env, 'CLINE_DIR') ?? join(home, '.cline')
+    const data = envPath(env, 'CLINE_DATA_DIR') ?? join(root, 'data')
+    return { root, data, db: envPath(env, 'CLINE_DB_DATA_DIR') ?? join(data, 'db') }
+}
+
+/** Every hermes home: the default, the one in the env, and each profile below them. */
+export function hermesHomes(home: string, env: AgentEnv): string[] {
+    const roots = [join(home, '.hermes'), envPath(env, 'HERMES_HOME')].filter(p => p !== undefined)
+    return Array.from(new Set(roots.flatMap(r => [r, ...childDirs(join(r, 'profiles'))])))
+}
+
+/** Every OpenClaw state folder: the default, each named profile, its older name and the env's. */
+export function openclawDirs(home: string, env: AgentEnv): string[] {
+    return Array.from(
+        new Set([
+            join(home, '.openclaw'),
+            join(home, '.clawdbot'),
+            ...childDirs(home, n => n.startsWith('.openclaw')),
+            ...[envPath(env, 'OPENCLAW_STATE_DIR')].filter(p => p !== undefined),
+        ]),
+    )
+}
+
+/** Files inside the state folders a confined agent may write (agentReach.ts) that the person's own copy of
+ *  the agent runs. */
+export function homeWriteProtectedPaths(home: string, env: AgentEnv = {}): string[] {
+    const gemini = `${envPath(env, 'GEMINI_CLI_HOME') ?? home}/.gemini`
+    return spelled([
+        `${gemini}/tmp/bin`,
+        // Cline's own folder under Documents, which may itself be the vault.
+        ...['Hooks', 'Plugins'].map(f => `${home}/Documents/Cline/${f}`),
+    ])
+}
+
+/** Files holding the address and password of another agent's server, which runs commands outside the
+ *  agent's sandbox for whoever presents them. A confined agent may neither read nor write them. A vault
+ *  kept inside such a folder (OpenClaw's workspace) stays readable: there only the config file is held. */
+export function helperSecretPaths(home: string, env: AgentEnv = {}, vaultRoot?: string): string[] {
+    const config = envPath(env, 'XDG_CONFIG_HOME') ?? `${home}/.config`
+    const state = envPath(env, 'XDG_STATE_HOME') ?? `${home}/.local/state`
+    const hubRecord = envPath(env, 'CLINE_HUB_DISCOVERY_PATH')
+    const openclawConfig = envPath(env, 'OPENCLAW_CONFIG_PATH')
+    const vaults = vaultRoot ? bothSpellings(vaultRoot) : []
+    return spelled([
+        `${clineDirs(home, env).data}/locks/hub`,
+        ...(hubRecord ? [hubRecord] : []),
+        `${config}/opencode/service.json`,
+        `${state}/opencode/service.json`,
+        ...openclawDirs(home, env).flatMap(d => [d, `${d}/openclaw.json`]),
+        ...(openclawConfig ? [openclawConfig] : []),
+    ]).filter(p => !vaults.some(v => v === p || v.startsWith(`${p}/`)))
+}
+
+/** {@link VAULT_WRITE_PROTECTED_PATHS} as absolute paths, in the given spelling of the vault root and
+ *  in its canonical one. */
+export function vaultWriteProtectedPaths(vaultRoot: string): string[] {
+    let real = vaultRoot
+    try {
+        real = realpathSync(vaultRoot)
+    } catch {}
+    const roots = Array.from(new Set([vaultRoot, real]))
+    return spelled(
+        roots.flatMap(r =>
+            VAULT_WRITE_PROTECTED_PATHS.map(p => {
+                // A folder that is missing could be moved into place ready-made, so it is held whole.
+                // `.daemon` is made by the confinement check itself (confinement.ts).
+                const top = p.split('/')[0]!
+                return join(r, top === '.daemon' || existsSync(join(r, top)) ? p : top)
+            }),
+        ),
+    )
 }
 
 /**

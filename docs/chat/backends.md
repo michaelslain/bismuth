@@ -23,7 +23,7 @@ On Windows the install directories are `~/.bun/bin`, `~/.local/bin`, npm's globa
 
 ## Which backend should I use?
 
-Use Claude Code unless you have a reason not to. It is the default, the most deeply integrated, and the only backend that covers every surface and can enforce a vault's [visibility](../vault/visibility.md) restrictions.
+Use Claude Code unless you have a reason not to. It is the default, the most deeply integrated, and the only backend that covers every surface and can run the daemon in a vault with [hidden notes](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes).
 
 - No agent installed. The chat setup screen offers the free agent (opencode on free models, no account). See [opencode-providers.md](opencode-providers.md).
 - A local model. Claude Code, Codex, opencode and Goose can run against a model on your machine. See [local-models.md](local-models.md).
@@ -91,7 +91,7 @@ A backend does not need all six; each is judged independently. A CLI with no mac
 | 5 | MCP injection | A way to register Bismuth's MCP server, per session if possible, else a config file |
 | 6 | Memory injection | A system-prompt flag, a context-file convention, a pre-prompt hook, or MCP tools |
 
-Claude Code and Codex cover all six. Claude Code is the only backend that can enforce the vault visibility gate (see [Surface 4](#surface-4-the-daemons-hard-constraint)).
+Claude Code and Codex cover all six. Claude Code is the only one that can run the daemon in a vault with hidden notes (see [Surface 4](#surface-4-the-daemons-hard-constraint)).
 
 ## Why Codex is driven without its SDK
 
@@ -239,7 +239,7 @@ A vault's [visibility gate](../vault/visibility.md) is enforced by three Claude 
 In a vault that restricts any note, `disallowedTools` holds `Grep` and `Glob` and nothing else, in the daemon and in the chat. The `bismuth_cli` MCP tool stays available, because it runs through the same CLI visibility gate as `bismuth` in the session's own shell.
 The system-prompt appendix that names hidden notes is advisory, defence in depth and never the gate.
 
-No other CLI has that combination. So for a vault with any hidden note, only the Claude backend may run the brain. `resolveDaemonBackend` (`daemon/src/daemon/session.ts`) is the pure chokepoint that enforces this, and every backend selection passes through it.
+No other backend is held to the hidden files on the daemon channel, so for a vault with any hidden note only the Claude backend may run the brain. `resolveDaemonBackend` (`daemon/src/daemon/session.ts`) is the pure chokepoint that enforces this, and every backend selection passes through it.
 It degrades to Claude with a logged reason rather than throwing, because the daemon is always on and its crons must keep firing.
 
 The persona is a per-backend channel too.
@@ -258,12 +258,12 @@ type VisibilityEnforcement = 'native' | 'wrapper-macos' | 'none'
 interface VisibilityGateSupport { chat: VisibilityEnforcement; daemon: VisibilityEnforcement }
 ```
 
-`native` means the CLI's own policy layer enforces it (Claude only).
+`native` means the CLI's own sandbox enforces it, given the deny list: Claude Code on both channels, Codex in the chat.
 `wrapper-macos` means Bismuth wraps the spawned process in an OS-level read-deny sandbox (`agentBackends/sandboxWrapper.ts`), gated on platform and on a `selfSandboxes` precondition: a backend that already applies its own OS sandbox cannot be wrapped in a second one, because Seatbelt profiles do not nest.
 `none` means a restricted vault must refuse that backend on that channel rather than run it unprotected.
 
 The full per-backend, per-channel table (which backends land where, on which platform, by which mechanism, verified or not) lives in [../vault/visibility.md](../vault/visibility.md#per-backendper-channel-enforcement), so there is one place for it to go stale.
-`resolveVisibilityGate` (`core/src/agentBackends/visibilityGate.ts`) is the single chokepoint the chat router calls before any backend spawns.
+`resolveVisibilityGate` (`core/src/agentBackends/visibilityGate.ts`) is the chokepoint the chat router calls before any backend spawns, and each driver holds its own process through `resolveConfinement` (`core/src/agentBackends/confinement.ts`).
 
 ### Why a capability must be able to be wrong loudly
 
@@ -283,4 +283,4 @@ The model server records every request, so a scenario can read what the backend 
 In mock mode, a backend points at the mock server through its own environment variables or config (`targetEnv` in `targets.ts`, built on `backendMockEnv` in `core/test/support/backendEnv.ts`). A backend with no mapping there fails its cells rather than reach its real provider. Hermes reads a throwaway `HERMES_HOME/config.yaml`, Codex a custom provider, and Cline a throwaway `CLINE_DIR` holding its provider settings, the mock's window and Bismuth's MCP server.
 `report.ts` scores the cells and renders the matrix. `types.ts` holds every shape and the verdict definitions. The `parity` scenarios live in `bench/backendBench/parity/` (`turn.ts`, `control.ts`, `session.ts`, with shared `applies` helpers in `gates.ts`) and `scenarios/parity.ts` loads them as the `parity` suite.
 
-Source: `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/mcpRegistrars.ts`, `core/src/bismuthInstall.ts`, `core/src/chatProviders/index.ts`, `core/src/chatProviders/backends.ts`, `core/src/terminal.ts`, `core/src/relay.ts`, `daemon/src/daemon/session.ts`, `daemon/src/daemon/persona.ts`, `core/src/agentEnvFile.ts`, `core/src/agentCliNote.ts`, `app/src/chat/chatProvider.ts`, `app/src/chat/agentAvailability.ts`, `cli/src/commands/backends.ts`, `core/src/claudeWhich.ts`, `bench/backendBench.ts`, `bench/backendBench/run.ts`, `bench/backendBench/types.ts`, `bench/backendBench/targets.ts`, `bench/backendBench/mock.ts`, `bench/backendBench/driver.ts`, `bench/backendBench/vault.ts`, `bench/backendBench/report.ts`, `bench/backendBench/scenarios/parity.ts`, `bench/backendBench/parity/`
+Source: `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/mcpRegistrars.ts`, `core/src/bismuthInstall.ts`, `core/src/chatProviders/index.ts`, `core/src/chatProviders/backends.ts`, `core/src/terminal.ts`, `core/src/relay.ts`, `daemon/src/daemon/session.ts`, `daemon/src/daemon/persona.ts`, `core/src/agentEnvFile.ts`, `core/src/agentCliNote.ts`, `app/src/chat/chatProvider.ts`, `app/src/chat/agentAvailability.ts`, `cli/src/commands/backends.ts`, `core/src/claudeWhich.ts`, `bench/backendBench.ts`, `bench/backendBench/run.ts`, `bench/backendBench/types.ts`, `bench/backendBench/targets.ts`, `bench/backendBench/mock.ts`, `bench/backendBench/driver.ts`, `bench/backendBench/vault.ts`, `bench/backendBench/report.ts`, `bench/backendBench/scenarios/parity.ts`, `bench/backendBench/parity/`

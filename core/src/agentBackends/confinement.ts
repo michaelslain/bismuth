@@ -1,0 +1,324 @@
+// core/src/agentBackends/confinement.ts
+// How one agent process is kept away from a vault's hidden files. Every driver resolves this at every
+// spawn and every turn, so a chat started outside the router (headlessTurn.ts) is held the same way.
+//
+// Two mechanisms, by the catalog's `visibilityGate.chat`:
+//  - 'wrapper-macos': the process runs under Bismuth's Seatbelt profile (sandboxWrapper.ts).
+//  - codex ('native'): codex sandboxes itself and profiles do not nest, so its own permission profile
+//    carries the denied paths.
+// Anything that cannot be proved to hold is `refused`, and a refused agent is never spawned.
+import { createHash } from 'node:crypto'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { mkdir, readdir } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { readFolderVisibilityResult } from '../folderVisibility'
+import {
+    buildSandboxDenyPaths,
+    helperSecretPaths,
+    realOr,
+    resolveDenyPlan,
+    vaultWriteProtectedPaths,
+    visibilityRefusalMessage,
+    type AgentEnv,
+    type DenyEntry,
+} from '../visibility'
+import { BACKENDS, type BackendId } from './catalog'
+import {
+    checkSandboxWrapperAvailability,
+    describeSandboxWrapperUnavailable,
+    materializeSandboxProfile,
+    profileKey,
+    wrapArgv,
+} from './sandboxWrapper'
+
+export type Confinement =
+    | { kind: 'open' }
+    | { kind: 'wrapped'; key: string; profilePath: string }
+    /** `profilePath` is the same hidden set as a Seatbelt profile, for the processes codex starts
+     *  outside its own sandbox (its MCP servers). Null where there is no wrapper. */
+    | { kind: 'codex'; key: string; args: string[]; profilePath: string | null }
+    | { kind: 'refused'; message: string }
+
+/** Equal keys mean a running process already enforces this hidden set. A refusal equals nothing. */
+export function confinementKey(c: Confinement): string {
+    return c.kind === 'open' ? 'open' : c.kind === 'refused' ? `refused:${c.message}` : c.key
+}
+
+/** The argv to spawn. Codex carries its confinement in its own flags, so its argv is unchanged. */
+export function confineArgv(argv: string[], c: Confinement): string[] {
+    if (c.kind === 'refused') throw new Error(c.message)
+    return c.kind === 'wrapped' ? wrapArgv(argv, c.profilePath) : argv
+}
+
+/** A TOML basic string: JSON's escapes plus U+007F, with a lone surrogate made well formed. */
+export function tomlString(value: string): string {
+    return JSON.stringify(value.toWellFormed()).replace(/\x7f/g, '\\u007f')
+}
+
+/** The characters codex reads as a glob in a permission path. */
+const CODEX_GLOB = /[*?[\]]/
+
+/** Codex reads a path holding `*`, `?` or `[` as a glob, so `a[b].md` would deny `ab.md` and leave the
+ *  real file open. Each such character goes in a class of its own. A glob also matches only the path
+ *  itself, never what is under it, so a folder needs its second rule. */
+function codexRules(path: string): string[] {
+    if (!CODEX_GLOB.test(path)) return [path]
+    const glob = path.replace(/[*?[\]]/g, c => `[${c}]`)
+    return [glob, `${glob}/**`]
+}
+
+/** `readOnly` paths may be read and not written (the vault's write-protected paths). A path that is
+ *  also denied, or inside a denied folder, stays denied: codex lets the longer path win. */
+export function codexConfinementArgs(denyPaths: string[], readOnly: string[] = []): string[] {
+    const denied = new Set(denyPaths)
+    const isDenied = (p: string) => {
+        for (let d = p; d !== dirname(d); d = dirname(d)) if (denied.has(d)) return true
+        return false
+    }
+    const files = [
+        ...Array.from(denied).sort().flatMap(codexRules).map(p => `${tomlString(p)}="none"`),
+        ...Array.from(new Set(readOnly))
+            .filter(p => !isDenied(p))
+            .sort()
+            .flatMap(codexRules)
+            .map(p => `${tomlString(p)}="read"`),
+    ]
+    return [
+        '--config',
+        'default_permissions="bismuth"',
+        '--config',
+        `permissions.bismuth={extends=":workspace",filesystem={${files.join(',')}}}`,
+    ]
+}
+
+/** The exit code, 'slow' when it is not back in `limit` ms, or null when it cannot be run. */
+async function exitCode(argv: string[], cwd: string, limit: number): Promise<number | 'slow' | null> {
+    try {
+        const p = Bun.spawn(argv, { cwd, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+        let slow = false
+        const timer = setTimeout(() => {
+            slow = true
+            p.kill(9)
+        }, limit)
+        const code = await p.exited
+        clearTimeout(timer)
+        return slow ? 'slow' : p.signalCode ? null : code
+    } catch {
+        return null
+    }
+}
+
+/** The paths each rule set was seen to hold, by rule set, the one used last at the end. */
+const proven = new Map<string, Set<string>>()
+
+/** How many paths `proven` keeps across rule sets. One dropped is only tried again. */
+const PROVEN_MAX = 200_000
+
+function prove(id: string, paths: string[]): void {
+    const set = proven.get(id) ?? new Set<string>()
+    for (const p of paths) set.add(p)
+    proven.delete(id)
+    proven.set(id, set)
+    let total = 0
+    for (const s of proven.values()) total += s.size
+    for (const [old, s] of proven) {
+        if (total <= PROVEN_MAX || old === id) break
+        proven.delete(old)
+        total -= s.size
+    }
+}
+
+/** Well under macOS's 1 MiB limit on a command line plus its environment. */
+const CODEX_ARGS_MAX = 500_000
+
+/** Above this many paths, a codex sandbox that does not start is taken to be out of room for them. */
+const CODEX_MANY = 200
+
+/** The visible file the probe must be able to open, so a check that ran nothing cannot pass. */
+const CONTROL = '/bin/sh'
+const PROBE_OK = 42
+const PROBE_OPENED = 9
+
+/** How long one check may take. Loading the rules grows with the number of paths, and a busy Mac takes
+ *  several times what an idle one does. */
+const checkLimit = (paths: number) => 10_000 + 30 * paths
+
+/** Exits 42 only when the shell ran, opened the control file (its first argument) and could open none
+ *  of the other arguments, files and folders alike. Exit 0 proves nothing: a binary that ignores its
+ *  arguments exits 0. */
+const PROBE =
+    '{ :; } 2>/dev/null < "$1" || exit 8; shift; ' +
+    'for p do if { :; } 2>/dev/null < "$p"; then exit 9; fi; done; exit 42'
+const PROBE_CHUNK = 1000
+
+type Check = 'held' | 'opened' | 'slow' | 'failed'
+
+/** Try every hidden path through the mechanism, once per rule set and binary. An agent CLI too old to know
+ *  a rule ignores it silently, and one that reads a path differently denies the wrong file; this is what
+ *  notices either. The same rules can come to stand for more paths (a file made in a hidden folder), so a
+ *  path not tried under them yet is tried then. */
+async function check(
+    id: string,
+    wrap: (argv: string[]) => string[],
+    /** Every hidden path, and every path that has a rule. */
+    paths: string[],
+    cwd: string,
+): Promise<Check> {
+    const before = proven.get(id)
+    const present = paths.filter(p => !before?.has(p) && existsSync(p))
+    if (present.length === 0 && !before) return 'failed'
+    const limit = checkLimit(present.length)
+    for (let i = 0; i < present.length; i += PROBE_CHUNK) {
+        const argv = ['/bin/sh', '-c', PROBE, 'sh', CONTROL, ...present.slice(i, i + PROBE_CHUNK)]
+        const code = await exitCode(wrap(argv), cwd, limit)
+        if (code !== PROBE_OK) return code === 'slow' ? 'slow' : code === PROBE_OPENED ? 'opened' : 'failed'
+    }
+    prove(id, present)
+    return 'held'
+}
+
+const tooSlow = (files: number) =>
+    `checking that they stay hidden took too long (${files} hidden files). Try again when this Mac is less busy, or hide whole folders instead of single files`
+
+/** Each folder that a rule hides and that holds nothing visible, in both spellings of the vault. One rule
+ *  for it stands in for its files: a file made in it later is then hidden too, and a folder of thousands
+ *  costs one rule. */
+async function wholeFolders(entries: DenyEntry[], cwd: string): Promise<string[]> {
+    const rules = await readFolderVisibilityResult(cwd)
+    if (!rules.ok) return []
+    const root = realpathSync(cwd)
+    const hidden = new Set(entries.filter(e => e.kind !== 'chat').map(e => e.rel))
+    const whole: string[] = []
+    /** Whether everything under `rel` is hidden; a subfolder that is, inside one that is not, is kept. */
+    const look = async (rel: string): Promise<boolean> => {
+        const list = await readdir(join(root, rel), { withFileTypes: true })
+        let all = (rules.map[rel] ?? 'hidden') === 'hidden'
+        const full: string[] = []
+        for (const d of list) {
+            const at = `${rel}/${d.name}`
+            if (d.isDirectory() && d.name !== '.git') {
+                if (await look(at)) full.push(at)
+                else all = false
+                // A link is followed to a place no rule on this folder covers.
+            } else if (d.isSymbolicLink() || !(hidden.has(at) || d.name === '.git' || d.name === '.settings')) all = false
+        }
+        if (!all) whole.push(...full)
+        return all
+    }
+    for (const [rel, v] of Object.entries(rules.map)) {
+        // A folder reached through a link has no rule under its own name.
+        if (v !== 'hidden' || !rel || realOr(join(root, rel)) !== join(root, rel)) continue
+        if (await look(rel).catch(() => false)) whole.push(rel)
+    }
+    return Array.from(new Set(whole.flatMap(rel => [join(root, rel), join(cwd, rel)])))
+}
+
+/** `paths` with `folders` in place of everything inside them. Each path is in the result or under a folder
+ *  that is, so a rule list made from it covers every path. */
+function foldInto(paths: string[], folders: string[]): string[] {
+    const set = new Set(folders)
+    const inside = new Map<string, boolean>()
+    /** Whether `dir` is one of the folders or inside one. */
+    const isInside = (dir: string): boolean => {
+        let v = inside.get(dir)
+        if (v === undefined) {
+            v = set.has(dir) || (dir !== dirname(dir) && isInside(dirname(dir)))
+            inside.set(dir, v)
+        }
+        return v
+    }
+    return Array.from(new Set([...folders, ...paths])).filter(p => !isInside(dirname(p)))
+}
+
+function binaryStamp(bin: string): string {
+    try {
+        const real = realpathSync(bin)
+        const st = statSync(real)
+        return `${real}:${st.size}:${st.mtimeMs}`
+    } catch {
+        return bin
+    }
+}
+
+export async function resolveConfinement(
+    backendId: BackendId,
+    cwd: string,
+    bin: string,
+    /** The env the agent will run with. */
+    env: AgentEnv = process.env,
+): Promise<Confinement> {
+    try {
+        const plan = await resolveDenyPlan(cwd, 'chat')
+        if (!plan.determined)
+            return {
+                kind: 'refused',
+                message:
+                    "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
+                    `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
+            }
+        if (plan.entries.length === 0) return { kind: 'open' }
+        const backend = BACKENDS[backendId]
+        const gate = backend.capabilities.visibilityGate.chat
+        // The rule files under `.daemon` are held by name, which needs the folder to exist.
+        await mkdir(join(cwd, '.daemon'), { recursive: true })
+        // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
+        const hidden = buildSandboxDenyPaths(plan.entries, cwd)
+        const denyPaths = foldInto(hidden, await wholeFolders(plan.entries, cwd))
+        const secrets = helperSecretPaths(env.HOME || homedir(), env, cwd)
+        const tried = Array.from(new Set([...denyPaths, ...hidden, ...secrets]))
+        const refuse = (why: string): Confinement => ({
+            kind: 'refused',
+            message: `This vault hides files from AI sessions, and ${why}. Rather than run unprotected, this chat won't start.`,
+        })
+        if (gate === 'wrapper-macos') {
+            const ok = checkSandboxWrapperAvailability({
+                selfSandboxes: backend.capabilities.selfSandboxes,
+            })
+            if (!ok.available) return refuse(describeSandboxWrapperUnavailable(ok.reason))
+            const profilePath = await materializeSandboxProfile(cwd, denyPaths, env, backendId)
+            if (!profilePath) return refuse('the hidden files could not be listed')
+            const result = await check(profilePath, a => wrapArgv(a, profilePath), tried, cwd)
+            if (result === 'slow') return refuse(tooSlow(plan.entries.length))
+            if (result !== 'held') return refuse('the OS read-deny sandbox did not hold when it was tested')
+            return { kind: 'wrapped', key: profileKey(profilePath), profilePath }
+        }
+        if (gate === 'native' && backendId === 'codex') {
+            // Codex holds no rule below such a folder, whatever its version (codexRules covers a file name).
+            if (CODEX_GLOB.test(cwd))
+                return refuse(
+                    "Codex can't keep them hidden when the vault's folder path contains [, ], * or ?. " +
+                        `This vault is at ${cwd}: rename that folder, or use another agent`,
+                )
+            // Codex's own sandbox writes only inside the vault and opens no socket or port, so of the
+            // rules about other programs it needs just the files it could read a password from.
+            const args = codexConfinementArgs([...denyPaths, ...secrets], vaultWriteProtectedPaths(cwd))
+            if (args.join('').length > CODEX_ARGS_MAX)
+                return refuse('it hides more files than Codex can be told about at once')
+            const key = `codex:${createHash('sha256').update(args.join('\0')).digest('hex').slice(0, 16)}`
+            const wrap = (a: string[]) => [
+                bin, 'sandbox', '--permission-profile', 'bismuth', ...args, '--cd', cwd, '--', ...a,
+            ]
+            const result = await check(`${key}:${binaryStamp(bin)}`, wrap, tried, cwd)
+            if (result === 'slow') return refuse(tooSlow(plan.entries.length))
+            if (result === 'failed' && denyPaths.length > CODEX_MANY)
+                return refuse(`Codex's own sandbox doesn't start with this many rules (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
+            if (result !== 'held')
+                return refuse('Codex did not block every hidden file when it was tested (an update to Codex may fix that)')
+            // The MCP servers codex starts are arbitrary programs: they get the vault and a temp of their own.
+            const profilePath = checkSandboxWrapperAvailability().available
+                ? await materializeSandboxProfile(cwd, denyPaths, env, backendId)
+                : null
+            return { kind: 'codex', key, args, profilePath }
+        }
+        return {
+            kind: 'refused',
+            message: visibilityRefusalMessage(backend.label, plan.entries.length),
+        }
+    } catch (e) {
+        return {
+            kind: 'refused',
+            message: `Bismuth couldn't check this vault's hidden files, so this chat wasn't started (${e instanceof Error ? e.message : String(e)}).`,
+        }
+    }
+}

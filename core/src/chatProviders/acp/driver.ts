@@ -43,6 +43,14 @@ import { sizeGooseChat } from './gooseSizing'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
 import { ensureClineMcp } from '../../agentBackends/mcpRegistrars'
 import { bismuthHome, installedBinaryName } from '../../bismuthHome'
+import {
+    confineArgv,
+    confinementKey,
+    resolveConfinement,
+    type Confinement,
+} from '../../agentBackends/confinement'
+import { isSandboxApplyFailure } from '../../agentBackends/sandboxWrapper'
+import { clineHubEnv, holdClineTools } from './clineHub'
 import { mcpBin } from '../../installedTools'
 import type { ChatFrame, ChatImage, ChatSink } from '../../chat'
 import {
@@ -181,6 +189,31 @@ const INITIALIZE_PARAMS = {
 }
 
 const ABORT_GRACE_MS = 8000
+let abortGraceMs = ABORT_GRACE_MS
+
+/** Tests shorten the wait between Stop and the kill; no argument restores 8 s. */
+export function setAbortGraceMs(ms?: number): void {
+    abortGraceMs = ms ?? ABORT_GRACE_MS
+}
+
+let heldCheckDelayMs = 0
+
+/** Tests slow the hidden-set check down by this long; no argument restores none. */
+export function setHeldCheckDelayMs(ms?: number): void {
+    heldCheckDelayMs = ms ?? 0
+}
+
+/** Whether the Stop timer may kill the agent: a stopped turn in any phase but the hidden-set check,
+ *  which spawns no agent call and must not close the chat as "exited unexpectedly" for being slow. A
+ *  hung session/load, config call or prompt is killed, and the exit handler ends the turn. */
+export function abortKillDue(s: {
+    turnActive: boolean
+    aborting: boolean
+    proc: unknown
+    checkingHidden?: boolean
+}): boolean {
+    return s.turnActive && s.aborting && !!s.proc && !s.checkingHidden
+}
 
 /** How long a plain `proc.kill()` (SIGTERM) is given before this driver escalates to SIGKILL — used
  *  at BOTH places this driver ever kills an agent process: closeChat() (below) and abortTurn()'s own
@@ -371,6 +404,8 @@ interface AcpSession {
     /** Set by abortTurn right before session/cancel — cleared once session/prompt settles (its
      *  stopReason:"cancelled" is then NOT reported as an error), mirroring opencode.ts's `aborting`. */
     aborting: boolean
+    /** True while the hidden-set check runs: the only phase the 8 s Stop timer does not kill. */
+    checkingHidden?: boolean
     queue: { text: string; images?: ChatImage[] }[]
     detached: boolean
     buffer: ChatFrame[]
@@ -413,6 +448,20 @@ interface AcpSession {
     /** The no-progress timer of the current turn, and the settle hook that ends it. */
     silence?: ReturnType<typeof setTimeout>
     silentStop?: (message: string) => void
+    /** The hidden-file confinement the running process was spawned under. */
+    confinement: Confinement
+    /** Its key; null while a process that never loaded the session stands in (a failed swap), so the
+     *  next turn replaces it. */
+    confinementKey: string | null
+    /** True while a confinement swap reloads the session: the replay is already in the transcript. */
+    swapping?: boolean
+    /** Set when the process a swap started died because its sandbox could not be applied. */
+    sandboxFailed?: boolean
+    /** The model the user last picked, until the agent turns it down: a pick made while the process is
+     *  being replaced is put on the new one. */
+    pickedModel?: string
+    /** What session/new, session/load and session/resume were given. */
+    mcpServers: ReturnType<typeof buildMcpServers>
     /** The agent's own session key for this chat (openclaw's gateway key), when it has one. */
     sessionKey?: string
     /** The chat id the agent's store is keyed on: this chat's id, or on resume the first chat's. */
@@ -452,12 +501,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
     const sessions = new Map<string, AcpSession>()
 
-    function spawnAcpProcess(
-        bin: string,
-        args: string[],
-        cwd: string,
-        local: ResolvedLocal | null,
-    ): ReturnType<typeof Bun.spawn> | null {
+    /** The env an agent process runs with, before the cline hub values (those depend on the confinement
+     *  this env is resolved for). */
+    function agentSpawnEnv(local: ResolvedLocal | null): Record<string, string> {
         let spawnEnv = acpSpawnEnv(
             claudeSpawnEnv(process.env, 'chat') as Record<string, string>,
             local,
@@ -469,9 +515,30 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             spawnEnv = { ...claudeRetryEnv(!!local, spawnEnv), ...spawnEnv }
         // The user's own value wins over the agent's default.
         if (agent.spawnEnv) spawnEnv = { ...agent.spawnEnv, ...spawnEnv }
+        return spawnEnv
+    }
+
+    /** The vault's confinement for this agent, resolved for the env it runs with, refused where the
+     *  agent could step outside it. */
+    async function resolveHeld(cwd: string, bin: string, local: ResolvedLocal | null): Promise<Confinement> {
+        const c = await resolveConfinement(agentId, cwd, bin, agentSpawnEnv(local))
+        return agentId === 'cline' ? holdClineTools(c, bin) : c
+    }
+
+    function spawnAcpProcess(
+        bin: string,
+        args: string[],
+        cwd: string,
+        local: ResolvedLocal | null,
+        confinement: Confinement,
+    ): ReturnType<typeof Bun.spawn> | null {
+        let spawnEnv = agentSpawnEnv(local)
+        if (agentId === 'cline') spawnEnv = { ...spawnEnv, ...clineHubEnv(confinement) }
         try {
-            return Bun.spawn(agentSpawn(bin, args).cmd, {
-                ...agentSpawn(bin, args).options,
+            const started = agentSpawn(bin, args)
+            // A refused confinement throws here: nothing is spawned without the hidden-file set held.
+            return Bun.spawn(confineArgv(started.cmd, confinement), {
+                ...started.options,
                 cwd,
                 stdin: 'pipe',
                 stdout: 'pipe',
@@ -612,7 +679,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 )
                     s.modeIds.push(upd.currentModeId)
                 if (s.loading) {
-                    // A load replay: build the transcript, send nothing (history carries it).
+                    // A load replay: build the transcript, send nothing (history carries it). A swap's
+                    // replay finds the transcript already built.
+                    if (s.swapping) return
                     const u = params.update as
                         | { sessionUpdate?: unknown; content?: unknown }
                         | undefined
@@ -694,6 +763,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         })()
     }
 
+    /** A wrapped spawn that ends with sandbox-exec's own failure code: the agent never ran. */
+    const sandboxFailedMessage = `This vault hides files from AI sessions, and macOS could not start the sandbox that keeps ${agent.label} away from them, so ${agent.label} was not started.`
+
     /** The child died (crash, or a deliberate abort-timeout kill). A respawn superseding this proc
      *  (fallbackArgs retry) is NOT a teardown — guarded by identity, not just session lookup. */
     function watchExit(
@@ -701,11 +773,24 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         proc: ReturnType<typeof Bun.spawn>,
     ): void {
         proc.exited
-            .then(() => {
+            .then(code => {
                 if (s.proc !== proc) return // superseded — the fallbackArgs respawn owns teardown now
                 if (sessions.get(s.id) !== s) return // already closed deliberately via closeChat
+                const unsandboxed =
+                    s.confinement.kind === 'wrapped' && isSandboxApplyFailure(code)
+                if (s.swapping) {
+                    // swapProcess reports the failure and the chat stays open for another try.
+                    s.proc = null
+                    s.sandboxFailed = unsandboxed
+                    for (const [, p] of s.pendingCalls)
+                        p.reject(new Error(`${agent.label} exited`))
+                    s.pendingCalls.clear()
+                    return
+                }
                 sessions.delete(s.id)
-                const message = `${agent.label} exited unexpectedly.`
+                const message = unsandboxed
+                    ? sandboxFailedMessage
+                    : `${agent.label} exited unexpectedly.`
                 for (const [, p] of s.pendingCalls) p.reject(new Error(message))
                 s.pendingCalls.clear()
                 s.pendingPermissions.clear()
@@ -720,7 +805,12 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                     })
                     emit(s, { type: 'done' })
                 }
-                emit(s, { type: 'error', code: 'exit', message })
+                emit(
+                    s,
+                    unsandboxed
+                        ? { type: 'error', code: 'visibility-refused', binary: agentId, message }
+                        : { type: 'error', code: 'exit', message },
+                )
             })
             .catch(() => {})
     }
@@ -784,7 +874,13 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             ...agent.fallbackArgs,
             ...(agent.sessionKeyArgs?.(s.id, s.sessionKey) ?? []),
         ]
-        const proc = spawnAcpProcess(bin, fallbackSpawnArgs, s.cwd, s.local)
+        const proc = spawnAcpProcess(
+            bin,
+            fallbackSpawnArgs,
+            s.cwd,
+            s.local,
+            s.confinement,
+        )
         if (!proc) return false
         attachProc(s, proc)
         const second = await raceExit(
@@ -823,6 +919,16 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // error frame here rather than letting goose fail mid-turn with a connection error that never
         // names the setting, or fall back to its configured cloud provider.
         const resolution = await resolveLocalSpawn(agentId, cwd)
+        const confinement = await resolveHeld(cwd, bin, resolution.kind === 'ready' ? resolution.local : null)
+        if (confinement.kind === 'refused') {
+            sink({
+                type: 'error',
+                code: 'visibility-refused',
+                binary: agentId,
+                message: confinement.message,
+            })
+            return null
+        }
         if (resolution.kind === 'unreachable') {
             sink({
                 type: 'error',
@@ -840,6 +946,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 baseEnv: claudeSpawnEnv(process.env, 'chat') as Record<string, string>,
                 instructions: chatInstructions(cwd, await chatLineRefNoteFor(cwd)),
                 mcpBin: mcpBin() ?? null,
+                confinement,
             })
             if (sized.kind === 'too-small') {
                 sink({ type: 'error', code: 'error', message: sized.message })
@@ -871,7 +978,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             ...agent.args,
             ...(agent.sessionKeyArgs?.(chatId, sessionKey) ?? []),
         ]
-        const proc = spawnAcpProcess(bin, spawnArgs, cwd, local)
+        const proc = spawnAcpProcess(bin, spawnArgs, cwd, local, confinement)
         if (!proc) {
             sink({
                 type: 'error',
@@ -936,6 +1043,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             turnText: '',
             turnTools: 0,
             sessionKey,
+            confinement,
+            confinementKey: confinementKey(confinement),
+            mcpServers,
             storeChatId: sessionKey?.startsWith(OPENCLAW_KEY_PREFIX)
                 ? sessionKey.slice(OPENCLAW_KEY_PREFIX.length)
                 : chatId,
@@ -953,6 +1063,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                       local,
                   ),
                   cwd,
+                  confinement,
               )
             : null
 
@@ -1127,6 +1238,205 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         return null
     }
 
+    /** Replace the agent process with one spawned under `confinement`, and load the same session into
+     *  it. The new process becomes `s.proc` before the old one is stopped, so watchExit reads the old
+     *  one's exit as superseded, not as the chat dying. Calls and permission prompts the old process
+     *  still owed an answer are settled first. False when no process holds the session afterwards. */
+    async function swapProcess(
+        s: AcpSession,
+        bin: string,
+        confinement: Confinement,
+    ): Promise<boolean> {
+        const sessionId = s.sessionId
+        if (!sessionId) return false
+        const oldProc = s.proc
+        s.confinementKey = null
+        s.swapping = true
+        s.sandboxFailed = false
+        try {
+            for (const [, p] of s.pendingCalls) p.reject(new Error('restarting'))
+            s.pendingCalls.clear()
+            s.pendingPermissions.clear()
+            s.prompts?.clear()
+            const args = [
+                ...(s.usedFallbackArgs && agent.fallbackArgs
+                    ? agent.fallbackArgs
+                    : agent.args),
+                ...(agent.sessionKeyArgs?.(s.id, s.sessionKey) ?? []),
+            ]
+            const proc = spawnAcpProcess(bin, args, s.cwd, s.local, confinement)
+            if (!proc) return false
+            s.confinement = confinement
+            attachProc(s, proc)
+            if (oldProc) {
+                killWithEscalation(oldProc, KILL_ESCALATION_GRACE_MS)
+                await Promise.race([
+                    oldProc.exited.catch(() => {}),
+                    new Promise(r => setTimeout(r, KILL_ESCALATION_GRACE_MS + 2000)),
+                ])
+            }
+            if (!(await handshake(s))) return false
+            const params = {
+                sessionId,
+                cwd: s.cwd,
+                mcpServers: s.mcpServers,
+                ...(s.sessionKey && { _meta: { sessionKey: s.sessionKey } }),
+            }
+            s.loading = true
+            let result: unknown
+            try {
+                result = await call(s, 'session/load', params)
+            } catch (e) {
+                if (!isMethodNotFoundError(e)) throw e
+                result = await call(s, 'session/resume', params)
+            } finally {
+                s.loading = false
+            }
+            if (sessions.get(s.id) !== s) return false
+            const ids = modeIdsOf(result)
+            if (ids.length) s.modeIds = ids
+            s.resumed = true
+            applyMode(s)
+            const shape = detectModelShape(result)
+            const model = s.pickedModel ?? s.modelShape.currentModelId
+            // A model switch sends the effort again itself.
+            if (
+                model &&
+                (shape.currentModelId !== model || s.modelShape.currentModelId !== model)
+            )
+                switchModel(s, model)
+            else if (s.effort && s.modelShape.effortConfigId) {
+                const configId = s.modelShape.effortConfigId
+                const effort = s.effort
+                queueConfig(s, async () => {
+                    await call(s, 'session/set_config_option', {
+                        sessionId,
+                        configId,
+                        value: effort,
+                    })
+                })
+            }
+            s.confinementKey = confinementKey(confinement)
+            return true
+        } catch {
+            return false
+        } finally {
+            s.swapping = false
+            s.loading = false
+        }
+    }
+
+    /** Put the session on `model` with the call its model shape uses. */
+    function switchModel(s: AcpSession, model: string): void {
+        const sessionId = s.sessionId
+        const { shape, modelConfigId: configId } = s.modelShape
+        if (!sessionId || !(shape === 'old' || (shape === 'new' && configId))) return
+        queueConfig(s, async () => {
+            let result: unknown
+            try {
+                if (shape === 'new') {
+                    result = await call(s, 'session/set_config_option', {
+                        sessionId,
+                        configId,
+                        value: model,
+                    })
+                } else {
+                    // GUESS: session/set_model's param shape is not otherwise confirmed beyond the method
+                    // name, mirrored off NewSessionResponse.models.currentModelId's field naming.
+                    result = await call(s, 'session/set_model', {
+                        sessionId,
+                        modelId: model,
+                    })
+                }
+            } catch (e) {
+                // A call the swap cut off is sent again by the swap; one the agent turned down is not.
+                if (!s.swapping && s.pickedModel === model) s.pickedModel = undefined
+                throw e
+            }
+            s.modelShape = { ...s.modelShape, currentModelId: model }
+            s.translateState.manifest.model = model
+            refreshEffort(s, model, result)
+            // goose rebuilds its provider on a model switch and drops the effort back to the new
+            // model's default, so the user's choice is sent again.
+            if (s.effort && s.modelShape.effortConfigId)
+                await call(s, 'session/set_config_option', {
+                    sessionId,
+                    configId: s.modelShape.effortConfigId,
+                    value: s.effort,
+                }).catch(() => {})
+        })
+    }
+
+    /** End a turn that could not start, sending nothing to the agent. */
+    function failTurn(
+        s: AcpSession,
+        code: 'visibility-refused' | 'error',
+        message: string,
+    ): void {
+        emit(s, { type: 'error', code, binary: agentId, message } as ChatFrame)
+        endUnsentTurn(s, true)
+    }
+
+    /** Close a turn whose prompt was never sent, and start the next queued one. */
+    function endUnsentTurn(s: AcpSession, isError: boolean): void {
+        emit(s, {
+            type: 'result',
+            isError,
+            numTurns: 1,
+            costUsd: s.translateState.costUsd,
+        })
+        emit(s, { type: 'done' })
+        s.aborting = false
+        s.turnActive = false
+        s.lastActivityAt = Date.now()
+        const next = s.queue.shift()
+        if (next) void runTurn(s, next.text, next.images)
+    }
+
+    /** Every turn holds the process to the vault's hidden files as they are now: a changed set means
+     *  a new confined process loading the same session. True when the turn may be sent. */
+    async function holdConfinement(s: AcpSession): Promise<boolean> {
+        const bin = whichBinary(agent.binary)
+        if (!bin) {
+            failTurn(s, 'error', `The \`${agent.binary}\` CLI was not found.`)
+            return false
+        }
+        s.checkingHidden = true
+        let c: Confinement
+        try {
+            c = await resolveHeld(s.cwd, bin, s.local)
+            if (heldCheckDelayMs) await Bun.sleep(heldCheckDelayMs)
+        } finally {
+            s.checkingHidden = false
+        }
+        if (sessions.get(s.id) !== s) return false
+        // Stopped while the check ran: the Stop timer skips that phase, so nothing would end a swap or
+        // a prompt that hangs afterwards. The turn ends here instead, with nothing sent.
+        if (s.aborting) {
+            endUnsentTurn(s, false)
+            return false
+        }
+        if (c.kind === 'refused') {
+            failTurn(s, 'visibility-refused', c.message)
+            return false
+        }
+        if (confinementKey(c) === s.confinementKey) return true
+        if (!(await swapProcess(s, bin, c))) {
+            if (sessions.get(s.id) !== s) return false
+            if (s.aborting) endUnsentTurn(s, false)
+            else if (s.sandboxFailed) failTurn(s, 'visibility-refused', sandboxFailedMessage)
+            else
+                failTurn(
+                    s,
+                    'error',
+                    `The vault's hidden files changed and ${agent.label} could not reload this chat under the new settings, so nothing was sent. Start a new chat to continue.`,
+                )
+            return false
+        }
+        await s.configChain
+        return sessions.get(s.id) === s
+    }
+
     function runOrQueue(
         s: AcpSession,
         text: string,
@@ -1153,6 +1463,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         }
         await s.configChain
         if (sessions.get(s.id) !== s) return
+        if (!(await holdConfinement(s))) return
+        // Stopped while the hidden files were checked or the process was replaced.
+        if (s.aborting) return endUnsentTurn(s, false)
         recordUserMessage(s, text, images)
         const prompt: AcpOutboundContentBlock[] = acpInstructionBlocks(
             s.cwd,
@@ -1387,7 +1700,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             if (!s || !s.turnActive) return
             s.aborting = true
             s.queue = []
-            if (s.sessionId)
+            // A process that is still loading the session has no turn to cancel.
+            if (s.sessionId && !s.swapping)
                 writeToProc(
                     s,
                     encodeJsonRpcNotification('session/cancel', {
@@ -1403,12 +1717,13 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             // escalation this fallback would leave `turnActive: true` against a half-dead bridge (its
             // Gateway connection gone, watchExit never firing because the process itself never exits) until
             // the chat is eventually closed.
+            // Every phase but the hidden-set check: a hung session/load or config call is killed too.
             setTimeout(() => {
                 const cur = sessions.get(chatId)
-                if (cur === s && cur.turnActive && cur.aborting && cur.proc) {
+                if (cur === s && cur.proc && abortKillDue(cur)) {
                     killWithEscalation(cur.proc, KILL_ESCALATION_GRACE_MS)
                 }
-            }, ABORT_GRACE_MS)
+            }, abortGraceMs)
         },
 
         setModel: (chatId: string, model: string) => {
@@ -1430,35 +1745,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 if (agent.modelListCommand) refuse()
                 return
             }
-            const sessionId = s.sessionId
-            queueConfig(s, async () => {
-                let result: unknown
-                if (shape === 'new') {
-                    result = await call(s, 'session/set_config_option', {
-                        sessionId,
-                        configId,
-                        value: model,
-                    })
-                } else {
-                    // GUESS: session/set_model's param shape is not otherwise confirmed beyond the method
-                    // name, mirrored off NewSessionResponse.models.currentModelId's field naming.
-                    result = await call(s, 'session/set_model', {
-                        sessionId,
-                        modelId: model,
-                    })
-                }
-                s.modelShape = { ...s.modelShape, currentModelId: model }
-                s.translateState.manifest.model = model
-                refreshEffort(s, model, result)
-                // goose rebuilds its provider on a model switch and drops the effort back to the new
-                // model's default, so the user's choice is sent again.
-                if (s.effort && s.modelShape.effortConfigId)
-                    await call(s, 'session/set_config_option', {
-                        sessionId,
-                        configId: s.modelShape.effortConfigId,
-                        value: s.effort,
-                    }).catch(() => {})
-            })
+            s.pickedModel = model
+            // The swap puts the pick on the new process once it has loaded the session.
+            if (!s.swapping) switchModel(s, model)
         },
 
         closeChat,

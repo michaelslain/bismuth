@@ -160,6 +160,7 @@ type BackendExtras = Pick<
     | 'setAgent'
     | 'liveSessionId'
     | 'transcriptLog'
+    | 'whenReady'
     | 'seedTranscript'
 >
 
@@ -225,6 +226,7 @@ const claudeBackend = moduleBackend('claude', claude, {
 const opencodeBackend = moduleBackend('opencode', opencode, {
     liveSessionId: opencode.liveSessionId,
     transcriptLog: opencode.transcriptLog,
+    whenReady: opencode.whenReady,
     seedTranscript: opencode.seedTranscript,
     respondPermission: opencode.respondPermission,
     setPermissionMode: opencode.setPermissionMode,

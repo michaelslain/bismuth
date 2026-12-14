@@ -5,6 +5,7 @@
 // cannot fit.
 import { tmpdir } from 'node:os'
 import { bismuthHome, installedBinaryName } from '../../bismuthHome'
+import type { Confinement } from '../../agentBackends/confinement'
 import type { ResolvedLocal } from '../../agentBackends/localModelProbe'
 import {
     charsToTokens,
@@ -31,6 +32,7 @@ export async function sizeGooseChat(o: {
     baseEnv: Record<string, string>
     instructions: string
     mcpBin: string | null
+    confinement: Confinement
 }): Promise<GooseSizing> {
     const window = o.local.windows[o.local.model]
     if (!window) return { kind: 'ready', local: o.local, profile: null }
@@ -39,7 +41,7 @@ export async function sizeGooseChat(o: {
     const extension = o.mcpBin
         ? `bismuth:BISMUTH_VAULT=${tmpdir()} BISMUTH_CLI=${bismuthHome('bin', installedBinaryName('bismuth'))} ${o.mcpBin}`
         : undefined
-    const full = await measureGooseOpening(o.bin, env, 'full', extension)
+    const full = await measureGooseOpening(o.bin, env, 'full', extension, o.confinement)
     if (full === null) return { kind: 'ready', local: o.local, profile: null }
     const extra = charsToTokens(o.instructions.length)
     const fullPick = pickGooseProfile({
@@ -49,7 +51,7 @@ export async function sizeGooseChat(o: {
     })
     let pick = fullPick
     if (fullPick.profile === 'lean') {
-        const lean = await measureGooseOpening(o.bin, env, 'lean', extension)
+        const lean = await measureGooseOpening(o.bin, env, 'lean', extension, o.confinement)
         if (lean === null) return { kind: 'ready', local: o.local, profile: null }
         pick = pickGooseProfile({ window, opening: { full, lean }, extra })
     }

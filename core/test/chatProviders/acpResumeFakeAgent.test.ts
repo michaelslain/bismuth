@@ -54,6 +54,9 @@ import {
 } from '../support/acpFakeAgentProcess'
 import { shouldRunSlowTests } from '../slowGate'
 
+// An empty vault: a bare /tmp is too big for the hidden-file walk, and a chat there is refused.
+const vaultDir = tempDir('bismuth-chat-vault-')
+
 const FAKE_AGENT_SCRIPT = join(
     import.meta.dir,
     '..',
@@ -273,7 +276,7 @@ describeOrSkipSlow(
             // derived from anything the driver computes, so every comparison below is against a fixed
             // expected value rather than against another driver-produced string (see this file's header).
             const RESUME_SESSION_ID = 'fake-resume-sid-8f3c1a'
-            const cwd = '/tmp'
+            const cwd = vaultDir
             const { sink, frames, waitFor } = makeChatFrameCollector(20_000)
 
             const gotSessionId = await openResumedSession(
@@ -354,7 +357,7 @@ describeOrSkipSlow(
             const chatId = 'acp-resume-direct-' + Date.now()
             chatIds.push(chatId)
             const RESUME_SESSION_ID = 'fake-resume-sid-2b77e0'
-            const cwd = '/tmp'
+            const cwd = vaultDir
             const { sink, waitFor } = makeChatFrameCollector(20_000)
 
             const gotSessionId = await openResumedSession(
@@ -391,7 +394,7 @@ describeOrSkipSlow(
             const chatId = 'acp-resume-code-arm-' + Date.now()
             chatIds.push(chatId)
             const RESUME_SESSION_ID = 'fake-resume-sid-code-arm-91a4'
-            const cwd = '/tmp'
+            const cwd = vaultDir
             const { sink, waitFor } = makeChatFrameCollector(20_000)
 
             const gotSessionId = await openResumedSession(
@@ -424,7 +427,7 @@ describeOrSkipSlow(
             const chatId = 'acp-resume-message-arm-' + Date.now()
             chatIds.push(chatId)
             const RESUME_SESSION_ID = 'fake-resume-sid-message-arm-2c6d'
-            const cwd = '/tmp'
+            const cwd = vaultDir
             const { sink, waitFor } = makeChatFrameCollector(20_000)
 
             const gotSessionId = await openResumedSession(

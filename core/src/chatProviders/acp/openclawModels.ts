@@ -2,6 +2,7 @@
 // openclaw's ACP bridge sends no model list and takes no model switch, so the driver reads the list
 // from `openclaw models list --json` (a local catalog read, which works without a gateway) and the
 // effort levels from the `thought_level` config option the bridge does send.
+import { confineArgv, type Confinement } from '../../agentBackends/confinement'
 import type { AcpModelEntry } from './protocol'
 import { agentSpawn } from '../../claudeWhich'
 
@@ -83,11 +84,12 @@ export async function listAgentModels(
     args: string[],
     env: Record<string, string>,
     cwd: string,
+    confinement: Confinement = { kind: 'open' },
     timeoutMs = 20_000,
 ): Promise<AgentModelList> {
     try {
         const started = agentSpawn(bin, args)
-        const proc = Bun.spawn(started.cmd, {
+        const proc = Bun.spawn(confineArgv(started.cmd, confinement), {
             ...started.options,
             cwd,
             env,

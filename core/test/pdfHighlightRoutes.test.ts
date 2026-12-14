@@ -126,15 +126,37 @@ describe('GET /pdf/highlights', () => {
         const server = createServer({ vault, port: 0 })
         try {
             const base = `http://localhost:${server.port}`
-            // tokenless = an agent, the strictest channel
+            // an agent: the owner's token on a lowered channel
             const direct = await agentFetch(`${base}/pdf/highlights?path=secret/h.pdf`)
             expect(direct.status).toBe(403)
             const viaLink = await agentFetch(`${base}/pdf/highlights?path=link.pdf`)
             expect(viaLink.status).toBe(403)
+            for (const file of ['secret/h.pdf', 'link.pdf'])
+                for (const route of ['pdf/pages?path=', 'transcript?file=', 'transcribe/job?file='])
+                    expect([route, file, (await agentFetch(`${base}/${route}${file}`)).status]).toEqual([route, file, 403])
             const owner = await ownerFetch(`${base}/pdf/highlights?path=link.pdf`, {
                 headers: { 'X-Bismuth-Token': TOKEN },
             })
             expect(owner.status).toBe(200)
+        } finally {
+            server.stop(true)
+        }
+    })
+    realTest('a link to a hidden pdf outside the vault is denied on every pdf route', async () => {
+        const outside = makeVault({ 'h.pdf.md': '---\nvisibility: hidden\n---\n' })
+        writeFileSync(join(outside, 'h.pdf'), pdfkit())
+        writeFileSync(join(outside, 'open.pdf'), pdfkit())
+        const vault = makeVault({ 'a.md': 'a' })
+        symlinkSync(outside, join(vault, 'Private'))
+        symlinkSync(join(outside, 'h.pdf'), join(vault, 'link.pdf'))
+        symlinkSync(join(outside, 'open.pdf'), join(vault, 'open.pdf'))
+        const server = createServer({ vault, port: 0 })
+        try {
+            const base = `http://localhost:${server.port}`
+            const routes = ['pdf/highlights?path=', 'pdf/pages?path=', 'transcript?file=', 'transcribe/job?file=']
+            for (const route of routes)
+                for (const [file, status] of [['Private/h.pdf', 403], ['link.pdf', 403], ['open.pdf', 200]] as const)
+                    expect([route, file, (await agentFetch(`${base}/${route}${file}`)).status]).toEqual([route, file, status])
         } finally {
             server.stop(true)
         }

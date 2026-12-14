@@ -115,6 +115,18 @@ describe('opencode 2 agents frame with the local model on', () => {
     })
 })
 
+describe('opencode 2 agent picked before the session exists', () => {
+    test('the first turn runs on it', async () => {
+        const c = makeChatFrameCollector()
+        oc.openSession('agents-3', vault, c.sink)
+        oc.setAgent('agents-3', 'plan')
+        oc.sendMessage('agents-3', 'hello', vault, c.sink)
+        await c.waitFor(f => f.type === 'done')
+        expect(oc.transcriptLog('agents-3')?.header.find(f => f.type === 'agents')).toMatchObject({ current: 'plan' })
+        oc.closeChat('agents-3')
+    })
+})
+
 describe('opencode 2 model pick during a refresh', () => {
     test('a pick made while refreshOpencodeFrames refetches waits for the new list', async () => {
         const c = makeChatFrameCollector()

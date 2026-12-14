@@ -73,6 +73,13 @@ export default function agentsRoutes(
         const res = await readChatVisibility(cfg.vault)
         return res.ok ? res.rules : NO_CHAT_RULES
     }
+    /** The opencode client for a route. A route that asks opencode about the vault's directory
+     *  (`vaultDir`) gets the server confined for that vault, since opencode loads that directory's
+     *  plugins; a refused vault gets none. The others ride the shared server. */
+    const clientFor = (vaultDir?: boolean) =>
+        cfg.opencodeClient
+            ? cfg.opencodeClient()
+            : opencodeClient(vaultDir ? cfg.vault : undefined)
     /** Shared shell of the four /opencode/* provider-connect routes. Owner-only (a connect writes a
      *  credential into the user's opencode store), then the shared opencode server's client — 409
      *  `opencode-missing` when opencode is not installed or its server will not start — then `run`
@@ -86,13 +93,11 @@ export default function agentsRoutes(
             client: NonNullable<Awaited<ReturnType<typeof opencodeClient>>>,
             body: Record<string, unknown>,
         ) => Promise<unknown>,
-        opts: { connected?: boolean; body?: boolean } = {},
+        opts: { connected?: boolean; body?: boolean; vaultDir?: boolean } = {},
     ): Promise<Response> {
         if (requestChannel(req) !== 'owner')
             return Response.json({ error: 'forbidden' }, { status: 403 })
-        const client = await (cfg.opencodeClient ?? opencodeClient)().catch(
-            () => null,
-        )
+        const client = await clientFor(opts.vaultDir).catch(() => null)
         if (!client)
             return Response.json(
                 {
@@ -318,8 +323,11 @@ export default function agentsRoutes(
         // serve`. Owner-only; keys go straight to opencode's own store and are never logged or
         // echoed. Reads + credential writes, no vault change, so they sit in the read table.
         'GET /opencode/providers': req =>
-            opencodeRoute(req, client =>
-                listProviders(client, process.env, { vault: cfg.vault }),
+            opencodeRoute(
+                req,
+                client =>
+                    listProviders(client, process.env, { vault: cfg.vault }),
+                { vaultDir: true },
             ),
         // Re-sends the models and auth frames to live opencode chats (the manager calls it after
         // `.settings` changes the chat does not see on its own).
@@ -362,9 +370,9 @@ export default function agentsRoutes(
                         } catch {
                             // The detached refresh replaced the shared server mid-list: list once
                             // more through the live one.
-                            const live = await (
-                                cfg.opencodeClient ?? opencodeClient
-                            )().catch(() => null)
+                            const live = await clientFor(true).catch(
+                                () => null,
+                            )
                             if (!live)
                                 throw new OpencodeBadRequest(
                                     'opencode could not list providers',
@@ -426,7 +434,7 @@ export default function agentsRoutes(
                         list: next,
                     }
                 },
-                { body: true },
+                { body: true, vaultDir: true },
             ),
         'POST /opencode/auth': req =>
             opencodeRoute(

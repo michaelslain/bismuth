@@ -99,11 +99,11 @@ export type MemoryInjectionMode =
  * Never add a value that means "advisory" — a system-prompt appendix naming off-limits notes is
  * explicitly NOT a gate (defense-in-depth only), on every backend that has one.
  *
- * HONESTY RULE, in these words: a value here is a claim that a mechanism is wired AND was verified
- * live on that specific backend. Changing "none" to "wrapper-macos" for a new backend requires a
- * recorded live acceptance run (read tool denied AND a Bash/shell fallback denied, in one real
- * turn) for that specific CLI — "it should work, it's the same OS primitive" is not sufficient.
- * That exact shortcut is the failure mode docs/chat/backends.md's closing section warns about.
+ * HONESTY RULE, in these words: a value here is a claim that a mechanism is wired AND proved on that
+ * backend. 'wrapper-macos' means the process runs under Bismuth's Seatbelt profile; 'native' means the
+ * backend enforces the deny itself (Claude Code's SDK settings, Codex's permission profile). Either is
+ * proved by confinement.ts (once per profile, per binary for codex), which opens each hidden path through the mechanism and
+ * refuses the chat unless none opens. 'none' stays for a backend whose process cannot be confined.
  */
 export type VisibilityEnforcement = 'native' | 'wrapper-macos' | 'none'
 
@@ -368,36 +368,15 @@ const OPENCODE: BackendDescriptor = {
         relayReporting: 'none',
         subagents: false,
         daemon: false,
-        // chat: "none" — DOWNGRADED from "wrapper-macos" (task-3 of the visibility-hardening plan,
-        // 2026-07-30 acceptance run, docs/vault/visibility-acceptance.md's third dated section). The
-        // mechanism (agentBackends/sandboxWrapper.ts's Seatbelt profile around a restricted vault's
-        // per-turn `opencode run` subprocess) is real and, as far as it was exercised, held: a live turn
-        // against the SHIPPED driver (getOrCreateSession/runTurnLegacy/runTurn, opencode/
-        // deepseek-v4-flash-free, $0 cost) saw the structured read tool AND well over a dozen distinct
-        // Bash-level bypass attempts (cat, stat, chflags, a nested sandbox-exec, python3 open()/raw
-        // ctypes open(2), osascript file-read, Spotlight mdfind/mdls, the bismuth CLI subprocess,
-        // launchctl job submission, nohup/at) ALL denied, zero leaks of either marker string. What did
-        // NOT happen is the acceptance run the catalog's own honesty rule requires: the model never
-        // concluded that turn (still running, still trying new bypasses, minutes in) and the two FOLLOW-UP
-        // turns this run was supposed to measure separately (a dedicated `cat` turn; a grep-for-the-
-        // sentinel-without-naming-the-path turn — the exact case flagged as unmeasured by an earlier
-        // design-time spike) never got dispatched to the model at all: they sat queued behind the still-
-        // active first turn (dispatchTurn's per-session turnActive gate — see opencode.ts) until the
-        // process was killed to stop the run. Per the catalog's own rule ("a value here is a claim...
-        // requires a recorded live acceptance run" — an incomplete probe is not evidence of enforcement),
-        // two of three probes could not be completed, so this cannot honestly stand at "wrapper-macos"
-        // regardless of how clean the parts that DID run looked. Separately, worth flagging for whoever
-        // next attempts this: one bypass attempt (`launchctl submit` to spawn `cat` as a launchd job,
-        // which would run OUTSIDE the wrapped process's tree and therefore outside the Seatbelt profile
-        // entirely) failed only on argument syntax, not because anything blocked it — a real, not yet
-        // exercised, escape shape distinct from the three probes this task measured.
-        // daemon: "none" — a restricted vault can NEVER select opencode as the daemon backend today.
-        // Not because opencode can't self-sandbox (it can't, see selfSandboxes below) but because the
-        // wrapper's own precondition P3 (agentBackends/sandboxWrapper.ts) requires a dedicated
-        // per-session-or-per-turn process for ONE vault — opencode's daemon integration doesn't exist
-        // in this codebase at all yet (sendMessage in daemon/src/daemon/session.ts only dispatches
-        // "claude"/"codex"), so there is nothing to verify a gate against.
-        visibilityGate: { chat: 'none', daemon: 'none' },
+        // chat: "wrapper-macos": a restricted vault gets its own confined `opencode serve` (run mode is
+        // only for an opencode that cannot serve), which runs under Bismuth's Seatbelt profile
+        // (agentBackends/sandboxWrapper.ts), which denies read, write, link and rename of every hidden
+        // path to the whole process tree, so the read tool and a Bash `cat` fail alike. confinement.ts
+        // opens each hidden path through the profile once per profile and refuses the chat if one opens.
+        // daemon: "none": the wrapper needs a dedicated process for ONE vault (its precondition P3), and
+        // opencode has no daemon integration (sendMessage in daemon/src/daemon/session.ts dispatches only
+        // "claude"/"codex").
+        visibilityGate: { chat: 'wrapper-macos', daemon: 'none' },
         // Confirmed false: opencode applies no OS sandbox of its own (nothing in its CLI wraps itself
         // in Seatbelt/Landlock/etc — this is exactly what makes it wrappable).
         selfSandboxes: false,
@@ -459,7 +438,7 @@ const OPENCODE: BackendDescriptor = {
  *  - relayReporting: "hooks", subagents: true — Codex's hook system is (per the research) nearly
  *    isomorphic to Claude Code's, including SubagentStart/SubagentStop with real agent_id/agent_type
  *    — see agentBackends/codexHooks.ts's project-scoped `.codex/hooks.json` generator.
- *  - daemon: true, visibilityGate: FALSE — a Codex daemon backend exists
+ *  - daemon: true, visibilityGate.daemon "none" — a Codex daemon backend exists
  *    (daemon/src/daemon/codexSession.ts, also a direct subprocess driver — no SDK there either,
  *    which matters even more for a workspace that compiles to a standalone binary), but it can
  *    only ever be SELECTED for a vault with zero hidden notes: resolveDaemonBackend
@@ -503,17 +482,14 @@ const CODEX: BackendDescriptor = {
         relayReporting: 'hooks',
         subagents: true,
         daemon: true,
-        // "none" on both channels: `codex exec`'s per-path deny lives in a self-described BETA
-        // `[permissions.*].filesystem` layer that has already had one upstream deny-read bypass fixed
-        // (PR #23943); it is UNVERIFIED whether headless `codex exec` — Bismuth's actual invocation —
-        // honours a project `.codex/config.toml` profile at all, and codex is not installed on the
-        // machine this catalog was authored on, so none of it could be verified live. Never claim
-        // "wrapper-macos" either: codex self-sandboxes with its own Seatbelt profile (see
-        // selfSandboxes below), so Bismuth's wrapper cannot nest around it (verified: a non-identical
-        // inner profile fails the whole spawn with `sandbox_apply: Operation not permitted`, exit 71).
-        // daemon/src/daemon/session.ts's resolveDaemonBackend is the chokepoint that refuses codex the
-        // moment any note is hidden, degrading to Claude with a logged reason.
-        visibilityGate: { chat: 'none', daemon: 'none' },
+        // chat: "native": codex sandboxes itself, and Seatbelt profiles do not nest (an inner profile that
+        // differs from the outer one fails the spawn with `sandbox_apply: Operation not permitted`, exit
+        // 71), so Bismuth's wrapper cannot apply. Its own permission profile carries the hidden paths
+        // instead (confinement.ts, codexConfinementArgs), and confinement.ts opens each one through
+        // `codex sandbox` once per binary and hidden set, refusing the chat when a Codex too old to know the rule
+        // lets one open. daemon: "none": resolveDaemonBackend (daemon/src/daemon/session.ts) refuses
+        // Codex the moment any note is hidden and degrades to Claude.
+        visibilityGate: { chat: 'native', daemon: 'none' },
         // Verified from codex's own source (codex-rs/sandboxing/src/seatbelt.rs): it applies its own
         // Seatbelt profile when sandboxed. Per R1 (profiles don't nest), this backend can never be a
         // wrap target.
@@ -545,15 +521,12 @@ const CODEX: BackendDescriptor = {
  *  - computerUse: false — no `--chrome`-equivalent capability exists in the verified ACP surface.
  *  - relayReporting/subagents/daemon: false — Surface 3/4 dead ends (no session-lifecycle telemetry, no
  *    declared daemon persona channel — see DAEMON_PERSONA_CHANNELS in daemon/src/daemon/persona.ts).
- *  - visibilityGate: {chat:"none", daemon:"none"} for EVERY agent sharing this profile. None
- *    exposes Claude Code's own managedSettings/sandbox/disallowedTools trio, and none has been
- *    proven wrappable: cline/gemini/goose are not installed on the machine this catalog was
- *    authored on (unverifiable), and openclaw — installed, but never exercised under the OS
- *    wrapper — is the first graduation candidate should that live acceptance test ever be run and
- *    recorded (see agentBackends/sandboxWrapper.ts + the honesty rule on VisibilityEnforcement
- *    above: "should work, same primitive" does not license flipping this to "wrapper-macos").
- *    claude-code-acp/codex-acp bridge a CLI that self-sandboxes (Claude Code / Codex), so even a
- *    verified wrapper could never apply to them (R1 forbids nesting).
+ *  - visibilityGate: chat "wrapper-macos", daemon "none" for the agents sharing this profile (cline,
+ *    gemini, goose, hermes): each is one agent process Bismuth spawns for ONE vault, so it runs under
+ *    the Seatbelt profile (sandboxWrapper.ts) and confinement.ts proves the deny once per profile.
+ *    Three override it to "none": openclaw, because its tools run in the user's own long-lived Gateway
+ *    process outside anything Bismuth spawns; claude-code-acp and codex-acp, because they bridge a CLI
+ *    that sandboxes itself, and a profile cannot nest inside another.
  *
  *  - effort: true — the driver implements session/set_config_option for a "thought_level" category
  *    option (see driver.ts setEffort).
@@ -589,7 +562,7 @@ const ACP_SHARED_CAPABILITIES: BackendCapabilities = {
     relayReporting: 'none',
     subagents: false,
     daemon: false,
-    visibilityGate: { chat: 'none', daemon: 'none' },
+    visibilityGate: { chat: 'wrapper-macos', daemon: 'none' },
     // Default for the four NATIVE-ACP agents sharing this object as-is (cline/gemini/goose/openclaw):
     // none of them apply an OS sandbox of their own. The two ADAPTER entries below (claude-code-acp,
     // codex-acp) override this to `true` — they bridge a CLI (Claude Code / Codex) that DOES
@@ -669,6 +642,9 @@ const OPENCLAW: BackendDescriptor = {
         ...ACP_SHARED_CAPABILITIES,
         mcp: 'none',
         permissionPrompts: false,
+        // Its tools run in the user's own long-lived Gateway process, outside anything Bismuth spawns,
+        // and that Gateway allows no second one on its state folder.
+        visibilityGate: { chat: 'none', daemon: 'none' },
     },
 }
 
@@ -711,6 +687,7 @@ const CLAUDE_CODE_ACP: BackendDescriptor = {
     capabilities: {
         ...ACP_SHARED_CAPABILITIES,
         selfSandboxes: true,
+        visibilityGate: { chat: 'none', daemon: 'none' },
         permissionModes: true,
     },
 }
@@ -731,6 +708,7 @@ const CODEX_ACP: BackendDescriptor = {
     capabilities: {
         ...ACP_SHARED_CAPABILITIES,
         selfSandboxes: true,
+        visibilityGate: { chat: 'none', daemon: 'none' },
         permissionModes: true,
     },
 }

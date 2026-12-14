@@ -29,6 +29,9 @@
 // FAKE_LMSTUDIO_URL (with one model) beside a cloud one; without it those routes answer 404. Like
 // opencode 2, a server answers its first `GET /api/agent` for a directory with an empty list;
 // FAKE_OPENCODE_EMPTY_AGENT_READS=<n> makes it the first n.
+// FAKE_OPENCODE_GATE=<url> asks that server before `serve` starts ("SERVE") and before each request but
+// the event stream is answered ("<method> <path>"), so a test holds any of them as long as it wants; the
+// answer "fail" makes the request a 500.
 // Every request is journalled; `GET /__log` (no auth) returns it for assertions. The server exits
 // when its parent does, so a test that forgets it leaves nothing behind.
 const args = process.argv.slice(2)
@@ -86,6 +89,10 @@ if (args[0] === 'run') {
     line(part('step_finish', { type: 'step-finish', reason: 'stop', cost: 0 }))
     process.exit(0)
 }
+const gateUrl = process.env.FAKE_OPENCODE_GATE
+const passGate = (point: string) =>
+    gateUrl ? fetch(gateUrl, { method: 'POST', body: point }).then(r => r.text()) : ''
+if (args[0] === 'serve') await passGate('SERVE')
 if (args[0] !== 'serve' || process.env.FAKE_OPENCODE_NO_SERVE === '1')
     process.exit(1)
 
@@ -418,6 +425,8 @@ const server = Bun.serve({
                 ? null
                 : await req.json().catch(() => null)
         log.push({ method: req.method, path: path + url.search, body })
+        if (path !== '/api/event' && (await passGate(`${req.method} ${path}`)) === 'fail')
+            return json({ message: 'failed by the test' }, 500)
         loadStore()
 
         if (path === '/api/event')

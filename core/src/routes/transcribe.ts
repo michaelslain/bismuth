@@ -12,7 +12,7 @@ import {
     type MarkRequest,
     type TranscribeRequest,
 } from '../transcribe'
-import { isDeniedPath } from '../visibility'
+import { readDeniedIn } from '../readDenied'
 import { writeTranscriptPage } from '../transcript'
 import { pdfPageCount, rewritePdfPages, type PageSource, type WithPdf } from '../pdfPages'
 import { inkSidecarFor, isPdfPath } from '../fileKinds'
@@ -32,7 +32,8 @@ import { endMergeRun, mergeRunProgress, startMergeRun, stopMergeRun } from '../p
 /** Both page file and its companion must be visible to the caller; a hidden one reads as forbidden. */
 async function visible(ctx: RouteContext, req: Request, file: string): Promise<boolean> {
     const denied = await ctx.denyEntriesForRequest(req)
-    return !isDeniedPath(denied, file) && !isDeniedPath(denied, companionPathFor(file))
+    const hidden = (rel: string) => readDeniedIn(ctx.cfg.vault, denied, rel)
+    return !hidden(file) && !hidden(companionPathFor(file))
 }
 
 // Reading a transcript is a plain read: the companion holds it.
@@ -258,7 +259,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                     const denied = await ctx.denyEntriesForRequest(req)
                     for (const e of [...body.order, body.with]) {
                         const from = (e as { file?: unknown })?.file
-                        if (typeof from === 'string' && isDeniedPath(denied, from)) return error('forbidden', 403)
+                        if (typeof from === 'string' && readDeniedIn(ctx.cfg.vault, denied, from)) return error('forbidden', 403)
                     }
                     return ok(
                         await rewritePdfPages(ctx.cfg.vault, body.file, body.order, { mark: ctx.markSelfWritten, with: body.with, expect: body.expect }),

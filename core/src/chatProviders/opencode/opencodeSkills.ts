@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseFrontmatter } from '../../frontmatter'
+import { isDeniedPath, type DenyEntry } from '../../visibility'
 
 /** Most skills named: a vault with more gets the first of them, so the note stays small. */
 const MAX_SKILLS = 12
@@ -12,15 +13,17 @@ const MAX_SKILLS = 12
 const MAX_DESCRIPTION = 120
 
 /** The note naming the vault's skills (`.claude/skills/<name>/SKILL.md`), or '' when it has none.
- *  Never throws. */
-export function vaultSkillNote(cwd: string): string {
+ *  `deny` is the vault's hidden set: a skill file it covers is never read, and a null (a set that
+ *  could not be read) names none. Never throws. */
+export function vaultSkillNote(cwd: string, deny: DenyEntry[] | null): string {
+    if (!deny) return ''
     const root = join(cwd, '.claude', 'skills')
     const lines: string[] = []
     try {
         if (!existsSync(root)) return ''
         for (const dir of readdirSync(root).sort()) {
             const file = join(root, dir, 'SKILL.md')
-            if (!existsSync(file)) continue
+            if (!existsSync(file) || isDeniedPath(deny, file)) continue
             const fm = parseFrontmatter(readFileSync(file, 'utf8')).data
             const name = typeof fm?.name === 'string' ? fm.name : dir
             const raw = typeof fm?.description === 'string' ? fm.description : ''

@@ -1,6 +1,6 @@
 import { tempDir } from '../helpers'
 import { test, expect, describe } from 'bun:test'
-import { existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     buildSeatbeltProfile,
@@ -11,6 +11,9 @@ import {
     isSandboxApplyFailure,
     SANDBOX_APPLY_FAILURE_EXIT_CODE,
 } from '../../src/agentBackends/sandboxWrapper'
+import { useTempHome } from '../support/tempHome'
+
+useTempHome()
 
 describe('buildSeatbeltProfile', () => {
     test('permissive-except header, one subpath deny per path', () => {
@@ -20,15 +23,30 @@ describe('buildSeatbeltProfile', () => {
         ])
         expect(profile).toContain('(version 1)')
         expect(profile).toContain('(allow default)')
-        expect(profile).toContain('(deny file-read* (subpath "/vault/.git"))')
+        expect(profile).toContain('(deny file-read* file-write* file-link (subpath "/vault/.git"))')
         expect(profile).toContain(
-            '(deny file-read* (subpath "/vault/secret.md"))',
+            '(deny file-read* file-write* file-link (subpath "/vault/secret.md"))',
         )
     })
 
-    test('empty input still yields a valid (harmless) permissive profile', () => {
-        const profile = buildSeatbeltProfile([])
-        expect(profile).toBe('(version 1)\n(allow default)\n')
+    test('a denied path cannot be written, linked or moved, and the profile folder is held the same way', () => {
+        const profile = buildSeatbeltProfile(['/vault/a.md'], '/vault/.daemon/tmp/sandbox')
+        expect(profile).toContain('(deny file-read* file-write* file-link (subpath "/vault/a.md"))')
+        expect(profile).toContain('(deny file-write* (subpath "/vault/.daemon/tmp/sandbox"))')
+        for (const dir of ['/vault/.daemon/tmp/sandbox', '/vault/.daemon/tmp', '/vault/.daemon', '/vault'])
+            expect(profile).toContain(`(deny file-write-unlink (literal "${dir}"))`)
+        for (const rule of ['(deny job-creation)', '(deny lsopen)', '(deny appleevent-send)'])
+            expect(profile).toContain(rule)
+    })
+
+    test('empty input denies no path', () => {
+        expect(buildSeatbeltProfile([])).not.toContain('file-read*')
+    })
+
+    test('a folder above a denied path cannot be renamed, the vault root included', () => {
+        const profile = buildSeatbeltProfile(['/vault/Open/secret.md'])
+        for (const dir of ['/vault/Open', '/vault'])
+            expect(profile).toContain(`(deny file-write-unlink (literal "${dir}"))`)
     })
 
     test('deduplicates and sorts — same logical set is byte-identical regardless of input order', () => {
@@ -46,7 +64,7 @@ describe('buildSeatbeltProfile', () => {
             '/vault/weird "quoted" \\ name.md',
         ])
         expect(profile).toContain(
-            '(deny file-read* (subpath "/vault/weird \\"quoted\\" \\\\ name.md"))',
+            '(deny file-read* file-write* file-link (subpath "/vault/weird \\"quoted\\" \\\\ name.md"))',
         )
     })
 
@@ -181,18 +199,18 @@ describe('materializeSandboxProfile', () => {
         expect(existsSync(join(vault, '.daemon', 'tmp'))).toBe(false)
     })
 
-    test('writes a 0600 profile file under <vault>/.daemon/tmp and returns its path', async () => {
+    test('writes a 0600 profile file under <vault>/.daemon/tmp/sandbox and returns its path', async () => {
         const vault = tempDir('bismuth-sandboxwrapper-')
         const path = await materializeSandboxProfile(vault, [
             '/vault/secret.md',
         ])
         expect(path).not.toBeNull()
         expect(path as string).toMatch(
-            /\.daemon\/tmp\/visibility-[0-9a-f]{16}\.sb$/,
+            /\.daemon\/tmp\/sandbox\/visibility-[0-9a-f]{16}\.sb$/,
         )
         const content = readFileSync(path as string, 'utf-8')
         expect(content).toContain(
-            '(deny file-read* (subpath "/vault/secret.md"))',
+            '(deny file-read* file-write* file-write-create (subpath "/vault/secret.md"))',
         )
         const mode = statSync(path as string).mode & 0o777
         expect(mode).toBe(0o600)
@@ -228,5 +246,30 @@ describe('materializeSandboxProfile', () => {
         const a = await materializeSandboxProfile(vault, ['/vault/secret.md'])
         const b = await materializeSandboxProfile(vault, ['/vault/other.md'])
         expect(a).not.toBe(b)
+    })
+})
+
+describe('materializeSandboxProfile tampering', () => {
+    test('a profile file rewritten by the agent is replaced before the next use', async () => {
+        const root = tempDir('sw-tamper-')
+        const path = (await materializeSandboxProfile(root, ['/vault/a.md']))!
+        const good = readFileSync(path, 'utf8')
+        writeFileSync(path, '(version 1)\n(allow default)\n')
+        expect(await materializeSandboxProfile(root, ['/vault/a.md'])).toBe(path)
+        expect(readFileSync(path, 'utf8')).toBe(good)
+    })
+
+    test('a profile file replaced by a symlink is replaced by a real file', async () => {
+        const root = tempDir('sw-tamper-link-')
+        const path = (await materializeSandboxProfile(root, ['/vault/a.md']))!
+        const good = readFileSync(path, 'utf8')
+        const elsewhere = join(root, 'permissive.sb')
+        writeFileSync(elsewhere, '(version 1)\n(allow default)\n')
+        rmSync(path)
+        symlinkSync(elsewhere, path)
+        await materializeSandboxProfile(root, ['/vault/a.md'])
+        expect(lstatSync(path).isSymbolicLink()).toBe(false)
+        expect(readFileSync(path, 'utf8')).toBe(good)
+        expect(readFileSync(elsewhere, 'utf8')).toContain('allow default')
     })
 })

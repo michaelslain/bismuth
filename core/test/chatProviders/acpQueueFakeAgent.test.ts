@@ -96,6 +96,9 @@ import {
 } from '../support/acpFakeAgentProcess'
 import { shouldRunSlowTests } from '../slowGate'
 
+// An empty vault: a bare /tmp is too big for the hidden-file walk, and a chat there is refused.
+const vaultDir = tempDir('bismuth-chat-vault-')
+
 const FAKE_AGENT_SCRIPT = join(
     import.meta.dir,
     '..',
@@ -354,7 +357,7 @@ describeOrSkipSlow(
         ): Promise<string> {
             CHAT_BACKENDS.cline.openSession({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
             })
             const sessionFrame = await waitFor(f => f.type === 'session')
@@ -383,13 +386,13 @@ describeOrSkipSlow(
 
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'first message',
             })
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'second message',
             })
@@ -467,19 +470,19 @@ describeOrSkipSlow(
 
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'alpha',
             })
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'beta',
             })
             CHAT_BACKENDS.cline.sendMessage({
                 chatId,
-                cwd: '/tmp',
+                cwd: vaultDir,
                 sink,
                 text: 'gamma',
             })

@@ -7,6 +7,7 @@ import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatFrame } from '../../src/chat'
 import * as oc from '../../src/chatProviders/opencode/opencode'
+import { runHeadlessTurn } from '../../src/chatProviders/headlessTurn'
 import { listProviders } from '../../src/chatProviders/opencode/opencodeProviders'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { pidAlive } from '../support/acpFakeAgentProcess'
@@ -421,5 +422,69 @@ describe('opencode 2 effort', () => {
             { model: { providerID: 'acme', id: 'paid' } },
         ])
         oc.closeChat(c.id)
+    })
+})
+
+describe('picks made before the session exists', () => {
+    /** Opens a chat, makes `picks` at once, and sends a message at once too. */
+    async function sendAtOnce(id: string, picks: () => void) {
+        const c = makeChatFrameCollector()
+        const before = (await journal()).length
+        oc.openSession(id, vault, c.sink)
+        picks()
+        oc.sendMessage(id, 'hello', vault, c.sink)
+        await c.waitFor(f => f.type === 'done')
+        const log = (await journal()).slice(before).filter(e => e.method === 'POST')
+        oc.closeChat(id)
+        return { frames: c.frames, log }
+    }
+    const models = (log: LogEntry[]) => log.filter(e => e.path.endsWith('/model')).map(e => e.body)
+
+    test('a model and effort picked right after the open ride the first turn, in one session', async () => {
+        const { log } = await sendAtOnce('early-1', () => {
+            oc.setModel('early-1', 'acme/paid')
+            oc.setEffort('early-1', 'high')
+        })
+        expect(models(log)).toEqual([{ model: { providerID: 'acme', id: 'paid', variant: 'high' } }])
+        expect(log.filter(e => e.path === '/api/session').length).toBe(1)
+    })
+
+    test('a model picked before the open is kept for it, the last pick winning', async () => {
+        oc.setModel('early-2', 'opencode/free-one')
+        oc.setModel('early-2', 'acme/paid')
+        const { log } = await sendAtOnce('early-2', () => {})
+        expect(models(log)).toEqual([{ model: { providerID: 'acme', id: 'paid' } }])
+        // Kept for that session alone: the next one on the same chat id starts without it.
+        const next = await sendAtOnce('early-2', () => {})
+        expect(models(next.log)).toEqual([])
+    })
+
+    test('a model the list does not hold is refused as a later pick is', async () => {
+        const { frames, log } = await sendAtOnce('early-3', () => oc.setModel('early-3', 'acme/none'))
+        expect(frames.filter(f => f.type === 'model-refused')).toEqual([
+            { type: 'model-refused', model: 'acme/none', current: '' },
+        ])
+        expect(models(log)).toEqual([])
+    })
+
+    test('a permission mode picked early is the mode the session opens in', async () => {
+        const { frames } = await sendAtOnce('early-4', () => oc.setPermissionMode('early-4', 'acceptEdits'))
+        const last = frames.filter(f => f.type === 'manifest').at(-1) as Extract<ChatFrame, { type: 'manifest' }>
+        expect(last.manifest.permissionMode).toBe('acceptEdits')
+    })
+
+    test('a pick for a chat that closes before it opens is forgotten', async () => {
+        oc.setModel('early-5', 'acme/paid')
+        oc.closeChat('early-5')
+        const { log } = await sendAtOnce('early-5', () => {})
+        expect(models(log)).toEqual([])
+    })
+
+    test('runHeadlessTurn runs on the model it is given', async () => {
+        const before = (await journal()).length
+        expect(await runHeadlessTurn({ backend: 'opencode', cwd: vault, text: 'hello', model: 'acme/paid' })).toBe(
+            'Hello there.',
+        )
+        expect(models((await journal()).slice(before))).toEqual([{ model: { providerID: 'acme', id: 'paid' } }])
     })
 })

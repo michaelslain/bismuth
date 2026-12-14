@@ -11,8 +11,9 @@ export const SETTINGS_SHAPES = [
     'settings.yaml',
 ]
 
-/** Thrown by {@link readVaultSettingsDoc} in strict mode when a settings file is PRESENT but is
- *  not valid YAML. The message names the shape, e.g. ".settings is not valid YAML (...)". */
+/** Thrown by {@link readVaultSettingsDoc} in strict mode when a settings file is PRESENT but cannot
+ *  be read or is not valid YAML. The message names the shape, e.g. ".settings is not valid YAML (...)"
+ *  or ".settings could not be read (EACCES)". */
 export class VaultSettingsParseError extends Error {
     constructor(message: string) {
         super(message)
@@ -23,10 +24,11 @@ export class VaultSettingsParseError extends Error {
 /**
  * The parsed YAML doc of the first readable settings shape, or null when none is readable (absent,
  * a directory such as an interim `.settings/`, or an empty doc). Never throws by default: a shape
- * whose YAML is invalid is skipped, so a corrupt file reads like a missing one.
+ * that cannot be read or whose YAML is invalid is skipped, so a corrupt file reads like a missing one.
  *
- * `strict` makes a PRESENT-but-unparseable shape throw {@link VaultSettingsParseError} instead —
- * for callers (the visibility walk) where "cannot read" must not collapse into "nothing set".
+ * `strict` makes a PRESENT shape that cannot be read (EACCES, EIO…) or parsed throw
+ * {@link VaultSettingsParseError} instead — for callers (the visibility walk) where "cannot read"
+ * must not collapse into "nothing set". Only absent (ENOENT, ENOTDIR) and a directory (EISDIR) skip.
  */
 export async function readVaultSettingsDoc(
     root: string,
@@ -36,8 +38,18 @@ export async function readVaultSettingsDoc(
         let raw: string
         try {
             raw = await readFile(join(root, rel), 'utf-8')
-        } catch {
-            continue // absent, a directory, or unreadable in this shape → try the next
+        } catch (e) {
+            const code = (e as NodeJS.ErrnoException)?.code
+            if (
+                opts.strict &&
+                code !== 'ENOENT' &&
+                code !== 'ENOTDIR' &&
+                code !== 'EISDIR'
+            )
+                throw new VaultSettingsParseError(
+                    `${rel} could not be read (${code ?? 'unknown error'})`,
+                )
+            continue // absent, a directory, or (non-strict) unreadable in this shape → try the next
         }
         let doc: unknown
         try {

@@ -58,14 +58,14 @@ describe('resolveVisibilityGate', () => {
 
     test('a backend that cannot enforce is REFUSED for a restricted vault', async () => {
         const v = await resolveVisibilityGate(
-            'cline',
+            'openclaw',
             'chat',
             vaultWithHidden(),
         )
         expect(v.allowed).toBe(false)
         if (!v.allowed) {
             expect(v.restrictedCount).toBe(1)
-            expect(v.message).toContain('Cline')
+            expect(v.message).toContain('OpenClaw')
             // Never name the hidden path — saying it out loud defeats the whole point of hiding it.
             expect(v.message).not.toContain('secret.md')
             expect(v.message).not.toContain('Private')
@@ -75,37 +75,20 @@ describe('resolveVisibilityGate', () => {
         }
     })
 
-    test('every non-enforcing backend is refused — none of the seven may start ungated', async () => {
+    test('every non-enforcing backend is refused', async () => {
         const root = vaultWithHidden()
-        for (const id of [
-            'codex',
-            'cline',
-            'gemini',
-            'goose',
-            'openclaw',
-            'claude-code-acp',
-            'codex-acp',
-        ]) {
+        for (const id of ['openclaw', 'claude-code-acp', 'codex-acp']) {
             const v = await resolveVisibilityGate(id, 'chat', root)
             expect(v.allowed).toBe(false)
         }
     })
 
-    // opencode was downgraded from "wrapper-macos" to "none" (docs/vault/visibility-acceptance.md's
-    // third dated section: two of three live probes never completed). Nothing above exercises
-    // opencode specifically, so a silent revert of that downgrade would still pass every other test
-    // here — this pins the catalog value itself against that regression.
-    test('opencode is refused for chat — the wrapper-macos downgrade is pinned, not just documented', async () => {
-        expect(BACKENDS.opencode.capabilities.visibilityGate).toEqual({
-            chat: 'none',
-            daemon: 'none',
-        })
-        const v = await resolveVisibilityGate(
-            'opencode',
-            'chat',
-            vaultWithHidden(),
-        )
-        expect(v.allowed).toBe(false)
+    test('a backend held per file serves a restricted vault in chat, and never as the daemon', async () => {
+        const root = vaultWithHidden()
+        for (const id of ['opencode', 'codex', 'cline', 'gemini', 'goose', 'hermes']) {
+            expect((await resolveVisibilityGate(id, 'chat', root)).allowed).toBe(true)
+            expect((await resolveVisibilityGate(id, 'daemon', root)).allowed).toBe(false)
+        }
     })
 
     test('an unknown backend id REFUSES rather than failing open', async () => {
@@ -139,11 +122,11 @@ describe('resolveVisibilityGate', () => {
 
 describe('enforcesFor', () => {
     test('reads the per-channel capability, not a single boolean', () => {
-        // opencode is the case a boolean could not express: a per-turn subprocess can be sandbox-wrapped
-        // for chat, but the daemon's process model cannot be.
+        // cline is the case a boolean could not express: held in chat, never as the daemon.
         expect(enforcesFor(BACKENDS.claude, 'chat')).toBe(true)
         expect(enforcesFor(BACKENDS.claude, 'daemon')).toBe(true)
-        expect(enforcesFor(BACKENDS.cline, 'chat')).toBe(false)
+        expect(enforcesFor(BACKENDS.cline, 'chat')).toBe(true)
+        expect(enforcesFor(BACKENDS.openclaw, 'chat')).toBe(false)
         expect(enforcesFor(BACKENDS.cline, 'daemon')).toBe(false)
     })
 })

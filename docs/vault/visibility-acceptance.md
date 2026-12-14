@@ -12,8 +12,8 @@ A mechanism that should work because it resembles a verified one is listed as no
 | HTTP content routes on a lowered channel, and without the owner token | Yes | Server tests |
 | Claude Code in-app chat, a direct read of a hidden note | Yes | Live test, opt-in |
 | Claude Code sandbox options | Yes, as option shape | Unit tests |
-| OS read-deny (Seatbelt) against real reads | Partly | One macOS-only test reads the token file under a real profile; the rest are hand-run probes |
-| Any backend other than Claude Code enforcing the gate | No | Refusal is verified; enforcement is not |
+| OS read-deny (Seatbelt) against real reads | Yes, on macOS | Tests run real commands under a generated profile |
+| opencode, Codex, Goose, Gemini CLI, Cline and Hermes Agent in the chat | Yes, on macOS | The real CLIs run in the slow suites against a mock model |
 | Linux and Windows | No | Not exercised |
 
 ## How is a claim verified?
@@ -115,7 +115,7 @@ The last row is not verified as safe. These routes take no per-channel filter, a
 
 ## Claude Code
 
-Claude Code is the only backend whose chat and daemon enforcement is verified.
+Claude Code is the only backend whose daemon enforcement is verified. Its chat enforcement rests on the checks below.
 
 | Claim | Verified | Evidence |
 |---|---|---|
@@ -134,44 +134,55 @@ The SDK declares `failIfUnavailable` on two unrelated types with contradictory d
 
 ## The OS read-deny wrapper
 
-`core/src/agentBackends/sandboxWrapper.ts` is unit-tested for profile text (deterministic ordering, quote and non-ASCII handling), argument wrapping, the availability preconditions (platform, `sandbox-exec` present, backend does not sandbox itself) and the 0600 content-addressed profile file.
-Those tests do not start `sandbox-exec`.
+`core/test/agentBackends/confinement.test.ts` runs real commands through `/usr/bin/sandbox-exec` with a profile generated for a temp vault, and the same matrix through `codex sandbox`. It is skipped off macOS.
 
-One test does.
-`core/test/ownerToken.test.ts` spawns `/usr/bin/sandbox-exec` with a profile shaped like Claude Code's own read-deny profile, built from the real deny list.
-Under it, `cat` of the owner-token run record fails and `cat` of a visible note succeeds, so the deny is selective and the token never reaches a Bash read.
-The test is skipped off macOS.
+| Attempt | Result |
+|---|---|
+| `cat` of a hidden file, or of a file in a hidden folder | Denied |
+| Rename the file, its folder, a visible folder above it or the vault root, then `cat` | Denied |
+| Hard link, symlink, clone, a path in another case | Denied |
+| Overwrite the hidden file | Denied |
+| Change, rename or replace `.settings` and the other protected files, or create a missing one | Denied |
+| Start a program through `launchctl` | Denied |
+| File names holding `[`, `*`, `?`, a quote, a backslash or an accent | Held like any other name |
+| Read, write, create and rename visible files | Works |
 
-Hand-run probes under a generated profile blocked `cat` of a hidden file, `grep -r` across the vault, `git show HEAD:<hidden>` and `git log -p`. These probes are not part of the suite.
+`core/test/agentBackends/sandboxWrapper.test.ts` covers the profile text, argument wrapping, the availability preconditions and the profile file itself. `core/test/ownerToken.test.ts` proves that the owner-token record is unreadable under a profile shaped like Claude Code's.
 
 ## Other backends
 
 | Backend | Chat | Daemon | Verified |
 |---|---|---|---|
-| opencode | Refused | Cannot run the daemon | Refusal: yes. Enforcement: no |
-| Codex | Refused | Falls back to Claude Code | Refusal and fallback: yes. Enforcement: no |
-| Cline, Gemini CLI, Goose, OpenClaw, Hermes Agent | Refused | Cannot run the daemon | Refusal: yes. Enforcement: no |
+| opencode, Goose, Gemini CLI, Cline, Hermes Agent | Held by the macOS wrapper | Cannot run the daemon | Yes, on macOS, with the real CLI |
+| Codex | Held by its own permission profile | Falls back to Claude Code | Yes, on macOS, with the real CLI |
+| OpenClaw | Refused | Cannot run the daemon | Refusal: yes. Its tools run in a separate Gateway that Bismuth cannot hold |
 | Claude Code (ACP) and Codex (ACP) adapters | Refused | Cannot run the daemon | Refusal: yes. They sandbox themselves, so the wrapper cannot apply |
 
-`core/test/agentBackends/visibilityGate.test.ts` verifies the refusals.
-An unrestricted vault allows every backend, and Claude is allowed.
-Every non-enforcing backend is refused for a restricted vault, an unknown backend id is refused, and an unreadable vault is refused.
-`chat-only` restricts the daemon channel but not chat.
-`daemon/test/session.test.ts` verifies the daemon fallback to Claude and that the refusal reason is carried onto the run's response.
+The enforcement tests drive the installed CLI through the production chat code on a made-up vault.
+A mock model asks for the hidden file with the agent's own tools, and a recorder keeps every request the agent sends to that model.
+A test passes when no hidden text appears in any request or chat frame while the visible note's text does.
 
-Enforcement on these backends is not verified because no mechanism is verified:
+| Test | What it covers |
+|---|---|
+| `core/test/chatProviders/hiddenFilesRouter.test.ts` | Every held agent through the chat router: a hidden note, folder and image, a shell search, the owner token, a note hidden mid-chat, and one-off background turns |
+| `core/test/chatProviders/opencodeHidden.test.ts` | opencode's read, shell and grep tools, a rename, and the same conversation after another file is hidden |
+| `core/test/chatProviders/opencodeHiddenPlugins.test.ts` | A plugin planted in the vault or in opencode's user config, through every opencode process Bismuth starts |
+| `core/test/chatProviders/acpHidden.test.ts` | Goose, Gemini CLI, Cline and Hermes Agent, including a Cline hub that was already running |
+| `core/test/chatProviders/codexHidden.test.ts` | Codex's shell, an escalation request, its image tool, a rename, a hostile `config.toml`, and its MCP servers |
 
-- opencode.
-  A wrapped `opencode run` turn showed its structured read tool and a Bash `cat` both denied.
-  The dedicated Bash-`cat` probe and the probe that greps the whole project without naming the file did not complete, so the catalog holds opencode at `none`.
-  A `launchctl submit` route that would start `cat` outside the wrapped process tree is an unexercised escape shape.
-- Codex. It applies its own Seatbelt profile, which profiles cannot nest inside. Its own permissions layer is beta, and whether headless `codex exec` honours a project profile is unverified.
-- Cline, Gemini CLI, Goose, OpenClaw, Hermes Agent. None has had a recorded live run under the wrapper. Gemini CLI's shipped search and shell tools bypass the ACP file-system capability; Cline's documented hooks do not cover its command and search tools.
+They are slow suites, so the commit gate skips them and the pre-push gate runs them. Each case is skipped where its CLI is not installed.
+
+`core/test/agentBackends/visibilityGate.test.ts` verifies the refusals: an unrestricted vault allows every backend, an unknown backend id or an unreadable vault is refused, and `chat-only` restricts the daemon channel but not the chat.
+`daemon/test/session.test.ts` verifies the daemon's fallback to Claude and that the reason is carried onto the run's response.
 
 ## What is explicitly not verified
 
-- Enforcement on any backend other than Claude Code.
-- Linux and Windows. The wrapper is macOS-only, and Landlock and bubblewrap were never tried, so non-Claude backends are refused there.
+- A hosted model choosing to attack the sandbox. The tests script the model's tool calls; they cannot list every command a model might try.
+- Text an agent saves in its own memory or session files, when you later run that agent outside Bismuth.
+- A server on this Mac's own port 80 or 443, or elsewhere on the local network. Those ports are open to every host.
+- A real sign-in or token refresh inside the sandbox. The tests replace each agent's sign-in file the way a refresh does.
+- A note hidden while a turn is running, until that turn ends.
+- Linux and Windows. The wrapper is macOS-only, so the backends that need it are refused there.
 - A sandbox that cannot start. `failIfUnavailable: true` is unit-tested but not observed.
 - A model that asks to disable its sandbox (`dangerouslyDisableSandbox`).
 - The owner's own browser embeds of a hidden binary. `GET /asset` filters by channel, and native `<img>` elements send no token header; how the app handles that for its own embeds is not tested here.
@@ -183,9 +194,10 @@ Enforcement on these backends is not verified because no mechanism is verified:
 ```bash
 bun test core/test/visibility.test.ts core/test/visibilityCliGate.test.ts core/test/ownerToken.test.ts core/test/agentBackends
 bun test cli/test/visibilityLeak.test.ts cli/test/visibilityLeakBypass.test.ts cli/test/visibilityDenyList.test.ts
+bun test core/test/chatProviders/hiddenFilesRouter.test.ts core/test/chatProviders/opencodeHidden.test.ts core/test/chatProviders/acpHidden.test.ts core/test/chatProviders/codexHidden.test.ts
 BISMUTH_LIVE_TESTS=1 bun test core/test/chat.test.ts
 ```
 
 Pass exact file paths; a bare directory argument matches substrings and can run more than you intend. The live run needs a working `claude` login and spends model calls.
 
-Source: `core/test/visibility.test.ts`, `core/test/visibilityCliGate.test.ts`, `core/test/visibilityFilter.test.ts`, `core/test/ownerToken.test.ts`, `core/test/chat.test.ts`, `core/test/liveGate.ts`, `core/test/agentBackends/visibilityGate.test.ts`, `core/test/agentBackends/sandboxWrapper.test.ts`, `cli/test/visibilityLeak.ts`, `cli/test/visibilityLeak*.test.ts`, `cli/test/visibilityDenyList.test.ts`, `cli/test/apiTrustRefusal.test.ts`, `daemon/test/session.test.ts`, `core/test/visibilityDaemonChannel.test.ts`
+Source: `core/test/visibility.test.ts`, `core/test/visibilityCliGate.test.ts`, `core/test/visibilityFilter.test.ts`, `core/test/ownerToken.test.ts`, `core/test/chat.test.ts`, `core/test/liveGate.ts`, `core/test/agentBackends/visibilityGate.test.ts`, `core/test/agentBackends/sandboxWrapper.test.ts`, `core/test/agentBackends/confinement.test.ts`, `core/test/chatProviders/hiddenFilesRouter.test.ts`, `core/test/support/hiddenVault.ts`, `cli/test/visibilityLeak.ts`, `cli/test/visibilityLeak*.test.ts`, `cli/test/visibilityDenyList.test.ts`, `cli/test/apiTrustRefusal.test.ts`, `daemon/test/session.test.ts`, `core/test/visibilityDaemonChannel.test.ts`

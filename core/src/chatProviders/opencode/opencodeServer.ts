@@ -30,16 +30,14 @@
 // subcommand, a parse failure, a timeout) resolves null so the caller falls back to the per-turn
 // `run` path rather than breaking the provider.
 //
-// VISIBILITY GATE (docs/vault/visibility.md): this module is deliberately VAULT-AGNOSTIC — the one
-// server it starts is shared across every vault this core process hosts, scoped per-request only via
-// each call's `directory` query param. That shape is exactly why it can NEVER carry an OS-level
-// (Seatbelt) read-deny profile scoped to one vault's restricted files: a profile applied to THIS
-// process would apply to every other vault's session riding it too (agentBackends/sandboxWrapper.ts's
-// precondition P3 — "a dedicated per-session-or-per-turn process for ONE vault"). The constraint is
-// therefore enforced by the CALLER, not here: chatProviders/opencode.ts's getOrCreateSession never
-// even calls `ensureOpencodeServer` for a vault the visibility gate restricts, forcing it onto the
-// per-turn `run` path (which CAN be wrapped, one profile per subprocess) instead. Nothing in this
-// file needs to know which vault(s) are restricted for that invariant to hold.
+// VISIBILITY GATE (docs/vault/visibility.md): a vault that hides files gets its own `serve` process,
+// wrapped by the OS read-deny profile for exactly that vault's hidden set (agentBackends/
+// confinement.ts). A process carries one confinement for its whole life, so the slot is keyed by
+// (profile, confinement key): a vault's turns only ever reach the server that enforces its set, two
+// vaults with different sets never share one, and a vault with nothing hidden rides the open slot,
+// never a confined one. A hidden-set change is a new key, so the next turn starts a new server; the
+// old one, once idle, is stopped (reapIdleConfinedServers). opencode keeps its sessions in one
+// on-disk store every server reads, so a chat goes on in the same session on the new server.
 //
 // Event shapes verified LIVE against opencode 1.18.4 (`GET /event`, a real prompt + a real
 // permission ask/reply cycle, captured byte-for-byte) differ from @opencode-ai/sdk@1.18.9's
@@ -60,6 +58,11 @@
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { createOpencodeClient, type OpencodeClient } from '@opencode-ai/sdk'
+import {
+    confineArgv,
+    confinementKey,
+    type Confinement,
+} from '../../agentBackends/confinement'
 import { agentSpawn, claudeSpawnEnv } from '../../claudeWhich'
 import { opencodeMajor, usesBackgroundService } from './opencodeCli'
 import { withInjectedConfig } from './opencodeConfig'
@@ -130,16 +133,29 @@ export const OPENCODE_STREAM_CLOSED = 'bismuth.opencode.stream-closed'
  *  caller can run it under a different config without disturbing the first. */
 export type OpencodeProfile = 'default' | 'compact'
 
-/** Everything one profile's server owns. Each profile is its own slot with the lifecycle above:
- *  lazy start, replacement on a config change once the slot has no turn in flight, one retry after
- *  a crash. */
+/** The slot key of a server with no confinement. */
+const OPEN_KEY = 'open'
+
+/** How long a confined server may sit with no turn and no caller before it is stopped. A caller holds
+ *  a handle only between `ensureOpencodeServer` and registering its listener, well inside this. */
+const CONFINED_IDLE_MS = 120_000
+
+/** Everything one (profile, confinement key) server owns. Each is its own slot with the lifecycle
+ *  above: lazy start, replacement on a config change once the slot has no turn in flight, one retry
+ *  after a crash. */
 type Slot = {
+    /** The confinement every spawn of this slot carries (null = the open slot). */
+    confinement: Confinement | null
+    /** When a caller last asked for this slot or a turn on it ended: idle time counts from here. */
+    lastUsed: number
     /** The slot's server, once started. */
     live: LiveServer | null
-    /** In-flight or settled startup attempt. Deliberately NOT cleared after a startup FAILURE (an
-     *  old opencode's inability to `serve` is a static fact about the installed binary — no point
-     *  retrying every chat open) — only cleared after a live server later crashes (see watchExit),
-     *  so a genuine mid-life crash gets one fresh retry on the next call. */
+    /** In-flight or settled startup attempt. On the open slot it is deliberately NOT cleared after a
+     *  startup FAILURE (an old opencode's inability to `serve` is a static fact about the installed
+     *  binary — no point retrying every chat open) — only after a live server later crashes (see
+     *  watchExit), so a genuine mid-life crash gets one fresh retry on the next call. A confined
+     *  start can fail for a reason that passes, so a confined slot forgets it and the next caller
+     *  tries again. */
     starting: Promise<OpencodeServerHandle | null> | null
     /** sessionId -> the current turn's event handler. Registered by chatProviders/opencode.ts right
      *  before it sends a prompt/command, unregistered once that call settles — a session with no
@@ -158,11 +174,18 @@ type Slot = {
     replacing: Promise<void> | null
 }
 
-const slots = new Map<OpencodeProfile, Slot>()
-function slotFor(profile: OpencodeProfile): Slot {
-    let slot = slots.get(profile)
+const slots = new Map<string, Slot>()
+function slotFor(
+    profile: OpencodeProfile,
+    key: string = OPEN_KEY,
+    confinement: Confinement | null = null,
+): Slot {
+    const id = `${profile}\0${key}`
+    let slot = slots.get(id)
     if (!slot) {
         slot = {
+            confinement,
+            lastUsed: Date.now(),
             live: null,
             starting: null,
             listeners: new Map(),
@@ -171,21 +194,59 @@ function slotFor(profile: OpencodeProfile): Slot {
             lastLocal: null,
             replacing: null,
         }
-        slots.set(profile, slot)
+        slots.set(id, slot)
+        if (key !== OPEN_KEY) startReaper()
     }
+    slot.confinement ??= confinement
     return slot
 }
 
+let reaper: ReturnType<typeof setInterval> | null = null
+function startReaper(): void {
+    if (reaper) return
+    reaper = setInterval(() => reapIdleConfinedServers(), 15_000)
+    reaper.unref?.()
+}
+
+/** Stop every confined server that has had no turn and no caller for `idleMs`, and forget its slot.
+ *  The open slots are never reaped. Returns how many it stopped. */
+export function reapIdleConfinedServers(
+    now = Date.now(),
+    idleMs = CONFINED_IDLE_MS,
+): number {
+    let n = 0
+    for (const [id, slot] of [...slots]) {
+        if (!slot.confinement) continue
+        if (slot.listeners.size > 0 || slot.replacing) continue
+        if (slot.starting && !slot.live) continue
+        if (now - slot.lastUsed < idleMs) continue
+        try {
+            slot.live?.proc.kill()
+        } catch {
+            /* already exited */
+        }
+        slot.live = null
+        slot.starting = null
+        slots.delete(id)
+        n++
+    }
+    return n
+}
+
+/** `key` is the confinement key (`confinementKey`) of the server the turn runs on; omitted is the
+ *  open slot. */
 export function registerOpencodeServerListener(
     sessionId: string,
     handler: (ev: unknown) => void,
     profile: OpencodeProfile = 'default',
+    key: string = OPEN_KEY,
 ): () => void {
-    const slot = slotFor(profile)
+    const slot = slotFor(profile, key)
     slot.listeners.set(sessionId, handler)
     return () => {
         if (slot.listeners.get(sessionId) === handler)
             slot.listeners.delete(sessionId)
+        slot.lastUsed = Date.now()
         if (slot.listeners.size === 0) {
             const waiting = slot.idleWaiters.splice(0)
             for (const wake of waiting) wake()
@@ -310,6 +371,25 @@ function watchExit(slot: Slot, handle: LiveServer): void {
         .catch(() => {})
 }
 
+/** Every `opencode serve` this process started that has not exited yet, open, confined or still
+ *  starting, so a stop reaches a server that has no slot handle yet. */
+const spawned = new Set<ReturnType<typeof Bun.spawn>>()
+
+/** Read a server's stderr to its end, so a full pipe never stops it, and give back the line that says
+ *  why it stopped, out of its first 4,000 characters. */
+async function readErrors(stream: ReadableStream<Uint8Array>): Promise<string> {
+    let head = ''
+    const decoder = new TextDecoder()
+    try {
+        for await (const chunk of stream)
+            if (head.length < 4000) head += decoder.decode(chunk, { stream: true })
+    } catch {
+        /* torn down with the process */
+    }
+    const lines = head.split('\n').map(l => l.trim()).filter(Boolean)
+    return (lines.find(l => /error/i.test(l)) ?? lines.at(-1) ?? '').slice(0, 300)
+}
+
 /** Spawn `opencode serve --port 0` and resolve once its listening banner appears on stdout (or null
  *  on any failure/timeout) — same detection technique @opencode-ai/sdk's own createOpencodeServer
  *  uses (dist/server.js), reimplemented here so the spawn itself goes through Bun.spawn +
@@ -318,18 +398,25 @@ function spawnAndWaitForBanner(
     bin: string,
     env: Record<string, string>,
     version: 1 | 2,
+    confinement: Confinement | null,
 ): Promise<LiveServer | null> {
     // opencode 2 guards its API with a password it reads from the env (and strips from every child
     // it spawns); a fresh random one per server keeps it private to this core process.
     const password = randomBytes(24).toString('base64url')
     if (version === 2) env = { ...env, OPENCODE_SERVER_PASSWORD: password }
     return new Promise(resolve => {
+        // The chat goes on in run mode after a failed start, so the log is the one place that says why.
+        const failed = (why: string) =>
+            console.warn(
+                `[opencode] ${confinement ? 'the server of a vault that hides files' : 'the server'} did not start: ${why}`,
+            )
         let proc: ReturnType<typeof Bun.spawn>
         try {
+            const started = agentSpawn(bin, ['serve', '--port', '0', '--hostname', '127.0.0.1'])
             proc = Bun.spawn(
-                agentSpawn(bin, ['serve', '--port', '0', '--hostname', '127.0.0.1']).cmd,
+                confinement ? confineArgv(started.cmd, confinement) : started.cmd,
                 {
-                    ...agentSpawn(bin, []).options,
+                    ...started.options,
                     // The server's own cwd is inconsequential — every request scopes itself via a `directory`
                     // query param (verified live: session/message/prompt/abort/permissions/config/command all
                     // accept it) — but Bun.spawn needs SOME existing directory; homedir() avoids coupling
@@ -351,10 +438,15 @@ function spawnAndWaitForBanner(
                     env,
                 },
             )
-        } catch {
+        } catch (e) {
+            failed(e instanceof Error ? e.message : String(e))
             resolve(null)
             return
         }
+
+        const errors = readErrors(proc.stderr as ReadableStream<Uint8Array>)
+        spawned.add(proc)
+        void proc.exited.finally(() => spawned.delete(proc))
 
         let settled = false
         const finish = (result: LiveServer | null) => {
@@ -363,8 +455,17 @@ function spawnAndWaitForBanner(
             clearTimeout(timer)
             resolve(result)
         }
+        /** A process of the server's own can hold stderr open after it, so the wait for it ends. */
+        const exited = async () => {
+            if (settled) return
+            finish(null)
+            const code = await proc.exited
+            const said = await Promise.race([errors, Bun.sleep(1000).then(() => '')])
+            failed(`${proc.signalCode ?? `exit ${code}`}${said ? `, ${said}` : ''}`)
+        }
 
         const timer = setTimeout(() => {
+            failed(`no address after ${STARTUP_TIMEOUT_MS / 1000} s`)
             try {
                 proc.kill()
             } catch {
@@ -410,10 +511,10 @@ function spawnAndWaitForBanner(
                 /* stdout torn down before the banner appeared */
             }
             // Stream ended (process exited) without ever printing the banner — unsupported/broken CLI.
-            finish(null)
+            void exited()
         })()
 
-        proc.exited.then(() => finish(null)).catch(() => finish(null))
+        proc.exited.then(exited, exited)
     })
 }
 
@@ -430,7 +531,12 @@ function startServer(
     )
     const attempt = (async () => {
         const version = usesBackgroundService(await opencodeMajor(bin)) ? 2 : 1
-        const handle = await spawnAndWaitForBanner(bin, env, version)
+        const handle = await spawnAndWaitForBanner(
+            bin,
+            env,
+            version,
+            slot.confinement,
+        )
         if (!handle) return null
         slot.live = handle
         watchExit(slot, handle)
@@ -446,6 +552,10 @@ function startServer(
         return rest as OpencodeServerHandle
     })()
     slot.starting = attempt
+    if (slot.confinement)
+        void attempt.then(handle => {
+            if (!handle && slot.starting === attempt) slot.starting = null
+        })
     return attempt
 }
 
@@ -484,17 +594,35 @@ function replaceServer(
  * again after a genuine mid-life crash) — resolves null when the installed opencode can't serve
  * (old CLI, spawn failure, banner timeout), so callers fall back to the per-turn `run` path.
  *
+ * `confinement` picks the slot: omitted or `open` is the open server; a wrapped or codex confinement
+ * is the server that process was spawned under, one per hidden set, so a caller never lands on a
+ * server enforcing a different set. A refused confinement rejects: nothing is spawned unprotected.
+ *
  * `local` is the local-model env the CALLER wants the server to carry: omitted = no preference (turn
  * calls, aborts, history reads just use whatever is live); `null` = none; an object = that config.
  * When it differs from the live server's, the server is replaced — immediately if no turn is in
  * flight, else once the running turn settles (this call waits for that), so a turn is never cut off.
+ *
+ * `seed` is the config a caller that passes no `local` wants a NEW server to start with: a slot that
+ * was reaped or never started has no remembered config, and a turn must not start its server bare.
+ * It is used only when the slot has none of its own.
  */
 export function ensureOpencodeServer(
     bin: string,
     local?: OpencodeLocalEnv | null,
     profile: OpencodeProfile = 'default',
+    confinement?: Confinement,
+    seed?: OpencodeLocalEnv | null,
 ): Promise<OpencodeServerHandle | null> {
-    const slot = slotFor(profile)
+    if (confinement?.kind === 'refused')
+        return Promise.reject(new Error(confinement.message))
+    const conf = confinement && confinement.kind !== 'open' ? confinement : null
+    const slot = slotFor(
+        profile,
+        conf ? confinementKey(conf) : OPEN_KEY,
+        conf,
+    )
+    slot.lastUsed = Date.now()
     if (
         slot.replacing &&
         local !== undefined &&
@@ -502,7 +630,7 @@ export function ensureOpencodeServer(
     ) {
         // A replacement is pending: queue behind it, then re-evaluate against the server it leaves.
         return slot.replacing.then(() =>
-            ensureOpencodeServer(bin, local, profile),
+            ensureOpencodeServer(bin, local, profile, confinement, seed),
         )
     }
     const plan = planServerChange({
@@ -517,15 +645,47 @@ export function ensureOpencodeServer(
         return startServer(
             slot,
             bin,
-            local === undefined ? slot.lastLocal : local,
+            local === undefined ? (slot.lastLocal ?? seed ?? null) : local,
         )
     return replaceServer(slot, bin, local ?? null)
+}
+
+/** The running server of a slot (nothing is started), or null. Used to stop old work on the server
+ *  of a previous hidden set. */
+export function liveOpencodeServer(
+    profile: OpencodeProfile,
+    confinement?: Confinement,
+): Promise<OpencodeServerHandle | null> {
+    const conf =
+        confinement &&
+        confinement.kind !== 'open' &&
+        confinement.kind !== 'refused'
+            ? confinement
+            : null
+    const slot = slots.get(
+        `${profile}\0${conf ? confinementKey(conf) : OPEN_KEY}`,
+    )
+    if (!slot?.live || !slot.starting) return Promise.resolve(null)
+    return slot.starting.catch(() => null)
+}
+
+/** Pids of the `opencode serve` processes still running that this process started (tests assert
+ *  that none is left behind). */
+export function runningOpencodeServerPids(): number[] {
+    return [...spawned].map(p => p.pid)
 }
 
 /** Kill every slot's `opencode serve` and forget it, so the next ensure starts afresh. `bun test`
  *  never fires `process.on('exit')`, so a test that starts real servers calls this in `afterAll`. */
 export function stopAllOpencodeServers(): void {
-    for (const slot of slots.values()) {
+    for (const proc of [...spawned]) {
+        try {
+            proc.kill()
+        } catch {
+            /* already exited */
+        }
+    }
+    for (const [id, slot] of [...slots]) {
         try {
             slot.live?.proc.kill()
         } catch {
@@ -533,6 +693,7 @@ export function stopAllOpencodeServers(): void {
         }
         slot.live = null
         slot.starting = null
+        if (slot.confinement) slots.delete(id)
     }
 }
 

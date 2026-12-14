@@ -18,6 +18,9 @@ import {
 } from '../support/acpFakeAgentProcess'
 import { shouldRunSlowTests } from '../slowGate'
 
+// An empty vault: a bare /tmp is too big for the hidden-file walk, and a chat there is refused.
+const vaultDir = tempDir('bismuth-chat-vault-')
+
 const FAKE_AGENT_SCRIPT = join(
     import.meta.dir,
     '..',
@@ -85,7 +88,7 @@ describeOrSkipSlow('a full turn through CHAT_BACKENDS.hermes', () => {
         const { sink, waitFor } = makeChatFrameCollector(24_000)
         CHAT_BACKENDS.hermes.sendMessage({
             chatId,
-            cwd: '/tmp',
+            cwd: vaultDir,
             sink,
             text: 'hello',
         })

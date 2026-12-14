@@ -44,6 +44,21 @@ import { startMockLlm, type MockLlmHandle } from '../support/mockLlm'
 import { shouldRunSlowTests } from '../slowGate'
 import { tempDir } from '../tempDirs'
 
+/** Stops the cline hub daemon started with `--cwd <dir>`, by its pid. Best effort: nothing to stop is
+ *  the usual case. */
+function stopHubFor(dir: string): void {
+    const ps = Bun.spawnSync(['ps', '-axo', 'pid=,command='])
+    for (const line of ps.stdout.toString().split('\n')) {
+        const m = line.trim().match(/^(\d+)\s+(.*)$/)
+        if (!m || !m[2].includes('--cline-hub-daemon') || !m[2].includes(`--cwd ${dir}`)) continue
+        try {
+            process.kill(Number(m[1]), 'SIGTERM')
+        } catch {
+            /* already gone */
+        }
+    }
+}
+
 /** Sum of `aimock_requests_total{...}` counter values whose `path` label is aimock's own
  *  `/v1/chat/completions` route (confirmed from aimock's own `server.js`:
  *  `const COMPLETIONS_PATH = "/v1/chat/completions"`) — the endpoint an OpenAI-compatible-shaped
@@ -203,24 +218,10 @@ describeOrSkip(
                 await mock.stop()
                 mock = undefined
             }
-            // Orphan-safety net (found live during this task): the real cline binary's `--acp` mode spawns
-            // a DETACHED `--cline-hub-daemon` grandchild on startup that outlives `driver.ts`'s
-            // `proc.kill()` — that call only reaches the immediate `cline --acp` child, and the hub daemon
-            // has already detached from it by the time a slow/timed-out test tears down. Reproduced live:
-            // a deliberately-broken mock (unroutable baseUrl) left exactly this process running after the
-            // test's own 25s timeout killed the parent. `pkill -f <cwd>` targets it precisely — each test
-            // run gets a FRESH mkdtemp'd cwd passed on the hub daemon's own `--cwd` argv, so this can never
-            // match an unrelated process, including a hub daemon from a DIFFERENT concurrent test run.
-            // Best-effort: pkill exits non-zero when nothing matched (the common, healthy case), which must
-            // never fail this hook.
-            for (const dir of tempDirs) {
-                if (!dir.includes('bismuth-cline-real-e2e-cwd-')) continue
-                try {
-                    Bun.spawnSync(['pkill', '-f', dir])
-                } catch {
-                    /* best-effort orphan cleanup only */
-                }
-            }
+            // An open vault leaves the user's hub setting alone, so the real `cline --acp` starts a detached
+            // `--cline-hub-daemon` that outlives the chat's process. Stop the one whose `--cwd` is this
+            // test's own temp folder, by its exact pid: no other process matches that path.
+            for (const dir of tempDirs) stopHubFor(dir)
             for (const dir of tempDirs.splice(0)) {
                 await rm(dir, { recursive: true, force: true }).catch(() => {})
             }

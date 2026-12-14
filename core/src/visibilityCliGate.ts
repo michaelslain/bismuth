@@ -76,6 +76,7 @@ import { realpathLoose } from './realPath'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
+    AGENT_PROTECTED_PATHS,
     buildDenyPaths,
     findDeniedEntry,
     isVisibleToChat,
@@ -193,11 +194,7 @@ export function cliGateChannel(
  * call. It falls to the refuse tail (a group-level entry — it has no subcommands). `settings` is
  * here only for its read-only subcommands; the mutating ones are COMPOUND_OVERRIDES.
  *
- * `serve` is deliberately NOT here (it was in an earlier revision of this list): `bismuth serve`
- * spins up ANOTHER unauthenticated copy of the core HTTP API (`GET /file`, `POST /search`, `POST
- * /rows`, …, none of which check visibility on their own — see docs/vault/visibility.md), which an
- * agent could then `curl` from the very same shell — a strictly worse ambient-oracle bypass than
- * anything a `bismuth` subcommand returns directly. Nothing in chat.ts/session.ts ever shells out to
+ * `serve` is deliberately NOT here: an agent never starts a core of its own. Nothing in chat.ts/session.ts shells out to
  * `bismuth serve` (grepped), so refusing it under a restricted vault does not brick any real flow.
  */
 const ALWAYS_SAFE_COMMANDS = new Set([
@@ -326,7 +323,7 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
  * Tier C is everything else, INCLUDING commands this build has never heard of — refused whenever
  * the vault restricts anything, because nothing filters their output per file: `api` (a passthrough
  * to ANY server route, including the exact `GET /file?path=…` ambient-oracle read this feature
- * exists to close — it must never be in another tier), `serve` (a second ungated core), `export`
+ * exists to close — it must never be in another tier), `serve` (a second core), `export`
  * (follows embeds and base sources through readers that were never audited), `chat` and `history`
  * (transcripts have no single path), `settings status-bar` (runs shell
  * output), `update`, and whatever the CLI grows next.
@@ -606,14 +603,7 @@ export interface DecideOpts {
     vaultRoot: string
 }
 
-/** Paths an AI session may never name, even in a vault that restricts nothing: the rule files and
- *  the daemon's process definitions (`command:` is spawned unsandboxed by the daemon). Compared in
- *  `normalizeForCompare` form, as `/`-bounded segments anywhere in a token. */
-export const AGENT_PROTECTED_PATHS: readonly string[] = [
-    '.settings',
-    'settings.yaml',
-    '.daemon/processes',
-]
+export { AGENT_PROTECTED_PATHS }
 
 /** The 8.3 short names Windows gives `.settings`, `settings.yaml`, `.daemon` and
  *  `.daemon/processes` (`SETTIN~1`, or two letters and four hex digits once those run out), in folded form. They open the same files. */

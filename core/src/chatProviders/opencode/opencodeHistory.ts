@@ -6,6 +6,7 @@
 // list meanwhile, so `restore` can put it back; a restart inside that window leaves it undeleted.
 import { whichBinary } from '../../claudeWhich'
 import { matchChatSession, type ChatFrame, type ChatSearchHit } from '../../chat'
+import { opencodeServerForVault } from './opencode'
 import { ensureOpencodeServer } from './opencodeServer'
 import { translateOpencodeSessionMessages } from './opencodeTranslate'
 
@@ -53,10 +54,15 @@ export function opencodeChatRow(raw: unknown): OpencodeChatRow | null {
 
 const trash = new Map<string, ReturnType<typeof setTimeout>>()
 
-async function v2Server() {
+/** The server that lists a vault's chats: confined for that vault when it hides files, since
+ *  opencode loads the directory's plugins. A chat id alone names no directory (`cwd` omitted), so
+ *  its server is the shared one. */
+async function v2Server(cwd?: string) {
     const bin = whichBinary('opencode')
     if (!bin) return null
-    const server = await ensureOpencodeServer(bin).catch(() => null)
+    const server = cwd
+        ? await opencodeServerForVault(bin, cwd)
+        : await ensureOpencodeServer(bin).catch(() => null)
     return server?.version === 2 ? server : null
 }
 
@@ -67,7 +73,7 @@ export async function listOpencodeChats(
     limit = 50,
 ): Promise<OpencodeChatRow[]> {
     try {
-        const server = await v2Server()
+        const server = await v2Server(cwd)
         if (!server) return []
         const raw = await server.client.sessions(cwd, limit + trash.size)
         return raw
@@ -96,7 +102,7 @@ export async function searchOpencodeChats(
     limit = 100,
 ): Promise<(ChatSearchHit & { provider: 'opencode' })[]> {
     if (!query.trim()) return []
-    const server = await v2Server()
+    const server = await v2Server(cwd)
     if (!server) return []
     const rows = await listOpencodeChats(cwd, limit)
     const hits: (ChatSearchHit & { provider: 'opencode' })[] = []

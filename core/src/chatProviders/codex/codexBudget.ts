@@ -7,6 +7,7 @@
 // prompt, and arms auto-compaction explicitly. Measured against codex@mock, codex-cli 0.169.0
 // (diag3-windows #2): 8,497 with the features off, 4,228 with the short base prompt too.
 
+import { tomlString } from '../../agentBackends/confinement'
 import { CHAT_GROWTH_TOKENS } from '../claudeBudget'
 
 export type CodexTier = 'full' | 'lean'
@@ -49,10 +50,6 @@ export function codexLeanBasePrompt(instructions: string): string {
     ].join('\n\n')
 }
 
-/** A TOML basic string (the same escaping the driver uses). */
-const toml = (s: string) =>
-    JSON.stringify(s.toWellFormed()).replace(/\x7f/g, '\\u007f')
-
 /**
  * The per-exec `--config` args of the lean profile, `[]` for the full tier. `promptFile` is the
  * short base prompt Bismuth wrote in its own dir (never ~/.codex). The Bismuth MCP server is not
@@ -71,7 +68,7 @@ export function codexLeanArgs(
         '--config',
         'web_search="disabled"',
         '--config',
-        `model_instructions_file=${toml(promptFile)}`,
+        `model_instructions_file=${tomlString(promptFile)}`,
         '--config',
         `model_auto_compact_token_limit=${codexCompactLimit(window)}`,
     ]

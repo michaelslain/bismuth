@@ -109,14 +109,14 @@ A chat started after an open chat built its deny list is not covered there until
 
 Visibility is an honesty boundary, not a security boundary.
 This is its threat model: it stops Bismuth's own agent sessions from reading a marked file through their normal tool calls and through the local surfaces Bismuth exposes (the HTTP API and the `bismuth` CLI).
-It does not defend against a process that is determined to get around it.
+It does not defend against a process that is determined to get around it, for example by planting a program outside the vault that you run later.
 
 It restricts:
 
 - the daemon's crons, its memory recall and its tool calls;
 - the in-app chat's tool calls and the editor-context text added to each message;
 - a `bismuth` command or HTTP request made by one of those sessions, which sees the vault minus the hidden notes;
-- the vault's git history, which holds earlier plaintext copies, because the agent's sandbox cannot read `.git`.
+- the vault's git history, which holds earlier plaintext copies, because the agent's sandbox cannot read the git folder of the vault, of a repository around it, or of a repository inside it that holds a hidden file or sits in a hidden folder.
 
 It does not restrict:
 
@@ -129,16 +129,45 @@ It does not restrict:
 
 ## Which AI backends can honour hidden notes?
 
-Claude Code is the only backend that enforces visibility, on both channels. A vault that restricts nothing works with every backend.
+A vault with hidden notes keeps working with most agents in the chat: the agent runs, and only the hidden files are unreadable to it. A vault that restricts nothing works with every backend.
 
-| Backend | In-app chat | Daemon | Verified |
+| Backend | In-app chat | Daemon | How it is held in the chat |
 |---|---|---|---|
-| Claude Code | enforced | enforced | yes, [with live and unit tests](visibility-acceptance.md#claude-code) |
-| opencode | refused | cannot run the daemon | no; no live acceptance run is complete |
-| Codex | refused | falls back to Claude Code | no; Codex applies its own sandbox, so Bismuth cannot wrap it |
-| Other agents (ACP backends) | refused | cannot run the daemon | no |
+| Claude Code | works, hidden files blocked | works, hidden files blocked | its own sandbox and deny rules |
+| opencode, Goose, Gemini CLI, Cline, Hermes Agent | works on macOS, hidden files blocked | cannot run the daemon | Bismuth starts it inside a macOS sandbox |
+| Codex | works, hidden files blocked (tested on macOS) | falls back to Claude Code | its own sandbox, given the list of hidden files |
+| OpenClaw, and the Claude Code and Codex ACP adapters | refused | cannot run the daemon | nothing holds it yet |
 
-A refused chat does not start. The chat shows `<backend> can't honour this vault's hidden notes`, a message that gives only a count of restricted notes and never their names, and a **use claude code instead** button. Unhide the notes to use the backend you picked.
+The evidence for each row is in [Visibility acceptance](visibility-acceptance.md#other-backends).
+
+Hiding or unhiding a note applies from the next message in an open chat, and the conversation carries on.
+
+Before an agent starts, Bismuth tries to open every hidden file the way that agent would. If one opens, or the check cannot run, the chat does not start.
+
+OpenClaw is refused because its tools run in its own long-lived Gateway, which Bismuth does not start and cannot hold.
+
+A refused chat shows `<backend> can't honour this vault's hidden notes`, a message that gives only a count of restricted notes and never their names, and a **use claude code instead** button. Pick another agent, or unhide the notes.
+
+In a vault with hidden notes, opencode, Goose, Gemini CLI, Cline and Hermes Agent work inside narrower limits than usual:
+
+- They write only in the vault, a temp folder of their own, and the files where they keep their sign-in and conversations.
+- They connect only to the web (ports 80 and 443), to git servers over SSH, and to the model, MCP and proxy addresses set up for them.
+- They can read but not change the files that decide what they may do: `.settings`, `.mods`, `.daemon/processes`, and project config such as `.opencode`, `.codex`, `.claude`, `.gemini` and `.mcp.json`. Codex cannot change these either.
+- They cannot make a file or folder with one of those names anywhere they may write, below the vault's top level or in their temp folder, so a tree holding them cannot be built elsewhere and moved into the vault.
+
+So some things do not work for them there:
+
+- `bismuth app …` commands, which drive the open window
+- installing tools for the whole Mac, such as `brew install` or `npm install -g`
+- `git commit` in the vault's own repository, whose history holds the hidden text
+- `tmux`, `screen`, Docker, and web servers running on your Mac
+- changing their own settings or saving new skills
+
+In a Codex chat, your Codex hooks and plugins are off, and its MCP servers and notify program write only in the vault.
+
+Cline needs version 3.0.76 or later. Codex is refused when several hundred hidden files are scattered across the vault; putting them in one hidden folder avoids that.
+
+Bismuth refuses the chat when it cannot read the vault's `.settings` file, and treats a note it cannot read as hidden.
 
 The daemon never throws on this. When a vault has any restricted note and `daemon.backend` names another backend, the run uses Claude Code instead. The reason is written at the top of the inbox page the run produces and in the cron's desktop notification.
 
@@ -153,7 +182,7 @@ On Windows a hidden note stays hidden from the HTTP API under every spelling Win
 
 ## Can an AI session still search a vault with hidden notes?
 
-Yes. A Claude chat or daemon session searches a restricted vault with `grep`, `rg` and `find` through its Bash tool, and the sandbox refuses to open each hidden file. The search returns every other note's matches, plus a `cannot read <file>: Operation not permitted` warning for each hidden file it skipped.
+Yes. A session searches a restricted vault with `grep`, `rg` and `find` through its shell tool, and the sandbox refuses to open each hidden file. The search returns every other note's matches, plus a `cannot read <file>: Operation not permitted` warning for each hidden file it skipped.
 
 ```text
 $ grep -rn budget .
@@ -267,11 +296,11 @@ Each backend's `capabilities.visibilityGate` in the agent-backend catalog is an 
 
 | Value | Meaning |
 |---|---|
-| `native` | The CLI's own policy and sandbox layers enforce it. Claude Code only. |
+| `native` | The CLI's own sandbox enforces it, given the deny list. Claude Code on both channels, Codex in the chat. |
 | `wrapper-macos` | Bismuth wraps the spawned process in an OS read-deny sandbox (Seatbelt). Where that is unavailable, it refuses at run time. |
 | `none` | Nothing enforces it. A vault with any restricted note refuses this backend on this channel. |
 
-Claude Code is `native` on both channels. Every other backend in the catalog is `none` on both, so a backend added to the catalog is refused until a recorded live acceptance run changes its entry. What each value rests on is in [Visibility acceptance](visibility-acceptance.md).
+A backend added to the catalog starts at `none`, so it is refused until a live acceptance test changes its entry. What each value rests on is in [Visibility acceptance](visibility-acceptance.md).
 
 ### Resolving a note's level
 
@@ -335,15 +364,20 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   `PUT /file` refuses to write a restricted path, or anything in `.settings`, `.daemon/` or `.mods/`, on a lowered channel.
   The server listens on `127.0.0.1` only, so its callers are processes on this machine.
   The transcript routes `GET /chat/sessions`, `GET /chat/session-messages` and `POST /chat/search` have no per-path filter and are owner-only.
-- The token file.
-  `~/.bismuth/run/<vault>.json` holds the token at mode `0600`, which does not stop an agent running as the same user.
-  `buildSandboxDenyPaths` adds it, in both its spellings, to every channel's read-deny list.
+- The token files.
+  `~/.bismuth/run/<vault>.json` holds the token of one running core at mode `0600`, which does not stop an agent running as the same user.
+  `buildSandboxDenyPaths` adds the whole `run` folder, in both its spellings, to every channel's read-deny list, so the files of other open vaults are covered too.
+  The CLI takes a folder it cannot open for an empty one: file commands work as usual, and a command that needs the app reports that it could not reach one.
 - The `bismuth` CLI as a subprocess.
   The gate in `core/src/visibilityCliGate.ts` is hooked at the CLI's single dispatch point (`cli/src/index.ts`) and at the MCP server (`mcp/src/cli.ts`).
   An agent is a process with `BISMUTH_AGENT_CHANNEL` or `BISMUTH_MCP_CHANNEL` set, and every place Bismuth spawns an agent sets one.
   With neither set the caller is the owner.
 - Git history.
-  `<vault>/.git` is a subtree entry in every channel's deny list, so `git show` and `git log -p` fail while a visible file still reads.
+  `gitHistoryPaths` puts `<vault>/.git` and the `.git` of every folder above the vault in every channel's deny list, so `git show` and `git log -p` fail while a visible file still reads, even when the vault sits inside a bigger repository.
+  A `.git` that is a file or a link (a worktree, a submodule or a separate git folder) is followed through its `gitdir:` line and its `commondir` to the shared git folder, which is denied too.
+  What it names is denied only when it is a git folder. One that also holds other things, such as a bare repository with the vault inside it, has only its history denied, so the vault itself stays readable.
+  A repository nested inside the vault is denied when it holds a hidden file or sits in a folder a rule hides, and any other keeps its git. The object stores a repository borrows from (`objects/info/alternates`) are followed from one to the next, as far as git follows them.
+  A vault in a repository therefore has no working git for an agent, and a home folder that is itself a repository is held the same way.
   History is not rewritten, because it is the owner's backup.
 - Case, Unicode and `..` spellings.
   `isDeniedPath` compares paths after resolving `.` and `..`, collapsing slashes, normalising Unicode to NFC and case-folding.
@@ -367,7 +401,7 @@ The check runs on the symlink-resolved path as well as the requested one, so a s
 For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQueryOptions` in `daemon/src/daemon/session.ts` configure the session with all of these together.
 
 - `managedSettings.permissions.deny`: `Read`, `Edit`, `Write`, `NotebookEdit`, `Grep` and `Glob` rules for each restricted file in both its relative and absolute form, so the file-writing tools cannot overwrite a note the model cannot read. Claude Code's Read does not consistently match a relative path against an absolute rule, so both are emitted.
-- `sandbox.filesystem.denyRead`: the OS-level deny for the same files, `.git` and the token file. This is what stops a Bash `cat`, `python3 -c` or `bismuth read`; `managedSettings` only covers the tool-call convention.
+- `sandbox.filesystem.denyRead`: the OS-level deny for the same files, `.git` and the token files. This is what stops a Bash `cat`, `python3 -c` or `bismuth read`; `managedSettings` only covers the tool-call convention.
 - `sandbox.failIfUnavailable`: `true` whenever anything is restricted, so a sandbox that cannot start refuses the session instead of running it unprotected. An unrestricted vault omits the whole sandbox block.
 - `sandbox.allowUnsandboxedCommands: false`: the model cannot switch its sandbox off with the Bash tool's `dangerouslyDisableSandbox` parameter.
 - `disallowedTools`: `Grep` and `Glob`, set only when the vault restricts at least one note. An unrestricted vault disallows nothing. `bismuth_cli` is never disallowed.
@@ -379,21 +413,47 @@ If the new rules cannot be determined, the session ends with a `visibility-refus
 The daemon builds its deny list again for every message.
 The daemon's persona also gets an advisory note naming off-limits notes; that is never counted as enforcement.
 
-### The OS-sandbox wrapper
+### How one agent process is held
 
-`core/src/agentBackends/sandboxWrapper.ts` wraps a backend's spawn arguments in `/usr/bin/sandbox-exec` with a generated Seatbelt profile.
-The kernel enforces the read-deny on the whole process tree, so the structured read tool and a Bash fallback are blocked alike.
-It is available only when all of these hold:
+`resolveConfinement(backendId, cwd, bin)` in `core/src/agentBackends/confinement.ts` answers how a process is kept from this vault's hidden files.
+Every chat driver calls it at every spawn and every turn, so a turn that skips the chat router (`headlessTurn.ts`) is held the same way.
 
-- the host is macOS and `sandbox-exec` exists;
-- the backend does not apply its own Seatbelt profile (`selfSandboxes` in the catalog), because profiles do not nest and a nested spawn fails with `sandbox_apply: Operation not permitted` (exit 71). Claude Code and Codex both sandbox themselves;
-- the wrapped process serves one vault, which rules out opencode's shared `serve` process and the daemon, one process for every vault;
-- an exit code of 71 from a wrapped spawn is treated as a refusal, never retried unwrapped.
+| Result | Meaning |
+|---|---|
+| `open` | The vault restricts nothing from the chat channel. The agent is spawned as is. |
+| `wrapped` | `confineArgv` puts the command behind `sandbox-exec` with a generated profile. |
+| `codex` | Codex gets `--config permissions.bismuth` in place of `--sandbox workspace-write`. |
+| `refused` | Nothing is spawned. The message becomes a `visibility-refused` frame. |
 
-The profile denies `file-read*` by `subpath` for each restricted file or folder, `.git` and the token file.
-A `literal` deny would not block the files inside a directory.
-No backend in the catalog holds `wrapper-macos`.
-Landlock and bubblewrap on Linux are untested, so `checkSandboxWrapperAvailability` reports the wrapper unavailable on every non-macOS host.
+`confinementKey` changes when the hidden set or the agent's limits change, and not when a Bismuth window opens or closes.
+A driver whose running process holds a different key replaces that process before the next prompt: opencode moves the chat to a `serve` process for the new set, an ACP agent is restarted and reloads its session, and Codex starts one process per turn anyway.
+
+The rules and the paths they are tested on come from one list, made from every hidden file. The rules are that list with each folder that is hidden whole in place of what is inside it.
+
+Each profile is proved before its first use: a shell started through it must open a control file and fail to open every hidden path. A path that joins the list later is tried then, even when the rules stay the same. The time allowed grows with the number of paths.
+
+### The macOS sandbox profile
+
+`core/src/agentBackends/sandboxWrapper.ts` wraps a spawn in `/usr/bin/sandbox-exec` with a generated Seatbelt profile. The kernel applies it to the whole process tree, so a read tool and a shell command are blocked alike.
+The wrapper is available when the host is macOS, `sandbox-exec` exists, and the backend applies no Seatbelt profile of its own (`selfSandboxes` in the catalog). Profiles do not nest: the inner one fails with exit 71, which counts as a refusal and is never retried unwrapped.
+
+The profile:
+
+- denies reading, writing and linking each hidden path, the git folders `gitHistoryPaths` lists and the folder of the owner-token files;
+- denies renaming every folder above such a path, because a path rule stops matching once the file sits somewhere else;
+- denies every write, then allows the vault, the agent's own temp and cache folders, and that agent's state files;
+- denies the rule files listed in `vaultWriteProtectedPaths` and `homeWriteProtectedPaths` (`core/src/visibility.ts`) inside what it allows, so an agent cannot lift its own limits;
+- denies every connection, then allows ports 443, 80, 53 and 22, the ports of the model, MCP and proxy addresses the agent is configured with, and the sockets that name lookup and SSH keys need. Port 22 stays closed while this Mac accepts SSH logins. The port of another agent's server is never allowed;
+- denies starting programs through launchd, LaunchServices or Apple events, which would run outside the profile;
+- denies the Spotlight index service (`com.apple.metadata.mds`), which answers `mdfind` queries by file name or by word without opening a file.
+
+`core/src/agentBackends/agentReach.ts` holds the allowed folders, files, ports and sockets for each agent. Package managers are pointed at the agent's own cache folder, so a cache it writes is not used by programs you run later.
+
+### The Codex permission profile
+
+Codex sandboxes its own commands, so it carries the same paths as a permission profile passed on its command line, which wins over the user's `config.toml`.
+Codex reads `*`, `?` and `[` in a path as a pattern, so `codexConfinementArgs` escapes them.
+Codex starts its MCP servers and its `notify` program outside its sandbox, so in a restricted vault each one runs through the macOS wrapper, and Codex hooks and plugins are off.
 
 ### The chokepoint, and why it lives in the router
 
@@ -401,9 +461,8 @@ Landlock and bubblewrap on Linux are untested, so `checkSandboxWrapperAvailabili
 The chat router calls it from its session-creating verbs in `core/src/chatProviders/index.ts`.
 It allows everything when nothing is restricted, and refuses in three more cases: the walk is undetermined, the backend id is unknown (validated before `backendOf()` could substitute the default backend's answer), and the catalog says `none` for that channel.
 
+The router refuses a backend whose catalog entry is `none` before its driver runs, and the driver's own `resolveConfinement` call holds the ones that pass.
 When the backend's catalog value is `native` but the platform has no OS sandbox (`osSandboxAvailable`, false on Windows), the gate refuses with `noSandboxRefusalMessage`; `createSession` in `core/src/chat.ts` applies the same check to a Claude chat.
-
-One chokepoint matters because separately written drivers cannot be kept in agreement by review, and a new backend is refused by default: its catalog entry starts at `none`, and the router reads the catalog rather than trusting the driver.
 `core/test/agentBackends/visibilityGate.test.ts` pins this.
 The refusal reaches the app as a `visibility-refused` `ChatFrame` error carrying the backend id and a count built by `visibilityRefusalMessage`; `app/src/chat/ChatSetupGate.tsx` renders it.
 
@@ -417,4 +476,4 @@ Memory frontmatter is parsed by hand; a duplicate `visibility` key resolves to t
 Recall injects no past chats in a vault that restricts any note or folder, because a transcript may quote a restricted note; per-chat levels alone do not stop it.
 Recall drops a note hidden a moment ago at once: the server clears its cached deny plans whenever the file watcher reports a change.
 
-Source: `core/src/visibility.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

@@ -605,7 +605,7 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
     // OUTSIDE the vault, so no vault-relative deny reaches it: a chat session that can read that file
     // can present X-Bismuth-Token to GET /file and read back every note this sandbox exists to hide.
     // The deny list is therefore only as strong as its coverage of that one path.
-    test('denyRead covers the owner-token run record — the file whose contents defeat every other filter', () => {
+    test('denyRead covers the owner-token run records — the file whose contents defeat every other filter', () => {
         const o = buildChatSandboxOption(
             [{ rel: 'secret.md', abs: '/vault/secret.md' }],
             '/vault',
@@ -613,7 +613,7 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
         const denyRead =
             (o?.filesystem as { denyRead?: string[] } | undefined)?.denyRead ??
             []
-        expect(denyRead).toContain(ownerTokenDenyPath('/vault'))
+        expect(denyRead).toContain(ownerTokenDenyPath())
     })
 })
 

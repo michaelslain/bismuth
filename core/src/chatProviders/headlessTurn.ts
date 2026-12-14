@@ -95,7 +95,7 @@ export function runHeadlessTurn(
 
         try {
             const ctx = { chatId, cwd: turn.cwd, sink }
-            // setModel is a no-op until the session exists, so open it first
+            // A driver keeps a model only for a chat it has, so open it first
             if (turn.model) {
                 backend.openSession(ctx)
                 backend.setModel(chatId, turn.model)

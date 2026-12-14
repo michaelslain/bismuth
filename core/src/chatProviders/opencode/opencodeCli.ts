@@ -18,7 +18,8 @@
 //     model reads `"fix the bug"` with literal quotes; a message on stdin arrives verbatim.
 //   - `opencode serve` speaks a new HTTP API (under `/api`, behind a password) that
 //     @opencode-ai/sdk 1.x cannot drive; server mode drives it through opencodeV2Client.ts. Everything
-//     below is the RUN-mode argv, which a v2 chat uses only in a restricted vault.
+//     below is the RUN-mode argv: a v2 chat uses it only when `serve` cannot start, and the CLI
+//     calls that read a vault (`models`, `auth list`, `session delete`) run it too.
 import { agentSpawn } from '../../claudeWhich'
 
 /** The major version out of `opencode --version` stdout (`opencode v2.0.32`, `1.18.4`), or null
@@ -85,7 +86,11 @@ export function opencodeMajor(bin: string): Promise<number | null> {
             } catch {
                 return null
             }
-        })()
+        })().then(major => {
+            // A failed check is asked again next time, never remembered as "v1".
+            if (major === null) majors.delete(bin)
+            return major
+        })
         majors.set(bin, hit)
     }
     return hit

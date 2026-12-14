@@ -222,7 +222,7 @@ A table you type or paste in the message box renders as the same editable grid a
 ## What goes wrong?
 
 - `<agent> isn't installed`: Install the CLI, then reopen the chat, or switch with the row on the setup screen.
-- A refusal screen about hidden notes. The vault restricts notes and the chosen backend cannot enforce that. Switch to Claude Code or lift the restriction ([visibility](../vault/visibility.md#per-backendper-channel-enforcement)).
+- A refusal screen about hidden notes. Bismuth cannot hold the chosen backend to the vault's hidden files. Pick [a backend it can hold](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes), or lift the restriction.
 - `No local model server answered at <url>`: `localModel` is on and the server is down or lists no models. Start it, or turn the setting off ([local models](local-models.md)).
 - A muted `retrying // attempt 2 of 3` line under the working row. The model server failed a call and the backend is trying again. The line clears when output arrives; when the attempts run out the turn ends with the server's error.
 - Every tool call prompts, or none do. The permission mode decides: chats start in Bypass. Pick Default for prompts.

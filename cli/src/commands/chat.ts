@@ -34,7 +34,7 @@
 // as every other Tier-C command already accepts. The 0600 mode on
 // ~/.bismuth/run/<vault>.json (runRegistry.ts) stops other USERS of the machine from reading
 // the token, not the owner's own unsandboxed processes. The actual hard stop for a
-// Bismuth-spawned agent is the OS-sandbox deny-read on that exact path
+// Bismuth-spawned agent is the OS-sandbox deny-read on that whole folder
 // (core/src/ownerToken.ts's ownerTokenDenyPath, wired with failIfUnavailable: true into every
 // agent spawn) — that is what makes the token unreadable to a sandboxed agent's Bash tool in
 // the first place, not this file and not the CLI's env-var gate.

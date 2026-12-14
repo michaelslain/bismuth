@@ -16,6 +16,9 @@ import {
 import type { ChatFrame } from '../../src/chat'
 import { shouldRunSlowTests } from '../slowGate'
 
+// An empty vault: a bare /tmp is too big for the hidden-file walk, and a chat there is refused.
+const vaultDir = tempDir('bismuth-chat-vault-')
+
 const FAKE_AGENT_SCRIPT = join(
     import.meta.dir,
     '..',
@@ -70,7 +73,7 @@ describeOrSkipSlow('the ACP driver transcript log', () => {
         const { sink, frames, waitFor } = makeChatFrameCollector(24_000)
         const backend = CHAT_BACKENDS.cline
 
-        backend.sendMessage({ chatId, cwd: '/tmp', sink, text: 'hello log' })
+        backend.sendMessage({ chatId, cwd: vaultDir, sink, text: 'hello log' })
         spawnedPids.push(await waitForPidFile(pidFile!))
 
         const session = await waitFor(f => f.type === 'session')
@@ -111,7 +114,7 @@ describeOrSkipSlow('the ACP driver transcript log', () => {
             const { sink, waitFor } = makeChatFrameCollector(24_000)
             const backend = CHAT_BACKENDS.cline
 
-            backend.sendMessage({ chatId, cwd: '/tmp', sink, text: 'needs approval' })
+            backend.sendMessage({ chatId, cwd: vaultDir, sink, text: 'needs approval' })
             spawnedPids.push(await waitForPidFile(pidFile!))
             await waitFor(f => f.type === 'permission')
             expect(backend.transcriptLog!(chatId)!.prompts.length).toBe(1)

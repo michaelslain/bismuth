@@ -27,26 +27,15 @@
 // detected (or before the shared server crashed) simply keeps running the mode it started in.
 //
 // VISIBILITY GATE (docs/vault/visibility.md): opencode has no native per-path deny of its own, so
-// the only real gate available is agentBackends/sandboxWrapper.ts's OS-level Seatbelt wrapper. A
-// prior design pass verified the raw mechanism live against a real `opencode run` turn
-// (opencode/deepseek-v4-flash-free, $0 cost via Zen's free rotation — see the design pass's
-// §2.5); THIS integration (getOrCreateSession/runTurnLegacy/runTurn below) was independently
-// re-verified live end to end through openSession/setModel/sendMessage exactly as chatProviders/
-// index.ts calls them — opencode/big-pickle (also a free Zen model, $0 cost) — the read tool AND a
-// Bash `cat` fallback of a hidden note were BOTH denied in one real turn, with the secret in no
-// frame, while a sibling PUBLIC note in the SAME restricted vault stayed fully readable in a second
-// turn (the wrapper gates per-file, not per-vault). Two hard consequences follow:
-//  - The wrapper can only apply to a DEDICATED per-turn subprocess (sandboxWrapper.ts's P3), never
-//    the shared `opencode serve` process — that ONE process is multiplexed across every vault this
-//    core hosts, so a profile scoped to one vault's restricted files can't be applied to it without
-//    leaking (or wrongly restricting) every OTHER vault's session on the same process. A RESTRICTED
-//    vault is therefore forced onto RUN mode unconditionally — see getOrCreateSession below — even
-//    when the installed opencode is perfectly capable of serving.
-//  - Where the wrapper itself is unavailable (non-macOS, `sandbox-exec` missing — see
-//    checkSandboxWrapperAvailability) and the vault restricts anything, the session/turn is REFUSED
-//    outright. Never silently spawn unwrapped: a gate that quietly does nothing on failure isn't one.
-// An UNRESTRICTED vault (buildDenyPaths returns nothing) is completely unaffected by any of this —
-// the feature stays invisible until the vault actually marks something hidden/chat-only.
+// the gate is agentBackends/confinement.ts: the process that runs the tools is wrapped by the OS
+// read-deny profile for the vault's hidden set. In server mode that process is a `serve` of its
+// own per (profile, hidden set) (opencodeServer.ts), so a restricted vault keeps the permission
+// prompts, images and streaming of server mode; in run mode, used only where `serve` cannot start, it is the per-turn `run`. The set is
+// resolved at session open and again at EVERY turn: a file hidden or shown mid-chat moves the next
+// turn to the server for the new set, and the chat goes on in the same opencode session (opencode
+// keeps sessions on disk, every server reads them). Where the gate cannot be proved to hold, the
+// session or turn is REFUSED outright; nothing falls back to an unwrapped spawn.
+// An open vault (nothing hidden) rides the open server and is unaffected.
 //
 // Both modes share: the Zen free-model rotation (`withZenFreeRotate`/`pickZenFreeModel`, card #90),
 // the command registry powering `/` autocomplete (server mode: `GET /command`; run mode: `opencode
@@ -80,6 +69,7 @@ import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
 import { titleFromPrompt } from '../titleFromPrompt'
 import { chatInstructionParts } from '../../chatInstructions'
 import { vaultSkillNote } from './opencodeSkills'
+import { resolveDenyPlan } from '../../visibility'
 import { installedMcpLaunch } from '../../bismuthInstall'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
 import {
@@ -89,11 +79,13 @@ import {
 } from './opencodeCli'
 import {
     ensureOpencodeServer,
+    liveOpencodeServer,
     OPENCODE_STREAM_CLOSED,
     registerOpencodeServerListener,
     stopAllOpencodeServers,
     type OpencodeProfile,
     type OpencodeServerHandle,
+    serverSpawnEnv,
 } from './opencodeServer'
 import {
     OpencodeV2Error,
@@ -118,11 +110,11 @@ import {
     translateOpencodeV2Event,
 } from './opencodeV2Translate'
 import {
-    buildDenyPaths,
-    buildSandboxDenyPaths,
-    type DenyEntry,
-} from '../../visibility'
-import { can } from '../../agentBackends/catalog'
+    confineArgv,
+    confinementKey,
+    resolveConfinement,
+    type Confinement,
+} from '../../agentBackends/confinement'
 import { LOCAL_PROVIDER_ID, normalizeUrl } from '../../agentBackends/localModel'
 import type { LocalServerKind } from '../../agentBackends/contextWindow'
 import {
@@ -156,13 +148,7 @@ import {
     type ResolvedLocal,
 } from '../../agentBackends/localModelProbe'
 import type { OpencodeClient } from '@opencode-ai/sdk'
-import {
-    checkSandboxWrapperAvailability,
-    describeSandboxWrapperUnavailable,
-    isSandboxApplyFailure,
-    materializeSandboxProfile,
-    wrapArgv,
-} from '../../agentBackends/sandboxWrapper'
+import { isSandboxApplyFailure } from '../../agentBackends/sandboxWrapper'
 import {
     agentEntriesFromV1,
     buildOpencodePromptParts,
@@ -206,7 +192,7 @@ interface OpencodeSession {
      *  config's `model` key until a turn names one — see backendEnv.ts's opencode note). */
     model?: string
     /** The local-model env this session was opened under (null = off). Server mode carries it on the
-     *  shared server; a RUN-mode turn (restricted vault / no `serve`) spawns with it directly. */
+     *  shared server; a RUN-mode turn (no `serve`) spawns with it directly. */
     localEnv: Record<string, string> | null
     bin: string
     /** Decided once at session creation — see top-of-file note. */
@@ -267,6 +253,10 @@ interface OpencodeSession {
     agent?: string
     /** The agent the opencode session currently runs, so a turn switches only on a change. */
     appliedAgent?: string
+    /** The confinement the chat's last turn resolved (open when nothing is hidden). Every server call
+     *  that belongs to the chat, and the listeners on it, use this one, so a request that can make
+     *  the agent act only reaches the server enforcing the vault's hidden set. */
+    confinement: Confinement
     /** The server slot the opencode session's model, agent and instructions were last applied on. */
     slot: OpencodeProfile
     /** The server handle the session was last adopted on: a replaced default server re-adopts. */
@@ -279,8 +269,12 @@ interface OpencodeSession {
     configInput: OpencodeConfigInput
     /** The leanest tier this chat has run on (opencodeBudget.ts); later turns never inject more. */
     tier?: InjectTier
-    /** A `set_model` waiting on the model fetch; the next turn waits for it. */
-    modelPick?: Promise<void>
+    /** A model or agent pick waiting for the lists it is checked against; the next turn waits for it. */
+    pendingPick?: Promise<void>
+    /** Set from the moment the chat is registered until its opencode session is there (runOpening).
+     *  Meanwhile a message waits in `queue` with `turnActive` set, Stop drops what waits, a pick waits
+     *  in `earlyPicks`, and closing the chat makes the opening undo itself. */
+    opening?: Promise<void>
 }
 
 type ServerV1 = Extract<OpencodeServerHandle, { version: 1 }>
@@ -294,6 +288,25 @@ const SYSTEM_ENTRY_KEY = 'bismuth-memory'
 // satisfies its SessionSink shape structurally.
 
 const sessions = new Map<string, OpencodeSession>()
+/** What was picked for a chat before its session was open, one per verb. Each is made again on the
+ *  session once it is there, so it is checked as a later pick is. */
+const earlyPicks = new Map<string, Map<string, () => void>>()
+
+/** The chat's open session for a pick. Without one the pick is kept for the session to come. */
+function sessionForPick(
+    chatId: string,
+    verb: string,
+    again: () => void,
+): OpencodeSession | undefined {
+    const s = sessions.get(chatId)
+    if (!s || s.opening) {
+        const kept = earlyPicks.get(chatId) ?? new Map<string, () => void>()
+        earlyPicks.set(chatId, kept.set(verb, again))
+        return undefined
+    }
+    return s
+}
+
 // The session-start brain block, fetched once per session and carried on every turn.
 const brainBySession = new WeakMap<OpencodeSession, string>()
 
@@ -339,6 +352,11 @@ function localInputOf(
               windows: local.windows,
           }
         : null
+}
+
+/** The env `opencode serve` runs with, for resolving the confinement it runs under. */
+function serverConfinementEnv(local: { env: Record<string, string> } | null) {
+    return serverSpawnEnv(claudeSpawnEnv(process.env, 'chat') as Record<string, string>, local)
 }
 
 function configEnv(
@@ -443,8 +461,11 @@ function openDefaultServer(
     bin: string,
     cwd: string,
     local: ResolvedLocal | null,
+    confinement: Confinement = { kind: 'open' },
 ): Promise<ServerSetup> {
-    const run = openChain.then(() => openDefaultServerOnce(bin, cwd, local))
+    const run = openChain.then(() =>
+        openDefaultServerOnce(bin, cwd, local, confinement),
+    )
     openChain = run.catch(() => {})
     return run
 }
@@ -453,6 +474,7 @@ async function openDefaultServerOnce(
     bin: string,
     cwd: string,
     local: ResolvedLocal | null,
+    confinement: Confinement,
 ): Promise<ServerSetup> {
     const sources = new Map<string, ProviderSource>()
     const windows = new Map<string, number>()
@@ -499,9 +521,12 @@ async function openDefaultServerOnce(
             : undefined,
     }
     let input = base
-    let server = await ensureOpencodeServer(bin, configEnv(input)).catch(
-        () => null,
-    )
+    let server = await ensureOpencodeServer(
+        bin,
+        configEnv(input),
+        'default',
+        confinement,
+    ).catch(() => null)
     let infos = providerInfos
     if (server?.version === 2) {
         const found = await detectLimits(
@@ -525,6 +550,8 @@ async function openDefaultServerOnce(
                 server = await ensureOpencodeServer(
                     bin,
                     configEnv(input),
+                    'default',
+                    confinement,
                 ).catch(() => null)
             }
         }
@@ -533,7 +560,8 @@ async function openDefaultServerOnce(
     injectedWindows = windows
     injectedNames = names
     providerInfos = infos
-    liveInput = input
+    // `liveInput` describes the open server; a confined server's config stays with its sessions.
+    if (confinement.kind === 'open') liveInput = input
     return { server, input }
 }
 
@@ -551,7 +579,7 @@ async function recheckWindow(
     if (w === null || w === injectedWindows.get(model)) return null
     const res = await resolveLocalSpawn('opencode', s.cwd)
     const local = res.kind === 'ready' ? res.local : null
-    const setup = await openDefaultServer(s.bin, s.cwd, local)
+    const setup = await openDefaultServer(s.bin, s.cwd, local, s.confinement)
     injectedWindows.set(model, w)
     s.spawnEnv = configEnv(setup.input)?.env ?? null
     s.configInput = setup.input
@@ -573,8 +601,18 @@ function overflowText(
     })
 }
 
+/** Undefined while the chat is still opening: its history is not in the log yet, so a resume of the
+ *  same conversation has to ask for it rather than be answered from the log. */
 export function liveSessionId(chatId: string): string | undefined {
-    return sessions.get(chatId)?.sessionId ?? undefined
+    const s = sessions.get(chatId)
+    return s?.opening ? undefined : (s?.sessionId ?? undefined)
+}
+
+/** True once the chat's session is open; false when it closed or failed to open. */
+export async function whenReady(chatId: string): Promise<boolean> {
+    const s = sessions.get(chatId)
+    await s?.opening
+    return !!s && sessions.get(chatId) === s
 }
 
 export function transcriptLog(chatId: string): LiveTranscript | undefined {
@@ -661,10 +699,15 @@ async function runCliText(
     cwd: string,
     args: string[],
 ): Promise<string> {
+    // opencode loads the config and plugins of the directory it runs in, so a vault that hides
+    // files gets this process under the same confinement as its chat: a refusal reads nothing.
+    const confinement = await resolveConfinement('opencode', cwd, bin, opencodeSpawnEnv(cwd))
+    if (confinement.kind === 'refused') return ''
     const argv = opencodeCliArgs(await opencodeMajor(bin), args)
     if (!argv) return ''
-    const proc = Bun.spawn(agentSpawn(bin, argv).cmd, {
-        ...agentSpawn(bin, argv).options,
+    const started = agentSpawn(bin, argv)
+    const proc = Bun.spawn(confineArgv(started.cmd, confinement), {
+        ...started.options,
         cwd,
         stdout: 'pipe',
         stderr: 'ignore',
@@ -953,13 +996,42 @@ async function emitModelsAndAuth(
 
 /** The shared server's client for the provider-connect routes (opencode 1's SDK client or the
  *  opencode 2 client), or null when opencode is not installed or its server will not start. */
-export async function opencodeClient(): Promise<
-    OpencodeClient | OpencodeV2Client | null
-> {
+export async function opencodeClient(
+    vault?: string,
+): Promise<OpencodeClient | OpencodeV2Client | null> {
     const bin = whichBinary('opencode')
     if (!bin) return null
-    const server = await ensureOpencodeServer(bin).catch(() => null)
+    const server = vault
+        ? await opencodeServerForVault(bin, vault)
+        : await ensureOpencodeServer(bin).catch(() => null)
     return server?.client ?? null
+}
+
+/** The server a request that names `vault`'s directory goes to. opencode loads the config and the
+ *  plugins of that directory, which code a confined agent can have written, so a vault that hides
+ *  files is served by its own confined `serve` (carrying the vault's injected config), and a
+ *  refused one by none. An open vault rides the shared open server as before. */
+export async function opencodeServerForVault(
+    bin: string,
+    vault: string,
+): Promise<OpencodeServerHandle | null> {
+    const res = await resolveLocalSpawn('opencode', vault).catch(() => null)
+    const conf = await resolveConfinement(
+        'opencode',
+        vault,
+        bin,
+        serverConfinementEnv(res?.kind === 'ready' ? res.local : null),
+    )
+    if (conf.kind === 'refused') return null
+    if (conf.kind === 'open')
+        return ensureOpencodeServer(bin).catch(() => null)
+    const setup = await openDefaultServer(
+        bin,
+        vault,
+        res?.kind === 'ready' ? res.local : null,
+        conf,
+    ).catch(() => null)
+    return setup?.server ?? null
 }
 
 /** Why `opencodeClient` has no client, worded for the provider manager, which shows it in place
@@ -994,90 +1066,52 @@ async function refreshOpencodeFramesOnce(vault?: string): Promise<void> {
             const res = await resolveLocalSpawn('opencode', vault).catch(
                 () => null,
             )
-            const setup = await openDefaultServer(
-                bin,
+            const conf = await resolveConfinement(
+                'opencode',
                 vault,
-                res?.kind === 'ready' ? res.local : null,
-            ).catch(() => null)
+                bin,
+                serverConfinementEnv(res?.kind === 'ready' ? res.local : null),
+            )
+            const setup =
+                conf.kind === 'refused'
+                    ? null
+                    : await openDefaultServer(
+                          bin,
+                          vault,
+                          res?.kind === 'ready' ? res.local : null,
+                          conf,
+                      ).catch(() => null)
             if (setup) openInfoKey = opencodeConfigContent(setup.input)
         }
     }
     await Promise.all(
-        [...sessions.values()].map(async s => {
+        // A chat still opening sends its own once it is open.
+        [...sessions.values()].filter(s => !s.opening).map(async s => {
             const server =
                 s.mode === 'server'
-                    ? await ensureOpencodeServer(s.bin).catch(() => null)
+                    ? await ensureOpencodeServer(
+                          s.bin,
+                          undefined,
+                          'default',
+                          s.confinement,
+                          configEnv(s.configInput),
+                      ).catch(() => null)
                     : null
             await emitModelsAndAuth(s, server)
         }),
     )
 }
 
-/** Human-facing refusal text for a restricted vault opencode can't (or can no longer) protect —
- *  shared by session open (getOrCreateSession) and every per-turn re-check (runTurnLegacy, runTurn's
- *  server-mode guard). `why` names the SPECIFIC unmet precondition — never a vague "can't protect
- *  this" — so the message never claims a mechanism that wasn't actually checked.
- *
- *  DISTINCT from core/src/visibility.ts's `visibilityRefusalMessage`, and deliberately not merged with it:
- *  that one answers "this backend has no verified mechanism at all" (decided up-front by the router's
- *  chokepoint, agentBackends/visibilityGate.ts), whereas this one answers "opencode normally CAN
- *  enforce, but a specific precondition failed right here" — wrong platform, no sandbox-exec, or a
- *  session already bound to shared server mode. The `why` is the whole value; collapsing the two
- *  would throw it away. Renamed off the shared name so the distinction is visible at every call. */
-function opencodePreconditionRefusal(
-    denyEntries: DenyEntry[],
-    why: string,
-): string {
-    const n = denyEntries.length
-    return (
-        `This vault marks ${n} note${n === 1 ? '' : 's'} off-limits to AI sessions, but ${why}. ` +
-        "Switch to Claude Code, or clear the vault's hidden/chat-only notes to use opencode here."
-    )
-}
-
-/** What the user sees when the vault's restricted set could not be enumerated at all. Distinct from
- *  opencodePreconditionRefusal, which is about a KNOWN restricted set this backend can't enforce. */
-function undeterminedRefusal(reason: string): string {
-    return (
-        "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
-        `than risk running without them (${reason}). Check the vault's \`.settings\` file, then try again.`
-    )
-}
-
-/** The restricted set for this vault's chat channel, or the REASON the walk could not determine it.
- *  `buildDenyPaths` throws rather than reporting an empty set for a vault it failed to read (see
- *  core/src/visibility.ts's DenyPlan); every caller here refuses on `undetermined`.
- *
- *  Carries the diagnostic rather than discarding it, matching chat.ts and visibilityGate: the
- *  message a user gets says WHICH file is unparseable, which is the difference between a fixable
- *  error and a mysterious one. */
-type DenyLookup =
-    { ok: true; entries: DenyEntry[] } | { ok: false; reason: string }
-
-async function denyEntriesOrReason(cwd: string): Promise<DenyLookup> {
-    try {
-        return { ok: true, entries: await buildDenyPaths(cwd, 'chat') }
-    } catch (e) {
-        return { ok: false, reason: e instanceof Error ? e.message : String(e) }
-    }
-}
-
-/** Create (or resume) a session, preferring server mode when the shared `opencode serve` process is
- *  up (or comes up within its startup timeout) — see ./opencodeServer.ts. Async because both modes
- *  now involve awaiting something before the session is ready to use (the shared server's startup
- *  promise; a fresh session's `session.create()` call in server mode).
- *
- *  A RESTRICTED vault (see this file's top-of-file VISIBILITY GATE note) never even attempts server
- *  mode — `ensureOpencodeServer` is skipped entirely, so `server` stays null and `mode` resolves to
- *  "run" below, unconditionally. When the OS wrapper itself is unavailable for a restricted vault,
- *  the session is refused outright rather than created unprotected. */
-async function getOrCreateSession(
+/** Register a chat's session and start opening it (or resuming `resume`). The session is in `sessions`
+ *  from here on, so every later verb on the chat finds it; `runOpening` finishes it. Null when opencode
+ *  is not installed (the error frame is already sent). */
+function startSession(
     chatId: string,
     cwd: string,
     sink: ChatSink,
     resume: string | undefined,
     memoryDir: string | undefined,
-): Promise<OpencodeSession | null> {
+): OpencodeSession | null {
     if (memoryDir) mcpMemoryDirs.set(cwd, memoryDir)
     else mcpMemoryDirs.delete(cwd)
     const bin = whichBinary('opencode')
@@ -1090,74 +1124,19 @@ async function getOrCreateSession(
         })
         return null
     }
-
-    // Visibility gate (docs/vault/visibility.md): resolved fresh at every session open, mirroring
-    // chat.ts's createSession — see this file's top-of-file note for the full rationale.
-    const lookup = await denyEntriesOrReason(cwd)
-    if (!lookup.ok) {
-        sink({
-            type: 'error',
-            code: 'visibility-refused',
-            binary: 'opencode',
-            message: undeterminedRefusal(lookup.reason),
-        })
-        return null
-    }
-    const denyEntries = lookup.entries
-    const restricted = denyEntries.length > 0
-    if (restricted) {
-        const availability = checkSandboxWrapperAvailability({
-            selfSandboxes: can('opencode', 'selfSandboxes'),
-        })
-        if (!availability.available) {
-            sink({
-                type: 'error',
-                code: 'visibility-refused',
-                binary: 'opencode',
-                message: opencodePreconditionRefusal(
-                    denyEntries,
-                    describeSandboxWrapperUnavailable(availability.reason),
-                ),
-            })
-            return null
-        }
-    }
-
-    // Local model (the `localModel` setting): resolved fresh at every open. Server down / nothing
-    // loaded -> an error frame and no session, never a silent run on opencode's own account.
-    const resolved = await resolveOpencodeLocal(cwd, sink)
-    if (!resolved.ok) return null
-    const local = resolved.local
-
-    // The local model, the vault's saved servers and the detected windows ride the shared server's
-    // spawn env; a different config than the live server's replaces it (after any running turn
-    // settles — ensureOpencodeServer waits).
-    const setup = restricted ? null : await openDefaultServer(bin, cwd, local)
-    const input: OpencodeConfigInput = setup?.input ?? {
-        local: localInputOf(local),
-        servers: [],
-        limits: [],
-        profile: 'default',
-    }
-    const content = opencodeConfigContent(input)
-    if (content !== openInfoKey) {
-        openInfoKey = content
-        dropOpenInfo()
-    }
-    const server = setup?.server ?? null
     const session: OpencodeSession = {
         id: chatId,
         cwd,
         sink,
         sessionId: resume ?? null,
-        model: localSessionModel(undefined, local),
-        localEnv: local?.env ?? null,
-        spawnEnv: content ? { OPENCODE_CONFIG_CONTENT: content } : null,
-        configInput: input,
+        localEnv: null,
+        spawnEnv: null,
+        configInput: { local: null, servers: [], limits: [], profile: 'default' },
+        // Nothing runs for the chat until the opening has resolved the vault's hidden set.
+        confinement: { kind: 'refused', message: 'The chat is still opening.' },
         slot: 'default',
-        slotServer: server ?? undefined,
         bin,
-        mode: server ? 'server' : 'run',
+        mode: 'run',
         memoryDir,
         proc: null,
         turnActive: false,
@@ -1174,6 +1153,114 @@ async function getOrCreateSession(
         pendingPermissions: new Set(),
         autoAnswered: new Set(),
     }
+    sessions.set(chatId, session)
+    session.opening = runOpening(session, resume)
+    return session
+}
+
+/** Open a registered session, then make the picks and run the messages that waited for it, in order.
+ *  A chat closed meanwhile is undone instead: what was made for it is erased, and nothing is sent. */
+async function runOpening(
+    s: OpencodeSession,
+    resume: string | undefined,
+): Promise<void> {
+    const opened = await openOnServer(s, resume).catch(
+        (): Opened => ({ error: openFailed }),
+    )
+    s.opening = undefined
+    if (sessions.get(s.id) !== s) {
+        const server = s.slotServer
+        if (s.private || !resume)
+            await erasePrivateSession(
+                s,
+                null,
+                server ? { server: async () => server } : {},
+            )
+        return
+    }
+    const picks = [...(earlyPicks.get(s.id)?.values() ?? [])]
+    earlyPicks.delete(s.id)
+    if (!opened || 'error' in opened) {
+        sessions.delete(s.id)
+        if (s.closeTimer) clearTimeout(s.closeTimer)
+        if (opened) emit(s, opened.error)
+        return
+    }
+    emitOpenFrames(s, opened.server)
+    for (const pick of picks) pick()
+    const waiting = s.queue
+    s.queue = []
+    s.turnActive = false
+    for (const m of waiting) dispatchTurn(s, m.text, m.images)
+}
+
+const openFailed: ChatFrame = {
+    type: 'error',
+    code: 'spawn',
+    message: 'The opencode server could not start a session.',
+}
+
+/** How an opening ended: on a server (null: run mode), with the error to show, or null once the chat
+ *  closed. */
+type Opened =
+    { server: OpencodeServerHandle | null } | { error: ChatFrame } | null
+
+/** Settle what a session runs on, preferring server mode when `opencode serve` is up (or comes up
+ *  within its startup timeout) — see ./opencodeServer.ts. A vault that hides files gets a `serve`
+ *  wrapped for its hidden set; the wrapped run mode is the fallback when the CLI cannot serve. When
+ *  the gate cannot be proved to hold the session is refused. */
+async function openOnServer(
+    session: OpencodeSession,
+    resume: string | undefined,
+): Promise<Opened> {
+    const { cwd, bin } = session
+    const closed = () => sessions.get(session.id) !== session
+
+    // Visibility gate (docs/vault/visibility.md): resolved fresh at every session open and at every
+    // turn (runTurn). A refusal is an error frame and no session, never an unconfined chat.
+    // Local model (the `localModel` setting): resolved fresh at every open. Server down / nothing
+    // loaded -> an error frame and no session, never a silent run on opencode's own account.
+    let unreachable: ChatFrame | null = null
+    const resolved = await resolveOpencodeLocal(cwd, f => (unreachable = f))
+    if (!resolved.ok) return unreachable && { error: unreachable }
+    const local = resolved.local
+
+    const confinement = await resolveConfinement(
+        'opencode',
+        cwd,
+        bin,
+        serverConfinementEnv(local),
+    )
+    if (confinement.kind === 'refused')
+        return {
+            error: {
+                type: 'error',
+                code: 'visibility-refused',
+                binary: 'opencode',
+                message: confinement.message,
+            },
+        }
+    if (closed()) return null
+
+    // The local model, the vault's saved servers and the detected windows ride the shared server's
+    // spawn env; a different config than the live server's replaces it (after any running turn
+    // settles — ensureOpencodeServer waits).
+    const setup = await openDefaultServer(bin, cwd, local, confinement)
+    const input: OpencodeConfigInput = setup.input
+    const content = opencodeConfigContent(input)
+    if (content !== openInfoKey) {
+        openInfoKey = content
+        dropOpenInfo()
+    }
+    const server = setup.server ?? null
+    session.model = localSessionModel(undefined, local)
+    session.localEnv = local?.env ?? null
+    session.spawnEnv = content ? { OPENCODE_CONFIG_CONTENT: content } : null
+    session.configInput = input
+    session.confinement = confinement
+    session.slotServer = server ?? undefined
+    session.mode = server ? 'server' : 'run'
+    if (closed()) return null
     if (server?.version === 2 && resume) {
         const agent = await server.client.session(resume).then(
             r => r.agent,
@@ -1198,18 +1285,14 @@ async function getOrCreateSession(
             )
             if (fallback) session.model = fallback
         }
+        if (closed()) return null
         const ref = session.model ? opencodeV2ModelRef(session.model) : null
         try {
             session.sessionId = await server.client.createSession(cwd, ref)
             session.untitled = true
             if (ref) session.serverModel = `${session.model}#`
         } catch {
-            sink({
-                type: 'error',
-                code: 'spawn',
-                message: 'The opencode server could not start a session.',
-            })
-            return null
+            return { error: openFailed }
         }
     } else if (server?.version === 1 && !resume) {
         let created: { data?: { id?: string }; error?: unknown } | null = null
@@ -1222,18 +1305,11 @@ async function getOrCreateSession(
             created = { error: e }
         }
         if (!created || created.error || !created.data?.id) {
-            sink({
-                type: 'error',
-                code: 'spawn',
-                message: 'The opencode server could not start a session.',
-            })
-            return null
+            return { error: openFailed }
         }
         session.sessionId = created.data.id
     }
-    sessions.set(chatId, session)
-    emitOpenFrames(session, server)
-    return session
+    return { server }
 }
 
 /** The pieces of a server-mode turn's system text: `head` is how the chat renders the reply
@@ -1325,7 +1401,10 @@ async function turnSystemParts(
     // message (chatLineRefNote.ts; '' with line numbers off).
     const lineRefNote = await chatLineRefNoteFor(s.cwd)
     const head = opencodeInstructionHead(s.cwd, lineRefNote)
-    const skills = vaultSkillNote(s.cwd)
+    // Named skills are files the agent would read: a hidden one is not named, and a hidden set that
+    // cannot be read names none.
+    const plan = await resolveDenyPlan(s.cwd, 'chat')
+    const skills = vaultSkillNote(s.cwd, plan.determined ? plan.entries : null)
     if (!s.memoryDir) return { head, brain: '', recall: '', skills }
     // `system` is per-call (fresh every turn), so the session ledger would wrongly suppress notes
     // on later turns: reset it before each recall.
@@ -1433,6 +1512,8 @@ async function runTurnServer(
                 })
             }
         },
+        'default',
+        confinementKey(s.confinement),
     )
 
     let isError = false
@@ -1449,7 +1530,9 @@ async function runTurnServer(
         const parts = await turnSystemParts(s, text)
         s.tier = chooseTier(s, model, parts, text)
         const system = joinSystem(parts, s.tier)
-        if (slash) {
+        if (s.aborting) {
+            // Stopped while memory was being recalled: nothing is sent, so nothing runs.
+        } else if (slash) {
             const res = await server.client.session.command({
                 path: { id: s.sessionId as string },
                 query: { directory: s.cwd },
@@ -1723,7 +1806,12 @@ function armFollowUp(s: OpencodeSession, profile: OpencodeProfile): void {
                   : null,
         )
     }
-    const off = registerOpencodeServerListener(sessionId, handler, profile)
+    const off = registerOpencodeServerListener(
+        sessionId,
+        handler,
+        profile,
+        confinementKey(s.confinement),
+    )
     s.followUpOff = disarm
 }
 
@@ -1930,6 +2018,7 @@ async function v2Attempt(
             if (state.outcome) ended()
         },
         profile,
+        confinementKey(s.confinement),
     )
 
     try {
@@ -2052,20 +2141,27 @@ async function runTurnServerV2(
         // was queued: the live one carries the turn, never a killed handle.
         const live = fresh
             ? null
-            : await ensureOpencodeServer(s.bin, undefined, 'default').catch(
-                  () => null,
-              )
+            : await ensureOpencodeServer(
+                  s.bin,
+                  undefined,
+                  'default',
+                  s.confinement,
+                  configEnv(s.configInput),
+              ).catch(() => null)
         server = fresh ?? (live?.version === 2 ? live : null) ?? server0
     }
     const compactServer = async (): Promise<ServerV2 | null> => {
         const input = {
-            ...(liveInput ?? s.configInput),
+            ...(confinementKey(s.confinement) === 'open'
+                ? (liveInput ?? s.configInput)
+                : s.configInput),
             profile: 'compact',
         } as const
         const h = await ensureOpencodeServer(
             s.bin,
             configEnv(input),
             'compact',
+            s.confinement,
         ).catch(() => null)
         return h?.version === 2 ? h : null
     }
@@ -2172,6 +2268,7 @@ function refuseTurn(
     code: 'error' | 'visibility-refused' = 'error',
 ): void {
     s.turnActive = true
+    s.aborting = false
     emit(s, {
         type: 'error',
         code,
@@ -2188,9 +2285,21 @@ function refuseTurn(
     if (next) void runTurn(s, next.text, next.images)
 }
 
+/** End a turn the user stopped before anything was sent: a not-error result, one `done`, and the
+ *  next queued message runs. The stop flag is spent. */
+function endStoppedTurn(s: OpencodeSession): void {
+    s.aborting = false
+    emit(s, { type: 'result', isError: false, numTurns: 1, costUsd: null })
+    emit(s, { type: 'done' })
+    s.turnActive = false
+    s.lastActivityAt = Date.now()
+    const next = s.queue.shift()
+    if (next) void runTurn(s, next.text, next.images)
+}
+
 /** Spawn one `opencode run --format json` for this turn and stream its events as ChatFrames (RUN
- *  mode — the fallback path for an opencode too old to `serve`, OR the forced path for a vault the
- *  visibility gate restricts — see this file's top-of-file VISIBILITY GATE note). */
+ *  mode — the fallback path for an opencode that cannot `serve`; a vault that hides files gets its own
+ *  confined `serve` first — see this file's top-of-file VISIBILITY GATE note). */
 async function runTurnLegacy(
     s: OpencodeSession,
     text: string,
@@ -2205,34 +2314,17 @@ async function runTurnLegacy(
     // explicit respawn — see docs/vault/visibility.md's "Mid-session change" table). This also covers
     // a session whose MODE was locked to "run" for an unrelated reason (an old opencode with no
     // `serve` support) at a point when the vault had nothing restricted yet.
-    const legacyLookup = await denyEntriesOrReason(s.cwd)
-    if (!legacyLookup.ok)
-        return refuseTurn(
-            s,
-            undeterminedRefusal(legacyLookup.reason),
-            'visibility-refused',
-        )
-    const denyEntries = legacyLookup.entries
-    let profilePath: string | null = null
-    if (denyEntries.length > 0) {
-        const availability = checkSandboxWrapperAvailability({
-            selfSandboxes: can('opencode', 'selfSandboxes'),
-        })
-        if (!availability.available) {
-            return refuseTurn(
-                s,
-                opencodePreconditionRefusal(
-                    denyEntries,
-                    describeSandboxWrapperUnavailable(availability.reason),
-                ),
-                'visibility-refused',
-            )
-        }
-        profilePath = await materializeSandboxProfile(
-            s.cwd,
-            buildSandboxDenyPaths(denyEntries, s.cwd),
-        )
-    }
+    const confinement = await resolveConfinement(
+        'opencode',
+        s.cwd,
+        s.bin,
+        opencodeSpawnEnv(s.cwd, s.spawnEnv),
+    )
+    // A chat closed while the check ran has nobody to report to, and sends nothing.
+    if (sessions.get(s.id) !== s) return
+    if (confinement.kind === 'refused')
+        return refuseTurn(s, confinement.message, 'visibility-refused')
+    s.confinement = confinement
 
     // opencode's local sqlite rejects concurrent openers at cold start ("database is locked" —
     // observed live when a session-open discovery fetch and the first turn's run spawned together).
@@ -2260,6 +2352,15 @@ async function runTurnLegacy(
     s.tier = chooseTier(s, model, { head: [], brain: '', recall: '' }, text)
     const compact = tierProfile(s.tier) === 'compact'
     const major = await opencodeMajor(s.bin)
+    if (sessions.get(s.id) !== s) return
+    // A wrapped `run` of an opencode 2 needs `--standalone` to keep its tools inside the wrapper;
+    // without a known version that cannot be told, so nothing is sent.
+    if (confinement.kind === 'wrapped' && major === null)
+        return refuseTurn(
+            s,
+            "Bismuth couldn't tell which opencode is installed, so nothing was sent.",
+            'visibility-refused',
+        )
     // opencode 2 shell-quotes a message argument that contains whitespace before sending it, so the
     // model would read `"fix the bug"` with literal quotes; stdin reaches it verbatim.
     const viaStdin = usesBackgroundService(major) && !slash
@@ -2286,14 +2387,14 @@ async function runTurnLegacy(
             'This opencode version cannot run a command from a chat turn.',
             'error',
         )
+    // Stop pressed during the awaits above: the turn ends before the process starts.
+    if (s.aborting) return endStoppedTurn(s)
     let proc: ReturnType<typeof Bun.spawn>
     try {
         // Inside the try: it refuses a message a Windows shim cannot be handed safely.
         const started = agentSpawn(s.bin, cliArgs)
-        // Wrapped only when `profilePath` is non-null (something restricted AND the OS wrapper is
-        // available — see above); an unrestricted vault's argv is byte-identical to before this gate
-        // existed, never paying sandbox-exec's overhead.
-        const wrappedArgs = wrapArgv(started.cmd, profilePath)
+        // Wrapped only when the vault hides something; an open vault's argv is unchanged.
+        const wrappedArgs = confineArgv(started.cmd, confinement)
         proc = Bun.spawn(wrappedArgs, {
             ...started.options,
             cwd: s.cwd,
@@ -2308,8 +2409,14 @@ async function runTurnLegacy(
             ),
         })
     } catch (e) {
-        s.turnActive = false
         emit(s, { type: 'error', code: 'spawn', message: (e as Error).message })
+        emit(s, { type: 'result', isError: true, numTurns: 1, costUsd: null })
+        emit(s, { type: 'done' })
+        s.aborting = false
+        s.turnActive = false
+        s.lastActivityAt = Date.now()
+        const next = s.queue.shift()
+        if (next) void runTurn(s, next.text, next.images)
         return
     }
     s.proc = proc
@@ -2409,17 +2516,21 @@ async function runTurnLegacy(
     // `sandbox_apply` failing (exit 71) means the OS gate never actually engaged for this turn —
     // ALWAYS a refusal to surface plainly, never an ordinary CLI failure to fold into the generic
     // stderr-tail message below (agentBackends/sandboxWrapper.ts's isSandboxApplyFailure/P4). Only
-    // meaningful when this turn WAS wrapped (profilePath !== null) — an unwrapped turn exiting 71 for
-    // some unrelated reason (opencode's own use of that code, however unlikely) gets the normal path.
+    // meaningful when this turn WAS wrapped.
     const sandboxApplyFailed =
-        profilePath !== null && isSandboxApplyFailure(exitCode)
+        confinement.kind === 'wrapped' && isSandboxApplyFailure(exitCode)
     const failed = (exitCode !== 0 && !wasAborting) || sandboxApplyFailed
     if (failed && !sawErrorFrame) {
         const message = sandboxApplyFailed
-            ? 'The OS sandbox could not be applied to this turn (exit 71) — refusing rather than running it unprotected.'
+            ? 'This vault hides files from AI sessions, and macOS could not start the sandbox that keeps opencode away from them, so opencode was not started.'
             : stderr.trim().split('\n').slice(-3).join('\n').trim() ||
               `opencode exited with code ${exitCode}`
-        emit(s, { type: 'error', code: 'error', message })
+        emit(
+            s,
+            sandboxApplyFailed
+                ? { type: 'error', code: 'visibility-refused', binary: 'opencode', message }
+                : { type: 'error', code: 'error', message },
+        )
     }
     // A run that streamed an error event still EXITS 0 (verified live: an API 401 → error event,
     // exit code 0) — the result must report the failure either way or the footer shows a clean turn.
@@ -2454,57 +2565,111 @@ async function runTurnLegacy(
  *  error rather than silently spawning a run-mode subprocess mid-session (the two modes have
  *  different opencode session-id semantics; switching underneath a live chat would be surprising).
  *
- *  A SERVER-mode session can never be retrofitted with the OS wrapper (this file's top-of-file
- *  VISIBILITY GATE note, P3: the shared `serve` process multiplexes every vault this core hosts, so
- *  a profile scoped to ONE vault can't be applied to it). If this vault has since restricted a note
- *  (it had nothing restricted when the session was created — see getOrCreateSession), the turn is
- *  refused outright rather than answered unprotected; closing the chat and reopening it re-runs the
- *  gate at session-creation time and correctly lands on the wrapped run path. */
+ *  The vault's confinement is resolved again here, so a note hidden or shown since the last turn
+ *  moves the turn onto the server that enforces the new set. */
 async function runTurn(
     s: OpencodeSession,
     text: string,
     images?: ChatImage[],
 ): Promise<void> {
     recordUserMessage(s, text, images)
-    if (s.modelPick) await s.modelPick
+    // The turn is active from here: the awaits below (the model pick, the hidden-set check, a server
+    // start) can take seconds, and a message sent or a Stop pressed in that time must find a turn.
+    s.turnActive = true
+    s.lastActivityAt = Date.now()
+    while (s.pendingPick) await s.pendingPick
     if (s.mode === 'run') return runTurnLegacy(s, text)
 
-    const lookup = await denyEntriesOrReason(s.cwd)
-    if (!lookup.ok)
-        return refuseTurn(
-            s,
-            undeterminedRefusal(lookup.reason),
-            'visibility-refused',
-        )
-    const denyEntries = lookup.entries
-    if (denyEntries.length > 0) {
-        return refuseTurn(
-            s,
-            opencodePreconditionRefusal(
-                denyEntries,
-                "this chat already started on opencode's shared server mode, which can't enforce that — close this chat and start a new one",
-            ),
-            'visibility-refused',
-        )
-    }
+    // The hidden set is read again every turn: a file hidden or shown since the last one is a new
+    // confinement key, so the turn goes to (and, if need be, starts) the server enforcing it.
+    const confinement = await resolveConfinement(
+        'opencode',
+        s.cwd,
+        s.bin,
+        serverConfinementEnv(configEnv(s.configInput)),
+    )
+    if (sessions.get(s.id) !== s) return
+    if (confinement.kind === 'refused')
+        return refuseTurn(s, confinement.message, 'visibility-refused')
+    // Work the old server still runs for this session (a background subagent) would otherwise go
+    // on under the old hidden set, able to read what the new one hides.
+    if (confinementKey(confinement) !== confinementKey(s.confinement))
+        await stopWorkOnOldServer(s)
+    if (sessions.get(s.id) !== s) return
+    s.confinement = confinement
 
     const server = await ensureOpencodeServer(
         s.bin,
         undefined,
         'default',
+        confinement,
+        configEnv(s.configInput),
     ).catch(() => null)
+    if (sessions.get(s.id) !== s) return
     if (!server) return refuseTurn(s, 'Lost connection to the opencode server.')
+    // Stop pressed while the server was starting: the turn ends before anything is sent.
+    if (s.aborting) return endStoppedTurn(s)
     return server.version === 2
         ? runTurnServerV2(s, text, images, server)
         : runTurnServer(s, text, images, server)
 }
 
-/** Queue-or-run gate shared by sendMessage's two call sites (existing session / freshly created). */
+/** Interrupt this session and its background subagents on the server of its previous hidden set (both
+ *  profiles), and mark their rows failed. A slot that is gone has nothing left to stop. */
+export async function stopWorkOnOldServer(
+    s: Pick<
+        OpencodeSession,
+        | 'sessionId'
+        | 'bgSubagents'
+        | 'followUpOff'
+        | 'confinement'
+        | 'cwd'
+        | 'reportDue'
+        | 'sink'
+        | 'log'
+        | 'buffer'
+        | 'detached'
+        | 'turnActive'
+    >,
+): Promise<void> {
+    const ids = [s.sessionId, ...s.bgSubagents.keys()].filter(
+        (id): id is string => !!id,
+    )
+    s.followUpOff?.()
+    s.followUpOff = null
+    for (const profile of ['default', 'compact'] as const) {
+        const old = await liveOpencodeServer(profile, s.confinement)
+        if (!old) continue
+        await Promise.all(
+            ids.map(id =>
+                (old.version === 2
+                    ? old.client.interrupt(id)
+                    : old.client.session.abort({
+                          path: { id },
+                          query: { directory: s.cwd },
+                      })
+                ).catch(() => {}),
+            ),
+        )
+    }
+    for (const row of s.bgSubagents.values())
+        emit(s, { type: 'subagent', ...row, status: 'failed' })
+    s.bgSubagents.clear()
+    s.reportDue = false
+}
+
+/** Queue-or-run gate: a message waits while the session opens and while a turn runs. */
 function dispatchTurn(
     s: OpencodeSession,
     text: string,
     images?: ChatImage[],
 ): void {
+    // How the session runs is not settled yet: runOpening comes back here with what waited.
+    if (s.opening) {
+        s.turnActive = true
+        s.queue.push({ text, images })
+        return
+    }
     if (images?.length && s.mode !== 'server') {
         emit(s, {
             type: 'error',
@@ -2531,48 +2696,34 @@ export function sendMessage(
     images?: ChatImage[],
     memoryDir?: string,
 ): void {
-    const existing = sessions.get(chatId)
-    if (!existing) {
-        // PRE-EXISTING GAP, out of scope here: getOrCreateSession is async, so the session isn't
-        // registered in `sessions` until this await resolves. A WS close landing in that window finds
-        // no session yet (detachSink no-ops) and, once creation DOES complete, the now-dead sink is
-        // never detached and no grace-close timer is ever armed for it — an attached session with
-        // nowhere to send frames and no teardown scheduled. Not reachable via the identity-guard work in
-        // this file (that guards an EXISTING session's re-detach, not a session that doesn't exist yet);
-        // would need its own fix (e.g. a placeholder session registered before the await).
-        void (async () => {
-            const created = await getOrCreateSession(
-                chatId,
-                cwd,
-                sink,
-                undefined,
-                memoryDir,
-            )
-            if (!created) return // no-opencode/spawn error already pushed
-            dispatchTurn(created, text, images)
-        })()
-        return
-    }
-    reattachSessionSink(existing, sink)
-    existing.cwd = cwd
-    dispatchTurn(existing, text, images)
+    const s =
+        sessions.get(chatId) ??
+        startSession(chatId, cwd, sink, undefined, memoryDir)
+    if (!s) return // the no-opencode error is already sent
+    reattachSessionSink(s, sink)
+    s.cwd = cwd
+    dispatchTurn(s, text, images)
 }
 
 /** Eagerly open a session (chat WS `open`) so the header's manifest + models land before the
- *  first message — the opencode twin of chat.ts openSession. */
+ *  first message — the opencode twin of chat.ts openSession. An open that finds the chat still
+ *  opening joins it, and the frames go to the newer sink. */
 export function openSession(
     chatId: string,
     cwd: string,
     sink: ChatSink,
     memoryDir?: string,
 ): void {
-    if (sessions.has(chatId)) return
-    void getOrCreateSession(chatId, cwd, sink, undefined, memoryDir)
+    const s = sessions.get(chatId)
+    if (!s) startSession(chatId, cwd, sink, undefined, memoryDir)
+    else if (s.opening) reattachSessionSink(s, sink)
 }
 
 /** Bind this chat to an EXISTING opencode session (ses_…): the next turn continues it with full
  *  context. History replay is served separately over HTTP (sessionHistoryFrames below), mirroring
- *  the Claude resume flow. */
+ *  the Claude resume flow. A reconnect repeats the resume of the conversation being opened, so that
+ *  one joins it; any other resume is the user moving the chat to another conversation, so it closes
+ *  what the chat had, a session still opening and its waiting messages included. */
 export function resumeSession(
     chatId: string,
     sessionId: string,
@@ -2580,8 +2731,11 @@ export function resumeSession(
     sink: ChatSink,
     memoryDir?: string,
 ): void {
-    if (sessions.has(chatId)) closeChat(chatId)
-    void getOrCreateSession(chatId, cwd, sink, sessionId, memoryDir)
+    const s = sessions.get(chatId)
+    if (s?.opening && s.sessionId === sessionId)
+        return reattachSessionSink(s, sink)
+    if (s) closeChat(chatId)
+    startSession(chatId, cwd, sink, sessionId, memoryDir)
 }
 
 /** Replay a past opencode session as ChatFrames. Prefers the shared server's typed
@@ -2595,7 +2749,7 @@ export async function sessionHistoryFrames(
 ): Promise<ChatFrame[]> {
     const bin = whichBinary('opencode')
     if (!bin || !/^[\w-]+$/.test(sessionId)) return []
-    const server = await ensureOpencodeServer(bin).catch(() => null)
+    const server = await opencodeServerForVault(bin, cwd)
     if (server?.version === 2) {
         try {
             return translateOpencodeSessionMessages(
@@ -2616,13 +2770,16 @@ export async function sessionHistoryFrames(
         }
     }
     try {
+        const confinement = await resolveConfinement('opencode', cwd, bin, opencodeSpawnEnv(cwd))
+        if (confinement.kind === 'refused') return []
         const argv = opencodeCliArgs(await opencodeMajor(bin), [
             'export',
             sessionId,
         ])
         if (!argv) return []
-        const proc = Bun.spawn(agentSpawn(bin, argv).cmd, {
-            ...agentSpawn(bin, argv).options,
+        const started = agentSpawn(bin, argv)
+        const proc = Bun.spawn(confineArgv(started.cmd, confinement), {
+            ...started.options,
             cwd,
             stdout: 'pipe',
             stderr: 'ignore',
@@ -2643,8 +2800,24 @@ export async function sessionHistoryFrames(
 export function abortTurn(chatId: string): void {
     const s = sessions.get(chatId)
     if (!s) return
+    if (s.opening) {
+        // The turn is a message waiting for the session: it ends here, and the opening goes on.
+        const waiting = s.queue[0]
+        if (!waiting) return
+        s.queue = []
+        recordUserMessage(s, waiting.text, waiting.images)
+        return endStoppedTurn(s)
+    }
     if (s.mode === 'run') {
-        if (!s.proc) return
+        if (!s.proc) {
+            // No process yet (the check or the version lookup is still running): the turn stops
+            // before it spawns.
+            if (s.turnActive) {
+                s.aborting = true
+                s.queue = []
+            }
+            return
+        }
         s.aborting = true
         s.queue = []
         try {
@@ -2660,7 +2833,12 @@ export function abortTurn(chatId: string): void {
     // A card left open by the stopped turn must not hold the next turn's silence timer.
     s.pendingPermissions.clear()
     s.prompts?.clear()
-    void ensureOpencodeServer(s.bin, undefined, s.turnProfile ?? 'default')
+    void ensureOpencodeServer(
+        s.bin,
+        undefined,
+        s.turnProfile ?? 'default',
+        s.confinement,
+    )
         .then(async server => {
             if (server?.version === 2)
                 await server.client.interrupt(s.sessionId as string)
@@ -2724,7 +2902,7 @@ export function opencodeAutoPermission(
 
 /** The chat's permission mode for future asks; an unknown mode is ignored. */
 export function setPermissionMode(chatId: string, mode: string): void {
-    const s = sessions.get(chatId)
+    const s = sessionForPick(chatId, 'mode', () => setPermissionMode(chatId, mode))
     if (!s || !PERMISSION_MODES.has(mode)) return
     s.permissionMode = mode === 'default' ? undefined : mode
     emit(s, manifestFrame(s))
@@ -2750,7 +2928,12 @@ function sendPermissionReply(
     id: string,
     response: 'once' | 'always' | 'reject',
 ): void {
-    void ensureOpencodeServer(s.bin, undefined, s.turnProfile ?? 'default')
+    void ensureOpencodeServer(
+        s.bin,
+        undefined,
+        s.turnProfile ?? 'default',
+        s.confinement,
+    )
         .then(async server => {
             if (server?.version === 2)
                 await server.client.replyPermission(
@@ -2779,18 +2962,36 @@ function sendPermissionReply(
  *  and a level the turn's model does not list is left out (opencodeV2TurnModel), so a stale or
  *  foreign value never reaches opencode. */
 export function setEffort(chatId: string, effort: string): void {
-    const s = sessions.get(chatId)
+    const s = sessionForPick(chatId, 'effort', () => setEffort(chatId, effort))
     if (!s) return
     s.effort = /^[\w-]{1,32}$/.test(effort) ? effort : undefined
+}
+
+/** Run `apply` once the model and agent lists are known: now, or when the fetch in flight settles, after
+ *  a pick that already waits. */
+function whenListed(s: OpencodeSession, apply: () => void): void {
+    const loading = refreshInFlight ?? (openInfoPending ? openInfoInFlight : null)
+    if (!loading && !s.pendingPick) return apply()
+    const before = s.pendingPick
+    const pick = Promise.resolve(loading)
+        .catch(() => {})
+        .then(() => (openInfoPending ? openInfoInFlight : null))
+        .catch(() => {})
+        .then(() => before)
+        .then(() => {
+            if (s.pendingPick === pick) s.pendingPick = undefined
+            if (sessions.get(s.id) === s) apply()
+        })
+    s.pendingPick = pick
 }
 
 /** Select the chat's model. A pick the chat cannot run (an id the model list lacks, or a cloud id
  *  while the local model pins the chat) is refused with a `model-refused` frame naming the model the
  *  session keeps. A pick that arrives while the model list is still loading waits for it. */
 export function setModel(chatId: string, model: string): void {
-    const s = sessions.get(chatId)
+    const s = sessionForPick(chatId, 'model', () => setModel(chatId, model))
     if (!s) return
-    const apply = () => {
+    whenListed(s, () => {
         const listed = modelsCache ?? []
         const known =
             model === ZEN_FREE_ROTATE_ID ||
@@ -2798,19 +2999,6 @@ export function setModel(chatId: string, model: string): void {
             listed.some(m => m.value === model)
         if (known && acceptsModelPick(s.localEnv, model)) s.model = model
         else emit(s, { type: 'model-refused', model, current: s.model ?? '' })
-    }
-    const loading = refreshInFlight ?? (openInfoPending ? openInfoInFlight : null)
-    if (!loading) return apply()
-    const pick = loading
-        .catch(() => {})
-        .then(() => (openInfoPending ? openInfoInFlight : null))
-        .catch(() => {})
-        .then(() => {
-            if (sessions.get(chatId) === s) apply()
-        })
-    s.modelPick = pick
-    void pick.finally(() => {
-        if (s.modelPick === pick) s.modelPick = undefined
     })
 }
 
@@ -2818,11 +3006,16 @@ export function setModel(chatId: string, model: string): void {
  *  does not list as a primary is ignored; the session switches before its next turn, and only when
  *  the agent changed. */
 export function setAgent(chatId: string, agent: string): void {
-    const s = sessions.get(chatId)
+    const s = sessionForPick(chatId, 'agent', () => setAgent(chatId, agent))
     if (!s || !/^[\w.:-]{1,64}$/.test(agent)) return
-    if (s.mode === 'server' && !agentsCache?.some(a => a.value === agent))
-        return
-    s.agent = agent
+    const listed = () =>
+        s.mode !== 'server' || !!agentsCache?.some(a => a.value === agent)
+    // The agents are known before the models, and a pick of one needs no more than that.
+    if (listed() && !s.pendingPick) s.agent = agent
+    else
+        whenListed(s, () => {
+            if (listed()) s.agent = agent
+        })
 }
 
 /** Whether `setModel` takes `model`. The id is `provider/model`, and the model part may itself hold
@@ -2839,6 +3032,7 @@ export function acceptsModelPick(
 }
 
 export function closeChat(chatId: string): void {
+    earlyPicks.delete(chatId)
     const s = sessions.get(chatId)
     if (!s) return
     sessions.delete(chatId)
@@ -2859,8 +3053,9 @@ export function closeChat(chatId: string): void {
     // Server-mode sessions have no local process to kill — the shared server outlives every chat.
     // A closed chat keeps its opencode session so it stays resumable (opencode export /
     // GET /session/{id}/message both still work after this call) — except a private
-    // conversation, which is erased from opencode's store (setPrivate).
-    if (s.private) void erasePrivateSession(s, proc)
+    // conversation, which is erased from opencode's store (setPrivate). One still opening is undone
+    // by runOpening, once it knows what it made.
+    if (s.private && !s.opening) void erasePrivateSession(s, proc)
 }
 
 /** The chat's private toggle: when on at close, the session is erased from opencode's store. */
@@ -2873,10 +3068,12 @@ export function setPrivate(chatId: string, on: boolean): void {
  *  else `opencode session delete`. A run-mode child is awaited first so it cannot write after the
  *  delete. Best-effort and silent, like every teardown step. */
 export async function erasePrivateSession(
-    s: Pick<OpencodeSession, 'sessionId' | 'mode' | 'bin' | 'cwd'>,
+    s: Pick<OpencodeSession, 'sessionId' | 'mode' | 'bin' | 'cwd'> &
+        Partial<Pick<OpencodeSession, 'confinement' | 'configInput'>>,
     proc: { exited: Promise<unknown> } | null,
     deps: {
         server?: () => Promise<
+            | OpencodeServerHandle
             | {
                   version?: 1
                   client: {
@@ -2897,7 +3094,15 @@ export async function erasePrivateSession(
     if (!id) return
     if (s.mode === 'server') {
         const server = await (
-            deps.server ?? (() => ensureOpencodeServer(s.bin))
+            deps.server ??
+            (() =>
+                ensureOpencodeServer(
+                    s.bin,
+                    undefined,
+                    'default',
+                    s.confinement,
+                    s.configInput ? configEnv(s.configInput) : undefined,
+                ))
         )().catch(() => null)
         if (server) {
             try {
@@ -2963,6 +3168,7 @@ process.on('exit', shutdownAll)
 export function resetOpencode(): void {
     for (const id of Array.from(sessions.keys())) closeChat(id)
     sessions.clear()
+    earlyPicks.clear()
     stopAllOpencodeServers()
     dropOpenInfo()
     commandsCache = null

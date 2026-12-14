@@ -1,9 +1,9 @@
 // core/test/visibility.test.ts
 import { test, expect, describe } from 'bun:test'
-import { join, basename } from 'node:path'
-import { tmpdir } from 'node:os'
+import { join, basename, dirname } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
 import { realpath } from 'node:fs/promises'
-import { symlinkSync, chmodSync, appendFileSync, rmSync } from 'node:fs'
+import { symlinkSync, chmodSync, appendFileSync, rmSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import {
     resolveVisibility,
     resolveFolderVisibility,
@@ -19,6 +19,7 @@ import {
     isDeniedPath,
     MAX_WALK_ENTRIES,
     sandboxDenyRead,
+    gitHistoryPaths,
     sandboxFailIfUnavailable,
     buildSandboxDenyPaths,
 } from '../src/visibility'
@@ -29,7 +30,11 @@ import { readFolderVisibilityResult } from '../src/folderVisibility'
 import { readNote } from '../src/files'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
 import { gateCliArgs } from '../src/visibilityCliGate'
-import { makeVault } from './helpers'
+import { makeVault, tempDir } from './helpers'
+import {
+    readVaultSettingsDoc,
+    VaultSettingsParseError,
+} from '../../memory/src/vaultSettings'
 
 // --- resolveVisibility (files) ---
 
@@ -292,26 +297,292 @@ test('sandboxFailIfUnavailable: false when nothing is restricted — an unrestri
 // owner-token file cannot be covered on one path and missed on another; see its doc comment for
 // why that file defeats every other layer at once.
 describe('buildSandboxDenyPaths', () => {
-    test('non-empty entries: restricted files + .git + the owner-token run record, all present', () => {
+    test('non-empty entries: restricted files + .git + the owner-token run records, all present', () => {
         const entries: DenyEntry[] = [
             { rel: 'secret.md', abs: '/vault/secret.md' },
         ]
         const out = buildSandboxDenyPaths(entries, '/vault')
         expect(out).toContain('/vault/secret.md')
         expect(out).toContain(join('/vault', '.git'))
-        expect(out).toContain(ownerTokenDenyPath('/vault'))
+        expect(out).toContain(ownerTokenDenyPath())
     })
 
     test('empty entries -> empty result: an unrestricted vault spawns with no sandbox at all, so there is no profile for a token deny to ride in on and nothing for it to protect', () => {
         expect(buildSandboxDenyPaths([], '/vault')).toEqual([])
     })
 
-    test("the token path is the run record's, not a second spelling of it", () => {
+    test('the folder of the run records is held, so every vault is, with or without a record yet', () => {
         const out = buildSandboxDenyPaths(
             [{ rel: 's.md', abs: '/vault/s.md' }],
             '/vault',
         )
-        expect(out).toContain(runRecordPath('/vault'))
+        for (const v of ['/vault', '/another']) expect(out).toContain(dirname(runRecordPath(v)))
+    })
+})
+
+// The history of a hidden note is where git keeps it, which is not always `<vault>/.git`.
+describe('sandboxDenyRead: git history above the vault', () => {
+    const note = (vault: string): DenyEntry[] => [{ rel: 'P/s.md', abs: join(vault, 'P/s.md') }]
+    const dir = (...parts: string[]) => {
+        const p = join(...parts)
+        mkdirSync(p, { recursive: true })
+        return p
+    }
+
+    test('a vault inside a bigger repository holds that repository\'s .git, and the vault\'s own even when absent', () => {
+        const repo = realpathSync(tempDir('git-above-'))
+        dir(repo, '.git')
+        const vault = dir(repo, 'notes')
+        const out = sandboxDenyRead(note(vault), vault)
+        expect(out).toContain(join(repo, '.git'))
+        expect(out).toContain(join(vault, '.git'))
+    })
+
+    test('a folder above the vault that is not a repository adds nothing', () => {
+        const root = realpathSync(tempDir('git-none-'))
+        const vault = dir(root, 'a', 'notes')
+        const gits = sandboxDenyRead(note(vault), vault).filter(p => p.endsWith('/.git'))
+        expect(gits).not.toContain(join(root, '.git'))
+        expect(gits).not.toContain(join(root, 'a', '.git'))
+        expect(gits).toContain(join(vault, '.git'))
+    })
+
+    test('a .git file is followed to its folder and to the shared one (relative and absolute)', () => {
+        const base = realpathSync(tempDir('git-worktree-'))
+        const main = dir(base, 'main')
+        const shared = dir(main, '.git')
+        const wt = dir(shared, 'worktrees', 'w1')
+        writeFileSync(join(wt, 'commondir'), '../..\n')
+        const vault = dir(base, 'wt')
+        writeFileSync(join(vault, '.git'), `gitdir: ${wt}\n`)
+        const out = sandboxDenyRead(note(vault), vault)
+        expect(out).toEqual(expect.arrayContaining([join(vault, '.git'), wt, shared]))
+
+        // The same with a relative gitdir.
+        const vault2 = dir(base, 'wt2')
+        writeFileSync(join(vault2, '.git'), 'gitdir: ../main/.git/worktrees/w1\n')
+        expect(sandboxDenyRead(note(vault2), vault2)).toEqual(expect.arrayContaining([wt, shared]))
+    })
+
+    test('a submodule holds its modules folder and the parent repository above it', () => {
+        const base = realpathSync(tempDir('git-sub-'))
+        const parent = dir(base, 'super')
+        const modules = dir(parent, '.git', 'modules', 'notes')
+        const vault = dir(parent, 'notes')
+        writeFileSync(join(vault, '.git'), 'gitdir: ../.git/modules/notes\n')
+        const out = sandboxDenyRead(note(vault), vault)
+        expect(out).toEqual(expect.arrayContaining([modules, join(parent, '.git')]))
+    })
+
+    test('a path reached through a symlink is held in both spellings', () => {
+        const base = realpathSync(tempDir('git-link-'))
+        const repo = dir(base, 'real')
+        dir(repo, '.git')
+        const vault = dir(repo, 'notes')
+        symlinkSync(repo, join(base, 'link'))
+        const out = sandboxDenyRead(note(join(base, 'link', 'notes')), join(base, 'link', 'notes'))
+        expect(out).toEqual(expect.arrayContaining([join(repo, '.git'), join(base, 'link', '.git')]))
+        expect(out).toContain(join(vault, '.git'))
+    })
+
+    test('never throws: a garbled, huge or dangling .git file is held as it is', () => {
+        const base = realpathSync(tempDir('git-bad-'))
+        const a = dir(base, 'a')
+        writeFileSync(join(a, '.git'), 'not a pointer')
+        const b = dir(base, 'b')
+        writeFileSync(join(b, '.git'), `gitdir: ${'x'.repeat(10_000)}`)
+        const c = dir(base, 'c')
+        writeFileSync(join(c, '.git'), 'gitdir: /no/such/place\n')
+        for (const v of [a, b, c]) {
+            expect(sandboxDenyRead(note(v), v)).toContain(join(v, '.git'))
+        }
+        expect(gitHistoryPaths(join(base, 'missing', 'vault'))).toContain(join(base, 'missing', 'vault', '.git'))
+    })
+
+    test('a repository nested in the vault is held when it holds a hidden file, and one that holds none is not', () => {
+        const vault = realpathSync(tempDir('git-nested-'))
+        const secret = dir(vault, 'Proj')
+        dir(secret, '.git')
+        dir(vault, 'Proj', 'deep', 'er')
+        dir(vault, 'Clean', '.git')
+        const entries: DenyEntry[] = [
+            { rel: 'Proj/deep/er/s.md', abs: join(vault, 'Proj/deep/er/s.md') },
+            { rel: 'top.md', abs: join(vault, 'top.md') },
+        ]
+        const out = sandboxDenyRead(entries, vault)
+        expect(out).toContain(join(vault, 'Proj', '.git'))
+        expect(out).not.toContain(join(vault, 'Clean', '.git'))
+    })
+
+    test('a hidden file reached through a symlinked folder holds the repository in both spellings', () => {
+        const base = realpathSync(tempDir('git-nested-link-'))
+        const vault = dir(base, 'v')
+        const real = dir(base, 'elsewhere')
+        dir(real, '.git')
+        symlinkSync(real, join(vault, 'Proj'))
+        const entries: DenyEntry[] = [
+            { rel: 'Proj/s.md', abs: join(real, 's.md'), aliases: [join(vault, 'Proj/s.md')] },
+        ]
+        expect(sandboxDenyRead(entries, vault)).toContain(join(real, '.git'))
+    })
+
+    /** An object store with one pack in it, in a folder no name gives away. */
+    const packed = (...parts: string[]) => {
+        const store = join(...parts)
+        dir(store, 'info')
+        writeFileSync(join(dir(store, 'pack'), 'pack-1.pack'), 'PACK')
+        return store
+    }
+    const borrow = (store: string, ...from: string[]) =>
+        writeFileSync(join(dir(store, 'info'), 'alternates'), `${from.join('\n')}\n`)
+    /** A git folder in a folder no name gives away. */
+    const gitDir = (...parts: string[]) => {
+        const g = dir(...parts)
+        writeFileSync(join(g, 'HEAD'), 'ref: refs/heads/main\n')
+        packed(g, 'objects')
+        dir(g, 'refs')
+        return g
+    }
+
+    test('a repository that borrows objects holds every store it borrows from, however long the list', () => {
+        const base = realpathSync(tempDir('git-alt-'))
+        const stores = Array.from({ length: 20 }, (_, i) => packed(base, `s${i}`))
+        const quoted = packed(base, 'caf\u00e9 "q"')
+        const vault = dir(base, 'v')
+        const own = dir(vault, '.git', 'objects')
+        borrow(own, '# a note', '/no/such/store', base, ...stores.slice(0, 19), `../../../s19`, `"${base}/caf\\303\\251 \\"q\\""`)
+        const out = sandboxDenyRead(note(vault), vault)
+        expect(out).toEqual(expect.arrayContaining([...stores, quoted]))
+        expect(out).not.toContain('/no/such/store')
+        expect(out).not.toContain(base)
+    })
+
+    test('borrowed stores are followed as far as git follows them, and a loop ends', () => {
+        const base = realpathSync(tempDir('git-chain-'))
+        const stores = Array.from({ length: 8 }, (_, i) => packed(base, `s${i}`))
+        stores.slice(1).forEach((s, i) => borrow(stores[i]!, s))
+        const vault = dir(base, 'v')
+        borrow(dir(vault, '.git', 'objects'), stores[0]!)
+        const out = sandboxDenyRead(note(vault), vault)
+        // The repository's own list is the first of the six that git reads.
+        expect(out.filter(p => stores.includes(p))).toEqual(stores.slice(0, 6))
+        borrow(stores[2]!, stores[0]!, join(vault, '.git', 'objects'))
+        expect(sandboxDenyRead(note(vault), vault)).toEqual(expect.arrayContaining(stores.slice(0, 3)))
+    })
+
+    test('a pointer to anything but a git folder adds nothing', () => {
+        const base = realpathSync(tempDir('git-odd-'))
+        const vault = dir(base, 'v')
+        dir(vault, 'P')
+        dir(vault, 'Notes')
+        writeFileSync(join(vault, 'a.md'), 'x')
+        symlinkSync(vault, join(base, 'again'))
+        const plain = sandboxDenyRead(note(vault), vault)
+        const odd = ['..', '../', '.', '/', base, vault, join(base, 'again'), '../Notes', '../a.md', '/usr', '/bin', '/usr/bin', '/bin/sh', '/dev', homedir()]
+        for (const target of odd)
+            for (const commondir of [false, true]) {
+                const g = gitDir(base, 'g', String(commondir))
+                if (commondir) writeFileSync(join(g, 'commondir'), target)
+                writeFileSync(join(vault, 'P', '.git'), `gitdir: ${commondir ? g : target}\n`)
+                const added = sandboxDenyRead(note(vault), vault).filter(p => !plain.includes(p))
+                expect(added, `${target} ${commondir}`).toEqual([join(vault, 'P', '.git'), ...(commondir ? [g] : [])])
+            }
+        for (const target of odd.slice(0, 7)) {
+            rmSync(join(vault, 'P', '.git'))
+            symlinkSync(target, join(vault, 'P', '.git'))
+            expect(sandboxDenyRead(note(vault), vault), target).toEqual(plain)
+        }
+    })
+
+    test('a git folder that the vault is, or is inside, keeps its history held and the vault readable', () => {
+        const base = realpathSync(tempDir('git-around-'))
+        const outer = gitDir(base, 'outer')
+        const vault = gitDir(outer, 'v')
+        dir(vault, 'logs')
+        writeFileSync(join(dir(vault, 'P'), '.git'), 'gitdir: ..\n')
+        writeFileSync(join(vault, 'commondir'), outer)
+        const out = sandboxDenyRead(note(vault), vault)
+        expect(out).toEqual(expect.arrayContaining([join(vault, 'objects'), join(outer, 'objects')]))
+        // `logs` is a folder of notes here, not git's.
+        for (const p of [vault, outer, base, '/', join(vault, 'logs')]) expect(out).not.toContain(p)
+    })
+
+    test('a git folder with other things beside it has its history held and the rest left alone', () => {
+        const base = realpathSync(tempDir('git-mixed-'))
+        const vault = dir(base, 'v')
+        const mixed = gitDir(vault, 'Notes')
+        writeFileSync(join(mixed, 'a.md'), 'x')
+        writeFileSync(join(dir(vault, 'P'), '.git'), 'gitdir: ../Notes\n')
+        const out = sandboxDenyRead(note(vault), vault)
+        expect(out).toContain(join(mixed, 'objects'))
+        expect(out).not.toContain(mixed)
+    })
+
+    test('every pointer git accepts is followed to the folder it opens', () => {
+        const base = realpathSync(tempDir('git-forms-'))
+        const store = gitDir(base, 'elsewhere', 'store')
+        const vault = dir(base, 'v')
+        const dot = join(dir(vault, 'P'), '.git')
+        dir(base, 'elsewhere', 'in')
+        symlinkSync(join(base, 'elsewhere', 'in'), join(vault, 'P', 'ln'))
+        for (const text of [`gitdir: ${store}`, `gitdir: ${store}${'\n'.repeat(10_000)}`, `gitdir: ${store}\r\n`, 'gitdir: ln/../store\n']) {
+            writeFileSync(dot, text)
+            expect(sandboxDenyRead(note(vault), vault), text.slice(0, 99)).toContain(store)
+        }
+        const spaced = gitDir(base, 'ends in a space ')
+        writeFileSync(dot, `gitdir: ${spaced}\n`)
+        expect(sandboxDenyRead(note(vault), vault)).toContain(spaced)
+        // A link to a pointer file, and one to a worktree's folder.
+        const shared = gitDir(base, 'shared')
+        const wt = gitDir(base, 'wt')
+        writeFileSync(join(wt, 'commondir'), '../shared\n')
+        writeFileSync(join(base, 'pointer'), `gitdir: ${wt}\n`)
+        for (const to of [wt, join(base, 'pointer')]) {
+            rmSync(dot)
+            symlinkSync(to, dot)
+            expect(sandboxDenyRead(note(vault), vault), to).toEqual(expect.arrayContaining([wt, shared]))
+        }
+    })
+
+    test('objects kept behind a link are held where they are', () => {
+        const base = realpathSync(tempDir('git-objlink-'))
+        const store = packed(base, 'kept')
+        const vault = dir(base, 'v')
+        symlinkSync(store, join(dir(vault, '.git'), 'objects'))
+        expect(sandboxDenyRead(note(vault), vault)).toContain(store)
+        rmSync(join(vault, '.git', 'objects'))
+        dir(vault, '.git', 'objects')
+        symlinkSync(join(store, 'pack'), join(vault, '.git', 'objects', 'pack'))
+        expect(sandboxDenyRead(note(vault), vault)).toContain(join(store, 'pack'))
+    })
+
+    test('a pipe in place of a file git reads does not stop the walk', () => {
+        const base = realpathSync(tempDir('git-pipe-'))
+        const vault = dir(base, 'v')
+        const g = gitDir(base, 'g')
+        writeFileSync(join(vault, '.git'), `gitdir: ${g}\n`)
+        for (const p of [join(g, 'commondir'), join(g, 'objects', 'info', 'alternates')]) Bun.spawnSync(['mkfifo', p])
+        expect(sandboxDenyRead(note(vault), vault)).toContain(g)
+    })
+
+    test('2000 hidden files in many folders cost a bounded number of stats', () => {
+        const vault = realpathSync(tempDir('git-many-'))
+        const entries: DenyEntry[] = []
+        for (let i = 0; i < 2000; i++) {
+            const rel = `d${i % 400}/e${i % 37}/f${i}.md`
+            entries.push({ rel, abs: join(vault, rel) })
+        }
+        const t = performance.now()
+        sandboxDenyRead(entries, vault)
+        expect(performance.now() - t).toBeLessThan(2000)
+    })
+
+    test('a vault that hides only chats holds no git folder', () => {
+        const repo = realpathSync(tempDir('git-chat-'))
+        dir(repo, '.git')
+        const vault = dir(repo, 'notes')
+        const chat: DenyEntry[] = [{ rel: '/x/c.jsonl', abs: '/x/c.jsonl', kind: 'chat' }]
+        expect(sandboxDenyRead(chat, vault)).toEqual(['/x/c.jsonl'])
     })
 })
 
@@ -1062,5 +1333,75 @@ describe('frontmatter longer than 64 KiB', () => {
             'ok.md': '---\ntitle: hi\n---\n# ok\n' + 'x'.repeat(70000),
         })
         expect(await buildDenyPaths(vault, 'daemon')).toEqual([])
+    })
+})
+
+describe('visibilityRefusalMessage wording', () => {
+    test('names the count, says single files cannot be held yet, and offers another agent or unhiding', async () => {
+        const { visibilityRefusalMessage } = await import('../src/visibility')
+        const text = visibilityRefusalMessage('OpenClaw', 3)
+        expect(text).toContain('3 notes')
+        expect(text).toContain('OpenClaw')
+        expect(text).toContain('cannot yet keep')
+        expect(text).toContain('single files')
+        expect(text.toLowerCase()).toContain('another agent')
+        expect(text.toLowerCase()).toContain('unhide')
+        expect(text).not.toContain('switch to Claude Code')
+    })
+})
+
+describe('an unreadable settings file', () => {
+    const asRoot = process.getuid?.() === 0
+
+    test.skipIf(asRoot)(
+        'strict reader throws and readFolderVisibilityResult is not ok',
+        async () => {
+            const vault = makeVault({
+                '.settings': 'folderVisibility:\n    P: hidden\n',
+                'P/secret.md': '# S\n',
+            })
+            const file = join(vault, '.settings')
+            chmodSync(file, 0o000)
+            try {
+                await expect(
+                    readVaultSettingsDoc(vault, { strict: true }),
+                ).rejects.toThrow(VaultSettingsParseError)
+                await expect(
+                    readVaultSettingsDoc(vault, { strict: true }),
+                ).rejects.toThrow('could not be read')
+                expect(await readVaultSettingsDoc(vault)).toBeNull()
+                const res = await readFolderVisibilityResult(vault)
+                expect(res.ok).toBe(false)
+            } finally {
+                chmodSync(file, 0o644)
+            }
+        },
+    )
+
+    test('a vault with no settings still reads as empty', async () => {
+        const vault = makeVault({ 'a.md': '# A\n' })
+        expect(await readVaultSettingsDoc(vault, { strict: true })).toBeNull()
+        const res = await readFolderVisibilityResult(vault)
+        expect(res).toEqual({ ok: true, map: {} })
+    })
+})
+
+describe('a note the walk cannot read', () => {
+    const asRoot = process.getuid?.() === 0
+
+    test.skipIf(asRoot)('a mode-000 note and a mode-000 base read as hidden', async () => {
+        const vault = makeVault({
+            'ok.md': '# ok\n',
+            'locked.md': '---\ntitle: x\n---\n# locked\n',
+            'locked.base.jsonl': '{"type":"base","view":"table"}\n',
+        })
+        const files = ['locked.md', 'locked.base.jsonl'].map(f => join(vault, f))
+        for (const f of files) chmodSync(f, 0o000)
+        try {
+            const denied = (await buildDenyPaths(vault, 'chat')).map(e => e.rel)
+            expect(denied.sort()).toEqual(['locked.base.jsonl', 'locked.md'])
+        } finally {
+            for (const f of files) chmodSync(f, 0o644)
+        }
     })
 })

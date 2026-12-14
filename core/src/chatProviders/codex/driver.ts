@@ -81,6 +81,8 @@ import {
 import { codexHistoryFrames } from './codexHistory'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
 import { readCodexOptIns } from '../../settings'
+import { codexConfinedExtras } from './mcpConfinement'
+import { resolveConfinement, tomlString } from '../../agentBackends/confinement'
 import {
     localUnreachableMessage,
     resolveLocalSpawn,
@@ -239,12 +241,13 @@ interface CodexExecArgsInput {
      *  `developer_instructions` is not sent twice. */
     leanArgs?: string[]
     leanBase?: boolean
+    /** Codex's own permission profile denying the vault's hidden files (confinement.ts), in place of
+     *  `--sandbox workspace-write`: the two set the same thing, so only one is ever passed. */
+    confinementArgs?: string[]
+    /** In a vault with hidden files: the `--config` args that wrap or disable every MCP server and
+     *  the `notify` program (mcpConfinement.ts). They replace `mcpServers`, which they carry. */
+    mcpConfinedArgs?: string[]
 }
-
-/** A TOML basic string: `JSON.stringify` covers `"`, `\\` and the C0 control chars; TOML also wants
- *  U+007F escaped and rejects a lone surrogate, which `toWellFormed` replaces. */
-const tomlBasicString = (s: string) =>
-    JSON.stringify(s.toWellFormed()).replace(/\x7f/g, '\\u007f')
 
 /** Build `codex exec`'s argv. Flag choice/order mirrors the (now-removed) official SDK's own
  *  arg-builder verbatim — read from its compiled source before this driver stopped depending on
@@ -258,24 +261,20 @@ const tomlBasicString = (s: string) =>
 export function buildCodexExecArgs(a: CodexExecArgsInput): string[] {
     const args: string[] = ['exec', a.jsonFlag]
     if (a.model) args.push('--model', a.model)
-    args.push('--sandbox', 'workspace-write')
+    if (a.confinementArgs) args.push(...a.confinementArgs)
+    else args.push('--sandbox', 'workspace-write')
     args.push('--cd', a.cwd)
     args.push('--skip-git-repo-check')
     if (a.localArgs) args.push(...a.localArgs)
     if (a.leanArgs) args.push(...a.leanArgs)
-    for (const m of a.mcpServers ?? []) {
-        const key = `mcp_servers.${m.name}`
-        args.push('--config', `${key}.command=${tomlBasicString(m.command)}`)
-        args.push(
-            '--config',
-            `${key}.args=[${m.args.map(tomlBasicString).join(', ')}]`,
-        )
-        for (const e of m.env)
-            args.push(
-                '--config',
-                `${key}.env.${e.name}=${tomlBasicString(e.value)}`,
-            )
-    }
+    if (a.mcpConfinedArgs) args.push(...a.mcpConfinedArgs)
+    else
+        for (const m of a.mcpServers ?? []) {
+            const key = `mcp_servers.${m.name}`
+            args.push('--config', `${key}.command=${tomlString(m.command)}`)
+            args.push('--config', `${key}.args=[${m.args.map(tomlString).join(', ')}]`)
+            for (const e of m.env) args.push('--config', `${key}.env.${e.name}=${tomlString(e.value)}`)
+        }
     if (a.effort) args.push('--config', `model_reasoning_effort="${a.effort}"`)
     // `codex exec` has no TTY to prompt on anyway (there is no session/request_permission-shaped
     // event in the ThreadEvent union) — explicit for determinism, matching opencode.ts's `--auto`
@@ -286,7 +285,7 @@ export function buildCodexExecArgs(a: CodexExecArgsInput): string[] {
     if (!a.leanBase)
         args.push(
             '--config',
-            `developer_instructions=${tomlBasicString(
+            `developer_instructions=${tomlString(
                 chatInstructions(a.cwd, a.lineRefNote),
             )}`,
         )
@@ -502,13 +501,7 @@ async function runTurn(
             binary: 'codex',
             message: localUnreachableMessage(resolved.url),
         })
-        emit(s, { type: 'result', isError: true, numTurns: 1, costUsd: null })
-        emit(s, { type: 'done' })
-        s.turnActive = false
-        s.lastActivityAt = Date.now()
-        const next = s.queue.shift()
-        if (next) void runTurn(s, next.text, next.images)
-        return
+        return endTurnEarly(s, true)
     }
     const local = resolved.kind === 'ready' ? resolved.local : undefined
     // A pick the local server does not serve (a catalog model while the local model pins the chat)
@@ -548,6 +541,39 @@ async function runTurn(
         }
     }
 
+    // Re-resolved on every turn, new and resumed, so a file hidden between two turns applies to the
+    // second. A refusal ends the turn without a spawn.
+    const env = buildCodexEnv(local?.env)
+    const confinement = await resolveConfinement('codex', s.cwd, s.bin, env)
+    if (sessions.get(s.id) !== s) return // closed while the confinement was checked
+    if (confinement.kind === 'refused') {
+        emit(s, { type: 'error', code: 'visibility-refused', binary: 'codex', message: confinement.message })
+        return endTurnEarly(s, true)
+    }
+
+    const mcpServers = buildMcpServers(s.cwd)
+    let mcpConfinedArgs: string[] | undefined
+    if (confinement.kind === 'codex') {
+        // What codex starts outside its sandbox runs behind the same hidden set, or not at all.
+        const extras = await codexConfinedExtras({
+            bin: s.bin,
+            cwd: s.cwd,
+            env,
+            profilePath: confinement.profilePath,
+            ours: mcpServers,
+        })
+        if (sessions.get(s.id) !== s) return
+        if (!extras.ok) {
+            emit(s, { type: 'error', code: 'visibility-refused', binary: 'codex', message: extras.message })
+            return endTurnEarly(s, true)
+        }
+        mcpConfinedArgs = extras.args
+    }
+    // A Stop that arrived while the checks above ran (abortTurn found no process to kill).
+    if (s.aborting) {
+        return endTurnEarly(s, false)
+    }
+
     const { paths, cleanup } = materializeImages(images)
     const jsonFlag = useFallbackFlag ? fallbackJsonFlag(s.jsonFlag) : s.jsonFlag
     const args = buildCodexExecArgs({
@@ -558,10 +584,12 @@ async function runTurn(
         threadId: s.threadId,
         imagePaths: paths,
         localArgs: local?.args,
-        mcpServers: buildMcpServers(s.cwd),
+        mcpServers,
         lineRefNote,
         leanArgs,
         leanBase: leanArgs.length > 0,
+        confinementArgs: confinement.kind === 'codex' ? confinement.args : undefined,
+        mcpConfinedArgs,
     })
 
     let proc: ReturnType<typeof Bun.spawn>
@@ -572,13 +600,12 @@ async function runTurn(
             stdin: 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',
-            env: buildCodexEnv(local?.env),
+            env,
         })
     } catch (e) {
         cleanup()
-        s.turnActive = false
         emit(s, { type: 'error', code: 'spawn', message: (e as Error).message })
-        return
+        return endTurnEarly(s, true)
     }
     s.proc = proc
 
@@ -787,11 +814,26 @@ async function sessionHistoryFrames(sessionId: string): Promise<ChatFrame[]> {
     return codexHistoryFrames(sessionId)
 }
 
+/** Ends a turn that stopped before any process ran (a refusal, an unreachable local model, a Stop
+ *  during the checks, a failed spawn): clears the Stop flag, emits one `done`, then starts the next
+ *  queued message. */
+function endTurnEarly(s: CodexSession, isError: boolean): void {
+    s.aborting = false
+    emit(s, { type: 'result', isError, numTurns: 1, costUsd: null })
+    emit(s, { type: 'done' })
+    s.turnActive = false
+    s.lastActivityAt = Date.now()
+    const next = s.queue.shift()
+    if (next) void runTurn(s, next.text, next.images)
+}
+
 export function abortTurn(chatId: string): void {
     const s = sessions.get(chatId)
-    if (!s || !s.turnActive || !s.proc) return
+    if (!s || !s.turnActive) return
     s.aborting = true
     s.queue = []
+    // No process yet: runTurn sees the flag before it spawns and ends the turn.
+    if (!s.proc) return
     try {
         s.proc.kill()
     } catch {

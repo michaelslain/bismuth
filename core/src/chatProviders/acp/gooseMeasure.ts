@@ -6,6 +6,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { confineArgv, confinementKey, type Confinement } from '../../agentBackends/confinement'
 import { charsToTokens, gooseProfileEnv, type GooseProfile } from './gooseBudget'
 import { agentSpawn } from '../../claudeWhich'
 
@@ -55,9 +56,13 @@ export async function measureGooseOpening(
     /** The Bismuth MCP server a chat session adds, so its tool is counted: goose's
      *  `--with-extension` form, `name:ENV=value … command`. */
     extension?: string,
+    /** The vault's confinement: goose loads the user's config and starts its stdio extensions, so the
+     *  measuring run is held to the same hidden set as a chat. A refusal measures nothing. */
+    confinement: Confinement = { kind: 'open' },
     timeoutMs = 30_000,
 ): Promise<number | null> {
-    const key = `${bin}\0${profile}\0${extension ?? ''}`
+    if (confinement.kind === 'refused') return null
+    const key = `${bin}\0${profile}\0${extension ?? ''}\0${confinementKey(confinement)}`
     if (cache.has(key)) return cache.get(key) ?? null
     const model = standIn()
     const state = mkdtempSync(join(tmpdir(), 'bismuth-goose-measure-'))
@@ -66,7 +71,7 @@ export async function measureGooseOpening(
         const args = ['run', '--no-session', '-t', 'ok']
         if (extension) args.push('--with-extension', extension)
         const started = agentSpawn(bin, args)
-        const proc = Bun.spawn(started.cmd, {
+        const proc = Bun.spawn(confineArgv(started.cmd, confinement), {
             ...started.options,
             cwd: state,
             stdin: 'ignore',

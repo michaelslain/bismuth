@@ -184,6 +184,11 @@ export function resumeSession(
     })
 }
 
+/** The latest resume of each chat whose history is not sent yet. Two can overlap (a reconnect repeats
+ *  its resume); only the latest seeds the session and answers, so no history lands twice or in
+ *  another conversation. */
+const pendingHistory = new Map<string, symbol>()
+
 /** Exactly one `history` frame for a resume that had to start a session: the stored conversation
  *  from disk, seeded into the new session's log so a later reload replays it. Sent only once the
  *  resumed session exists (drivers start it asynchronously), so the session's own frames precede
@@ -196,6 +201,8 @@ async function sendDiskHistory(
     cwd: string,
     sink: ChatSink,
 ): Promise<void> {
+    const own = Symbol(sessionId)
+    pendingHistory.set(chatId, own)
     let frames: ChatFrame[] = []
     try {
         frames = await b.sessionHistoryFrames(sessionId, cwd)
@@ -204,7 +211,6 @@ async function sendDiskHistory(
     }
     // A backend with no disk history: the tail kept when its idle session closed is the transcript.
     const kept = keptTails.get(`${chatId}:${sessionId}`)
-    keptTails.delete(`${chatId}:${sessionId}`)
     if (!frames.length && kept) frames = kept
     if (b.seedTranscript) {
         const deadline = Date.now() + 10_000
@@ -220,6 +226,9 @@ async function sendDiskHistory(
             ])
             clearTimeout(t)
         }
+        if (pendingHistory.get(chatId) !== own) return
+        pendingHistory.delete(chatId)
+        keptTails.delete(`${chatId}:${sessionId}`)
         // The new session may already have logged a user message while history loaded: keep it.
         const cur = b.transcriptLog?.(chatId)
         const merged = [...frames, ...(cur?.frames ?? [])]
@@ -231,6 +240,9 @@ async function sendDiskHistory(
         })
         return
     }
+    if (pendingHistory.get(chatId) !== own) return
+    pendingHistory.delete(chatId)
+    keptTails.delete(`${chatId}:${sessionId}`)
     sink({ type: 'history', frames, turnActive: false })
 }
 
@@ -303,6 +315,7 @@ export function setPrivate(chatId: string, on: boolean): void {
 
 export function closeChat(chatId: string): void {
     privateChats.delete(chatId)
+    pendingHistory.delete(chatId)
     // Every backend that holds this id, not just the first owner: a resume can leave a torn-down
     // session behind, and closing twice is a no-op per driver.
     for (const b of CHAT_BACKEND_LIST)

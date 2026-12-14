@@ -1,6 +1,5 @@
-import { realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { toPosix } from '../posixPath'
+import { existsSync, realpathSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { renameLayoutIds } from '../layout-cache'
 import {
     listTemplates,
@@ -17,7 +16,7 @@ import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
 import { ownerOnly } from './ownerOnly'
 import { isOwnerWriteArea, normalizeVaultRel } from '../writeGate'
-import { readDeniedPath, hasShortName } from '../readDenied'
+import { readDeniedIn, readDeniedPath, hasShortName, vaultRealRel } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
@@ -99,34 +98,7 @@ export default function vaultRoutes(
             throw e
         }
     }
-    /** The vault-relative path `rel` really writes to once symlinks resolve: the realpath of its
-     *  nearest existing ancestor, with the rest of `rel` appended. Null when that lands outside
-     *  the vault or nothing on the way can be resolved. */
-    const resolvedVaultRel = (rel: string): string | null => {
-        try {
-            // `.native` returns Windows long names, so an 8.3 spelling (`PRIVAT~1`) resolves to its own
-            const realpath = process.platform === 'win32' ? realpathSync.native : realpathSync
-            const root = realpath(cfg.vault)
-            let probe = resolveInVault(cfg.vault, rel)
-            const tail: string[] = []
-            for (;;) {
-                let real: string
-                try {
-                    real = realpath(probe)
-                } catch {
-                    const parent = dirname(probe)
-                    if (parent === probe) return null
-                    tail.unshift(basename(probe))
-                    probe = parent
-                    continue
-                }
-                const out = relative(root, join(real, ...tail))
-                return out === '..' || out.startsWith(`..${sep}`) || isAbsolute(out) ? null : toPosix(out)
-            }
-        } catch {
-            return null
-        }
-    }
+    const resolvedVaultRel = (rel: string): string | null => vaultRealRel(cfg.vault, rel)
     const readDenied = (denied: DenyEntry[], rel: string): boolean =>
         readDeniedPath(denied, rel, resolvedVaultRel)
     /** Whether an agent channel's `PUT /file` to `rel` is refused: an owner-guarded area, or a
@@ -334,17 +306,8 @@ export default function vaultRoutes(
         'GET /pdf/highlights': async (req, url) => {
             const path = requireQueryParam(url, 'path')
             const abs = resolveInVault(cfg.vault, path)
-            const denied = await denyEntriesForRequest(req)
-            if (isDeniedPath(denied, path)) return error('forbidden', 403)
-            try {
-                const real = relative(
-                    realpathSync(cfg.vault),
-                    realpathSync(abs),
-                )
-                if (isDeniedPath(denied, real)) return error('forbidden', 403)
-            } catch {
-                return error('pdf not found', 404)
-            }
+            if (readDeniedIn(cfg.vault, await denyEntriesForRequest(req), path)) return error('forbidden', 403)
+            if (!existsSync(abs)) return error('pdf not found', 404)
             await settlePagesFor(await getFileAccess(), cfg.vault, path)
             const io = highlightIOFor(await getFileAccess(), cfg.vault)
             const read = await readStoredPdfHighlights(io, path)

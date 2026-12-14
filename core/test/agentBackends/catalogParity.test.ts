@@ -36,6 +36,7 @@ import {
     BACKENDS,
     BACKEND_IDS,
     type BackendId,
+    type VisibilityEnforcement,
 } from '../../src/agentBackends/catalog'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
 
@@ -156,6 +157,34 @@ describe('agent backend catalog <-> CHAT_BACKENDS parity', () => {
     // on every backend unconditionally regardless of the flag's value — sessionHistoryFrames is
     // explicitly documented "Tolerant: any failure yields []" — so the method's mere presence carries
     // no capability signal to check the flag against.
+})
+
+describe('visibility gate per backend', () => {
+    test('chat is held by the wrapper, natively, or not at all, and the daemon values are as declared', () => {
+        const chat: Record<string, VisibilityEnforcement> = {
+            claude: 'native',
+            codex: 'native',
+            opencode: 'wrapper-macos',
+            cline: 'wrapper-macos',
+            gemini: 'wrapper-macos',
+            goose: 'wrapper-macos',
+            hermes: 'wrapper-macos',
+            openclaw: 'none',
+            'claude-code-acp': 'none',
+            'codex-acp': 'none',
+        }
+        expect(Object.keys(chat).sort()).toEqual([...BACKEND_IDS].sort())
+        for (const id of BACKEND_IDS) expect(BACKENDS[id].capabilities.visibilityGate.chat).toBe(chat[id])
+        expect(BACKENDS.claude.capabilities.visibilityGate.daemon).toBe('native')
+        for (const id of BACKEND_IDS.filter(i => i !== 'claude'))
+            expect(BACKENDS[id].capabilities.visibilityGate.daemon).toBe('none')
+    })
+
+    test('a wrapped backend does not sandbox itself, since profiles do not nest', () => {
+        for (const id of BACKEND_IDS)
+            if (BACKENDS[id].capabilities.visibilityGate.chat === 'wrapper-macos')
+                expect(BACKENDS[id].capabilities.selfSandboxes).toBe(false)
+    })
 })
 
 describe('hermes install hint', () => {

@@ -72,8 +72,8 @@ Mark a note or folder so Bismuth's own agents (chat and the daemon) cannot read 
 
 Three things to know before you rely on it:
 
-- Only Claude Code can enforce it for chat. If the vault restricts any note and the chat's backend cannot enforce the restriction, the chat shows a refusal screen instead of running an unprotected agent. The same applies to the daemon, which falls back to Claude.
-  The current per-backend table is in [visibility](../vault/visibility.md#per-backendper-channel-enforcement).
+- Most agents can chat in a vault with hidden notes, and cannot read the hidden files. An agent that Bismuth cannot hold to them shows a refusal screen instead of running. The daemon runs on Claude Code in such a vault.
+  The table per agent is in [visibility](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes).
 - Terminal agents are not restricted. A terminal session is you, with full access to the filesystem. Visibility is an honesty boundary for Bismuth's own agents, not a security boundary.
 - Hidden notes leave the editor-context block: The chat leaves a hidden note out of the context it sends with each message, and the `bismuth` CLI returns results with hidden notes omitted when an agent runs it. Details are in [visibility](../vault/visibility.md).
 
@@ -81,7 +81,7 @@ Three things to know before you rely on it:
 
 - `bismuth backends` shows `· claude  not installed`: Bismuth did not find the binary on its search path. Install Claude Code, or add its directory to your login shell's `PATH`, then reopen the chat.
 - The chat shows `<agent> isn't installed`: The tab's backend has no binary. Use the switch row on that screen, or set `chat.provider` to an installed backend.
-- The chat shows a refusal about hidden notes: The vault restricts notes and the chosen backend cannot enforce that. Switch to Claude Code or remove the restriction.
+- The chat shows a refusal about hidden notes: Bismuth cannot hold that agent to the vault's hidden files. Pick [an agent it can hold](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes), or remove the restriction.
 - `/mcp` lists no `bismuth` server: The chat has no Bismuth tools; see the verify step above.
 - `bismuth relay list` is empty: The `claude` you ran is not from an app terminal tab, or it ran before the relay loaded. Start `claude` again in a Bismuth terminal.
 

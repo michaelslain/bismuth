@@ -63,3 +63,21 @@ describe('model metadata warning', () => {
         expect(isModelMetadataWarning(f)).toBe(true)
     })
 })
+
+describe('codex exec args with confinement', () => {
+    const base = { jsonFlag: '--json' as const, cwd: '/v', threadId: null, imagePaths: [] }
+    const confinementArgs = ['--config', 'default_permissions="bismuth"', '--config', 'permissions.bismuth={}']
+    test('the profile replaces --sandbox, on a new turn and a resumed one', () => {
+        for (const threadId of [null, 't-1']) {
+            const args = buildCodexExecArgs({ ...base, threadId, confinementArgs })
+            expect(args).not.toContain('--sandbox')
+            expect(args).toContain('default_permissions="bismuth"')
+            expect(args.includes('resume')).toBe(threadId !== null)
+        }
+    })
+    test('without it the workspace-write sandbox is passed', () => {
+        const args = buildCodexExecArgs(base)
+        expect(args.join(' ')).toContain('--sandbox workspace-write')
+        expect(args.join(' ')).not.toContain('default_permissions')
+    })
+})
