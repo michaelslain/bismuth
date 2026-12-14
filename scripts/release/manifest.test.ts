@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PLATFORMS, sigName } from './assets'
@@ -93,5 +93,22 @@ describe('collect plan', () => {
         expect(r.absent).toHaveLength(1)
         expect(plan(dir, '0.2.0', 'darwin', 'arm64').app?.archive).toBe('Bismuth_0.2.0_macos_arm64.app.tar.gz')
         expect(() => plan(dir, '0.2.0', 'freebsd', 'x64')).toThrow()
+    })
+
+    it('takes only the files of the asked version, never a higher-sorting old one', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'collect-'))
+        dirs.push(dir)
+        for (const [sub, names] of [
+            ['appimage', ['Bismuth_0.9.0_amd64.AppImage', 'Bismuth_0.10.0_amd64.AppImage']],
+            ['nsis', ['Bismuth_0.9.0_x64-setup.exe', 'Bismuth_0.10.0_x64-setup.exe']],
+        ] as const) {
+            mkdirSync(join(dir, sub))
+            for (const n of names) writeFileSync(join(dir, sub, n), n)
+        }
+        const linux = plan(dir, '0.10.0', 'linux', 'x64')
+        expect(linux.files.map(f => f.from)).toEqual([join(dir, 'appimage', 'Bismuth_0.10.0_amd64.AppImage')])
+        const win = plan(dir, '0.10.0', 'win32', 'x64')
+        expect(win.files.map(f => f.from)).toEqual([join(dir, 'nsis', 'Bismuth_0.10.0_x64-setup.exe')])
+        expect(plan(dir, '0.11.0', 'linux', 'x64').missing).toHaveLength(1)
     })
 })
