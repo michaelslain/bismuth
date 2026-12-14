@@ -131,10 +131,10 @@ const dayOrder = (el: HTMLElement, names: string[]) => {
     const text = el.textContent ?? ''
     return [...names].sort((a, b) => text.indexOf(a) - text.indexOf(b))
 }
-const ALL = ['ship the release', 'book the venue', 'water the plants', 'review the pr', 'call the bank']
+const ALL = ['water the plants', 'ship the release', 'book the venue', 'call the bank', 'review the pr']
 
 /** Two source notes on one day: every open task comes before every done one, and each half
- *  reads source by source (work, then home), whatever order the rows arrived in. The boxes
+ *  reads source by source in name order (home, then work), whatever order the rows arrived in. The boxes
  *  work: checking one sinks it into the done half, unchecking lifts it back to its source. */
 export const DoneSinksAcrossSources: Story = {
     render: () => <MultiSource />,
@@ -146,7 +146,7 @@ export const DoneSinksAcrossSources: Story = {
         fireEvent.click(box('ship the release'))
         await waitFor(() =>
             expect(dayOrder(canvasElement, ALL)).toEqual([
-                'book the venue', 'water the plants', 'ship the release', 'review the pr', 'call the bank',
+                'water the plants', 'book the venue', 'call the bank', 'ship the release', 'review the pr',
             ]),
         )
         fireEvent.click(box('ship the release'))
