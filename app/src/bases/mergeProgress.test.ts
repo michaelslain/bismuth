@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { compareEtaMs, compareReadout } from './mergeProgress'
+import { aiReadout, compareEtaMs, compareReadout } from './mergeProgress'
 
 describe('compareReadout', () => {
     test('names the newer pdf before its pages are counted', () => {
@@ -24,5 +24,20 @@ describe('compareEtaMs', () => {
         // 10 pages in 4 s: 10 left take another 4 s
         expect(compareEtaMs(first, 5000, { done: 10, total: 20 })).toBe(4000)
         expect(compareEtaMs(first, 9000, { done: 20, total: 20 })).toBeUndefined()
+    })
+})
+
+describe('aiReadout', () => {
+    test('names the pdf, then counts the seconds from the first one', () => {
+        expect(aiReadout('v2.pdf', 0)).toBe('ai is matching pages with v2.pdf')
+        expect(aiReadout('v2.pdf', 999)).toBe('ai is matching pages with v2.pdf')
+        expect(aiReadout('v2.pdf', 1000)).toBe('ai is matching pages with v2.pdf // 1 s')
+        expect(aiReadout('v2.pdf', 24_400)).toBe('ai is matching pages with v2.pdf // 24 s')
+    })
+
+    test('reads minutes and seconds past a minute', () => {
+        expect(aiReadout('v2.pdf', 59_999)).toBe('ai is matching pages with v2.pdf // 59 s')
+        expect(aiReadout('v2.pdf', 60_000)).toBe('ai is matching pages with v2.pdf // 1 min')
+        expect(aiReadout('v2.pdf', 65_000)).toBe('ai is matching pages with v2.pdf // 1 min 5 s')
     })
 })

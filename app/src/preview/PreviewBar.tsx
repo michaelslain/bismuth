@@ -30,6 +30,8 @@ import { children, createSignal, type JSX, Show } from 'solid-js'
 import ViewBar, { Crumb } from '../ui/ViewBar'
 import ReadModeSwitch, { type ReadFlow, type ReadView } from '../bases/ReadModeSwitch'
 import FlowToggle from '../bases/FlowToggle'
+import MergeMethodToggle from '../bases/MergeMethodToggle'
+import type { MergeMethod } from '../../../core/src/pdfMergePlan'
 import BarSettings from '../ui/BarSettings'
 import IconButton from '../ui/IconButton'
 import Label from '../ui/Label'
@@ -82,6 +84,9 @@ export type PreviewBarProps = {
     reading?: () => { view: ReadView; flow: ReadFlow }
     onReadView?: (view: ReadView) => void
     onReadFlow?: (flow: ReadFlow) => void
+    /** pdf: what matches the pages when a newer version is merged in; absent → no row */
+    mergeMethod?: () => MergeMethod
+    onMergeMethod?: (method: MergeMethod) => void
     /** image / pdf: transcription, its progress after the page readout and its button with the actions */
     transcribeProgress?: JSX.Element
     transcribe?: JSX.Element
@@ -250,7 +255,7 @@ export default function PreviewBar(props: PreviewBarProps): JSX.Element {
                         </div>
                     </Show>
                     {/* what the page shows and how it moves, set once like a reading app's layout:
-                        the same `show` and `move by` rows the book's display panel has */}
+                        the same `show`, `move by` and `merge by` rows the book's display panel has */}
                     <Show when={props.reading}>
                         {reading => (
                             <div class={styles.tools} data-bar-drop="4" data-bar-menu-label="display">
@@ -267,6 +272,14 @@ export default function PreviewBar(props: PreviewBarProps): JSX.Element {
                                                 <FlowToggle flow={reading()().flow} onFlow={f => props.onReadFlow?.(f)} />
                                             ),
                                         },
+                                        ...(pdf() && props.mergeMethod
+                                            ? [
+                                                  {
+                                                      label: 'merge by',
+                                                      control: <MergeMethodToggle method={props.mergeMethod()} onMethod={m => props.onMergeMethod?.(m)} />,
+                                                  },
+                                              ]
+                                            : []),
                                     ]}
                                 />
                             </div>

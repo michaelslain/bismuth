@@ -6,10 +6,23 @@
 import { createCanvas } from '@napi-rs/canvas'
 import { AppError } from './error'
 import { getFileAccess } from './fileAccess'
-import { isPdfPath } from './fileKinds'
+import { inkSidecarFor, isPdfPath } from './fileKinds'
+import { mergeMethodOf } from './drawing/mergeMethod'
+import { parseDoc } from './drawing/model'
 import { loadPdfjs, PdfjsCanvasFactory } from './drawing/pdfHighlightText'
-import { rewritePdfPages, type PageSource, type WithPdf } from './pdfPages'
-import { INK_H, INK_W, pageMatch, planMerge, type MergeStep, type PageMatch } from './pdfMergePlan'
+import { pagesFingerprint, pdfBytesPageCount, rewritePdfPages, type PageSource, type WithPdf } from './pdfPages'
+import {
+    asMergeMethod,
+    INK_H,
+    INK_W,
+    pageMatch,
+    planFromMatches,
+    planMerge,
+    type MergeMethod,
+    type MergeStep,
+    type PageMatch,
+} from './pdfMergePlan'
+import type { AiMergeDeps } from './pdfMergeAi'
 import type { MergeRunProgress } from './pdfMergeRuns'
 
 /** Width a page is drawn at before it is averaged down to its ink map: five pixels a cell. */
@@ -118,6 +131,10 @@ function brightestNear(g: Float32Array, w: number, h: number, r: number): Float3
 }
 
 export type MergePlan = {
+    /** What matched the pages. */
+    method: MergeMethod
+    /** Fingerprint of the old pdf's pages as they were matched: a save made with it refuses when they changed. */
+    of: string
     steps: MergeStep[]
     /** Pages in the merged pdf. */
     pages: number
@@ -144,20 +161,74 @@ async function withBytes(root: string, w: WithPdf): Promise<Uint8Array> {
 }
 
 export type PlanOptions = {
+    /** What matches the pages; absent: the PDF's own, else the vault's `pdfMerge.method` setting. */
+    method?: MergeMethod
     /** Steps done so far, after each one: a page of either PDF drawn, or an old page matched against
      *  the newer ones; `total` is 0 until both PDFs are open. */
     onProgress?: (p: MergeRunProgress) => void
     /** Asked before each page: true stops the plan with `MERGE_STOPPED`. */
     stopped?: () => boolean
+    /** Aborted by a stop: ends the turn the ai method waits on. */
+    signal?: AbortSignal
+    /** What the ai method runs its turns with; tests inject a fake. */
+    deps?: AiMergeDeps
+}
+
+/** What matches the pages of a merge into `rel` when the caller names no method: the one picked for this
+ *  PDF in the app (its `.draw` sidecar), else the vault's `pdfMerge.method` setting. The settings reader
+ *  is loaded on demand: it is bound to Bun. */
+export async function defaultMergeMethod(root: string, rel: string): Promise<MergeMethod> {
+    let fallback: MergeMethod = 'algorithm'
+    try {
+        const { readSettings } = await import('./settings')
+        fallback = asMergeMethod(((await readSettings(root))?.data?.pdfMerge as { method?: unknown } | undefined)?.method)
+    } catch {
+        // no settings to read: the algorithm
+    }
+    try {
+        const fa = await getFileAccess()
+        return mergeMethodOf(parseDoc(await fa.readNote(root, inkSidecarFor(rel))), fallback)
+    } catch {
+        // no sidecar, or one that cannot be read
+        return fallback
+    }
 }
 
 /** Which old page of `rel` each page of the newer version `w` is, kept or updated, and which pages are
  *  added. With no page in common, every old page stays and the newer pages are added after them. */
 export async function planPdfMerge(root: string, rel: string, w: WithPdf, opts: PlanOptions = {}): Promise<MergePlan> {
     if (!isPdfPath(rel)) throw new AppError('EINVAL', `not a pdf: ${rel}`, 400)
+    if (opts.stopped?.()) throw new AppError('MERGE_STOPPED', 'the comparison was stopped', 409)
     const fa = await getFileAccess()
     const mine = await fa.readBinary(root, rel).catch(() => null)
     if (!mine) throw new AppError('ENOENT', `no such file: ${rel}`, 404)
+    const of = await pagesFingerprint(mine, rel)
+    const method = opts.method ?? (await defaultMergeMethod(root, rel))
+    if (method === 'ai') {
+        // loaded only now: the iPad's in-process core never reaches the ai matcher
+        const ai = await import('./pdfMergeAi')
+        const other = (w as { file?: unknown } | undefined)?.file
+        await ai.refuseHiddenFromAi(root, typeof other === 'string' ? [rel, other] : [rel])
+        const settings = await ai.readMergeSettings(root)
+        const theirs = await withBytes(root, w)
+        // the reader's page count and the rewrite's must agree, or the plan names pages the write never sees
+        const aiMine = await ai.pdfPageCount(mine)
+        const aiTheirs = await ai.pdfPageCount(theirs)
+        await checkCount(rel, mine, aiMine)
+        await checkCount(newerName(w), theirs, aiTheirs)
+        const answers = await ai.aiMatchPages(
+            mine,
+            theirs,
+            {
+                target: { provider: settings.provider, model: settings.model, chatProvider: settings.chatProvider },
+                signal: opts.signal,
+                stopped: opts.stopped,
+            },
+            opts.deps,
+        )
+        await checkCount(newerName(w), theirs, answers.length)
+        return summary('ai', of, planFromMatches(answers, aiMine))
+    }
     // The steps are every page of both PDFs drawn (both at once), then each old page matched against
     // every newer one, which takes about as long as drawing a page; known once both are open.
     const counts: (number | undefined)[] = [undefined, undefined]
@@ -188,9 +259,23 @@ export async function planPdfMerge(root: string, rel: string, w: WithPdf, opts: 
         report()
         await yieldTurn()
     }
-    const steps = planMerge(scores, b.length)
+    await checkCount(rel, mine, a.length)
+    await checkCount(newerName(w), theirs, b.length)
+    return summary('algorithm', of, planMerge(scores, b.length))
+}
+
+const newerName = (w: WithPdf) => ('file' in w ? w.file : w.name)
+
+/** A pdf whose `/Count` is wrong is drawn with one page count and rewritten with another: refuse it. */
+async function checkCount(name: string, bytes: Uint8Array, planned: number) {
+    const held = await pdfBytesPageCount(bytes, name)
+    if (held !== planned)
+        throw new AppError('PDF_UNREADABLE', `${name} says it has ${planned} pages but holds ${held}, so it cannot be merged`, 400)
+}
+
+function summary(method: MergeMethod, of: string, steps: MergeStep[]): MergePlan {
     const count = (k: MergeStep['kind']) => steps.filter(s => s.kind === k).length
-    return { steps, pages: steps.length, kept: count('keep'), updated: count('update'), added: count('add'), only: count('only') }
+    return { method, of, steps, pages: steps.length, kept: count('keep'), updated: count('update'), added: count('add'), only: count('only') }
 }
 
 /** The rewrite order a plan stands for (1-based pages, as rewritePdfPages takes them). */
@@ -213,7 +298,15 @@ export async function mergePdf(
     w: WithPdf,
     opts: PlanOptions & { mark?: (paths: string[]) => void } = {},
 ): Promise<MergePlan> {
+    // the newer vault file is read again by the rewrite; if it changed during the plan, the plan names pages that are gone
+    const other = (w as { file?: unknown } | undefined)?.file
+    const fa = await getFileAccess()
+    const readOther = async () => (typeof other === 'string' ? await fa.readBinary(root, other).catch(() => null) : null)
+    const before = await readOther()
     const plan = await planPdfMerge(root, rel, w, opts)
-    await rewritePdfPages(root, rel, mergeOrder(plan.steps), { mark: opts.mark, with: w })
+    const after = await readOther()
+    const same = before === after || (before && after && before.length === after.length && before.every((x, i) => x === after[i]))
+    if (!same) throw new AppError('PDF_CHANGED', `${other} changed while its pages were matched, so nothing was saved; merge again`, 409)
+    await rewritePdfPages(root, rel, mergeOrder(plan.steps), { mark: opts.mark, with: w, expect: plan.of })
     return plan
 }

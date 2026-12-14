@@ -95,7 +95,7 @@ The page sorter adds, moves and removes pages. Open it with the grid icon (`edit
 - Hover a page and press its `[x]` to remove it. The `undo` on the toast that follows puts it back.
 - The `[+]` tile after the last page picks images and PDFs to add at the end; dropping files between two pages adds them there.
 - `+ blank page` adds an empty page, on a PDF read on its own.
-- `merge a new version`, on a PDF read on its own, picks a newer copy of the PDF: every page takes the newer picture and keeps your marks, pages written on since are tagged `updated` and new ones `new`. [Merge a newer version of a PDF](../../vault/pdf-merge.md) describes the merge.
+- `merge a new version`, on a PDF read on its own, picks a newer copy of the PDF: every page takes the newer picture and keeps your marks, pages written on since are tagged `updated` and new ones `new`. The `merge by` row of the display panel picks whether the algorithm or ai matches the pages. [Merge a newer version of a PDF](../../vault/pdf-merge.md) describes the merge.
 
 Nothing is written until `save`; `cancel` leaves the book as it was. In a book base, `save` edits the base's rows: a removed page's row is deleted, an added file is copied into the attachment folder and gets a row, and the rows are put in the sorter's order. One tile stands for one row, so a PDF row moves and goes as a whole and its tile reads `lecture.pdf // 12 pages`. A book with a `source:` has no sorter.
 
@@ -147,7 +147,7 @@ In `text` with `scroll` and in `side` mode every section is an editable field; `
 
 ## Text mode
 
-The sliders button in the view bar opens the display panel. Its `show` row picks what shows: a page (`pages`), a page of text (`text`) or two columns (`side by side`). The panel is away while the page sorter is open. How it moves is the panel's `move by` row: `flip` (a page at a time, the default for `text`) or `scroll` (one long column). The choices are saved as `bookMode` and `bookFlow`.
+The sliders button in the view bar opens the display panel. Its `show` row picks what shows: a page (`pages`), a page of text (`text`) or two columns (`side by side`). For a PDF read on its own, its `merge by` row picks what matches the pages when you [merge a newer version](../../vault/pdf-merge.md). The panel is away while the page sorter is open. How it moves is the panel's `move by` row: `flip` (a page at a time, the default for `text`) or `scroll` (one long column). The choices are saved as `bookMode` and `bookFlow`.
 
 The type is the prose font (`appearance.proseFont`, the font notes are set in), sized by the `text size` row of the display panel, which is `− 100% +` (the same steps as a PDF's zoom) and is saved as `reader.textScale` for every book. `text` and `side by side` are disabled, with the tooltip `no page is transcribed yet`, while no page has text and nothing is transcribing; a single image or PDF opened on its own can always pick them. A book opens on the page it was left on, and how far into that page's text, across restarts.
 

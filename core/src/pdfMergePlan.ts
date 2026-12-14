@@ -13,6 +13,14 @@ export type MergeStep =
     | { kind: 'add'; from: number } // only the newer version has it
     | { kind: 'only'; page: number } // only the vault's copy has it: kept where it was
 
+/** What matches the pages: the ink comparison in this module, or an agent backend reading both PDFs
+ *  (pdfMergeAi.ts). */
+export const MERGE_METHODS = ['algorithm', 'ai'] as const
+export type MergeMethod = (typeof MERGE_METHODS)[number]
+
+/** `v` as a method; anything else reads as the default, the algorithm. */
+export const asMergeMethod = (v: unknown): MergeMethod => ((MERGE_METHODS as readonly unknown[]).includes(v) ? (v as MergeMethod) : 'algorithm')
+
 /** Side of a page's ink map: INK_W x INK_H cells, each the mean ink of its area, the page stretched
  *  to fill it. */
 export const INK_W = 40
@@ -240,6 +248,38 @@ export function pageMatch(a: ArrayLike<number>, b: ArrayLike<number>): PageMatch
     return { same: bestR, added }
 }
 
+/** Old pages the newer version has no counterpart for (not in `used`) stay after the page they followed:
+ *  each becomes an `only` step spliced in after the step holding the old page before it. */
+function placeOnly(steps: MergeStep[], used: ReadonlySet<number>, oldCount: number): void {
+    const holds = (s: MergeStep, i: number) => s.kind !== 'add' && s.page === i
+    for (let i = 0; i < oldCount; i++) {
+        if (used.has(i)) continue
+        const after = i === 0 ? -1 : steps.findIndex(s => holds(s, i - 1))
+        steps.splice(after + 1, 0, { kind: 'only', page: i })
+    }
+}
+
+/** What a matcher says of one newer page: the old page it is (0-based), or none, and whether it has
+ *  anything the old page does not. */
+export type PageAnswer = { old: number | null; changed: boolean }
+
+/** The merged order from a matcher's answers, `answers[j]` being newer page j (pdfMergeAi.ts). The steps
+ *  follow the newer version: a match unchanged is kept, changed is updated, none is added; every old page
+ *  nobody matched stays after the page it followed. Nothing pairs by position. An answer that names an
+ *  old page twice or one that does not exist throws: a page would be lost. */
+export function planFromMatches(answers: PageAnswer[], oldCount: number): MergeStep[] {
+    const used = new Set<number>()
+    const steps: MergeStep[] = answers.map((a, j) => {
+        if (a.old === null) return { kind: 'add', from: j }
+        if (!Number.isInteger(a.old) || a.old < 0 || a.old >= oldCount) throw new Error(`no old page ${a.old} (there are ${oldCount})`)
+        if (used.has(a.old)) throw new Error(`old page ${a.old} is matched twice`)
+        used.add(a.old)
+        return { kind: a.changed ? 'update' : 'keep', page: a.old, from: j }
+    })
+    placeOnly(steps, used, oldCount)
+    return steps
+}
+
 /** The merged order, given `match[i][j]`, how new page j compares with old page i. The pages that are
  *  the same page scanned again (`same` at least `sameMin`) are lined up in order, the best-matching
  *  order winning; each is kept, or updated when it has `addedMin` or more new ink. Between two of
@@ -356,12 +396,6 @@ export function planMerge(
         else if (pair !== null && pair !== undefined) steps.push({ kind: 'update', page: pair, from: j })
         else steps.push({ kind: 'add', from: j })
     }
-    // Old pages the newer version has no counterpart for stay after the page they followed.
-    const holds = (s: MergeStep, i: number) => s.kind !== 'add' && s.page === i
-    for (let i = 0; i < oldCount; i++) {
-        if (usedOld.has(i)) continue
-        const after = i === 0 ? -1 : steps.findIndex(s => holds(s, i - 1))
-        steps.splice(after + 1, 0, { kind: 'only', page: i })
-    }
+    placeOnly(steps, usedOld, oldCount)
     return steps
 }

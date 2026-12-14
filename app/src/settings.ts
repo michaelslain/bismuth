@@ -181,6 +181,11 @@ export interface Settings {
         provider: string // agent backend for ai transcription: "auto" follows chat.provider
         model: string // "" = the backend's own default model
     }
+    pdfMerge: {
+        method: string // "algorithm" | "ai": what matches the pages when a newer pdf is merged in
+        provider: string // agent backend for the ai method: "auto" follows chat.provider
+        model: string // "" = the backend's own default model
+    }
     reader: {
         textScale: number // text mode's type size, a multiple of the page width's own size
     }

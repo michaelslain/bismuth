@@ -116,7 +116,7 @@ import type { UiWindowInfo } from '../../core/src/uiControl'
 import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
 import type { PageSource, WithPdf } from '../../core/src/pdfPages'
-import type { MergeStep } from '../../core/src/pdfMergePlan'
+import type { MergeMethod, MergeStep } from '../../core/src/pdfMergePlan'
 import type { MarkerSetupState, MarkerStatus } from '../../core/src/markerSetup'
 import type { TextLine } from '../../core/src/visionOcr'
 import type { GraphData, TreeEntry, ViewLayout } from '../../core/src/graph'
@@ -761,14 +761,15 @@ export const api = {
     decideTranscribeMath: (file: string, choice: 'careful' | 'fast' | 'ai') =>
         postJson<TranscribeJobState>('/transcribe/job/math', { file, choice }),
     /** Rewrite a pdf's pages to exactly `order`; ink, highlights and transcript follow their page. */
-    pdfPages: (file: string, order: PageSource[], withPdf?: WithPdf) =>
-        postJson<{ pages: number }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}) }),
+    pdfPages: (file: string, order: PageSource[], withPdf?: WithPdf, expect?: string) =>
+        postJson<{ pages: number }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}), ...(expect ? { expect } : {}) }),
     /** Which pages a newer version of the pdf keeps, updates and adds; writes nothing. With `id`, the
-     *  plan's progress is read and the plan stopped by that id while it runs. */
-    pdfMergePlan: (file: string, withPdf: WithPdf, id?: string) =>
-        postJson<{ steps: MergeStep[]; pages: number; kept: number; updated: number; added: number; only: number }>(
+     *  plan's progress is read and the plan stopped by that id while it runs. With `method`, that
+     *  one matches the pages; the plan says which one did. */
+    pdfMergePlan: (file: string, withPdf: WithPdf, opts?: { id?: string; method?: MergeMethod }) =>
+        postJson<{ method: MergeMethod; of: string; steps: MergeStep[]; pages: number; kept: number; updated: number; added: number; only: number }>(
             '/pdf/merge/plan',
-            { file, with: withPdf, ...(id ? { id } : {}) },
+            { file, with: withPdf, ...(opts?.id ? { id: opts.id } : {}), ...(opts?.method ? { method: opts.method } : {}) },
         ),
     /** Pages of both pdfs a running merge plan has drawn so far; `total` is 0 until both are open. */
     pdfMergeProgress: (id: string) => postJson<{ done: number; total: number }>('/pdf/merge/progress', { id }),

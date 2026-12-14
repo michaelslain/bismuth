@@ -111,7 +111,9 @@ import {
     marginRatioOf,
     setMarginRatio,
 } from '../../core/src/drawing/pageMargin'
+import { mergeMethodOf, setMergeMethod } from '../../core/src/drawing/mergeMethod'
 import { darkOf, setDark } from '../../core/src/drawing/pageDark'
+import { asMergeMethod, type MergeMethod } from '../../core/src/pdfMergePlan'
 import { inkSidecarFor } from '../../core/src/fileKinds'
 import IconTextButton from './ui/IconTextButton'
 import { Loading } from './ui/EmptyState'
@@ -539,6 +541,14 @@ export function PreviewView(props: {
         void s.flush()
     }
     const togglePdfDark = () => setPdfDark(!pdfDark())
+    // what matches the pages of a merge is kept per file the same way, over the `pdfMerge.method` default
+    const mergeMethod = () => mergeMethodOf(store()?.doc() ?? null, asMergeMethod(settings.pdfMerge.method))
+    const pickMergeMethod = (m: MergeMethod) => {
+        const s = store()
+        if (!s) return
+        s.edit(d => setMergeMethod(d, m))
+        void s.flush()
+    }
 
     const toggleMargin = () =>
         store()?.edit(d =>
@@ -1222,6 +1232,8 @@ export function PreviewView(props: {
                 onToggleScratch={toggleMargin}
                 darkOn={pdfDark}
                 onToggleDark={togglePdfDark}
+                mergeMethod={mergeMethod}
+                onMergeMethod={pickMergeMethod}
                 panelOpen={panelOpen}
                 onTogglePanel={() => setPanelOpen(v => !v)}
                 nativeActions={nativeActions}
@@ -1297,6 +1309,8 @@ export function PreviewView(props: {
                         onLayout={pickBookLayout}
                         dark={pdfDark}
                         onDark={setPdfDark}
+                        mergeMethod={mergeMethod}
+                        onMergeMethod={pickMergeMethod}
                         zoom={zoomCtl()}
                         transcription={transcription}
                         start={bookStart()}

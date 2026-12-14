@@ -218,6 +218,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
         e.stopPropagation()
         const at = fileSlot(e, i)
         setDropAt(null)
+        if (held()) return
         const files = Array.from(e.dataTransfer?.files ?? [])
         if (files.length) props.onAddFiles(at, files)
     }
@@ -230,6 +231,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
         e.preventDefault()
         e.stopPropagation()
         setDropAt(null)
+        if (held()) return
         const files = Array.from(e.dataTransfer?.files ?? [])
         if (files.length) props.onAddFiles(props.tiles.length, files)
     }
@@ -237,14 +239,16 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
     return (
         <div ref={root} class={`${styles.editor} ${props.className ?? ''}`} data-book-page-editor>
             <div class={styles.head}>
-                <Text tone="muted">
-                    {props.note ?? 'drag a page to move it'}
-                    {/* inline, so the dots follow the last word however the line wraps */}
-                    <Show when={props.waiting}>
-                        {' '}
-                        <LoadingDots label={props.note ?? 'working'} />
-                    </Show>
-                </Text>
+                <div class={styles.lead}>
+                    <Text tone="muted">
+                        {props.note ?? 'drag a page to move it'}
+                        {/* inline, so the dots follow the last word however the line wraps */}
+                        <Show when={props.waiting}>
+                            {' '}
+                            <LoadingDots label={props.note ?? 'working'} />
+                        </Show>
+                    </Text>
+                </div>
                 <div class={styles.actions}>
                     <Show when={props.onUndoMerge}>
                         <TextButton disabled={held()} title="put the pages back as they were before the merge" onClick={() => props.onUndoMerge?.()}>

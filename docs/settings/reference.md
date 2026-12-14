@@ -384,6 +384,18 @@ Reading the text off page images and scans, for [book views](../bases/views/book
 
 ---
 
+## `pdfMerge`
+
+Merging a newer version of a PDF into the one in the vault, from the page sorter and `bismuth pdf merge`. See [Merge a newer version of a PDF](../vault/pdf-merge.md).
+
+| Key | Type | Default | Values | Effect |
+|---|---|---|---|---|
+| `method` | enum | `algorithm` | `algorithm`, `ai` | What matches the pages. `algorithm` compares how the ink of the pages lines up, on this machine. `ai` has an agent backend read both versions, which also finds pages that moved or were left out, and sends the page images to that backend. This is the default: the `merge by` row of a PDF's display panel gives that PDF its own, and `--method` picks one for a single run. |
+| `provider` | enum | `auto` | `auto`, or a backend id | The agent backend that runs `ai`. `auto` follows `chat.provider`. |
+| `model` | string | `''` | | The model `ai` asks the backend for. Empty uses the backend's own default. |
+
+---
+
 ## `reader`
 
 The reader's text mode, in [book views](../bases/views/book.md#text-mode).
