@@ -108,13 +108,13 @@ export function run(cmd: string, args: string[], ms: number, env?: NodeJS.Proces
     return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, timedOut: r.error?.name === 'Error' && /ETIMEDOUT/.test(String(r.error)) }
 }
 
-/** Where the desktop app keeps its saved vault (Tauri's app_config_dir), for a given home. Windows
- *  asks the system for the folder, so there it is the real user's. */
-function appConfigDir(home: string): string {
+/** Where the desktop app keeps its saved vault (Tauri's app_config_dir), for a given home. On
+ *  Windows the system names the folder, the given home's or the real user's, so it is both. */
+function appConfigDirs(home: string): string[] {
     const id = 'com.bismuth.app'
-    if (MAC) return join(home, 'Library', 'Application Support', id)
-    if (WIN) return join(process.env.APPDATA!, id)
-    return join(home, '.config', id)
+    if (MAC) return [join(home, 'Library', 'Application Support', id)]
+    if (WIN) return [join(home, 'AppData', 'Roaming', id), join(process.env.APPDATA!, id)]
+    return [join(home, '.config', id)]
 }
 
 /** Stop a process we started and everything under it. */
@@ -433,11 +433,13 @@ export async function smoke(argv: string[]): Promise<number> {
             const ci = process.env.GITHUB_ACTIONS === 'true'
             const runDir = join(sb.dir, 'app-run')
             if (ci) {
-                const configDir = appConfigDir(sb.home)
-                mkdirSync(configDir, { recursive: true })
-                writeFileSync(join(configDir, 'config.json'), JSON.stringify({ vault: sb.vault, memory: sb.memory }))
-                writeFileSync(join(configDir, 'intro-seen'), '1')
-                cleanups.push(() => rmSync(configDir, { recursive: true, force: true }))
+                if (WIN) mkdirSync(join(sb.home, 'AppData', 'Local'), { recursive: true })
+                for (const configDir of appConfigDirs(sb.home)) {
+                    mkdirSync(configDir, { recursive: true })
+                    writeFileSync(join(configDir, 'config.json'), JSON.stringify({ vault: sb.vault, memory: sb.memory }))
+                    writeFileSync(join(configDir, 'intro-seen'), '1')
+                    cleanups.push(() => rmSync(configDir, { recursive: true, force: true }))
+                }
             }
             let exited = ''
             let said = ''
@@ -474,12 +476,16 @@ export async function smoke(argv: string[]): Promise<number> {
                         60_000,
                         "the app's own backend to list the vault",
                     ).catch(e => {
+                        // the folder Windows answers with when asked the way the app asks
+                        const roaming = WIN
+                            ? `\nroaming folder: ${run('powershell', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('ApplicationData')"], 30_000, { ...process.env, ...sb.env }).out.trim()}`
+                            : ''
                         const procs = WIN ? run('tasklist', [], 20_000) : run('ps', ['-Ao', 'pid,ppid,etime,command'], 20_000)
                         const ours = procs.out.split('\n').filter(l => /bismuth/i.test(l)).join('\n')
                         // what a Mac app that never got as far as its backend is waiting on
                         const pid = appProc?.pid
                         const stack = MAC && pid ? `\nmain thread:\n${run('sample', [String(pid), '1'], 30_000).out.split('\n').slice(0, 70).join('\n')}` : ''
-                        throw new Error(`${(e as Error).message}\nthe app said:\n${said}\nrunning:\n${ours}${stack}`)
+                        throw new Error(`${(e as Error).message}\nthe app said:\n${said}\nrunning:\n${ours}${roaming}${stack}`)
                     })
                     return seen
                 })
