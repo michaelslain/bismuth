@@ -7,6 +7,7 @@ import {
     mkdtempSync,
     readFileSync,
     realpathSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -103,6 +104,128 @@ test('a run that waited takes the lock, clears its waiter file and records the h
     expect(rec.heldMs).toBe(rec.releasedAt - rec.acquiredAt)
     expect(rec.waitedMs).toBeGreaterThan(0)
 }, 15_000)
+
+/** A process that takes `lock`, notes its name in `order` as it starts and ends, and lets go. */
+function runner(lock: string, name: string, order: string, turnPolls = 12) {
+    const env = { ...process.env }
+    delete env.BISMUTH_TEST_LOCK_HELD
+    return Bun.spawn(
+        [
+            process.execPath,
+            '-e',
+            `const { acquireTestLock } = await import(${JSON.stringify(join(import.meta.dir, 'testLock.ts'))})
+             const release = acquireTestLock(${JSON.stringify(name)}, ${JSON.stringify(lock)}, { pollMs: 50, turnPolls: ${turnPolls} })
+             const note = s => require('node:fs').appendFileSync(${JSON.stringify(order)}, s)
+             note(${JSON.stringify(name + '(')})
+             Bun.sleepSync(50)
+             note(') ')
+             release()`,
+        ],
+        { env, stdout: 'ignore', stderr: 'inherit' },
+    )
+}
+
+const waitFor = async (check: () => boolean) => {
+    for (let i = 0; i < 200 && !check(); i++) await Bun.sleep(50)
+    expect(check()).toBe(true)
+}
+
+test('runs take the lock in the order they asked', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const lock = join(dir, 'test.lock')
+    const order = join(dir, 'order')
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'owner'), `t pid=${process.pid} /t\n`)
+    const runs = []
+    for (const name of ['first', 'second', 'third', 'fourth']) {
+        // No run is passed over for being slow to poll on a busy machine.
+        runs.push(runner(lock, name, order, 10_000))
+        await waitFor(() => waiters(lock).length === runs.length)
+    }
+    Bun.spawnSync(['rm', '-rf', lock])
+    expect(await Promise.all(runs.map(r => r.exited))).toEqual([0, 0, 0, 0])
+    expect(readFileSync(order, 'utf8')).toBe(
+        'first() second() third() fourth() ',
+    )
+}, 30_000)
+
+test('a run ahead that never takes a free lock is passed over, not waited on forever', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const lock = join(dir, 'test.lock')
+    const order = join(dir, 'order')
+    // This live process asked first and never polls.
+    const stuck = join(waitingPath(lock), String(process.pid))
+    mkdirSync(waitingPath(lock), { recursive: true })
+    writeFileSync(stuck, `stuck pid=${process.pid} at=1 /x\n`)
+    const started = Date.now()
+    expect(await runner(lock, 'next', order).exited).toBe(0)
+    expect(Date.now() - started).toBeGreaterThan(500)
+    expect(readFileSync(order, 'utf8')).toBe('next() ')
+    expect(existsSync(stuck)).toBe(false)
+}, 30_000)
+
+test('runs that all find the same stale lock still take it one at a time', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const lock = join(dir, 'test.lock')
+    const order = join(dir, 'order')
+    mkdirSync(lock)
+    writeFileSync(
+        join(lock, 'owner'),
+        `gone pid=${spawnSync('true').pid} /x\n`,
+    )
+    // A guard left by a run killed during a takeover is cleared once it is old.
+    mkdirSync(`${lock}.takeover`)
+    utimesSync(`${lock}.takeover`, 1, 1)
+    const names = ['a', 'b', 'c', 'd', 'e']
+    const runs = names.map(n => runner(lock, n, order))
+    expect(await Promise.all(runs.map(r => r.exited))).toEqual(
+        names.map(() => 0),
+    )
+    expect(readFileSync(order, 'utf8').trim().split(' ').sort()).toEqual(
+        names.map(n => `${n}()`),
+    )
+    expect(existsSync(lock)).toBe(false)
+    expect(existsSync(`${lock}.takeover`)).toBe(false)
+}, 30_000)
+
+test('the file a killed run left is removed, and a run never queues behind its own pid', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const lock = join(dir, 'test.lock')
+    mkdirSync(waitingPath(lock), { recursive: true })
+    const left = join(waitingPath(lock), String(spawnSync('true').pid))
+    writeFileSync(left, 'killed pid=1 at=1 /x\n')
+    const env = { ...process.env }
+    delete env.BISMUTH_TEST_LOCK_HELD
+    const child = Bun.spawnSync(
+        [
+            process.execPath,
+            '-e',
+            `const { acquireTestLock, waitingPath } = await import(${JSON.stringify(join(import.meta.dir, 'testLock.ts'))})
+             const lock = ${JSON.stringify(lock)}
+             require('node:fs').writeFileSync(waitingPath(lock) + '/' + process.pid, 'old pid=' + process.pid + ' at=1 /x')
+             const started = Date.now()
+             acquireTestLock('probe', lock)()
+             console.log(Date.now() - started < 3000 ? 'at once' : 'waited')`,
+        ],
+        { env, stdout: 'pipe', stderr: 'inherit' },
+    )
+    expect(child.stdout.toString()).toContain('at once')
+    expect(existsSync(left)).toBe(false)
+}, 30_000)
+
+test('a stale lock is taken over by the first run in line', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const lock = join(dir, 'test.lock')
+    const order = join(dir, 'order')
+    mkdirSync(lock)
+    writeFileSync(
+        join(lock, 'owner'),
+        `gone pid=${spawnSync('true').pid} /x\n`,
+    )
+    expect(await runner(lock, 'next', order).exited).toBe(0)
+    expect(readFileSync(order, 'utf8')).toBe('next() ')
+    expect(existsSync(lock)).toBe(false)
+}, 30_000)
 
 test('every worktree of a repo shares the lock under the main checkout', () => {
     const main = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))

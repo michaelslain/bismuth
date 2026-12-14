@@ -11,6 +11,9 @@
 //   3. slow suites, one at a time, only when the slow suites run (BISMUTH_FAST_TESTS unset): the
 //      files that import core/test/slowGate.ts spawn real agent binaries, PTYs and websockets.
 //
+// A run still going after HANG_MS of awake time is stopped and fails (scripts/testHang.ts), so it
+// cannot keep the other checkouts waiting.
+//
 // Used by `bun run test:fast`, scripts/gate.ts and scripts/treeGate.ts.
 //
 //   bun run scripts/fastTests.ts            # the whole fast suite
@@ -18,6 +21,13 @@
 import { cpus, totalmem } from 'node:os'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import {
+    awakeDeadline,
+    hangLimit,
+    INTERRUPTS,
+    killTreeNow,
+    stopHungRun,
+} from './testHang'
 import { acquireTestLock, gitCommonDir } from './testLock'
 
 /** Test files that wait on real fs.watch events; they run serially in phase two. */
@@ -126,12 +136,40 @@ export function testPhases(plan: PhasePlan): Phase[] {
     return phases
 }
 
+/** Read a stream as it arrives, so a hung run's output so far can be saved. */
+function collect(stream: ReadableStream<Uint8Array>) {
+    const decoder = new TextDecoder()
+    const reader = stream.getReader()
+    let text = ''
+    const done = (async () => {
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) return
+            text += decoder.decode(value, { stream: true })
+        }
+    })()
+    /** Wait for the end of the stream, at most `ms`, then stop reading it. */
+    const finish = async (ms: number) => {
+        const timer = setTimeout(() => void reader.cancel(), ms)
+        await done
+        clearTimeout(timer)
+    }
+    return { finish, text: () => text }
+}
+
+/** Where hung runs' processes, stacks and output are saved; shared by every worktree. */
+const hangDir = () => join(gitCommonDir(process.cwd()), 'bismuth-gate', 'hangs')
+
+/** How long after a phase exits its output pipe is read on. */
+const PIPE_GRACE_MS = 5000
+
 export type PhaseResult = { ok: boolean; output: string; seconds: number }
 
 /**
  * Run phases in order under the test lock, stopping at the first failure. `quiet` captures each
  * phase's output (printed by the caller on failure); otherwise it streams. Async, so work started
- * beside it (the typecheck) keeps its event loop.
+ * beside it (the typecheck) keeps its event loop. The
+ * whole run shares one deadline: past it the running phase is stopped and fails, with no retry.
  */
 export async function runPhases(
     phases: Phase[],
@@ -141,10 +179,29 @@ export async function runPhases(
         quiet?: boolean
         env?: Record<string, string | undefined>
         onPhase?: (p: Phase, r: PhaseResult) => void
+        /** Awake time the run may take; hangLimit() unless a test shortens it. */
+        hangMs?: number
+        /** The lock to take; the repo's own unless a test passes another. */
+        lock?: string
+        /** Where a hung run's log goes; hangDir() unless a test passes another. */
+        hangLogs?: string
     },
 ): Promise<boolean> {
     if (!phases.length) return true
-    const release = acquireTestLock(opts.label)
+    const release = acquireTestLock(opts.label, opts.lock)
+    const hangMs = opts.hangMs ?? hangLimit()
+    const deadline = awakeDeadline(hangMs)
+    // A gate ended by a signal takes its running phase with it: nothing else would stop it.
+    let running: number | undefined
+    const killRunning = () => {
+        if (running !== undefined) killTreeNow(running)
+    }
+    const interrupted = () => {
+        killRunning()
+        process.exit(130)
+    }
+    // Before the lock's own handlers, so the next run starts only once these tests are gone.
+    for (const sig of INTERRUPTS) process.prependListener(sig, interrupted)
     try {
         for (const p of phases) {
             const started = Date.now()
@@ -163,18 +220,43 @@ export async function runPhases(
                 stderr: opts.quiet ? 'pipe' : 'inherit',
                 env: env as Record<string, string>,
             })
-            const [out, err, code] = await Promise.all([
-                opts.quiet
-                    ? new Response(proc.stdout as ReadableStream).text()
-                    : '',
-                opts.quiet
-                    ? new Response(proc.stderr as ReadableStream).text()
-                    : '',
-                proc.exited,
-            ])
+            running = proc.pid
+            const streams = opts.quiet
+                ? [collect(proc.stdout!), collect(proc.stderr!)]
+                : []
+            const output = () => streams.map(c => c.text()).join('')
+            const ended = await Promise.race([proc.exited, deadline.expired])
+            let hung = ''
+            if (ended === 'expired') {
+                const time = new Date().toISOString().replace(/[:.]/g, '-')
+                const log = join(
+                    opts.hangLogs ?? hangDir(),
+                    `${time}-${process.pid}.log`,
+                )
+                const killed = await stopHungRun(
+                    proc.pid,
+                    log,
+                    output,
+                    () => proc.exitCode !== null || proc.signalCode !== null,
+                )
+                // Undefined: the phase ended by itself after all. Its own result counts, but there is
+                // no time left for another.
+                if (killed)
+                    hung =
+                        `\n[test run hung] still going after ${Math.round(hangMs / 60_000)} minutes, so it was stopped ` +
+                        `and the next run can go (killed pids: ${killed.join(' ')}).\n` +
+                        `${existsSync(log) ? `What it was doing: ${log}` : `No log could be saved in ${dirname(log)}`}\n`
+                else if (p !== phases.at(-1))
+                    hung = `\n[test run hung] this phase ended, but the run had used up its ${Math.round(hangMs / 60_000)} minutes, so the rest did not run.\n`
+                if (!opts.quiet) process.stdout.write(hung)
+            }
+            const code = await proc.exited
+            running = undefined
+            // The rest of the output, without waiting on a leaked process that holds the pipe.
+            await Promise.all(streams.map(c => c.finish(PIPE_GRACE_MS)))
             const result = {
-                ok: code === 0,
-                output: out + err,
+                ok: !hung && code === 0,
+                output: output() + hung,
                 seconds: (Date.now() - started) / 1000,
             }
             opts.onPhase?.(p, result)
@@ -182,6 +264,8 @@ export async function runPhases(
         }
         return true
     } finally {
+        for (const sig of INTERRUPTS) process.off(sig, interrupted)
+        deadline.stop()
         release()
     }
 }

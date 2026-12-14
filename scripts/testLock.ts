@@ -15,6 +15,12 @@
 // waited for. Together they let a tool (the main-merger skill's merge queue) estimate when the lock
 // frees up.
 //
+// Runs take the lock in the order they asked: each one writes its waiter file first and tries the
+// lock only when no live run asked before it. The lock directory stays the only arbiter, so a
+// checkout whose copy of this file polls without queueing shares the lock safely. A run ahead that
+// leaves a free lock alone for TURN_POLLS polls (a suspended process, a pid reused after a kill) is
+// passed over, so it cannot block the line.
+//
 // A lock whose `pid=` process is gone is stale and is taken over. A hand-made lock (a session's
 // `mkdir` with a free-text owner line and no pid) is waited on until it is removed, or until it is
 // HAND_LOCK_STALE_MS old, since nothing else can tell that its session ended.
@@ -24,6 +30,7 @@
 import { spawnSync } from 'node:child_process'
 import {
     appendFileSync,
+    existsSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -34,9 +41,14 @@ import {
 import { dirname, join, resolve } from 'node:path'
 
 const HELD_ENV = 'BISMUTH_TEST_LOCK_HELD'
-const POLL_MS = 2000
+const POLL_MS = 500
+/** Polls a free lock is left to each run ahead. At POLL_MS that is 6 s, three times the 2 s poll of
+ *  a checkout that does not queue. */
+const TURN_POLLS = 12
 const REPORT_MS = 30_000
 const HAND_LOCK_STALE_MS = 60 * 60_000
+/** A takeover lasts milliseconds; a guard this old was left by a run killed in the middle of one. */
+const GUARD_STALE_MS = 10_000
 /** History lines kept: trimmed back to HISTORY_KEEP once it passes twice that. */
 const HISTORY_KEEP = 500
 
@@ -109,8 +121,10 @@ function appendHistory(lock: string, rec: LockRelease): void {
     }
 }
 
-/** The live runs waiting for a lock: their owner-style lines, oldest first. */
-export function waiters(lock: string): string[] {
+type Waiter = { pid: number; at: number; line: string }
+
+/** The live runs waiting for a lock, in the order they asked. */
+function waitingRuns(lock: string): Waiter[] {
     const dir = waitingPath(lock)
     let names: string[] = []
     try {
@@ -118,18 +132,28 @@ export function waiters(lock: string): string[] {
     } catch {
         return []
     }
-    const live: { line: string; at: number }[] = []
+    const live: Waiter[] = []
     for (const name of names) {
         const pid = Number(name)
-        if (!Number.isInteger(pid) || !alive(pid)) continue
+        if (!Number.isInteger(pid)) continue
+        if (!alive(pid)) {
+            // A killed run leaves its file; a later process reusing its pid would look like a run.
+            rmSync(join(dir, name), { force: true })
+            continue
+        }
         try {
             const line = readFileSync(join(dir, name), 'utf8').trim()
-            live.push({ line, at: ownerAt(line) ?? 0 })
+            live.push({ pid, line, at: ownerAt(line) ?? 0 })
         } catch {
             // Removed between the listing and the read: it took the lock.
         }
     }
-    return live.sort((a, b) => a.at - b.at).map(w => w.line)
+    return live.sort((a, b) => a.at - b.at || a.pid - b.pid)
+}
+
+/** The live runs waiting for a lock: their owner-style lines, oldest first. */
+export function waiters(lock: string): string[] {
+    return waitingRuns(lock).map(w => w.line)
 }
 
 function alive(pid: number): boolean {
@@ -159,66 +183,116 @@ function lockAge(dir: string): number {
     }
 }
 
+/** Is a lock with this owner line abandoned: its process gone, or a hand-made one too old? */
+function isStale(dir: string, owner: string): boolean {
+    const pid = ownerPid(owner)
+    return pid === undefined
+        ? lockAge(dir) > HAND_LOCK_STALE_MS
+        : !alive(pid)
+}
+
+function makeDir(dir: string): boolean {
+    try {
+        mkdirSync(dir)
+        return true
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+        return false
+    }
+}
+
+/** Try to take a lock that looks free or stale. */
+function tryTake(dir: string): boolean {
+    if (!existsSync(dir)) return makeDir(dir)
+    // One takeover at a time, judged again inside the guard: otherwise a second run that saw the
+    // same stale lock deletes the one the first has just taken.
+    const guard = `${dir}.takeover`
+    if (!makeDir(guard)) {
+        if (lockAge(guard) > GUARD_STALE_MS)
+            rmSync(guard, { recursive: true, force: true })
+        return false
+    }
+    try {
+        const owner = readOwner(dir)
+        if (!isStale(dir, owner)) return false
+        process.stdout.write(
+            `\x1b[2m[test lock] taking over a stale lock (${owner || 'no owner file'})\x1b[0m\n`,
+        )
+        rmSync(dir, { recursive: true, force: true })
+        return makeDir(dir)
+    } finally {
+        rmSync(guard, { recursive: true, force: true })
+    }
+}
+
 /**
- * Take the lock, waiting while another live run holds it. Returns a release function. Re-entrant:
- * inside a holder (BISMUTH_TEST_LOCK_HELD set) it returns a no-op. Sets BISMUTH_TEST_LOCK_HELD in
- * this process so spawned children inherit it.
+ * Take the lock, waiting while another live run holds it or asked for it first. Returns a release
+ * function. Re-entrant: inside a holder (BISMUTH_TEST_LOCK_HELD set) it returns a no-op. Sets
+ * BISMUTH_TEST_LOCK_HELD in this process so spawned children inherit it.
  */
-export function acquireTestLock(label: string, dir = lockPath()): () => void {
+export function acquireTestLock(
+    label: string,
+    dir = lockPath(),
+    { pollMs = POLL_MS, turnPolls = TURN_POLLS } = {},
+): () => void {
     if (process.env[HELD_ENV]) return () => {}
-    mkdirSync(dirname(dir), { recursive: true })
     const started = Date.now()
     const waitFile = join(waitingPath(dir), String(process.pid))
     const unwait = () => rmSync(waitFile, { force: true })
-    let waiting = false
+    const queue = () => {
+        mkdirSync(waitingPath(dir), { recursive: true })
+        writeFileSync(
+            waitFile,
+            `${label} pid=${process.pid} at=${started} ${process.cwd()}\n`,
+        )
+    }
+    process.on('exit', unwait)
+    // Always written, over any file a dead run with this pid left.
+    queue()
+    let acquiredAt = started
+    let freePolls = 0
     let lastReport = 0
     for (;;) {
-        try {
-            mkdirSync(dir)
-            break
-        } catch (e) {
-            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-        }
-        if (!waiting) {
-            waiting = true
-            mkdirSync(waitingPath(dir), { recursive: true })
-            writeFileSync(
-                waitFile,
-                `${label} pid=${process.pid} at=${started} ${process.cwd()}\n`,
-            )
-            process.on('exit', unwait)
-        }
+        // Written again when a run that passed this one over, or a cleanup by hand, removed it.
+        if (!existsSync(waitFile)) queue()
+        const ahead = waitingRuns(dir).filter(
+            w =>
+                w.at < started || (w.at === started && w.pid < process.pid),
+        )
         const owner = readOwner(dir)
-        const pid = ownerPid(owner)
-        if (
-            (pid !== undefined && !alive(pid)) ||
-            (pid === undefined && lockAge(dir) > HAND_LOCK_STALE_MS)
-        ) {
-            process.stdout.write(
-                `\x1b[2m[test lock] taking over a stale lock (${owner || 'no owner file'})\x1b[0m\n`,
+        // Counted in polls, not time: every waiter stops polling while the machine sleeps.
+        freePolls = !existsSync(dir) || isStale(dir, owner) ? freePolls + 1 : 0
+        if (freePolls > ahead.length * turnPolls && tryTake(dir)) {
+            // First, so a run killed from here on leaves a lock that names a dead pid.
+            acquiredAt = Date.now()
+            const time = new Date(acquiredAt).toTimeString().slice(0, 8)
+            writeFileSync(
+                join(dir, 'owner'),
+                `${label} pid=${process.pid} since ${time} at=${acquiredAt} ${process.cwd()}\n`,
             )
-            rmSync(dir, { recursive: true, force: true })
-            continue
+            for (const w of ahead)
+                rmSync(join(waitingPath(dir), String(w.pid)), { force: true })
+            break
         }
         if (Date.now() - lastReport >= REPORT_MS) {
             const waited = Math.round((Date.now() - started) / 1000)
+            const holderLine = readOwner(dir)
+            const holder = !holderLine && lockAge(dir) < REPORT_MS
+                ? 'the next run in line to take it'
+                : (holderLine || '(no owner file)') +
+                  (ownerPid(holderLine) === undefined
+                      ? ` (a hand-made lock: if this session made it, rerun with ${HELD_ENV}=1)`
+                      : '')
+            const line = ahead.length ? `, ${ahead.length} ahead in line` : ''
             process.stdout.write(
-                `\x1b[2m[test lock] waiting ${waited}s for: ${owner || '(no owner file)'}${pid === undefined ? ` (a hand-made lock: if this session made it, rerun with ${HELD_ENV}=1)` : ''}\x1b[0m\n`,
+                `\x1b[2m[test lock] waiting ${waited}s for: ${holder}${line}\x1b[0m\n`,
             )
             lastReport = Date.now()
         }
-        sleep(POLL_MS)
+        sleep(pollMs)
     }
-    if (waiting) {
-        unwait()
-        process.off('exit', unwait)
-    }
-    const acquiredAt = Date.now()
-    const time = new Date(acquiredAt).toTimeString().slice(0, 8)
-    writeFileSync(
-        join(dir, 'owner'),
-        `${label} pid=${process.pid} since ${time} at=${acquiredAt} ${process.cwd()}\n`,
-    )
+    unwait()
+    process.off('exit', unwait)
     process.env[HELD_ENV] = dir
     let released = false
     const release = () => {
