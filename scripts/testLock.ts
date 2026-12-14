@@ -201,6 +201,17 @@ function makeDir(dir: string): boolean {
     }
 }
 
+/** Remove a folder another run may be removing too. On macOS the slower of the two gets EPERM, which
+ *  `force` does not cover; whatever is left is met again on the next poll. */
+export function removeShared(dir: string): void {
+    try {
+        rmSync(dir, { recursive: true, force: true })
+    } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code ?? ''
+        if (!['EPERM', 'ENOENT', 'ENOTEMPTY'].includes(code)) throw e
+    }
+}
+
 /** Try to take a lock that looks free or stale. */
 function tryTake(dir: string): boolean {
     if (!existsSync(dir)) return makeDir(dir)
@@ -209,7 +220,7 @@ function tryTake(dir: string): boolean {
     const guard = `${dir}.takeover`
     if (!makeDir(guard)) {
         if (lockAge(guard) > GUARD_STALE_MS)
-            rmSync(guard, { recursive: true, force: true })
+            removeShared(guard)
         return false
     }
     try {
@@ -218,10 +229,10 @@ function tryTake(dir: string): boolean {
         process.stdout.write(
             `\x1b[2m[test lock] taking over a stale lock (${owner || 'no owner file'})\x1b[0m\n`,
         )
-        rmSync(dir, { recursive: true, force: true })
+        removeShared(dir)
         return makeDir(dir)
     } finally {
-        rmSync(guard, { recursive: true, force: true })
+        removeShared(guard)
     }
 }
 

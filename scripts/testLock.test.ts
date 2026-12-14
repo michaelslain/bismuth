@@ -188,6 +188,29 @@ test('runs that all find the same stale lock still take it one at a time', async
     expect(existsSync(`${lock}.takeover`)).toBe(false)
 }, 30_000)
 
+test('runs that remove the same folder at the same moment all carry on', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const folders = Array.from({ length: 200 }, (_, i) => join(root, `g${i}`))
+    for (const f of folders) mkdirSync(f)
+    const startAt = Date.now() + 1000
+    const runs = Array.from({ length: 5 }, () =>
+        Bun.spawn(
+            [
+                process.execPath,
+                '-e',
+                `const { removeShared } = await import(${JSON.stringify(join(import.meta.dir, 'testLock.ts'))})
+                 for (const [i, f] of ${JSON.stringify(folders)}.entries()) {
+                     while (Date.now() < ${startAt} + i * 5);
+                     removeShared(f)
+                 }`,
+            ],
+            { stdout: 'ignore', stderr: 'inherit' },
+        ),
+    )
+    expect(await Promise.all(runs.map(r => r.exited))).toEqual(runs.map(() => 0))
+    expect(folders.filter(f => existsSync(f))).toEqual([])
+}, 30_000)
+
 test('the file a killed run left is removed, and a run never queues behind its own pid', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
     const lock = join(dir, 'test.lock')
