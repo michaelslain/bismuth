@@ -2,7 +2,7 @@
 // written on), the rest paired by position, new pages where the newer version has them, old-only
 // pages kept; pageMatch's likeness and added ink.
 import { describe, expect, test } from 'bun:test'
-import { ADDED_MIN, INK_H, INK_W, LONE_MIN, pageMatch, planMerge, SAME_MIN, type MergeStep, type PageMatch } from '../src/pdfMergePlan'
+import { ADDED_MIN, INK_H, INK_W, LONE_MIN, pageMatch, planFromMatches, planMerge, SAME_MIN, type MergeStep, type PageAnswer, type PageMatch } from '../src/pdfMergePlan'
 
 /** Pages named by letters: the same letter is the same page, `A'` is A written on. */
 function matrix(old: string[], next: string[]): PageMatch[][] {
@@ -159,5 +159,43 @@ describe('pageMatch', () => {
     test('two blank pages are alike, a blank and a written page are not', () => {
         expect(pageMatch(page([]), page([])).same).toBe(1)
         expect(pageMatch(page([]), page(rows)).same).toBe(0)
+    })
+})
+
+describe('planFromMatches', () => {
+    test('steps follow the newer version: unchanged is kept, changed updated, none added, unmatched old pages stay after the page they followed', () => {
+        const answers: PageAnswer[] = [
+            { old: 2, changed: false },
+            { old: null, changed: false },
+            { old: 0, changed: true },
+        ]
+        expect(show(planFromMatches(answers, 4))).toEqual(['=2', '~3', '+1', '0>2', '~1'])
+    })
+
+    test('nothing pairs by position: no match at all keeps every old page and adds every newer one', () => {
+        expect(show(planFromMatches([{ old: null, changed: false }, { old: null, changed: false }], 2))).toEqual(['~0', '~1', '+0', '+1'])
+    })
+
+    test('an old page named twice, or one that does not exist, is refused rather than lost', () => {
+        expect(() => planFromMatches([{ old: 0, changed: false }, { old: 0, changed: false }], 2)).toThrow('matched twice')
+        expect(() => planFromMatches([{ old: 5, changed: false }], 2)).toThrow('no old page 5')
+    })
+
+    test('over random answers every old and every newer page appears exactly once and the newer order is kept', () => {
+        let seed = 7
+        const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n)
+        for (let round = 0; round < 300; round++) {
+            const oldCount = 1 + rand(9)
+            const newCount = 1 + rand(9)
+            const free = Array.from({ length: oldCount }, (_, i) => i)
+            const answers: PageAnswer[] = Array.from({ length: newCount }, () => {
+                const take = rand(3) > 0 && free.length > 0
+                return { old: take ? free.splice(rand(free.length), 1)[0]! : null, changed: rand(2) === 1 }
+            })
+            const steps = planFromMatches(answers, oldCount)
+            const olds = steps.flatMap(s => (s.kind === 'add' ? [] : [s.page])).sort((a, b) => a - b)
+            expect(olds).toEqual(Array.from({ length: oldCount }, (_, i) => i))
+            expect(steps.flatMap(s => (s.kind === 'only' ? [] : [s.from]))).toEqual(Array.from({ length: newCount }, (_, i) => i))
+        }
     })
 })

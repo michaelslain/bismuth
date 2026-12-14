@@ -28,3 +28,14 @@ export function compareReadout(name: string, p: CompareProgress | undefined, eta
     if (etaMs < 60_000) return `${counted} // about ${Math.max(5, Math.round(etaMs / 5000) * 5)} s left`
     return `${counted} // about ${Math.round(etaMs / 60_000)} min left`
 }
+
+/** `ai is matching pages with v2.pdf`, then `… // 24 s` from the first second and `… // 1 min 5 s` past
+ *  a minute: how long it has run, since neither how far it is nor the time left is known. */
+export function aiReadout(name: string, elapsedMs: number): string {
+    const head = `ai is matching pages with ${name}`
+    const s = Math.floor(elapsedMs / 1000)
+    if (s < 1) return head
+    if (s < 60) return `${head} // ${s} s`
+    const rest = s % 60
+    return `${head} // ${Math.floor(s / 60)} min${rest ? ` ${rest} s` : ''}`
+}

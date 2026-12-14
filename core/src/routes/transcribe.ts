@@ -26,6 +26,7 @@ import {
 import type { TranscribeJobRequest } from '../transcribeJobTypes'
 import { error, ok, requireQueryParam, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { MERGE_METHODS, type MergeMethod } from '../pdfMergePlan'
 import { endMergeRun, mergeRunProgress, startMergeRun, stopMergeRun } from '../pdfMergeRuns'
 
 /** Both page file and its companion must be visible to the caller; a hidden one reads as forbidden. */
@@ -76,15 +77,22 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
         // the plan in the page sorter and saves it through POST /pdf/pages. With an `id`, how far the
         // plan is can be read and the plan stopped by that id while it runs.
         'POST /pdf/merge/plan': async req => {
-            const body = (await req.json()) as { file: string; with: WithPdf; id?: unknown }
+            const body = (await req.json()) as { file: string; with: WithPdf; id?: unknown; method?: unknown }
             const id = typeof body.id === 'string' && body.id ? body.id : undefined
             try {
                 if (typeof body.file !== 'string' || !isPdfPath(body.file)) return error('file must be a pdf', 400)
+                if (body.method !== undefined && !(MERGE_METHODS as readonly unknown[]).includes(body.method))
+                    return error('method must be algorithm or ai', 400)
                 if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
                 const other = (body.with as { file?: unknown } | undefined)?.file
                 if (typeof other === 'string' && !(await visible(ctx, req, other))) return error('forbidden', 403)
                 const { planPdfMerge } = await import('../pdfMerge')
-                return ok(await planPdfMerge(ctx.cfg.vault, body.file, body.with, id ? startMergeRun(id) : {}))
+                return ok(
+                    await planPdfMerge(ctx.cfg.vault, body.file, body.with, {
+                        ...(id ? startMergeRun(id) : {}),
+                        ...(body.method ? { method: body.method as MergeMethod } : {}),
+                    }),
+                )
             } catch (e) {
                 if (e instanceof AppError) return error(e.message, e.statusCode)
                 throw e
@@ -229,18 +237,19 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
         // and transcript follow their page. Every file the order pulls pages from must be visible too.
         'POST /pdf/pages': ctx.mutatingHandler(
             async req => {
-                const body = (await req.json()) as { file: string; order: PageSource[]; with?: WithPdf }
+                const body = (await req.json()) as { file: string; order: PageSource[]; with?: WithPdf; expect?: unknown }
                 try {
                     if (typeof body.file !== 'string' || !isPdfPath(body.file)) return error('file must be a pdf', 400)
                     if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
                     if (!Array.isArray(body.order)) return error('order must be a list', 400)
+                    if (body.expect !== undefined && typeof body.expect !== 'string') return error('expect must be a string', 400)
                     const denied = await ctx.denyEntriesForRequest(req)
                     for (const e of [...body.order, body.with]) {
                         const from = (e as { file?: unknown })?.file
                         if (typeof from === 'string' && isDeniedPath(denied, from)) return error('forbidden', 403)
                     }
                     return ok(
-                        await rewritePdfPages(ctx.cfg.vault, body.file, body.order, { mark: ctx.markSelfWritten, with: body.with }),
+                        await rewritePdfPages(ctx.cfg.vault, body.file, body.order, { mark: ctx.markSelfWritten, with: body.with, expect: body.expect }),
                     )
                 } catch (e) {
                     if (e instanceof AppError) return error(e.message, e.statusCode)

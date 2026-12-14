@@ -22,7 +22,7 @@
     "build-storybook": "storybook build",
     "dev:app": "bun run scripts/dev.ts --app"
   },
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "dependencies": {
     "@codemirror/autocomplete": "^6",
     "@codemirror/commands": "^6.10.3",

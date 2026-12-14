@@ -1,6 +1,7 @@
 {
   "name": "@bismuth/daemon",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "private": true,
   "description": "The per-vault daemon runtime (absorbed from claude-bot): one machine process that multiplexes each enabled vault's brain (memory + crons + processes + a conversation session). Runs as a launchd/systemd service from a bundled binary; runtime entry is src/daemon/index.ts.",

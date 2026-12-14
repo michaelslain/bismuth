@@ -18,6 +18,7 @@ import {
     CATEGORY_SWATCHES,
     THEME_NAMES as THEME_NAME_TUPLE,
 } from '../theme/tokens'
+import { MERGE_METHODS } from '../pdfMergePlan'
 import { MONO_FONTS, PROSE_FONTS } from '../theme/fontFamilies'
 import { DESIGN_TOKENS } from '../theme/designTokens'
 import {
@@ -719,6 +720,25 @@ export const SETTINGS_SCHEMA: Schema = {
             type: 'string',
             default: '',
             doc: "Model the ai transcriber asks the backend for. Empty (the default) uses the backend's own default model.",
+        },
+    }),
+    // Merging a newer version of a PDF in: the page sorter's `merge a new version` and
+    // `bismuth pdf merge` (core/src/pdfMerge.ts).
+    pdfMerge: object({
+        method: {
+            type: enumType([...MERGE_METHODS]),
+            default: 'algorithm',
+            doc: 'What matches the pages when a newer version of a PDF is merged in: "algorithm" (the default: compares how the ink of the pages lines up, on this machine), or "ai" (an agent backend reads the pages of both versions, which also finds pages that moved or were left out; it sends the page images to that backend). This is the default: the `merge by` row of a PDF\'s display panel gives that PDF its own, and `bismuth pdf merge --method` picks one for a single run.',
+        },
+        provider: {
+            type: enumType(CHAT_PROVIDER_IDS),
+            default: AUTO_PROVIDER,
+            doc: 'Agent backend that matches pages when the method is "ai": "auto" (the default) follows chat.provider; or name one backend. The backend must be installed and read images.',
+        },
+        model: {
+            type: 'string',
+            default: '',
+            doc: "Model the ai page matcher asks the backend for. Empty (the default) uses the backend's own default model.",
         },
     }),
     // The reader: books, and images and PDFs opened in text mode (app/src/bases/BookView.tsx).

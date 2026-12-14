@@ -4,7 +4,7 @@ import { createSignal } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
 import type { Face } from './bookFaces'
-import { compareReadout, type CompareProgress } from './mergeProgress'
+import { aiReadout, compareReadout, type CompareProgress } from './mergeProgress'
 
 const meta = {
     title: 'Bases/BookPageEditor',
@@ -384,5 +384,129 @@ export const ComparingNarrow: Story = {
         await expectComparing(canvasElement, 'comparing pages with notebook v2.pdf // 37% // about 15 s left')
         const head = canvasElement.querySelector<HTMLElement>('[data-book-page-editor]')!.firstElementChild as HTMLElement
         await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth)
+    },
+}
+
+/** A phone-wide pane: the head wraps (actions under the summary), nothing sticks out of the pane, the
+ *  readout's first word stays whole on one line, and the head stays short. */
+const expectPhoneHead = async (root: HTMLElement, readout: HTMLElement) => {
+    const editor = root.querySelector<HTMLElement>('[data-book-page-editor]')!
+    const head = editor.firstElementChild as HTMLElement
+    await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth)
+    await expect(head.getBoundingClientRect().height).toBeLessThan(160)
+    const pane = editor.getBoundingClientRect()
+    const inside = (e: Element) => {
+        const r = e.getBoundingClientRect()
+        return r.left >= pane.left - 0.5 && r.right <= pane.right + 0.5
+    }
+    for (const b of Array.from(head.querySelectorAll('button'))) await expect(inside(b)).toBe(true)
+    const text = document.createTreeWalker(readout, NodeFilter.SHOW_TEXT).nextNode() as Text
+    const word = /^\s*\S+/.exec(text.data)![0]
+    const range = document.createRange()
+    range.setStart(text, text.data.indexOf(word.trim()))
+    range.setEnd(text, text.data.indexOf(word.trim()) + word.trim().length)
+    await expect(range.getClientRects().length).toBe(1)
+    await expect(range.getBoundingClientRect().height).toBeLessThan(40)
+}
+/** A 375 px pane while comparing: the actions drop under the readout, which keeps its words whole. */
+export const ComparingPhone: Story = {
+    name: 'Comparing, phone width',
+    render: () => <Comparing progress={{ done: 46, total: 123 }} etaMs={14_000} width={375} />,
+    play: async ({ canvasElement }) => {
+        await expectComparing(canvasElement, 'comparing pages with notebook v2.pdf // 37% // about 15 s left')
+        await expectPhoneHead(canvasElement, within(canvasElement).getByText('comparing pages with notebook v2.pdf // 37% // about 15 s left'))
+    },
+}
+
+/** A merge laid out: the head says what it holds and offers `undo merge`. */
+const MergedHead = (props: { width: number }) => (
+    <div style={{ width: `${props.width}px`, height: '420px', display: 'flex' }}>
+        <BookPageEditor
+            tiles={[...tiles(5).slice(0, 4), { key: 'w4', label: '5 // updated', face: async () => pageFace(5) }, { key: 'w5', label: '6 // new', face: async () => pageFace(6) }]}
+            canBlank
+            canMerge
+            note="merging notebook v2.pdf // 1 updated // 1 new"
+            onUndoMerge={() => {}}
+            dirty
+            onMove={() => {}}
+            onRemove={() => {}}
+            onAddFiles={() => {}}
+            onSave={() => {}}
+            onCancel={() => {}}
+        />
+    </div>
+)
+
+/** One line holds every action, and no bracketed label wraps inside itself. */
+const expectNoBrokenLabels = async (root: HTMLElement) => {
+    const head = root.querySelector<HTMLElement>('[data-book-page-editor]')!.firstElementChild as HTMLElement
+    await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth)
+    for (const b of Array.from(head.querySelectorAll('button'))) await expect(b.getBoundingClientRect().height).toBeLessThan(40)
+    const tops = Array.from(head.querySelectorAll('button:not([data-segmented] button)')).map(b => Math.round(b.getBoundingClientRect().top))
+    await expect(new Set(tops).size).toBe(1)
+}
+
+/** A 375 px pane with the merge laid out: the actions fit, nothing is clipped. */
+export const MergedPhone: Story = {
+    name: 'Merged version, phone width',
+    render: () => <MergedHead width={375} />,
+    play: async ({ canvasElement }) => {
+        await expectPhoneHead(canvasElement, within(canvasElement).getByText('merging notebook v2.pdf // 1 updated // 1 new'))
+    },
+}
+
+/** The ai matching: seconds since the pick beside moving dots, no percentage and no time left;
+ *  `cancel` ends the wait. */
+function AiMatchingEditor(props: { width?: number }) {
+    const [cancelled, setCancelled] = createSignal(false)
+    return (
+        <div style={{ width: `${props.width ?? 1000}px`, height: '400px', display: 'flex' }}>
+            <BookPageEditor
+                tiles={tiles(3)}
+                canBlank
+                canMerge
+                note={cancelled() ? 'merging notebook v2.pdf // 1 updated // 2 new' : aiReadout('notebook v2.pdf', 24_000)}
+                waiting={!cancelled()}
+                onUndoMerge={() => {}}
+                dirty
+                onMove={() => {}}
+                onRemove={() => {}}
+                onAddFiles={() => {}}
+                onSave={() => {}}
+                onCancel={() => setCancelled(true)}
+            />
+        </div>
+    )
+}
+
+const expectAiMatching = async (root: HTMLElement) => {
+    const c = within(root)
+    const text = 'ai is matching pages with notebook v2.pdf // 24 s'
+    await expect(c.getByText(text)).toBeTruthy()
+    await expect(c.getByRole('status', { name: text })).toBeTruthy()
+    await expect(c.queryByText(/%|left/)).toBeNull()
+    await expect(c.getByRole('button', { name: 'save' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'cancel' })).toBeEnabled()
+}
+
+export const AiMatching: Story = {
+    name: 'Ai matching',
+    render: () => <AiMatchingEditor />,
+    play: async ({ canvasElement }) => {
+        await expectAiMatching(canvasElement)
+        await userEvent.click(within(canvasElement).getByRole('button', { name: 'cancel' }))
+        await expect(within(canvasElement).queryByRole('status')).toBeNull()
+        // the head after the wait is the merge's summary, never the move hint
+        await expect(within(canvasElement).getByText('merging notebook v2.pdf // 1 updated // 2 new')).toBeTruthy()
+        await expect(within(canvasElement).queryByText('drag a page to move it')).toBeNull()
+    },
+}
+
+export const AiMatchingNarrow: Story = {
+    name: 'Ai matching, narrow',
+    render: () => <AiMatchingEditor width={620} />,
+    play: async ({ canvasElement }) => {
+        await expectAiMatching(canvasElement)
+        await expectNoBrokenLabels(canvasElement)
     },
 }

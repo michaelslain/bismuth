@@ -1,3 +1,5 @@
+import type { MergeMethod } from '../pdfMergePlan'
+
 export const PAGE_W = 816
 export const PAGE_H = 1056
 
@@ -87,6 +89,9 @@ export interface DrawingDoc {
     /** PDF dark mode for this one file (a binary's sidecar only). Absent = follow the
      *  `appearance.pdfDarkMode` default; `false` keeps a file light under a dark default. */
     dark?: boolean
+    /** What matches the pages when a newer version is merged into this one PDF (a binary's sidecar only).
+     *  Absent = follow the `pdfMerge.method` setting. */
+    mergeMethod?: MergeMethod
 }
 // `border`/`borderSoft` feed the paper ground (grid/dot/ruled) so it tracks the theme's
 // own hairline tokens (bismuth-design/ascii-extended/PORTING.md §2c) instead of a derived wash.

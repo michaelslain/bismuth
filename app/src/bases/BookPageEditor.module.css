@@ -5,19 +5,35 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
 }
 
 .head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: var(--sp-5);
+    gap: var(--sp-4) var(--sp-5);
     padding: var(--sp-4) var(--sp-6);
     border-bottom: var(--rule-soft);
 }
 
+.lead {
+    display: flex;
+    flex: 1 1 12rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--sp-7);
+    min-width: min-content;
+}
+
+
 .actions {
     display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    max-width: 100%;
+    white-space: nowrap;
     align-items: center;
     gap: var(--sp-4);
 }
