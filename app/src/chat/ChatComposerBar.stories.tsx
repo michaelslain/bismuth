@@ -784,8 +784,9 @@ export const ShiftTabCyclesAgent: Story = {
     },
 }
 
-/** A backend without agents (Claude Code): Shift+Tab is not taken, so focus moves as it does today. */
-export const ShiftTabWithoutAgentsPasses: Story = {
+/** A backend without agents (Claude Code): Shift+Tab stays in the editor. It is taken, so focus
+ *  never walks out to the chrome, and the draft is unchanged. */
+export const ShiftTabWithoutAgentsStays: Story = {
     render: () => (
         <ChatComposerBar
             session={makeStubChatSession({ provider: 'claude' })}
@@ -805,8 +806,11 @@ export const ShiftTabWithoutAgentsPasses: Story = {
             bubbles: true,
             cancelable: true,
         })
+        const before = content.textContent
         content.dispatchEvent(ev)
-        expect(ev.defaultPrevented).toBe(false)
+        expect(ev.defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(content)
+        expect(content.textContent).toBe(before)
     },
 }
 

@@ -68,7 +68,7 @@ export interface ComposerKeyState {
      *  unless the key matches chat-history-next. */
     atBottom?: boolean
     /** The backend has selectable agents and at least two of them: chat-cycle-agent then means
-     *  "next agent"; otherwise the key falls through (Shift+Tab moves focus as before). */
+     *  "next agent"; otherwise the key falls through to the editor, which keeps Tab and Shift+Tab. */
     canCycleAgent?: boolean
 }
 
