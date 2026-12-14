@@ -33,6 +33,7 @@ import {
     manualReason,
     releaseStatus,
     runReleaseInstall,
+    sh,
     type ReleaseDeps,
     type ReleaseOrigin,
 } from './releaseUpdate'
@@ -689,13 +690,13 @@ function spawnRelauncher(newApp: string, appPath: string, cleanupDir?: string): 
         tmpdir(),
         `bismuth-update-${process.pid}-${performance.now().toFixed(0)}.sh`,
     )
-    writeFileSync(scriptPath, script, { mode: 0o755 })
+    writeFileSync(scriptPath, script, { mode: 0o700, flag: 'wx' })
     // nohup + & so the job reparents to launchd and outlives this sidecar.
     Bun.spawn(
         [
             '/bin/bash',
             '-c',
-            `nohup bash ${JSON.stringify(scriptPath)} >${JSON.stringify(logPath)} 2>&1 &`,
+            `nohup bash ${sh(scriptPath)} >${sh(logPath)} 2>&1 &`,
         ],
         {
             stdin: 'ignore',

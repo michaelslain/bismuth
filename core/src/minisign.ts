@@ -26,6 +26,14 @@ function unwrap(text: string): string | null {
     return out.startsWith('untrusted comment:') ? out : null
 }
 
+/** The `file:` name in a signature's trusted comment. Trust it only after verifyMinisign passed. */
+export function signedFileName(signatureText: string): string | null {
+    const sig = unwrap(signatureText)
+    const line = sig ? lines(sig)[2] : undefined
+    if (!line?.startsWith(TRUSTED)) return null
+    return /(?:^|\t)file:([^\t]+)$/.exec(line.slice(TRUSTED.length))?.[1] ?? null
+}
+
 function b64(line: string | undefined, len: number): Buffer | null {
     if (!line || !/^[A-Za-z0-9+/]+={0,2}$/.test(line.trim())) return null
     const b = Buffer.from(line.trim(), 'base64')
