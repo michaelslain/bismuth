@@ -44,6 +44,7 @@ export const COMMAND_CATALOG: CommandSpec[] = [
         interactive: true,
     },
     { id: 'new-note', label: 'New note', icon: 'FilePlus' },
+    { id: 'new-note-from-template', label: 'New note from a template', icon: 'ClipboardList' },
     { id: 'new-folder', label: 'New folder', icon: 'FolderPlus' },
     { id: 'new-base', label: 'New base', icon: 'Database' },
     { id: 'link-problems', label: 'broken and lonely notes', icon: 'Link' },

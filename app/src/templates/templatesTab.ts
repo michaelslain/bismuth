@@ -3,9 +3,9 @@
 import { createSignal } from 'solid-js'
 import { TEMPLATES_TAB } from '../tabIds'
 
-export type TemplatesTabId = 'crons'
+export type TemplatesTabId = 'notes' | 'crons'
 
-const [templatesTab, setTemplatesTab] = createSignal<TemplatesTabId>('crons')
+const [templatesTab, setTemplatesTab] = createSignal<TemplatesTabId>('notes')
 export { templatesTab, setTemplatesTab }
 
 /** Opens the templates page on `tab`, through the caller's own way of opening a path. */

@@ -125,7 +125,7 @@ The shared parser is simple, and a few cases fail silently.
 - A value flag takes the next token, or the text after `=`: `--q=a=b` gives `a=b`. A bare value flag in last position has no value and is treated as absent. If a flag appears in both spellings, the first wins.
 - A boolean flag is true only as the exact token `--name`. `--pretty=1` is not true.
 - Positional parsing skips the token after any `--flag` unless that token starts with `--`.
-  Put boolean flags last, or use the listed boolean flags (`--pretty`, `--off`, `--clear`, `--regex`, `--case`, `--word`, `--dry-run`, `--no-template`, `--no-snapshot`, `--no-frontmatter`, `--no-commit`, `--new-tab`, `--markdown-syntax`, `--installed`, `--pdf`), which never swallow a positional.
+  Put boolean flags last, or use the listed boolean flags (`--pretty`, `--off`, `--clear`, `--regex`, `--case`, `--word`, `--dry-run`, `--no-template`, `--ready-made`, `--no-snapshot`, `--no-frontmatter`, `--no-commit`, `--new-tab`, `--markdown-syntax`, `--installed`, `--pdf`), which never swallow a positional.
 - Values are not type-coerced. `prop set` and `settings set` parse the value as JSON and fall back to the raw string, so `true` becomes a boolean and `"true"` a string. Quote values containing spaces or shell characters.
 
 ## api
@@ -651,11 +651,11 @@ Creates notes from templates and opens daily notes.
 |---|---|---|---|
 | `note new` | `<path> [--template NAME] [--template-folder DIR] [--no-template]` | Creates a note and prints `{path, created: true}`. `.md` is appended when missing. | no |
 | `jot` | `<text>` | Adds the text as a bullet at the end of the `jot.note` note (default `Inbox`) and prints `{path}`. Creates the note when missing. | no |
-| `templates` | `[--template-folder DIR]` | Lists the note templates. | no |
+| `templates` | `[--template-folder DIR] [--ready-made]` | Lists the vault's note templates as `{name, path}`; with `--ready-made`, the templates that ship with Bismuth as `{name, summary}`, without those the vault has its own version of. | no |
 | `daily` | `[--id <id\|n>]` | Opens today's daily note, creating it when missing. Prints `{path, created}`. | no |
 
 `note new` fails when the path exists.
-With `--template NAME`, the template matches by name or path inside the template folder (`--template-folder`, else `templates.folder` in `.settings`, default `Templates`) and is expanded with the current date and the note's title.
+With `--template NAME`, the template matches by name or path inside the template folder (`--template-folder`, else `templates.folder` in `.settings`, default `Templates`) and is expanded with the current date and the note's title. Case and a trailing `Template` do not matter, so `book` finds `Book Template.md`. A name with no match there uses the ready-made template of that name.
 Without `--template`, the vault's `templates.newNote` template is used when it is set and the file exists; `--no-template` skips that.
 
 `daily` reads the daily-note types in `dailyNotes`.
@@ -665,7 +665,7 @@ An id that matches nothing, or an index out of range, fails with the valid value
 
 For an agent, `jot` fails with `refused: the jot note is not visible to this agent` when the note is hidden from it.
 
-For an agent, a hidden template makes `note new --template` fail with `refused: that template is not visible to this agent`, and a missing template gives the same message so names do not leak. A hidden default template yields a blank note and a `warning:` line on stderr.
+For an agent, a hidden template counts as missing, so names do not leak: `note new --template` uses the ready-made template of that name, or fails with `refused: that template is not visible to this agent`. A hidden default template yields a blank note and a `warning:` line on stderr.
 
 ## ocr
 

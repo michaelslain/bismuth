@@ -13,6 +13,7 @@ export type FileEventsDeps = {
     openTerminal: () => void
     openChatInTab: (chatId: string) => void
     setSidebarVisible: (visible: boolean) => void
+    openTemplatePicker: () => void
 }
 
 /** Window event bridge: other parts of the app ask App to open, rename, close or reveal things
@@ -27,6 +28,7 @@ export function registerFileEvents(deps: FileEventsDeps): void {
         openTerminal,
         openChatInTab,
         setSidebarVisible,
+        openTemplatePicker,
     } = deps
 
     // detail is either a path string or { path, heading } — both always open through
@@ -90,6 +92,9 @@ export function registerFileEvents(deps: FileEventsDeps): void {
     }
     // A clicked `[[Folder/]]` link: the file tree selects the folder, so the sidebar must show.
     const onRevealFolder = () => setSidebarVisible(true)
+    // The note editor's `/template` item: the picker is App's modal.
+    const onInsertTemplate = () => openTemplatePicker()
+    window.addEventListener('bismuth-insert-template', onInsertTemplate)
     window.addEventListener('bismuth-open', onOpen)
     window.addEventListener('bismuth-reveal-folder', onRevealFolder)
     window.addEventListener('bismuth-deleted', onDeleted)
@@ -98,6 +103,7 @@ export function registerFileEvents(deps: FileEventsDeps): void {
     window.addEventListener('bismuth-open-terminal', onOpenTerminal)
     window.addEventListener('bismuth-open-chat', onOpenChat)
     onCleanup(() => {
+        window.removeEventListener('bismuth-insert-template', onInsertTemplate)
         window.removeEventListener('bismuth-reveal-folder', onRevealFolder)
         window.removeEventListener('bismuth-open', onOpen)
         window.removeEventListener('bismuth-deleted', onDeleted)

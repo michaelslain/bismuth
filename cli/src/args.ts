@@ -34,6 +34,7 @@ export const BOOLEAN_FLAGS: readonly string[] = [
     'pretty',
     'pdf',
     'no-template',
+    'ready-made',
     'no-snapshot',
     'no-frontmatter',
     'no-commit',

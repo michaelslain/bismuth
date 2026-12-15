@@ -16,6 +16,7 @@ test('the [+] menu offers everything that makes or brings in a file, daily notes
     })
     expect(items.map(i => i.label)).toEqual([
         'New note',
+        'New note from a template',
         'New folder',
         'New base',
         'New spreadsheet',
@@ -25,6 +26,6 @@ test('the [+] menu offers everything that makes or brings in a file, daily notes
         'Journal',
     ])
     expect(items.filter(i => i.separatorBefore).map(i => i.label)).toEqual(['Journal'])
-    items[2].submenu![0].onSelect!()
+    items[3].submenu![0].onSelect!()
     expect(made).toEqual(['table'])
 })

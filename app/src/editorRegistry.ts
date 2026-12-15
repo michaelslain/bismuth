@@ -7,6 +7,7 @@ import type { EditorView } from '@codemirror/view'
 import { requestRelint } from './editor/relint'
 import { notePathFacet } from './editor/tableState'
 import { isUnder } from './fileTreeOps'
+import { belowFrontmatter } from './editor/frontmatterUtils'
 
 let focusedView: EditorView | null = null
 const liveViews = new Set<EditorView>()
@@ -160,16 +161,37 @@ export function selectionInView(
 export function insertIntoFocusedEditor(
     text: string,
     cursorOffset: number,
+    opts: { belowFrontmatter?: boolean } = {},
 ): boolean {
     const view = focusedView
     if (!view) return false
-    const { from, to } = view.state.selection.main
+    let { from, to } = view.state.selection.main
+    // A block of text (a template) never goes above or inside the note's properties: there it would
+    // push the `---` off line 1, or land in the YAML, and every property would stop applying.
+    if (opts.belowFrontmatter) {
+        const at = belowFrontmatter(view.state.doc.toString(), from, to)
+        from = at.from
+        to = at.to
+        text = at.prefix + text
+        cursorOffset += at.prefix.length
+    }
     view.dispatch({
         changes: { from, to, insert: text },
         selection: { anchor: from + cursorOffset },
     })
     view.focus()
     return true
+}
+
+/** True when frontmatter inserted at the last-focused editor's caret would be the note's frontmatter:
+ *  the caret is at the very start and the note has none yet. */
+export function focusedEditorTakesFrontmatter(): boolean {
+    const state = focusedView?.state
+    return (
+        state !== undefined &&
+        state.selection.main.from === 0 &&
+        !/^---[ \t]*$/.test(state.doc.line(1).text)
+    )
 }
 
 /** Insert `text` into the OPEN editor for `notePath` at the document position under the viewport

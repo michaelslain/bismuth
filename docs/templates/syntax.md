@@ -130,9 +130,25 @@ hello                    -> hello, caret at the end
 
 ## How do I insert a template?
 
-Press `Alt+T` (Option+T on macOS), pick a template from the list, and Bismuth inserts it at the caret of the editor you last focused. Rebind it with the `insert-template` keybinding in `.settings`; see [Keybindings](../settings/keybindings.md).
+Type `/template` on an empty line of a note, or press `Alt+T` (Option+T on macOS), and pick a template from the list. Bismuth inserts it at the caret of the editor you last focused; a caret above or inside the note's properties inserts it at the start of the body instead. Rebind it with the `insert-template` keybinding in `.settings`; see [Keybindings](../settings/keybindings.md).
 
-The list holds every `.md` file under the vault folder named by `templates.folder` (default `Templates`), searched recursively and sorted by path. Dotfiles are skipped, and a missing folder gives an empty list. Inside the template, `{{title}}` is the focused note's title. With no note open, the picker shows "Open a note to insert a template" and inserts nothing.
+The list holds every `.md` file under the vault folder named by `templates.folder` (default `Templates`), searched recursively and sorted by path, then the [ready-made templates](#which-templates-come-with-bismuth). Dotfiles are skipped. Inside the template, `{{title}}` is the focused note's title. With no note open, the picker shows "Open a note to insert a template" and inserts nothing.
+
+## Which templates come with Bismuth?
+
+Bismuth ships ready-made templates for meetings, lectures, books, papers, projects, weekly reviews, decisions and recipes. They need no files in the vault, and the picker lists them after your own.
+
+A template of your own with the same name replaces the ready-made one: with `Templates/Book.md` (or `Templates/Book Template.md`) in the vault, the picker shows yours only.
+
+To browse them, choose **New note from a template** in the sidebar's `+` menu: the templates page opens on its `notes` tab. The **Open templates** command opens the page on the tab it showed last. Each template says what it does, lists what to use it for and shows an example note filled in. `[start a note]` makes a note named after the template (`Book.md`, or `Book 2.md` when that name is taken) and opens it. The `crons` tab next to it holds the [cron templates](../daemon/crons-and-processes.md).
+
+Some of them start with a `tags` property. It is left out when you insert the template anywhere but the top of a note without properties, where it would be plain text.
+
+From a shell, `bismuth templates --ready-made` lists them and `--template` uses one by name:
+
+```bash
+bismuth note new "Meetings/Monday sync.md" --template Meeting
+```
 
 ## How do I start new notes from a template?
 
@@ -207,6 +223,6 @@ If `template` names an existing file, its content is expanded with `{{title}}` s
 
 `TEMPLATE_TOKENS` in the same file is the catalog the editor and the settings editor autocomplete from; a test asserts every catalog token parses.
 
-`dailyNotePath` and `dailyNoteContent` in `core/src/dailyNote.ts` are pure. `POST /daily-note` in `core/src/routes/vault.ts` reads the entry by `id` (HTTP 400 if unknown), returns `{ path, created: false }` when the file exists, and otherwise reads the template when it exists, writes the expanded body and returns `{ path, created: true }`. `readDailyNotesFrom` in `core/src/settingsSerialize.ts` normalises the list. `GET /templates` lists template files through `listTemplates` in `core/src/files.ts`, and `app/src/palette/TemplatePalette.tsx` does the insertion. `applyNewNoteTemplate` in `core/src/newNoteTemplate.ts` waits for the new note's rename to settle, then expands and writes the template on the final path.
+`dailyNotePath` and `dailyNoteContent` in `core/src/dailyNote.ts` are pure. `POST /daily-note` in `core/src/routes/vault.ts` reads the entry by `id` (HTTP 400 if unknown), returns `{ path, created: false }` when the file exists, and otherwise reads the template when it exists, writes the expanded body and returns `{ path, created: true }`. `readDailyNotesFrom` in `core/src/settingsSerialize.ts` normalises the list. `GET /templates` lists template files through `listTemplates` in `core/src/files.ts`, and `app/src/palette/TemplatePalette.tsx` does the insertion. The ready-made templates are `NOTE_TEMPLATES` in `core/src/noteTemplates.ts`; `missingNoteTemplates` leaves out those the vault has its own version of. `app/src/templates/NoteTemplates.tsx` is the templates page's `notes` tab: it creates the first free path from `notePathCandidates` (`app/src/templates/noteTemplateItems.ts`), so an existing note is never written over, then writes the expanded template and opens it. `applyNewNoteTemplate` in `core/src/newNoteTemplate.ts` waits for the new note's rename to settle, then expands and writes the template on the final path.
 
-Source: `core/src/templates.ts`, `core/src/dailyNote.ts`, `core/src/newNoteTemplate.ts`, `core/src/files.ts`, `core/src/routes/vault.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `app/src/palette/TemplatePalette.tsx`
+Source: `core/src/templates.ts`, `core/src/noteTemplates.ts`, `core/src/dailyNote.ts`, `core/src/newNoteTemplate.ts`, `core/src/files.ts`, `core/src/routes/vault.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `app/src/palette/TemplatePalette.tsx`, `app/src/templates/NoteTemplates.tsx`

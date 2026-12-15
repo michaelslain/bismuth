@@ -3,6 +3,7 @@ import { test, expect } from 'bun:test'
 import {
     extractFrontmatterBoundary,
     frontmatterBodyRange,
+    belowFrontmatter,
 } from './frontmatterUtils'
 
 test('returns the YAML body range between the --- fences', () => {
@@ -103,4 +104,19 @@ test('frontmatterBodyRange: empty frontmatter (immediate close) skips both fence
         from: bodyStart,
         to: doc.length,
     })
+})
+
+test('belowFrontmatter moves a caret above or inside the properties to the body start', () => {
+    const doc = '---\nvisibility: hidden\n---\nbody\n'
+    const body = doc.indexOf('body')
+    expect(belowFrontmatter(doc, 0, 0)).toEqual({ from: body, to: body, prefix: '' })
+    expect(belowFrontmatter(doc, 6, 6)).toEqual({ from: body, to: body, prefix: '' })
+    expect(belowFrontmatter(doc, body + 2, body + 2)).toEqual({ from: body + 2, to: body + 2, prefix: '' })
+    expect(belowFrontmatter('no props\n', 0, 0)).toEqual({ from: 0, to: 0, prefix: '' })
+})
+
+test('belowFrontmatter starts a new line after a closing fence that ends the file', () => {
+    const doc = '---\na: 1\n---'
+    expect(belowFrontmatter(doc, 0, 0)).toEqual({ from: doc.length, to: doc.length, prefix: '\n' })
+    expect(belowFrontmatter(doc, doc.length, doc.length)).toEqual({ from: doc.length, to: doc.length, prefix: '\n' })
 })

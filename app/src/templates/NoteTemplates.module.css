@@ -1,0 +1,5 @@
+/* NoteTemplates.module.css: NoteTemplates.tsx is the ONLY importer. */
+.notes {
+    height: 100%;
+    min-height: 0;
+}

@@ -8,9 +8,10 @@
  *  what the user can type after `/` to find it; `reTrigger` re-opens autocomplete after the
  *  insert (so e.g. a fresh `[[` hands off to the wikilink source); `when: "docStart"` limits
  *  the item to the very top of the document (frontmatter must be the first thing in a file);
- *  `action` opts an item OUT of the plain snippet-insert apply path in slashComplete.ts — right
- *  now the only action is `"queryBuilder"`, which opens the no-code QueryBuilder modal instead
- *  of inserting `snippet` verbatim (kept as `''` for items with an action, since it is unused). */
+ *  `action` opts an item OUT of the plain snippet-insert apply path in slashComplete.ts:
+ *  `"queryBuilder"` opens the no-code QueryBuilder modal and `"template"` the template picker,
+ *  instead of inserting `snippet` verbatim (kept as `''` for items with an action, since it is
+ *  unused). Both are offered only in a note. */
 export interface SlashItem {
     id: string
     label: string
@@ -20,7 +21,7 @@ export interface SlashItem {
     snippet: string
     reTrigger?: boolean
     when?: 'docStart'
-    action?: 'queryBuilder'
+    action?: 'queryBuilder' | 'template'
 }
 
 // The trigger: ignoring leading indentation and an optional list/number marker, the `/`
@@ -204,6 +205,15 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['query', 'builder', 'visual', 'base', 'filter'],
         snippet: '',
         action: 'queryBuilder',
+    },
+    {
+        id: 'template',
+        label: 'Template',
+        icon: 'ClipboardList',
+        info: 'Start from one of your templates or a ready-made one.',
+        keywords: ['template', 'meeting', 'starter', 'boilerplate'],
+        snippet: '',
+        action: 'template',
     },
     {
         id: 'graph',

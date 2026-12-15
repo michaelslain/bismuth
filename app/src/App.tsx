@@ -77,6 +77,7 @@ import { BismuthInstallModal } from './BismuthInstallModal'
 import FreeAgentSetupModal from './chat/FreeAgentSetupModal'
 import { GcalConnectModal } from './GcalConnectModal'
 import { createMenuItems } from './createMenu'
+import { openTemplates as openTemplatesOn } from './templates/templatesTab'
 import AnkiImportModal from './AnkiImportModal'
 import type { AnkiSource } from './ankiImportModel'
 import StatusTrustDialog from './shell/StatusTrustDialog'
@@ -1441,6 +1442,7 @@ export default function App() {
     const openFeedback = () => openTool(FEEDBACK_TAB)
     const openMods = () => openTool(MODS_TAB)
     const openTemplates = () => openTool(TEMPLATES_TAB)
+    const newNoteFromTemplate = () => openTemplatesOn('notes', openTool)
     const runModCommand = (id: string) => {
         const target = modCommandTarget(modContributions().pages, id)
         if ('open' in target) openTool(target.open)
@@ -1577,6 +1579,7 @@ export default function App() {
                 openFeedback,
                 openMods,
                 openTemplates,
+                newNoteFromTemplate,
                 runModCommand,
                 setMode,
                 toggleGraphLocal,
@@ -2582,6 +2585,7 @@ export default function App() {
             openTerminal,
             openChatInTab,
             setSidebarVisible,
+            openTemplatePicker: () => openModal('template'),
         }),
     )
 

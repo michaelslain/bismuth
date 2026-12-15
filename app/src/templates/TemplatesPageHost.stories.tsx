@@ -1,17 +1,17 @@
 // Visual spec for <TemplatesPageHost>: the whole templates page as the app opens it, over a fake
-// daemon whose crons really change.
+// vault whose notes and crons really change.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { createSignal, onCleanup } from 'solid-js'
-import { expect, userEvent, within } from 'storybook/test'
+import { createSignal, onCleanup, Show } from 'solid-js'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { api } from '../api'
 import { setSettings, settings } from '../settings'
 import { sampleDaemonSnapshot } from '../ui/_daemonFixtures'
 import { resetFakeDaemon } from '../ui/_fakeTransport'
 import { dismissToast, ToastHost, toasts } from '../ui/ToastHost'
-import CronTemplates from '../daemon/CronTemplates'
-import TemplateBrowser from './TemplateBrowser'
-import TemplatesPage from './TemplatesPage'
+import Text from '../ui/Text'
+import { setTemplatesTab } from './templatesTab'
 import TemplatesPageHost from './TemplatesPageHost'
-import { NOTE_GROUPS, NOTE_ITEMS } from './_templateFixtures'
+import { installNoteVault } from './_noteVault'
 
 const meta = {
     title: 'Templates/TemplatesPageHost',
@@ -22,66 +22,63 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Pick a template and add it, with only the crons tab, as the page is until note templates arrive. */
-export const CronsOnly: Story = {
+const Frame = (props: { children: unknown }) => (
+    <div style={{ height: '100vh', background: 'var(--editor)', display: 'flex', 'flex-direction': 'column' }}>
+        {props.children as never}
+    </div>
+)
+
+/** Opened from `+` > `New note from a template`: pick a note template and start it. The vault already
+ *  has a `Book.md`, so the book template makes `Book 2.md` and opens it. */
+export const Notes: Story = {
+    render: () => {
+        installNoteVault()
+        setTemplatesTab('notes')
+        toasts().forEach(t => dismissToast(t.id))
+        const [opened, setOpened] = createSignal<string>()
+        return (
+            <Frame>
+                <div style={{ flex: 1, 'min-height': 0 }}>
+                    <TemplatesPageHost onOpen={setOpened} />
+                </div>
+                <Show when={opened()}>
+                    <Text as="div" size="ui" tone="muted" data-testid="opened">
+                        opened {opened()}
+                    </Text>
+                </Show>
+                <ToastHost />
+            </Frame>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(await canvas.findByRole('button', { name: 'book' }))
+        await userEvent.click(canvas.getByRole('button', { name: 'start a note' }))
+        await waitFor(() => expect(canvas.getByTestId('opened')).toHaveTextContent('opened Book 2.md'))
+        await expect(await api.read('Book.md')).toBe('my own book notes\n')
+        await expect(await api.read('Book 2.md')).toContain('tags:')
+    },
+}
+
+/** The crons tab: pick a template and add it. */
+export const Crons: Story = {
     render: () => {
         resetFakeDaemon(sampleDaemonSnapshot({ crons: [] }))
         toasts().forEach(t => dismissToast(t.id))
+        setTemplatesTab('crons')
         const previous = settings.daemon.enabled
         setSettings('daemon', 'enabled', true)
         onCleanup(() => setSettings('daemon', 'enabled', previous))
         return (
-            <div style={{ height: '100vh', background: 'var(--editor)' }}>
+            <Frame>
                 <TemplatesPageHost />
                 <ToastHost />
-            </div>
+            </Frame>
         )
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await userEvent.click(await canvas.findByRole('button', { name: 'exam prep' }))
         await expect(canvas.getByRole('button', { name: 'add' })).toBeInTheDocument()
-    },
-}
-
-/** The page with both tabs, crons and notes, as it will sit once note templates arrive: the four note
- *  templates are stand-ins, and `use` only marks one as used. */
-export const Page: Story = {
-    render: () => {
-        resetFakeDaemon(sampleDaemonSnapshot({ crons: [] }))
-        const previous = settings.daemon.enabled
-        setSettings('daemon', 'enabled', true)
-        onCleanup(() => setSettings('daemon', 'enabled', previous))
-        const [tab, setTab] = createSignal('crons')
-        const [used, setUsed] = createSignal<string[]>([])
-        const Notes = () => (
-            <TemplateBrowser
-                items={NOTE_ITEMS}
-                groups={NOTE_GROUPS}
-                actionLabel="use"
-                onAction={t => {
-                    setUsed(u => [...u, t.id])
-                }}
-                added={id => used().includes(id)}
-            />
-        )
-        return (
-            <div style={{ height: '100vh', background: 'var(--editor)' }}>
-                <TemplatesPage
-                    tabs={[
-                        { id: 'crons', label: 'crons', component: CronTemplates },
-                        { id: 'notes', label: 'notes', component: Notes },
-                    ]}
-                    tab={tab()}
-                    onTab={setTab}
-                />
-            </div>
-        )
-    },
-    play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        await userEvent.click(await canvas.findByRole('button', { name: 'notes' }))
-        await userEvent.click(await canvas.findByRole('button', { name: 'lecture' }))
-        await expect(canvas.getByRole('button', { name: 'use' })).toBeInTheDocument()
     },
 }

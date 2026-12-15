@@ -46,6 +46,8 @@ export interface CommandHandlers {
     openMods: () => void
     // Open the templates page (`::templates`) as its own tab.
     openTemplates: () => void
+    // Open the templates page on its notes tab.
+    newNoteFromTemplate: () => void
     // Run one mod command by its full `mod:<mod>:<id>`; a mod that is off runs nothing.
     runModCommand: (id: string) => void
     setMode: (mode: GraphMode) => void
@@ -174,6 +176,7 @@ export function bindCommands(
         'new-window': h.newWindow,
         'create-menu': h.openCreateMenu,
         'new-note': h.newNote,
+        'new-note-from-template': h.newNoteFromTemplate,
         'new-folder': h.newFolder,
         'new-base': h.newBase,
         'link-problems': h.openLinkProblems,

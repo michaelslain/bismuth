@@ -905,6 +905,37 @@ test("`note new` applies the vault's configured default template when --template
     expect(await readNote(vault, 'Quick.md')).toBe('# Quick\n\nDefault body.\n')
 })
 
+test("`note new --template` falls back to a ready-made template the vault has none of its own for", async () => {
+    const vault = makeVault({ 'Templates/Book.md': 'my own book\n' })
+    const { readNote } = await import('../../core/src/files')
+
+    expect((await runCli(vault, 'note', 'new', 'Sync.md', '--template', 'meeting')).code).toBe(0)
+    const made = await readNote(vault, 'Sync.md')
+    expect(made).toContain('## Agenda')
+    expect(made).not.toContain('{{')
+
+    expect((await runCli(vault, 'note', 'new', 'Dune.md', '--template', 'Book')).code).toBe(0)
+    expect(await readNote(vault, 'Dune.md')).toBe('my own book\n')
+
+    // However it is written, the vault's own one wins over the ready-made one.
+    const other = makeVault({ 'Templates/Weekly review Template.md': 'my own week\n' })
+    for (const [i, name] of ['weekly-review', 'Weekly review', 'WEEKLY REVIEW'].entries()) {
+        expect((await runCli(other, 'note', 'new', `${i}.md`, '--template', name)).code).toBe(0)
+        expect(await readNote(other, `${i}.md`)).toBe('my own week\n')
+    }
+
+    const missing = await runCli(vault, 'note', 'new', 'x.md', '--template', 'Nope')
+    expect(missing.code).not.toBe(0)
+    expect(missing.err).toContain('template not found: Nope')
+
+    const names = async (...args: string[]) =>
+        ((await runCli(vault, 'templates', ...args)).json as { name: string }[]).map(t => t.name)
+    expect(await names()).toEqual(['Book'])
+    const ready = await names('--ready-made')
+    expect(ready).toContain('Meeting')
+    expect(ready).not.toContain('Book')
+})
+
 test("`note new --no-template` skips the vault's configured default template", async () => {
     const vault = makeVault({
         '.settings':

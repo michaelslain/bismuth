@@ -10,13 +10,16 @@ import styles from './TemplatesPage.module.css'
 export type TemplatesPageTab = {
     id: string
     label: string
-    component: Component
+    /** Given the page's `onOpen`, for a tab whose action makes a file to show. */
+    component: Component<{ onOpen?: (path: string) => void; class?: string }>
 }
 
 export type TemplatesPageProps = {
     tabs: readonly TemplatesPageTab[]
     tab: string
     onTab: (id: string) => void
+    /** Opens a vault path, such as a note a tab just made. */
+    onOpen?: (path: string) => void
     class?: string
 }
 
@@ -33,7 +36,7 @@ const TemplatesPage: Component<TemplatesPageProps> = props => {
                     <TemplateKinds kinds={props.tabs} value={current()?.id ?? ''} onChange={props.onTab} />
                 </Show>
                 <div class={styles.content}>
-                    <Dynamic component={current()?.component} />
+                    <Dynamic component={current()?.component} onOpen={props.onOpen} />
                 </div>
             </div>
         </div>

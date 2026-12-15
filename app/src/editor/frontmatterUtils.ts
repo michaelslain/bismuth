@@ -87,3 +87,20 @@ export function frontmatterCloseLine(doc: string): number {
     if (!m) return 0 // unreachable (the boundary already matched) — be defensive
     return doc.slice(0, fm.to + m.index).split('\n').length
 }
+
+/**
+ * Where a block of text meant for the caret goes so it stays out of the note's frontmatter: a
+ * selection starting above the body moves to the body's start, and `prefix` is a newline when the
+ * closing `---` ends the file with none after it. A selection already in the body is kept.
+ */
+export function belowFrontmatter(
+    doc: string,
+    from: number,
+    to: number,
+): { from: number; to: number; prefix: string } {
+    const body = frontmatterBodyRange(doc).from
+    const at = Math.max(from, body)
+    // Text placed right after a closing `---` that has no newline would join the fence line.
+    const prefix = body > 0 && at === body && doc[body - 1] !== '\n' ? '\n' : ''
+    return { from: at, to: Math.max(to, at), prefix }
+}

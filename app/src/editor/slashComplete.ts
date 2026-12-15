@@ -47,8 +47,9 @@ function dateItem(): SlashItem {
  *
  *  `getHostPath` — supplied ONLY by the note Editor (never the chat composer or a table cell,
  *  neither of which passes it through `vaultCompletion`/`markdownEditingExtensions`) — gates the
- *  "Query builder" item: it opens a modal that needs to know which note will host the resulting
- *  ```query block, so a surface with no host note never offers it. */
+ *  items that act on a note: "Query builder" opens a modal that needs to know which note will host
+ *  the resulting ```query block, and "Template" inserts into the last-focused note. A surface with
+ *  no host note never offers either. */
 export function slashSource(
     inFrontmatter: (ctx: CompletionContext) => boolean,
     getHostPath?: () => string | null,
@@ -82,7 +83,7 @@ export function slashSource(
             ? SLASH_ITEMS
             : SLASH_ITEMS.filter(i => i.when !== 'docStart')
         if (!getHostPath)
-            pool = pool.filter(i => i.action !== 'queryBuilder')
+            pool = pool.filter(i => i.action === undefined)
         const items = filterSlashItems([...pool, dateItem()], match.query)
 
         const options: IconedCompletion[] = items.map(item => ({
@@ -103,6 +104,15 @@ export function slashSource(
                         applyTo,
                         getHostPath,
                     )
+                    return
+                }
+                if (item.action === 'template') {
+                    view.dispatch({
+                        changes: { from: applyFrom, to: applyTo },
+                        annotations: pickedCompletion.of(completion),
+                    })
+                    // App owns the picker, which inserts at this caret (registerFileEvents.ts).
+                    window.dispatchEvent(new Event('bismuth-insert-template'))
                     return
                 }
                 const { text, caret } = parseSnippet(item.snippet)

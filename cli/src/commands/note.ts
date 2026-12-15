@@ -11,6 +11,11 @@ import {
 } from '../../../core/src/files'
 import { appendJot, DEFAULT_JOT_NOTE, resolveJotNote } from '../../../core/src/jot'
 import { noteStem } from '../../../core/src/pathUtils'
+import {
+    findNoteTemplate,
+    missingNoteTemplates,
+    templateNameKey,
+} from '../../../core/src/noteTemplates'
 import { expandTemplate } from '../../../core/src/templates'
 import {
     dailyNotePath,
@@ -27,15 +32,13 @@ import {
 } from '../../../core/src/visibilityFilter'
 import { dirname } from 'node:path'
 
-/** Read `templatePath`, expand it (now + title derived from `rel`), and write the result to
- *  `rel`. Shared by `note new`'s explicit `--template` branch and its vault-default
- *  (settings.templates.newNote) branch — both do exactly this once they've picked a template. */
+/** Expand `raw` (now + title derived from `rel`) and write the result to `rel`. Shared by every way
+ *  `note new` picks a template: a vault file, a ready-made one, the vault's default. */
 async function writeFromTemplate(
     vault: string,
-    templatePath: string,
+    raw: string,
     rel: string,
 ): Promise<void> {
-    const raw = await readNote(vault, templatePath)
     const { text } = expandTemplate(raw, {
         now: new Date(),
         title: noteStem(rel),
@@ -77,21 +80,30 @@ export const commands: CommandMap = {
 
             // Resolve which template (if any) this note is made from BEFORE creating anything, so a
             // refusal leaves no empty note behind.
-            let templatePath: string | undefined
+            let templateRaw: string | undefined
             const templateName = flag(args, 'template')
             if (templateName) {
                 const folder = await templateFolder(vault, args)
                 const templates = await listTemplates(vault, folder)
-                const match = templates.find(
-                    t => t.name === templateName || t.path === templateName,
-                )
-                // For an agent a missing template and a hidden one answer identically, so the error
-                // is not an oracle for which template names exist.
-                if (!match && !agentChannel())
-                    fail(`note new: template not found: ${templateName}`)
-                if (!match || isDeniedPath(entries, match.path))
-                    fail('refused: that template is not visible to this agent')
-                templatePath = match.path
+                // Only visible templates are looked at, so for an agent a hidden one answers exactly as
+                // a missing one does: the ready-made template of that name, or the refusal.
+                const own = filterByPath(templates, entries, t => t.path)
+                // A vault's `Book Template` is its Book, so it wins over the ready-made one.
+                const match =
+                    own.find(t => t.name === templateName || t.path === templateName) ??
+                    own.find(
+                        t => templateNameKey(t.name) === templateNameKey(templateName),
+                    )
+                const readyMade = match ? undefined : findNoteTemplate(templateName)
+                if (!match && !readyMade)
+                    fail(
+                        agentChannel()
+                            ? 'refused: that template is not visible to this agent'
+                            : `note new: template not found: ${templateName}`,
+                    )
+                templateRaw = match
+                    ? await readNote(vault, match.path)
+                    : readyMade!.body
             } else if (!bool(args, 'no-template')) {
                 // No explicit --template: fall back to the vault's configured default
                 // (settings.templates.newNote), mirroring the app's FileTree "New File" action.
@@ -109,12 +121,12 @@ export const commands: CommandMap = {
                     def &&
                     (await Bun.file(`${vault}/${def}`).exists())
                 ) {
-                    templatePath = def
+                    templateRaw = await readNote(vault, def)
                 }
             }
 
             createEntry(vault, rel, 'file')
-            if (templatePath) await writeFromTemplate(vault, templatePath, rel)
+            if (templateRaw) await writeFromTemplate(vault, templateRaw, rel)
 
             out({ path: rel, created: true }, args)
         },
@@ -148,17 +160,23 @@ export const commands: CommandMap = {
     },
 
     templates: {
-        summary: 'List available note templates',
+        summary: "List the vault's note templates, or the ready-made ones",
+        usage: '[--ready-made]',
         async run(args) {
             const vault = requireVault(args)
             const folder = await templateFolder(vault, args)
-            const entries = await agentDenyEntries(vault)
+            const own = filterByPath(
+                await listTemplates(vault, folder),
+                await agentDenyEntries(vault),
+                t => t.path,
+            )
             out(
-                filterByPath(
-                    await listTemplates(vault, folder),
-                    entries,
-                    t => t.path,
-                ),
+                bool(args, 'ready-made')
+                    ? missingNoteTemplates(own).map(({ name, summary }) => ({
+                          name,
+                          summary,
+                      }))
+                    : own,
                 args,
             )
         },

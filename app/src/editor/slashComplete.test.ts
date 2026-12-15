@@ -167,6 +167,13 @@ test('/builder finds the Query builder item only when getHostPath is supplied', 
     )
 })
 
+test('/template is offered in a note, and not in the chat composer or a table cell', () => {
+    const labels = (host?: () => string | null) =>
+        run('/template', 9, NOT_FM, false, host)?.options.map(o => o.label) ?? []
+    expect(labels(() => 'Note.md')[0]).toBe('Template')
+    expect(labels()).not.toContain('Template')
+})
+
 test('apply for a re-trigger item inserts the [[]] skeleton with caret inside', () => {
     const link = run('/', 1)!.options.find(o => o.label === 'Link to note')!
     const calls: Array<{ changes?: unknown; selection?: unknown }> = []

@@ -145,7 +145,7 @@ export function PaneContent(props: {
             </Match>
             <Match when={props.path === TEMPLATES_TAB}>
                 <PaneSuspense>
-                    <TemplatesPageHost />
+                    <TemplatesPageHost onOpen={props.onOpen} />
                 </PaneSuspense>
             </Match>
             {/* A mod page. A restored tab whose mod is off finds no page: ModPage draws the off line. */}

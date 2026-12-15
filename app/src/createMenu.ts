@@ -20,7 +20,7 @@ export function createMenuItems(deps: {
         return c ? [{ label: c.label, icon: c.icon, onSelect: () => c.action() }] : []
     }
     const items = [
-        ...['new-note', 'new-folder'].flatMap(row),
+        ...['new-note', 'new-note-from-template', 'new-folder'].flatMap(row),
         {
             label: 'New base',
             icon: 'Database',

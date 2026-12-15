@@ -21,6 +21,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         exportActive: () => calls.push('export'),
         openMods: () => calls.push('mods'),
         openTemplates: () => calls.push('templates'),
+        newNoteFromTemplate: () => calls.push('note-template'),
         runModCommand: id => calls.push(`mod:${id}`),
         openSearch: () => {},
         newSpreadsheet: () => {},

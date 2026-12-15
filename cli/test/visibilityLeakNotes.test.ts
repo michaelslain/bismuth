@@ -231,6 +231,24 @@ describe('note new', () => {
             expect(existsSync(join(vault, 'x.md'))).toBe(false)
         })
 
+    // `Meeting` is also a ready-made template: the answer must be the one a vault without it gives.
+    test('a hidden template named like a ready-made one is not given away', async () => {
+        const { vault } = makeLeakVault()
+        writeFileSync(
+            join(vault, 'templates/Meeting.md'),
+            `---\nvisibility: hidden\n---\n${TOKENS.secret}\n`,
+        )
+        const c = { channel: 'daemon' } as const
+        const folder = ['--template-folder', 'templates']
+        const r = await runCli(['note', 'new', 'x.md', '--template', 'Meeting', ...folder], c)
+        expect(r.code, r.stderr).toBe(0)
+        const made = readFileSync(join(vault, 'x.md'), 'utf8')
+        expect(made).toContain('## Agenda')
+        expect(made).not.toContain(TOKENS.secret)
+        const ready = await runCli(['templates', '--ready-made', ...folder], c)
+        expect(ready.stdout).toContain('Meeting')
+    })
+
     test('daemon may use a visible template', async () => {
         const { vault } = makeLeakVault()
         const r = await runCli(
