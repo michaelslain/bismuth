@@ -104,9 +104,65 @@ export type MergeEvidence = {
     blankNew: boolean[]
 }
 
+/** How well old page i and new page j sit between the same pages: `sides`, how many of their nearest
+ *  paired neighbours are one pair, and `beside`, how many of those are right next to both. */
+function neighbours(oldOf: (number | null)[], newOf: (number | null)[]): (i: number, j: number) => { sides: number; beside: number } {
+    const oldCount = newOf.length
+    const newCount = oldOf.length
+    // each page's nearest paired page before and after it, as [old page, new page]; the ends count as paired
+    const around = (of: (number | null)[], other: number, flip: boolean) => {
+        const end = flip ? [other, of.length] : [of.length, other]
+        const at = (k: number) => (flip ? [of[k]!, k] : [k, of[k]!])
+        const before: number[][] = []
+        const after: number[][] = new Array(of.length)
+        let near = [-1, -1]
+        for (let k = 0; k < of.length; k++) {
+            before[k] = near
+            if (of[k] !== null) near = at(k)
+        }
+        near = end
+        for (let k = of.length - 1; k >= 0; k--) {
+            after[k] = near
+            if (of[k] !== null) near = at(k)
+        }
+        return { before, after }
+    }
+    const olds = around(newOf, newCount, false)
+    const news = around(oldOf, oldCount, true)
+    return (i, j) => {
+        let sides = 0
+        let beside = 0
+        for (const [o, n] of [
+            [olds.before[i]!, news.before[j]!],
+            [olds.after[i]!, news.after[j]!],
+        ] as const) {
+            if (o[0] !== n[0] || o[1] !== n[1]) continue
+            sides++
+            if (Math.abs(o[0]! - i) === 1 && Math.abs(o[1]! - j) === 1) beside++
+        }
+        return { sides, beside }
+    }
+}
+
+/** Pair the copies of one drawing (`twins[i]`: the new pages drawn exactly as old page i) by the pages
+ *  around them, since nothing on them tells one from another: a copy goes where its nearest paired
+ *  neighbour on each side went, then where the page right beside it did. Copies that still tie pair in
+ *  page order. */
+function pairTwins(twins: number[][], oldOf: (number | null)[], newOf: (number | null)[], pair: (i: number, j: number) => void): void {
+    const near = neighbours(oldOf, newOf)
+    const pairs: { i: number; j: number; sides: number; beside: number }[] = []
+    twins.forEach((js, i) => {
+        if (newOf[i] !== null) return
+        for (const j of js) if (oldOf[j] === null) pairs.push({ i, j, ...near(i, j) })
+    })
+    pairs.sort((a, b) => b.sides - a.sides || b.beside - a.beside || a.i - b.i || a.j - b.j)
+    for (const { i, j } of pairs) if (newOf[i] === null && oldOf[j] === null) pair(i, j)
+}
+
 /** The merged order, following the newer version. A new page is an old one only when that page's
- *  writing is found on it, wherever the page now sits. The very same drawing pairs first, in page order:
- *  copies of one form do not stand out from each other. Then pairs whose `standOut` is at least
+ *  writing is found on it, wherever the page now sits. The very same drawing pairs first; copies of one
+ *  form, which do not stand out from each other, by the pages around them (`pairTwins`) once the pages
+ *  with no copy are paired, but for those that may be a copy written on. Pairs whose `standOut` is at least
  *  `sameMin` are taken closest first, one to one. A match is kept, or updated when it has
  *  `addedMin` or more new ink. Two pages never pair because of where they are, so a page the newer
  *  version left out keeps its picture and marks, and the page now in its place is added beside it.
@@ -125,19 +181,45 @@ export function planMerge(e: MergeEvidence, cuts: { sameMin?: number; addedMin?:
         newOf[i] = j
     }
 
-    for (let i = 0; i < oldCount; i++) {
-        if (e.blankOld[i]) continue
-        const j = oldOf.findIndex((taken, k) => taken === null && e.same(i, k))
-        if (j >= 0) pair(i, j)
-    }
+    const twins = e.blankOld.map((blank, i) => (blank ? [] : [...oldOf.keys()].filter(j => e.same(i, j))))
+    const twinsOfNew = new Array<number>(newCount).fill(0)
+    for (const js of twins) for (const j of js) twinsOfNew[j]!++
+    twins.forEach((js, i) => {
+        if (js.length === 1 && twinsOfNew[js[0]!] === 1) pair(i, js[0]!)
+    })
     const alike: { i: number; j: number; like: number }[] = []
     standOut(e.like, newCount).forEach((row, i) =>
         row.forEach((s, j) => {
             if (s >= sameMin && !e.blankOld[i] && !e.blankNew[j]) alike.push({ i, j, like: e.like[i]![j]! })
         }),
     )
-    alike.sort((a, b) => b.like - a.like || a.i - b.i || a.j - b.j)
-    for (const { i, j } of alike) if (newOf[i] === null && oldOf[j] === null) pair(i, j)
+    const pairAlike = (may: (i: number, j: number) => boolean) => {
+        // equally alike, as a written-on page is to every blank copy of its form: the one between the same pages
+        const near = neighbours(oldOf, newOf)
+        const free = alike.filter(({ i, j }) => newOf[i] === null && oldOf[j] === null && may(i, j)).map(a => ({ ...a, ...near(a.i, a.j) }))
+        free.sort((a, b) => b.like - a.like || b.sides - a.sides || b.beside - a.beside || a.i - b.i || a.j - b.j)
+        for (const { i, j } of free) if (newOf[i] === null && oldOf[j] === null) pair(i, j)
+    }
+    const copyOld = (i: number) => twins[i]!.length > 0
+    const copyNew = (j: number) => twinsOfNew[j]! > 0
+    // Two filled-in sheets of one form are less alike than either is to the blank one, so a pair that is
+    // closer still to a copy waits for the copies, unless what is written on the old page beyond the form
+    // is found on the new one too.
+    const ownInk = (i: number, j: number) => {
+        const l = e.like[i]![j]!
+        for (const a of alike) {
+            if (newOf[a.i] !== null || oldOf[a.j] !== null || a.like <= l) continue
+            if (a.i === i && copyNew(a.j)) return false
+            if (a.j !== j || !copyOld(a.i)) continue
+            const form = Math.max(...twins[a.i]!.map(t => e.like[i]![t]!))
+            if (form >= 1 || (l - form) / (1 - form) < sameMin) return false
+        }
+        return true
+    }
+    pairAlike((i, j) => !copyOld(i) && !copyNew(j) && ownInk(i, j))
+    pairTwins(twins, oldOf, newOf, pair)
+    // a copy left over may be the page a newer one was written on
+    pairAlike(() => true)
 
     // blank with blank, between the new pages its nearest matched neighbours are
     for (let i = 0; i < oldCount; i++) {

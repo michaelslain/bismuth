@@ -5,7 +5,7 @@ import { AppError } from './error'
 import type { FileAccess } from './fileAccess'
 import { inkSidecarFor } from './fileKinds'
 import { fitImage, pageBoxFor } from './drawing/pageInk'
-import { parseDoc, serializeDoc } from './drawing/model'
+import { arrangedIn, parseDoc, serializeDoc } from './drawing/model'
 import type { Highlight, HighlightRect } from './drawing/model'
 
 export type HighlightIO = {
@@ -172,14 +172,6 @@ async function applyAndWrite(
     }
 }
 
-async function arrangedOf(io: HighlightIO, pdf: string): Promise<string | null> {
-    try {
-        return parseDoc((await io.readText(inkSidecarFor(pdf))) ?? '').arranged ?? null
-    } catch {
-        return null
-    }
-}
-
 /** One read-modify-write of the PDF: removes match by geometry id against the file as it is now,
  *  adds that already exist are skipped, every other object is kept. With `arranged` (the mark of the sidecar
  *  the edits were made beside, null for none) they are refused once the pages were rearranged, since they
@@ -195,7 +187,7 @@ export async function editPdfHighlights(
     const bytes = await io.readBinary(pdf)
     if (!bytes) throw new AppError('ENOENT', `not found: ${pdf}`, 404)
     if (!edits.add.length && !edits.remove.length) return { ok: true, rewrote: false }
-    if (arranged !== undefined && arranged !== (await arrangedOf(io, pdf)))
+    if (arranged !== undefined && arranged !== arrangedIn(await io.readText(inkSidecarFor(pdf)).catch(() => null)))
         throw new AppError('PDF_CHANGED', `the pages of ${pdf} were rearranged, so these highlights were not saved`, 409)
     const d = await resolveDeps(deps)
     const r = await applyAndWrite(io, pdf, bytes, edits, d)

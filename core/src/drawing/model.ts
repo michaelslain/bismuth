@@ -194,6 +194,15 @@ export function parseDocOrEmpty(text: string): DrawingDoc {
     return text.trim() === '' ? emptyDoc() : parseDoc(text)
 }
 
+/** The `arranged` mark of a PDF's sidecar text; null for one with none, no sidecar, or one that cannot be read. */
+export function arrangedIn(text: string | null): string | null {
+    try {
+        return parseDoc(text ?? '').arranged ?? null
+    } catch {
+        return null
+    }
+}
+
 /** Reads JSON Lines and the older single-object form. Throws on any bad line so a caller
  *  never overwrites a file it could not fully read. */
 export function parseDoc(text: string): DrawingDoc {

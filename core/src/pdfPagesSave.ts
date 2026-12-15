@@ -87,7 +87,7 @@ const stateOf = async (bytes: Uint8Array, rel: string): Promise<PdfState> => ({
     pages: await pagesFingerprint(bytes, rel).catch(() => null),
 })
 
-async function readOrNull(fa: FileAccess, root: string, rel: string): Promise<string | null> {
+export async function readOrNull(fa: FileAccess, root: string, rel: string): Promise<string | null> {
     return fa.readNote(root, rel).catch(async e => {
         if ((e as { code?: string })?.code === 'ENOENT' || (await fa.statNote(root, rel)) === null) return null
         throw e
@@ -244,7 +244,9 @@ export async function savePages(
         console.error(`[pdf pages] moving the ink and transcript of ${rel} failed:`, e)
         throw new AppError('PAGES_HALF_SAVED', `the pages of ${rel} were saved, but not yet its ink and transcript; open it again to finish`, 500)
     }
-    await drop()
+    // everything is saved: a record that cannot go now (a scanner on Windows holding it) is settled and
+    // removed by the next reader
+    await drop().catch(e => console.warn(`[pdf pages] removing ${path} failed, so the next read removes it:`, e))
     return record.now.pages
 }
 

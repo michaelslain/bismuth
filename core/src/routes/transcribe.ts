@@ -210,10 +210,11 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
             },
             body => (typeof body?.file === 'string' ? companionPathFor(body.file) : undefined),
         ),
-        // Edit one page's transcript by hand: the text is kept as written, nothing is restamped.
+        // Edit one page's transcript by hand: the text is kept as written, nothing is restamped. With
+        // `arranged` (from GET /transcript), refused once the pdf's pages were rearranged.
         'POST /transcript/page': ctx.mutatingHandler(
             async req => {
-                const body = (await req.json()) as { file: string; page: number; text: string }
+                const body = (await req.json()) as { file: string; page: number; text: string; arranged?: string | null }
                 try {
                     const kind = checkPageFile(body.file)
                     if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
@@ -221,11 +222,9 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                         return error('page must be a positive integer', 400)
                     if (typeof body.text !== 'string') return error('text must be a string', 400)
                     const companion = companionPathFor(body.file)
-                    await editCompanion(ctx.cfg.vault, body.file, () =>
-                        writeTranscriptPage(ctx.cfg.vault, companion, body.page, body.text, kind, {
-                            mark: ctx.markSelfWritten,
-                        }),
-                    )
+                    const write = () =>
+                        writeTranscriptPage(ctx.cfg.vault, companion, body.page, body.text, kind, { mark: ctx.markSelfWritten })
+                    await editCompanion(ctx.cfg.vault, body.file, write, body.arranged)
                     return ok({ ok: true })
                 } catch (e) {
                     if (e instanceof AppError) return error(e.message, e.statusCode)

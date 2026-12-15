@@ -165,12 +165,15 @@ export function createSelfWriteGate() {
     }
 }
 
+/** `samePages`: this window wrote highlights into it, so its pages are the ones already on screen. */
+export type ReplacedListener = (samePages: boolean) => void
+
 /** Subscribers told that a path's file was rewritten under an open document (its range reads
  *  would otherwise hit the new bytes at the old offsets). */
 export function createReplacedListeners() {
-    const listeners = new Map<string, Set<() => void>>()
+    const listeners = new Map<string, Set<ReplacedListener>>()
     return {
-        on(key: string, cb: () => void): () => void {
+        on(key: string, cb: ReplacedListener): () => void {
             let set = listeners.get(key)
             if (!set) listeners.set(key, (set = new Set()))
             set.add(cb)
@@ -179,9 +182,9 @@ export function createReplacedListeners() {
                 if (set.size === 0 && listeners.get(key) === set) listeners.delete(key)
             }
         },
-        fire(key: string): void {
+        fire(key: string, samePages = false): void {
             const set = listeners.get(key)
-            if (set) for (const f of [...set]) f()
+            if (set) for (const f of [...set]) f(samePages)
         },
     }
 }

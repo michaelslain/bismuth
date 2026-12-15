@@ -254,9 +254,14 @@ describe('pdf replaced notifications', () => {
         expect(cb).toHaveBeenCalledTimes(1)
         routePathChange(['b.pdf'], gate, p => bus.fire(p))
         expect(cb).toHaveBeenCalledTimes(1)
+        // a highlight this window wrote: told apart, so the pages are not read again
+        expect(cb).toHaveBeenLastCalledWith(false)
+        bus.fire('a.pdf', true)
+        expect(cb).toHaveBeenLastCalledWith(true)
+        expect(cb).toHaveBeenCalledTimes(2)
         off()
         routePathChange(['a.pdf'], gate, p => bus.fire(p))
-        expect(cb).toHaveBeenCalledTimes(1)
+        expect(cb).toHaveBeenCalledTimes(2)
     })
 })
 

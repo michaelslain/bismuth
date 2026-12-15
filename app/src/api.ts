@@ -761,9 +761,10 @@ export const api = {
     epubResourceUrl: (path: string, entry: string): string =>
         transport.epubResourceUrl?.(path, entry) ??
         signUrl(epubResourcePath(transport.base(), path, entry), OWNER_TOKEN),
-    /** The transcript a page file's companion note holds. */
+    /** The transcript a page file's companion note holds. `arranged` marks a PDF's page order: an edit of one
+     *  page sends it back, and is refused once the pages were rearranged. */
     storedTranscript: (file: string) =>
-        getJson<{ engine?: TranscriptEngine; at?: string; pages: PageText[] }>(
+        getJson<{ engine?: TranscriptEngine; at?: string; pages: PageText[]; arranged?: string | null }>(
             `/transcript?file=${encodeURIComponent(file)}`,
         ),
 
@@ -773,17 +774,18 @@ export const api = {
         page?: number
         add?: string[]
         remove?: string[]
+        arranged?: string | null
     }) =>
         postJson<{ ok: true; companion: string; marks: string[] }>(
             '/transcript/mark',
             req,
         ),
     /** Clear one review check on a page (the line's text, or '' for the whole page); answers the checks left. */
-    approveTranscriptCheck: (file: string, page: number, line: string) =>
-        postJson<{ ok: true; companion: string; checks: TranscriptCheck[] }>('/transcript/check', { file, page, line }),
+    approveTranscriptCheck: (file: string, page: number, line: string, arranged?: string | null) =>
+        postJson<{ ok: true; companion: string; checks: TranscriptCheck[] }>('/transcript/check', { file, page, line, arranged }),
     /** Replace (or add) one page's transcript text by hand; empty text removes the page's text. */
-    setTranscriptPage: (file: string, page: number, text: string) =>
-        postJson<{ ok: true }>('/transcript/page', { file, page, text }),
+    setTranscriptPage: (file: string, page: number, text: string, arranged?: string | null) =>
+        postJson<{ ok: true }>('/transcript/page', { file, page, text, arranged }),
     /** Start (or join) a background transcription of one file; answers the job's state at once. */
     startTranscribeJob: (req: TranscribeJobRequest) =>
         postJson<TranscribeJobState>('/transcribe/job', req),

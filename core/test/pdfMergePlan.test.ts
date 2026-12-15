@@ -68,7 +68,60 @@ describe('planMerge', () => {
         const e = evidence(['F', 'F', 'F', 'A'], ['F', 'F', 'F', 'A'])
         expect(Math.max(...standOut(e.like, 4)[0]!)).toBeLessThan(SAME_MIN)
         expect(show(planMerge(e))).toEqual(['=0', '=1', '=2', '=3'])
-        expect(plan('F F F A', 'F F A X')).toEqual(['=0', '=1', '~2', '=3', '+3'])
+        // nothing tells which F was left out: the ones beside a page that stayed keep their place
+        expect(plan('F F F A', 'F F A X')).toEqual(['=0', '~1', '=2', '=3', '+3'])
+    })
+
+    test('copies pair by the pages around them, so one left out takes only its own marks along', () => {
+        expect(plan('A F B F C F D', 'A B F C F D')).toEqual(['=0', '~1', '=2', '=3', '=4', '=5', '=6'])
+        expect(plan('A F B F C F D', 'A F B C F D')).toEqual(['=0', '=1', '=2', '~3', '=4', '=5', '=6'])
+        // the first or last page of the pdf
+        expect(plan('F A F', 'A F')).toEqual(['~0', '=1', '=2'])
+        expect(plan('F A F', 'F A')).toEqual(['=0', '=1', '~2'])
+        // two forms, and a page written on between them
+        expect(plan('A F G B F G C', "A G B' F C")).toEqual(['=0', '~1', '=2', '3>2', '=4', '~5', '=6'])
+    })
+
+    test('a copy beside a changed page goes by the neighbour that stayed', () => {
+        expect(plan('A F X F B', 'A Y F B')).toEqual(['=0', '~1', '~2', '+1', '=3', '=4'])
+        expect(plan('A F X F B', 'A F Y B')).toEqual(['=0', '=1', '~2', '~3', '+2', '=4'])
+    })
+
+    test('copies moved along with the page beside them follow it', () => {
+        expect(plan('A F B F C', 'B F C A F')).toEqual(['=2', '=3', '=4', '=0', '=1'])
+    })
+
+    /** Pages of one form, `F` blank and `F:pq` filled in with pq: the form is found on any of them, and
+     *  what is written on one only there. Other names are unlike each other. */
+    const forms = (old: string, next: string) => {
+        const o = old.split(' ')
+        const n = next.split(' ')
+        const like = o.map(a => n.map(b => (a === b || (a === 'F' && b[0] === 'F') ? 1 : a !== 'F' && b.startsWith(a) ? 0.95 : a[0] === 'F' && b[0] === 'F' ? 0.6 : 0.1)))
+        return show(
+            planMerge({
+                like,
+                same: (i, j) => o[i] === n[j],
+                added: (i, j) => (o[i] === n[j] ? 0 : 1),
+                blankOld: o.map(() => false),
+                blankNew: n.map(() => false),
+            }),
+        )
+    }
+
+    test('a form filled in anew is written on a blank sheet, never over one filled in before', () => {
+        expect(forms('A C F:xy F I F K M', 'A C F I F:pq K M')).toEqual(['=0', '=1', '~2', '=3', '=4', '5>4', '=6', '=7'])
+    })
+
+    test('a filled-in sheet stays a neighbour the blank ones are told apart by', () => {
+        expect(plan("A F G' F Q G B", "A G' F G B")).toEqual(['=0', '~1', '=2', '=3', '~4', '=5', '=6'])
+    })
+
+    test('a filled-in sheet with more written on it stays itself, though a blank one is left over', () => {
+        expect(forms('A F F:xy C F D E G', 'A F F:xyz C D E G')).toEqual(['=0', '=1', '2>2', '=3', '~4', '=5', '=6', '=7'])
+    })
+
+    test('a sheet written on since goes to the copy between the same pages, not the first one left', () => {
+        expect(forms('A C F I F K M', 'A C I F:pq K M')).toEqual(['=0', '=1', '~2', '=3', '4>3', '=5', '=6'])
     })
 
     test('a blank page takes only the blank one between the same neighbours', () => {

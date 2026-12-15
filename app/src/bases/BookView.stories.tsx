@@ -1422,6 +1422,275 @@ function servePages(n: number): () => void {
         URL.revokeObjectURL(url)
     }
 }
+
+/** A PDF page per entry of `bars`, each with a black bar that many times as wide, so a page is known by how
+ *  much of it is black. */
+function barsPdf(bars: number[]): Uint8Array {
+    const doc = new jsPDF()
+    bars.forEach((n, i) => {
+        if (i) doc.addPage()
+        doc.rect(20, 20, 30 * n, 60, 'F')
+    })
+    return new Uint8Array(doc.output('arraybuffer'))
+}
+/** Which of `barsPdf`'s pages a canvas shows. */
+const barOf = (c: HTMLCanvasElement | null | undefined) => {
+    if (!c?.width) return undefined
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+    let black = 0
+    for (let i = 0; i < px.length; i += 4) if (px[i]! < 60 && px[i + 3]! > 200) black++
+    return Math.round(((black / (c.width * c.height)) * (210 * 297)) / (30 * 60))
+}
+let barsUrl = ''
+let fileEvents: FakeEventSource | undefined
+let eventVersion = 0
+/** The vault holds `barsPdf(bars)` now. */
+const putBars = (bars: number[]) => {
+    const bytes = barsPdf(bars)
+    if (barsUrl) URL.revokeObjectURL(barsUrl)
+    barsUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+    setTransport(fakeTransport({ binaries: { [PDF_PATH]: bytes } }))
+}
+const saidChanged = (paths = [PDF_PATH]) => fileEvents!.emit({ version: ++eventVersion, paths, dirty: { graph: false, tree: false } })
+/** Another program saves the PDF over with these pages, and the server says the file changed. */
+const rewriteOutside = (bars: number[], paths = [PDF_PATH]) => {
+    putBars(bars)
+    saidChanged(paths)
+}
+const serveBars = (bars: number[]) => {
+    const restore = serveFixtures(0)
+    const served = api.assetUrl
+    putBars(bars)
+    api.assetUrl = (target: string) => (target === PDF_PATH ? barsUrl : served(target))
+    startServerVersion({
+        eventSourceFactory: () => (fileEvents = new FakeEventSource()) as unknown as EventSource,
+        fetchVersion: async () => ({ version: 0 }),
+        setIntervalFn: () => 0 as unknown as ReturnType<typeof setInterval>,
+        clearIntervalFn: () => {},
+    })
+    return () => {
+        api.assetUrl = served
+        restore()
+        setTransport(fakeTransport())
+    }
+}
+const boxesOnDisk = async () => (await api.pdfHighlights(PDF_PATH)).pages.map(p => p.length)
+const coverBar = (root: HTMLElement) => barOf(root.querySelector<HTMLCanvasElement>('[data-book-page="right"] canvas') ?? root.querySelector<HTMLCanvasElement>('canvas[data-book-page="right"]'))
+/** Arm `highlight` and draw a box in the cover's lower half. */
+const boxOnCover = async (root: HTMLElement) => {
+    await userEvent.click(within(root).getByRole('button', { name: 'highlight' }))
+    const r = root.querySelector<HTMLElement>('[data-book-highlights]')!.getBoundingClientRect()
+    dragOnLayer(root, [r.width * 0.65, r.height * 0.6], [r.width * 0.85, r.height * 0.7])
+}
+
+/** Another program rearranges a PDF that is open in a book: the book draws its pages anew. A box drawn
+ *  before it has is not kept, since it would land on another page; one drawn on a page that stayed is. */
+export const PdfRearrangedOutside: Story = {
+    name: 'PDF rearranged by another program',
+    beforeEach: () => serveBars([1, 2, 3]),
+    render: () => <Harness w={1100} h={720} rows={[row(PDF_PATH)]} />,
+    play: async ({ canvasElement }) => {
+        await ready(canvasElement, 'p. 1 / 3')
+        await annotationsReady(canvasElement)
+        await expect(coverBar(canvasElement)).toBe(1)
+        // while the book asks which pages the file has now, it still shows the old ones
+        const info = api.pdfPageInfo
+        let answer = () => {}
+        const slow = () => {
+            const asked = new Promise<void>(go => (answer = go))
+            api.pdfPageInfo = async file => {
+                await asked
+                return info(file)
+            }
+        }
+        try {
+            slow()
+            rewriteOutside([3, 1, 2])
+            await boxOnCover(canvasElement)
+            answer()
+            await waitFor(() => expect(coverBar(canvasElement)).toBe(3), { timeout: 8000 })
+            await waitFor(() => expect(toasts().some(t => t.message.startsWith('the pages of lecture.pdf were rearranged'))).toBe(true), { timeout: 8000 })
+            await expect(await boxesOnDisk()).toEqual([0, 0, 0])
+            await ready(canvasElement, 'p. 1 / 3')
+            await annotationsReady(canvasElement)
+            // saved over with the same pages: the box waits for the answer, then stays
+            slow()
+            rewriteOutside([3, 1, 2])
+            await boxOnCover(canvasElement)
+            answer()
+            await waitFor(async () => expect(await boxesOnDisk()).toEqual([1, 0, 0]), { timeout: 8000 })
+            await expect(coverBar(canvasElement)).toBe(3)
+        } finally {
+            api.pdfPageInfo = info
+        }
+        // the server names the box's own save first, which the book takes as its own
+        saidChanged()
+        // fewer pages
+        rewriteOutside([2, 3])
+        await waitFor(() => expect(coverBar(canvasElement)).toBe(2), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('p. 1 / 2'), { timeout: 8000 })
+        // the server knows only that something in the vault changed
+        putBars([3, 2])
+        fileEvents!.emit({ version: ++eventVersion, paths: [], dirty: { graph: true, tree: true } })
+        await waitFor(() => expect(coverBar(canvasElement)).toBe(3), { timeout: 8000 })
+    },
+}
+
+/** What is done to a page while the book asks whether a rewritten PDF still holds it: an undo takes back
+ *  the box before it, not one saved earlier, and a box is dropped even when the file is saved over twice. */
+export const PdfRewrittenMidEdit: Story = {
+    name: 'PDF rewritten in the middle of an edit',
+    beforeEach: () => serveBars([1, 2, 3]),
+    render: () => <Harness w={1100} h={720} rows={[row(PDF_PATH)]} />,
+    play: async ({ canvasElement }) => {
+        await ready(canvasElement, 'p. 1 / 3')
+        await annotationsReady(canvasElement)
+        const { pdfPageInfo, pdfHighlights } = api
+        let answer = () => {}
+        const slow = () => {
+            const asked = new Promise<void>(go => (answer = go))
+            api.pdfPageInfo = async file => (await asked, pdfPageInfo(file))
+        }
+        try {
+            slow()
+            rewriteOutside([1, 2, 3])
+            await boxOnCover(canvasElement)
+            await userEvent.keyboard('{Meta>}z{/Meta}')
+            answer()
+            await annotationsReady(canvasElement)
+            await new Promise(go => setTimeout(go, 1500))
+            await expect(await boxesOnDisk()).toEqual([0, 0, 0])
+            // saved over twice: the second is told of while the first's highlights are being read
+            slow()
+            rewriteOutside([3, 1, 2])
+            await boxOnCover(canvasElement)
+            let marks = () => {}
+            const held = new Promise<void>(go => (marks = go))
+            api.pdfHighlights = async file => (await held, pdfHighlights(file))
+            answer()
+            await waitFor(() => expect(coverBar(canvasElement)).toBe(3), { timeout: 8000 })
+            saidChanged()
+            await new Promise(go => setTimeout(go, 500))
+            marks()
+            api.pdfHighlights = pdfHighlights
+            await new Promise(go => setTimeout(go, 1500))
+            await expect(await boxesOnDisk()).toEqual([0, 0, 0])
+            await expect(canvasElement.querySelectorAll('[data-book-highlight-rect]').length).toBe(0)
+            await expect(toasts().filter(t => t.message.startsWith('the pages of lecture.pdf were rearranged')).length).toBe(1)
+            // the server cannot say which pages it has: the box is kept
+            await annotationsReady(canvasElement)
+            api.pdfPageInfo = async () => {
+                throw new Error('could not read the PDF')
+            }
+            saidChanged()
+            await boxOnCover(canvasElement)
+            await waitFor(async () => expect(await boxesOnDisk()).toEqual([1, 0, 0]), { timeout: 12000 })
+        } finally {
+            Object.assign(api, { pdfPageInfo, pdfHighlights })
+        }
+    },
+}
+
+/** Three PDF pages side by side with their text. */
+const pdfTextSetup = {
+    beforeEach: () => {
+        const bars = serveBars([1, 2, 3])
+        const text = startFake({ count: 0, pageCount: () => 3 })
+        const served = api.assetUrl
+        api.assetUrl = (target: string) => (target === PDF_PATH ? barsUrl : served(target))
+        ;[1, 2, 3].forEach(n => fk.texts.set(`${PDF_PATH}#${n}`, `Page ${n}`))
+        return () => {
+            api.assetUrl = served
+            text()
+            bars()
+        }
+    },
+    render: () => <Harness w={1100} h={720} rows={[row(PDF_PATH)]} view={bookView({ bookMode: 'side' })} transcription={fk.controller()} />,
+} satisfies Story
+
+/** A PDF loses the page being typed on: the typing is saved before the page goes, never dropped. */
+export const PdfLosesTypedPage: Story = {
+    ...pdfTextSetup,
+    name: 'PDF loses the page being typed on',
+    play: async ({ canvasElement }) => {
+        await sideReady(canvasElement, 3)
+        const last = () => canvasElement.querySelectorAll<HTMLElement>('[data-row-key]')[2]
+        last()!.scrollIntoView({ block: 'center' })
+        await waitFor(() => expect(editorOf(last())).toBeTruthy(), { timeout: 8000 })
+        await userEvent.click(last()!.querySelector<HTMLElement>('.cm-line')!)
+        await userEvent.keyboard('{End} TYPED')
+        rewriteOutside([1, 2])
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-row-key]').length).toBe(2), { timeout: 8000 })
+        await expect(fk.saves).toEqual([{ file: PDF_PATH, page: 3, text: 'Page 3 TYPED' }])
+    },
+}
+
+/** Another window rearranges a PDF whose text is being typed in: the pages and their text are read again,
+ *  and typing made on the older order is refused, with a button that copies it. */
+export const PdfRearrangedWhileTyping: Story = {
+    name: 'PDF rearranged while typing',
+    ...pdfTextSetup,
+    play: async ({ canvasElement }) => {
+        await sideReady(canvasElement, 3)
+        const rowAt = (i: number) => canvasElement.querySelectorAll<HTMLElement>('[data-row-key]')[i]
+        const barAt = (i: number) => barOf(rowAt(i)?.querySelector<HTMLCanvasElement>('[data-page-image] canvas'))
+        await waitFor(() => expect(barAt(0)).toBe(1), { timeout: 8000 })
+        await userEvent.click(rowAt(0)!.querySelector<HTMLElement>('.cm-line')!)
+        await userEvent.keyboard('{End} TYPED')
+        fk.arranged.set(PDF_PATH, 'moved')
+        ;[3, 1, 2].forEach((n, i) => fk.texts.set(`${PDF_PATH}#${i + 1}`, `Page ${n}`))
+        rewriteOutside([3, 1, 2], [PDF_PATH, `${PDF_PATH}.md`])
+        await waitFor(() => expect(barAt(0)).toBe(3), { timeout: 8000 })
+        await waitFor(() => expect(editorOf(rowAt(0))?.textContent).toBe('Page 3'), { timeout: 8000 })
+        await waitFor(() => expect(barAt(1)).toBe(1), { timeout: 8000 })
+        await expect(fk.saves).toEqual([])
+        const told = toasts().filter(t => t.message.includes('what you typed on page 1 was not saved'))
+        await expect(told.length).toBe(1)
+        await expect(told[0]!.action?.label).toBe('copy the text')
+        // typing on the pages as they are now saves
+        await userEvent.click(rowAt(0)!.querySelector<HTMLElement>('.cm-line')!)
+        await userEvent.keyboard('{End} again')
+        await waitFor(() => expect(fk.saves).toEqual([{ file: PDF_PATH, page: 1, text: 'Page 3 again' }]), { timeout: 4000 })
+    },
+}
+
+let textsRead: () => void = () => {}
+/** Typing on a page before the PDF's text was read is saved once the read ends, all of it. */
+export const PdfTypedBeforeTextRead: Story = {
+    ...pdfTextSetup,
+    name: 'PDF typed on before its text was read',
+    render: () => <Harness w={1100} h={720} rows={[]} files={[PDF_PATH]} view={bookView({ bookMode: 'side' })} transcription={fk.controller()} />,
+    beforeEach: () => {
+        const undo = pdfTextSetup.beforeEach()
+        fk.texts.clear()
+        const stored = api.storedTranscript
+        const read = new Promise<void>(go => (textsRead = go))
+        api.storedTranscript = async file => {
+            await read
+            return stored(file)
+        }
+        return () => {
+            api.storedTranscript = stored
+            undo()
+        }
+    },
+    play: async ({ canvasElement }) => {
+        const first = () => canvasElement.querySelector<HTMLElement>('[data-side-by-side] [data-row-key]') ?? undefined
+        await waitFor(() => expect(editorOf(first())).toBeTruthy(), { timeout: 8000 })
+        await userEvent.click(first()!.querySelector<HTMLElement>('.cm-line')!)
+        await userEvent.keyboard('abc')
+        // past the wait before a save, so each half is saved on its own
+        await new Promise(go => setTimeout(go, 900))
+        await userEvent.keyboard('def')
+        await new Promise(go => setTimeout(go, 900))
+        await expect(fk.saves).toEqual([])
+        textsRead()
+        await waitFor(() => expect(fk.saves).toEqual([{ file: PDF_PATH, page: 1, text: 'abcdef' }]), { timeout: 4000 })
+        await expect(editorOf(first())?.textContent).toBe('abcdef')
+        await expect(toasts().filter(t => t.message.includes('was not saved')).length).toBe(0)
+    },
+}
+
 let growBack: (() => void)[] = []
 /** Another program adds pages to the pdf, once before its sorter opens and once while it is open. The
  *  sorter opens on every page on disk; the save made from the older pages is refused, and the sorter

@@ -20,6 +20,7 @@ import {
     createSelfWriteGate,
     createServerChangeRouter,
     type PdfDocCache,
+    type ReplacedListener,
 } from './pdfDocCacheCore'
 
 export { createPdfDocCache, type CachedPdf, type PdfDocCache } from './pdfDocCacheCore'
@@ -158,15 +159,15 @@ const replacedListeners = createReplacedListeners()
 
 /** Subscribe to `key`'s file being rewritten under an open document (a range-loaded document
  *  reads unfetched pages from the new bytes at the old offsets, so it must reload). */
-export function onPdfReplaced(key: string, cb: () => void): () => void {
+export function onPdfReplaced(key: string, cb: ReplacedListener): () => void {
     return replacedListeners.on(key, cb)
 }
 
 /** `key`'s file was rewritten: drop its cache entry + rasters and tell open views to reload. */
-export function pdfReplaced(key: string): void {
+export function pdfReplaced(key: string, samePages = false): void {
     pdfCache.invalidate(key)
     dropStashFor(key)
-    replacedListeners.fire(key)
+    replacedListeners.fire(key, samePages)
 }
 
 // The connect snapshot and poll catch-ups land in `revalidate` too: re-validate rather than wipe,
@@ -174,7 +175,7 @@ export function pdfReplaced(key: string): void {
 onServerChange(
     createServerChangeRouter({
         gate: selfWrites,
-        replaced: pdfReplaced,
+        replaced: key => pdfReplaced(key),
         revalidate: () => void pdfCache.revalidateAll(stillFresh),
     }),
 )

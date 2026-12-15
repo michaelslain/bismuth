@@ -143,7 +143,7 @@ Right-click a page in `pages` mode, a section in `text` or `side` mode, or a pic
 
 ## Fix a page's text
 
-In `text` with `scroll` and in `side` mode every section is an editable field; `text` with `flip` is read-only apart from [highlights](#highlight-words), so switch `move by` to `scroll` to type. Click to put the caret there and type, and undo and redo with Mod+Z and Mod+Shift+Z; the text is written into the page file's companion note in place of that page's transcript a moment after typing stops, and only that page is written. Clearing every word removes the page's text, so the page shows as not transcribed. `bismuth transcript set` does the same from a shell; see [Transcribe pages and handwritten scans](../../vault/transcription.md).
+In `text` with `scroll` and in `side` mode every section is an editable field; `text` with `flip` is read-only apart from [highlights](#highlight-words), so switch `move by` to `scroll` to type. Click to put the caret there and type, and undo and redo with Mod+Z and Mod+Shift+Z; the text is written into the page file's companion note in place of that page's transcript a moment after typing stops, and only that page is written. Clearing every word removes the page's text, so the page shows as not transcribed. Typing that is not saved yet when another window rearranges a PDF's pages is refused, with a button that copies it. `bismuth transcript set` writes a page's text from a shell; see [Transcribe pages and handwritten scans](../../vault/transcription.md).
 
 ## Text mode
 
@@ -286,6 +286,8 @@ Mod+Z and Mod+Shift+Z (the `ink-undo` and `ink-redo` keybindings) undo and redo 
 ## How it works
 
 `bookPageRefs` in `core/src/bases/bookPages.ts` reads each row's page column with `resolveProperty` and keeps the rows whose value is an image or PDF path (`isImagePath`, `isPdfPath`), falling back to `binaryForCompanion` on the row's own path. `expandLeaves` turns those refs into one leaf per image and per PDF page, given each PDF's page count. `spreadFor` maps a leaf to the pair shown with it, and `stepSpread` returns the first leaf of the next or previous spread. All four are pure, so the app and the server share them.
+
+When a PDF in the book is rewritten (`onPdfReplaced`), `recheckPages` in `BookView` compares the fingerprint of its pages with the one last read and reads the pictures, page count, text and highlights again when they differ. Edits made while it asks are held, then applied to the same pages or dropped with a message.
 
 `normalizeView` in `core/src/bases/parse.ts` reads `page`, `bookLayout`, `bookMode` and `bookFlow`; `BASE_VIEW_KINDS` in `app/src/baseViews.ts` lists the kind in the New Base menu, and `baseTemplate('book')` writes no `source:`.
 

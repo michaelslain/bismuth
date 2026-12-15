@@ -26,6 +26,9 @@ export type AnnotationStore = {
     /** Whether an edit is still not on disk: after a `flush`, one whose save failed. Optional so a
      *  story's stand-in store can leave it out. */
     unsaved?: () => boolean
+    /** Whether the PDF's pages were rearranged under the doc: it takes no edits until `setPdfHighlights`
+     *  shows the PDF anew. Optional so a story's stand-in store can leave it out. */
+    stale?: () => boolean
     /** A PDF's highlights as they are in the PDF file (index = page): replaces the doc's
      *  highlights without an undo entry and resets the undo history. Called when a document loads
      *  or reloads after an external change. Arriving while edits are unsaved, it saves them first

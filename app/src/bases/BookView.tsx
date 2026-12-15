@@ -37,7 +37,10 @@ import createPaneLeafId from '../preview/createPaneLeafId'
 import { anchorPageZoom } from './book/anchorPageZoom'
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu'
 import { addPaneMenuItems } from '../paneMenuExtras'
-import { pdfReplaced } from '../preview/pdfDocCache'
+import { registerSidecarFlush } from '../editorRegistry'
+import { isRearranged } from '../preview/createAnnotationStore'
+import { copyText } from '../ui/copyText'
+import { onPdfReplaced, pdfReplaced } from '../preview/pdfDocCache'
 import type { ViewBarSlots } from '../ui/ViewBar'
 import {
     bookPageRefs,
@@ -74,6 +77,7 @@ import { basename } from '../fileIntake'
 import MathPrompt from './MathPrompt'
 import BookBookmarksPanel from './BookBookmarksPanel'
 import BookHighlightLayer from './BookHighlightLayer'
+import type { AnnotationStore } from '../preview/annotationTypes'
 import { createEditHistory, createPageStores, pageSlots, readSidecars } from './bookPageStores'
 import { chapterLabel, chapterReadout, clampAspect, fitBook, folioFor, isCoverSection, PAGE_ASPECT, PAGE_MIN_W, pageCountsKnown, pageReadout, readoutFor, sectionTitle, stepFromKey, transcriptChanged } from './bookNav'
 import BookSpread from './BookSpread'
@@ -209,7 +213,34 @@ function typingTarget(el: EventTarget | null): boolean {
  *  dragging a page toward the spine, clicking its outer third, or the page-turn keys. The bar
  *  contribution (readout, the tool icons and the display panel) goes up through `onBarSlots`. */
 const BookView: Component<BookViewProps> = props => {
-    const loader = createFaceLoader(defaultFaceDeps)
+    // the `of` each file's pages were last read as, to tell a pdf that changed since; '' when a rewrite
+    // came before the answer
+    const seenOf = new Map<string, string>()
+    const noting = new Map<string, object>()
+    const notePages = (file: string) => {
+        if (seenOf.has(file) || noting.has(file)) return
+        const mine = {}
+        noting.set(file, mine)
+        const done = (of?: string) => {
+            if (noting.get(file) !== mine) return
+            noting.delete(file)
+            if (of && !seenOf.has(file)) seenOf.set(file, of)
+        }
+        void api.pdfPageInfo(file).then(
+            now => done(now.of),
+            () => done(),
+        )
+    }
+    /** How many times a file's pages were read again: a page number from before one names another page. */
+    const rereads = new Map<string, number>()
+    const faces = createFaceLoader(defaultFaceDeps)
+    const loader: typeof faces = {
+        ...faces,
+        face: l => {
+            if (l.ref.kind === 'pdf') notePages(l.ref.file)
+            return faces.face(l)
+        },
+    }
     let host!: HTMLDivElement
 
     // ── transcription: the server runs a job per file; this view shows its progress and the text ──
@@ -243,6 +274,8 @@ const BookView: Component<BookViewProps> = props => {
     const isEpubRef = (r: { kind: string }) => r.kind === 'epub'
     // bumped when a file's pages were rewritten, so its page count is asked again
     const [recount, setRecount] = createSignal(0)
+    // bumped with it, for the pictures a page in view already holds and the lines found on it
+    const [redrawn, setRedrawn] = createSignal(0)
     createEffect(() => {
         recount()
         for (const r of refs()) {
@@ -284,7 +317,8 @@ const BookView: Component<BookViewProps> = props => {
 
 
     // ── transcripts: loaded for every page file, since text mode sets them all ──
-    type Transcript = { engine?: TranscriptEngine; at?: string; pages: PageText[] }
+    // `arranged`: the page order the text was read in, sent back with every edit of one page
+    type Transcript = { engine?: TranscriptEngine; at?: string; pages: PageText[]; arranged?: string | null }
     const [transcripts, setTranscripts] = createSignal<ReadonlyMap<string, Transcript>>(new Map())
 
     // ── mode: what shows (the pages, their transcription, or each page beside its text) and how it
@@ -637,6 +671,7 @@ const BookView: Component<BookViewProps> = props => {
     const [shown, setShown] = createSignal<Shown | undefined>()
     const keyOf = (s: Spread) =>
         (dark() ? 'dark|' : '') +
+        `${redrawn()}|` + // a load of pages since rewritten lands under a key nothing asks for
         [s.left, s.right]
             .map(i => (i === undefined ? '-' : `${leaves()[i]?.ref.file}#${leaves()[i]?.pdfPage ?? 0}`))
             .join('|')
@@ -714,6 +749,18 @@ const BookView: Component<BookViewProps> = props => {
             setTurn(null)
             setTurnState('settled')
         })
+    /** Take the turn back: the book stays on the pages it was leaving. */
+    const endTurn = () => {
+        waiting.length = 0
+        // the page box may be drawn anew before the pointer lets go, and never hear of it
+        press = undefined
+        setDrag(null)
+        if (!turn()) return
+        batch(() => {
+            setTurn(null)
+            setTurnState('settled')
+        })
+    }
     const finishNow = () => {
         const t = turn()
         if (t && !drag()) commit(t)
@@ -738,13 +785,14 @@ const BookView: Component<BookViewProps> = props => {
             starting = true
             const startedAt = cur()
             const startedIn = mode()
+            const drawnAs = redrawn()
             try {
                 toFaces = await loadSpread(ts)
             } finally {
                 starting = false
             }
-            // the pages loaded after a switch to the other mode: their spread no longer exists
-            if (turn() || cur() !== startedAt || mode() !== startedIn) return false
+            // the pages loaded after a switch to the other mode, or a rewrite: their spread no longer exists
+            if (turn() || cur() !== startedAt || mode() !== startedIn || redrawn() !== drawnAs) return false
         }
         batch(() => {
             setTurn({
@@ -918,16 +966,30 @@ const BookView: Component<BookViewProps> = props => {
     const savesInFlight = new Map<string, number>()
     const readAfterSaves = new Set<string>()
     let saveCount = 0
+    let readCount = 0
+    /** Per file, the latest read to have answered: one begun before it is of an older text. */
+    const answered = new Map<string, number>()
     const loadTranscript = (file: string): Promise<void> => {
         if (savesInFlight.get(file)) {
             readAfterSaves.add(file)
             return Promise.resolve()
         }
         const startedAt = saveCount
+        const mine = ++readCount
         const stamp = transcription.stamp()
         return api.storedTranscript(file).then(
             t => {
                 if (startedAt !== saveCount) return loadTranscript(file)
+                if (mine < (answered.get(file) ?? 0)) return
+                answered.set(file, mine)
+                // the pages were rearranged: typing not yet saved is of the older order, so it goes out
+                // under that one, to be refused, before the text is replaced
+                const had = transcripts().get(file)
+                if (had && had.arranged !== t.arranged) {
+                    flushTyping(file)
+                    if (/\.pdf$/i.test(file)) void recheckPages(file)
+                    if (startedAt !== saveCount) return loadTranscript(file)
+                }
                 setTranscripts(m => new Map(m).set(file, t))
                 transcription.settle(
                     file,
@@ -1003,10 +1065,44 @@ const BookView: Component<BookViewProps> = props => {
         if (!h) return void handles.delete(key)
         handles.set(key, h)
     }
+    const flushTyping = (file: string) => {
+        for (const [key, h] of [...handles]) if (leaves()[leafIndexOf(key)]?.ref.file === file) h.flush()
+    }
+    const arrangedOf = (file: string) => transcripts().get(file)?.arranged
+    /** Text typed before the file's own was read: it is saved once that is in, if the page held none and the
+     *  pages are still those it was typed on. */
+    const unreadText = new Map<string, string>()
+    const saveUnread = async (key: string, file: string, page: number, typed: string) => {
+        const waiting = unreadText.has(key)
+        unreadText.set(key, typed)
+        // more typing while the read is on its way: the one waiting for it saves the latest
+        if (waiting) return
+        const pagesThen = rereads.get(file)
+        await loadTranscript(file)
+        await rechecks.get(file)?.done
+        const text = unreadText.get(key)
+        // later typing was saved by itself once the text was in
+        if (text === undefined) return
+        unreadText.delete(key)
+        const t = untrack(transcripts).get(file)
+        if (t && rereads.get(file) === pagesThen && !t.pages.find(p => p.page === page)?.text) return saveText(key, text)
+        pushFailureToast(`couldn't read the text of ${basename(file)} in time, so what you typed on page ${page} was not saved`, undefined, {
+            ttl: 0,
+            action: { label: 'copy the text', onClick: () => copyText(text) },
+        })
+    }
     const saveText = (key: string, text: string) => {
         const l = leaves()[leafIndexOf(key)]
-        if (!l) return
+        // its page left the book while the typing waited to be saved
+        if (!l)
+            return void pushFailureToast('the page you were typing on is gone, so what you typed was not saved', undefined, {
+                ttl: 0,
+                action: { label: 'copy the text', onClick: () => copyText(text) },
+            })
         const page = l.pdfPage ?? 1
+        // which page order this was typed on is not known, and text may be there that was never shown
+        if (l.ref.kind === 'pdf' && !untrack(transcripts).has(l.ref.file)) return void saveUnread(key, l.ref.file, page, text)
+        unreadText.delete(key)
         setTranscripts(m => {
             const t = m.get(l.ref.file) ?? { pages: [] }
             const pages = t.pages.some(p => p.page === page)
@@ -1017,8 +1113,16 @@ const BookView: Component<BookViewProps> = props => {
         const file = l.ref.file
         saveCount++
         savesInFlight.set(file, (savesInFlight.get(file) ?? 0) + 1)
-        api.setTranscriptPage(file, page, text)
-            .catch(e => pushFailureToast(`couldn't save the text: ${(e as Error).message}`, e))
+        api.setTranscriptPage(file, page, text, arrangedOf(file))
+            .catch(e => {
+                if (!isRearranged(e)) return pushFailureToast(`couldn't save the text: ${(e as Error).message}`, e)
+                readAfterSaves.add(file)
+                // stays until dismissed: the text is nowhere else once the page is read again
+                pushFailureToast(`the pages of ${basename(file)} were rearranged, so what you typed on page ${page} was not saved`, e, {
+                    ttl: 0,
+                    action: { label: 'copy the text', onClick: () => copyText(text) },
+                })
+            })
             .finally(() => {
                 const left = (savesInFlight.get(file) ?? 1) - 1
                 if (left > 0) return void savesInFlight.set(file, left)
@@ -1041,7 +1145,11 @@ const BookView: Component<BookViewProps> = props => {
             })
             return new Map(m).set(l.ref.file, { ...t, pages })
         })
-        api.approveTranscriptCheck(l.ref.file, page, line).catch(e => pushFailureToast(`couldn't approve the line: ${(e as Error).message}`, e))
+        const file = l.ref.file
+        api.approveTranscriptCheck(file, page, line, arrangedOf(file)).catch(e => {
+            pushFailureToast(`couldn't approve the line: ${(e as Error).message}`, e)
+            if (isRearranged(e)) void loadTranscript(file)
+        })
     }
     /** The scan strip a flagged line was read from, found through the page's on-device line boxes. */
     const cropOf = (key: string, line: string) => {
@@ -1227,7 +1335,7 @@ const BookView: Component<BookViewProps> = props => {
 
     // ── locate: a selection in a section boxes its lines on the page image, and back ──
     // Dragging a selection asks for a page's lines on every update, and each read starts a helper.
-    const loadPageLines = onceByKey(keyOfLeaf, async (l: { ref: { file: string }; pdfPage?: number }): Promise<TextLine[]> => {
+    const loadPageLines = onceByKey((l: { ref: { file: string }; pdfPage?: number }) => `${redrawn()}|${keyOfLeaf(l)}`, async (l: { ref: { file: string }; pdfPage?: number }): Promise<TextLine[]> => {
         const page = l.pdfPage ?? 1
         const res = await api.transcriptLines(l.ref.file, [page])
         return res.pages.find(p => p.page === page)?.lines ?? []
@@ -1327,7 +1435,7 @@ const BookView: Component<BookViewProps> = props => {
             const lease = leaseStore(file)
             return { store: lease.store, dispose: () => void lease.release() }
         },
-        { onRetire: f => history.forget(f) },
+        { onRetire: f => history.forget(f), beforeFlush: f => rechecks.get(f)?.done },
     )
     let closed = false
     let lastEpochs = ''
@@ -1354,18 +1462,27 @@ const BookView: Component<BookViewProps> = props => {
         })
     })
     const editFile = (file: string, fn: (d: DrawingDoc) => DrawingDoc) => {
-        const store = pageStores.get(file)
-        if (!store) return
-        const before = untrack(store.doc)
-        store.edit(fn)
-        if (untrack(store.doc) !== before) history.record(file)
+        // an edit that waits takes its place in the undo order as it is made
+        askFirst(file)
+        const waits = rechecks.has(file)
+        if (waits && untrack(() => pageStores.get(file))) history.record(file)
+        onPages(file, store => {
+            const before = untrack(store.doc)
+            store.edit(fn)
+            const changed = untrack(store.doc) !== before
+            if (waits && !changed) history.unrecord(file)
+            else if (!waits && changed) history.record(file)
+        })
     }
     onMount(() => {
         const onUndoKey = (e: KeyboardEvent) => {
             if (e.defaultPrevented || typingTarget(e.target) || host.offsetParent === null) return
             const redo = matchesKeybinding(e, settings.keybindings['ink-redo'])
             if (!redo && !matchesKeybinding(e, settings.keybindings['ink-undo'])) return
-            if (redo ? history.redo(pageStores.get) : history.undo(pageStores.get)) e.preventDefault()
+            // behind the edits that wait for a rewritten file's pages
+            const of = (file: string) =>
+                pageStores.get(file) && { undo: () => onPages(file, s => s.undo()), redo: () => onPages(file, s => s.redo()) }
+            if (redo ? history.redo(of) : history.undo(of)) e.preventDefault()
         }
         window.addEventListener('keydown', onUndoKey)
         onCleanup(() => window.removeEventListener('keydown', onUndoKey))
@@ -1402,19 +1519,21 @@ const BookView: Component<BookViewProps> = props => {
     })
     // The transcript lines under a new box gain `==marks==`; where on-device recognition is
     // unavailable the box is all that saves.
-    const markRegion = async (e: { leaf: number; region: { x: number; y: number; w: number; h: number } }) => {
-        const l = leaves()[e.leaf]
-        if (!l) return
+    const markRegion = async (l: BookLeaf, region: { x: number; y: number; w: number; h: number }) => {
         const page = l.pdfPage ?? 1
+        const arranged = arrangedOf(l.ref.file)
         try {
             const res = await api.transcriptLines(l.ref.file, [page])
             const lines = res.pages.find(p => p.page === page)?.lines ?? []
-            const quotes = linesInRegion(lines, e.region)
+            const quotes = linesInRegion(lines, region)
             if (quotes.length === 0) return
-            await api.markTranscript({ file: l.ref.file, page, add: quotes })
+            await api.markTranscript({ file: l.ref.file, page, add: quotes, arranged })
             await loadTranscript(l.ref.file)
-        } catch {
-            // no recognition here
+        } catch (e) {
+            // anything else: no recognition here
+            if (!isRearranged(e)) return
+            pushFailureToast(`the pages of ${basename(l.ref.file)} were rearranged, so the text under the highlight was not marked`)
+            await loadTranscript(l.ref.file)
         }
     }
 
@@ -1570,6 +1689,7 @@ const BookView: Component<BookViewProps> = props => {
     const [readingPages, setReadingPages] = createSignal(false)
     let readSeq = 0
     const saveInk = async (file: string) => {
+        await rechecks.get(file)?.done
         if (!(await flushAnnotationStore(file))) throw new Error('what is drawn on them could not be saved')
     }
     /** Read which pages the open pdf holds on disk and lay those out: the reader may have drawn it before
@@ -1720,19 +1840,11 @@ const BookView: Component<BookViewProps> = props => {
         const m = merging()
         return m ? mergeSummary(m.name, !!m.matched, staged() ?? []) : undefined
     })
-    // the `of` each file's pages were last read as, to tell a pdf that changed since
-    const seenOf = new Map<string, string>()
     // which pages the reader draws when it opens, so opening the sorter on them reads nothing again and
     // keeps the ink's undo
     createEffect(() => {
         const file = pdfFile()
-        if (!file || seenOf.has(file)) return
-        void api.pdfPageInfo(file).then(
-            now => {
-                if (!seenOf.has(file)) seenOf.set(file, now.of)
-            },
-            () => {},
-        )
+        if (file) notePages(file)
     })
     type Matched = { plan: Awaited<ReturnType<typeof api.pdfMergePlan>>; data: string } | { error: Error } | undefined
     /** Ask the server to match the pages of `name` with the open PDF by `method`, while the head says
@@ -1850,21 +1962,221 @@ const BookView: Component<BookViewProps> = props => {
             r.onerror = () => reject(r.error ?? new Error('could not read the file'))
             r.readAsDataURL(f)
         })
-    /** Everything that held the old pages of `file` reads it again: pictures, count, ink and transcript.
-     *  Keeps `counts`, so the sorter stays up while the pages are counted. */
-    const rereadAll = (file: string) => {
+    /** This book's pictures, page count and transcript of `file` are read again. Keeps `counts`, so the
+     *  sorter stays up while the pages are counted. */
+    const rereadPages = (file: string, keepEdits = false) => {
+        // typing on a page the file may have lost goes out while that page is still here
+        flushTyping(file)
         loader.forget(file)
         thumbs.forget(file)
         forgetPdf(file)
         asked.delete(file)
-        setRecount(n => n + 1)
-        pdfReplaced(file)
-        retireAnnotationStore(file)
+        // before anything is drawn again, which notes the pages anew
         seenOf.delete(file)
-        setShown(undefined)
+        noting.delete(file)
+        rereads.set(file, (rereads.get(file) ?? 0) + 1)
+        if (!keepEdits) dropHeld(file)
+        setRecount(n => n + 1)
+        setRedrawn(n => n + 1)
+        locateToken++
+        setLocated(undefined)
+        if (visibleLeaves().some(i => leaves()[i]?.ref.file === file)) {
+            endTurn()
+            setShown(undefined)
+        } else if (turn() || drag()) endTurn() // it may be turning to the old picture of one of these pages
         void loadTranscript(file)
         setSidecarsRev(n => n + 1)
+        if (/\.pdf$/i.test(file)) notePages(file)
     }
+    /** `rereadPages`, and everything else that holds the old pages reads them again too: other panes, and
+     *  the ink. */
+    const rereadAll = (file: string) => {
+        rereadPages(file)
+        tellingOthers = true
+        pdfReplaced(file)
+        tellingOthers = false
+        retireAnnotationStore(file)
+    }
+    // ── a pdf rewritten outside this book: by another program, or another window ──
+    let tellingOthers = false
+    /** One file whose pages are being asked about. */
+    type Recheck = {
+        /** What was done to its pages meanwhile, in order. */
+        steps: ((store: AnnotationStore) => void)[]
+        /** The PDF's highlights are still to be read again for the new pages. */
+        marksDue: boolean
+        /** Counts the asks: a later rewrite overtakes the one before. */
+        turn: number
+        store: AnnotationStore | undefined
+        done: Promise<void>
+        finish: () => void
+    }
+    const rechecks = new Map<string, Recheck>()
+    /** Files whose highlights could not be read for the pages now shown: their next change reads them. */
+    const marksOwed = new Set<string>()
+    /** The pages of `file` are not those its held edits were made on: they go, and so does its undo. */
+    const dropHeld = (file: string) => {
+        const held = rechecks.get(file)
+        history.forget(file)
+        if (!held?.steps.length) return
+        held.steps = []
+        pushFailureToast(`the pages of ${basename(file)} were rearranged, so what was just added was not kept`)
+    }
+    /** Files that may have been rewritten while the connection was lost, waiting their turn to be asked about. */
+    const unasked = new Set<string>()
+    /** An edit to one of them asks about it at once. */
+    const askFirst = (file: string) => {
+        if (unasked.delete(file)) void recheckPages(file)
+    }
+    /** Run `step` on the file's store: now, or once its pages are known to be those on screen. */
+    const onPages = (file: string, step: (store: AnnotationStore) => void) => {
+        askFirst(file)
+        const waiting = rechecks.get(file)
+        const store = pageStores.get(file) ?? waiting?.store
+        if (!store) return
+        if (!waiting) return step(store)
+        // its page may have come up only after the ask began
+        waiting.store = store
+        waiting.steps.push(step)
+    }
+    /** From here on what is done to the pages of `file` waits for `recheckPages` to end. */
+    const holdEdits = (file: string): Recheck => {
+        const held = rechecks.get(file)
+        if (held) return held
+        let finish = () => {}
+        const done = new Promise<void>(go => (finish = go))
+        const mine: Recheck = { steps: [], marksDue: false, turn: 0, store: undefined, done, finish }
+        rechecks.set(file, mine)
+        // the file is about to be moved or deleted: what is held goes in first
+        const off = registerSidecarFlush(file, async () => {
+            if (!mine.steps.length) return
+            await done
+            await mine.store?.flush()
+        })
+        void done.then(off)
+        return mine
+    }
+    // The app is closing: there is no waiting for an answer, so what is held is saved as drawn. Most
+    // rewrites keep the pages (highlights added elsewhere), and one by Bismuth that moved them is refused.
+    onMount(() => {
+        const onPageHide = () => {
+            for (const held of rechecks.values()) {
+                const { steps, store } = held
+                if (!store || !steps.length) continue
+                held.steps = []
+                for (const step of steps) step(store)
+                void store.flush()
+            }
+        }
+        window.addEventListener('pagehide', onPageHide)
+        // a closed book may still hold edits while it waits for its answers
+        onCleanup(() => void Promise.all([...rechecks.values()].map(r => r.done)).then(() => window.removeEventListener('pagehide', onPageHide)))
+    })
+    /** Files rewritten while the sorter was open, which reads the pages itself; asked once it closes. */
+    const afterSorter = new Set<string>()
+    /** `file` was rewritten: read its pages again unless they are those on screen, and hold edits until
+     *  that is known, since an edit names its page by number. */
+    const recheckPages = async (file: string) => {
+        // a book that closed still owes the edits it holds an answer
+        if (closed && !rechecks.has(file)) return
+        if (staged() && !closed) return void afterSorter.add(file)
+        // an answer still to come would describe the new file, not what is drawn
+        if (!seenOf.has(file)) seenOf.set(file, '')
+        const ask = holdEdits(file)
+        ask.store = untrack(() => pageStores.get(file)) ?? ask.store
+        const turn = ++ask.turn
+        const overtaken = () => ask.turn !== turn
+        // a file caught half written reads as broken for a moment
+        const read = async <T,>(ask: () => Promise<T>): Promise<T | undefined> => {
+            for (const wait of [0, 300, 1000, 2000]) {
+                if (wait) await new Promise(go => setTimeout(go, wait))
+                const got = overtaken() ? undefined : await ask().catch(() => undefined)
+                if (got || overtaken()) return got
+            }
+        }
+        const now = await read(() => api.pdfPageInfo(file))
+        if (overtaken()) return
+        if (now && (seenOf.get(file) !== now.of || ask.store?.stale?.())) {
+            // gone before anything else is awaited: a later ask would find the new pages unchanged
+            dropHeld(file)
+            if (!closed && staged()) afterSorter.add(file)
+            else if (!closed) {
+                rereadPages(file)
+                seenOf.set(file, now.of)
+                ask.marksDue = true
+            }
+        }
+        if (now && marksOwed.has(file)) ask.marksDue = true
+        // one the server cannot read may still hold the same pages: what was done to it is kept
+        if (ask.marksDue) {
+            // what the preview does when it opens the file anew: the boxes as they are in it now
+            // a save on its way goes first, or its end would put back the set from before the held edits
+            await ask.store?.flush().catch(() => undefined)
+            if (overtaken()) return
+            const marks = await read(() => api.pdfHighlights(file))
+            if (overtaken()) return
+            if (marks) {
+                ask.marksDue = false
+                marksOwed.delete(file)
+                ask.store?.setPdfHighlights(marks.pages)
+            } else {
+                marksOwed.add(file)
+                if (ask.store) pushFailureToast(`couldn't read the highlights of ${basename(file)} again: open it anew before adding to it`)
+            }
+        }
+        // a sidecar from before the rewrite is read again first, and takes no edit until it is in
+        const ready = !ask.store || (await whenReady(ask.store).then(
+            () => true,
+            () => false,
+        ))
+        if (overtaken()) return
+        if (!ready && ask.steps.length) {
+            ask.steps = []
+            history.forget(file)
+            pushFailureToast(`couldn't read the ink of ${basename(file)}, so what was just added was not kept`)
+        }
+        rechecks.delete(file)
+        for (const step of ask.steps) if (ask.store) step(ask.store)
+        ask.finish()
+        // it was never read there, so nothing tells its pages apart: draw them as they are now
+        if (!now && !closed && !seenOf.get(file) && !staged()) rereadPages(file, true)
+    }
+    /** A highlight of this window went into `file`, which keeps its pages, so nothing waits on the answer. But
+     *  another program may have moved them just before, its change passing for the echo of this save. */
+    const checkAfterOwnSave = async (file: string) => {
+        const now = await api.pdfPageInfo(file).catch(() => undefined)
+        const seen = seenOf.get(file)
+        if (now && seen && now.of !== seen) void recheckPages(file)
+    }
+    createEffect(() => {
+        for (const file of new Set(refs().filter(r => r.kind === 'pdf').map(r => r.file)))
+            onCleanup(onPdfReplaced(file, samePages => void (tellingOthers || (samePages ? checkAfterOwnSave(file) : recheckPages(file)))))
+    })
+    // the connection was lost meanwhile, or the change named no file: any of them may have been rewritten
+    createEffect(
+        on(
+            lastChange,
+            change => {
+                // (a change of unknown files names no path either; a settings or graph one leaves the tree clean)
+                if (change.paths.length > 0 || (change.dirty && !change.dirty.tree)) return
+                // one at a time, those on screen first: each is read whole
+                const onScreen = new Set(untrack(() => pageStores.files()))
+                // one not yet asked about the first time is being read as it is now
+                const files = [...seenOf.keys()].sort((a, b) => Number(onScreen.has(b)) - Number(onScreen.has(a)))
+                files.forEach(file => unasked.add(file))
+                void (async () => {
+                    for (const file of files) if (unasked.delete(file)) await recheckPages(file)
+                })()
+            },
+            { defer: true },
+        ),
+    )
+    createEffect(() => {
+        if (staged()) return
+        const files = [...afterSorter]
+        afterSorter.clear()
+        untrack(() => files.forEach(file => void recheckPages(file)))
+    })
     /** Read all of it again unless the pages last read were `of`: ink kept from another order would be
      *  saved back over the file. */
     const readAgainUnless = (file: string, of: string) => {
@@ -2274,7 +2586,7 @@ const BookView: Component<BookViewProps> = props => {
                 image: () => (
                     <BookPageImage
                         face={() => loader.face(l()).then(f => (noteShape(l(), f), shade(f)!))}
-                        rev={dark() ? 1 : 0}
+                        rev={redrawn() * 2 + (dark() ? 1 : 0)}
                         label={`page ${i() + 1}`}
                         sharp={sharpOf(l)}
                         boxes={located()?.key === p.key ? located()!.boxes : []}
@@ -2520,8 +2832,12 @@ const BookView: Component<BookViewProps> = props => {
                                             armed={armed()}
                                             color={highlightColor()}
                                             edit={editFile}
+                                            rereads={file => rereads.get(file) ?? 0}
                                             onHighlighted={() => setArmed(false)}
-                                            onRegion={e => void markRegion(e)}
+                                            onRegion={e => {
+                                                const l = leaves()[e.leaf]
+                                                if (l) onPages(l.ref.file, () => void markRegion(l, e.region))
+                                            }}
                                         />
                                     </Show>
                                 </div>

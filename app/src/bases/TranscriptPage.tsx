@@ -23,6 +23,8 @@ import styles from './TranscriptPage.module.css'
 
 export type TranscriptPageHandle = {
     selection(): string
+    /** saves typing not yet saved, now */
+    flush(): void
     /** wraps the selection in ==…== (or unwraps a selection inside one); no-op on an empty selection */
     toggleMark(): void
     /** puts the caret at `text` (at `opts.from` when the doc holds it there, else its first occurrence; whole text when omitted) and scrolls it into view, tinted briefly; `focus: false` leaves focus where it is */
@@ -204,6 +206,7 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
         view.dispatch({ effects: setChecks.of(props.checks ?? []) })
         props.ref?.({
             selection,
+            flush,
             toggleMark: () => {
                 if (view) toggleMark(view)
             },

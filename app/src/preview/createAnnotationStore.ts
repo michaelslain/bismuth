@@ -186,7 +186,7 @@ function isNotWritable(e: unknown): boolean {
 }
 
 /** The PDF's pages were rearranged since the edit was made. */
-const isRearranged = (e: unknown) => /PDF_CHANGED|were rearranged/.test(errorText(e))
+export const isRearranged = (e: unknown) => /PDF_CHANGED|were rearranged/.test(errorText(e))
 
 /** An error's code and words: over HTTP only the words arrive. */
 function errorText(e: unknown): string {
@@ -427,7 +427,7 @@ export default function createAnnotationStore(
                 const sent = await withPdfIds(sess, edits)
                 expectSelfWrite(sess.binary)
                 const res = await api.editPdfHighlights(sess.binary, sent, d.arranged ?? null)
-                if (res.rewrote) pdfReplaced(sess.binary)
+                if (res.rewrote) pdfReplaced(sess.binary, true)
                 failStreak = false
                 retryDelay = SAVE_DELAY
                 sess.saved = next
@@ -740,7 +740,7 @@ export default function createAnnotationStore(
                     }
                     if (token !== loadToken) return
                     if (!moved.writable || moved.moved === 0) cancelSelfWrite(bin)
-                    else if ('rewrote' in moved && moved.rewrote) pdfReplaced(bin)
+                    else if ('rewrote' in moved && moved.rewrote) pdfReplaced(bin, true)
                     if (moved.writable) {
                         // The PDF now holds the sidecar's highlights and its own: show both, from
                         // the document's report whenever it lands (before this, or after).
@@ -807,6 +807,7 @@ export default function createAnnotationStore(
         resetHistory,
         flush,
         unsaved: () => dirty,
+        stale: () => !!session.stale,
         setPdfHighlights,
         highlightStore,
         highlightsSettled,

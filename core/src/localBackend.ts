@@ -587,7 +587,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 if (!Number.isInteger(b.page) || b.page < 1)
                     throw new AppError('EINVAL', 'page must be a positive integer', 400)
                 if (typeof b.text !== 'string') throw new AppError('EINVAL', 'text must be a string', 400)
-                await editCompanion(vault, b.file, () => writeTranscriptPage(vault, companionPathFor(b.file), b.page, b.text, kind))
+                await editCompanion(vault, b.file, () => writeTranscriptPage(vault, companionPathFor(b.file), b.page, b.text, kind), b.arranged)
                 emit([companionPathFor(b.file)])
                 return { ok: true }
             }

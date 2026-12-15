@@ -32,6 +32,8 @@ export type PageStores = {
 export type PageStoresOptions = {
     /** Called, synchronously, as a file's store is retired (turned away from, or closed). */
     onRetire?: (file: string) => void
+    /** What a retired store waits for before its last save: edits still to be made to it. */
+    beforeFlush?: (file: string) => Promise<void> | undefined
 }
 
 export function createPageStores(
@@ -41,16 +43,17 @@ export function createPageStores(
     const live = new Map<string, PageStoreHandle>()
     const retiring = new Map<string, Promise<void>>()
     const [version, setVersion] = createSignal(0)
-    const flushThenDispose = (h: PageStoreHandle): Promise<void> =>
-        h.store
-            .flush()
-            .catch(() => {})
-            .then(h.dispose)
+    const flushThenDispose = async (file: string, h: PageStoreHandle): Promise<void> => {
+        const due = opts.beforeFlush?.(file)
+        if (due) await due
+        await h.store.flush().catch(() => {})
+        h.dispose()
+    }
     /** Retires a file's store and records it as pending until it has settled. */
     const retire = (file: string, h: PageStoreHandle): Promise<void> => {
         opts.onRetire?.(file)
         const prev = retiring.get(file)
-        const mine = flushThenDispose(h)
+        const mine = flushThenDispose(file, h)
         const p = prev ? Promise.all([prev, mine]).then(() => {}) : mine
         retiring.set(file, p)
         void p.then(() => {
@@ -154,11 +157,13 @@ export function pageSlots(args: {
     return out
 }
 
+type GetUndo = (file: string) => Pick<AnnotationStore, 'undo' | 'redo'> | undefined
+
 /** Mod+Z order across the stores of the pages on screen: the file edited last is undone first. */
 export function createEditHistory() {
     const done: string[] = []
     const undone: string[] = []
-    const step = (from: string[], to: string[], get: (file: string) => AnnotationStore | undefined, redo: boolean) => {
+    const step = (from: string[], to: string[], get: GetUndo, redo: boolean) => {
         while (from.length) {
             const file = from.pop()!
             const store = get(file)
@@ -178,12 +183,17 @@ export function createEditHistory() {
             done.push(file)
             undone.length = 0
         },
+        /** Takes back the last `record(file)`: that edit changed nothing after all. */
+        unrecord(file: string) {
+            const i = done.lastIndexOf(file)
+            if (i >= 0) done.splice(i, 1)
+        },
         /** Drops every entry of `file`: its store was retired, so undoing it would pop a dead entry. */
         forget(file: string) {
             drop(done, file)
             drop(undone, file)
         },
-        undo: (get: (file: string) => AnnotationStore | undefined) => step(done, undone, get, false),
-        redo: (get: (file: string) => AnnotationStore | undefined) => step(undone, done, get, true),
+        undo: (get: GetUndo) => step(done, undone, get, false),
+        redo: (get: GetUndo) => step(undone, done, get, true),
     }
 }

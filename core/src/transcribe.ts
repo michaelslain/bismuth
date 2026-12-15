@@ -5,7 +5,8 @@
 // The iPad runs core in-process, with no node:child_process: the engines are reached through
 // dynamic import() only, so this file loads there, and a missing engine answers 503.
 import { AppError } from './error'
-import { companionPathFor, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
+import { companionPathFor, inkSidecarFor, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
+import { arrangedIn } from './drawing/model'
 import { getFileAccess } from './fileAccess'
 import { parseFrontmatter } from './frontmatter'
 import { emptyPageChecks, onDeviceChecks, type ScoredLine } from './transcriptChecks'
@@ -21,7 +22,7 @@ import {
     withCompanion,
 } from './transcript'
 import { pagesFingerprint } from './pdfFingerprint'
-import { settlePagesFor } from './pdfPagesSave'
+import { readOrNull, settlePagesFor } from './pdfPagesSave'
 import { DEFAULTS } from './schema/settingsSchema'
 import { addMarks, marksOnPage, removeMarks } from './bookMarks'
 import type { TextLine } from './visionOcr'
@@ -104,7 +105,9 @@ function markerPage(page: number, text: string, onDeviceLines: number): PageText
 }
 export type AiTarget = { provider: string; model?: string; chatProvider?: unknown }
 
-export type StoredTranscript = { engine?: TranscriptEngine; at?: string; pages: PageText[] }
+/** `arranged` (a PDF only): the mark of the page order the text is in, null for a PDF never rearranged. An
+ *  edit of one page sends it back, so one made on an older order is refused (`editCompanion`). */
+export type StoredTranscript = { engine?: TranscriptEngine; at?: string; pages: PageText[]; arranged?: string | null }
 
 /** What each engine does with an absolute file path. Tests swap these; production loads the real ones. */
 export type TranscribeEngines = {
@@ -441,11 +444,23 @@ async function transcribeAuto(
     }
 }
 
+/** The mark the last rearrangement of a PDF's pages left in its sidecar; null when there was none. Throws when
+ *  the sidecar is there but cannot be read: that is not "never rearranged". */
+async function arrangedOf(root: string, file: string): Promise<string | null> {
+    const files = await getFileAccess()
+    return arrangedIn(await readOrNull(files, root, inkSidecarFor(file)))
+}
+
 /** A read-modify-write of `file`'s companion note: a save of its pages that was cut short is finished
- *  first, then `fn` waits its turn. */
-export async function editCompanion<T>(root: string, file: string, fn: () => Promise<T>): Promise<T> {
+ *  first, then `fn` waits its turn. With `arranged` (the `StoredTranscript.arranged` an edit was made on)
+ *  it is refused once a PDF's pages were rearranged, since the edit names a page by number. */
+export async function editCompanion<T>(root: string, file: string, fn: () => Promise<T>, arranged?: string | null): Promise<T> {
     await settlePagesFor(await getFileAccess(), root, file)
-    return withCompanion(companionPathFor(file), fn)
+    return withCompanion(companionPathFor(file), async () => {
+        if (arranged !== undefined && isPdfPath(file) && arranged !== (await arrangedOf(root, file)))
+            throw new AppError('PDF_CHANGED', `the pages of ${file} were rearranged, so nothing was written to its text`, 409)
+        return fn()
+    })
 }
 
 /** The transcript stored in a page file's companion; `{ pages: [] }` when there is none. */
@@ -453,16 +468,21 @@ export async function readStoredTranscript(root: string, file: string): Promise<
     checkPageFile(file)
     const files = await getFileAccess()
     await settlePagesFor(files, root, file)
+    // the order before the text, with a save that began in between waited for: the order is then never newer
+    // than the text, so an edit of text that has moved is refused, never written to another page
+    const order = isPdfPath(file) ? { arranged: await arrangedOf(root, file).catch(() => null) } : {}
+    await settlePagesFor(files, root, file)
     const md = await files.readNote(root, companionPathFor(file)).catch(() => '')
     const pages = readTranscript(md)
-    if (pages.length === 0) return { pages: [] }
+    if (pages.length === 0) return { ...order, pages: [] }
     const { data } = parseFrontmatter(md)
     const engine = data.transcribed === 'on-device' || data.transcribed === 'marker' || data.transcribed === 'ai' || data.transcribed === 'epub' ? data.transcribed : undefined
     const at = data.transcribedAt instanceof Date ? data.transcribedAt.toISOString() : typeof data.transcribedAt === 'string' ? data.transcribedAt : undefined
-    return { ...(engine ? { engine } : {}), ...(at ? { at } : {}), pages }
+    return { ...(engine ? { engine } : {}), ...(at ? { at } : {}), ...order, pages }
 }
 
-export type MarkRequest = { file: string; page?: number; add?: string[]; remove?: string[] }
+/** `arranged`: the page order the page number is of (`StoredTranscript.arranged`); absent, it is not checked. */
+export type MarkRequest = { file: string; page?: number; add?: string[]; remove?: string[]; arranged?: string | null }
 
 /** Mark or unmark quotes in one page's transcript and write the companion back. */
 export async function markTranscript(
@@ -489,10 +509,10 @@ export async function markTranscript(
             await files.writeNote(root, companion, next)
         }
         return { ok: true as const, companion, marks: marksOnPage(next, page) }
-    })
+    }, req.arranged)
 }
 
-export type ApproveCheckRequest = { file: string; page?: number; line?: string }
+export type ApproveCheckRequest = { file: string; page?: number; line?: string; arranged?: string | null }
 
 /** Clear one review check on a page: the line whose text matches `line`, or the whole-page check when
  *  `line` is empty. The text is left as it is. Answers the page's checks still standing. */
@@ -510,6 +530,7 @@ export async function approveTranscriptCheck(
     const companion = companionPathFor(req.file)
     const checks = await editCompanion(root, req.file, () =>
         writeApprovedCheck(root, companion, page, req.line ?? '', kind, { mark: opts.mark }),
+        req.arranged,
     )
     return { ok: true, companion, checks }
 }

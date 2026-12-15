@@ -16,6 +16,7 @@ import {
     restoreHighlight,
 } from '../../../core/src/drawing/pageHighlights'
 import { pushUndoToast } from '../undoToast'
+import { pushFailureToast } from '../ui/toastStore'
 import { clamp } from '../math'
 import { isClick, setHighlightCursor, singleClick } from '../preview/highlightClick'
 import type { PageSlot } from './bookPageStores'
@@ -33,6 +34,8 @@ export type BookHighlightLayerProps = {
     color: string
     /** Every edit goes through the book, which keeps the Mod+Z order. */
     edit: (file: string, fn: (d: DrawingDoc) => DrawingDoc) => void
+    /** How many times a file's pages were read again after a rewrite, which can put another page at a number. */
+    rereads?: (file: string) => number
     /** A box was made or removed while armed: the button disarms. */
     onHighlighted: () => void
     /** A new box, as fractions of the page image (0..1, origin top-left). */
@@ -180,7 +183,11 @@ const BookHighlightLayer: Component<BookHighlightLayerProps> = props => {
         setHovered(null)
         if (!gone) return
         props.edit(file, doc => removeHighlight(doc, docPage, id))
-        pushUndoToast('highlight removed', () => props.edit(file, doc => restoreHighlight(doc, docPage, gone, index)))
+        const was = props.rereads?.(file)
+        pushUndoToast('highlight removed', () => {
+            if (props.rereads?.(file) !== was) return void pushFailureToast(`the pages of ${file.split('/').pop()} were rearranged, so the highlight can't be put back`)
+            props.edit(file, doc => restoreHighlight(doc, docPage, gone, index))
+        })
     }
 
     createEffect(() => {

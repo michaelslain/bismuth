@@ -44,6 +44,9 @@ export type FakeTranscription = {
     approvals: string[]
     /** every `api.transcriptLines` read, as `file#page` */
     lineReads: string[]
+    /** file -> the mark of its page order: served with the transcript, and an edit that names another is
+     *  refused as the server refuses it */
+    arranged: Map<string, string>
     /** every `api.setTranscriptPage` write */
     saves: { file: string; page: number; text: string }[]
     ctl?: TranscriptionController & { tick(): Promise<void> }
@@ -157,6 +160,7 @@ export function fakeTranscribe(opts: FakeOptions = {}): FakeTranscription {
         texts,
         checks,
         approvals,
+        arranged: new Map(),
         lineReads,
         saves,
         controller: () => {
@@ -184,6 +188,7 @@ export function fakeTranscribe(opts: FakeOptions = {}): FakeTranscription {
             api.storedTranscript = async (file: string) => ({
                 engine: 'on-device' as const,
                 at: '2026-10-31T00:00:00.000Z',
+                arranged: fake.arranged.get(file) ?? null,
                 pages: [...texts].flatMap(([key, text]) => {
                     const [f, page] = key.split('#')
                     if (f !== file) return []
@@ -191,7 +196,8 @@ export function fakeTranscribe(opts: FakeOptions = {}): FakeTranscription {
                     return [live.length ? { page: Number(page), text, checks: live } : { page: Number(page), text }]
                 }),
             })
-            api.setTranscriptPage = (async (file: string, page: number, text: string) => {
+            api.setTranscriptPage = (async (file: string, page: number, text: string, arranged?: string | null) => {
+                if (arranged !== undefined && arranged !== (fake.arranged.get(file) ?? null)) throw new Error(`the pages of ${file} were rearranged, so nothing was written to its text`)
                 saves.push({ file, page, text })
                 texts.set(`${file}#${page}`, text)
                 return { ok: true }

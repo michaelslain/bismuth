@@ -671,6 +671,10 @@ export const PdfLoadFails: Story = {
     },
 }
 
+/** How long a story waits for a PDF page to be read and drawn: past the default second, which a busy
+ *  machine overruns. */
+const PAGE_WAIT = { timeout: 8000 }
+
 /** Real pages, loaded through the `pdfLoad` data seam (reusing `buildChurnTestPdf` — the same
  *  6-page jsPDF builder `PdfSurvivesParentChurn` below already uses), so this page can be judged
  *  as DESIGN rather than "did it render": a real rasterized page, not PdfPages' own load-failure
@@ -696,6 +700,7 @@ export const Pdf: Story = {
             expect(
                 canvasElement.querySelectorAll('[data-pdf-page]').length,
             ).toBeGreaterThanOrEqual(1),
+            PAGE_WAIT,
         )
         await expect(
             canvas.queryByText("Couldn't load PDF"),
@@ -704,7 +709,7 @@ export const Pdf: Story = {
             canvasElement.querySelector(
                 '[data-testid="page-readout"] button',
             ) as HTMLButtonElement | null
-        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 1 / 6'))
+        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 1 / 6'), PAGE_WAIT)
         // Desk ground: the body behind the page stack is the shared `--editor` desk (Task 4) —
         // PdfPages' own `.pdf-scroll` paints it, not `.preview-body` itself for this kind, but the
         // body must agree so no seam shows where one ends and the other begins.
@@ -738,18 +743,18 @@ export const PdfReadAsBook: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThanOrEqual(1))
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThanOrEqual(1), PAGE_WAIT)
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('scroll')
         await pickRead(canvasElement, 'scroll or flip', 'flip')
-        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book] [data-book]')).not.toBeNull())
-        await waitFor(() => expect(canvas.getByText(/^p\. 1 \/ \d+$/)).toBeInTheDocument(), { timeout: 8000 })
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book] [data-book]')).not.toBeNull(), PAGE_WAIT)
+        await waitFor(() => expect(canvas.getByText(/^p\. 1 \/ \d+$/)).toBeInTheDocument(), PAGE_WAIT)
         await expect(canvasElement.querySelector('[data-testid="page-readout"] button')).not.toBeNull()
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('flip')
         // the flipped book rests its bar quiet
-        await waitFor(() => expect(canvasElement.querySelector('[data-bar-quiet]')).not.toBeNull())
+        await waitFor(() => expect(canvasElement.querySelector('[data-bar-quiet]')).not.toBeNull(), PAGE_WAIT)
         await pickRead(canvasElement, 'scroll or flip', 'scroll')
-        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).toBeNull())
-        await waitFor(() => expect(canvasElement.querySelector('[data-testid="page-readout"] button')?.textContent).toBe('p. 1 / 6'))
+        await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).toBeNull(), PAGE_WAIT)
+        await waitFor(() => expect(canvasElement.querySelector('[data-testid="page-readout"] button')?.textContent).toBe('p. 1 / 6'), PAGE_WAIT)
     },
 }
 
@@ -3616,15 +3621,15 @@ export const PdfHighlightEncryptedStaysInSidecar: Story = {
     ],
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await waitFor(() => expect(hlCalls.length).toBe(1), { timeout: 8000 })
+        await waitFor(() => expect(hlCalls.length).toBe(1), PAGE_WAIT)
         await expect(hlCalls[0]!.url).toBe('/pdf/highlights/migrate')
         await expect(hlCalls[0]!.result).toEqual({ moved: 0, writable: false })
         await waitFor(() => {
             expect(hlRects(canvasElement).length).toBe(1)
             expect(hlRects(canvasElement)[0]!.getBoundingClientRect().width).toBeGreaterThan(0)
-        })
+        }, PAGE_WAIT)
         const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
-        await waitFor(() => expect(hlBtn.disabled).toBe(false))
+        await waitFor(() => expect(hlBtn.disabled).toBe(false), PAGE_WAIT)
         await fireEvent.click(hlBtn)
         const box = hlRects(canvasElement)[0]!.getBoundingClientRect()
         window.getSelection()?.removeAllRanges()
@@ -3635,11 +3640,11 @@ export const PdfHighlightEncryptedStaysInSidecar: Story = {
                 clientY: box.top + box.height / 2,
             }),
         )
-        await waitFor(() => expect(hlRects(canvasElement).length).toBe(0))
+        await waitFor(() => expect(hlRects(canvasElement).length).toBe(0), PAGE_WAIT)
         // Saved to the sidecar, highlight list now empty; the PDF routes saw nothing more.
         await waitFor(
             () => expect(sidecarPuts.at(-1)?.pages[0]?.highlights ?? []).toEqual([]),
-            { timeout: 5000 },
+            PAGE_WAIT,
         )
         await expect(hlCalls.length).toBe(1)
         await expect(document.querySelector('[role="status"]')?.textContent ?? '').not.toMatch(
@@ -3970,12 +3975,12 @@ export const PdfTranscribing: Story = {
     render: () => reader(READER_PDF),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await waitFor(() => expect(shown(canvasElement)).toContain('p. 1 / 6 // transcribing 1 of 6'), { timeout: 8000 })
+        await waitFor(() => expect(shown(canvasElement)).toContain('p. 1 / 6 // transcribing 1 of 6'), PAGE_WAIT)
         await fk.tick(2)
-        await waitFor(() => expect(shown(canvasElement)).toContain('transcribing 2 of 6 // about 5 min left'))
+        await waitFor(() => expect(shown(canvasElement)).toContain('transcribing 2 of 6 // about 5 min left'), PAGE_WAIT)
         await userEvent.click(canvas.getByRole('button', { name: 'cancel' }))
-        await waitFor(() => expect(toasts().some(t => t.message === 'stopped transcribing real.pdf')).toBe(true))
-        await canvas.findByRole('button', { name: 'transcribe 5 pages' })
+        await waitFor(() => expect(toasts().some(t => t.message === 'stopped transcribing real.pdf')).toBe(true), PAGE_WAIT)
+        await canvas.findByRole('button', { name: 'transcribe 5 pages' }, PAGE_WAIT)
     },
 }
 

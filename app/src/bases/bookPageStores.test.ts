@@ -69,6 +69,22 @@ describe('createPageStores', () => {
         expect(log.filter(l => l.startsWith('dispose')).sort()).toEqual(['dispose a', 'dispose b'])
         expect(s.files()).toEqual([])
     })
+
+    test('a retired store makes its last save only once the edits still held for it are in', async () => {
+        const { log, make } = recorder()
+        let release = () => {}
+        const held = new Promise<void>(go => (release = go))
+        const s = createPageStores(make, { beforeFlush: f => (f === 'a' ? held : undefined) })
+        s.sync(['a', 'b'])
+        const closed = s.close()
+        await tick()
+        expect(log).toContain('dispose b')
+        expect(log).not.toContain('flush a')
+        log.push('edit a')
+        release()
+        await closed
+        expect(log.slice(-3)).toEqual(['edit a', 'flush a', 'dispose a'])
+    })
 })
 
 describe('readSidecars', () => {

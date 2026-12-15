@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { getFileAccess, setFileAccess, type FileAccess } from '../src/fileAccess'
 import { rewritePdfPages, type PageSource } from '../src/pdfPages'
-import { editCompanion } from '../src/transcribe'
+import { editCompanion, readStoredTranscript } from '../src/transcribe'
 import { SAVE_RECORD } from '../src/fileKinds'
 import { deleteEntry, moveEntry } from '../src/files'
 import { settleAllPages, settlePagesFor } from '../src/pdfPagesSave'
@@ -106,6 +106,24 @@ describe('a save cut short', () => {
         expect(await orders(vault)).toEqual({ ...OLD, pdf: [3, 1, 2] })
         return vault
     }
+
+    test('a record that cannot be removed for a moment does not fail the save', async () => {
+        const vault = await vaultOf()
+        let held = true
+        const busy = async (root: string, rel: string) => {
+            if (held && rel === record) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+            return real.removeFile(root, rel)
+        }
+        setFileAccess({ ...real, removeFile: busy } as FileAccess)
+        const saved = await rewritePdfPages(vault, 'p.pdf', ORDER)
+        expect(saved.pages).toBe(3)
+        expect(existsSync(join(vault, record))).toBe(true)
+        expect(await orders(vault)).toEqual(DONE)
+        held = false
+        await settlePagesFor(await getFileAccess(), vault, 'p.pdf')
+        expect(existsSync(join(vault, record))).toBe(false)
+        expect(await orders(vault)).toEqual(DONE)
+    })
 
     test('a rewrite settles it before it remaps again', async () => {
         const vault = await torn()
@@ -347,6 +365,75 @@ describe('a save running', () => {
         expect(await mark().catch(e => e)).toMatchObject({ code: 'PDF_CHANGED' })
         const { arranged } = parseDoc(readFileSync(join(vault, 'p.pdf.draw'), 'utf8'))
         expect(await backend.dispatch('POST', '/pdf/highlights', { path: 'p.pdf', edits, arranged })).toMatchObject({ ok: true })
+    })
+
+    const edits = { page: { page: 1, text: 'typed' }, mark: { page: 1, add: ['one'] }, check: { page: 1, line: 'one' } }
+    test('an edit of a transcript page made on the older order is refused, and nothing is written', async () => {
+        for (const [route, edit] of Object.entries(edits)) {
+            const vault = await vaultOf()
+            const backend = createLocalBackend({ vault })
+            const order = async () => ((await backend.dispatch('GET', '/transcript?file=p.pdf')) as { arranged: string | null }).arranged
+            expect(await order()).toBeNull()
+            const send = (arranged?: string | null) => backend.dispatch('POST', `/transcript/${route}`, { file: 'p.pdf', ...edit, arranged }).catch(e => e)
+            // sent while the pages are being saved, and again once they are
+            expect(await saveWith(vault, () => send(null))).toMatchObject({ code: 'PDF_CHANGED' })
+            expect(await send(null)).toMatchObject({ code: 'PDF_CHANGED', statusCode: 409 })
+            expect(await orders(vault)).toEqual(DONE)
+            expect(await send(await order())).toMatchObject({ ok: true })
+            // a caller that names no order is not checked
+            expect(await send()).toMatchObject({ ok: true })
+        }
+    })
+
+    test('over http too', async () => {
+        const vault = await vaultOf()
+        const server = createServer({ vault, port: 0 })
+        try {
+            const at = `http://localhost:${server.port}`
+            const { arranged } = await (await ownerFetch(`${at}/transcript?file=p.pdf`)).json()
+            expect(arranged).toBeNull()
+            await rewritePdfPages(vault, 'p.pdf', ORDER)
+            for (const [route, edit] of Object.entries(edits)) {
+                const res = await ownerFetch(`${at}/transcript/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file: 'p.pdf', ...edit, arranged }) })
+                expect(res.status).toBe(409)
+                expect(await res.text()).toContain('were rearranged')
+            }
+            expect(await orders(vault)).toEqual(DONE)
+        } finally {
+            server.stop(true)
+        }
+    })
+
+    test('a transcript read while the pages are being saved never names a newer order than its text', async () => {
+        const vault = await vaultOf()
+        let read = false
+        let saved: Promise<unknown> | undefined
+        setFileAccess({
+            ...real,
+            // the save begins right after the reader found none running
+            statNote: async (root, rel) => {
+                const stat = await real.statNote(root, rel)
+                if (rel !== record || read) return stat
+                read = true
+                const ink = new Promise<void>(done => setFileAccess({
+                    ...real,
+                    writeBinary: async (r, p, bytes) => {
+                        await real.writeBinary(r, p, bytes)
+                        if (p === 'p.pdf.draw') {
+                            done()
+                            await Bun.sleep(40)
+                        }
+                    },
+                }))
+                saved = rewritePdfPages(vault, 'p.pdf', ORDER)
+                await ink
+                return stat
+            },
+        })
+        const got = await readStoredTranscript(vault, 'p.pdf')
+        await saved
+        expect(got.arranged).not.toBeNull()
+        expect(got.pages.map(p => p.text)).toEqual(['three', 'one', 'two'])
     })
 
     test('on the ipad, ink checked against the old file comes back as a conflict', async () => {

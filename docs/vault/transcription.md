@@ -159,6 +159,8 @@ A re-run of a transcript keeps each mark whose text still occurs on the new page
 
 A page's text can be typed or corrected directly. `POST /transcript/page` with `{ "file": "scan.pdf", "page": 2, "text": "Dear diary, the ==integral== …" }` replaces that one page's text, or adds the page when it has none. The text is stored as written, `==marks==` included, and the other pages, the `transcribed` and `transcribedAt` frontmatter and your own text stay byte for byte. Text that is empty after trimming removes the page's text, and removing the last page removes the whole marked block. The companion is created when it does not exist.
 
+A PDF's page numbers change meaning when its pages are rearranged. `GET /transcript` answers a PDF's text with `arranged`, the mark of its page order. Send that value back with the edit, and an edit made on an older order fails with status 409 and writes nothing. Without it the text goes to whatever page has that number, as `bismuth transcript set` and `bismuth transcript approve` do: they name the page as the file stands when they run.
+
 ```bash
 bismuth transcript set scans/notes.pdf --page 2 --text "Dear diary, the integral of \$x^2\$ is \$x^3/3\$."
 ```
