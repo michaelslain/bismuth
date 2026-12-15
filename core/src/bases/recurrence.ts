@@ -121,3 +121,58 @@ export function shiftRecurrence(rec: Recurrence, days: number): Recurrence {
             : {}),
     }
 }
+
+const weekdayOf = (iso: string): number => new Date(`${iso}T00:00:00Z`).getUTCDay()
+
+/** The first date after `date` on which a copy of `rec` can start and still fall on the same days. */
+function resumeDate(rec: Recurrence, date: string): string | null {
+    const next = addDaysISO(date, 1)
+    if (rec.type === 'daily') return next
+    if (rec.type === 'weekly') {
+        if (rec.daysOfWeek?.length) return next
+        return addDaysISO(date, (weekdayOf(rec.startDate) - weekdayOf(date) + 7) % 7 || 7)
+    }
+    if (rec.type === 'biweekly') {
+        // Parity counts whole weeks from the start date, so a copy keeps it only on a date a
+        // whole number of fortnights later.
+        const diff = daysBetween(rec.startDate, date)
+        return addDaysISO(rec.startDate, diff < 0 ? 0 : (Math.floor(diff / 14) + 1) * 14)
+    }
+    if (rec.type === 'monthly') {
+        // The day of the month comes from the start date, so a copy starts on that same day.
+        const day = Number(rec.startDate.slice(8, 10))
+        let y = Number(date.slice(0, 4))
+        let m = Number(date.slice(5, 7))
+        for (let i = 0; i < 60; i++) {
+            const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+            const iso = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+            if (day <= last && iso > date) return iso
+            if (++m > 12) {
+                m = 1
+                y++
+            }
+        }
+        return null
+    }
+    return next
+}
+
+/**
+ * What a series continues as after one of its occurrences on `date` is cut out: `start` is the
+ * date a copy of the rule resumes on (null when none of the series is left), and `singles` are
+ * the occurrences between `date` and `start` that the copy would miss, each kept as a one-off
+ * event. Resuming the day after would move a biweekly series to the other fortnight, a monthly one
+ * to another day of the month and a weekly one with no weekdays to another weekday.
+ */
+export function tailAfter(
+    rec: Recurrence,
+    date: string,
+): { start: string | null; singles: string[] } {
+    const next = addDaysISO(date, 1)
+    if (rec.endDate && rec.endDate < next) return { start: null, singles: [] }
+    let start = resumeDate(rec, date)
+    if (start && rec.endDate && start > rec.endDate) start = null
+    const until = start ? addDaysISO(start, -1) : (rec.endDate ?? next)
+    const singles = until < next ? [] : expandRecurrence(rec, next, until)
+    return { start, singles }
+}

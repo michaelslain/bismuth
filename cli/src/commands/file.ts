@@ -6,8 +6,12 @@ import {
     deleteEntry,
     createEntry,
     listTree,
+    checkMove,
 } from '../../../core/src/files'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
+import { tellAppMoved } from '../tellAppMoved'
+import { normaliseBasePath } from '../../../core/src/gcal/manifest'
+import { existsSync } from 'node:fs'
 import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
 import { SyncLocked } from '../../../core/src/gcal/lock'
 import {
@@ -19,12 +23,14 @@ import {
 
 // Google sync state is keyed by base path, so a move carries it (the bare legacy key is claimed
 // only by the installed app, as core's sync does). A held sync lock is a clear CLI error.
-async function moveSynced(vault: string, from: string, to: string) {
+// `undo` runs before any failure is reported.
+async function moveSynced(vault: string, from: string, to: string, undo?: () => Promise<void>) {
     try {
         await moveEntrySynced(vault, from, to, {
             claimLegacy: claimsLegacySyncKey(),
         })
     } catch (e) {
+        await undo?.()
         if (e instanceof SyncLocked)
             fail(`${e.message}; retry when the sync finishes`)
         throw e
@@ -63,7 +69,15 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [from, to] = positionals(args)
             if (!from || !to) fail('move: <from> <to> required')
-            await moveSynced(vault, from, to)
+            // A move that cannot happen fails here, before the app hears of it.
+            const { fromAbs } = checkMove(vault, normaliseBasePath(from), normaliseBasePath(to))
+            // A running app saves and repoints its open tabs first; a move that then fails before
+            // the file left `from` points them back.
+            if (!(await tellAppMoved(vault, from, to)))
+                process.stderr.write(`warning: the app did not confirm it saved ${from}; check it for unsaved edits\n`)
+            await moveSynced(vault, from, to, async () => {
+                if (existsSync(fromAbs)) await tellAppMoved(vault, to, from)
+            })
             out({ ok: true }, args)
         },
     },

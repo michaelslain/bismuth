@@ -3,6 +3,7 @@ import {
     expandRecurrence,
     daysBetween,
     shiftRecurrence,
+    tailAfter,
 } from '../../../core/src/bases/recurrence'
 import { addDaysISO } from '../../../core/src/dates'
 
@@ -128,16 +129,18 @@ export class EventStore {
         const masters = this.data.events.filter(
             e => e.recurrence?.seriesId === seriesId,
         )
-        if (!occurrenceDate) {
-            for (const m of masters) await this.updateEvent(m.id, updates)
-            return
-        }
-        const { date, ...rest } = updates
-        const days = date ? daysBetween(occurrenceDate, date) : 0
+        const { date, recurrence, ...rest } = updates
+        const days = occurrenceDate && date ? daysBetween(occurrenceDate, date) : 0
         for (const m of masters) {
-            const rule = rest.recurrence ?? m.recurrence!
+            // A series is several segments, each with its own span: the form's rule fields
+            // apply to every segment, its start, end and seriesId (those of the segment it was
+            // opened on) to none.
+            const rule = recurrence
+                ? { ...m.recurrence!, type: recurrence.type, daysOfWeek: recurrence.daysOfWeek }
+                : m.recurrence!
             await this.updateEvent(m.id, {
                 ...rest,
+                recurrence: rule,
                 ...(days
                     ? {
                           date: addDaysISO(m.date, days),
@@ -180,18 +183,28 @@ export class EventStore {
     ): Promise<void> {
         const { seriesId, endDate: originalEndDate } = master.recurrence!
         await this.truncateSeriesBefore(master, occurrenceDate)
-        if (!originalEndDate || originalEndDate > occurrenceDate) {
-            const { id, ...masterRest } = master
+        // The tail resumes on a date that keeps the series on its days; occurrences before it
+        // stay as one-off events.
+        const tail = tailAfter(master.recurrence!, occurrenceDate)
+        const { id, ...masterRest } = master
+        // Each day before the tail resumes is a one-day segment of the same series, so series-wide
+        // edits, deletes and undo still reach it.
+        for (const date of tail.singles)
+            await this.addEvent({
+                ...masterRest,
+                date,
+                recurrence: { ...master.recurrence!, startDate: date, endDate: date, seriesId },
+            })
+        if (tail.start)
             await this.addEvent({
                 ...masterRest,
                 recurrence: {
                     ...master.recurrence!,
-                    startDate: addDaysISO(occurrenceDate, 1),
+                    startDate: tail.start,
                     endDate: originalEndDate,
                     seriesId,
                 },
             })
-        }
     }
 
     async editFollowing(

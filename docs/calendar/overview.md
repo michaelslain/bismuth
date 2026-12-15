@@ -85,6 +85,15 @@ after    daily  2026-05-01 to 2026-05-02
          daily  2026-05-04 to open-ended        (same seriesId)
 ```
 
+The second segment starts on the first later date that keeps the series on its days. A biweekly series resumes a whole number of fortnights after its start, a monthly one on its start's day of the month, and a weekly one with no weekdays set on its start's weekday. Any occurrence between the cut day and that date stays as a one-day segment of the same series, so editing or deleting the whole series still reaches it:
+
+```text
+before   biweekly Tue+Thu  2026-09-15 to open-ended
+delete   2026-09-15
+after    one-day segment   2026-09-17                  (same seriesId)
+         biweekly Tue+Thu  2026-09-29 to open-ended   (same seriesId)
+```
+
 Editing one day does the same cut and adds a standalone single event for that day carrying your changes. If the day is the first of the series, the head segment is dropped instead of left empty. Editing "this and following" ends the old segment the day before and starts a new segment that gets a fresh `seriesId`, so you can change the rule of the tail: a daily series can become weekly-on-Mondays from a chosen date. Moving an occurrence to another day, by dragging its chip sideways or changing its date in the event form, moves it in the scope you pick:
 
 | Choice | Effect of moving Wednesday's occurrence to Tuesday |
@@ -194,7 +203,7 @@ A `.base.jsonl` calendar is read and written through `parseBaseJsonl` and `seria
 
 `parseCalendarFile` sniffs the format from the text (a first non-whitespace character of `{` is JSON Lines) and returns the config object, the events and the `format`; it throws `PARSE_ERROR` for a JSON Lines file with an invalid line. `serializeCalendarFile(config, events, format)` writes that format back, defaulting to markdown, and `emptyCalendarFile` returns a JSON Lines calendar. Serialization keeps every config key. `eventsForRange` expands repeats and sorts by date then start time; `eventsInWindow` returns stored events without expanding, matching a series by whether its `startDate` to `endDate` window overlaps the range. `detectOverlaps` compares only events that have both a start and an end, using half-open intervals, so back-to-back events do not overlap.
 
-`overrideOccurrence` and `deleteOccurrence` implement the same series cut as the app. Category renames cascade into events and re-stamp `localUpdated` on each event they change, because category is part of the Google sync signature. Failures use `createError` with `CALENDAR_EVENT_NOT_FOUND`, `CALENDAR_NOT_RECURRING`, `CALENDAR_CATEGORY_EXISTS`, `CALENDAR_CATEGORY_NOT_FOUND`, `CALENDAR_CATEGORY_FORMAT_ERROR` or `CALENDAR_RRULE_FORMAT_ERROR`.
+`overrideOccurrence` and `deleteOccurrence` implement the same series cut as the app; `tailAfter` in `core/src/bases/recurrence.ts` picks where the second segment starts and which days stay as single events. Category renames cascade into events and re-stamp `localUpdated` on each event they change, because category is part of the Google sync signature. Failures use `createError` with `CALENDAR_EVENT_NOT_FOUND`, `CALENDAR_NOT_RECURRING`, `CALENDAR_CATEGORY_EXISTS`, `CALENDAR_CATEGORY_NOT_FOUND`, `CALENDAR_CATEGORY_FORMAT_ERROR` or `CALENDAR_RRULE_FORMAT_ERROR`.
 
 ### Recurrence engine
 

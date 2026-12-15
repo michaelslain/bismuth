@@ -2,7 +2,7 @@
 // notes and the like) rendered as a numbered agenda for the dream cron. Pure: no fs, no clock
 // unless `now` is omitted.
 import type { MemoryNote } from './graph'
-import { isDigestNote, isNowNote, rollupPlan } from './digests'
+import { isDigestNote, isNowNote, rollupPlan, sizedLength } from './digests'
 import { todayISO } from './dates'
 
 export type BrainHealthItem = { kind: 'oversized' | 'dated-name' | 'cluster' | 'orphan' | 'no-source' | 'status-lines' | 'dated-tags' | 'duplicate' | 'broken-link' | 'no-profile' | 'no-hub' | 'no-description' | 'rollup'; notes: string[]; detail: string }
@@ -190,9 +190,9 @@ export function brainHealth(allNotes: MemoryNote[], opts?: { vaultNames?: Set<st
     const plain = byName.filter(n => !isDigestNote(n) && !isNowNote(n))
 
     // oversized
-    const big = byName.filter(n => !isHub(n) && n.content.length > OVERSIZED_CHARS).sort((a, b) => b.content.length - a.content.length || a.name.localeCompare(b.name))
+    const big = byName.filter(n => !isHub(n) && sizedLength(n) > OVERSIZED_CHARS).sort((a, b) => sizedLength(b) - sizedLength(a) || a.name.localeCompare(b.name))
     if (big.length)
-        add({ kind: 'oversized', notes: cap(big.map(n => n.name)), detail: `body over ${OVERSIZED_CHARS} chars (largest ${kb(big[0]!.content.length)}); split into focused notes or cut it down` }, big[0]!.content.length)
+        add({ kind: 'oversized', notes: cap(big.map(n => n.name)), detail: `body over ${OVERSIZED_CHARS} chars (largest ${kb(sizedLength(big[0]!))}); split into focused notes or cut it down` }, sizedLength(big[0]!))
 
     // status-lines
     const status = plain
@@ -225,9 +225,9 @@ export function brainHealth(allNotes: MemoryNote[], opts?: { vaultNames?: Set<st
         add({ kind: 'cluster', notes: cap(names), detail: `${names.length} notes repeat the stem "${s}" once dates and status words are stripped; merge them into one` }, names.length)
     }
 
-    // rollup: old digest notes the coarser period does not link yet
+    // rollup: old day notes to fold into their week, old week notes their month does not link yet
     for (const r of rollupPlan(notes, todayISO(now)))
-        add({ kind: 'rollup', notes: r.from, detail: `link from ${r.into}` }, r.from.length)
+        add({ kind: 'rollup', notes: r.from, detail: `${r.mode === 'fold' ? 'fold into' : 'link from'} ${r.into}` }, r.from.length)
 
     // duplicate
     const sets = plain.map(n => ({ n, w: wordSet(n) }))

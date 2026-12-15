@@ -41,5 +41,8 @@
     "emojilib": "^4.0.3",
     "typescript": "5.6.3",
     "unicode-emoji-json": "^0.9.0"
+  },
+  "patchedDependencies": {
+    "pdfjs-dist@6.1.200": "patches/pdfjs-dist@6.1.200.patch"
   }
 }

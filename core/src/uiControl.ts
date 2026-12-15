@@ -124,13 +124,14 @@ export interface UiReply {
 
 /** The command frame pushed down the socket to a window; it answers with a matching `reply`.
  *  `action` is one of `list-tabs` | `open-tab` | `close-tab` | `focus-tab` | `run-command` |
- *  `rename-tab` | `pin-tab` | `reorder-tab` | `scroll-pane` | `zoom-pane` | `split-pane` — kept as a plain `string` (not a literal union) since
+ *  `rename-tab` | `pin-tab` | `reorder-tab` | `scroll-pane` | `zoom-pane` | `split-pane` | `path-moved` — kept as a plain `string` (not a literal union) since
  *  server.ts's `/ui/command` reads it out of an untyped JSON body and relays it opaquely; the
  *  client (`app/src/uiControlClient.ts`) is where each action's `args` shape is actually enforced.
  *  `rename-tab` takes `{tabId, name}`, `pin-tab` takes `{tabId, pinned}`, `reorder-tab` takes
  *  `{tabId, index}` — all three delegate to the pure `app/src/panes.ts` helpers and reply
  *  `{ok:true}` or `{ok:false, error}` (an unknown `tabId` is the one failure mode), same shape as
- *  `close-tab`/`focus-tab`. `scroll-pane` takes `{tabId?, leafId?, op?}` (a `UiScrollOp`; none
+ *  `close-tab`/`focus-tab`. `path-moved` takes `{from, to}` (vault-relative): `bismuth move` sends it before
+ *  moving, and the window saves pending edits under `from` and repoints its tabs. `scroll-pane` takes `{tabId?, leafId?, op?}` (a `UiScrollOp`; none
  *  only reads the position) and replies a `UiScrollPosition`. `zoom-pane` takes `{tabId?, leafId?, op?}` (a
  *  `UiZoomOp`; none only reads) and replies a `UiZoomResult`. `open-tab` takes `{content, newTab?, leafId?}`: `leafId` names the pane the content fills (else a
  *  focused empty pane is filled, else it opens like any file) and the reply's result is

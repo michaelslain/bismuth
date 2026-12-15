@@ -276,6 +276,43 @@ describe('per-occurrence override of a recurring event', () => {
         expect(eventsForRange(next, '2026-01-01', '2026-01-05')).toHaveLength(4)
     })
 
+    test('deleteOccurrence keeps a biweekly series on its own fortnight', () => {
+        const events: CalendarEvent[] = [
+            {
+                id: 'b1',
+                title: 'Every other Tuesday',
+                date: '2026-12-08',
+                recurrence: rec({ type: 'biweekly', startDate: '2026-12-08' }),
+            },
+        ]
+        const next = deleteOccurrence(events, 'b1', '2026-12-08')
+        expect(
+            eventsForRange(next, '2026-12-01', '2027-01-31').map(e => e.date).sort(),
+        ).toEqual(['2026-12-22', '2027-01-05', '2027-01-19'])
+    })
+
+    test('overrideOccurrence keeps the other days of a two-day biweekly series', () => {
+        const events: CalendarEvent[] = [
+            {
+                id: 'b2',
+                title: 'Tue and Thu',
+                date: '2026-09-15',
+                recurrence: rec({ type: 'biweekly', startDate: '2026-09-15', daysOfWeek: [2, 4] }),
+            },
+        ]
+        const next = overrideOccurrence(events, 'b2', '2026-09-15', { title: 'Moved' })
+        const days = eventsForRange(next, '2026-09-14', '2026-10-04')
+        expect(days.map(e => `${e.date} ${e.title}`).sort()).toEqual([
+            '2026-09-15 Moved',
+            '2026-09-17 Tue and Thu',
+            '2026-09-29 Tue and Thu',
+            '2026-10-01 Tue and Thu',
+        ])
+        // The Thursday kept apart by the cut is still in the series, so a series-wide edit reaches it.
+        const thu = next.find(e => e.date === '2026-09-17')!
+        expect(thu.recurrence?.seriesId).toBe(events[0]!.recurrence!.seriesId)
+    })
+
     test('override/delete throw on a non-recurring event', () => {
         const events: CalendarEvent[] = [
             { id: 's1', title: 'One-off', date: '2026-01-03' },

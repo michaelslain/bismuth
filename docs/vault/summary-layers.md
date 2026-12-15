@@ -32,12 +32,12 @@ Each layer is a short text that links one level down. The digests are memory not
 | Layer | Where it lives | Links down to |
 |---|---|---|
 | month | memory note `month-YYYY-MM` | its weeks, under `## Weeks` |
-| week | memory note `week-YYYY-Www` | its days, under `## Days` |
+| week | memory note `week-YYYY-Www` | the vault notes and memory notes of the days folded into it, under `## Notes changed` and `## Facts touched`; each day is a dated line under `## Days` |
 | day | memory note `day-YYYY-MM-DD` | the vault notes that changed (`## Notes changed`), the memory notes it wrote (`## Facts touched`) and each chat as `(session <id>)` |
 | note | the note summaries store | the note's passages: each point of the summary carries a quote found in the note and the line it starts on |
 | passage | the note itself | |
 
-A day note stays after its week is written, so a week always reaches its days.
+Day notes cover the last 30 days. An older day is folded into its week note, which keeps that day's line, the vault notes that changed and the memory notes it wrote, and the day note is then forgotten.
 
 ## Build the note summaries
 
@@ -97,6 +97,6 @@ A note hidden from ai on either channel ([visibility](visibility.md)) is never s
 `core/src/noteSummaries.ts` packs notes into turns (`packTurns`), parses the reply's JSON lines (`parseSummaryReply`) and anchors each point with `locateQuote` (`anchorSummary`). The store is one JSON line per note in `~/.bismuth/cache/summaries/<sha1 of the vault path>.jsonl`, outside the vault so the file watcher never sees it; `core/src/noteSummaryStore.ts` reads it, keyed by path, with the note's sha1 so `buildSummaries` skips unchanged notes and compacts the file after each build.
 `core/src/askVault.ts` holds the walk: `memoryLayer` (digests from `timeRefs` and `digestsCovering`, then `searchMemory` matches), `resolveLinkedNotes` (wikilinks to vault paths, shortest path first), `packDocs` and `locateSources`.
 The daemon's refresh is `daemon/src/daemon/summaryRefresh.ts`, started from `fireJob` in `daemon/src/daemon/cron.ts` once an incremental run's gate passes.
-The digest links come from `rollupPlan` in `memory/src/digests.ts`, which lists a finer digest until the coarser one links it.
+The digest links come from `rollupPlan` in `memory/src/digests.ts`, which lists day notes older than 30 days until they are folded into their week, and old week notes until their month links them.
 
 Source: `core/src/noteSummaries.ts`, `core/src/noteSummaryStore.ts`, `core/src/askVault.ts`, `cli/src/commands/summary.ts`, `daemon/src/daemon/summaryRefresh.ts`, `daemon/src/daemon/cron.ts`, `memory/src/digests.ts`

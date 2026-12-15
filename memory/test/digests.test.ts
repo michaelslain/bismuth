@@ -91,20 +91,20 @@ describe('digestsCovering', () => {
 describe('rollupPlan', () => {
     const today = '2026-11-06'
 
-    test('days more than 30 days old group by ISO week', () => {
+    test('days more than 30 days old fold into their ISO week', () => {
         const ns = [note('day-2026-10-05'), note('day-2026-10-06'), note('day-2026-10-07'), note('day-2026-09-30'), note('day-2026-10-01')]
         expect(rollupPlan(ns, today)).toEqual([
-            { into: 'week-2026-W40', from: ['day-2026-09-30', 'day-2026-10-01'] },
-            { into: 'week-2026-W41', from: ['day-2026-10-05', 'day-2026-10-06'] },
+            { into: 'week-2026-W40', from: ['day-2026-09-30', 'day-2026-10-01'], mode: 'fold' },
+            { into: 'week-2026-W41', from: ['day-2026-10-05', 'day-2026-10-06'], mode: 'fold' },
         ])
     })
 
-    test('weeks that ended on or before 2026-05-08 group by month', () => {
+    test('weeks that ended on or before 2026-05-08 are linked from their month', () => {
         const ns = [note('week-2026-W18'), note('week-2026-W19'), note('week-2026-W06'), note('week-2026-W07')]
         // W19 ends 2026-05-10 -> too new. W18 ends 05-03, W06 ends 02-08, W07 ends 02-15
         expect(rollupPlan(ns, today)).toEqual([
-            { into: 'month-2026-02', from: ['week-2026-W06', 'week-2026-W07'] },
-            { into: 'month-2026-04', from: ['week-2026-W18'] },
+            { into: 'month-2026-02', from: ['week-2026-W06', 'week-2026-W07'], mode: 'link' },
+            { into: 'month-2026-04', from: ['week-2026-W18'], mode: 'link' },
         ])
     })
 
@@ -112,35 +112,31 @@ describe('rollupPlan', () => {
         // W05 2026: Mon 01-26 .. Sun 02-01, Thursday 01-29
         // W14 2026: Mon 03-30 .. Sun 04-05, Thursday 04-02
         expect(rollupPlan([note('week-2026-W05'), note('week-2026-W14')], today)).toEqual([
-            { into: 'month-2026-01', from: ['week-2026-W05'] },
-            { into: 'month-2026-04', from: ['week-2026-W14'] },
+            { into: 'month-2026-01', from: ['week-2026-W05'], mode: 'link' },
+            { into: 'month-2026-04', from: ['week-2026-W14'], mode: 'link' },
         ])
     })
 
-    test('a week note linking a day clears it; an unlinked day stays', () => {
+    test('an old day note is listed until it is forgotten, even when its week links it', () => {
         const week = note('week-2026-W41', 'daily', '## Days\n- [[day-2026-10-05|the fifth]] — a')
-        const ns = [week, note('day-2026-10-05'), note('day-2026-10-06')]
-        expect(rollupPlan(ns, today)).toEqual([{ into: 'week-2026-W41', from: ['day-2026-10-06'] }])
+        expect(rollupPlan([week, note('day-2026-10-05'), note('day-2026-10-06')], today)).toEqual([
+            { into: 'week-2026-W41', from: ['day-2026-10-05', 'day-2026-10-06'], mode: 'fold' },
+        ])
+        expect(rollupPlan([week], today)).toEqual([])
     })
 
-    test('every day linked leaves no item, heading links count', () => {
-        const week = note('week-2026-W41', 'daily', '- [[day-2026-10-05#Sessions]]\n- [[day-2026-10-06]]')
-        expect(rollupPlan([week, note('day-2026-10-05'), note('day-2026-10-06')], today)).toEqual([])
+    test('a day 30 days old or newer stays', () => {
+        expect(rollupPlan([note('day-2026-10-07'), note('day-2026-11-05')], today)).toEqual([])
     })
 
-    test('a day linked only from another week note is still unlinked', () => {
-        const other = note('week-2026-W40', 'daily', '[[day-2026-10-05]]')
-        expect(rollupPlan([other, note('day-2026-10-05')], today)).toEqual([{ into: 'week-2026-W41', from: ['day-2026-10-05'] }])
-    })
-
-    test('a month note links weeks the same way', () => {
-        const month = note('month-2026-02', 'daily', '## Weeks\n- [[week-2026-W06]] — x')
-        expect(rollupPlan([month, note('week-2026-W06'), note('week-2026-W07')], today)).toEqual([{ into: 'month-2026-02', from: ['week-2026-W07'] }])
+    test('a month note links weeks, heading and alias links count', () => {
+        const month = note('month-2026-02', 'daily', '## Weeks\n- [[week-2026-W06#Days]] — x')
+        expect(rollupPlan([month, note('week-2026-W06'), note('week-2026-W07')], today)).toEqual([{ into: 'month-2026-02', from: ['week-2026-W07'], mode: 'link' }])
         expect(rollupPlan([month, note('week-2026-W06')], today)).toEqual([])
     })
 
-    test('nothing newer is planned, month notes and non-digests are left alone', () => {
-        const ns = [note('day-2026-11-01'), note('week-2026-W44'), note('month-2025-01'), note('day-2026-09-01', 'fact')]
-        expect(rollupPlan(ns, today)).toEqual([])
+    test('a week linked only from another month is still unlinked', () => {
+        const other = note('month-2026-03', 'daily', '[[week-2026-W06]]')
+        expect(rollupPlan([other, note('week-2026-W06')], today)).toEqual([{ into: 'month-2026-02', from: ['week-2026-W06'], mode: 'link' }])
     })
 })

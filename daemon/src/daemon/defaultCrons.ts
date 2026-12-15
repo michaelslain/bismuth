@@ -130,7 +130,7 @@ What to do per kind:
 - \`broken-link\` — a \`[[link]]\` that resolves to nothing. Repoint it at the right note, or remove the link.
 - \`no-profile\` — write \`user-profile\` (rule 8).
 - \`no-hub\` — write the hub (rule 7).
-- \`rollup\` — digest notes the coarser note does not link yet. The detail line says \`link from <name>\`. Read the finer notes it lists, and, if the coarser note already exists, read it too (\`cat "$BISMUTH_MEMORY_DIR/<name>.md"\`) and keep everything in it; \`remember\` the coarser note (\`week-YYYY-Www\` or \`month-YYYY-MM\`, \`type: daily\`, at most 2,000 characters) with a \`description\` that summarises the period and a \`## Days\` section (week) or \`## Weeks\` section (month) holding one line per finer note: \`- [[day-YYYY-MM-DD]] — <that day's description>\`. Never \`forget\` the finer notes.
+- \`rollup\` — old digest notes and the coarser note that takes them; the detail line names it. \`fold into week-YYYY-Www\`: day notes more than 30 days old. Read each day note it lists and, if the week note already exists, read it too (\`cat "$BISMUTH_MEMORY_DIR/<name>.md"\`) and keep everything in it; \`remember\` the week note (\`type: daily\`, at most 2,000 characters not counting its two link sections, condensing older \`## Days\` lines when it nears the limit) with a \`description\` that summarises the week, a \`## Days\` section holding one line per day, \`- YYYY-MM-DD — <that day's description>\` (a plain date, no link, since the day note goes away; rewrite any \`[[day-…]]\` link already there the same way), and every distinct link from the days' \`## Notes changed\` and \`## Facts touched\` merged under the same headings, never dropped to save space, so the week still reaches the notes and facts. Then \`forget\` each day note it lists, only once the week note holds it. \`link from month-YYYY-MM\`: week notes more than 182 days old. Read them and, if the month note already exists, read it too and keep everything in it; \`remember\` the month note (\`type: daily\`, at most 2,000 characters) with a \`description\` that summarises the month and a \`## Weeks\` section holding one line per week: \`- [[week-YYYY-Www]] — <that week's description>\`. Never \`forget\` a week note.
 - \`no-description\` — add a one-line \`description\` to the note's frontmatter (rule 9).
 
 A report with no items means the graph is healthy: go on to Steps 4 to 8.
@@ -148,7 +148,7 @@ NEVER use the Read tool on files >50 KB — it'll blow your context. Always use 
 
 This is the highest-value thing you do and the thing most often skipped. The \`dated-name\` and \`cluster\` items of the report are exactly this work.
 
-Digest notes are never part of a cluster: \`day-YYYY-MM-DD\`, \`week-YYYY-Www\` and \`month-YYYY-MM\` with \`type: daily\`, and the \`now\` note. Never collapse, merge or forget them here or in Step 7; the coarser ones link the finer ones through \`rollup\` items.
+Digest notes are never part of a cluster: \`day-YYYY-MM-DD\`, \`week-YYYY-Www\` and \`month-YYYY-MM\` with \`type: daily\`, and the \`now\` note. Never collapse, merge or forget them here or in Step 7; only \`rollup\` items fold old day notes into their week and forget them, and link old week notes from their month.
 
 Treat these as belonging to one cluster even when the stems differ slightly:
 

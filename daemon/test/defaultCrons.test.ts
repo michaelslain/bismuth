@@ -66,12 +66,17 @@ import {
     type DefaultCron,
 } from '../src/daemon/defaultCrons.ts'
 import { PRIOR_SEED_HASHES } from '../src/daemon/seeds.ts'
+import { stripEnabled } from '../../core/src/seededCronSwitch.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CRONS_PATH = 'daemon/src/daemon/defaultCrons.ts'
 
 const sha256 = (s: string) =>
     createHash('sha256').update(s, 'utf-8').digest('hex')
+
+/** The hash seeds.ts looks a file up by: the body without its frontmatter `enabled:` line. Hashing
+ *  the raw body here would accept a listed hash that no file on disk can ever match. */
+const stockHash = (content: string) => sha256(stripEnabled(content))
 
 function git(repoRoot: string, ...args: string[]): string {
     return execFileSync('git', ['-C', repoRoot, ...args], {
@@ -187,7 +192,7 @@ test('every historical shipped version of each default cron is either current or
     if (!revisions) return // no git history here — nothing to verify, and that is not a failure
 
     const currentByName = new Map(
-        DEFAULT_CRONS.map(c => [c.name, sha256(c.content)]),
+        DEFAULT_CRONS.map(c => [c.name, stockHash(c.content)]),
     )
     const unaccounted: string[] = []
     const unloadable: string[] = []
@@ -204,7 +209,7 @@ test('every historical shipped version of each default cron is either current or
         }
         for (const cron of loaded.crons) {
             versionsChecked++
-            const hash = sha256(cron.content)
+            const hash = stockHash(cron.content)
             if (hash === currentByName.get(cron.name)) continue
             if ((PRIOR_SEED_HASHES[cron.name] ?? []).includes(hash)) continue
             unaccounted.push(
@@ -394,7 +399,7 @@ test('the specific stock version the first real install shipped with is listed (
 test('PRIOR_SEED_HASHES never lists the CURRENT content (that would make an up-to-date file look like a stale prior)', () => {
     for (const cron of DEFAULT_CRONS) {
         expect(PRIOR_SEED_HASHES[cron.name] ?? []).not.toContain(
-            sha256(cron.content),
+            stockHash(cron.content),
         )
     }
 })
@@ -648,7 +653,10 @@ test('dream writes day notes, rolls them up and rewrites now: steps, exceptions 
     expect(DREAM).toContain('## Notes changed')
     expect(DREAM).toContain('## Facts touched')
     expect(DREAM).toContain('- `rollup`')
-    expect(DREAM).toContain('link from <name>')
+    expect(DREAM).toContain('`fold into week-YYYY-Www`')
+    expect(DREAM).toContain('`forget` each day note it lists')
+    expect(DREAM).toContain('`link from month-YYYY-MM`')
+    expect(DREAM).toContain('Never `forget` a week note')
     expect(DREAM).toContain('## Step 8: Rewrite `now`')
     for (const h of ['## Active', '## Due', '## Open threads', '## Recent days'])
         expect(DREAM).toContain(h)
@@ -666,5 +674,6 @@ test('dream writes day notes, rolls them up and rewrites now: steps, exceptions 
 
 test('dream keeps digest notes out of clusters and reads an existing coarser note before folding', () => {
     expect(DREAM).toContain('Digest notes are never part of a cluster')
-    expect(DREAM).toContain('if the coarser note already exists, read it too')
+    expect(DREAM).toContain('if the week note already exists, read it too')
+    expect(DREAM).toContain('if the month note already exists, read it too')
 })

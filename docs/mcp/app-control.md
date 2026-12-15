@@ -159,6 +159,7 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 | `scroll-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}`, `{pages}`, `{to}`. Replies the position as `result` |
 | `zoom-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}` (a factor), `{to}` (a zoom, 1 is fit width), `{fit: true}`. Replies the pane's `{path, kind, page, pageCount, zoom, mode}` as `result`; a pane that is not a PDF or image preview fails |
 | `run-command` | `{id}` |
+| `path-moved` | `{from, to}`, vault-relative. The window saves pending edits under `from` and points its tabs at `to`; `bismuth move` checks the move can happen, sends it to every window of the app on its vault, waits for each to answer, then moves the file; it sends the reverse when the move fails with the file still at `from` |
 
 `scroll-pane` searches the pane's element for its main scroller, the largest descendant that overflows vertically and is styled to scroll, and sets its `scrollTop`; every view listens to its scroller's own scroll event, so this drives it the way a wheel does (`app/src/paneScroll.ts`). A terminal's xterm sits in an overlay above its pane, marked `data-terminal-overlay`, so the search starts there.
 
@@ -181,4 +182,4 @@ bismuth app zoom              # read the state, change nothing
 
 `zoom` of 1 is fit width, the readout's 100%. A request past the surface's own minimum or maximum stops there without an error, and the reply carries the zoom it reached. `mode` is `scroll`, `flip`, `text` or `side by side`. A pane in `text` mode has no page zoom: a motion flag there fails with `text mode has no page zoom`, and no flag still reads the state. A pane that shows anything else fails with `pane <id> is not a pdf or image preview`. `app tabs` carries the same `page`, `pageCount`, `zoom` and `mode` as `preview` on each pane that shows a PDF or image.
 
-Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `app/src/preview/previewPanes.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`
+Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `app/src/preview/previewPanes.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`, `cli/src/tellAppMoved.ts`, `app/src/app/externalMove.ts`

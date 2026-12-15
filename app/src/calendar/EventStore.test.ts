@@ -309,3 +309,65 @@ test('moving the FIRST occurrence and the following ones replaces the series ins
     ])
     expect((s as any).data.events.length).toBe(1)
 })
+
+test('deleteOccurrence keeps a biweekly series on its own fortnight', async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'B',
+        date: '2026-12-08',
+        recurrence: { type: 'biweekly', startDate: '2026-12-08', seriesId: 'b' },
+    })
+    await s.deleteOccurrence((s as any).data.events[0].id, '2026-12-08')
+    expect(
+        s.getEventsForRange('2026-12-01', '2027-01-31').map(e => e.date).sort(),
+    ).toEqual(['2026-12-22', '2027-01-05', '2027-01-19'])
+})
+
+test('deleteOccurrence keeps a monthly series on the 31st, short months included', async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'M',
+        date: '2026-01-31',
+        recurrence: { type: 'monthly', startDate: '2026-01-31', seriesId: 'm' },
+    })
+    await s.deleteOccurrence((s as any).data.events[0].id, '2026-01-31')
+    expect(
+        s.getEventsForRange('2026-01-01', '2026-05-31').map(e => e.date).sort(),
+    ).toEqual(['2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31'])
+})
+
+test('the days kept apart by a cut stay in the series, so deleting the series takes them too', async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'TT',
+        date: '2026-09-15',
+        recurrence: { type: 'biweekly', startDate: '2026-09-15', daysOfWeek: [2, 4], seriesId: 'tt' },
+    })
+    await s.deleteOccurrence((s as any).data.events[0].id, '2026-09-15')
+    expect(
+        s.getEventsForRange('2026-09-14', '2026-10-04').map(e => e.date).sort(),
+    ).toEqual(['2026-09-17', '2026-09-29', '2026-10-01'])
+    await s.deleteSeries('tt')
+    expect(s.getEventsForRange('2026-09-01', '2026-12-31')).toEqual([])
+})
+
+test('editing the whole series from a kept-apart day or the tail keeps every segment on its days', async () => {
+    for (const from of ['2026-09-17', '2026-09-29']) {
+        const s = await freshStore()
+        await s.addEvent({
+            title: 'TT',
+            date: '2026-09-15',
+            recurrence: { type: 'biweekly', startDate: '2026-09-15', daysOfWeek: [2, 4], seriesId: 'tt' },
+        })
+        await s.deleteOccurrence((s as any).data.events[0].id, '2026-09-15')
+        const clicked = (s as any).data.events.find(
+            (e: any) => e.recurrence.startDate <= from && (e.recurrence.endDate ?? '9999') >= from,
+        )
+        // What the event form sends: every field, the rule as the clicked segment holds it.
+        const { id: _id, ...form } = clicked
+        await s.editSeries('tt', { ...form, title: 'X', date: from }, from)
+        expect(
+            s.getEventsForRange('2026-09-14', '2026-10-18').map(e => `${e.date} ${e.title}`).sort(),
+        ).toEqual(['2026-09-17 X', '2026-09-29 X', '2026-10-01 X', '2026-10-13 X', '2026-10-15 X'])
+    }
+})

@@ -518,3 +518,33 @@ test('an edited pre-digest dream is left alone', async () => {
     expect(result.refreshed).not.toContain(join(ctx.cronsDir, 'dream.md'))
     expect(readFileSync(join(ctx.cronsDir, 'dream.md'), 'utf-8')).toBe(edited)
 })
+
+// The two stock bodies that shipped with an `enabled:` line of their own: their hashes were listed
+// with that line in them, so a file on either one read as user-edited and stayed there.
+for (const commit of ['8a99d3829', 'ec4b12053']) {
+    for (const on of [true, false]) {
+        test(`an unedited stock dream from ${commit} with enabled: ${on} is upgraded and keeps its switch`, async () => {
+            const old = await shippedCronAtCommit(commit, 'dream')
+            if (!old) return
+            const file = join(ctx.cronsDir, 'dream.md')
+            mkdirSync(ctx.cronsDir, { recursive: true })
+            writeFileSync(file, withEnabled(old, on), 'utf-8')
+            const result = await reconcileSeeds(ctx)
+            expect(result.refreshed).toContain(file)
+            expect(result.customized).toEqual([])
+            expect(readFileSync(file, 'utf-8')).toBe(withEnabled(CURRENT_DREAM, on))
+        })
+    }
+}
+
+test('an edited copy of the 8a99d3829 dream is left alone', async () => {
+    const old = await shippedCronAtCommit('8a99d3829', 'dream')
+    if (!old) return
+    const edited = `${withEnabled(old, true)}\nAlways answer in French.\n`
+    const file = join(ctx.cronsDir, 'dream.md')
+    mkdirSync(ctx.cronsDir, { recursive: true })
+    writeFileSync(file, edited, 'utf-8')
+    const result = await reconcileSeeds(ctx)
+    expect(result.customized).toContain(file)
+    expect(readFileSync(file, 'utf-8')).toBe(edited)
+})

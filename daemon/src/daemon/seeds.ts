@@ -57,13 +57,14 @@ function stockHash(content: string): string {
 }
 
 /**
- * SHA-256 of every PRIOR (i.e. no longer current) stock version of a refreshable seed's exact
- * byte content, oldest → newest. `reconcileSeeds` uses this to recognize an on-disk file that
- * still matches a version WE shipped (safe to overwrite with the current version) as distinct
- * from one the user has since edited (left untouched, forever, even across future versions).
+ * SHA-256 of every PRIOR (i.e. no longer current) stock version of a refreshable seed, oldest →
+ * newest, taken of the body WITHOUT its frontmatter `enabled:` line (`stockHash`, never a hash of
+ * the raw file). `reconcileSeeds` uses this to recognize an on-disk file that still matches a
+ * version WE shipped (safe to overwrite with the current version) as distinct from one the user
+ * has since edited (left untouched, forever, even across future versions).
  *
  * APPEND-ONLY, and update this at the SAME TIME you change a DEFAULT_CRONS entry's content:
- * push the OUTGOING content's hash onto that cron's array BEFORE changing defaultCrons.ts, never
+ * push the OUTGOING content's `stockHash` onto that cron's array BEFORE changing defaultCrons.ts, never
  * remove or reorder an existing entry (a vault still running an even-older stock version must
  * keep matching). The current content itself is never listed here — reconcileSeeds compares
  * against `seed.content` (the live DEFAULT_CRONS export) directly for the "already up to date"
@@ -90,6 +91,10 @@ export const PRIOR_SEED_HASHES: Record<string, string[]> = {
     // notes. v5 is the fused dream that absorbed vault-review; later entries are successive edits of
     // that fused dream. The live DEFAULT_CRONS content is never listed. vault-review is no longer
     // seeded (RETIRED_CRONS), its list stays so an old copy is still recognised as stock.
+    //
+    // The first v14 to v17 entries were hashed WITH the `enabled:` line, so they match no file; they
+    // stay because the list is append-only. A v14 file matches v13 (the same body without the line),
+    // v16 and v17 are listed again below by their stockHash, and no commit on main carries v15.
     dream: [
         '751039390e12c74e9bb98044b97eb7bf508e5ec2a73dc71a42942eb61121e870', // v1 — 2026-06-28
         '302a7a4eafa8a5ba956ebb278462d47adf57daa8ad12bb7c098a2b7587c2aa63', // v2 — 2026-07-06
@@ -108,6 +113,9 @@ export const PRIOR_SEED_HASHES: Record<string, string[]> = {
         'f0c29b018e57bafd47098a25e480163afd49ae30d53bd6480573d805a4c49cfa', // v15 — the dream with day notes, roll-ups and `now`, before digest notes were kept out of clusters
         '991f94e5bac7ead44d2a4eec9f3ef31d1ba1886ca67651ac6b1a0b7a79b25d47', // v16 — the dream before digest notes were condensed in place, not split
         '5f7f7158f3e97f8c01d1d373526cc0b9b3a9f7312793f333a38c57da7ffedd7a', // v17 — the dream whose rollup items fold day notes into a week note and forget them, before the linked chain
+        'bbf9de88bed29879a0ef2473c9b89af5ae9a9944598bbe27f99cb4cd3bedbd86', // v16 (8a99d3829), without its `enabled:` line
+        '408481cb9a4fa39b28dd10c682bd5d5feb141aebc5501801dcb0e13dc84f8082', // v17 (ec4b12053), without its `enabled:` line
+        '97a4398273e12ac4b73c5452f931031119a659c5b2cef0e21dbd2759e125238e', // v18 — the linked chain, whose week notes link old day notes and keep them
     ],
     'vault-review': [
         '355f4e794b4eb3860f30d271b0622c4a11e7d1d51c240159d77b1ead4bf38a39', // v1 — 2026-06-28 (unchanged through f48076b)

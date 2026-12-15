@@ -25,7 +25,7 @@ import { parseRRule, firstOccurrence } from './gcal/recurrence'
 // This module used to carry a byte-identical second copy; it now re-exports that one so the two
 // can't drift. `addDays` + `expandRecurrence` stay on calendar.ts's public surface for cli/src/commands;
 // date formatting is `todayISO` from ./dates (the old `toDateStr` alias was folded into it).
-import { expandRecurrence } from './bases/recurrence'
+import { expandRecurrence, tailAfter } from './bases/recurrence'
 export { addDays, expandRecurrence } from './bases/recurrence'
 export type { Recurrence, RecurrenceType } from './bases/recurrence'
 import type { Recurrence } from './bases/recurrence'
@@ -230,7 +230,6 @@ export function serializeCalendarFile(
 // ── date math (ported from app/src/calendar/dates.ts, local-midnight convention) ──
 
 const dayBefore = (iso: string): string => addDaysISO(iso, -1)
-const dayAfter = (iso: string): string => addDaysISO(iso, 1)
 
 // ── queries ───────────────────────────────────────────────────────────────
 
@@ -453,8 +452,8 @@ export function deleteEvent(
  * Split a recurring series around `occurrenceDate`: drop the master entirely when
  * `occurrenceDate` equals the series startDate (no head segment), else truncate the
  * master's recurrence.endDate to dayBefore(occurrenceDate); then re-add a tail segment
- * starting dayAfter(occurrenceDate) when the original series continued past
- * `occurrenceDate`. Shared by overrideOccurrence (which then appends the edited single
+ * from `tailAfter`, which resumes on a date that keeps the series on its days, plus a one-off
+ * event for each occurrence before that date. Shared by overrideOccurrence (which then appends the edited single
  * event) and deleteOccurrence (which does not).
  */
 function splitSeriesAt(
@@ -483,20 +482,24 @@ function splitSeriesAt(
                 : e,
         )
     }
-    if (!originalEndDate || originalEndDate > occurrenceDate) {
-        const { id: _id, ...masterRest } = master
+    const tail = tailAfter(recurrence, occurrenceDate)
+    const { id: _id, ...masterRest } = master
+    // Each day before the tail resumes is a one-day segment of the same series, so series-wide
+    // edits, deletes and undo still reach it.
+    for (const date of tail.singles)
+        list.push(stamp({ ...masterRest, date, recurrence: { ...recurrence, startDate: date, endDate: date, seriesId } }))
+    if (tail.start)
         list.push(
             stamp({
                 ...masterRest,
                 recurrence: {
                     ...recurrence,
-                    startDate: dayAfter(occurrenceDate),
+                    startDate: tail.start,
                     endDate: originalEndDate,
                     seriesId,
                 },
             }),
         )
-    }
     return list
 }
 

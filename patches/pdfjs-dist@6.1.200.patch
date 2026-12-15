@@ -1,0 +1,44 @@
+diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
+index 72a8a90eca8044a2911e0ef401139efa8151322f..f1d55ef4bad405aedf2f4e42898b81da67043507 100644
+--- a/build/pdf.worker.mjs
++++ b/build/pdf.worker.mjs
+@@ -58894,7 +58894,7 @@ class Page {
+           return new Stream(bytes, 0, bytes.length, content.dict);
+         }
+       }
+-      return content;
++      return (s=>{try{s.reset();const b=s.getBytes();return new Stream(b,0,b.length,s.dict)}catch{try{s.reset()}catch{}return s}})(content);
+     }
+     if (Array.isArray(content)) {
+       const promises = [];
+@@ -58911,7 +58911,7 @@ class Page {
+       if (promises.length > 0) {
+         await Promise.all(promises);
+       }
+-      return new StreamsSequenceStream(content, this.#onSubStreamError.bind(this));
++      return new StreamsSequenceStream(content.map(s=>s instanceof BaseStream&&!s.isAsync?(s=>{try{s.reset();const b=s.getBytes();return new Stream(b,0,b.length,s.dict)}catch{try{s.reset()}catch{}return s}})(s):s), this.#onSubStreamError.bind(this));
+     }
+     return new NullStream();
+   }
+diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
+index 13fe8874e92878ca77f64cb27cbd63ba6074209d..f0562f38f4792415ea14dba32a9eb137ba1fd93b 100644
+--- a/legacy/build/pdf.worker.mjs
++++ b/legacy/build/pdf.worker.mjs
+@@ -65019,7 +65019,7 @@ class Page {
+           return new Stream(bytes, 0, bytes.length, content.dict);
+         }
+       }
+-      return content;
++      return (s=>{try{s.reset();const b=s.getBytes();return new Stream(b,0,b.length,s.dict)}catch{try{s.reset()}catch{}return s}})(content);
+     }
+     if (Array.isArray(content)) {
+       const promises = [];
+@@ -65036,7 +65036,7 @@ class Page {
+       if (promises.length > 0) {
+         await Promise.all(promises);
+       }
+-      return new StreamsSequenceStream(content, this.#onSubStreamError.bind(this));
++      return new StreamsSequenceStream(content.map(s=>s instanceof BaseStream&&!s.isAsync?(s=>{try{s.reset();const b=s.getBytes();return new Stream(b,0,b.length,s.dict)}catch{try{s.reset()}catch{}return s}})(s):s), this.#onSubStreamError.bind(this));
+     }
+     return new NullStream();
+   }

@@ -5,7 +5,9 @@ import type { MemoryNote } from './graph'
 
 export type DigestPeriod = 'day' | 'week' | 'month'
 export type DigestRef = { period: DigestPeriod; name: string; start: string; end: string }
-export type Rollup = { into: string; from: string[] }
+/** `fold`: the finer notes go into the coarser one and are then forgotten (old day notes). `link`:
+ *  the coarser note links them and they stay (old week notes). */
+export type Rollup = { into: string; from: string[]; mode: 'fold' | 'link' }
 
 export const NOW_NOTE = 'now'
 export const isNowNote = (n: MemoryNote): boolean => n.name === NOW_NOTE && n.frontmatter.type === 'now'
@@ -74,6 +76,30 @@ export function parseDigestName(name: string): DigestRef | null {
 /** Exact name pattern AND type daily: `day-notes` and `2026-11-06-day` are ordinary notes. */
 export const isDigestNote = (n: MemoryNote): boolean => n.frontmatter.type === 'daily' && parseDigestName(n.name) !== null
 
+const LINK_SECTIONS = new Set(['## notes changed', '## facts touched'])
+
+/**
+ * The length a note is held to the size limit by. A week note's `## Notes changed` and
+ * `## Facts touched` sections do not count: they keep every link of the day notes folded into it,
+ * which are forgotten, so cutting them would lose those links for good.
+ */
+export function sizedLength(n: MemoryNote): number {
+    if (!isDigestNote(n) || parseDigestName(n.name)!.period !== 'week') return n.content.length
+    // The level of the link section being skipped (0: counting); a deeper heading stays inside it.
+    let skipLevel = 0
+    let len = 0
+    for (const line of n.content.split('\n')) {
+        const h = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line)
+        if (h) {
+            const level = h[1]!.length
+            if (skipLevel && level <= skipLevel) skipLevel = 0
+            if (!skipLevel && level === 2 && LINK_SECTIONS.has(`## ${h[2]!.trim().toLowerCase()}`)) skipLevel = level
+        }
+        if (!skipLevel) len += line.length + 1
+    }
+    return Math.max(0, len - 1)
+}
+
 const SPECIFICITY: Record<DigestPeriod, number> = { day: 0, week: 1, month: 2 }
 
 /** For each date in the range, the most specific digest note holding it (day, else week, else month). */
@@ -102,7 +128,9 @@ function linkedNames(n: MemoryNote | undefined): Set<string> {
     return out
 }
 
-/** Old day notes belong to their week; old week notes to the month holding their Thursday. A finer note is listed until its coarser note links it. */
+/** Old day notes fold into their week: each is listed while it exists, since the dream forgets it
+ *  once its week holds it. Old week notes belong to the month holding their Thursday and stay; a
+ *  week is listed until its month links it. */
 export function rollupPlan(notes: MemoryNote[], today: string): Rollup[] {
     const byName = new Map(notes.map(n => [n.name, n]))
     const links = new Map<string, Set<string>>()
@@ -110,18 +138,20 @@ export function rollupPlan(notes: MemoryNote[], today: string): Rollup[] {
         if (!links.has(into)) links.set(into, linkedNames(byName.get(into)))
         return links.get(into)!
     }
-    const groups = new Map<string, string[]>()
-    const push = (into: string, from: string) => {
-        if (linksOf(into).has(from)) return
-        groups.set(into, [...(groups.get(into) ?? []), from])
+    const groups = new Map<string, Rollup>()
+    const push = (into: string, from: string, mode: Rollup['mode']) => {
+        if (mode === 'link' && linksOf(into).has(from)) return
+        const g = groups.get(into) ?? { into, from: [], mode }
+        g.from.push(from)
+        groups.set(into, g)
     }
     for (const n of notes) {
         const ref = isDigestNote(n) ? parseDigestName(n.name) : null
         if (!ref) continue
-        if (ref.period === 'day' && daysBetweenISO(ref.end, today) > ROLLUP_DAY_AGE) push(digestName('week', ref.start), n.name)
-        else if (ref.period === 'week' && daysBetweenISO(ref.end, today) >= ROLLUP_WEEK_AGE) push(`month-${addDaysISO(ref.start, 3).slice(0, 7)}`, n.name)
+        if (ref.period === 'day' && daysBetweenISO(ref.end, today) > ROLLUP_DAY_AGE) push(digestName('week', ref.start), n.name, 'fold')
+        else if (ref.period === 'week' && daysBetweenISO(ref.end, today) >= ROLLUP_WEEK_AGE) push(`month-${addDaysISO(ref.start, 3).slice(0, 7)}`, n.name, 'link')
     }
-    return [...groups]
-        .map(([into, from]) => ({ into, from: from.sort() }))
+    return [...groups.values()]
+        .map(g => ({ ...g, from: g.from.sort() }))
         .sort((a, b) => a.into.localeCompare(b.into))
 }

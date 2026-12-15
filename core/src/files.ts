@@ -892,7 +892,12 @@ export async function listTemplates(
     return out
 }
 
-export function moveEntry(root: string, from: string, to: string): void {
+/**
+ * The checks a move makes before touching disk: not into itself, the source exists, the
+ * destination is free (a case-only rename of the same file counts as free). Throws the move's own
+ * AppError; returns both absolute paths.
+ */
+export function checkMove(root: string, from: string, to: string): { fromAbs: string; toAbs: string } {
     if (to === from || to.startsWith(from + '/')) {
         throw createError('EINVAL', 'cannot move an entry into itself')
     }
@@ -921,6 +926,11 @@ export function moveEntry(root: string, from: string, to: string): void {
                 409,
             )
     }
+    return { fromAbs, toAbs }
+}
+
+export function moveEntry(root: string, from: string, to: string): void {
+    const { toAbs, fromAbs } = checkMove(root, from, to)
     mkdirSync(dirname(toAbs), { recursive: true })
     renameWithRetrySync(fromAbs, toAbs)
     // Image-markup sidecars follow their file (and restores carry them back — see

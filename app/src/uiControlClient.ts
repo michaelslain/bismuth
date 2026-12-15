@@ -21,6 +21,7 @@ import type {
     UiZoomResult,
 } from '../../core/src/uiControl'
 import { parseScrollOp } from './paneScroll'
+import { applyExternalMove, parseMoveArgs } from './app/externalMove'
 
 export type { UiTabsSnapshot, RunCommandResult }
 
@@ -192,6 +193,14 @@ export function connectUiControl(
                             error: 'focus-tab requires a tabId',
                         }
                     return handlers.focusTab({ tabId })
+                }
+                case 'path-moved': {
+                    // A move made outside the app: save and repoint the tabs, as the app's own
+                    // rename does, before the caller moves the file.
+                    const move = parseMoveArgs(args)
+                    if (typeof move === 'string') return { ok: false, error: move }
+                    await applyExternalMove(move.from, move.to)
+                    return { ok: true }
                 }
                 case 'rename-tab': {
                     const tabId = args?.tabId

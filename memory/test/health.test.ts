@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test'
 import type { MemoryNote } from '../src/graph.ts'
 import { brainHealth, formatBrainHealth } from '../src/health.ts'
+import { sizedLength } from '../src/digests.ts'
 
 const links = (content: string) => [...content.matchAll(/\[\[([^\]|#]+)/g)].map(m => m[1]!)
 const note = (
@@ -233,7 +234,7 @@ describe('brainHealth digests', () => {
         const items = run([note('day-2026-10-05', 'x', 'daily'), note('day-2026-10-06', 'x', 'daily'), note('day-2026-11-05', 'x', 'daily'), note('week-2026-W06', 'x', 'daily')])
         const rolls = items.filter(i => i.kind === 'rollup')
         expect(rolls).toEqual([
-            { kind: 'rollup', notes: ['day-2026-10-05', 'day-2026-10-06'], detail: 'link from week-2026-W41' },
+            { kind: 'rollup', notes: ['day-2026-10-05', 'day-2026-10-06'], detail: 'fold into week-2026-W41' },
             { kind: 'rollup', notes: ['week-2026-W06'], detail: 'link from month-2026-02' },
         ])
     })
@@ -245,4 +246,16 @@ describe('brainHealth now', () => {
         const items = brainHealth([note('now', `## Today\n${old}`, 'now')], { now: new Date('2026-10-08T12:00:00Z') }).items
         expect(items.filter(i => i.kind === 'status-lines')).toEqual([])
     })
+})
+
+test("a week note's link sections do not count toward oversized", () => {
+    const links = Array.from({ length: 120 }, (_, i) => `- [[note-number-${i}]]`).join('\n')
+    const week = note('week-2026-W40', `## Days\n- 2026-09-28 — work\n\n## Notes changed\n${links}\n\n## Facts touched\n${links}\n`, 'daily', { description: 'a busy week' })
+    expect(sizedLength(week)).toBeLessThan(100)
+    expect(sizedLength({ ...week, name: 'day-2026-09-28' })).toBe(week.content.length)
+    const grouped = { ...week, backlinks: [], content: `## Days\n- 2026-09-28 — work\n\n## Notes changed\n### Monday\n${links}\n` }
+    expect(sizedLength(grouped)).toBeLessThan(100)
+    expect(brainHealth([week]).items.some(i => i.kind === 'oversized')).toBe(false)
+    const wordy = { ...week, backlinks: [], content: `## Days\n${'- 2026-09-28 — a long day of work\n'.repeat(80)}` }
+    expect(brainHealth([wordy]).items.some(i => i.kind === 'oversized')).toBe(true)
 })

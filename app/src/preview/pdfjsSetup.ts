@@ -3,7 +3,7 @@
 // dynamic `import('./pdfjsSetup')` instead of importing pdfjs-dist directly.
 //
 // WHY THIS INDIRECTION, NOT A DYNAMIC IMPORT OF THE WORKER ITSELF: a dynamic
-// `import('pdfjs-dist/build/pdf.worker.min.mjs?url')` does NOT reliably resolve through Vite's
+// `import('pdfjs-dist/build/pdf.worker.mjs?url')` does NOT reliably resolve through Vite's
 // `?url` asset handling — measured directly (a headless-Chrome probe against this story), it
 // returned the worker's own executed module (its `WorkerMessageHandler` export) rather than a
 // URL string, which then fails inside pdfjs with "Invalid `workerSrc` type." Vite's `?url`
@@ -12,7 +12,9 @@
 // keeps the `pdfjs` manual chunk (vite.config.ts) off the boot bundle — pdfjs-dist is only
 // loaded once something actually calls this.
 import * as pdfjs from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+// The unminified worker, because patches/pdfjs-dist@6.1.200.patch edits it (a page's content streams are
+// read from a fresh copy on every pass); the minified file carries no patch.
+import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
