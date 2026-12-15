@@ -4,10 +4,12 @@
    and the row label start on one edge. The space is measured from the letters, not from the line
    boxes: the field and the row give back the room their line adds above the capitals and below
    the baseline, as a menu row's own gap is (global.css --popover-gap). */
+/* The panel's width is its own, never the window's: the window is sized to the panel
+   (JotWindow.tsx), so a width taken from the window would shrink both, step by step. */
 .panel {
     --jot-space: var(--sp-5);
     width: 320px;
-    max-width: 100%;
+    flex: none;
 }
 
 /* Inside the box, since the menu tone owns the box's own padding. */
