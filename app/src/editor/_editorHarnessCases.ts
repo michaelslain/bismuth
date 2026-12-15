@@ -27,7 +27,9 @@ describe('save', () => {
         await h.until(() => h!.backend.files.get('a.md') === 'hello world', 'the write')
         expect(h.backend.writes.at(-1)).toEqual({ path: 'a.md', contents: 'hello world', baseText: 'hello' })
         await h.until(() => h!.saved() > 0, 'onSaved')
-    })
+        // The first case pays for the cold Editor mount, which runs past 5s when the gate runs test
+        // files in parallel on a loaded machine.
+    }, 20_000)
 
     test('a disk change from outside reloads the buffer', async () => {
         h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
