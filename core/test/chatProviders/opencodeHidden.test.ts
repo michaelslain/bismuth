@@ -10,7 +10,8 @@ import { whichBinary } from '../../src/claudeWhich'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
 import { sessionHistoryFrames } from '../../src/chatProviders/opencode/opencode'
 import { opencodeMajor } from '../../src/chatProviders/opencode/opencodeCli'
-import { stopAllOpencodeServers } from '../../src/chatProviders/opencode/opencodeServer'
+import { runningOpencodeServerPids } from '../../src/chatProviders/opencode/opencodeServer'
+import { stopOpencodeServersByPid } from './opencodeServerPids'
 import type { ChatFrame } from '../../src/chat'
 import { backendMockEnv } from '../support/backendEnv'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
@@ -35,16 +36,8 @@ const VISIBLE = 'VISIBLE-TEXT-55d0'
 const note = (visibility: string | null, body: string) =>
     visibility ? `---\nvisibility: ${visibility}\n---\n${body}\n` : `${body}\n`
 
-/** opencode serve processes that are direct children of this test process. */
-function serveChildren(): number[] {
-    const out = Bun.spawnSync(['ps', '-A', '-o', 'pid=,ppid=,command='])
-        .stdout.toString()
-        .split('\n')
-    return out
-        .map(l => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
-        .filter(m => m && Number(m[2]) === process.pid && /opencode.* serve /.test(m[3]))
-        .map(m => Number(m![1]))
-}
+/** The `opencode serve` pids this test process started, as the server module recorded them. */
+const serveChildren = (): number[] => runningOpencodeServerPids()
 
 describeOrSkip('opencode server mode in a vault that hides files', () => {
     let mock: MockLlmHandle | undefined
@@ -54,7 +47,7 @@ describeOrSkip('opencode server mode in a vault that hides files', () => {
 
     afterAll(async () => {
         for (const id of chats) CHAT_BACKENDS.opencode.closeChat(id)
-        stopAllOpencodeServers()
+        await stopOpencodeServersByPid()
         rec?.stop()
         await mock?.stop()
         for (const [k, v] of Object.entries(saved)) {

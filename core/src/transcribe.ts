@@ -8,6 +8,7 @@ import { AppError } from './error'
 import { companionPathFor, inkSidecarFor, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
 import { arrangedIn } from './drawing/model'
 import { getFileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
 import { parseFrontmatter } from './frontmatter'
 import { emptyPageChecks, onDeviceChecks, type ScoredLine } from './transcriptChecks'
 import {
@@ -500,7 +501,7 @@ export async function markTranscript(
     if (!add || !remove) throw new AppError('EINVAL', 'add and remove must be lists of strings', 400)
     const files = await getFileAccess()
     const companion = companionPathFor(req.file)
-    return editCompanion(root, req.file, async () => {
+    return editCompanion(root, req.file, () => holdNote(root, companion, async () => {
         const current = await files.readNote(root, companion).catch(() => '')
         if (readTranscript(current).length === 0) throw new AppError('ENOENT', `no transcript for ${req.file}`, 404)
         const next = addMarks(removeMarks(current, page, remove), page, add)
@@ -509,7 +510,7 @@ export async function markTranscript(
             await files.writeNote(root, companion, next)
         }
         return { ok: true as const, companion, marks: marksOnPage(next, page) }
-    }, req.arranged)
+    }), req.arranged)
 }
 
 export type ApproveCheckRequest = { file: string; page?: number; line?: string; arranged?: string | null }

@@ -8,6 +8,7 @@
 // The FileAccess seam only, no node:fs or Bun, so the iPad's in-process core runs it.
 import { AppError } from './error'
 import type { FileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
 import { companionPathFor, inkSidecarFor, isPdfPath, pagesSaveFor as recordFor, SAVE_RECORD } from './fileKinds'
 import { parseDoc, serializeDoc, type DrawingDoc } from './drawing/model'
 import { pagesFingerprint, sha } from './pdfFingerprint'
@@ -134,17 +135,20 @@ async function settle(
     known: boolean,
     mark?: (paths: string[]) => void,
 ): Promise<void> {
-    const text = (await readOrNull(fa, root, rel)) ?? ''
-    const hash = await key(text)
-    if (hash === state?.now) return
-    if (known && hash !== state?.was) {
-        if (state) console.warn(`[pdf pages] ${rel} changed after a save of its pages was cut short, so it is left as it is`)
-        return
-    }
-    const next = remap(text)
-    if (next === text) return
-    mark?.([rel])
-    await fa.writeBinary(root, rel, encode(next))
+    // Read and written under the file's hold, so a jot appended meanwhile is kept.
+    await holdNote(root, rel, async () => {
+        const text = (await readOrNull(fa, root, rel)) ?? ''
+        const hash = await key(text)
+        if (hash === state?.now) return
+        if (known && hash !== state?.was) {
+            if (state) console.warn(`[pdf pages] ${rel} changed after a save of its pages was cut short, so it is left as it is`)
+            return
+        }
+        const next = remap(text)
+        if (next === text) return
+        mark?.([rel])
+        await fa.writeBinary(root, rel, encode(next))
+    })
 }
 
 /** Replace the PDF `rel` with `save.now` (its bytes are `save.was` when the save was prepared; a PDF

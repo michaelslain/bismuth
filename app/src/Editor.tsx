@@ -830,6 +830,17 @@ export function Editor(props: {
     // stale and the pending save is about to overwrite it (this is what made table edits
     // "disappear on click-off, reappear on reload").
     let pendingSave = false
+    // Saves asked for and not yet landed, whichever note they write. The reconcile below holds off
+    // while one is running: until it lands, the file is older than the buffer, and a change event
+    // for it (the echo of an earlier write, the notice of a rename) would read that older text
+    // back over the buffer. Unlike `pendingSave`, which a flush clears the moment it asks for its
+    // write, and a note switch or rename resets, this follows the write itself and never the path.
+    let savesInFlight = 0
+    // Bumped when the last of them lands, so the reconcile runs again against the latest change.
+    const [savesLanded, setSavesLanded] = createSignal(0)
+    // A change that touches this note arrived while a save was in flight; the reconcile reads the
+    // file for it once the save lands, whichever change is the latest by then.
+    let reloadHeldBack = false
     // Owns the on-disk content this buffer's local edits are a DELTA from (the merge anchor for a
     // save's three-way reconcile) and runs every save of the buffer, so a save started for a note
     // that has since been switched away from finishes against its own anchor and leaves the new
@@ -955,6 +966,16 @@ export function Editor(props: {
     // editor/saveReconcile.ts.
     /** Resolves with the text that reached disk: `text`, plus whatever the merge took from there. */
     const save = async (path: string, text: string): Promise<string> => {
+        savesInFlight++
+        try {
+            return await saveNow(path, text)
+        } finally {
+            // A task later, so the caller's own bookkeeping after the save (an autosave clearing
+            // `pendingSave`) has run before the reconcile looks at the flag.
+            if (--savesInFlight === 0) setTimeout(() => savesInFlight === 0 && setSavesLanded(n => n + 1))
+        }
+    }
+    const saveNow = async (path: string, text: string): Promise<string> => {
         const stashMark = stashes.mark() // a stash made after this point holds a newer buffer than `text`
         const { finalText, conflicted, live } = await saver.save(path, text, {
             onMerged: merged => {
@@ -1416,6 +1437,19 @@ export function Editor(props: {
         const owner = getOwner()
         const path = currentPath()
         activePath = path
+        // The editor settings the view is built from, read here and never past an `await` below:
+        // Solid tracks reads only until the effect's first `await`, and an editor mounted without
+        // `initialText` awaits the file's text. A leaf read after that point would not rebuild the
+        // view when it changes. The build takes these leaves from this snapshot, so a setting it
+        // consumes is tracked by construction.
+        const ed = {
+            wrapSelection: settings.editor.wrapSelection,
+            lineWrapping: settings.editor.lineWrapping,
+            lineNumbers: settings.editor.lineNumbers,
+            livePreview: settings.editor.livePreview,
+            spellcheck: settings.editor.spellcheck,
+            grammarCheck: settings.editor.grammarCheck,
+        }
         // This note's effective property schema: the vault registry plus the named schemas its
         // folder binds and its own `schema:` key names, re-resolved from the live frontmatter.
         const noteSchema = () =>
@@ -1470,6 +1504,7 @@ export function Editor(props: {
             // had (bufferSaver.ts), and the cleanup above has already started it.
             lastSavedText = undefined // forget the prior file's save text
             pendingSave = false
+            reloadHeldBack = false
             saver.switchBuffer() // the merge anchor is set once the fresh text loads below
             setDraw(false)
         }
@@ -1502,10 +1537,6 @@ export function Editor(props: {
             if (!isConfigBuffer(path)) emitNoteEvent({ kind: 'note-open', path, text })
         }
 
-        // Read editor settings here so this effect re-runs (rebuilding the view) when
-        // any of them change — that re-applies live preview / gutter / wrapping toggles.
-        const ed = settings.editor
-
         // The autosave write: the timer runs it once typing pauses, and `saveInPlace` runs it when the
         // page is hidden. `fallbackText` stands in for the buffer's text when the view is gone.
         const autosaveRun = async (fallbackText?: string): Promise<void> => {
@@ -1527,7 +1558,9 @@ export function Editor(props: {
             // Clear only if nothing was typed during the write — else a newer edit is pending.
             // `written` counts too: save() just brought the buffer up to what it merged in.
             const now = view?.state.doc.toString()
-            if (now === text || now === written) pendingSave = false
+            // Only while the buffer that asked is still the one shown: after a note switch or a
+            // rename the flag belongs to the next buffer.
+            if (path === activePath && (now === text || now === written)) pendingSave = false
         }
         autosaveNow = () => autosaveRun()
 
@@ -1579,7 +1612,10 @@ export function Editor(props: {
             }
             clearTimeout(saveTimer)
             saveTimer = setTimeout(
-                () => autosaveRun(u.state.doc.toString()),
+                () =>
+                    void autosaveRun(u.state.doc.toString()).catch((e: unknown) => {
+                        pushFailureToast(`Couldn't save ${basename(path)}`, e)
+                    }),
                 // First edit of a buffer that's never been saved this session (lastSavedText === undefined):
                 // use a short floor so a brand-new note persists fast instead of waiting the full debounce
                 // (B1 — new-file first edits felt lost for ~800ms). Subsequent edits use the normal delay.
@@ -1656,7 +1692,7 @@ export function Editor(props: {
             // it. Disjoint from the closeBrackets set above so the two never fight; read
             // lazily so the live `settings.editor.wrapSelectionChars` set always applies.
             ...(ed.wrapSelection
-                ? [wrapSelection(() => ed.wrapSelectionChars)]
+                ? [wrapSelection(() => settings.editor.wrapSelectionChars)]
                 : []),
             // open-completion (default Ctrl+Space, Alt+Space, Mod+Shift+Space — the last two dodge macOS
             // stealing Ctrl+Space whenever more than one input source is enabled),
@@ -2171,6 +2207,7 @@ export function Editor(props: {
     createEffect(async () => {
         const change = lastChange()
         cellBlurTick() // #46: re-run when a deferred disk pull is released by a cell blur
+        savesLanded() // re-run when the last in-flight save lands
         const path = props.path
         if (!path || !view) return
         // Skip our own writes: if any of the changed paths is ours AND the doc
@@ -2178,8 +2215,15 @@ export function Editor(props: {
         const affectsUs =
             change.paths.length === 0 /* unknown — assume so */ ||
             change.paths.includes(path)
-        if (!affectsUs) return
-        if (change.version === lastIgnoredVersion) return
+        if (!affectsUs && !reloadHeldBack) return
+        if (change.version === lastIgnoredVersion && !reloadHeldBack) return
+        // A save is writing: the file is older than the buffer until it lands. Hold the change; the
+        // landing re-runs this effect.
+        if (savesInFlight > 0) {
+            reloadHeldBack = true
+            return
+        }
+        reloadHeldBack = false
         // We have un-flushed local edits — don't touch the VISIBLE buffer yet; reverting now would
         // clobber in-progress typing (e.g. a just-committed table cell). This used to also mean the
         // upcoming autosave would blindly overwrite whatever landed on disk during this window (#46)
@@ -2219,7 +2263,7 @@ export function Editor(props: {
         }
         const current = view.state.doc.toString()
         const decision = decideSseReconcile({
-            pendingSaveAfterRead: pendingSave,
+            pendingSaveAfterRead: pendingSave || savesInFlight > 0,
             docBeforeRead,
             docAfterRead: current,
             onDisk,

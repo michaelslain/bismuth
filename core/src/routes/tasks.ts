@@ -10,6 +10,7 @@ import { appendTaskLine, resolveTaskFilePath } from '../taskCreate'
 import { updateTaskLineFields, removeTaskItem } from '../taskEdit'
 import type { TaskPatch } from '../taskEdit'
 import { todayISO } from '../dates'
+import { holdNote } from '../noteWriteLock'
 import { filterByPath } from '../visibilityFilter'
 import { ok, type Handler, type RouteContext } from './context'
 
@@ -75,15 +76,18 @@ export function tasksMutatingRoutes(
                     line: number
                     status?: string
                 }
-                const content = await readNote(cfg.vault, path)
-                // An explicit `status` (the right-click status menu) sets that exact box char;
-                // otherwise it's the plain binary toggle (checkbox click). Resolved tasks sink
-                // to the bottom of their list, matching the card view's grouping.
-                await writeNote(
-                    cfg.vault,
-                    path,
-                    applyTaskToggle(content, line, status, todayISO()),
-                )
+                // Read and written under the note's hold, so a jot appended meanwhile is kept.
+                await holdNote(cfg.vault, path, async () => {
+                    const content = await readNote(cfg.vault, path)
+                    // An explicit `status` (the right-click status menu) sets that exact box char;
+                    // otherwise it's the plain binary toggle (checkbox click). Resolved tasks sink
+                    // to the bottom of their list, matching the card view's grouping.
+                    await writeNote(
+                        cfg.vault,
+                        path,
+                        applyTaskToggle(content, line, status, todayISO()),
+                    )
+                })
                 return ok()
             },
             b => b.path,
@@ -100,14 +104,16 @@ export function tasksMutatingRoutes(
                     field: 'due' | 'scheduled' | 'start'
                     date: string
                 }
-                const content = await readNote(cfg.vault, path)
-                const eol = content.includes('\r\n') ? '\r\n' : '\n'
-                const lines = content.split(/\r?\n/)
-                if (line < 0 || line >= lines.length) {
-                    throw new AppError('EINVAL', 'line out of range', 400)
-                }
-                lines[line] = setTaskLineDate(lines[line], field, date)
-                await writeNote(cfg.vault, path, lines.join(eol))
+                await holdNote(cfg.vault, path, async () => {
+                    const content = await readNote(cfg.vault, path)
+                    const eol = content.includes('\r\n') ? '\r\n' : '\n'
+                    const lines = content.split(/\r?\n/)
+                    if (line < 0 || line >= lines.length) {
+                        throw new AppError('EINVAL', 'line out of range', 400)
+                    }
+                    lines[line] = setTaskLineDate(lines[line], field, date)
+                    await writeNote(cfg.vault, path, lines.join(eol))
+                })
                 return ok()
             },
             b => b.path,
@@ -123,14 +129,16 @@ export function tasksMutatingRoutes(
                     line: number
                     patch: TaskPatch
                 }
-                const content = await readNote(cfg.vault, path)
-                const eol = content.includes('\r\n') ? '\r\n' : '\n'
-                const lines = content.split(/\r?\n/)
-                if (line < 0 || line >= lines.length) {
-                    throw new AppError('EINVAL', 'line out of range', 400)
-                }
-                lines[line] = updateTaskLineFields(lines[line], patch)
-                await writeNote(cfg.vault, path, lines.join(eol))
+                await holdNote(cfg.vault, path, async () => {
+                    const content = await readNote(cfg.vault, path)
+                    const eol = content.includes('\r\n') ? '\r\n' : '\n'
+                    const lines = content.split(/\r?\n/)
+                    if (line < 0 || line >= lines.length) {
+                        throw new AppError('EINVAL', 'line out of range', 400)
+                    }
+                    lines[line] = updateTaskLineFields(lines[line], patch)
+                    await writeNote(cfg.vault, path, lines.join(eol))
+                })
                 return ok()
             },
             b => b.path,
@@ -144,14 +152,16 @@ export function tasksMutatingRoutes(
                     path: string
                     line: number
                 }
-                const content = await readNote(cfg.vault, path)
-                let result
-                try {
-                    result = removeTaskItem(content, line)
-                } catch {
-                    throw new AppError('EINVAL', 'line out of range', 400)
-                }
-                await writeNote(cfg.vault, path, result.content)
+                await holdNote(cfg.vault, path, async () => {
+                    const content = await readNote(cfg.vault, path)
+                    let result
+                    try {
+                        result = removeTaskItem(content, line)
+                    } catch {
+                        throw new AppError('EINVAL', 'line out of range', 400)
+                    }
+                    await writeNote(cfg.vault, path, result.content)
+                })
                 return ok()
             },
             b => b.path,
@@ -172,25 +182,34 @@ export function tasksMutatingRoutes(
             const destPath = resolveTaskFilePath(to, noteIds)
             if (destPath === path) return ok({ path })
 
-            const content = await readNote(cfg.vault, path)
-            let result
-            try {
-                result = removeTaskItem(content, line)
-            } catch {
-                throw new AppError('EINVAL', 'line out of range', 400)
-            }
-            await writeNote(cfg.vault, path, result.content)
+            // Each note is read and written under its own hold, one after the other: holding both
+            // at once could wait on a second move running the other way.
+            const removed = await holdNote(cfg.vault, path, async () => {
+                const content = await readNote(cfg.vault, path)
+                let result
+                try {
+                    result = removeTaskItem(content, line)
+                } catch {
+                    throw new AppError('EINVAL', 'line out of range', 400)
+                }
+                await writeNote(cfg.vault, path, result.content)
+                return result.removed
+            })
 
-            const destText = fileExists(cfg.vault, destPath)
-                ? await readNote(cfg.vault, destPath)
-                : ''
-            const sep =
-                destText.length === 0 || destText.endsWith('\n') ? '' : '\n'
-            await writeNote(
-                cfg.vault,
-                destPath,
-                `${destText}${sep}${result.removed.join('\n')}\n`,
-            )
+            await holdNote(cfg.vault, destPath, async () => {
+                const destText = fileExists(cfg.vault, destPath)
+                    ? await readNote(cfg.vault, destPath)
+                    : ''
+                const sep =
+                    destText.length === 0 || destText.endsWith('\n')
+                        ? ''
+                        : '\n'
+                await writeNote(
+                    cfg.vault,
+                    destPath,
+                    `${destText}${sep}${removed.join('\n')}\n`,
+                )
+            })
             return ok({ path: destPath })
         }),
 
@@ -201,23 +220,27 @@ export function tasksMutatingRoutes(
                 const { path } = (await req.json().catch(() => ({}))) as {
                     path?: string
                 }
+                // One note's read and its write are one hold; the vault-wide pass takes them note by note.
+                const archiveNote = (rel: string) =>
+                    holdNote(cfg.vault, rel, async () => {
+                        const res = archiveResolvedTasks(
+                            await readNote(cfg.vault, rel),
+                        )
+                        if (res.removed > 0)
+                            await writeNote(cfg.vault, rel, res.content)
+                        return res.removed
+                    })
                 if (path) {
-                    const { content, removed } = archiveResolvedTasks(
-                        await readNote(cfg.vault, path),
-                    )
-                    if (removed > 0) await writeNote(cfg.vault, path, content)
+                    const removed = await archiveNote(path)
                     return ok({ removed, files: removed > 0 ? 1 : 0 })
                 }
                 const rels = await listMarkdown(cfg.vault)
                 let removed = 0
                 let files = 0
                 for (const rel of rels) {
-                    const res = archiveResolvedTasks(
-                        await readNote(cfg.vault, rel),
-                    )
-                    if (res.removed > 0) {
-                        await writeNote(cfg.vault, rel, res.content)
-                        removed += res.removed
+                    const n = await archiveNote(rel)
+                    if (n > 0) {
+                        removed += n
                         files++
                     }
                 }

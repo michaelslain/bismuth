@@ -12,7 +12,7 @@ import { resetUiControl } from '../src/uiControl'
 import { resetRelay, snapshot as relaySnapshot } from '../src/relay'
 import { readRunRecords } from '../src/runRegistry'
 import { searchPromptDeps } from '../src/searchPrompt'
-import { makeSampleVault, tempDir } from './helpers'
+import { makeSampleVault, tempDir, waitForFsQuiet } from './helpers'
 import { WATCH_TEST_TIMEOUT_MS } from './support/vaultEvents'
 import * as engine from '../src/engine'
 import { configureParsedNotes, parsedNoteStats } from '../src/parsedNotes'
@@ -867,6 +867,31 @@ test('POST /folder-visibility with null visibility removes a previously-set dire
         entries = await (await ownerFetch(`${base}/tree`)).json()
         expect(entries).toContainEqual({ path: 'private', kind: 'dir' })
         expect(entries).toContainEqual({ path: 'private/a.md', kind: 'file' })
+    } finally {
+        server.stop(true)
+    }
+})
+
+test('POST /folder-visibility clears a hand-written rule naming the folder in another Unicode form', async () => {
+    const dir = tempDir('bismuth-folder-visibility-fold-')
+    const nfc = 'caf\u00e9'
+    const nfd = 'cafe\u0301'
+    await writeNote(dir, `${nfc}/a.md`, 'x')
+    await writeNote(dir, '.settings', `folderVisibility:\n  "${nfd}/": hidden\n`)
+    const server = createServer({ vault: dir, port: 0 })
+    const base = `http://localhost:${server.port}`
+    const post = (body: unknown) =>
+        ownerFetch(`${base}/folder-visibility`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+    try {
+        expect((await post({ path: nfc, visibility: null })).status).toBe(200)
+        const settings = await Bun.file(join(dir, '.settings')).text()
+        expect(settings.normalize('NFC')).not.toContain(nfc)
+        const entries = (await (await ownerFetch(`${base}/tree`)).json()) as { path: string; visibility?: string }[]
+        expect(entries.filter(e => e.visibility !== undefined)).toEqual([])
     } finally {
         server.stop(true)
     }
@@ -2388,10 +2413,18 @@ test('POST /daemon/setup is a read-table system action (no vault mutation)', asy
     // installed at ~/.bismuth/bin in this environment, it returns a { ok, binPath, error? }
     // result (200) — but it must NOT 404 and must NOT bump the vault version (it is NOT a
     // mutatingHandler route).
+    // The version also moves on its own at boot: the watcher can be handed the sample vault's own
+    // writes late, and a fresh vault's first graph is served rough and bumps the version when its
+    // full layout settles. Both are let through before the baseline is read.
     const { vault, memory } = await makeSampleVault()
+    await waitForFsQuiet(vault)
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
+        await until(
+            async () => (await (await ownerFetch(`${base}/graph`)).json()).layoutPending,
+            pending => !pending,
+        )
         const v0 = (await (await ownerFetch(`${base}/version`)).json()).version
         const res = await ownerFetch(`${base}/daemon/setup`, { method: 'POST' })
         expect(res.status).not.toBe(404)
@@ -2406,7 +2439,7 @@ test('POST /daemon/setup is a read-table system action (no vault mutation)', asy
     } finally {
         server.stop(true)
     }
-})
+}, 40000)
 
 test('POST /tasks/toggle sinks the completed task to the bottom of its block', async () => {
     const { vault, memory } = await makeSampleVault()

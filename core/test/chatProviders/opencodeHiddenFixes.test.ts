@@ -3,7 +3,7 @@
 // confined server starts with the config Bismuth injects, whatever started it; a Stop or a second
 // message that arrives while the hidden set is still being resolved finds a turn; and work the
 // server of the previous hidden set still runs is stopped. Every server these tests start is stopped
-// by `stopAllOpencodeServers`, and the last test proves none is left by pid.
+// by pid (`stopOpencodeServersByPid`), and the last test proves none is left by pid.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,12 +13,12 @@ import { whichBinary } from '../../src/claudeWhich'
 import * as oc from '../../src/chatProviders/opencode/opencode'
 import {
     liveOpencodeServer,
-    reapIdleConfinedServers,
+    reapIdleServers,
     runningOpencodeServerPids,
-    stopAllOpencodeServers,
 } from '../../src/chatProviders/opencode/opencodeServer'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { pidAlive } from '../support/acpFakeAgentProcess'
+import { stopOpencodeServersByPid } from './opencodeServerPids'
 import { tempDir } from '../tempDirs'
 import { useSpawnBudget } from '../spawnBudget'
 import { useTempHome } from '../support/tempHome'
@@ -97,7 +97,7 @@ describeOrSkip('opencode in a vault that hides files, against the stand-in serve
         // Control: the first server carries the injected config, here the permission rule for edits.
         expect(first.config).toContain('permissions')
 
-        expect(reapIdleConfinedServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(1)
+        expect(reapIdleServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(1)
         await turn(c, vault, 'hello again')
         const afterReap = await childConfig(vault)
         expect(afterReap.url).not.toBe(first.url)
@@ -197,7 +197,7 @@ describeOrSkip('opencode in a vault that hides files, against the stand-in serve
     })
 
     test('with no server left for the old hidden set nothing is started to stop work on it', async () => {
-        stopAllOpencodeServers()
+        started.push(...(await stopOpencodeServersByPid()))
         const before = runningOpencodeServerPids().length
         const s = {
             sessionId: 'ses_gone',
@@ -218,11 +218,10 @@ describeOrSkip('opencode in a vault that hides files, against the stand-in serve
 
     test('every server these tests started is stopped, by pid', async () => {
         oc.resetOpencode()
-        stopAllOpencodeServers()
+        started.push(...runningOpencodeServerPids())
+        await stopOpencodeServersByPid()
         const pids = [...new Set(started)]
         expect(pids.length).toBeGreaterThan(0)
-        const until = Date.now() + 5000
-        while (pids.some(p => pidAlive(p)) && Date.now() < until) await Bun.sleep(50)
         expect(pids.filter(p => pidAlive(p))).toEqual([])
         expect(runningOpencodeServerPids()).toEqual([])
     })

@@ -64,6 +64,7 @@ import {
     seedLog,
 } from '../sessionSink'
 import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
+import { killProcessTree } from '../../shell'
 import type { ChatBackend, ChatTurnContext } from '../backends'
 import { buildMcpServers } from '../acp/driver'
 import { readCodexModels, withExtraModel, type CodexModelOption } from './models'
@@ -601,6 +602,8 @@ async function runTurn(
             stdin: 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',
+            // Its own process group, so a failed run's leftover helpers can be stopped with it.
+            ...(process.platform === 'win32' ? {} : { detached: true }),
             env,
         })
     } catch (e) {
@@ -609,6 +612,16 @@ async function runTurn(
         return endTurnEarly(s, true)
     }
     s.proc = proc
+    // A run that exits non-zero (a rejected flag, a failure, a Stop) takes its group with it: a
+    // helper it started would otherwise outlive the run, and one holding stdout open would keep the
+    // read below from ending, so the retry would never start. Keyed on this run's own pid, never on
+    // `s.proc`, which by then may be the retry's process. On Windows the run has no group of its own
+    // and taskkill cannot walk the tree of an exited pid, so helpers there are not reached.
+    void proc.exited
+        .catch(() => 1)
+        .then(code => {
+            if (code !== 0) killProcessTree(proc.pid)
+        })
 
     // The prompt rides stdin, never a positional argv element — matches the verified (now-removed)
     // SDK behavior exactly (see buildCodexExecArgs's comment): `codex exec` reads it and closes on EOF.
@@ -927,6 +940,10 @@ let shuttingDown = false
 function shutdownAll(): void {
     if (shuttingDown) return
     shuttingDown = true
+    // Each run is its own process group, which a signal to this process does not reach, and the
+    // exit handler in runTurn never runs while the process is exiting: stop each group here, at once.
+    const procs = Array.from(sessions.values(), s => s.proc).filter((p): p is NonNullable<typeof p> => p !== null)
+    for (const p of procs) killProcessTree(p.pid)
     for (const id of Array.from(sessions.keys())) closeChat(id)
 }
 process.on('exit', shutdownAll)

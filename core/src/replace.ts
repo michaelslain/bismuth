@@ -4,6 +4,7 @@
 // backup BEFORE invoking replaceInVault so bulk edits are recoverable.
 import { buildMatcher, type SearchOpts } from './search'
 import { getFileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
 
 export interface ReplaceResult {
     /** Total number of individual matches replaced across all files. */
@@ -59,10 +60,15 @@ export async function replaceInVault(
     const files: string[] = []
     for (const p of paths) {
         if (extra?.skip?.(p)) continue
-        const before = await readNote(root, p)
-        const { text, count } = replaceInText(before, query, replacement, opts)
-        if (count > 0 && text !== before) {
-            await writeNote(root, p, text)
+        // Each note is read and written under its own hold, so a jot appended meanwhile is kept.
+        const count = await holdNote(root, p, async () => {
+            const before = await readNote(root, p)
+            const found = replaceInText(before, query, replacement, opts)
+            if (found.count === 0 || found.text === before) return 0
+            await writeNote(root, p, found.text)
+            return found.count
+        })
+        if (count > 0) {
             replaced += count
             files.push(p)
         }

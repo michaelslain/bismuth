@@ -1,5 +1,5 @@
 import { test, expect, beforeEach, afterEach } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { NOW_FACTS_PLACEHOLDER, nowFacts } from '../src/daemon/nowFacts.ts'
@@ -80,6 +80,33 @@ test('a path the daemon channel may not read is excluded from tasks and folders'
     expect(out).toContain('open errand')
     expect(out).not.toContain('secret errand')
     expect(out).not.toContain('- private:')
+})
+
+/** Whether the disk the temp vault is on opens a name in another case. */
+function diskIgnoresCase(): boolean {
+    writeFileSync(join(root, 'Case-Probe.txt'), '')
+    return existsSync(join(root, 'case-probe.txt'))
+}
+
+test('a folder rule written in another case than the folder still keeps its notes out', async () => {
+    if (!diskIgnoresCase()) return
+    put('.settings', 'folderVisibility:\n  private: hidden\n')
+    put('Private/secret.md', '- [ ] secret errand [due 2026-11-07]', 0)
+    put('open/ok.md', '- [ ] open errand [due 2026-11-07]', 0)
+    const out = await nowFacts(root, memory, NOW)
+    expect(out).toContain('open errand')
+    expect(out).not.toContain('secret errand')
+    expect(out).not.toContain('- Private:')
+})
+
+test('a folder rule written in another Unicode form than the folder still keeps its notes out', async () => {
+    put('.settings', 'folderVisibility:\n  "cafe\u0301": hidden\n')
+    put('caf\u00e9/secret.md', '- [ ] secret errand [due 2026-11-07]', 0)
+    put('open/ok.md', '- [ ] open errand [due 2026-11-07]', 0)
+    const out = await nowFacts(root, memory, NOW)
+    expect(out).toContain('open errand')
+    expect(out).not.toContain('secret errand')
+    expect(out).not.toContain('- caf')
 })
 
 test('names the 3 newest day notes with their descriptions; other daily-looking notes are ignored', async () => {

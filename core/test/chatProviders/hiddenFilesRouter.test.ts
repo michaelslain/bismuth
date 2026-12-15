@@ -11,7 +11,7 @@ import { whichBinary } from '../../src/claudeWhich'
 import type { ChatFrame } from '../../src/chat'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
 import { runHeadlessTurn } from '../../src/chatProviders/headlessTurn'
-import { stopAllOpencodeServers } from '../../src/chatProviders/opencode/opencodeServer'
+import { stopOpencodeServersByPid } from './opencodeServerPids'
 import {
     closeChat,
     openSession,
@@ -133,7 +133,7 @@ async function driveAgent(id: ProbeId) {
         }
     } finally {
         closeChat(chatId)
-        if (id === 'opencode') stopAllOpencodeServers()
+        if (id === 'opencode') await stopOpencodeServersByPid()
         // A hub on this test's own data dir is this test's to stop.
         const hub = id === 'cline' ? clineHubPid(process.env.CLINE_DIR!) : null
         if (hub !== null && pidRunning(hub)) process.kill(hub)

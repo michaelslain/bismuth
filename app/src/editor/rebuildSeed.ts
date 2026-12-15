@@ -3,8 +3,9 @@
 // Which text a REBUILT CodeMirror view starts from.
 //
 // Editor.tsx creates its view inside a `createEffect`, and that effect re-runs for the SAME
-// buffer — every `settings.editor` leaf is a dependency, so a wrapping toggle or a font change
-// tears the view down and builds a new one. Each run has to seed the new document from
+// buffer — each `settings.editor` leaf the view is built from (the `ed` snapshot at the top of
+// the effect) is a dependency, so a wrapping or live-preview toggle tears the view down and
+// builds a new one. Each run has to seed the new document from
 // somewhere, and getting that source wrong is not a glitch, it is silent DATA LOSS: the buffer
 // reverts, nothing reports it, and the next autosave writes the reverted text over the file.
 //

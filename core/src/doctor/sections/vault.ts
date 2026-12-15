@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { flattenBaseViews } from '../../bases/flattenViews'
 import { listBases, listMarkdown } from '../../files'
+import { holdNote } from '../../noteWriteLock'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from '../../frontmatter'
 import {
     LEGACY_SETTINGS_FILE,
@@ -222,9 +223,12 @@ function checkBaseViews(
                     for (const rel of single) {
                         try {
                             const abs = join(vault, rel)
-                            const current = readFileSync(abs, 'utf8')
-                            const next = flattenBaseViews(current)
-                            if (next !== current) writeFileSync(abs, next)
+                            // Read and written under the note's hold, so a jot appended meanwhile is kept.
+                            await holdNote(vault, rel, async () => {
+                                const current = readFileSync(abs, 'utf8')
+                                const next = flattenBaseViews(current)
+                                if (next !== current) writeFileSync(abs, next)
+                            })
                         } catch (err) {
                             warnings.push(`${rel}: ${message(err)}`)
                         }

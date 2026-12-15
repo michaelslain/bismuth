@@ -54,6 +54,7 @@
 // WebView.
 import { commitVault, trackedPaths } from './backup'
 import { getFileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
 import { getParsedNotes, type ParsedNote } from './parsedNotes'
 import { hasLegacySignifier } from './taskLegacy'
 import { migrateContent } from './taskMigrate'
@@ -262,7 +263,13 @@ export async function runTaskMigration(
             // commit that is seconds. The editor is safe (it re-reads and merges, and PUT
             // /file has an optimistic-concurrency check) but the daemon, the CLI and any
             // external sync client are not.
-            if ((await readNote(root, p.rel)) !== p.original) {
+            // The re-read and the write are one hold, so a jot appended between them is not lost.
+            const unchanged = await holdNote(root, p.rel, async () => {
+                if ((await readNote(root, p.rel)) !== p.original) return false
+                await writeNote(root, p.rel, p.content)
+                return true
+            })
+            if (!unchanged) {
                 warn(`${p.rel} changed during the migration — leaving it alone`)
                 skipped.push({
                     file: p.rel,
@@ -270,7 +277,6 @@ export async function runTaskMigration(
                 })
                 continue
             }
-            await writeNote(root, p.rel, p.content)
         } catch (err) {
             warn(`could not write ${p.rel}`, err)
             skipped.push({

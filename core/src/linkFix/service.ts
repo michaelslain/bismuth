@@ -6,6 +6,7 @@
 // backend uses accept, undo and the base), and nothing here reaches the ai side (suggestService.ts).
 import { AppError } from '../error'
 import { getFileAccess, type FileAccess } from '../fileAccess'
+import { holdNote } from '../noteWriteLock'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from '../frontmatter'
 import { getParsedNotes } from '../parsedNotes'
 import { mapWithConcurrency } from '../concurrency'
@@ -150,7 +151,11 @@ export function acceptLinkFix(root: string, o: { id: string; path: string; fix: 
             if (files.has(want) || (await fa.statNote(root, want)) !== null) throw conflict('that note already exists')
             const after = findLinkProblems({ notes: [{ path, text, mtime: 0 }], allPaths: [...allPaths, want] })
             if (after.some(p => p.id === id)) throw conflict('making that note would not fix the link')
-            await write(fa, root, want, '')
+            // Looked at and made under the note's hold, so a note a jot just made is not overwritten.
+            await holdNote(root, want, async () => {
+                if ((await fa.statNote(root, want)) !== null) throw conflict('that note already exists')
+                await write(fa, root, want, '')
+            })
             return { undo: { path: want, before: null, after: '' } }
         }
 
@@ -180,8 +185,11 @@ export function acceptLinkFix(root: string, o: { id: string; path: string; fix: 
         if (!frontmatterKept(text, next, fix, name, problem.target))
             throw conflict('the fix would change the note\'s properties beyond the link')
 
-        if ((await readText(fa, root, path)) !== text) throw conflict('the note changed while the fix was prepared')
-        await write(fa, root, path, next)
+        // The last look and the write are one hold, so a jot appended between them is not lost.
+        await holdNote(root, path, async () => {
+            if ((await readText(fa, root, path)) !== text) throw conflict('the note changed while the fix was prepared')
+            await write(fa, root, path, next)
+        })
         return { undo: { path, before: text, after: next } }
     })
 }
@@ -199,23 +207,26 @@ export function undoLinkFix(
         const { path, before, after } = undo
         if (typeof path !== 'string' || typeof after !== 'string' || !(before === null || typeof before === 'string') || !writable(path))
             throw new AppError('EINVAL', 'not an undo', 400)
-        let now: string
-        try {
-            now = await readText(fa, root, path)
-        } catch (e) {
-            if (e instanceof AppError && e.message === NOT_UTF8) throw e
-            throw conflict('the note changed or is gone: nothing was undone')
-        }
-        if (now !== after) throw conflict('the note changed since the fix: nothing was undone')
-        if (before === null) {
-            const trash =
-                deps.trash ??
-                (async (r: string, p: string) => {
-                    const { deleteEntrySynced } = await import('../gcal/moveSynced')
-                    await deleteEntrySynced(r, p)
-                })
-            await trash(root, path)
-        } else await write(fa, root, path, before)
+        // The look and the put-back are one hold, so a jot appended between them is not lost.
+        await holdNote(root, path, async () => {
+            let now: string
+            try {
+                now = await readText(fa, root, path)
+            } catch (e) {
+                if (e instanceof AppError && e.message === NOT_UTF8) throw e
+                throw conflict('the note changed or is gone: nothing was undone')
+            }
+            if (now !== after) throw conflict('the note changed since the fix: nothing was undone')
+            if (before === null) {
+                const trash =
+                    deps.trash ??
+                    (async (r: string, p: string) => {
+                        const { deleteEntrySynced } = await import('../gcal/moveSynced')
+                        await deleteEntrySynced(r, p)
+                    })
+                await trash(root, path)
+            } else await write(fa, root, path, before)
+        })
     })
 }
 

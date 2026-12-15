@@ -1,4 +1,5 @@
 import { readNote, writeNote } from '../files'
+import { holdNote } from '../noteWriteLock'
 import { AppError } from '../error'
 import { parseBaseFile } from '../bases/parse'
 import { resolveSource } from '../bases/source'
@@ -137,15 +138,17 @@ export function basesMutatingRoutes(
                         `row index must be an integer or null to append, got ${JSON.stringify(index)}`,
                         400,
                     )
-                const text = await readNoteOrEmpty(cfg.vault, file)
-                const name = fileBasename(file)
-                const next = upsertRow(
-                    text,
-                    { name, path: file },
-                    index ?? null,
-                    note,
-                )
-                await writeNote(cfg.vault, file, next)
+                await holdNote(cfg.vault, file, async () => {
+                    const text = await readNoteOrEmpty(cfg.vault, file)
+                    const name = fileBasename(file)
+                    const next = upsertRow(
+                        text,
+                        { name, path: file },
+                        index ?? null,
+                        note,
+                    )
+                    await writeNote(cfg.vault, file, next)
+                })
                 return ok()
             },
             b => b.file,
@@ -180,17 +183,19 @@ export function basesMutatingRoutes(
                             `row index must be an integer or null to append, got ${JSON.stringify(u.index)}`,
                             400,
                         )
-                const text = await readNoteOrEmpty(cfg.vault, file)
-                const name = fileBasename(file)
-                const next = upsertRows(
-                    text,
-                    { name, path: file },
-                    updates.map(u => ({
-                        index: u.index ?? null,
-                        note: u.note,
-                    })),
-                )
-                await writeNote(cfg.vault, file, next)
+                await holdNote(cfg.vault, file, async () => {
+                    const text = await readNoteOrEmpty(cfg.vault, file)
+                    const name = fileBasename(file)
+                    const next = upsertRows(
+                        text,
+                        { name, path: file },
+                        updates.map(u => ({
+                            index: u.index ?? null,
+                            note: u.note,
+                        })),
+                    )
+                    await writeNote(cfg.vault, file, next)
+                })
                 return ok()
             },
             b => b.file,
@@ -213,10 +218,12 @@ export function basesMutatingRoutes(
                         `row index must be an integer, got ${JSON.stringify(index)}`,
                         400,
                     )
-                const text = await readNote(cfg.vault, file)
-                const name = fileBasename(file)
-                const next = deleteRow(text, { name, path: file }, index)
-                await writeNote(cfg.vault, file, next)
+                await holdNote(cfg.vault, file, async () => {
+                    const text = await readNote(cfg.vault, file)
+                    const name = fileBasename(file)
+                    const next = deleteRow(text, { name, path: file }, index)
+                    await writeNote(cfg.vault, file, next)
+                })
                 return ok()
             },
             b => b.file,
@@ -229,10 +236,12 @@ export function basesMutatingRoutes(
                     from: number
                     to: number
                 }
-                const text = await readNote(cfg.vault, file)
-                const name = fileBasename(file)
-                const next = reorderRow(text, { name, path: file }, from, to)
-                await writeNote(cfg.vault, file, next)
+                await holdNote(cfg.vault, file, async () => {
+                    const text = await readNote(cfg.vault, file)
+                    const name = fileBasename(file)
+                    const next = reorderRow(text, { name, path: file }, from, to)
+                    await writeNote(cfg.vault, file, next)
+                })
                 return ok()
             },
             b => b.file,
@@ -260,34 +269,38 @@ export function basesMutatingRoutes(
                     )
                 // Row-based review (flashcard base): advance scheduling columns on the row.
                 if (body.file != null && body.index != null) {
-                    const text = await readNote(cfg.vault, body.file)
-                    const name = fileBasename(body.file)
-                    const { rows } = parseBaseFile(text, {
-                        name,
-                        path: body.file,
-                    })
-                    const row = rows[body.index]
-                    if (!row)
-                        throw new AppError(
-                            'EINVAL',
-                            `row not found: ${body.file}#${body.index}`,
-                            400,
+                    const file = body.file
+                    const index = body.index
+                    await holdNote(cfg.vault, file, async () => {
+                        const text = await readNote(cfg.vault, file)
+                        const name = fileBasename(file)
+                        const { rows } = parseBaseFile(text, {
+                            name,
+                            path: file,
+                        })
+                        const row = rows[index]
+                        if (!row)
+                            throw new AppError(
+                                'EINVAL',
+                                `row not found: ${file}#${index}`,
+                                400,
+                            )
+                        const fields = scheduleFieldsFrom(body)
+                        const note = applyReviewToRow(
+                            row.note,
+                            body.response,
+                            todayISO(),
+                            ctx.appConfig.srs,
+                            fields,
                         )
-                    const fields = scheduleFieldsFrom(body)
-                    const note = applyReviewToRow(
-                        row.note,
-                        body.response,
-                        todayISO(),
-                        ctx.appConfig.srs,
-                        fields,
-                    )
-                    const next = upsertRow(
-                        text,
-                        { name, path: body.file },
-                        body.index,
-                        note,
-                    )
-                    await writeNote(cfg.vault, body.file, next)
+                        const next = upsertRow(
+                            text,
+                            { name, path: file },
+                            index,
+                            note,
+                        )
+                        await writeNote(cfg.vault, file, next)
+                    })
                     return ok()
                 }
                 // Legacy: inline note card identified by `${notePath}::${cardIndex}::${subIndex}`.

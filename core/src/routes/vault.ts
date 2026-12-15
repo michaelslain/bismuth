@@ -47,12 +47,14 @@ import {
 import {
     resolveVisibility,
     resolveFolderVisibility,
+    ownFolderRule,
     isDeniedPath,
     buildDenyPaths,
     type DenyEntry,
     type Visibility,
 } from '../visibility'
 import { filterByPath } from '../visibilityFilter'
+import { nameFoldFor } from '../diskNames'
 import { dailyNotePath, dailyNoteContent } from '../dailyNote'
 import { searchVault } from '../search'
 import { promptSearch } from '../searchPrompt'
@@ -142,6 +144,9 @@ export default function vaultRoutes(
             const folderVisibility =
                 (ctx.appConfig.folderVisibility as
                     Record<string, Visibility> | undefined) ?? {}
+            // The disk's own name comparison: a rule `Private` marks `private/` where the disk opens
+            // one as the other, as the chat's deny list does.
+            const fold = nameFoldFor(cfg.vault)
             const entries = cachedTree.map(e => {
                 const next: TreeEntry = { ...e }
                 if (e.kind === 'dir' && folderIcons[e.path])
@@ -150,17 +155,20 @@ export default function vaultRoutes(
                 // a file's raw frontmatter value (dropping a rare explicit "all", which the context
                 // menu doesn't need to distinguish from absent) or a dir's own folderVisibility entry.
                 const own =
-                    e.kind === 'dir' ? folderVisibility[e.path] : e.visibility
+                    e.kind === 'dir'
+                        ? ownFolderRule(e.path, folderVisibility, fold)
+                        : e.visibility
                 if (own === 'chat-only' || own === 'hidden')
                     next.ownVisibility = own
                 else delete next.ownVisibility
                 const resolved =
                     e.kind === 'dir'
-                        ? resolveFolderVisibility(e.path, folderVisibility)
+                        ? resolveFolderVisibility(e.path, folderVisibility, fold)
                         : resolveVisibility(
                               e.path,
                               e.visibility,
                               folderVisibility,
+                              fold,
                           )
                 if (resolved === 'all') delete next.visibility
                 else next.visibility = resolved
@@ -571,26 +579,29 @@ export default function vaultRoutes(
             if (!config) return error(`unknown daily note: ${id}`, 400)
             const now = new Date()
             const path = dailyNotePath(config, now)
-            if (await Bun.file(join(cfg.vault, path)).exists()) {
-                return ok({ path, created: false })
-            }
-            let templateRaw: string | null = null
-            if (
-                config.template &&
-                (await Bun.file(join(cfg.vault, config.template)).exists())
-            ) {
-                templateRaw = await readNote(cfg.vault, config.template)
-            }
-            const endUserWrite = userWrite(req, [path])
-            try {
-                await writeNote(
-                    cfg.vault,
-                    path,
-                    dailyNoteContent(config, now, templateRaw),
-                )
-            } finally {
-                endUserWrite?.()
-            }
+            // Looked for and made under the note's hold, so a jot that just made it is not overwritten.
+            const created = await holdNote(cfg.vault, path, async () => {
+                if (await Bun.file(join(cfg.vault, path)).exists()) return false
+                let templateRaw: string | null = null
+                if (
+                    config.template &&
+                    (await Bun.file(join(cfg.vault, config.template)).exists())
+                ) {
+                    templateRaw = await readNote(cfg.vault, config.template)
+                }
+                const endUserWrite = userWrite(req, [path])
+                try {
+                    await writeNote(
+                        cfg.vault,
+                        path,
+                        dailyNoteContent(config, now, templateRaw),
+                    )
+                } finally {
+                    endUserWrite?.()
+                }
+                return true
+            })
+            if (!created) return ok({ path, created: false })
             await invalidate(path)
             return ok({ path, created: true })
         },
@@ -932,12 +943,20 @@ export function vaultMutatingRoutes(
                 }
                 // Refuse to write to a path that doesn't exist — silently creating notes
                 // (which readNoteOrEmpty + writeNote would do) hides mistakes from callers.
-                const raw = await readNoteOrNull(cfg.vault, path)
-                if (raw === null) {
+                // Read and written under the note's hold, so a jot appended meanwhile is kept.
+                const found = await holdNote(cfg.vault, path, async () => {
+                    const raw = await readNoteOrNull(cfg.vault, path)
+                    if (raw === null) return false
+                    await writeNote(
+                        cfg.vault,
+                        path,
+                        setBaseConfigKey(path, raw, key, value),
+                    )
+                    return true
+                })
+                if (!found) {
                     return error('note not found', 404)
                 }
-                const next = setBaseConfigKey(path, raw, key, value)
-                await writeNote(cfg.vault, path, next)
                 // A file's `visibility:` edit re-gates open chats — but ONLY that key: /set-property is
                 // also the Bases kanban drag-drop path, so invalidating on every property write would
                 // needlessly respawn every chat on each kanban move.
@@ -954,12 +973,19 @@ export function vaultMutatingRoutes(
                     path: string
                     key: string
                 }
-                const raw = await readNoteOrNull(cfg.vault, path)
-                if (raw === null) {
+                const found = await holdNote(cfg.vault, path, async () => {
+                    const raw = await readNoteOrNull(cfg.vault, path)
+                    if (raw === null) return false
+                    await writeNote(
+                        cfg.vault,
+                        path,
+                        deleteBaseConfigKey(path, raw, key),
+                    )
+                    return true
+                })
+                if (!found) {
                     return error('note not found', 404)
                 }
-                const next = deleteBaseConfigKey(path, raw, key)
-                await writeNote(cfg.vault, path, next)
                 if (key === 'visibility') invalidateChatVisibility() // clearing visibility re-gates open chats
                 return ok()
             },
@@ -987,15 +1013,17 @@ export function vaultMutatingRoutes(
                 }
                 const skipped: string[] = []
                 for (const [path, ops] of byPath) {
-                    const raw = await readNoteOrNull(cfg.vault, path)
-                    if (raw === null) {
-                        skipped.push(path) // a note that vanished: reported, not fatal to the batch
-                        continue
-                    }
-                    let next = raw
-                    for (const op of ops)
-                        next = setBaseConfigKey(path, next, op.key, op.value)
-                    await writeNote(cfg.vault, path, next)
+                    // Each note is read and written under its own hold, one after the other.
+                    const found = await holdNote(cfg.vault, path, async () => {
+                        const raw = await readNoteOrNull(cfg.vault, path)
+                        if (raw === null) return false
+                        let next = raw
+                        for (const op of ops)
+                            next = setBaseConfigKey(path, next, op.key, op.value)
+                        await writeNote(cfg.vault, path, next)
+                        return true
+                    })
+                    if (!found) skipped.push(path) // a note that vanished: reported, not fatal to the batch
                 }
                 return ok({ skipped })
             },
@@ -1081,10 +1109,19 @@ export function vaultMutatingRoutes(
                 // PERSISTED. A corrupt .settings leaves the map untouched and returns false; optimistically
                 // patching ctx.appConfig then would show a "hidden" badge (and imply enforcement) for a state
                 // that was never written. Normalize the key to match setFolderVisibility's own write.
+                const folderKey = (p: string) => p.replace(/\/+$/, '').replace(/\/{2,}/g, '/')
+                const key = folderKey(path)
+                // A rule written as `Private` names `private/` on a disk that opens one as the other,
+                // so setting or clearing the folder replaces it too.
+                const fold = nameFoldFor(cfg.vault)
+                const current =
+                    (ctx.appConfig.folderVisibility as Record<string, Visibility> | undefined) ?? {}
+                const sameFolder = Object.keys(current).filter(k => k !== key && fold(folderKey(k)) === fold(key))
                 const persisted = await setFolderVisibility(
                     cfg.vault,
                     path,
                     visibility ?? null,
+                    fold,
                 )
                 if (!persisted) {
                     return error(
@@ -1095,7 +1132,6 @@ export function vaultMutatingRoutes(
                 // A folder-visibility change re-gates every open chat: flag live sessions so their next
                 // turn respawns query() with a fresh deny list (managedSettings/sandbox are spawn-fixed).
                 invalidateChatVisibility()
-                const key = path.replace(/\/+$/, '').replace(/\/{2,}/g, '/')
                 // Same synchronous ctx.appConfig patch as /folder-icon: GET /tree overlays visibility
                 // from the cached ctx.appConfig, and the watcher-driven loadAppConfig refresh lands a
                 // debounce (~250ms) AFTER this mutation's SSE — patch in-memory so the client's
@@ -1104,6 +1140,7 @@ export function vaultMutatingRoutes(
                     ...((ctx.appConfig.folderVisibility as
                         Record<string, Visibility> | undefined) ?? {}),
                 }
+                for (const k of sameFolder) delete visibilities[k]
                 if (visibility) visibilities[key] = visibility
                 else delete visibilities[key]
                 ctx.appConfig = {

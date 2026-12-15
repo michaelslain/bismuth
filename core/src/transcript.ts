@@ -7,6 +7,7 @@
 // fileAccess so this file loads on the iPad's in-process core too.
 import { mutateFrontmatter, setFrontmatterKey, FRONTMATTER_REGEX } from './frontmatter'
 import { getFileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
 import { addMarks, markQuotesIn, markQuotesOnPage } from './bookMarks'
 import { checkKey, liveChecks } from './transcriptChecks'
 import { BASE_EXT, isBasePath } from './bases/baseFile'
@@ -223,15 +224,18 @@ export async function writeTranscript(
     opts: { book?: string; now?: Date; mark?: (paths: string[]) => void } = {},
 ): Promise<string> {
     const files = await getFileAccess()
-    const current = await files.readNote(root, rel).catch(e => {
-        if ((e as { code?: string })?.code === 'ENOENT') return ''
-        throw e
+    // Read and written under the note's hold, so a jot appended meanwhile is kept.
+    return holdNote(root, rel, async () => {
+        const current = await files.readNote(root, rel).catch(e => {
+            if ((e as { code?: string })?.code === 'ENOENT') return ''
+            throw e
+        })
+        let md = mergeTranscript(current, pages, engine, kind, opts.now)
+        if (opts.book) md = addBook(md, opts.book)
+        opts.mark?.([rel])
+        await files.writeNote(root, rel, md)
+        return md
     })
-    let md = mergeTranscript(current, pages, engine, kind, opts.now)
-    if (opts.book) md = addBook(md, opts.book)
-    opts.mark?.([rel])
-    await files.writeNote(root, rel, md)
-    return md
 }
 
 /** One page's text set by hand: replaces (or adds) that page in the block and keeps the other pages
@@ -260,14 +264,16 @@ export async function writeTranscriptPage(
     opts: { mark?: (paths: string[]) => void } = {},
 ): Promise<void> {
     const files = await getFileAccess()
-    const current = await files.readNote(root, rel).catch(e => {
-        if ((e as { code?: string })?.code === 'ENOENT') return ''
-        throw e
+    await holdNote(root, rel, async () => {
+        const current = await files.readNote(root, rel).catch(e => {
+            if ((e as { code?: string })?.code === 'ENOENT') return ''
+            throw e
+        })
+        const next = setTranscriptPage(current, page, text, kind)
+        if (next === current) return
+        opts.mark?.([rel])
+        await files.writeNote(root, rel, next)
     })
-    const next = setTranscriptPage(current, page, text, kind)
-    if (next === current) return
-    opts.mark?.([rel])
-    await files.writeNote(root, rel, next)
 }
 
 /** The companion's transcript after the pdf's pages were rewritten. `sources[i]` is the 0-based old
@@ -309,14 +315,16 @@ export async function writeApprovedCheck(
     opts: { mark?: (paths: string[]) => void } = {},
 ): Promise<TranscriptCheck[]> {
     const files = await getFileAccess()
-    const current = await files.readNote(root, rel).catch(e => {
-        if ((e as { code?: string })?.code === 'ENOENT') return ''
-        throw e
+    return holdNote(root, rel, async () => {
+        const current = await files.readNote(root, rel).catch(e => {
+            if ((e as { code?: string })?.code === 'ENOENT') return ''
+            throw e
+        })
+        const next = approveCheck(current, page, line, kind)
+        if (next !== current) {
+            opts.mark?.([rel])
+            await files.writeNote(root, rel, next)
+        }
+        return readTranscript(next).find(p => p.page === page)?.checks ?? []
     })
-    const next = approveCheck(current, page, line, kind)
-    if (next !== current) {
-        opts.mark?.([rel])
-        await files.writeNote(root, rel, next)
-    }
-    return readTranscript(next).find(p => p.page === page)?.checks ?? []
 }

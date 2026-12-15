@@ -13,6 +13,7 @@ import { FRONTMATTER_REGEX, mutateFrontmatter, parseFrontmatterData } from './fr
 import { companionPathFor, extOfPath, isImagePath } from './fileKinds'
 import { readDescribeImagesSync, readEmbeddingsEnabledSync } from './embeddingsSetting'
 import { resolveInVault, walkDir, writeNote } from './files'
+import { holdNote } from './noteWriteLock'
 import { findDeniedEntry, resolveDenyPlan } from './visibility'
 
 export type DescribeResult = {
@@ -203,28 +204,31 @@ async function describeWith(
     if (!description)
         throw new AppError('INTERNAL_ERROR', 'Claude returned an empty description', 500)
 
-    // Re-read right before writing: the note may have changed while Claude worked.
-    const fresh = readCompanion(vault, companion)
-    const next = mutateFrontmatter(fresh, (doc, data) => {
-        for (const [k, v] of [['description', description], ['describedHash', hash]] as const) {
-            if (doc.set) doc.set(k, v)
-            else data[k] = v
-        }
-        return { keep: true, result: '' }
-    })
     const marks = imageDescribeDeps.marks
-    marks?.mark([companion])
-    // In the server this is the app's own write, never a daemon run's. In the CLI (no marks) the
-    // caller may be that run, and the description is then its change.
-    const endWrite = marks ? beginUserWrite(vault, [companion]) : undefined
-    try {
-        await writeNote(vault, companion, next)
-    } catch (e) {
-        marks?.unmark([companion])
-        throw e
-    } finally {
-        endWrite?.()
-    }
+    // The companion is re-read and written under its hold, so what it gained meanwhile is kept.
+    await holdNote(vault, companion, async () => {
+        // Re-read right before writing: the note may have changed while Claude worked.
+        const fresh = readCompanion(vault, companion)
+        const next = mutateFrontmatter(fresh, (doc, data) => {
+            for (const [k, v] of [['description', description], ['describedHash', hash]] as const) {
+                if (doc.set) doc.set(k, v)
+                else data[k] = v
+            }
+            return { keep: true, result: '' }
+        })
+        marks?.mark([companion])
+        // In the server this is the app's own write, never a daemon run's. In the CLI (no marks) the
+        // caller may be that run, and the description is then its change.
+        const endWrite = marks ? beginUserWrite(vault, [companion]) : undefined
+        try {
+            await writeNote(vault, companion, next)
+        } catch (e) {
+            marks?.unmark([companion])
+            throw e
+        } finally {
+            endWrite?.()
+        }
+    })
     marks?.rearm([companion])
     await imageDescribeDeps.written?.([companion])
     return { path, companion, description }

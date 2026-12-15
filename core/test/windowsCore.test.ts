@@ -6,7 +6,15 @@ import { test, expect, describe } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import { toPosix, samePathText, isUnderPath } from '../src/posixPath'
-import { isDeniedPath, normalizeForCompare, osSandboxAvailable, noSandboxRefusalMessage, type DenyEntry } from '../src/visibility'
+import {
+    buildDenyPaths,
+    isDeniedPath,
+    noSandboxRefusal,
+    noSandboxRefusalMessage,
+    normalizeForCompare,
+    osSandboxAvailable,
+    type DenyEntry,
+} from '../src/visibility'
 import { renameWithRetry, renameWithRetrySync } from '../src/atomicWrite'
 import { readDeniedPath } from '../src/readDenied'
 import { normalizeVaultRel, isOwnerWriteArea } from '../src/writeGate'
@@ -181,6 +189,43 @@ describe('chat with hidden notes and no OS sandbox', () => {
 
     test('the refusal text counts notes and chats, never names them', () => {
         expect(noSandboxRefusalMessage(2, 1)).toContain('2 notes and 1 chat')
+    })
+
+    test('a hidden folder with nothing in it blocks the chat on Windows and says a hidden folder does, not 0 notes', async () => {
+        const root = tempDir('win-empty-')
+        mkdirSync(join(root, 'Private'))
+        writeFileSync(join(root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        const entries = await buildDenyPaths(root, 'chat')
+        const message = noSandboxRefusal(entries, 'win32')
+        if (message === null) throw new Error('expected a refusal')
+        expect(message).toContain('hidden folder')
+        expect(message).not.toContain('0 notes')
+        expect(message).not.toContain('Private')
+        expect(noSandboxRefusal(entries, 'darwin')).toBeNull()
+        expect(noSandboxRefusalMessage(0)).toContain('hidden folder')
+    })
+
+    test('the chat gate refuses a hidden folder with nothing in it on Windows, with the same words', async () => {
+        const root = tempDir('win-gate-empty-')
+        mkdirSync(join(root, 'Private'))
+        writeFileSync(join(root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        const verdict = await resolveVisibilityGate('claude', 'chat', root, 'win32')
+        expect(verdict.allowed).toBe(false)
+        if (verdict.allowed) return
+        expect(verdict.message).toContain('hidden folder')
+        expect(verdict.message).not.toContain('0 notes')
+        expect((await resolveVisibilityGate('claude', 'chat', root, 'darwin')).allowed).toBe(true)
+    })
+
+    test('a vault that hides nothing is not refused on Windows', async () => {
+        const root = tempDir('win-open-')
+        writeFileSync(join(root, 'a.md'), 'ordinary\n')
+        expect(noSandboxRefusal(await buildDenyPaths(root, 'chat'), 'win32')).toBeNull()
+    })
+
+    test('hidden notes are counted in the refusal on Windows', async () => {
+        const root = vault()
+        expect(noSandboxRefusal(await buildDenyPaths(root, 'chat'), 'win32')).toContain('1 note off-limits')
     })
 })
 

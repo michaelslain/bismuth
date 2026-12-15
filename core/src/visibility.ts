@@ -126,6 +126,16 @@ export function resolveFolderVisibility(
     return nearestRule(ancestorFolders(path, true), folderVisibility, fold) ?? 'all'
 }
 
+/** The rule written for the folder `path` itself, or undefined when none is. With a `fold`, a key matches
+ *  when the disk reads its name as the folder's. */
+export function ownFolderRule(
+    path: string,
+    folderVisibility: Record<string, Visibility>,
+    fold?: NameFold,
+): Visibility | undefined {
+    return nearestRule([path], folderVisibility, fold)
+}
+
 /** Chat may read anything except explicitly hidden notes (chat-only files ARE visible
  *  to chat — that's the tier's whole point). */
 export function isVisibleToChat(v: Visibility): boolean {
@@ -654,14 +664,18 @@ export function visibilityRefusalMessage(
     chatCount = 0,
 ): string {
     const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`)
+    const counted = restrictedCount > 0 || chatCount > 0
     const notes = [
-        ...(restrictedCount || !chatCount ? [plural(restrictedCount, 'note')] : []),
+        ...(restrictedCount ? [plural(restrictedCount, 'note')] : []),
         ...(chatCount ? [plural(chatCount, 'chat')] : []),
     ].join(' and ')
+    const hides = counted
+        ? `marks ${notes} off-limits to AI sessions`
+        : 'has a hidden folder that AI sessions may not read'
     return (
-        `This vault marks ${notes} off-limits to AI sessions, and Bismuth cannot yet keep ${backendLabel} ` +
+        `This vault ${hides}, and Bismuth cannot yet keep ${backendLabel} ` +
         `away from single files. Rather than run unprotected, this chat won't start: pick another agent ` +
-        `(Claude Code is one), or unhide them.`
+        `(Claude Code is one), or unhide ${counted ? 'them' : 'it'}.`
     )
 }
 
@@ -674,17 +688,35 @@ export function osSandboxAvailable(platform: NodeJS.Platform = process.platform)
 }
 
 /** Pure: the `visibility-refused` body for a platform with no OS sandbox. Counts only, like
- *  {@link visibilityRefusalMessage}: a message must never name a hidden note. */
+ *  {@link visibilityRefusalMessage}: a message must never name a hidden note. With no note and no chat
+ *  to count, what is hidden is a folder that holds nothing yet, and the message says so. */
 export function noSandboxRefusalMessage(restrictedCount: number, chatCount = 0): string {
     const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`)
-    const notes = [
-        ...(restrictedCount || !chatCount ? [plural(restrictedCount, 'note')] : []),
-        ...(chatCount ? [plural(chatCount, 'chat')] : []),
-    ].join(' and ')
+    const counted = restrictedCount > 0 || chatCount > 0
+    const hides = counted
+        ? `marks ${[
+              ...(restrictedCount ? [plural(restrictedCount, 'note')] : []),
+              ...(chatCount ? [plural(chatCount, 'chat')] : []),
+          ].join(' and ')} off-limits to AI sessions`
+        : 'has a hidden folder that AI sessions may not read'
+    const them = counted ? 'them' : 'it'
     return (
-        `This vault marks ${notes} off-limits to AI sessions, and Windows has no OS sandbox to keep an ` +
-        `AI session's shell away from them. Rather than run unprotected, this chat won't start — unhide ` +
-        `them, or open the vault on macOS or Linux.`
+        `This vault ${hides}, and Windows has no OS sandbox to keep an ` +
+        `AI session's shell away from ${them}. Rather than run unprotected, this chat won't start — unhide ` +
+        `${them}, or open the vault on macOS or Linux.`
+    )
+}
+
+/** The refusal for a chat whose deny list `entries` hides something on a platform with no OS sandbox, or
+ *  null when the chat may start. */
+export function noSandboxRefusal(
+    entries: DenyEntry[],
+    platform: NodeJS.Platform = process.platform,
+): string | null {
+    if (osSandboxAvailable(platform) || !hidesAnything(entries)) return null
+    return noSandboxRefusalMessage(
+        entries.filter(isNoteEntry).length,
+        entries.filter(e => e.kind === 'chat' && e.abs.endsWith('.jsonl')).length,
     )
 }
 

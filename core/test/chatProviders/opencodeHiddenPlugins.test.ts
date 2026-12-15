@@ -12,7 +12,8 @@ import { whichBinary } from '../../src/claudeWhich'
 import * as oc from '../../src/chatProviders/opencode/opencode'
 import { listOpencodeChats, searchOpencodeChats } from '../../src/chatProviders/opencode/opencodeHistory'
 import { listProviders } from '../../src/chatProviders/opencode/opencodeProviders'
-import { runningOpencodeServerPids, stopAllOpencodeServers } from '../../src/chatProviders/opencode/opencodeServer'
+import { runningOpencodeServerPids } from '../../src/chatProviders/opencode/opencodeServer'
+import { stopOpencodeServersByPid } from './opencodeServerPids'
 import type { OpencodeV2Client } from '../../src/chatProviders/opencode/opencodeV2Client'
 import { pidAlive } from '../support/acpFakeAgentProcess'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
@@ -43,9 +44,9 @@ describeOrSkip('opencode plugins and a vault that hides files', () => {
     const saved: Record<string, string | undefined> = {}
     const seen: number[] = []
 
-    afterAll(() => {
+    afterAll(async () => {
         oc.resetOpencode()
-        stopAllOpencodeServers()
+        await stopOpencodeServersByPid()
     })
 
     test('no route that names the vault runs its plugin outside the confinement; an open vault still runs it', async () => {
@@ -94,7 +95,7 @@ describeOrSkip('opencode plugins and a vault that hides files', () => {
         // The hidden vault, on fresh servers, with the user plugin now copying the hidden note: every
         // route that names it. A leak is named by the route that caused it.
         oc.resetOpencode()
-        stopAllOpencodeServers()
+        seen.push(...(await stopOpencodeServersByPid()))
         writeFileSync(userPlugin, copyPlugin([[join(locked, 'secret.md'), join(locked, 'leak-user.md')]]))
         const leaks: string[] = []
         const probe = async (label: string, run: () => Promise<unknown>) => {
@@ -134,7 +135,7 @@ describeOrSkip('opencode plugins and a vault that hides files', () => {
 
         // Everything started here stops, by pid.
         oc.resetOpencode()
-        stopAllOpencodeServers()
+        seen.push(...(await stopOpencodeServersByPid()))
         const until = Date.now() + 8000
         while (seen.some(p => pidAlive(p)) && Date.now() < until) await Bun.sleep(100)
         expect(seen.filter(p => pidAlive(p))).toEqual([])

@@ -176,7 +176,7 @@ The mechanism behind each value is described under [Per-backend/per-channel enfo
 
 ## Can I use hidden notes on Windows?
 
-No chat starts on Windows in a vault that hides a note or a chat from it, with any backend. Windows has no OS sandbox to keep an AI session's shell away from the hidden files, and the permission rules alone stop only the file tools, so Bismuth refuses instead of running unprotected. The chat shows a `visibility-refused` message that gives only a count: unhide them, or open the vault on macOS or Linux.
+No chat starts on Windows in a vault that hides a note, a folder or a chat from it, with any backend; a hidden folder with nothing in it yet counts too. Windows has no OS sandbox to keep an AI session's shell away from the hidden files, and the permission rules alone stop only the file tools, so Bismuth refuses instead of running unprotected. The chat shows a `visibility-refused` message that gives only a count, or says a hidden folder blocks the chat when there is nothing in it to count: unhide them, or open the vault on macOS or Linux.
 A vault with no hidden note, or only `chat-only` ones, chats as usual, because `chat-only` notes are visible to chat. The daemon is not available on Windows ([Daemon setup](../daemon/setup.md)).
 
 On Windows a hidden note stays hidden from the HTTP API under every spelling Windows accepts for it: either slash, any case, a `C:\…` or `\\?\` form, a `name::$DATA` stream suffix, trailing dots and spaces, and an 8.3 short name such as `PRIVAT~1`.
@@ -406,7 +406,7 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
 - Case, Unicode and `..` spellings.
   `isDeniedPath` compares paths after resolving `.` and `..`, collapsing slashes, normalising Unicode to NFC and case-folding.
   It also matches anything under a restricted entry.
-  A `folderVisibility` key is matched to a folder the way the vault's disk matches names: Unicode forms are one name, and case is ignored when a probe of the vault's disk shows it ignores case (`nameFoldFor` in `core/src/diskNames.ts`). `folderRestricted`, the check behind an agent's write into a folder, also resolves a link on the way to the folder it leads to. The Seatbelt profile matches a folder on a case-insensitive disk in any case and Unicode form.
+  A `folderVisibility` key is matched to a folder the way the vault's disk matches names: Unicode forms are one name, and case is ignored when a probe of the vault's disk shows it ignores case (`nameFoldFor` in `core/src/diskNames.ts`). `folderRestricted`, the check behind an agent's write into a folder, also resolves a link on the way to the folder it leads to. The Seatbelt profile matches a folder on a case-insensitive disk in any case and Unicode form. The sidebar badge and the daemon's memory match a key the same way, and setting or clearing a folder's level removes a key that names it in another spelling, so a folder holds one rule.
   A raw string comparison is never used for a live check.
   On Windows `normalizeForCompare` also folds `\` to `/`, drops a drive letter or `\\?\` prefix to a rooted key, resolves `.` and `..` on the segments as written, and then strips a `:stream` suffix and trailing dots and spaces from each segment (`winSegment`), dropping a segment that is left empty.
   An 8.3 short name cannot be expanded from a string, so `findDeniedEntry` refuses a name of that shape that could stand for a hidden path at the same depth, and `readDeniedPath` (`core/src/readDenied.ts`) also checks a read as the file system resolves it.

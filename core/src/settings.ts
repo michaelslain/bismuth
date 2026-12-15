@@ -24,6 +24,7 @@ import {
     isSeq,
 } from 'yaml'
 import { normalizeFolderKey } from './folderVisibility'
+import { nameFoldFor } from './diskNames'
 import { readNote, writeNote } from './files'
 import { migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
@@ -973,7 +974,9 @@ async function mutateSettingsStringMap(
 async function mutateSettingsStringMapMany(
     vault: string,
     mapKey: string,
-    changes: readonly (readonly [string, string | undefined])[],
+    changes:
+        | readonly (readonly [string, string | undefined])[]
+        | ((keys: string[]) => readonly (readonly [string, string | undefined])[]),
 ): Promise<boolean> {
     return withSettingsMutex(vault, async () => {
         await initializeSettings(vault) // no-op if present; guarantees a file to edit
@@ -993,7 +996,8 @@ async function mutateSettingsStringMapMany(
             map = new YAMLMap()
             doc.setIn([mapKey], map)
         }
-        for (const [entryKey, nextValue] of changes) {
+        const keys = (map as YAMLMap).items.map(it => String(isScalar(it.key) ? it.key.value : it.key))
+        for (const [entryKey, nextValue] of typeof changes === 'function' ? changes(keys) : changes) {
             if (nextValue !== undefined) (map as YAMLMap).set(entryKey, nextValue)
             else (map as YAMLMap).delete(entryKey)
         }
@@ -1041,20 +1045,21 @@ export async function setFolderVisibility(
     vault: string,
     path: string,
     visibility: 'chat-only' | 'hidden' | null | undefined,
+    fold: (name: string) => string = nameFoldFor(vault),
 ): Promise<boolean> {
     // Normalize the key so a trailing-slash path (shell/CLI tab-completion) actually enforces.
     const key = normalizeFolderKey(path)
     // Returns whether the change PERSISTED — a corrupt .settings is left untouched and returns
     // false, so the caller (POST /folder-visibility) can refuse instead of optimistically claiming
     // a "hidden" state that was never written (a false badge/enforcement desync).
-    return mutateSettingsStringMap(
-        vault,
-        'folderVisibility',
-        key,
-        visibility === 'chat-only' || visibility === 'hidden'
-            ? visibility
-            : undefined,
-    )
+    // Under the disk's name fold, rules naming the same folder in another spelling (case, Unicode
+    // form, a trailing slash) go in the same write, so the folder is left with one rule, or none.
+    return mutateSettingsStringMapMany(vault, 'folderVisibility', keys => [
+        ...keys
+            .filter(k => k !== key && fold(normalizeFolderKey(k)) === fold(key))
+            .map(k => [k, undefined] as const),
+        [key, visibility === 'chat-only' || visibility === 'hidden' ? visibility : undefined],
+    ])
 }
 
 /**

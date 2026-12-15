@@ -75,6 +75,20 @@ describe('resolveVisibilityGate', () => {
         }
     })
 
+    test('a hidden folder with nothing in it refuses a backend that cannot enforce, and says so', async () => {
+        const root = tempDir('vis-gate-empty-')
+        mkdirSync(join(root, 'Private'), { recursive: true })
+        writeFileSync(join(root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        const v = await resolveVisibilityGate('openclaw', 'chat', root, 'darwin')
+        expect(v.allowed).toBe(false)
+        if (!v.allowed) {
+            expect(v.message).toContain('a hidden folder')
+            expect(v.message).not.toContain('0 notes')
+            expect(v.message).not.toContain('Private')
+        }
+        expect((await resolveVisibilityGate('claude', 'chat', root, 'darwin')).allowed).toBe(true)
+    })
+
     test('every non-enforcing backend is refused', async () => {
         const root = vaultWithHidden()
         for (const id of ['openclaw', 'claude-code-acp', 'codex-acp']) {

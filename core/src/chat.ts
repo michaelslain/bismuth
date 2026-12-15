@@ -15,11 +15,8 @@ import {
 import { eraseClaudeSession } from './chatProviders/privateErase'
 import {
     buildDenyPaths,
-    isNoteEntry,
-    noSandboxRefusalMessage,
-    osSandboxAvailable,
+    noSandboxRefusal,
     type DenyEntry,
-    hidesAnything,
 } from './visibility'
 import { readDaemonSessionIds } from './daemon'
 import {
@@ -423,15 +420,13 @@ async function createSession(
     }
     // No OS sandbox on this platform (Windows): hidden notes could not be kept from the session's
     // shell, so refuse the chat rather than run unprotected.
-    if (hidesAnything(denyEntries) && !osSandboxAvailable()) {
+    const noSandbox = noSandboxRefusal(denyEntries)
+    if (noSandbox !== null) {
         sink({
             type: 'error',
             code: 'visibility-refused',
             binary: 'claude',
-            message: noSandboxRefusalMessage(
-                denyEntries.filter(isNoteEntry).length,
-                denyEntries.filter(e => e.kind === 'chat' && e.abs.endsWith('.jsonl')).length,
-            ),
+            message: noSandbox,
         })
         return null
     }

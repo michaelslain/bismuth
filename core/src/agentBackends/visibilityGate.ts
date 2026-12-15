@@ -17,6 +17,7 @@ import {
     visibilityRefusalMessage,
     noSandboxRefusalMessage,
     osSandboxAvailable,
+    unseenForms,
     type VisibilityChannel,
 } from '../visibility'
 import { BACKENDS, isBackendId, type BackendDescriptor } from './catalog'
@@ -81,7 +82,10 @@ export async function resolveVisibilityGate(
         }
     }
     const restricted = plan.entries.filter(e => e.kind !== 'runs')
-    if (restricted.length === 0) return { allowed: true }
+    // A hidden folder with nothing in it yet still has to keep what lands there hidden, so it gates
+    // the chat like a hidden note does.
+    if (restricted.length === 0 && unseenForms(plan.entries).length === 0)
+        return { allowed: true }
     // A chat's entry can be a session file and its subagent folder; count chats by session file.
     const chats = restricted.filter(
         e => e.kind === 'chat' && e.abs.endsWith('.jsonl'),

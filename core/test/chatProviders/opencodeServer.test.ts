@@ -154,7 +154,8 @@ import { join } from 'node:path'
 import {
     ensureOpencodeServer,
     OPENCODE_STREAM_CLOSED,
-    reapIdleConfinedServers,
+    opencodeSlotKey,
+    reapIdleServers,
     registerOpencodeServerListener,
     runningOpencodeServerPids,
 } from '../../src/chatProviders/opencode/opencodeServer'
@@ -310,22 +311,46 @@ describe('confined slots', () => {
         }
     })
 
-    test('an idle confined server is stopped, one with a turn is kept, open is never reaped', async () => {
+    test('an idle confined server is stopped, one with a turn is kept', async () => {
         const busy = await ensureOpencodeServer(fakeBin, undefined, 'default', hidden('k-busy'))
         const idle = await ensureOpencodeServer(fakeBin, undefined, 'default', hidden('k-idle'))
-        const open = await ensureOpencodeServer(fakeBin, undefined, 'default')
-        const [busyPid, idlePid, openPid] = await Promise.all(
-            [busy, idle, open].map(async h => (await whoami(h!.url)).pid),
+        const [busyPid, idlePid] = await Promise.all(
+            [busy, idle].map(async h => (await whoami(h!.url)).pid),
         )
         const un = registerOpencodeServerListener('ses_busy', () => {}, 'default', 'k-busy')
         try {
-            expect(reapIdleConfinedServers(Date.now() + 1, 1_000_000)).toBe(0)
-            expect(reapIdleConfinedServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(1)
+            expect(reapIdleServers(Date.now() + 1, 1_000_000)).toBe(0)
+            expect(reapIdleServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(1)
             expect(await gone(idlePid)).toBe(true)
             expect(alive(busyPid)).toBe(true)
-            expect(alive(openPid)).toBe(true)
             const back = await ensureOpencodeServer(fakeBin, undefined, 'default', hidden('k-idle'))
             expect((await whoami(back!.url)).pid).not.toBe(idlePid)
+        } finally {
+            un()
+        }
+    })
+
+    test('an idle open server of a vault is stopped, one with a turn is kept, and each restarts on the next call', async () => {
+        const vaultA = '/made-up/reap-vault-a'
+        const vaultB = '/made-up/reap-vault-b'
+        const open = { kind: 'open' } as const
+        const a = await ensureOpencodeServer(fakeBin, undefined, 'default', open, undefined, vaultA)
+        const b = await ensureOpencodeServer(fakeBin, undefined, 'default', open, undefined, vaultB)
+        const bare = await ensureOpencodeServer(fakeBin, cfg('bare-reap'), 'compact')
+        const [aPid, bPid, barePid] = await Promise.all(
+            [a, b, bare].map(async h => (await whoami(h!.url)).pid),
+        )
+        const un = registerOpencodeServerListener('ses_open_busy', () => {}, 'default', opencodeSlotKey(open, vaultB))
+        try {
+            expect(reapIdleServers(Date.now() + 1, 1_000_000)).toBe(0)
+            expect(reapIdleServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(2)
+            expect(await gone(aPid)).toBe(true)
+            expect(await gone(barePid)).toBe(true)
+            expect(alive(bPid)).toBe(true)
+            const back = await ensureOpencodeServer(fakeBin, undefined, 'default', open, undefined, vaultA)
+            expect((await whoami(back!.url)).pid).not.toBe(aPid)
+            const backBare = await ensureOpencodeServer(fakeBin, cfg('bare-reap'), 'compact')
+            expect((await whoami(backBare!.url)).pid).not.toBe(barePid)
         } finally {
             un()
         }
@@ -364,12 +389,12 @@ describe('a new confined server starts with the caller seed', () => {
     test('after an idle reap a turn call (no local) starts the new server with the seed', async () => {
         const first = await ensureOpencodeServer(fakeBin, SEED, 'default', hidden('k-seed-reap'))
         const firstPid = (await whoami(first!.url)).pid
-        expect(reapIdleConfinedServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(1)
+        expect(reapIdleServers(Date.now() + 1_000_000, 1_000)).toBeGreaterThanOrEqual(1)
         expect(await gone(firstPid)).toBe(true)
         // Control: without the seed the new server is bare, the defect.
         const bare = await ensureOpencodeServer(fakeBin, undefined, 'default', hidden('k-seed-reap'))
         expect((await whoami(bare!.url)).config).toBeNull()
-        reapIdleConfinedServers(Date.now() + 1_000_000, 1_000)
+        reapIdleServers(Date.now() + 1_000_000, 1_000)
         const back = await ensureOpencodeServer(fakeBin, undefined, 'default', hidden('k-seed-reap'), SEED)
         const seen = await whoami(back!.url)
         expect(seen.pid).not.toBe(firstPid)
@@ -404,6 +429,25 @@ exit 1
         chmodSync(bin, 0o755)
         return bin
     }
+
+    test('an open one is remembered as failed, and the reaper keeps that memory', async () => {
+        const bin = brokenBin('opencode')
+        const log = logged()
+        const vault = '/made-up/broken-open-vault'
+        const open = { kind: 'open' } as const
+        try {
+            expect(await ensureOpencodeServer(bin, undefined, 'default', open, undefined, vault)).toBeNull()
+            const until = Date.now() + 3000
+            while (!log.lines().length && Date.now() < until) await Bun.sleep(25)
+            expect(log.lines().length).toBe(1)
+            reapIdleServers(Date.now() + 1_000_000, 1_000)
+            // Not tried again: a working binary is not started for the remembered failure.
+            expect(await ensureOpencodeServer(fakeBin, undefined, 'default', open, undefined, vault)).toBeNull()
+        } finally {
+            log.stop()
+            stopAllOpencodeServers()
+        }
+    })
 
     test('leaves its reason in the log, and a confined one is tried again', async () => {
         const bin = brokenBin('opencode')

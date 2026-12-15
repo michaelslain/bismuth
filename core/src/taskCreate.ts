@@ -8,6 +8,7 @@
 // brand-new `/General Tasks.md` at the root — which then failed the base's own
 // `file.inFolder("tasks")` filter, so the task was written, invisible, and unfindable.
 import { readNote, writeNote, listMarkdown, fileExists } from './files'
+import { holdNote } from './noteWriteLock'
 import { pickByBase } from './linkTarget'
 import { createError } from './error'
 
@@ -53,8 +54,11 @@ export async function appendTaskLine(
         rel.endsWith('.md') ? rel.slice(0, -3) : rel,
     )
     const path = resolveTaskFilePath(ref, noteIds)
-    const text = fileExists(root, path) ? await readNote(root, path) : ''
-    const sep = text.length === 0 || text.endsWith('\n') ? '' : '\n'
-    await writeNote(root, path, `${text}${sep}- [ ] ${body}\n`)
+    // Read and written under the note's hold, so a jot appended meanwhile is kept.
+    await holdNote(root, path, async () => {
+        const text = fileExists(root, path) ? await readNote(root, path) : ''
+        const sep = text.length === 0 || text.endsWith('\n') ? '' : '\n'
+        await writeNote(root, path, `${text}${sep}- [ ] ${body}\n`)
+    })
     return path
 }

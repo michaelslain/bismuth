@@ -1,0 +1,203 @@
+import { afterAll, afterEach, describe, expect, test } from 'bun:test'
+import { mountEditor, removeDom, type EditorHarness } from './_editorHarness'
+
+afterAll(() => removeDom())
+
+/** The unsaved-text slots in `localStorage`, by their key. */
+function stashKeys(): string[] {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key?.startsWith('bismuth-pending-edit')) keys.push(key)
+    }
+    return keys
+}
+
+let h: EditorHarness | undefined
+afterEach(() => {
+    h?.dispose()
+    h = undefined
+    localStorage.clear()
+})
+
+describe('save', () => {
+    test('typing then the autosave writes the text', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        h.type(' world')
+        await h.until(() => h!.backend.files.get('a.md') === 'hello world', 'the write')
+        expect(h.backend.writes.at(-1)).toEqual({ path: 'a.md', contents: 'hello world', baseText: 'hello' })
+        await h.until(() => h!.saved() > 0, 'onSaved')
+    })
+
+    test('a disk change from outside reloads the buffer', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        h.backend.change('a.md', 'hello there')
+        await h.until(() => h!.text() === 'hello there', 'the reload')
+        expect(h.backend.writes).toEqual([])
+    })
+
+    test("the editor's own write echo does not reload it over what was typed since", async () => {
+        h = await mountEditor({
+            path: 'a.md',
+            files: { 'a.md': 'hello' },
+            initialText: 'hello',
+            editor: { autoSaveDelay: 150 },
+        })
+        h.type('A')
+        await h.until(() => h!.backend.files.get('a.md') === 'helloA', 'the first write')
+        h.type('B') // typed after the write, before the next autosave
+        const readsBefore = h.backend.reads.length
+        h.echo('a.md') // the watcher reports the first write
+        await h.settle()
+        expect(h.text()).toBe('helloAB')
+        expect(h.backend.reads.length).toBe(readsBefore) // the typed-since buffer is not read against disk
+        await h.until(() => h!.backend.files.get('a.md') === 'helloAB', 'the second write')
+        h.echo('a.md')
+        await h.settle()
+        expect(h.text()).toBe('helloAB')
+    })
+})
+
+describe('recovery', () => {
+    test('an autosave that fails says so and leaves the typing pending, then writes it once the disk takes it', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        h.backend.failWrites(new Error('disk full'))
+        h.type(' world')
+        await h.until(() => h!.toasts().some(t => t.includes("Couldn't save a.md")), 'the failure toast')
+        expect(h.backend.files.get('a.md')).toBe('hello')
+        h.backend.failWrites(null)
+        h.type('!') // the next autosave carries both
+        await h.until(() => h!.backend.files.get('a.md') === 'hello world!', 'the write')
+    })
+
+    test('typing from a save that failed is kept and written when the note opens again', async () => {
+        h = await mountEditor({
+            path: 'a.md',
+            files: { 'a.md': 'hello' },
+            initialText: 'hello',
+            editor: { autoSaveDelay: 60_000 },
+        })
+        h.backend.failWrites(new Error('disk full'))
+        h.type(' world')
+        h.hidePage() // the page hides: the buffer is stashed and written in place, and the write fails
+        await h.until(() => h!.toasts().some(t => t.includes("Couldn't save a.md")), 'the failure toast')
+        expect(h.backend.files.get('a.md')).toBe('hello')
+        expect(stashKeys()).toHaveLength(1)
+        h.dispose()
+
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        await h.until(() => h!.text() === 'hello world', 'the stash to be merged in')
+        await h.until(() => h!.backend.files.get('a.md') === 'hello world', 'the recovered text to be written')
+        await h.until(() => stashKeys().length === 0, 'the stash to be cleared')
+    })
+
+    test('a window that closes with typing pending stashes it and sends a keep-alive write', async () => {
+        h = await mountEditor({
+            path: 'a.md',
+            files: { 'a.md': 'hello' },
+            initialText: 'hello',
+            editor: { autoSaveDelay: 60_000 },
+        })
+        h.type(' world')
+        h.backend.hold() // the page is gone before any write finishes
+        h.windowEvent('beforeunload')
+        expect(h.backend.keepalives).toHaveLength(1)
+        expect(h.backend.keepalives[0]!.body).toEqual({ path: 'a.md', contents: 'hello world', baseText: 'hello' })
+        expect(stashKeys()).toHaveLength(1)
+        h.dispose()
+
+        // the keep-alive write never landed: the next open finds the stash
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        await h.until(() => h!.text() === 'hello world', 'the stash to be merged in')
+    })
+
+    test('a stash that the file already holds is dropped', async () => {
+        h = await mountEditor({
+            path: 'a.md',
+            files: { 'a.md': 'hello' },
+            initialText: 'hello',
+            editor: { autoSaveDelay: 60_000 },
+        })
+        h.type(' world')
+        h.backend.hold()
+        h.windowEvent('beforeunload')
+        h.dispose()
+
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello world' }, initialText: 'hello world' })
+        await h.until(() => stashKeys().length === 0, 'the stash to be dropped')
+        expect(h.text()).toBe('hello world')
+    })
+})
+
+describe('settings rebuild', () => {
+    const LEAVES = ['wrapSelection', 'lineWrapping', 'lineNumbers', 'livePreview', 'spellcheck', 'grammarCheck'] as const
+    for (const handed of [true, false]) {
+        for (const leaf of LEAVES) {
+            test(`${leaf} rebuilds the view, text ${handed ? 'handed in' : 'loaded by the editor'}`, async () => {
+                h = await mountEditor({
+                    path: 'a.md',
+                    files: { 'a.md': 'hello' },
+                    ...(handed ? { initialText: 'hello' } : {}),
+                })
+                await h.until(() => h!.text() === 'hello')
+                const before = h.view()
+                h.setEditorSetting(leaf, !h.editorSetting(leaf))
+                await h.until(() => h!.view() !== before, 'a rebuilt view')
+                expect(h.text()).toBe('hello')
+            })
+        }
+    }
+})
+
+describe('a write in flight', () => {
+    test('a late echo of an earlier write does not reload the buffer once a flush has asked for the next one', async () => {
+        const { flushEditorByPath } = await import('../editorRegistry')
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        h.type('A')
+        await h.until(() => h!.backend.files.get('a.md') === 'helloA', 'the first write')
+        const hold = h.backend.hold()
+        h.type('B')
+        await h.until(() => h!.backend.writing() > 0, 'the second write to start')
+        const flush = flushEditorByPath('a.md') // what a rename does first: asks for the buffer to be on disk
+        h.echo('a.md') // the watcher's notice of the first write arrives late
+        await h.settle()
+        expect(h.text()).toBe('helloAB')
+        hold.release()
+        await flush
+        await h.settle()
+        expect(h.text()).toBe('helloAB')
+        expect(h.backend.files.get('a.md')).toBe('helloAB')
+    })
+
+    test('a change that arrives during an autosave is looked at once the write lands', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        await h.settle()
+        const hold = h.backend.hold()
+        h.type('A')
+        await h.until(() => h!.backend.writing() > 0, 'the write to start')
+        const readsBefore = h.backend.reads.length
+        h.echo('a.md')
+        await h.settle()
+        expect(h.backend.reads.length).toBe(readsBefore) // the echo's read waits
+        hold.release()
+        await h.until(() => h!.backend.reads.length > readsBefore, 'the held change to be read')
+        expect(h.text()).toBe('helloA')
+    })
+
+    test('a note that changes path keeps the guard until the write lands', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello', 'b.md': 'hello' }, initialText: 'hello' })
+        await h.settle()
+        const hold = h.backend.hold()
+        h.type('A')
+        await h.until(() => h!.backend.writing() > 0, 'the write to start')
+        h.setPath('b.md') // the tab follows a rename while the write is out
+        await h.settle()
+        const readsBefore = h.backend.reads.filter(p => p === 'b.md').length
+        h.echo('a.md', 'b.md') // the watcher reports the rename
+        await h.settle()
+        expect(h.backend.reads.filter(p => p === 'b.md').length).toBe(readsBefore)
+        hold.release()
+        await h.until(() => h!.backend.writing() === 0)
+        await h.until(() => h!.backend.reads.filter(p => p === 'b.md').length > readsBefore, 'the held change to be read')
+    })
+})

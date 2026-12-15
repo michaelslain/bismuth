@@ -21,6 +21,9 @@ import {
 import { folderRestricted } from '../src/visibilityFilter'
 import { buildChatSandboxOption } from '../src/chat/spawn'
 import { useTempHome } from './support/tempHome'
+import { createServer } from '../src/server'
+import { ownFolderRule } from '../src/visibility'
+import { ownerFetch } from './support/ownerFetch'
 
 useTempHome()
 
@@ -236,5 +239,46 @@ describe('a hidden folder named the way the disk names it', () => {
         expect(restricted('shortcut')).toBe(true)
         expect(restricted('shortcut/new-folder')).toBe(true)
         expect(restricted('elsewhere')).toBe(false)
+    })
+})
+
+describe('the file tree marks a folder the way the disk names it', () => {
+    /** The tree the app shows for a vault holding `folder/x.md` under the given `.settings` rules. */
+    async function treeOf(folder: string, rules: string): Promise<Array<Record<string, unknown>>> {
+        const vault = realpathSync(tempDir('vis-tree-'))
+        mkdirSync(join(vault, folder))
+        writeFileSync(join(vault, folder, 'x.md'), 'x')
+        writeFileSync(join(vault, '.settings'), `folderVisibility:\n  ${rules}\n`)
+        const server = createServer({ vault, port: 0 })
+        try {
+            return await (await ownerFetch(`http://localhost:${server.port}/tree`)).json()
+        } finally {
+            server.stop(true)
+        }
+    }
+
+    test('a rule written in another Unicode form marks the folder and its notes', async () => {
+        const tree = await treeOf('caf\u00e9', 'cafe\u0301: hidden')
+        expect(tree).toContainEqual({ path: 'caf\u00e9', kind: 'dir', visibility: 'hidden', ownVisibility: 'hidden' })
+        expect(tree).toContainEqual({ path: 'caf\u00e9/x.md', kind: 'file', visibility: 'hidden' })
+    })
+
+    onCaseBlind('a rule written in another case marks the folder and its notes', async () => {
+        const tree = await treeOf('private', 'Private: hidden')
+        expect(tree).toContainEqual({ path: 'private', kind: 'dir', visibility: 'hidden', ownVisibility: 'hidden' })
+        expect(tree).toContainEqual({ path: 'private/x.md', kind: 'file', visibility: 'hidden' })
+    })
+
+    test('a folder no rule names is not marked', async () => {
+        const tree = await treeOf('open', 'Private: hidden')
+        expect(tree).toContainEqual({ path: 'open', kind: 'dir' })
+        expect(tree).toContainEqual({ path: 'open/x.md', kind: 'file' })
+    })
+
+    test('the rule on a folder itself is found through the fold only', () => {
+        const rules = { Private: 'hidden' as const }
+        expect(ownFolderRule('private', rules, makeNameFold(true))).toBe('hidden')
+        expect(ownFolderRule('private', rules)).toBeUndefined()
+        expect(ownFolderRule('private/sub', rules, makeNameFold(true))).toBeUndefined()
     })
 })

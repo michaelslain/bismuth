@@ -3,6 +3,7 @@ import { readAllNotes } from '../readAllNotes'
 import { parseFrontmatter } from '../frontmatter'
 import { extractTags } from '../tags'
 import { createError } from '../error'
+import { holdNote } from '../noteWriteLock'
 import { parseCards, deckPathsFromTags, CLOZE_RE } from './parser'
 import {
     schedule,
@@ -190,45 +191,48 @@ export async function applyReview(
         )
     }
 
-    const { readNote, writeNote } = await getFileAccess()
-    const text = await readNote(vault, notePath)
-    const { body } = parseFrontmatter(text)
-    const head = text.slice(0, text.length - body.length)
+    // The note is read and written back under its hold, so a jot appended meanwhile is kept.
+    await holdNote(vault, notePath, async () => {
+        const { readNote, writeNote } = await getFileAccess()
+        const text = await readNote(vault, notePath)
+        const { body } = parseFrontmatter(text)
+        const head = text.slice(0, text.length - body.length)
 
-    const pc = parseCards(body)[cardIndex]
-    if (!pc)
-        throw createError('CARD_NOT_FOUND', `card not found: ${cardId}`, 404)
-    if (subIndex < 0 || subIndex >= pc.subCount) {
-        throw createError(
-            'CARD_NOT_FOUND',
-            `sub-card not found: ${cardId}`,
-            404,
-        )
-    }
+        const pc = parseCards(body)[cardIndex]
+        if (!pc)
+            throw createError('CARD_NOT_FOUND', `card not found: ${cardId}`, 404)
+        if (subIndex < 0 || subIndex >= pc.subCount) {
+            throw createError(
+                'CARD_NOT_FOUND',
+                `sub-card not found: ${cardId}`,
+                404,
+            )
+        }
 
-    if (
-        expectedQuestion !== undefined &&
-        subQuestion(pc, subIndex) !== expectedQuestion
-    ) {
-        throw createError(
-            'CARD_CONTENT_CHANGED',
-            `card content changed since it was loaded: ${cardId}`,
-            409,
-        )
-    }
+        if (
+            expectedQuestion !== undefined &&
+            subQuestion(pc, subIndex) !== expectedQuestion
+        ) {
+            throw createError(
+                'CARD_CONTENT_CHANGED',
+                `card content changed since it was loaded: ${cardId}`,
+                409,
+            )
+        }
 
-    // One schedule entry per sub-card. Update the reviewed sub; keep existing siblings;
-    // un-reviewed siblings get a fresh schedule mirroring this response (treated as new).
-    const entries: SchedulingInfo[] = []
-    for (let s = 0; s < pc.subCount; s++) {
-        const prev = pc.scheduling[s] ?? null
-        if (s === subIndex) entries.push(schedule(trustedScheduling(prev), response, today, cfg))
-        else if (prev) entries.push(prev)
-        else entries.push(schedule(null, response, today, cfg))
-    }
+        // One schedule entry per sub-card. Update the reviewed sub; keep existing siblings;
+        // un-reviewed siblings get a fresh schedule mirroring this response (treated as new).
+        const entries: SchedulingInfo[] = []
+        for (let s = 0; s < pc.subCount; s++) {
+            const prev = pc.scheduling[s] ?? null
+            if (s === subIndex) entries.push(schedule(trustedScheduling(prev), response, today, cfg))
+            else if (prev) entries.push(prev)
+            else entries.push(schedule(null, response, today, cfg))
+        }
 
-    const newBody = rewriteCardSchedule(body, pc, formatScheduling(entries))
-    await writeNote(vault, notePath, head + newBody)
+        const newBody = rewriteCardSchedule(body, pc, formatScheduling(entries))
+        await writeNote(vault, notePath, head + newBody)
+    })
 }
 
 /** Replace (or insert) the SR comment for `pc` within `body`, returning the new body. */

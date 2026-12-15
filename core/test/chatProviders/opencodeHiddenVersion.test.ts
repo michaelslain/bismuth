@@ -5,7 +5,7 @@ import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from 'node:path'
 import * as oc from '../../src/chatProviders/opencode/opencode'
 import { opencodeMajor } from '../../src/chatProviders/opencode/opencodeCli'
-import { stopAllOpencodeServers } from '../../src/chatProviders/opencode/opencodeServer'
+import { stopOpencodeServersByPid } from './opencodeServerPids'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { tempDir } from '../tempDirs'
 import { useSpawnBudget } from '../spawnBudget'
@@ -23,9 +23,9 @@ beforeAll(() => {
     savedPath = process.env.PATH
 })
 
-afterAll(() => {
+afterAll(async () => {
     oc.resetOpencode()
-    stopAllOpencodeServers()
+    await stopOpencodeServersByPid()
     process.env.PATH = savedPath
     rmSync(dir, { recursive: true, force: true })
 })

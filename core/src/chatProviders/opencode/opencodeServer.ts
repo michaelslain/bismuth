@@ -37,7 +37,7 @@
 // (profile, slot key): a vault's turns only ever reach the server that enforces its set, two
 // vaults with different sets never share one, and a vault with nothing hidden rides the open slot
 // of its own (`opencodeSlotKey`), never a confined one. A hidden-set change is a new key, so the next turn starts a new server; the
-// old one, once idle, is stopped (reapIdleConfinedServers). opencode keeps its sessions in one
+// old one, once idle, is stopped (reapIdleServers), as is any open one. opencode keeps its sessions in one
 // on-disk store every server reads, so a chat goes on in the same session on the new server.
 //
 // Event shapes verified LIVE against opencode 1.18.4 (`GET /event`, a real prompt + a real
@@ -179,9 +179,9 @@ function latestOpenKey(profile: OpencodeProfile): string {
     return best
 }
 
-/** How long a confined server may sit with no turn and no caller before it is stopped. A caller holds
+/** How long a server may sit with no turn and no caller before it is stopped. A caller holds
  *  a handle only between `ensureOpencodeServer` and registering its listener, well inside this. */
-const CONFINED_IDLE_MS = 120_000
+const IDLE_MS = 120_000
 
 /** Everything one (profile, confinement key) server owns. Each is its own slot with the lifecycle
  *  above: lazy start, replacement on a config change once the slot has no turn in flight, one retry
@@ -238,7 +238,7 @@ function slotFor(
             replacing: null,
         }
         slots.set(id, slot)
-        if (!isOpenKey(key)) startReaper()
+        startReaper()
     }
     slot.confinement ??= confinement
     return slot
@@ -247,19 +247,20 @@ function slotFor(
 let reaper: ReturnType<typeof setInterval> | null = null
 function startReaper(): void {
     if (reaper) return
-    reaper = setInterval(() => reapIdleConfinedServers(), 15_000)
+    reaper = setInterval(() => reapIdleServers(), 15_000)
     reaper.unref?.()
 }
 
-/** Stop every confined server that has had no turn and no caller for `idleMs`, and forget its slot.
- *  The open slots are never reaped. Returns how many it stopped. */
-export function reapIdleConfinedServers(
+/** Stop every server, open or confined, that has had no turn and no caller for `idleMs`, and forget
+ *  its slot; the next call for that key starts a fresh one. A slot still starting, and an open slot
+ *  whose start failed (its settled `starting` is the remembered failure), are kept. Returns how many
+ *  it stopped. */
+export function reapIdleServers(
     now = Date.now(),
-    idleMs = CONFINED_IDLE_MS,
+    idleMs = IDLE_MS,
 ): number {
     let n = 0
     for (const [id, slot] of [...slots]) {
-        if (!slot.confinement) continue
         if (slot.listeners.size > 0 || slot.replacing) continue
         if (slot.starting && !slot.live) continue
         if (now - slot.lastUsed < idleMs) continue
