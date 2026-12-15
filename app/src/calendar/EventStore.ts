@@ -2,6 +2,7 @@ import { CalendarEvent, Category, EventsFile } from './types'
 import {
     type Recurrence,
     expandRecurrence,
+    matchesRecurrence,
     daysBetween,
     shiftRecurrence,
     tailAfter,
@@ -132,6 +133,10 @@ export class EventStore {
             e => e.recurrence?.seriesId === seriesId,
         )
         const days = occurrenceDate && date ? daysBetween(occurrenceDate, date) : 0
+        if (recurrence && masters.length > 1 && ruleChanges(masters, recurrence)) {
+            await this.redoSeries(masters, recurrence)
+            return this.editSeries(seriesId, { ...rest, ...(days ? { date } : {}) }, occurrenceDate)
+        }
         for (const m of masters) {
             // A series is several segments, each with its own span: the form's rule fields
             // apply to every segment, its start, end and seriesId (those of the segment it was
@@ -149,6 +154,63 @@ export class EventStore {
                       }
                     : {}),
             })
+        }
+    }
+
+    /**
+     * Give a cut series a new rule. Its segments, the one-day ones kept apart on the old weekdays
+     * included, are replaced by the new rule over the series' whole span; a day the old rule had
+     * and the series no longer has (deleted, or edited apart into an event of its own) stays out.
+     */
+    private async redoSeries(
+        masters: CalendarEvent[],
+        recurrence: Partial<Recurrence>,
+    ): Promise<void> {
+        const segs = [...masters].sort((a, b) =>
+            a.recurrence!.startDate.localeCompare(b.recurrence!.startDate),
+        )
+        const anchor = segs.find(e => !isOneDay(e)) ?? segs[0]
+        const old = anchor.recurrence!
+        const first = segs[0].recurrence!.startDate
+        // A biweekly series counts its fortnights from the anchor; the redo starts on the fortnight
+        // that holds the first day left, and the old days before that day count as gone.
+        const from =
+            old.type === 'biweekly'
+                ? addDaysISO(old.startDate, -14 * Math.ceil(daysBetween(first, old.startDate) / 14))
+                : first
+        const open = segs.some(e => !e.recurrence!.endDate)
+        const ends = segs.flatMap(e => [e.recurrence!.startDate, e.recurrence!.endDate ?? ''])
+        const last = ends.reduce((a, b) => (b > a ? b : a))
+        const present = new Set(segs.flatMap(e => expandRecurrence(e.recurrence!, from, last)))
+        const gone = occurrencesOf(old, from, last).filter(d => !present.has(d))
+        const segment = keepPlace(old, {
+            ...old,
+            type: recurrence.type ?? old.type,
+            daysOfWeek: recurrence.daysOfWeek,
+            startDate: from,
+            endDate: open ? undefined : last,
+        })
+        const { id, date: _d, recurrence: _r, ...fields } = anchor
+        this.data.events = this.data.events.filter(e => e === anchor || !segs.includes(e))
+        if (segment.start)
+            await this.updateEvent(anchor.id, {
+                date: segment.start,
+                recurrence: { ...segment.rule, startDate: segment.start },
+            })
+        else await this.deleteEvent(anchor.id)
+        for (const date of segment.singles)
+            await this.addEvent({
+                ...fields,
+                date,
+                recurrence: { ...segment.rule, startDate: date, endDate: date },
+            })
+        for (const date of gone) {
+            const row = this.data.events.find(
+                e =>
+                    e.recurrence?.seriesId === old.seriesId &&
+                    expandRecurrence(e.recurrence, date, date).length > 0,
+            )
+            if (row) await this.deleteOccurrence(row.id, date)
         }
     }
 
@@ -234,7 +296,7 @@ export class EventStore {
         const days = updates.date
             ? daysBetween(occurrenceDate, updates.date)
             : 0
-        const recurrence = shiftRecurrence(
+        let recurrence = shiftRecurrence(
             {
                 ...master.recurrence,
                 ...(updates.recurrence ?? {}),
@@ -244,13 +306,15 @@ export class EventStore {
             },
             days,
         )
-        // The old segment ends before whichever comes first, the dragged occurrence or the new
-        // segment's first day: a series moved earlier must not overlap its own old tail.
-        const cut =
-            recurrence.startDate < occurrenceDate
-                ? recurrence.startDate
-                : occurrenceDate
-        await this.truncateSeriesBefore(master, cut)
+        // A monthly drag sets the day of the month; the segment ends on its last month's moved day,
+        // so a month cut from the series does not come back.
+        if (days && recurrence.type === 'monthly')
+            recurrence = {
+                ...recurrence,
+                ...monthlyEnd(master.recurrence, Number(recurrence.startDate.slice(8)), occurrenceDate),
+            }
+        // The old segment ends before the dragged occurrence: its days before that one stay.
+        await this.truncateSeriesBefore(master, occurrenceDate)
         const { id, date: _d, recurrence: _r, ...fields } = updates
         for (const seg of later) {
             // A one-day segment holds a day kept apart on the old rule's weekdays; a new rule would
@@ -262,14 +326,24 @@ export class EventStore {
                       type: recurrence.type,
                       daysOfWeek: recurrence.daysOfWeek,
                   }
+            let moved = shiftRecurrence(rule, days)
+            // A monthly series dragged off a clamped day (Feb 28 of a 31st series to Feb 27) takes
+            // the dragged day's day of the month; shifting each later segment by the same days
+            // would put those on the 30th.
+            if (days && moved.type === 'monthly') {
+                const day = Number(recurrence.startDate.slice(8))
+                const start = withDay(moved.startDate, day)
+                moved = { ...moved, startDate: start, ...monthlyEnd(rule, day) }
+                if (isOneDay(seg)) moved.endDate = start
+            }
             await this.updateEvent(seg.id, {
                 ...fields,
-                date: addDaysISO(seg.date, days),
-                recurrence: { ...shiftRecurrence(rule, days), seriesId: recurrence.seriesId },
+                date: isOneDay(seg) ? moved.startDate : addDaysISO(seg.date, days),
+                recurrence: { ...moved, seriesId: recurrence.seriesId },
             })
         }
         const { id: _mid, ...masterRest } = master
-        const segment = keepFortnight(
+        const segment = keepPlace(
             shiftRecurrence(anchor.recurrence!, days),
             recurrence,
         )
@@ -289,6 +363,33 @@ export class EventStore {
                 date: segment.start,
                 recurrence: { ...segment.rule, startDate: segment.start },
             })
+        // A series moved earlier lands on days before the dragged occurrence; an old occurrence on
+        // one of those days is replaced by the moved one, never doubled.
+        if (recurrence.startDate < occurrenceDate)
+            await this.dropDoubled(
+                master.recurrence.seriesId,
+                recurrence.seriesId,
+                recurrence.startDate,
+                addDaysISO(occurrenceDate, -1),
+            )
+    }
+
+    /** Takes out of series `oldId` each of its days in [from, to] that series `newId` also has. */
+    private async dropDoubled(oldId: string, newId: string, from: string, to: string): Promise<void> {
+        const daysOf = (id: string) =>
+            this.data.events
+                .filter(e => e.recurrence?.seriesId === id)
+                .flatMap(e => expandRecurrence(e.recurrence!, from, to))
+        const moved = new Set(daysOf(newId))
+        for (const date of new Set(daysOf(oldId))) {
+            if (!moved.has(date)) continue
+            const row = this.data.events.find(
+                e =>
+                    e.recurrence?.seriesId === oldId &&
+                    expandRecurrence(e.recurrence, date, date).length > 0,
+            )
+            if (row) await this.deleteOccurrence(row.id, date)
+        }
     }
 
     async deleteOccurrence(
@@ -386,18 +487,81 @@ export class EventStore {
 const isOneDay = (e: CalendarEvent): boolean =>
     !!e.recurrence && e.recurrence.startDate === e.recurrence.endDate
 
+/** Whether giving `recurrence`'s type and weekdays to the segments of a series changes its days. */
+function ruleChanges(masters: CalendarEvent[], recurrence: Partial<Recurrence>): boolean {
+    // A weekly or biweekly rule with no weekdays falls on its start's weekday; other rules have none.
+    const key = (r: Recurrence) =>
+        r.type === 'weekly' || r.type === 'biweekly'
+            ? `${r.type} ${(r.daysOfWeek?.length ? [...r.daysOfWeek] : [weekdayOf(r.startDate)])
+                  .sort((a, b) => a - b)
+                  .join(',')}`
+            : `${r.type}`
+    return masters.some(
+        m =>
+            key(m.recurrence!) !==
+            key({ ...m.recurrence!, type: recurrence.type ?? m.recurrence!.type, daysOfWeek: recurrence.daysOfWeek }),
+    )
+}
+
+/** The end of a monthly segment moved onto `day`: its last occurrence's month, on that day. */
+function monthlyEnd(rule: Recurrence, day: number, from = rule.startDate): { endDate?: string } {
+    if (!rule.endDate) return {}
+    const last = expandRecurrence(rule, from, rule.endDate).at(-1)
+    return last ? { endDate: withDay(last, day) } : {}
+}
+
+/** `iso`'s month on `day`, or on the month's last day when it is shorter. */
+function withDay(iso: string, day: number): string {
+    const y = Number(iso.slice(0, 4))
+    const m = Number(iso.slice(5, 7))
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+    return `${iso.slice(0, 8)}${String(Math.min(day, last)).padStart(2, '0')}`
+}
+
+const weekdayOf = (iso: string): number => new Date(`${iso}T00:00:00Z`).getUTCDay()
+
+/** The days in [from, to] a rule falls on, counted as if it ran back before its own start. */
+function occurrencesOf(rec: Recurrence, from: string, to: string): string[] {
+    let rule = rec
+    if (rec.type === 'biweekly' && rec.startDate > from)
+        rule = {
+            ...rec,
+            startDate: addDaysISO(rec.startDate, -14 * Math.ceil(daysBetween(from, rec.startDate) / 14)),
+        }
+    const out: string[] = []
+    for (let d = from; d <= to; d = addDaysISO(d, 1)) if (matchesRecurrence(rule, d)) out.push(d)
+    return out
+}
+
 /**
- * Where a new segment of a series starts so it falls on the same weeks as `before`, the series it
- * continues (already moved by any drag). A biweekly rule counts its fortnights from its start
- * date, so a segment starting mid-fortnight (the Thursday of a Tuesday and Thursday series) would
- * count from there and land on the other week. It starts instead on the next fortnight of the old
+ * Where a new segment of a series starts so it falls on the same days as `before`, the series it
+ * continues (already moved by any drag). A monthly rule takes its day of the month from its start
+ * date, so a segment starting on a clamped day (Feb 28 of a 31st series) would move to the 28th: it
+ * starts instead on the next month that has the day, and the clamped day is kept apart. A
+ * biweekly rule counts its fortnights from its start date, so a segment starting mid-fortnight
+ * (the Thursday of a Tuesday and Thursday series) would count from there and land on the other
+ * week. It starts instead on the next fortnight of the old
  * count, and the days before that in the current fortnight are kept apart as `singles`. Other
  * rules start where they are.
  */
-function keepFortnight(
+function keepPlace(
     before: Recurrence,
     rule: Recurrence,
 ): { rule: Recurrence; start: string | null; singles: string[] } {
+    if (before.type === 'monthly' && rule.type === 'monthly') {
+        // Only a clamped day of `before` itself: a day the series was dragged to sets a new day.
+        if (
+            before.startDate.slice(8) === rule.startDate.slice(8) ||
+            !matchesRecurrence(before, rule.startDate)
+        )
+            return { rule, start: rule.startDate, singles: [] }
+        const tail = tailAfter({ ...before, endDate: rule.endDate }, rule.startDate)
+        return {
+            rule: tail.start ? { ...rule, startDate: tail.start } : rule,
+            start: tail.start,
+            singles: [rule.startDate, ...tail.singles],
+        }
+    }
     if (before.type !== 'biweekly' || rule.type !== 'biweekly')
         return { rule, start: rule.startDate, singles: [] }
     const into = ((daysBetween(before.startDate, rule.startDate) % 14) + 14) % 14

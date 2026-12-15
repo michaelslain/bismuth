@@ -102,7 +102,9 @@ Editing one day does the same cut and adds a standalone single event for that da
 | this and following events | from that week on, the series falls on Tuesdays; earlier weeks keep Wednesday |
 | all events | the whole series falls on Tuesdays and stays one repeating event |
 
-A move shifts the new segment's `startDate`, `endDate` and weekdays by the same number of days. When "this and following" moves a series earlier, the old segment ends the day before the new one starts, so no day shows both.
+A move shifts the new segment's `startDate`, `endDate` and weekdays by the same number of days. When "this and following" moves a series earlier, the old segment still ends the day before the moved occurrence, so its earlier days stay; an old day the moved series also falls on is taken out, so no day shows both. Starting "this and following" on a day a monthly series clamps (February 28 of a series on the 31st) keeps that day as a one-day segment and starts the new segment on the next month that has the 31st, so the series stays on the 31st. Dragging that day to another day of the month puts every later month of the series on the day it was dragged to.
+
+Changing the type or weekdays of a cut series for "all events" lays the new rule over the series' whole span, from its first remaining day (for a biweekly series, from the start of that day's fortnight) to its end. The one-day segments kept apart on the replaced weekdays go, and a day the replaced rule fell on that the series does not hold, a deleted day or one edited apart, stays out.
 
 Deleting "this and following" just sets `endDate` to the day before.
 
