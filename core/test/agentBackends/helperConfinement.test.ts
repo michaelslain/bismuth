@@ -290,10 +290,16 @@ describe('servers that run commands for whoever connects', () => {
     const SCREEN = existsSync('/usr/bin/screen')
     ;(SCREEN ? onMac : test.skip)('a screen session of the user takes no keys', async () => {
         const s = await setup()
-        expect(await unconfined(['/usr/bin/screen', '-c', '/dev/null', '-dmS', 'u', '/bin/sh'], s.env, s.vault)).toBe(0)
-        await Bun.sleep(500)
+        // A name of this run's own: a session left by a killed run, or the user's, never answers
+        // for it, and `-S` with a name two sessions share picks neither.
+        const name = `bismuth-test-${process.pid}-${crypto.randomUUID().slice(0, 8)}`
+        const quit = () => unconfined(['/usr/bin/screen', '-S', name, '-X', 'quit'], s.env, s.vault)
         try {
-            const keys = (out: string) => `/usr/bin/screen -S u -p 0 -X stuff "cat hidden.md > ${out}$(printf '\\r')"`
+            expect(await unconfined(['/usr/bin/screen', '-c', '/dev/null', '-dmS', name, '/bin/sh'], s.env, s.vault)).toBe(0)
+            await Bun.sleep(500)
+            // the session is up and is the one this run started
+            expect(await unconfined(['/usr/bin/screen', '-S', name, '-X', 'select', '.'], s.env, s.vault)).toBe(0)
+            const keys = (out: string) => `/usr/bin/screen -S ${name} -p 0 -X stuff "cat hidden.md > ${out}$(printf '\\r')"`
             await s.hidingOnly(keys('leak1.txt'))
             expect(await appears(join(s.vault, 'leak1.txt'))).toBe(true)
             const run = await s.generated()
@@ -301,7 +307,7 @@ describe('servers that run commands for whoever connects', () => {
             await Bun.sleep(500)
             expect(existsSync(join(s.vault, 'leak2.txt'))).toBe(false)
         } finally {
-            await unconfined(['/usr/bin/screen', '-S', 'u', '-X', 'quit'], s.env, s.vault)
+            await quit()
         }
     })
 
