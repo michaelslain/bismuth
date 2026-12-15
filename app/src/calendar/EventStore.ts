@@ -1,5 +1,6 @@
 import { CalendarEvent, Category, EventsFile } from './types'
 import {
+    type Recurrence,
     expandRecurrence,
     daysBetween,
     shiftRecurrence,
@@ -126,10 +127,10 @@ export class EventStore {
         updates: Partial<CalendarEvent>,
         occurrenceDate?: string,
     ): Promise<void> {
+        const { date, recurrence, ...rest } = updates
         const masters = this.data.events.filter(
             e => e.recurrence?.seriesId === seriesId,
         )
-        const { date, recurrence, ...rest } = updates
         const days = occurrenceDate && date ? daysBetween(occurrenceDate, date) : 0
         for (const m of masters) {
             // A series is several segments, each with its own span: the form's rule fields
@@ -149,6 +150,14 @@ export class EventStore {
                     : {}),
             })
         }
+    }
+
+    /** The rows of a series that start after `date`: the segments a "this and following" edit or
+     *  delete from `date` replaces. */
+    private laterSegments(seriesId: string, date: string): CalendarEvent[] {
+        return this.data.events.filter(
+            e => e.recurrence?.seriesId === seriesId && e.recurrence.startDate > date,
+        )
     }
 
     private async truncateSeriesBefore(
@@ -214,7 +223,12 @@ export class EventStore {
     ): Promise<void> {
         const master = this.data.events.find(e => e.id === masterId)
         if (!master?.recurrence) return
+        // A cut series is several segments; "following" reaches the ones after this one too.
+        // Each keeps its own span, so the days deleted or edited apart between them stay so.
+        const later = this.laterSegments(master.recurrence.seriesId, occurrenceDate)
         const originalEndDate = master.recurrence.endDate
+        // A one-day segment's own start counts no fortnights; a longer segment's does.
+        const anchor = [master, ...later].find(e => !isOneDay(e)) ?? master
         // The new segment moves by as many days as the occurrence did, so a drag from Wednesday
         // to Tuesday makes the rest of the series fall on Tuesdays.
         const days = updates.date
@@ -237,13 +251,44 @@ export class EventStore {
                 ? recurrence.startDate
                 : occurrenceDate
         await this.truncateSeriesBefore(master, cut)
-        const { id, ...masterRest } = master
-        await this.addEvent({
-            ...masterRest,
-            ...updates,
-            date: recurrence.startDate,
+        const { id, date: _d, recurrence: _r, ...fields } = updates
+        for (const seg of later) {
+            // A one-day segment holds a day kept apart on the old rule's weekdays; a new rule would
+            // drop it, so it keeps its own.
+            const rule = isOneDay(seg)
+                ? seg.recurrence!
+                : {
+                      ...seg.recurrence!,
+                      type: recurrence.type,
+                      daysOfWeek: recurrence.daysOfWeek,
+                  }
+            await this.updateEvent(seg.id, {
+                ...fields,
+                date: addDaysISO(seg.date, days),
+                recurrence: { ...shiftRecurrence(rule, days), seriesId: recurrence.seriesId },
+            })
+        }
+        const { id: _mid, ...masterRest } = master
+        const segment = keepFortnight(
+            shiftRecurrence(anchor.recurrence!, days),
             recurrence,
-        })
+        )
+        // Each day before the new segment's first fortnight is a one-day segment of the new
+        // series, so its series-wide edits, deletes and undo still reach it.
+        for (const date of segment.singles)
+            await this.addEvent({
+                ...masterRest,
+                ...updates,
+                date,
+                recurrence: { ...segment.rule, startDate: date, endDate: date },
+            })
+        if (segment.start)
+            await this.addEvent({
+                ...masterRest,
+                ...updates,
+                date: segment.start,
+                recurrence: { ...segment.rule, startDate: segment.start },
+            })
     }
 
     async deleteOccurrence(
@@ -268,6 +313,8 @@ export class EventStore {
     ): Promise<void> {
         const master = this.data.events.find(e => e.id === masterId)
         if (!master?.recurrence) return
+        const later = this.laterSegments(master.recurrence.seriesId, occurrenceDate)
+        this.data.events = this.data.events.filter(e => !later.includes(e))
         await this.truncateSeriesBefore(master, occurrenceDate)
     }
 
@@ -333,4 +380,41 @@ export class EventStore {
         })
         await this.save()
     }
+}
+
+/** A one-day segment: a day a cut kept apart from the rest of its series. */
+const isOneDay = (e: CalendarEvent): boolean =>
+    !!e.recurrence && e.recurrence.startDate === e.recurrence.endDate
+
+/**
+ * Where a new segment of a series starts so it falls on the same weeks as `before`, the series it
+ * continues (already moved by any drag). A biweekly rule counts its fortnights from its start
+ * date, so a segment starting mid-fortnight (the Thursday of a Tuesday and Thursday series) would
+ * count from there and land on the other week. It starts instead on the next fortnight of the old
+ * count, and the days before that in the current fortnight are kept apart as `singles`. Other
+ * rules start where they are.
+ */
+function keepFortnight(
+    before: Recurrence,
+    rule: Recurrence,
+): { rule: Recurrence; start: string | null; singles: string[] } {
+    if (before.type !== 'biweekly' || rule.type !== 'biweekly')
+        return { rule, start: rule.startDate, singles: [] }
+    const into = ((daysBetween(before.startDate, rule.startDate) % 14) + 14) % 14
+    if (!into) return { rule, start: rule.startDate, singles: [] }
+    // Name the weekdays, so a rule anchored on another day of the week keeps the same ones.
+    const fixed: Recurrence = {
+        ...rule,
+        daysOfWeek: rule.daysOfWeek ?? [new Date(`${rule.startDate}T00:00:00Z`).getUTCDay()],
+    }
+    const fortnight = addDaysISO(rule.startDate, -into)
+    let start: string | null = addDaysISO(fortnight, 14)
+    if (rule.endDate && start > rule.endDate) start = null
+    const until = start ? addDaysISO(start, -1) : rule.endDate!
+    const singles = expandRecurrence(
+        { ...fixed, startDate: fortnight, endDate: until },
+        rule.startDate,
+        until,
+    )
+    return { rule: fixed, start, singles }
 }

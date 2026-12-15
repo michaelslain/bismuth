@@ -371,3 +371,83 @@ test('editing the whole series from a kept-apart day or the tail keeps every seg
         ).toEqual(['2026-09-17 X', '2026-09-29 X', '2026-10-01 X', '2026-10-13 X', '2026-10-15 X'])
     }
 })
+
+test('editing a biweekly series from a mid-fortnight day on keeps the same fortnight', async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'TT',
+        date: '2026-09-15',
+        recurrence: { type: 'biweekly', startDate: '2026-09-15', daysOfWeek: [2, 4], seriesId: 'tt' },
+    })
+    // From Thursday Sep 17, the second day of the series' first fortnight.
+    await s.editFollowing((s as any).data.events[0].id, '2026-09-17', { title: 'X' })
+    expect(
+        s.getEventsForRange('2026-09-14', '2026-10-18').map(e => `${e.date} ${e.title}`).sort(),
+    ).toEqual(['2026-09-15 TT', '2026-09-17 X', '2026-09-29 X', '2026-10-01 X', '2026-10-13 X', '2026-10-15 X'])
+    // The kept-apart day belongs to the new segment, so editing it as a series reaches the rest.
+    const thu = (s as any).data.events.find((e: any) => e.date === '2026-09-17')
+    await s.editSeries(thu.recurrence.seriesId, { title: 'Y' })
+    expect(s.getEventsForRange('2026-09-16', '2026-10-18').every(e => e.title === 'Y')).toBe(true)
+})
+
+test('moving a mid-fortnight day of a biweekly series and the following ones keeps the fortnight', async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'TT',
+        date: '2026-09-15',
+        recurrence: { type: 'biweekly', startDate: '2026-09-15', daysOfWeek: [2, 4], seriesId: 'tt' },
+    })
+    // Thursday Oct 1 dragged to Friday Oct 2: from there on the series is Wednesdays and Fridays.
+    await s.editFollowing((s as any).data.events[0].id, '2026-10-01', { date: '2026-10-02' })
+    expect(s.getEventsForRange('2026-09-14', '2026-10-25').map(e => e.date).sort()).toEqual([
+        '2026-09-15',
+        '2026-09-17',
+        '2026-09-29',
+        '2026-10-02',
+        '2026-10-14',
+        '2026-10-16',
+    ])
+})
+
+const tueThu = async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'TT',
+        date: '2026-09-15',
+        recurrence: { type: 'biweekly', startDate: '2026-09-15', daysOfWeek: [2, 4], seriesId: 'tt' },
+    })
+    await s.editFollowing((s as any).data.events[0].id, '2026-09-17', { title: 'X' })
+    const thu = (s as any).data.events.find((e: any) => e.date === '2026-09-17')
+    return { s, thu }
+}
+const fall = (s: EventStore) =>
+    s.getEventsForRange('2026-09-14', '2026-10-18').map(e => `${e.date} ${e.title}`).sort()
+
+test('deleting this and following from a kept-apart day takes the rest of the series', async () => {
+    const { s, thu } = await tueThu()
+    await s.deleteFollowing(thu.id, '2026-09-17')
+    expect(fall(s)).toEqual(['2026-09-15 TT'])
+})
+
+test('editing this and following again from a kept-apart day reaches the rest of the series', async () => {
+    const { s, thu } = await tueThu()
+    await s.editFollowing(thu.id, '2026-09-17', { title: 'Y' })
+    expect(fall(s)).toEqual(['2026-09-15 TT', '2026-09-17 Y', '2026-09-29 Y', '2026-10-01 Y', '2026-10-13 Y', '2026-10-15 Y'])
+})
+
+test('editing this and following does not bring back a day deleted or edited apart', async () => {
+    const s = await freshStore()
+    await s.addEvent({
+        title: 'W',
+        date: '2026-09-01',
+        recurrence: { type: 'weekly', startDate: '2026-09-01', seriesId: 'w' },
+    })
+    const id = (s as any).data.events[0].id
+    await s.deleteOccurrence(id, '2026-09-15')
+    const tail = (s as any).data.events.find((e: any) => e.recurrence?.startDate === '2026-09-22')
+    await s.editOccurrence(tail.id, '2026-09-22', { title: 'ONE' })
+    await s.editFollowing(id, '2026-09-08', { title: 'N' })
+    expect(
+        s.getEventsForRange('2026-09-01', '2026-10-06').map(e => `${e.date} ${e.title}`).sort(),
+    ).toEqual(['2026-09-01 W', '2026-09-08 N', '2026-09-22 ONE', '2026-09-29 N', '2026-10-06 N'])
+})
