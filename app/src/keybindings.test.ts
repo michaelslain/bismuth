@@ -8,6 +8,7 @@ import {
     modifierFamily,
     codeToKey,
     toCmKeys,
+    toAccelerators,
     toMenuAccelerator,
 } from './keybindings'
 import { KEYBINDING_CATALOG } from '../../core/src/keybindings'
@@ -608,5 +609,22 @@ describe('toMenuAccelerator — the native menu accelerator converter', () => {
         expect(toMenuAccelerator(kb['new-window'])).toBe('CmdOrCtrl+N')
         expect(toMenuAccelerator(kb['open-folder'])).toBe('CmdOrCtrl+Shift+O')
         expect(toMenuAccelerator(kb['export'])).toBe('CmdOrCtrl+Shift+P')
+    })
+})
+
+describe('toAccelerators — every alternative, for a system-wide shortcut', () => {
+    it('keeps each alternative and drops the ones it cannot spell', () => {
+        expect(toAccelerators('Ctrl+Alt+J, Mod+Shift+Space, Mod+ß')).toEqual([
+            'Ctrl+Alt+J',
+            'CmdOrCtrl+Shift+Space',
+        ])
+    })
+    it('is empty for an unbound shortcut', () => {
+        expect(toAccelerators('')).toEqual([])
+        expect(toAccelerators(undefined)).toEqual([])
+    })
+    it('spells the default jot shortcut', () => {
+        const jot = KEYBINDING_CATALOG.find(s => s.id === 'quick-jot')!
+        expect(toAccelerators(jot.default)).toEqual(['Ctrl+Alt+J'])
     })
 })

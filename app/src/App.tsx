@@ -51,8 +51,6 @@ import { MODS_TAB } from '../../core/src/mods/types'
 import { bootMods } from './mods/bootMods'
 import { modContributions, modViewSource } from './mods/modHost'
 import { modCommandTarget } from './mods/modCommandTarget'
-import { customThemesLoaded } from './customThemes'
-import { settingsToCssVars, setCssVars } from './settingsCssVars'
 import { matchesKeybinding, toMenuAccelerator } from './keybindings'
 import { initZoom, zoomIn, zoomOut, zoomReset } from './zoom'
 import {
@@ -288,10 +286,11 @@ import { registerContextMenuEvents } from './app/registerContextMenuEvents'
 import { useWarmLazyChunks } from './app/useWarmLazyChunks'
 import { useDaemonInboxPoll } from './app/useDaemonInboxPoll'
 import { useDoctorToast } from './app/useDoctorToast'
+import { useSettingsCssVars } from './app/useSettingsCssVars'
+import { useMenuBar } from './menuBar/useMenuBar'
 import { winMinimize, winToggleMaximize, winClose } from './app/windowControls'
 import ChatColorDot from './chat/ChatColorDot'
 import { isMacPlatform } from './platform'
-import { THEME_VARS_KEY } from './storageKeys'
 import { detectAiActive as detectAi } from './ai/detectAiActive'
 
 // Tabs persist per-window. localStorage is shared across all same-origin windows (browser
@@ -1670,21 +1669,7 @@ export default function App() {
         )
     })
 
-    // Apply settings to the document as CSS custom properties (theme, accent, fonts,
-    // and all appearance/ui sizing/spacing). The mapping lives in settingsCssVars so
-    // adding a CSS-driven setting is one line there + one var() in the stylesheet.
-    createEffect(() => {
-        // Wait for the real settings + custom themes: projecting DEFAULTS first would strip the
-        // first-paint script's cached vars and flip the theme twice.
-        if (!settingsHydrated() || !customThemesLoaded()) return
-        const vars = settingsToCssVars(settings)
-        setCssVars(vars)
-        // color-scheme (light/dark, for native controls + scrollbars) rides in the map as
-        // --color-scheme and setCssVars applies it.
-        // Cache the computed vars so index.html's inline script can paint the theme before
-        // the bundle even loads next launch (no flash of the default fallback theme).
-        writeCache(THEME_VARS_KEY, vars)
-    })
+    useSettingsCssVars()
     // Per-vault app icon → favicon + window/document title. Live: re-runs whenever
     // settings.appearance.icon changes (SSE re-hydrate → reactive store).
     createEffect(() => {
@@ -2586,6 +2571,7 @@ export default function App() {
     })
 
     useDaemonInboxPoll({ refreshInbox })
+    useMenuBar({ openDaemon })
     onMount(() =>
         registerFileEvents({
             openFile,

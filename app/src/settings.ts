@@ -163,6 +163,10 @@ export interface Settings {
     }
     app: {
         openAtLogin: boolean // macOS opens the Bismuth window at login (off = only the daemon starts)
+        menuBarIcon: boolean // the daemon's face in the menu bar / system tray (menuBar/)
+    }
+    jot: {
+        note: string // the note a quick jot is filed in: a name, a wikilink or a path
     }
     update: {
         autoUpdate: boolean // auto-apply Bismuth app updates on launch (auto-relaunch when ready)

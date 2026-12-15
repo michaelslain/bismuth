@@ -650,6 +650,7 @@ Creates notes from templates and opens daily notes.
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `note new` | `<path> [--template NAME] [--template-folder DIR] [--no-template]` | Creates a note and prints `{path, created: true}`. `.md` is appended when missing. | no |
+| `jot` | `<text>` | Adds the text as a bullet at the end of the `jot.note` note (default `Inbox`) and prints `{path}`. Creates the note when missing. | no |
 | `templates` | `[--template-folder DIR]` | Lists the note templates. | no |
 | `daily` | `[--id <id\|n>]` | Opens today's daily note, creating it when missing. Prints `{path, created}`. | no |
 
@@ -661,6 +662,8 @@ Without `--template`, the vault's `templates.newNote` template is used when it i
 `--id` is a 0-based index or a type's `id`; the default is the first type.
 A vault that configures none gets one type with id `daily`, an empty folder and the file name `{{date}}`.
 An id that matches nothing, or an index out of range, fails with the valid values.
+
+For an agent, `jot` fails with `refused: the jot note is not visible to this agent` when the note is hidden from it.
 
 For an agent, a hidden template makes `note new --template` fail with `refused: that template is not visible to this agent`, and a missing template gives the same message so names do not leak. A hidden default template yields a blank note and a `warning:` line on stderr.
 

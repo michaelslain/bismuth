@@ -6,7 +6,7 @@
 // itself — the `*.stories.*` glob (see `.storybook/main.ts`) skips underscore-prefixed files.
 //
 // Covers the paths `api`'s most-used verbs hit: GET /tree, GET /file, PUT /file, POST /rows,
-// POST /tasks/create, POST /row/update (incl. `index: null` = append a row), POST /set-properties
+// POST /tasks/create, POST /jot, POST /row/update (incl. `index: null` = append a row), POST /set-properties
 // (+ /set-property, /delete-property), POST /move (renames the row), and a PUT/checked write that
 // CREATES a note (it becomes a row beside its folder's siblings — see `noteCreated`).
 // The row-mutating ones write into the SAME Row objects `/rows` already handed back (see
@@ -952,6 +952,12 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 const text = files.get(path) ?? ''
                 const sep = text.length === 0 || text.endsWith('\n') ? '' : '\n'
                 files.set(path, `${text}${sep}- [ ] ${taskBody}\n`)
+                await bump(pathname)
+                return { path } as unknown as T
+            }
+            if (pathname === '/jot') {
+                const path = resolveTaskFilePath('Inbox', files.keys())
+                files.set(path, `${files.get(path) ?? ''}- ${(body as { text: string }).text}\n`)
                 await bump(pathname)
                 return { path } as unknown as T
             }

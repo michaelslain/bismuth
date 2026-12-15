@@ -767,6 +767,18 @@ export const SETTINGS_SCHEMA: Schema = {
             default: false,
             doc: 'Open the Bismuth window when you log in to your Mac. Off (the default): logging in starts only the background daemon. A login item belongs to the machine, so the vault whose setting changed last decides. macOS only; turning Bismuth off in System Settings → Login Items wins over this setting.',
         },
+        menuBarIcon: {
+            type: 'boolean',
+            default: true,
+            doc: "Show the daemon's face in the menu bar (macOS) or the system tray (Windows, Linux). Clicking it opens a small panel to jot a thought and reach the daemon's pages. On macOS, closing the window then keeps Bismuth running behind the icon; Cmd+Q quits. Off removes the icon, and closing the last window quits.",
+        },
+    }),
+    jot: object({
+        note: {
+            type: { kind: 'path', only: 'file' },
+            default: 'Inbox',
+            doc: 'The note a quick jot is filed in, as a name, a wikilink or a path. Each thought becomes a bullet at its end; the note is created when missing.',
+        },
     }),
     update: object({
         autoUpdate: {

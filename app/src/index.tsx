@@ -1,6 +1,6 @@
 /* @refresh reload */
 import { render } from 'solid-js/web'
-import { lazy } from 'solid-js'
+import { lazy, type Component } from 'solid-js'
 // KaTeX CSS is now loaded lazily alongside the katex JS chunk (see editor/katexLoader.ts),
 // so it no longer ships in the entry bundle.
 import './fonts'
@@ -24,8 +24,11 @@ const firstRun =
             .__BISMUTH_FIRST_RUN__ === true) ||
     new URLSearchParams(window.location.search).has('intro')
 
-const Root = lazy(() =>
-    firstRun ? import('./intro/VaultIntro') : import('./App'),
+// The small window behind the menu bar icon and the jot shortcut (src-tauri/src/menu_bar.rs).
+const jotPanel = new URLSearchParams(window.location.search).get('panel') === 'jot'
+
+const Root = lazy((): Promise<{ default: Component }> =>
+    firstRun ? import('./intro/VaultIntro') : jotPanel ? import('./jot/JotWindow') : import('./App'),
 )
 
 // serverVersion's SSE stream + fallback poll used to start as a module-load side effect, picked

@@ -9,6 +9,7 @@ import {
     readNote,
     writeNote,
 } from '../../../core/src/files'
+import { appendJot, DEFAULT_JOT_NOTE, resolveJotNote } from '../../../core/src/jot'
 import { noteStem } from '../../../core/src/pathUtils'
 import { expandTemplate } from '../../../core/src/templates'
 import {
@@ -116,6 +117,33 @@ export const commands: CommandMap = {
             if (templatePath) await writeFromTemplate(vault, templatePath, rel)
 
             out({ path: rel, created: true }, args)
+        },
+    },
+
+    jot: {
+        summary: 'File a thought as a bullet at the end of the jot note',
+        usage: '<text>',
+        async run(args) {
+            const vault = requireVault(args)
+            const text = positionals(args).join(' ').trim()
+            if (!text) fail('jot: <text> required')
+
+            // Fail closed: throws when visibility is undeterminable ([] = the owner).
+            const entries = await agentDenyEntries(vault)
+            const path = await resolveJotNote(
+                vault,
+                (await loadAppConfig(vault)).jot?.note ?? DEFAULT_JOT_NOTE,
+            )
+            const channel = agentChannel()
+            // The note's name is not in the message: an agent is never told what it cannot see.
+            if (
+                channel &&
+                (isDeniedPath(entries, path) ||
+                    (await folderRestricted(vault, channel))(dirname(path)))
+            )
+                fail('refused: the jot note is not visible to this agent')
+            appendJot(vault, path, text)
+            out({ path }, args)
         },
     },
 

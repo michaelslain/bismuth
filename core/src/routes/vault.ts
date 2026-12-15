@@ -27,6 +27,7 @@ import { convertHeicToJpeg } from '../heic'
 import { stageTmpFile } from '../tmpFiles'
 import { getFileAccess } from '../fileAccess'
 import { besidePages, settlePagesFor } from '../pdfPagesSave'
+import { holdNote } from '../noteWriteLock'
 import {
     editPdfHighlights,
     highlightIOFor,
@@ -273,7 +274,8 @@ export default function vaultRoutes(
             )
                 return error('forbidden', 403)
             // checked and written as one step beside a save of the pdf's pages, which moves its side files
-            const refused = await besidePages(await getFileAccess(), cfg.vault, path, async () => {
+            // and as one step beside a jot appended to the same note (routes/jot.ts)
+            const refused = await besidePages(await getFileAccess(), cfg.vault, path, () => holdNote(cfg.vault, path, async () => {
                 if (baseText !== undefined) {
                     const onDisk = await readNoteOrEmpty(cfg.vault, path)
                     if (onDisk !== baseText) {
@@ -301,7 +303,7 @@ export default function vaultRoutes(
                 } finally {
                     endUserWrite?.()
                 }
-            })
+            }))
             if (refused) return refused
             rearmSelfWritten([path])
             await invalidate(path)

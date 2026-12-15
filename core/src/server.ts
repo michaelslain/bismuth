@@ -55,6 +55,7 @@ import { registerAiTranscriber } from './transcribe'
 import { default as daemonRoutes, daemonMutatingRoutes } from './routes/daemon'
 import memoryRoutes from './routes/memory'
 import { default as gcalRoutes, gcalMutatingRoutes } from './routes/gcal'
+import { jotMutatingRoutes } from './routes/jot'
 import { default as graphRoutes } from './routes/graph'
 import { default as relayRoutes } from './routes/relay'
 import { default as settingsRoutes, settingsMutatingRoutes } from './routes/settings'
@@ -529,6 +530,7 @@ export function createServer(cfg: CoreConfig) {
         ...transcribeMutatingRoutes(ctx),
         ...daemonMutatingRoutes(ctx),
         ...gcalMutatingRoutes(ctx),
+        ...jotMutatingRoutes(ctx),
         ...linksMutatingRoutes(ctx),
         ...modsMutatingRoutes(ctx),
         ...settingsMutatingRoutes(ctx),

@@ -1063,6 +1063,7 @@ export interface AppConfig {
     server: { fileWatchDebounceMs: number; sseHeartbeatMs: number }
     daemon: { enabled: boolean; inboxRetentionDays: number }
     templates?: { folder: string }
+    jot?: { note: string }
     srs: SrsConfig
     googleCalendar?: {
         enabled: boolean

@@ -1,0 +1,22 @@
+/* app/src/ui/PromptInput.module.css: PromptInput.tsx's own stylesheet. The `>` holds a two-cell
+   column so the words start on the grid; both sit on one baseline. */
+.line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-3);
+}
+
+/* Always the UI face, whatever face the line sits in, so the two cells are the typed grid's. */
+.prompt {
+    flex: 0 0 2ch;
+    font-family: var(--ui-font-stack);
+}
+
+/* What is typed is the user's own prose: the notes' face, size and line. */
+.input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--prose-font);
+    font-size: var(--prose-font-size);
+    line-height: var(--prose-row);
+}

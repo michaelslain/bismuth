@@ -929,6 +929,9 @@ export const api = {
     createTask: (file: string, body: string) =>
         postJson<{ path: string }>('/tasks/create', { file, body }),
 
+    // File one thought as a bullet at the end of the `jot.note` note. Returns the note written.
+    jot: (text: string) => postJson<{ path: string }>('/jot', { text }),
+
     noteCards: (path: string) =>
         getJson<Card[]>(`/cards/note?path=${encodeURIComponent(path)}`),
     dueCards: () => getJson<Card[]>(`/cards/due`),

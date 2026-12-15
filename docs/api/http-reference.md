@@ -370,6 +370,14 @@ A task line outside the file is `400 line out of range`; a line that is not a ch
 `blocked` means the pre-migration snapshot failed and nothing was rewritten.
 The `files`, `flagged` and `skipped` lists are filtered by path, and `changed` is re-summed from the filtered `files`, so a restricted caller cannot infer hidden counts.
 
+## Quick jot
+
+| Route | Request | Response | Access and effects |
+|---|---|---|---|
+| `POST /jot` | `{text}` | `{path}` written | owner only; full |
+
+`/jot` appends `text` as a bullet to the note `jot.note` names, creating the note when it is missing. Empty text is a 400.
+
 ## Flashcards
 
 Card syntax and scheduling are in [flashcards](../flashcards/srs.md).

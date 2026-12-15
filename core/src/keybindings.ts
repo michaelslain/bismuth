@@ -394,6 +394,12 @@ export const KEYBINDING_CATALOG = [
         doc: 'In the focused note editor, open a comment card on the selection (attached to those words) or at the caret (an inline comment).',
     },
     {
+        id: 'quick-jot',
+        label: 'Jot a thought',
+        default: 'Ctrl+Alt+J',
+        doc: 'Open the jot panel from anywhere on the computer while the Bismuth app runs, whichever app is in front; Enter files the text in `jot.note`.',
+    },
+    {
         id: 'dictate',
         label: 'Dictate',
         default: 'Alt+D',

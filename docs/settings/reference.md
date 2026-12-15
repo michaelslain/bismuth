@@ -349,15 +349,32 @@ The `app` section holds what the Bismuth app itself does on this machine.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `openAtLogin` | boolean | `false` | Open the Bismuth window when you log in to your Mac. Off means logging in starts only the background daemon. |
+| `menuBarIcon` | boolean | `true` | Show the daemon's face in the Mac menu bar, or in the system tray on Windows and Linux. See [Quick jot and the menu bar icon](../overview/quick-jot.md). |
 
-The app applies the key when it starts and whenever `.settings` changes, by adding or removing Bismuth as a login item.
+The app applies `openAtLogin` when it starts and whenever `.settings` changes, by adding or removing Bismuth as a login item.
 A login item belongs to the machine, not the vault, so with several vaults the one whose setting changed last decides.
 Turning Bismuth off in System Settings → General → Login Items & Extensions wins over the key: the app leaves it off.
-The key does nothing on Linux, or in a dev build.
+`openAtLogin` does nothing on Linux, or in a dev build.
 
 ```yaml
 app:
   openAtLogin: true
+  menuBarIcon: false
+```
+
+---
+
+## `jot`
+
+Where a [quick jot](../overview/quick-jot.md) is filed.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `note` | path (files) | `Inbox` | The note each thought is added to, as a name, a wikilink or a path. It is created when missing. |
+
+```yaml
+jot:
+  note: notes/Ideas.md
 ```
 
 ---

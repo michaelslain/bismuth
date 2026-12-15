@@ -1,0 +1,7 @@
+/* app/src/jot/JotField.module.css: JotField.tsx's own stylesheet. */
+/* Under the words, not under the `>`: PromptInput's two-cell prompt and its gap. */
+.failed {
+    margin-top: var(--sp-2);
+    font-family: var(--ui-font-stack);
+    padding-left: calc(2ch + var(--sp-3));
+}

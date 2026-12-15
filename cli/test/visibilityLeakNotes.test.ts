@@ -167,6 +167,26 @@ function expectVisibleForGraph(
             expect(out).not.toContain(t)
 }
 
+describe('jot', () => {
+    test('files the text in the default note and prints where', async () => {
+        const vault = makeVault({ 'inbox.md': '- old\n' })
+        const r = await runCli(['jot', 'call', 'the dentist', '--vault', vault], { channel: 'daemon' })
+        expect(r.code, r.stderr).toBe(0)
+        expect(JSON.parse(r.stdout)).toEqual({ path: 'inbox.md' })
+        expect(readFileSync(join(vault, 'inbox.md'), 'utf8')).toBe('- old\n- call the dentist\n')
+    })
+
+    test('an agent is refused a hidden jot note, which stays untouched', async () => {
+        const hidden = '---\nvisibility: hidden\n---\n- secret\n'
+        const vault = makeVault({ 'Diary.md': hidden, '.settings': 'jot:\n  note: Diary\n' })
+        const r = await runCli(['jot', 'x', '--vault', vault], { channel: 'daemon' })
+        expect(r.code).not.toBe(0)
+        expect(r.stderr).toContain('refused: the jot note is not visible to this agent')
+        expect(r.stdout + r.stderr).not.toContain('Diary')
+        expect(readFileSync(join(vault, 'Diary.md'), 'utf8')).toBe(hidden)
+    })
+})
+
 describe('note new', () => {
     test('owner may use a hidden template', async () => {
         const { vault } = makeLeakVault()

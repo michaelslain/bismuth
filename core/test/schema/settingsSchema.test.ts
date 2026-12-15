@@ -32,6 +32,7 @@ test('SETTINGS_SCHEMA nests the app sections, calendar, ui, server, folderIcons 
             'googleCalendar',
             'graph',
             'homePage',
+            'jot',
             'keybindings',
             'layout',
             'localModel',
@@ -285,8 +286,8 @@ test('DEFAULTS.keybindings materializes every catalog combo', () => {
 
 // --- Task 2: the 25 new rebindable-keys ids, on top of the original 24. ---
 
-test('KEYBINDING_CATALOG has exactly 63 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + dictate + 2 math-field + flashcard-again)', () => {
-    expect(KEYBINDING_CATALOG.length).toBe(63)
+test('KEYBINDING_CATALOG has exactly 64 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + dictate + 2 math-field + flashcard-again + quick-jot)', () => {
+    expect(KEYBINDING_CATALOG.length).toBe(64)
 })
 
 test('every KEYBINDING_CATALOG id is unique', () => {
@@ -469,6 +470,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
             'googleCalendar',
             'graph',
             'homePage',
+            'jot',
             'keybindings',
             'layout',
             'localModel',

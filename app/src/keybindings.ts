@@ -403,9 +403,20 @@ const ACCELERATOR_KEYS: Record<string, string> = {
 export function toMenuAccelerator(
     setting: string | undefined | null,
 ): string | null {
-    const first = setting?.split(',')[0]?.trim()
-    if (!first) return null
-    const p = parseCombo(first)
+    return comboToAccelerator(setting?.split(',')[0] ?? '')
+}
+
+/** Every alternative of a settings keybinding as an accelerator, for a shortcut the system holds
+ *  (`quick-jot`). An alternative with no accelerator spelling is left out. */
+export function toAccelerators(setting: string | undefined | null): string[] {
+    return (setting ?? '')
+        .split(',')
+        .map(comboToAccelerator)
+        .filter((a): a is string => a !== null)
+}
+
+function comboToAccelerator(combo: string): string | null {
+    const p = parseCombo(combo.trim())
     if (!p) return null
     const key = /^[a-z0-9]$/.test(p.key)
         ? p.key.toUpperCase()

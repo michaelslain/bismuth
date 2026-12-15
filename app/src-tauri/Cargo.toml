@@ -20,13 +20,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-shell = "2"
+# 2.4 needs tauri 2.12.
+tauri-plugin-global-shortcut = "~2.3.2"
 getrandom = "0.3"
 
 # macOS-only: set the per-vault dock icon at startup (NSApplication.setApplicationIconImage),
@@ -35,7 +37,7 @@ getrandom = "0.3"
 # dependency allowed in the export path). Feature lists are exactly what each call site uses.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSImage", "NSPasteboard", "NSPasteboardItem", "NSFilePromiseReceiver", "NSBitmapImageRep", "NSImageRep", "block2", "NSView", "NSWindow", "NSGraphics", "NSPrintInfo", "NSPrintOperation", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSImage", "NSPasteboard", "NSPasteboardItem", "NSFilePromiseReceiver", "NSBitmapImageRep", "NSImageRep", "block2", "NSView", "NSWindow", "NSPanel", "NSGraphics", "NSPrintInfo", "NSPrintOperation", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSString", "NSArray", "NSURL", "NSOperation", "NSDictionary", "NSError", "NSValue", "NSGeometry", "NSDate", "NSRunLoop", "NSObject", "NSEnumerator"] }
 block2 = "0.6"
 base64 = "0.22"

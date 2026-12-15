@@ -235,6 +235,7 @@ They override framework habits, and most violations compile, render and pass tes
 | what a daemon run changed, put back and redo (`core/src/daemonRuns/`, `bismuth daemon changes`, `bismuth daemon undo`) | `docs/daemon/run-changes.md` |
 | memory injection (and the files, chats and docs recall injects beside it), the session-start brain, the vault map, the dream | `docs/daemon/communication.md`, `docs/vault/map.md`, `docs/daemon/memory.md` |
 | inbox <-> email bridge, `bismuth daemon email`, `~/.bismuth/email.json` | `docs/daemon/email.md` |
+| the menu bar / tray icon, the system-wide jot shortcut and its panel window (`app/src-tauri/src/menu_bar.rs`, `app/src/menuBar/`), `bismuth jot` | `docs/overview/quick-jot.md` |
 | feedback page, `bismuth feedback`, the hosted relay in `services/feedback/` | `docs/overview/feedback.md` |
 | visibility (what agents may read) | `docs/vault/visibility.md` |
 | vault semantic search (notes, PDFs, images, chats), embeddings switch, `bismuth image describe` | `docs/vault/semantic-search.md` |

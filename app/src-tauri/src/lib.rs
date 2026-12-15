@@ -3,6 +3,7 @@ use tauri::Manager;
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
+mod menu_bar;
 mod print_pdf;
 mod window_frame;
 
@@ -1203,9 +1204,11 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(menu_bar::shortcut_plugin())
         .manage(Backend(Mutex::new(None)))
         .manage(OwnerToken(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![greet, quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf])
+        .manage(menu_bar::MenuBar::default())
+        .invoke_handler(tauri::generate_handler![greet, quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf, menu_bar::set_jot_shortcuts, menu_bar::set_menu_bar_icon, menu_bar::jot_panel_hide, menu_bar::jot_panel_size, menu_bar::jot_panel_open_daemon, menu_bar::menu_bar_claim])
         // Saved on blur and close as well as on quit, so a killed app still reopens where it was.
         .on_window_event(|window, event| {
             if window.label() == "main"
@@ -1213,6 +1216,7 @@ pub fn run() {
             {
                 window_frame::save(window);
             }
+            menu_bar::on_window_event(window, event);
         })
         .setup(|app| {
             // One-time: carry an existing user's saved vault config across the bundle-id
@@ -1250,6 +1254,10 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Ready = event {
             apply_vault_dock_icon(app_handle);
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {
+            menu_bar::reopen(app_handle, has_visible_windows);
         }
         // Kill the spawned core server when the app quits — no orphaned backend.
         if let tauri::RunEvent::Exit = event {

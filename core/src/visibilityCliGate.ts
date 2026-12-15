@@ -278,6 +278,8 @@ const FILTERED_COMMANDS = new Set([
     'relay',
     'note',
     'daily',
+    // `jot` appends to the `jot.note` note and refuses when that note is hidden from the caller.
+    'jot',
     'map',
     'brain',
     // `comment list` with no path walks the vault and filters through `agentDenyEntries`; the

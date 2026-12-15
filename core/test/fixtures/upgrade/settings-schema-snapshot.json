@@ -8,6 +8,13 @@
     "max": null,
     "required": false
   },
+  "app.menuBarIcon": {
+    "type": "boolean",
+    "default": true,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "app.openAtLogin": {
     "type": "boolean",
     "default": false,
@@ -2951,6 +2958,26 @@
     "max": null,
     "required": false
   },
+  "jot": {
+    "type": {
+      "kind": "object"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "jot.note": {
+    "type": {
+      "kind": "path",
+      "only": "file",
+      "scope": null
+    },
+    "default": "Inbox",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings": {
     "type": {
       "kind": "object"
@@ -3285,6 +3312,13 @@
   "keybindings.quick-ask": {
     "type": "keybind",
     "default": "Mod+K",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "keybindings.quick-jot": {
+    "type": "keybind",
+    "default": "Ctrl+Alt+J",
     "min": null,
     "max": null,
     "required": false

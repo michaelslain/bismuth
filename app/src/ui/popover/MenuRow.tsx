@@ -11,6 +11,8 @@
 // selected disabled row is muted text on the wash. The stories pin both (selected+danger,
 // selected+disabled) so a reorder in global.css cannot flip it silently.
 import { Show, type JSX } from 'solid-js'
+import { useTabStop } from '../tabScopeContext'
+import { isActivateKey } from '../widgetKeys'
 import { Icon } from '../../icons/Icon'
 import Kbd from '../ascii/Kbd'
 import iconSize from '../iconSize'
@@ -49,9 +51,21 @@ function MenuRow(props: {
     detailClass?: string
     onClick?: (e: MouseEvent) => void
     onMouseEnter?: () => void
+    /** A row that stands alone in a form rather than in a list the keyboard steps through: it is a
+     *  Tab stop inside a TabScope, and Enter or Space clicks it, as on a button. */
+    focusable?: boolean
 }): JSX.Element {
+    const tabStop = useTabStop()
     return (
         <div
+            role={props.focusable ? 'button' : undefined}
+            tabindex={props.focusable ? tabStop() : undefined}
+            onKeyDown={e => {
+                if (!props.focusable || props.disabled) return
+                if (!isActivateKey(e)) return
+                e.preventDefault()
+                ;(e.currentTarget as HTMLElement).click()
+            }}
             class={`bismuth-popover-row ${props.class ?? ''}`}
             data-popover-row=""
             classList={{
