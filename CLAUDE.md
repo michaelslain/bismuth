@@ -54,6 +54,7 @@ cd app && bun run storybook     # :6006, the visual-verification surface
 bun run typecheck               # tsc per workspace + scripts/, bench/, services/
 bun test core                   # one workspace; pass an exact file path for one file
 bun run gate                    # what pre-commit runs: typecheck + the fast tests the change can reach
+BISMUTH_GATE=piece git commit   # one piece of a larger change: touched workspaces' typecheck + its own tests
 bun run gate:tree               # typecheck + fast tests for HEAD's tree, skipped once it passed: verify a merge
 bun run visual                  # visual invariants over the stories your diff affects
 cd app && bun run build         # Vite production build; `bun run tauri build` for the native app

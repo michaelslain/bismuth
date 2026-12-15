@@ -3,7 +3,10 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { touchedWorkspaces, WORKSPACES } from './treeGate'
 import {
+    gateMode,
+    pieceTests,
     plan,
     sanitizeGitEnv,
     touchesDesignSystem,
@@ -189,4 +192,80 @@ test("a leaked GIT_DIR makes a nested `git -C <other>` write THIS repo's index �
     // 2. The fix: same call, environment sanitized — victim's index is untouched.
     git(['-C', vault, 'add', '-A'], vault, sanitizeGitEnv(leaked))
     expect(victimIndex()).toEqual(['tracked.txt'])
+})
+
+// --- piece mode -------------------------------------------------------------------------------
+
+test('gateMode: unset is the full gate, piece is the piece gate, anything else is an error', () => {
+    expect(gateMode({})).toBe('full')
+    expect(gateMode({ BISMUTH_GATE: '' })).toBe('full')
+    expect(gateMode({ BISMUTH_GATE: 'full' })).toBe('full')
+    expect(gateMode({ BISMUTH_GATE: 'piece' })).toBe('piece')
+    expect(gateMode({ BISMUTH_GATE: 'peice' })).toEqual({
+        error: expect.stringContaining('BISMUTH_GATE=peice'),
+    })
+})
+
+const REPO_TESTS = [
+    'core/test/files.test.ts',
+    'core/test/server/access.test.ts',
+    'core/test/access.test.ts',
+    'core/test/filesystem.test.ts',
+    'core/test/linkFix/store.test.ts',
+    'app/src/ui/PaneLeaf.contain.test.ts',
+    'app/src/ui/IconButton.test.ts',
+    'app/src/editor/PaneLeaf.test.ts',
+    'cli/test/files.test.ts',
+    'scripts/gate.test.ts',
+    'scripts/treeGate.test.ts',
+]
+
+test('pieceTests: the test files the change adds or changes, and none it deleted', () => {
+    expect(
+        pieceTests(
+            ['core/test/linkFix/store.test.ts', 'core/test/gone.test.ts'],
+            REPO_TESTS,
+        ),
+    ).toEqual(['core/test/linkFix/store.test.ts'])
+})
+
+test('pieceTests: a source file selects the tests named after it in its src→test mirror and its workspace test folder', () => {
+    expect(pieceTests(['core/src/files.ts'], REPO_TESTS)).toEqual([
+        'core/test/files.test.ts',
+    ])
+    expect(pieceTests(['core/src/server/access.ts'], REPO_TESTS)).toEqual([
+        'core/test/access.test.ts',
+        'core/test/server/access.test.ts',
+    ])
+})
+
+test('pieceTests: a colocated test is named after its file up to the first dot, stylesheets included', () => {
+    expect(pieceTests(['app/src/ui/PaneLeaf.module.css'], REPO_TESTS)).toEqual(
+        ['app/src/ui/PaneLeaf.contain.test.ts'],
+    )
+    // a namesake in another folder or workspace is not beside the file
+    expect(pieceTests(['app/src/ui/PaneLeaf.tsx'], REPO_TESTS)).not.toContain(
+        'app/src/editor/PaneLeaf.test.ts',
+    )
+    expect(pieceTests(['core/src/files.ts'], REPO_TESTS)).not.toContain(
+        'cli/test/files.test.ts',
+    )
+})
+
+test('pieceTests: a root tooling file selects its own test; a file with no namesake test selects nothing', () => {
+    expect(pieceTests(['scripts/gate.ts'], REPO_TESTS)).toEqual([
+        'scripts/gate.test.ts',
+    ])
+    expect(pieceTests(['core/src/nothingTestsMe.ts'], REPO_TESTS)).toEqual([])
+    expect(pieceTests(['docs/README.md'], REPO_TESTS)).toEqual([])
+})
+
+test('touchedWorkspaces: the top folder of each changed code file; a root config file touches all', () => {
+    expect(
+        touchedWorkspaces(['core/src/files.ts', 'app/src/ui/Text.module.css']),
+    ).toEqual(['core', 'app'])
+    expect(touchedWorkspaces(['docs/README.md', 'core/README.md'])).toEqual([])
+    expect(touchedWorkspaces(['scripts/gate.ts'])).toEqual(['scripts'])
+    expect(touchedWorkspaces(['package.json'])).toEqual([...WORKSPACES])
+    expect(touchedWorkspaces(['tsconfig.base.json'])).toEqual([...WORKSPACES])
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getFileAccess, setFileAccess, type FileAccess } from '../../src/fileAccess'
 import { lockCreateBusy, withFileLock } from '../../src/files'
@@ -103,6 +103,31 @@ describe('the lock', () => {
         }
         expect(lockCreateBusy(err('ENOSPC'), 'win32')).toBe(false)
     })
+
+    // the wiring of the predicate above: withFileLock waits only on a create lockCreateBusy calls busy
+    test.skipIf(process.platform === 'win32')(
+        'a create refused for a reason that is not a held lock rejects at once with that error',
+        async () => {
+            if (process.getuid?.() === 0) return // root ignores directory permissions
+            const root = lockVault()
+            const dir = join(root, '.daemon')
+            chmodSync(dir, 0o555)
+            let entered = false
+            const started = Date.now()
+            try {
+                const err = await withFileLock(root, LINK_FIXES_FILE, async () => void (entered = true)).then(
+                    () => undefined,
+                    e => e as NodeJS.ErrnoException,
+                )
+                expect(err?.code).toBe('EACCES')
+            } finally {
+                chmodSync(dir, 0o755)
+            }
+            expect(entered).toBe(false)
+            // a busy create would poll until the 15 s deadline
+            expect(Date.now() - started).toBeLessThan(5_000)
+        },
+    )
 
     test('a waiter that judged a lock stale leaves the fresh one another process swapped in', async () => {
         const root = lockVault()

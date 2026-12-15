@@ -17,7 +17,8 @@
 // suites in the selection, and no typecheck: every other test, and the typecheck, already passed
 // on these exact files.
 //
-// The typecheck runs across every workspace (they import each other's source) at the same time as
+// The typecheck runs across every workspace (they import each other's source), or across the
+// workspaces a piece commit touches (scripts/gate.ts, `touchedWorkspaces`), at the same time as
 // the tests, and is skipped when no code file changed. Each workspace's tsc keeps its build info in
 // `.claude/tsc/<workspace>.tsbuildinfo` of the checkout, so a later run rechecks only the files that
 // changed since, in that workspace or in another one it imports. A run works on its own copy and
@@ -109,8 +110,22 @@ export function sanitizeGitEnv(
     return out
 }
 
-/** Start `tsc --noEmit` in every workspace at once; `wait()` resolves when all have exited. */
-export function startTypecheck(env = sanitizeGitEnv(process.env)): {
+/** Every typechecked directory a change touches: the top directory of each changed code file, or
+ *  every one when a root-level code or config file changed (`package.json`, `tsconfig.base.json`),
+ *  which all of them read. Pure. */
+export function touchedWorkspaces(changed: string[]): string[] {
+    const code = changed.filter(f => CODE_CHANGE.test(f))
+    if (code.some(f => !f.includes('/'))) return [...WORKSPACES]
+    const tops = new Set(code.map(f => f.split('/')[0]))
+    return WORKSPACES.filter(w => tops.has(w))
+}
+
+/** Start `tsc --noEmit` in each of `workspaces` (every one by default) at once; `wait()` resolves
+ *  when all have exited. */
+export function startTypecheck(
+    env = sanitizeGitEnv(process.env),
+    workspaces: readonly string[] = WORKSPACES,
+): {
     wait: () => Promise<{ ok: boolean; output: string; seconds: number }>
     /** Resolves when the first workspace fails; never when all pass. */
     failed: Promise<void>
@@ -123,7 +138,7 @@ export function startTypecheck(env = sanitizeGitEnv(process.env)): {
         const pid = Number(f.match(/\.tsbuildinfo\.(\d+)$/)?.[1])
         if (pid && !pidAlive(pid)) rmSync(join(infoDir, f), { force: true })
     }
-    const procs = WORKSPACES.map(w => {
+    const procs = workspaces.map(w => {
         const info = join(infoDir, `${w}.tsbuildinfo`)
         const mine = `${info}.${process.pid}`
         if (existsSync(info)) copyFileSync(info, mine)
@@ -285,8 +300,12 @@ export async function runChecks(
     plan: TestPlan,
     typecheck: boolean,
     tier: Tier,
+    workspaces: readonly string[] = WORKSPACES,
 ): Promise<boolean> {
-    const tc = typecheck ? startTypecheck() : undefined
+    const tc =
+        typecheck && workspaces.length
+            ? startTypecheck(undefined, workspaces)
+            : undefined
     const log: string[] = []
     let phasesRun = 0
     let gotLock = false
@@ -314,7 +333,7 @@ export async function runChecks(
         const r = await tc.wait()
         tcOk = r.ok
         process.stdout.write(
-            `${dim(`[${prefix}]`)} typecheck (all workspaces)… ${r.ok ? '\x1b[32mok\x1b[0m' : '\x1b[31mFAILED\x1b[0m'} (${r.seconds.toFixed(1)}s)\n`,
+            `${dim(`[${prefix}]`)} typecheck (${workspaces.length === WORKSPACES.length ? 'all workspaces' : workspaces.join(', ')})… ${r.ok ? '\x1b[32mok\x1b[0m' : '\x1b[31mFAILED\x1b[0m'} (${r.seconds.toFixed(1)}s)\n`,
         )
         if (!r.ok) {
             if (!testsOk && !testsFailed)

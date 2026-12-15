@@ -58,7 +58,7 @@ Both hooks live in `.githooks/`. A fresh clone enables them with `bun run hooks:
 
 | Hook | Runs | Scope |
 |---|---|---|
-| `pre-commit` | `scripts/gate.ts` | Typecheck of every workspace and the fast tests your change can reach, then the design-system steps |
+| `pre-commit` | `scripts/gate.ts` | Typecheck of every workspace and the fast tests your change can reach, then the design-system steps; less for [one piece of a larger change](#commit-one-piece-of-a-larger-change) |
 | `pre-push` | `scripts/check-docs.ts --pre-push`, then `bun run gate:tree --full` | Docs check (links, anchors, history lint, cited commands, workspace parity), then the typecheck and every test the push can reach, slow suites included; a tree that already passed the fast tier runs only its slow suites |
 
 The commit gate runs these steps and stops at the first failure:
@@ -70,6 +70,23 @@ The commit gate runs these steps and stops at the first failure:
 
 The gate reads the working tree, not the staged snapshot, and selects tests from every path that differs from `HEAD`, staged or not.
 When the tree the commit records has already passed, steps 1 and 2 print `already passed` and are skipped: see [Skip a tree that already passed](#skip-a-tree-that-already-passed).
+
+### Commit one piece of a larger change
+
+A change built in pieces that are merged into one integration branch later commits each piece with the piece gate:
+
+```bash
+BISMUTH_GATE=piece git commit …    # typecheck of the touched workspaces + the piece's own tests
+```
+
+Steps 1 and 2 shrink to the typecheck of the workspaces holding a changed code file, and to the test files the change adds or changes plus the tests named after a changed file: the same name up to the first dot, in the file's own folder, its `src/` → `test/` mirror or its workspace's `test/` folder (`core/src/files.ts` selects `core/test/files.test.ts`; `core/src/server/access.ts` selects `core/test/server/access.test.ts`; `PaneLeaf.module.css` selects `PaneLeaf.contain.test.ts` beside it).
+A root config file such as `package.json` still typechecks every workspace, and steps 3 and 4 run as in the full gate.
+The piece typecheck does not see another workspace's use of a changed file: a renamed `core` export that `cli` calls fails at the merge's `gate:tree`, not at the piece commit.
+A repository's first commit runs the full gate whatever the mode.
+A piece commit records no pass, so the `gate:tree` run at the merge that joins it runs every test the piece can reach, and pre-push runs them again before the push.
+Any other value of `BISMUTH_GATE` stops the commit with an error.
+
+### Skip a gate
 
 Skip a gate deliberately, for example for a work-in-progress commit on a branch:
 
@@ -425,7 +442,7 @@ Several tests exist to fail when two things that must agree drift apart. If one 
 
 ## How it works
 
-`scripts/gate.ts` decides what a commit runs; `plan`, `touchesDesignSystem` and `touchesStylesheets` pin its routing in `scripts/gate.test.ts`.
+`scripts/gate.ts` decides what a commit runs; `plan`, `touchesDesignSystem` and `touchesStylesheets` pin its routing in `scripts/gate.test.ts`, and `gateMode`, `pieceTests` and `touchedWorkspaces` (`scripts/treeGate.ts`) pin the piece gate's.
 `scripts/treeGate.ts` holds the steps the commit gate, the merge check and pre-push share: `planTests`, `startTypecheck` and `runChecks`.
 Both strip git's repository-location variables (`sanitizeGitEnv`) from the children they spawn, so tests that run `git` against temp directories cannot write into the real repository.
 

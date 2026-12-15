@@ -61,6 +61,8 @@ export const WATCHER_TESTS = [
     'core/test/liveWatchReal.test.ts',
     'core/test/bases/baseJsonlSurfaces.test.ts',
     'core/test/themesRoute.test.ts',
+    'core/test/bootBaseSeed.test.ts',
+    'core/test/routes/mods.test.ts',
     'daemon/test/fileWatch.test.ts',
 ]
 

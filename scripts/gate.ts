@@ -19,11 +19,19 @@
 //      a call site left holding an old plain-string class literal. A .tsx-only change that
 //      reintroduces one is not caught here; run bench/moduleClassCheck.ts by hand for that case.
 //
+// Piece mode (`BISMUTH_GATE=piece git commit …`), for the commits of one piece of a larger change
+// that is joined into an integration branch later: steps 1 and 2 shrink to the typecheck of the
+// workspaces the change touches and the test files it adds or changes, plus the tests named after
+// its changed files (`pieceTests`). Steps 3 and 4 are unchanged. A piece commit records no pass, so
+// the `gate:tree` run at the merge that joins it, and before every push, still runs every test the
+// change can reach.
+//
 // Escape hatches, in order of preference:
 //   BISMUTH_SKIP_GATE=1 git commit …   — skip the gate, on purpose, visibly
 //   git commit --no-verify             — skip every hook (blunter)
 // Both are legitimate for a WIP commit on a branch. Neither should be how you land on main.
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import {
     indexTree,
     isGreen,
@@ -32,12 +40,18 @@ import {
     treeOf,
     workingTreeMatchesIndex,
 } from './passCache'
+import { dirname, basename } from 'node:path'
+import { ensureTimings, testPhases, timingsFile } from './fastTests'
+import { isTestFile } from './testGraph'
 import {
     changedSince,
     needsTypecheck,
     planTests,
     runChecks,
     sanitizeGitEnv,
+    touchedWorkspaces,
+    WORKSPACES,
+    type TestPlan,
 } from './treeGate'
 
 export { sanitizeGitEnv }
@@ -86,6 +100,86 @@ export function plan(changed: string[], staged: string[] = changed): GatePlan {
     }
 }
 
+export type GateMode = 'full' | 'piece'
+
+/** The mode `BISMUTH_GATE` asks for: unset or empty is the full gate, `piece` the piece gate. Any
+ *  other value is an error, so a typo never passes for either. Pure. */
+export function gateMode(
+    env: Record<string, string | undefined>,
+): GateMode | { error: string } {
+    const v = env.BISMUTH_GATE?.trim() ?? ''
+    if (v === '' || v === 'full') return 'full'
+    if (v === 'piece') return 'piece'
+    return {
+        error: `BISMUTH_GATE=${v} is not a gate mode: use BISMUTH_GATE=piece, or leave it unset for the full gate`,
+    }
+}
+
+/** A file's name up to its first dot: `PaneLeaf` for `PaneLeaf.module.css` and
+ *  `PaneLeaf.contain.test.ts`. */
+const stem = (f: string) => basename(f).split('.')[0]
+
+/** Where the tests named after a file sit: its own directory, the same directory with the first
+ *  `src` segment read as `test` (core/src/server/x.ts → core/test/server/), and its top directory's
+ *  `test/` folder. */
+function testDirsFor(f: string): string[] {
+    const dir = dirname(f)
+    const parts = dir.split('/')
+    const out = new Set([dir])
+    const i = parts.indexOf('src')
+    if (i >= 0) out.add([...parts.slice(0, i), 'test', ...parts.slice(i + 1)].join('/'))
+    if (f.includes('/')) out.add(`${parts[0]}/test`)
+    return [...out]
+}
+
+/**
+ * The tests a piece commit runs: the test files among `changed` that still exist, and every test in
+ * `tests` named after a changed file (the same name up to the first dot) that sits beside it (see
+ * `testDirsFor`). `tests` is every test file in the repo. Pure.
+ */
+export function pieceTests(changed: string[], tests: string[]): string[] {
+    const all = new Set(tests)
+    const picked = new Set(changed.filter(f => all.has(f)))
+    for (const f of changed) {
+        if (isTestFile(f)) continue
+        const dirs = new Set(testDirsFor(f))
+        const name = stem(f)
+        for (const t of tests)
+            if (dirs.has(dirname(t)) && stem(t) === name) picked.add(t)
+    }
+    return [...picked].sort()
+}
+
+/** Every test file in the working tree: tracked, or untracked and not ignored. */
+function testPaths(): string[] {
+    const r = spawnSync(
+        'git',
+        ['ls-files', '--cached', '--others', '--exclude-standard'],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    )
+    // an empty list would pass the commit with no tests run
+    if (r.error || r.status !== 0)
+        throw new Error(
+            `git ls-files failed: ${r.error?.message ?? r.stderr?.trim()}`,
+        )
+    return r.stdout
+        .split('\n')
+        .map(s => s.trim())
+        .filter(f => f && isTestFile(f) && existsSync(f))
+}
+
+/** The fast-tier phases for a piece commit's tests. */
+function piecePlan(changed: string[]): TestPlan {
+    const files = pieceTests(changed, testPaths())
+    const timings = timingsFile()
+    ensureTimings(timings)
+    return {
+        selection: { all: false, files, reasons: [] },
+        phases: testPhases({ files, timings }),
+        summary: `piece mode: ${files.length} test file(s) the change adds, changes or names`,
+    }
+}
+
 /** Staged files, relative to the repo root: added, copied, modified or renamed. */
 function stagedFiles(): string[] {
     const r = spawnSync(
@@ -126,6 +220,12 @@ async function main(): Promise<void> {
         process.exit(0)
     }
 
+    const mode = gateMode(process.env)
+    if (typeof mode === 'object') {
+        process.stdout.write(`\x1b[31m[gate] ${mode.error}\x1b[0m\n`)
+        process.exit(1)
+    }
+
     const staged = stagedFiles()
     const head = treeOf('HEAD')
     const changed = head ? changedSince('HEAD') : staged
@@ -139,6 +239,9 @@ async function main(): Promise<void> {
     const steps = plan(changed, staged)
     const tree = indexTree()
     const exact = workingTreeMatchesIndex()
+    // the piece plan needs a HEAD to diff against: a first commit runs the full gate
+    const piece = mode === 'piece' && !!head
+    let piecePlanRan = false
     let ok = true
     if (steps.tests || steps.typecheck) {
         if (exact && tree && isGreen(tree, 'fast', readPasses()))
@@ -146,16 +249,23 @@ async function main(): Promise<void> {
                 `\x1b[2m[gate] tree ${tree.slice(0, 10)} already passed — typecheck and tests skipped\x1b[0m\n`,
             )
         else {
-            const tests = planTests(
-                head ? changed : 'all',
-                'fast',
-                'first commit',
-            )
+            piecePlanRan = piece
+            const tests = piece
+                ? piecePlan(changed)
+                : planTests(head ? changed : 'all', 'fast', 'first commit')
+            const workspaces = piece ? touchedWorkspaces(changed) : WORKSPACES
             process.stdout.write(
-                `\x1b[2m[gate] ${changed.length} changed file(s) → ${tests.summary}${steps.designSystem ? ' + design system' : ''}${steps.moduleClassCheck ? ' + moduleClassCheck' : ''}\x1b[0m\n`,
+                `\x1b[2m[gate] ${changed.length} changed file(s) → ${tests.summary}${piece && steps.typecheck ? ` + typecheck of ${workspaces.join(', ') || 'no workspace'}` : ''}${steps.designSystem ? ' + design system' : ''}${steps.moduleClassCheck ? ' + moduleClassCheck' : ''}\x1b[0m\n`,
             )
-            ok = await runChecks('gate', tests, steps.typecheck, 'fast')
-            if (ok && exact && tree)
+            ok = await runChecks(
+                'gate',
+                tests,
+                steps.typecheck,
+                'fast',
+                workspaces,
+            )
+            // a piece commit checked less than the fast tier: it records nothing
+            if (ok && !piece && exact && tree)
                 recordPass({
                     tree,
                     tier: 'fast',
@@ -193,7 +303,9 @@ async function main(): Promise<void> {
         process.exit(1)
     }
     process.stdout.write(
-        '\x1b[32m[gate] passed\x1b[0m — slow suites deferred to pre-push\n',
+        piecePlanRan
+            ? '\x1b[32m[gate] passed (piece mode)\x1b[0m — the full check runs when the piece is merged\n'
+            : '\x1b[32m[gate] passed\x1b[0m — slow suites deferred to pre-push\n',
     )
 }
 
