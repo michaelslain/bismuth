@@ -69,8 +69,18 @@ function withVisibilityGate(
     cwd: string,
     sink: ChatSink,
     dispatch: () => void,
+    chatId: string,
+    verb: 'open' | 'send' | 'resume',
 ): void {
+    const p: PendingDispatch = { verb, sink }
+    let set = pendingDispatch.get(chatId)
+    if (!set) pendingDispatch.set(chatId, (set = new Set()))
+    set.add(p)
     void gate.resolve(backendId, 'chat', cwd).then(verdict => {
+        set.delete(p)
+        if (!set.size && pendingDispatch.get(chatId) === set)
+            pendingDispatch.delete(chatId)
+        if (p.cancelled) return
         if (verdict.allowed) {
             dispatch()
             return
@@ -84,6 +94,38 @@ function withVisibilityGate(
     })
 }
 
+/** A verb waiting on the visibility check: no backend holds the chat yet, so a Stop or a close in
+ *  this moment reaches no driver. The router cancels it here instead. */
+type PendingDispatch = {
+    verb: 'open' | 'send' | 'resume'
+    sink: ChatSink
+    cancelled?: boolean
+}
+const pendingDispatch = new Map<string, Set<PendingDispatch>>()
+
+/** Stop while messages wait on the check: none of them is sent, and the message ends once, as a
+ *  stopped turn ends on every backend. A turn already running ends through its own backend, which
+ *  sends that one end. Opens and resumes start no turn and go on. */
+function stopPendingSends(chatId: string, endMessage: boolean): void {
+    const set = pendingDispatch.get(chatId)
+    if (!set) return
+    let sink: ChatSink | undefined
+    for (const p of set) {
+        if (p.verb !== 'send' || p.cancelled) continue
+        p.cancelled = true
+        sink = p.sink
+    }
+    if (!sink || !endMessage) return
+    sink({ type: 'result', isError: false, numTurns: 0, costUsd: null })
+    sink({ type: 'done' })
+}
+
+/** A closed chat starts nothing that was waiting on the check. */
+function cancelPending(chatId: string): void {
+    for (const p of pendingDispatch.get(chatId) ?? []) p.cancelled = true
+    pendingDispatch.delete(chatId)
+}
+
 export function openSession(
     chatId: string,
     cwd: string,
@@ -92,17 +134,24 @@ export function openSession(
     provider: BackendId,
 ): void {
     const b = target(chatId, provider)
-    withVisibilityGate(b.id, cwd, sink, () => {
-        // A window that opens onto a session already running: its header is empty, and the session
-        // sent its models and manifest to the window before it.
-        for (const f of b.transcriptLog?.(chatId)?.header ?? []) sink(f)
-        b.openSession({
-            chatId,
-            cwd,
-            sink,
-            memoryDir,
-        })
-    })
+    withVisibilityGate(
+        b.id,
+        cwd,
+        sink,
+        () => {
+            // A window that opens onto a session already running: its header is empty, and the
+            // session sent its models and manifest to the window before it.
+            for (const f of b.transcriptLog?.(chatId)?.header ?? []) sink(f)
+            b.openSession({
+                chatId,
+                cwd,
+                sink,
+                memoryDir,
+            })
+        },
+        chatId,
+        'open',
+    )
 }
 
 export function sendMessage(
@@ -116,16 +165,22 @@ export function sendMessage(
     messageId?: string,
 ): void {
     const b = target(chatId, provider)
-    withVisibilityGate(b.id, cwd, sink, () =>
-        b.sendMessage({
-            chatId,
-            text,
-            cwd,
-            sink,
-            images,
-            memoryDir,
-            messageId,
-        }),
+    withVisibilityGate(
+        b.id,
+        cwd,
+        sink,
+        () =>
+            b.sendMessage({
+                chatId,
+                text,
+                cwd,
+                sink,
+                images,
+                memoryDir,
+                messageId,
+            }),
+        chatId,
+        'send',
     )
 }
 
@@ -170,18 +225,25 @@ export function resumeSession(
     // provider's store). Tear down any OTHER backend's session for this chat id, but only once the
     // gate allows: a refused resume must leave the user's live session untouched. The chosen backend
     // tears down its own (each driver's resumeSession is idempotent).
-    withVisibilityGate(chosen.id, cwd, sink, () => {
-        for (const b of CHAT_BACKEND_LIST)
-            if (b !== chosen && b.hasSession(chatId)) b.closeChat(chatId)
-        chosen.resumeSession({
-            chatId,
-            sessionId,
-            cwd,
-            sink,
-            memoryDir,
-        })
-        void sendDiskHistory(chosen, chatId, sessionId, cwd, sink)
-    })
+    withVisibilityGate(
+        chosen.id,
+        cwd,
+        sink,
+        () => {
+            for (const b of CHAT_BACKEND_LIST)
+                if (b !== chosen && b.hasSession(chatId)) b.closeChat(chatId)
+            chosen.resumeSession({
+                chatId,
+                sessionId,
+                cwd,
+                sink,
+                memoryDir,
+            })
+            void sendDiskHistory(chosen, chatId, sessionId, cwd, sink)
+        },
+        chatId,
+        'resume',
+    )
 }
 
 /** The latest resume of each chat whose history is not sent yet. Two can overlap (a reconnect repeats
@@ -260,6 +322,8 @@ export async function sessionHistoryFrames(
 }
 
 export function abortTurn(chatId: string): void {
+    const owner = owningBackend(chatId)
+    stopPendingSends(chatId, owner?.transcriptLog?.(chatId)?.turnActive !== true)
     fallbackBackend(chatId).abortTurn(chatId)
 }
 
@@ -316,6 +380,7 @@ export function setPrivate(chatId: string, on: boolean): void {
 export function closeChat(chatId: string): void {
     privateChats.delete(chatId)
     pendingHistory.delete(chatId)
+    cancelPending(chatId)
     // Every backend that holds this id, not just the first owner: a resume can leave a torn-down
     // session behind, and closing twice is a no-op per driver.
     for (const b of CHAT_BACKEND_LIST)

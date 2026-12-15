@@ -64,11 +64,19 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
 import { whichBinary } from '../../src/claudeWhich'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
+import {
+    runningOpencodeServerPids,
+    stopAllOpencodeServers,
+} from '../../src/chatProviders/opencode/opencodeServer'
 import { backendMockEnv } from '../support/backendEnv'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { startMockLlm, type MockLlmHandle } from '../support/mockLlm'
+import { useTempHome } from '../support/tempHome'
 import { shouldRunSlowTests } from '../slowGate'
 import { tempDir } from '../tempDirs'
+
+// The opencode this file starts runs on a home of its own, never the person's.
+useTempHome()
 
 const HAS_OPENCODE = whichBinary('opencode') !== null
 // Gated on the binary existing and on the slow-suite opt-out (this spawns a REAL agent binary).
@@ -85,19 +93,14 @@ if (!HAS_OPENCODE) {
     )
 }
 
-/** The exact argv chatProviders/opencodeServer.ts's spawnAndWaitForBanner uses for the ONE shared
- *  `opencode serve` process — matched here only to find PIDs this test itself causes to exist, never
- *  to identify opencode processes in general. */
-const OPENCODE_SERVE_PATTERN = 'opencode serve --port 0 --hostname 127.0.0.1'
-
 /** Every opencode server process of any kind: the v1 shared `serve --port 0`, a v2 run's private
  *  `serve --stdio`, and the v2 per-user background `serve --service` a call without `--standalone`
  *  starts (detached, PPID 1). afterAll requires that none this file started outlives it. */
 const ANY_OPENCODE_SERVE_PATTERN = 'opencode.*serve'
 
-/** PIDs of any already-running shared opencode server, matched by `pattern` (the exact v1 argv
- *  above by default). Best effort: `pgrep` missing/erroring yields [] rather than throwing. */
-function opencodeServePids(pattern = OPENCODE_SERVE_PATTERN): string[] {
+/** PIDs of the opencode server processes matching `pattern`: read only, to prove none outlives the
+ *  file. Best effort: `pgrep` missing/erroring yields [] rather than throwing. */
+function opencodeServePids(pattern = ANY_OPENCODE_SERVE_PATTERN): string[] {
     try {
         const r = Bun.spawnSync(['pgrep', '-f', pattern])
         if (r.exitCode !== 0) return []
@@ -124,28 +127,7 @@ function carriesAnyDir(pid: string, dirs: readonly string[]): boolean {
     }
 }
 
-/** True iff `pid`'s PARENT is THIS process (`process.pid`) — a final-review minor: the shared
- *  server's argv match (`OPENCODE_SERVE_PATTERN`) alone isn't enough to say "safe to SIGTERM",
- *  because a user's OWN running Bismuth app could independently start an `opencode serve` with the
- *  exact same argv (opencodeServer.ts's spawn args are fixed, not test-specific) while this test
- *  happens to be running. A server this test itself caused to exist is always a DIRECT child of
- *  this `bun test` process (chatProviders/opencode.ts's `ensureOpencodeServer` calls `Bun.spawn`
- *  synchronously within it, no double-fork) — the app's own instance never is. Best effort: any
- *  `ps` hiccup yields false (never kill on an inconclusive check). */
-function isChildOfThisProcess(pid: string): boolean {
-    try {
-        const r = Bun.spawnSync(['ps', '-o', 'ppid=', '-p', pid])
-        if (r.exitCode !== 0) return false
-        return r.stdout.toString().trim() === String(process.pid)
-    } catch {
-        return false
-    }
-}
-
-/** True iff a process with this pid currently exists, checked by pid — NEVER by re-running
- *  `pgrep -f` (see this file's OPENCODE_SERVE_PATTERN comment for why: a pattern-based check can't
- *  distinguish this test's own leftover from an unrelated process, but a plain existence check on a
- *  pid we already decided to kill has nothing to confuse it with). `kill(pid, 0)` sends no signal —
+/** True iff a process with this pid currently exists, checked by pid. `kill(pid, 0)` sends no signal —
  *  it only probes whether the pid exists and whether we have permission to signal it. `ESRCH` means
  *  gone; `EPERM` means it exists but isn't ours to signal (treated as "still alive", never silently
  *  assumed dead). */
@@ -158,35 +140,10 @@ function pidAlive(pid: number): boolean {
     }
 }
 
-/** THE FIX for the leak this file used to have: SIGTERM, poll for exit on a bounded budget, then
- *  escalate to SIGKILL — the same grace-then-escalate shape core/src/chatProviders/acp/driver.ts's
- *  `killWithEscalation` already uses in production, adapted to a bare OS pid (this test only ever
- *  discovers the shared `opencode serve` server's pid externally via `pgrep`, see
- *  opencodeServePids() above, so there is no `Bun.spawn` handle / `proc.exited` promise to await —
- *  polling pidAlive() is the pid-based equivalent).
- *
- *  The irony worth keeping: `isChildOfThisProcess` above was added by an earlier review specifically
- *  to stop this test from SIGTERMing the user's OWN running Bismuth server (a real hazard — the
- *  shared server's argv is not test-specific). That guard is correct and stays untouched. What was
- *  missing was the OTHER half: once this test decides a pid is safe to kill, it never confirmed the
- *  kill actually landed. The old code fired `process.kill(pid, "SIGTERM")` and returned immediately;
- *  `bun test` then exited, the still-alive child reparented to launchd, and survived whenever it
- *  hadn't finished handling the signal yet — measured live, before this fix: 0 `opencode serve`
- *  processes before a run, 1 after, every time, accumulating across runs. A cleanup that checks WHO
- *  it may kill but never WHETHER the kill worked is the same class of bug as an assertion that
- *  reports success without observing anything — this function (and the assertion in afterAll below
- *  that calls it) is the fix for both halves at once: wait for the kill, then prove it.
- *
- *  THEORETICAL PID-REUSE WINDOW, noted rather than fixed (code-review finding): this function holds
- *  a bare OS pid across its own up-to-~4s poll (graceMs + the SIGKILL follow-up), and the OS is free
- *  to recycle that exact pid to an unrelated process once the ORIGINAL one has actually exited —
- *  `pidAlive(pid)` (and the final SIGKILL itself) cannot distinguish "still our target" from "a new,
- *  unrelated process that happens to reuse the same number" in that window. Same exposure the
- *  pre-fix code already had (it also addressed a pid, not a process handle, across its own — much
- *  longer, unbounded — window before this fix existed), and no worse than `isChildOfThisProcess`'s
- *  own already-accepted "best effort, not airtight" stance a few lines up. Not fixed here: closing it
- *  for real would need a `pidfd`-style handle (not available from a bare `pgrep`-discovered pid on
- *  this platform) rather than anything achievable with `process.kill`. */
+/** Stops the process `pid` and confirms it is gone: SIGTERM, a bounded poll for exit, then SIGKILL, the
+ *  grace-then-escalate shape core/src/chatProviders/acp/driver.ts's `killWithEscalation` uses. `pid` is
+ *  one `runningOpencodeServerPids` returned, a server this file's own chat started, so no other
+ *  opencode process is a candidate. */
 async function killAndConfirmDead(
     pid: number,
     graceMs = 3000,
@@ -236,16 +193,9 @@ describeOrSkip(
         for (const k of ENV_KEYS) savedEnv[k] = process.env[k]
         let mock: MockLlmHandle | undefined
         const chatIds: string[] = []
-        // Persists across the whole file (unlike chatIds, which afterEach splices empty every test) — set
-        // true the moment ANY test actually opens a real opencode chat. afterAll's assertion below uses
-        // this to catch the OTHER half of the leak class this file fixes: not just "a pid we decided to
-        // kill didn't die" (the `survivors` check), but "the kill-selection loop found NOTHING to kill at
-        // all" — which would leave `survivors` at `[]` and the test green even though a real leak exists,
-        // e.g. if `pidsBefore` wrongly contained this file's own server (reproduced historically — see
-        // `pidsBefore`'s own doc comment) or `isChildOfThisProcess` incorrectly returned false for a
-        // legitimate target. If a chat was opened, a shared `opencode serve` MUST exist by construction
-        // (chatProviders/opencodeServer.ts's `ensureOpencodeServer`), so finding zero pids to kill is
-        // itself a bug, not a benign no-op.
+        // Persists across the whole file (unlike chatIds, which afterEach splices empty every test): set
+        // true the moment any test opens a real opencode chat. If one did, a shared `opencode serve` must
+        // exist, so afterAll finding no pid to stop is itself a bug, not a benign no-op.
         let anyChatOpened = false
         const tempDirs: string[] = []
         // Separate from tempDirs (cleaned per-test in afterEach): the shared, process-lifetime `opencode
@@ -259,31 +209,11 @@ describeOrSkip(
         // a session."}` once rm -rf'd out from under a server still expecting them to exist. Cleaned up
         // only in afterAll, once nothing in this file can still be depending on the shared server.
         const xdgDirs: string[] = []
-        // FINDING (this task): chatProviders/opencode.ts spawns ONE shared, process-lifetime `opencode
-        // serve` (chatProviders/opencodeServer.ts) the first time any opencode chat opens — by design,
-        // meant to outlive individual chats and be torn down only by opencodeServer.ts's own
-        // `process.on("exit", shutdownAll)` when the HOST core process exits. Reproduced live: that "exit"
-        // handler (and, separately, mockLlm.ts's own identical safety-net pattern) DEMONSTRABLY NEVER
-        // FIRES when a `bun test` run completes normally (confirmed with a standalone
-        // process.on("exit")-writes-a-file probe run under `bun test` vs plain `bun run` — the plain
-        // script's handler fires every time, the `bun test` one never does). Every OTHER mocked test in
-        // this suite is unaffected because its own driver's spawned child is killed directly by
-        // closeChat()/mock.stop() — this is the one backend whose shared server persists past a single
-        // chat's lifecycle by design. Rather than change opencodeServer.ts's shutdown story (a real
-        // production behavior this task didn't otherwise need to touch), this test snapshots the shared
-        // server's PID before/after itself and force-kills anything NEW in afterAll — a test-only safety
-        // net, matched by the shared server's own exact, distinctive argv (never a general "kill anything
-        // named opencode" sweep that could disrupt an unrelated opencode process on a developer's machine).
-        // Snapshotted ONCE here, at describe-collection time (NOT inside setup()) — this file now has more
-        // than one test, and setup() runs per-test. A snapshot taken inside setup() would, on the SECOND
-        // test's call, record the shared server THIS FILE'S OWN FIRST TEST just spawned as "pre-existing",
-        // so afterAll's `if (pidsBefore.has(pid)) continue` would skip killing it. Reproduced live: with
-        // the snapshot inside setup(), every run leaked one `opencode serve` (PPID 1).
-        const pidsBefore = new Set<string>()
-        for (const pid of opencodeServePids()) pidsBefore.add(pid)
-        const anyServeBefore = new Set(
-            opencodeServePids(ANY_OPENCODE_SERVE_PATTERN),
-        )
+        // chatProviders/opencode.ts spawns a process-lifetime `opencode serve` the first time a chat opens;
+        // its own `process.on('exit')` stop never fires under `bun test`, so afterAll stops every server
+        // this process started, by the pid `runningOpencodeServerPids` lists, never by matching a name.
+        // The servers running before this file starts are the only ones its leak check ignores.
+        const anyServeBefore = new Set(opencodeServePids())
 
         async function newTempDir(
             prefix = 'bismuth-opencode-mocked-',
@@ -367,65 +297,41 @@ describeOrSkip(
                 else process.env[k] = savedEnv[k]
             }
             await mock?.stop()
-            // Decide WHICH pids are this test's to kill using the exact same two guards as before
-            // (pre-existing check + isChildOfThisProcess) — that decision logic is untouched. What's new is
-            // AWAITING each kill and recording whether it actually died — see killAndConfirmDead's own doc
-            // comment for why the old fire-and-forget SIGTERM was the actual bug, not this guard.
+            // Every server this process started, by exact pid, stopped and confirmed gone.
+            const started = runningOpencodeServerPids()
+            stopAllOpencodeServers()
             const survivors: string[] = []
-            // Count of pids this loop actually SELECTED and confirmed dead — separate from `survivors`
-            // (which pids were selected but failed to die). A code-review finding: `expect(survivors).
-            // toEqual([])` alone only guards the half of the leak that was fixed (a selected pid not
-            // dying), not the half that recurred historically (the loop selecting NOTHING at all, e.g.
-            // `pidsBefore` wrongly containing this file's own server — see its own doc comment for exactly
-            // that bug) — in that failure mode `survivors` stays `[]` and looks like success while the real
-            // server leaks untouched. `killedCount` plus `anyChatOpened` below closes that gap.
             let killedCount = 0
-            for (const pid of opencodeServePids()) {
-                if (pidsBefore.has(pid)) continue // pre-existing — not this test's to kill
-                // Final-review minor: argv-matching alone could SIGTERM the user's OWN running Bismuth app if
-                // its opencode server happened to start during this test's window — require the PID to
-                // actually be a child of THIS process before killing it (see isChildOfThisProcess's doc
-                // comment).
-                if (!isChildOfThisProcess(pid)) continue
-                const dead = await killAndConfirmDead(Number(pid))
+            for (const pid of started) {
+                const dead = await killAndConfirmDead(pid)
                 if (dead) killedCount++
-                else survivors.push(pid)
+                else survivors.push(String(pid))
             }
             // No opencode server of ANY kind this file started may outlive it, including a v2
-            // `serve --service` daemon (PPID 1, so the child-of-this-process guard above never sees
-            // it). Every v2 call carries `--standalone`, whose private server exits with the call; a
-            // call without it leaves the daemon behind. A server is this file's when its env names one
-            // of this file's XDG dirs, so a server the user starts meanwhile is never counted or
-            // killed. Checked BEFORE the dirs go: a daemon whose state dir is deleted exits by itself,
-            // which would hide the leak. Polled briefly: a private server exits a moment after its
-            // client. Any leaked server is killed here, and asserted on below.
+            // `serve --service` daemon (PPID 1, so it is not in the list above). Every v2 call carries
+            // `--standalone`, whose private server exits with the call; a call without it leaves the
+            // daemon behind. A server is this file's when its env names one
+            // of this file's XDG dirs, so a server the user starts meanwhile is never counted.
+            // Checked BEFORE the dirs go: a daemon whose state dir is deleted exits by itself, which would
+            // hide the leak. Polled briefly: a private server exits a moment after its client. A leaked
+            // server is asserted on below, never stopped by name.
             let leaked: string[] = []
             for (let i = 0; i < 15; i++) {
-                leaked = opencodeServePids(ANY_OPENCODE_SERVE_PATTERN).filter(
+                leaked = opencodeServePids().filter(
                     pid =>
                         !anyServeBefore.has(pid) && carriesAnyDir(pid, xdgDirs),
                 )
                 if (!leaked.length) break
                 await new Promise(r => setTimeout(r, 200))
             }
-            for (const pid of leaked) await killAndConfirmDead(Number(pid))
-            // Cleaned up LAST, after the shared server (if this file's tests started it) has been signaled
-            // to die above — see xdgDirs' own comment for why these can't be removed any earlier.
+            // Cleaned up LAST, after the servers this file started have been stopped above; see xdgDirs'
+            // own comment for why these can't be removed any earlier.
             for (const dir of xdgDirs.splice(0)) {
                 await rm(dir, { recursive: true, force: true }).catch(() => {})
             }
-            // THE ASSERTION half of the fix, run last (after cleanup above, so a failure here never skips
-            // the temp-dir cleanup) — fail loudly if any pid this file decided to kill is still alive after
-            // SIGTERM+SIGKILL. Silence here would be exactly the bug this whole fix exists to close: a
-            // cleanup that decides what to kill but never confirms the kill worked.
+            // Run last (after the cleanup above, so a failure never skips the temp-dir cleanup): a pid
+            // still alive after SIGTERM and SIGKILL fails the file.
             expect(survivors).toEqual([])
-            // THE OTHER HALF of the fix (code-review finding): if any test in this file actually opened a
-            // real opencode chat, a shared `opencode serve` process MUST have come into existence by
-            // construction (chatProviders/opencodeServer.ts's `ensureOpencodeServer`) — so the
-            // kill-selection loop above finding NOTHING to kill (killedCount === 0) is itself a bug, not a
-            // benign no-op, whether caused by `pidsBefore` wrongly swallowing this file's own server or
-            // `isChildOfThisProcess` incorrectly rejecting a legitimate target. This assertion is what
-            // makes a loop that silently selects nothing fail loudly instead of reporting a false green.
             if (anyChatOpened) expect(killedCount).toBeGreaterThanOrEqual(1)
             expect(leaked).toEqual([])
             // Room for the leak poll plus SIGTERM/SIGKILL confirmation, past bun's 5s hook default.

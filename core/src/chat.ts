@@ -19,6 +19,7 @@ import {
     noSandboxRefusalMessage,
     osSandboxAvailable,
     type DenyEntry,
+    hidesAnything,
 } from './visibility'
 import { readDaemonSessionIds } from './daemon'
 import {
@@ -422,7 +423,7 @@ async function createSession(
     }
     // No OS sandbox on this platform (Windows): hidden notes could not be kept from the session's
     // shell, so refuse the chat rather than run unprotected.
-    if (denyEntries.length > 0 && !osSandboxAvailable()) {
+    if (hidesAnything(denyEntries) && !osSandboxAvailable()) {
         sink({
             type: 'error',
             code: 'visibility-refused',
@@ -1014,7 +1015,14 @@ async function drain(session: ChatSession): Promise<void> {
             }
             emit(
                 session,
-                drainError
+                drainError && stoppedFromOutside(drainError)
+                    ? {
+                          type: 'error',
+                          code: 'stopped',
+                          message:
+                              'The chat was stopped outside the app — send another message to start a new one.',
+                      }
+                    : drainError
                     ? { type: 'error', code: 'error', message: drainError }
                     : {
                           type: 'error',
@@ -1025,6 +1033,13 @@ async function drain(session: ChatSession): Promise<void> {
             )
         }
     }
+}
+
+/** The SDK reports a child killed by SIGTERM or SIGKILL as exit code 143 or 137. When the session is
+ *  still registered, closeChat did not send it, so something outside the app did (a shutdown or an
+ *  install stopping processes): an ordinary end, not a fault of the chat. */
+export function stoppedFromOutside(message: string): boolean {
+    return /process exited with code (143|137)\b/.test(message)
 }
 
 /**

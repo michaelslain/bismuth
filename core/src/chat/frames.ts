@@ -168,7 +168,8 @@ export type ChatFrame =
      *  `local-model-unreachable` = the vault's `localModel` setting is on but its server answered
      *  nothing (or lists no models) — emitted INSTEAD OF spawning, never a silent fall back to the
      *  CLI's own cloud account (agentBackends/localModelProbe.ts's `localUnreachableMessage`).
-     *  `spawn`/`exit` = the child failed; `error` = an SDK/turn error. */
+     *  `spawn`/`exit` = the child failed; `stopped` = something outside the app ended the child with a
+     *  signal (a shutdown, an install); `error` = an SDK/turn error. */
     | {
           type: 'error'
           code:
@@ -179,6 +180,7 @@ export type ChatFrame =
               | 'local-model-unreachable'
               | 'spawn'
               | 'exit'
+              | 'stopped'
               | 'error'
               | 'session-gone'
           message: string

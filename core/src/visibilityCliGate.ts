@@ -89,6 +89,7 @@ import {
 } from './visibility'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
+import { nameFoldFor } from './diskNames'
 
 /** Which channel this MCP server is serving, from `BISMUTH_MCP_CHANNEL`.
  *
@@ -785,7 +786,7 @@ async function resolveAndDecide(
                     .filter(([, v]) => !visible(v))
                     .map(([k]) => k),
                 restrictedFolder: dirRel =>
-                    !visible(resolveFolderVisibility(dirRel, res.map)),
+                    !visible(resolveFolderVisibility(dirRel, res.map, nameFoldFor(root))),
             })
             if (!decision.allowed) return decision
         }

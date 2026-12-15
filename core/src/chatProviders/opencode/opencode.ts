@@ -82,6 +82,7 @@ import {
     ensureOpencodeServer,
     liveOpencodeServer,
     OPENCODE_STREAM_CLOSED,
+    opencodeSlotKey,
     registerOpencodeServerListener,
     stopAllOpencodeServers,
     type OpencodeProfile,
@@ -318,19 +319,34 @@ type ProviderSource = {
     apiKey: string
     kind: LocalServerKind | null
 }
-/** `provider -> where it is served` for every provider whose window Bismuth detects. */
-let providerSources = new Map<string, ProviderSource>()
-/** `provider/model -> the loaded window` last injected or seen. */
-let injectedWindows = new Map<string, number>()
-/** Provider ids Bismuth declared, with the name their model group is headed by. */
-let injectedNames: Record<string, string> = {}
-/** The providers opencode listed at the last open (their loopback flag orders the model groups). */
-let providerInfos: OpencodeProviderInfo[] = []
-/** The limits injected for providers Bismuth did not declare, as of the last open; a reopen starts
- *  from them so an unchanged window keeps the live server. */
-let rememberedLimits: OpencodeModelLimit[] = []
-/** The config the live default server carries. */
-let liveInput: OpencodeConfigInput | null = null
+/** What the last open of one vault learned about its providers; each vault's server is built from
+ *  its own, so opening another vault never changes this vault's config. */
+type VaultKnown = {
+    /** `provider -> where it is served` for every provider whose window Bismuth detects. */
+    sources: Map<string, ProviderSource>
+    /** `provider/model -> the loaded window` last injected or seen. */
+    windows: Map<string, number>
+    /** Provider ids Bismuth declared, with the name their model group is headed by. */
+    names: Record<string, string>
+    /** The providers opencode listed at the last open (their loopback flag orders the model groups). */
+    infos: OpencodeProviderInfo[]
+    /** The limits injected for providers Bismuth did not declare, as of the last open; a reopen
+     *  starts from them so an unchanged window keeps the live server. */
+    limits: OpencodeModelLimit[]
+}
+const vaultKnown = new Map<string, VaultKnown>()
+const NOTHING_KNOWN: VaultKnown = {
+    sources: new Map(),
+    windows: new Map(),
+    names: {},
+    infos: [],
+    limits: [],
+}
+function knownOf(cwd: string): VaultKnown {
+    return vaultKnown.get(cwd) ?? NOTHING_KNOWN
+}
+/** The config each vault's live open default server carries, by vault. */
+const liveInputs = new Map<string, OpencodeConfigInput>()
 /** Models whose prompt overflowed the loaded window: their later turns start on the compact profile.
  *  Keyed `provider/model|window` (`?` when no window was detected). */
 const compactModels = new Set<string>()
@@ -338,8 +354,8 @@ const compactModels = new Set<string>()
  *  absent until one did, when OPENCODE_BASE_TOKENS stands in. */
 const observedBases: Partial<Record<OpencodeProfile, number>> = {}
 
-function compactKey(model: string | null | undefined): string {
-    return `${model ?? ''}|${injectedWindows.get(model ?? '') ?? '?'}`
+function compactKey(cwd: string, model: string | null | undefined): string {
+    return `${model ?? ''}|${knownOf(cwd).windows.get(model ?? '') ?? '?'}`
 }
 
 function localInputOf(
@@ -433,12 +449,18 @@ async function detectLimits(
  *  there said: the server's config is shared, so a call that knows no memory folder reuses it. */
 const mcpMemoryDirs = new Map<string, string>()
 
+/** Where the installed MCP launch comes from; a test points it at a stand-in. */
+let mcpLaunch: typeof installedMcpLaunch = installedMcpLaunch
+export function setOpencodeMcpLaunch(launch: typeof installedMcpLaunch): void {
+    mcpLaunch = launch
+}
+
 /** The Bismuth MCP for a vault's opencode chats: the installed server with the vault and the `chat`
  *  channel in its env (the same gate acp/driver.ts's buildMcpServers sets), plus the memory folder
  *  when the daemon is on, which turns its memory tools on. Null when the MCP is not installed. */
 export function opencodeMcp(
     cwd: string,
-    mcp = installedMcpLaunch(),
+    mcp = mcpLaunch(),
 ): OpencodeConfigInput['mcp'] {
     if (!mcp) return null
     const memoryDir = mcpMemoryDirs.get(cwd)
@@ -512,7 +534,7 @@ async function openDefaultServerOnce(
     const base: OpencodeConfigInput = {
         local: localInputOf(local),
         servers,
-        limits: rememberedLimits,
+        limits: knownOf(cwd).limits,
         profile: 'default',
         mcp: opencodeMcp(cwd),
         // A file edit asks; the chat's mode answers asks it allows (opencodeAutoPermission). Only
@@ -527,8 +549,11 @@ async function openDefaultServerOnce(
         configEnv(input),
         'default',
         confinement,
+        undefined,
+        cwd,
     ).catch(() => null)
-    let infos = providerInfos
+    let infos = knownOf(cwd).infos
+    let limitsFound: OpencodeModelLimit[] | null = null
     if (server?.version === 2) {
         const found = await detectLimits(
             server,
@@ -539,30 +564,35 @@ async function openDefaultServerOnce(
         ).catch(() => null)
         if (!found) {
             // A concurrent open may have replaced the server: keep the limits learned so far.
-            input = { ...base, limits: rememberedLimits }
+            input = { ...base, limits: knownOf(cwd).limits }
         } else {
             infos = found.infos
             if (
                 JSON.stringify(found.limits) !==
-                JSON.stringify(rememberedLimits)
+                JSON.stringify(knownOf(cwd).limits)
             ) {
-                rememberedLimits = found.limits
+                limitsFound = found.limits
                 input = { ...base, limits: found.limits }
                 server = await ensureOpencodeServer(
                     bin,
                     configEnv(input),
                     'default',
                     confinement,
+                    undefined,
+                    cwd,
                 ).catch(() => null)
             }
         }
     }
-    providerSources = sources
-    injectedWindows = windows
-    injectedNames = names
-    providerInfos = infos
-    // `liveInput` describes the open server; a confined server's config stays with its sessions.
-    if (confinement.kind === 'open') liveInput = input
+    vaultKnown.set(cwd, {
+        sources,
+        windows,
+        names,
+        infos,
+        limits: limitsFound ?? knownOf(cwd).limits,
+    })
+    // `liveInputs` holds each vault's open server config; a confined server's config stays with its sessions.
+    if (confinement.kind === 'open') liveInputs.set(cwd, input)
     return { server, input }
 }
 
@@ -574,14 +604,14 @@ async function recheckWindow(
 ): Promise<ServerV2 | null> {
     const slash = model.indexOf('/')
     if (slash < 1) return null
-    const src = providerSources.get(model.slice(0, slash))
+    const src = knownOf(s.cwd).sources.get(model.slice(0, slash))
     if (!src) return null
     const w = await detectWindow(src.url, model.slice(slash + 1), src.apiKey)
-    if (w === null || w === injectedWindows.get(model)) return null
+    if (w === null || w === knownOf(s.cwd).windows.get(model)) return null
     const res = await resolveLocalSpawn('opencode', s.cwd)
     const local = res.kind === 'ready' ? res.local : null
     const setup = await openDefaultServer(s.bin, s.cwd, local, s.confinement)
-    injectedWindows.set(model, w)
+    knownOf(s.cwd).windows.set(model, w)
     s.spawnEnv = configEnv(setup.input)?.env ?? null
     s.configInput = setup.input
     return setup.server?.version === 2 ? setup.server : null
@@ -589,6 +619,7 @@ async function recheckWindow(
 
 /** The turn error for a prompt the model's window could not hold, else `message` as is. */
 function overflowText(
+    cwd: string,
     model: string | null | undefined,
     message: string,
 ): string {
@@ -597,8 +628,8 @@ function overflowText(
     const provider = model?.split('/')[0] ?? ''
     return contextOverflowMessage({
         model: entry?.label || model || 'The model',
-        window: injectedWindows.get(model ?? '') ?? null,
-        kind: providerSources.get(provider)?.kind ?? null,
+        window: knownOf(cwd).windows.get(model ?? '') ?? null,
+        kind: knownOf(cwd).sources.get(provider)?.kind ?? null,
     })
 }
 
@@ -965,8 +996,8 @@ async function emitModelsAndAuth(
                   ...m,
                   group: modelGroupFor(
                       m.value.split('/')[0],
-                      providerInfos,
-                      injectedNames,
+                      knownOf(s.cwd).infos,
+                      knownOf(s.cwd).names,
                   ),
               },
     )
@@ -1011,7 +1042,7 @@ export async function opencodeClient(
 /** The server a request that names `vault`'s directory goes to. opencode loads the config and the
  *  plugins of that directory, which code a confined agent can have written, so a vault that hides
  *  files is served by its own confined `serve` (carrying the vault's injected config), and a
- *  refused one by none. An open vault rides the shared open server as before. */
+ *  refused one by none. An open vault rides its own open server, which carries its Bismuth MCP. */
 export async function opencodeServerForVault(
     bin: string,
     vault: string,
@@ -1024,8 +1055,19 @@ export async function opencodeServerForVault(
         serverConfinementEnv(res?.kind === 'ready' ? res.local : null),
     )
     if (conf.kind === 'refused') return null
-    if (conf.kind === 'open')
-        return ensureOpencodeServer(bin).catch(() => null)
+    // An open vault whose server is already running is reused as is: its config was built when it
+    // opened, and a settings change rebuilds it through refreshOpencodeFrames.
+    if (conf.kind === 'open' && liveInputs.has(vault)) {
+        if (await liveOpencodeServer('default', conf, vault))
+            return ensureOpencodeServer(
+                bin,
+                undefined,
+                'default',
+                conf,
+                undefined,
+                vault,
+            ).catch(() => null)
+    }
     const setup = await openDefaultServer(
         bin,
         vault,
@@ -1096,6 +1138,7 @@ async function refreshOpencodeFramesOnce(vault?: string): Promise<void> {
                           'default',
                           s.confinement,
                           configEnv(s.configInput),
+                          s.cwd,
                       ).catch(() => null)
                     : null
             await emitModelsAndAuth(s, server)
@@ -1340,12 +1383,13 @@ function joinSystem(p: SystemParts, tier: InjectTier): string {
 
 /** What a turn would inject, as the token counts the tier choice weighs. */
 function turnBudget(
+    cwd: string,
     model: string | null | undefined,
     p: SystemParts,
     text: string,
 ): TurnBudget {
     return {
-        window: injectedWindows.get(model ?? '') ?? null,
+        window: knownOf(cwd).windows.get(model ?? '') ?? null,
         base: {
             default: observedBases.default ?? OPENCODE_BASE_TOKENS.default,
             compact: observedBases.compact ?? OPENCODE_BASE_TOKENS.compact,
@@ -1364,9 +1408,9 @@ function chooseTier(
     p: SystemParts,
     text: string,
 ): InjectTier {
-    let tier = pickTier(turnBudget(model, p, text))
+    let tier = pickTier(turnBudget(s.cwd, model, p, text))
     if (s.tier) tier = leanerTier(tier, s.tier)
-    if (compactModels.has(compactKey(model))) tier = 'lean'
+    if (compactModels.has(compactKey(s.cwd, model))) tier = 'lean'
     return tier
 }
 
@@ -1514,7 +1558,7 @@ async function runTurnServer(
             }
         },
         'default',
-        confinementKey(s.confinement),
+        opencodeSlotKey(s.confinement, s.cwd),
     )
 
     let isError = false
@@ -1550,6 +1594,7 @@ async function runTurnServer(
                     type: 'error',
                     code: 'error',
                     message: overflowText(
+                        s.cwd,
                         model,
                         opencodeErrorMessage({ error: res.error }),
                     ),
@@ -1561,6 +1606,7 @@ async function runTurnServer(
                         type: 'error',
                         code: 'error',
                         message: overflowText(
+                            s.cwd,
                             model,
                             opencodeErrorMessage({
                                 error: res.data.info.error,
@@ -1583,6 +1629,7 @@ async function runTurnServer(
                     type: 'error',
                     code: 'error',
                     message: overflowText(
+                        s.cwd,
                         model,
                         opencodeErrorMessage({ error: res.error }),
                     ),
@@ -1596,6 +1643,7 @@ async function runTurnServer(
                         type: 'error',
                         code: 'error',
                         message: overflowText(
+                            s.cwd,
                             model,
                             opencodeErrorMessage({
                                 error: res.data.info.error,
@@ -1613,6 +1661,7 @@ async function runTurnServer(
                 type: 'error',
                 code: 'error',
                 message: overflowText(
+                    s.cwd,
                     model,
                     e instanceof Error ? e.message : String(e),
                 ),
@@ -1811,7 +1860,7 @@ function armFollowUp(s: OpencodeSession, profile: OpencodeProfile): void {
         sessionId,
         handler,
         profile,
-        confinementKey(s.confinement),
+        opencodeSlotKey(s.confinement, s.cwd),
     )
     s.followUpOff = disarm
 }
@@ -1951,7 +2000,7 @@ async function v2Attempt(
     const whenEnded = new Promise<void>(resolve => (ended = resolve))
     // The no-progress timer runs from the prompt to the turn's end; every event resets it.
     const noProgress = opencodeNoProgressMs(
-        injectedWindows.has(model ?? ''),
+        knownOf(s.cwd).windows.has(model ?? ''),
         s.turnCount <= 1,
     )
     let silence: ReturnType<typeof setTimeout> | null = null
@@ -2019,7 +2068,7 @@ async function v2Attempt(
             if (state.outcome) ended()
         },
         profile,
-        confinementKey(s.confinement),
+        opencodeSlotKey(s.confinement, s.cwd),
     )
 
     try {
@@ -2148,13 +2197,14 @@ async function runTurnServerV2(
                   'default',
                   s.confinement,
                   configEnv(s.configInput),
+                  s.cwd,
               ).catch(() => null)
         server = fresh ?? (live?.version === 2 ? live : null) ?? server0
     }
     const compactServer = async (): Promise<ServerV2 | null> => {
         const input = {
             ...(confinementKey(s.confinement) === 'open'
-                ? (liveInput ?? s.configInput)
+                ? (liveInputs.get(s.cwd) ?? s.configInput)
                 : s.configInput),
             profile: 'compact',
         } as const
@@ -2163,6 +2213,8 @@ async function runTurnServerV2(
             configEnv(input),
             'compact',
             s.confinement,
+            undefined,
+            s.cwd,
         ).catch(() => null)
         return h?.version === 2 ? h : null
     }
@@ -2180,7 +2232,7 @@ async function runTurnServerV2(
     }
     let profile = tierProfile(tier)
     let system = joinSystem(parts, tier)
-    const key = compactKey(model)
+    const key = compactKey(s.cwd, model)
     let att = await v2Attempt(
         s,
         text,
@@ -2253,7 +2305,7 @@ async function runTurnServerV2(
         emit(s, {
             type: 'error',
             code: 'error',
-            message: overflowText(model, message),
+            message: overflowText(s.cwd, model, message),
         })
     }
     endServerTurn(s, text, isError, att.state.costUsd)
@@ -2460,7 +2512,7 @@ async function runTurnLegacy(
                             sawErrorFrame = true
                             emit(s, {
                                 ...frame,
-                                message: overflowText(model, frame.message),
+                                message: overflowText(s.cwd, model, frame.message),
                             })
                             continue
                         }
@@ -2498,7 +2550,7 @@ async function runTurnLegacy(
     if (sessions.get(s.id) !== s) return
 
     if (heldOverflow && !wasAborting) {
-        compactModels.add(compactKey(model))
+        compactModels.add(compactKey(s.cwd, model))
         // `run` has no revert, so a retry with `-s` would leave the failed attempt's prompt in the
         // session beside the retry's (two user messages), and its history would push the compact
         // run over its own window. When the failed attempt started the session, the retry starts a
@@ -2605,6 +2657,7 @@ async function runTurn(
         'default',
         confinement,
         configEnv(s.configInput),
+        s.cwd,
     ).catch(() => null)
     if (sessions.get(s.id) !== s) return
     if (!server) return refuseTurn(s, 'Lost connection to the opencode server.')
@@ -2639,7 +2692,7 @@ export async function stopWorkOnOldServer(
     s.followUpOff?.()
     s.followUpOff = null
     for (const profile of ['default', 'compact'] as const) {
-        const old = await liveOpencodeServer(profile, s.confinement)
+        const old = await liveOpencodeServer(profile, s.confinement, s.cwd)
         if (!old) continue
         await Promise.all(
             ids.map(id =>
@@ -2839,6 +2892,8 @@ export function abortTurn(chatId: string): void {
         undefined,
         s.turnProfile ?? 'default',
         s.confinement,
+        undefined,
+        s.cwd,
     )
         .then(async server => {
             if (server?.version === 2)
@@ -2934,6 +2989,8 @@ function sendPermissionReply(
         undefined,
         s.turnProfile ?? 'default',
         s.confinement,
+        undefined,
+        s.cwd,
     )
         .then(async server => {
             if (server?.version === 2)
@@ -3104,6 +3161,7 @@ export async function erasePrivateSession(
                     'default',
                     s.confinement,
                     s.configInput ? configEnv(s.configInput) : undefined,
+                    s.cwd,
                 ))
         )().catch(() => null)
         if (server) {
@@ -3179,12 +3237,9 @@ export function resetOpencode(): void {
     refreshInFlight = null
     openChain = Promise.resolve()
     mcpMemoryDirs.clear()
-    providerSources = new Map()
-    injectedWindows = new Map()
-    injectedNames = {}
-    providerInfos = []
-    rememberedLimits = []
-    liveInput = null
+    vaultKnown.clear()
+    liveInputs.clear()
+    mcpLaunch = installedMcpLaunch
     compactModels.clear()
     delete observedBases.default
     delete observedBases.compact

@@ -401,10 +401,12 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   A vault in a repository therefore has no working git for an agent, and a home folder that is itself a repository is held the same way.
   `.daemon/logs/runs` and `.daemon/state` are too, because run records name hidden files and the git ids of their old contents, and `.daemon/state` notes the paths the app saves while a run records: `buildDenyPaths` adds each as a `DenyEntry` with `kind: 'runs'` once a note is restricted.
   `historyClosed`, `hiddenRunPaths` and `ownerOnlyRunPath` in `core/src/daemonRuns/hiddenFiles.ts` hold the rules of `daemon changes` and `daemon undo`.
+  A folder that a rule hides and that holds no file when the chat starts, such as a disk not mounted yet, is denied by every spelling it can be reached at (the rule's own, the resolved root's, and where a link at it leads), with its `.git`, so what appears there later stays closed to that chat. A vault whose only hidden item is such a folder lists no hidden note, and still starts its agents confined with those paths denied.
   History is not rewritten, because it is the owner's backup.
 - Case, Unicode and `..` spellings.
   `isDeniedPath` compares paths after resolving `.` and `..`, collapsing slashes, normalising Unicode to NFC and case-folding.
   It also matches anything under a restricted entry.
+  A `folderVisibility` key is matched to a folder the way the vault's disk matches names: Unicode forms are one name, and case is ignored when a probe of the vault's disk shows it ignores case (`nameFoldFor` in `core/src/diskNames.ts`). `folderRestricted`, the check behind an agent's write into a folder, also resolves a link on the way to the folder it leads to. The Seatbelt profile matches a folder on a case-insensitive disk in any case and Unicode form.
   A raw string comparison is never used for a live check.
   On Windows `normalizeForCompare` also folds `\` to `/`, drops a drive letter or `\\?\` prefix to a rooted key, resolves `.` and `..` on the segments as written, and then strips a `:stream` suffix and trailing dots and spaces from each segment (`winSegment`), dropping a segment that is left empty.
   An 8.3 short name cannot be expanded from a string, so `findDeniedEntry` refuses a name of that shape that could stand for a hidden path at the same depth, and `readDeniedPath` (`core/src/readDenied.ts`) also checks a read as the file system resolves it.

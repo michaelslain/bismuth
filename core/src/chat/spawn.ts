@@ -16,6 +16,7 @@ import {
     sandboxFailIfUnavailable,
     isDeniedPath,
     type DenyEntry,
+    hidesAnything,
 } from '../visibility'
 import { agentShellEnv } from '../agentEnvFile'
 import {
@@ -40,7 +41,7 @@ import {
 /**
  * Pure: the `sandbox` SDK option for spawnChatQuery — undefined when nothing is restricted, so an
  * unrestricted vault's spawn omits `sandbox` entirely, exactly as before (spawnChatQuery ALSO gates
- * its whole call site on `denyEntries.length > 0`, so this internal check is belt-and-suspenders,
+ * its whole call site on `hidesAnything(denyEntries)`, so this internal check is belt-and-suspenders,
  * mirroring sandboxDenyRead's own double-guard in visibility.ts). Extracted from spawnChatQuery so
  * it is unit-testable without spawning the real SDK query().
  *
@@ -66,7 +67,7 @@ export function buildChatSandboxOption(
     denyEntries: DenyEntry[],
     cwd: string,
 ): Record<string, unknown> | undefined {
-    if (denyEntries.length === 0) return undefined
+    if (!hidesAnything(denyEntries)) return undefined
     return {
         enabled: true,
         failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
@@ -168,7 +169,7 @@ export function spawnChatQuery(
     // runs through the same visibility gate as `bismuth` in the session's own shell
     // (core/src/visibilityCliGate.ts gateCliArgs, every --vault/--dir/env/cwd root checked), so
     // blocking it closed nothing and left a chat with no way into Bismuth.
-    const disallowedTools = denyEntries.length > 0 ? ['Grep', 'Glob'] : []
+    const disallowedTools = hidesAnything(denyEntries) ? ['Grep', 'Glob'] : []
 
     // How much this chat opens with: the loaded window of a local model picks the profile (full or
     // lean), so a small window's first request fits (claudeBudget.ts). Cloud and unknown windows are full.
@@ -296,12 +297,12 @@ export function spawnChatQuery(
                 // straight past (managedSettings only restricts the Read/Edit/Grep/Glob tool calling
                 // convention). Restricted vault → fail closed; unrestricted vault → unaffected, exactly as
                 // before this fix (sandboxFailIfUnavailable([]) is false, and this whole block is only
-                // included when denyEntries.length > 0 anyway).
+                // included when hidesAnything(denyEntries) anyway).
                 //
                 // sandbox itself is now built by buildChatSandboxOption (Task 9), which additionally sets
                 // `allowUnsandboxedCommands: false` — see its doc comment for why (stops the model turning
                 // its own sandbox off via the Bash tool's `dangerouslyDisableSandbox` parameter).
-                ...(denyEntries.length > 0
+                ...(hidesAnything(denyEntries)
                     ? {
                           managedSettings: {
                               permissions: {

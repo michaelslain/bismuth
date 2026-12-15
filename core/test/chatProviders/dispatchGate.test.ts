@@ -6,6 +6,8 @@ import {
     openSession,
     sendMessage,
     resumeSession,
+    abortTurn,
+    closeChat,
 } from '../../src/chatProviders'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
 
@@ -192,5 +194,71 @@ describe('resume answers', () => {
         openSession('c1', '/v', f => void got.push(f), undefined, 'cline')
         await wait(50)
         expect(got.map(f => f.type)).toEqual(['models', 'manifest'])
+    })
+})
+
+describe('stop or close while the check runs', () => {
+    let release: (v: Verdict) => void = () => {}
+    beforeEach(() => {
+        gate.resolve = id => {
+            judged.push(id)
+            return new Promise<Verdict>(r => (release = r))
+        }
+    })
+
+    test('stop sends nothing and ends the message once', async () => {
+        sendMessage('c1', 'hi', '/v', sink, undefined, undefined, 'cline')
+        sendMessage('c1', 'again', '/v', sink, undefined, undefined, 'cline')
+        abortTurn('c1')
+        release({ allowed: true })
+        await settle()
+        expect(calls).toEqual([])
+        expect(frames.map(f => f.type)).toEqual(['result', 'done'])
+    })
+
+    test('a turn already running ends through its backend, with no second end', async () => {
+        CHAT_BACKENDS.cline.hasSession = () => true
+        CHAT_BACKENDS.cline.transcriptLog = () => ({
+            frames: [],
+            turnActive: true,
+            prompts: [],
+            header: [],
+        })
+        CHAT_BACKENDS.cline.abortTurn = () => void calls.push('cline.abort')
+        sendMessage('c1', 'queued', '/v', sink, undefined, undefined, 'cline')
+        abortTurn('c1')
+        release({ allowed: true })
+        await settle()
+        expect(calls).toEqual(['cline.abort'])
+        expect(frames).toEqual([])
+    })
+
+    test('stop leaves an open waiting on the check to go on', async () => {
+        openSession('c1', '/v', sink, undefined, 'cline')
+        abortTurn('c1')
+        release({ allowed: true })
+        await settle()
+        expect(calls).toEqual(['cline.open'])
+    })
+
+    test('a closed chat starts nothing that waited on the check', async () => {
+        openSession('c1', '/v', sink, undefined, 'cline')
+        sendMessage('c1', 'hi', '/v', sink, undefined, undefined, 'cline')
+        closeChat('c1')
+        release({ allowed: true })
+        await settle()
+        expect(calls).toEqual([])
+        expect(frames).toEqual([])
+    })
+
+    test('a message sent after the stop runs', async () => {
+        sendMessage('c1', 'hi', '/v', sink, undefined, undefined, 'cline')
+        abortTurn('c1')
+        const first = release
+        sendMessage('c1', 'next', '/v', sink, undefined, undefined, 'cline')
+        first({ allowed: true })
+        release({ allowed: true })
+        await settle()
+        expect(calls).toEqual(['cline.send'])
     })
 })

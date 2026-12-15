@@ -24,7 +24,7 @@
 // managedSettings/sandbox, the CLI/MCP gate, isDeniedPath's live checks) only ever restricts
 // what THIS walk found, so a file it misses is unprotected everywhere. See listVisibilityFiles
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { winSegment } from './winSegment'
@@ -33,6 +33,7 @@ import { isBasePath } from './bases/basePath'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
+import { nameFoldFor, type NameFold } from './diskNames'
 import { readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
 
 export type Visibility = 'all' | 'chat-only' | 'hidden'
@@ -58,40 +59,71 @@ function ancestorFolders(path: string, includeSelf: boolean): string[] {
     return out
 }
 
+/** The folder rules under the keys the disk gives them: names that are one name to the disk are one key,
+ *  and the stricter rule of two such keys holds. Made once per map and fold. */
+const foldedRules = new WeakMap<object, WeakMap<NameFold, Record<string, Visibility>>>()
+
+function foldRules(rules: Record<string, Visibility>, fold: NameFold): Record<string, Visibility> {
+    let byFold = foldedRules.get(rules)
+    if (!byFold) foldedRules.set(rules, (byFold = new WeakMap()))
+    let out = byFold.get(fold)
+    if (!out) {
+        out = {}
+        for (const [k, v] of Object.entries(rules)) {
+            const key = fold(k)
+            const had = out[key]
+            if (had === undefined || VISIBILITY_RANK[v] > VISIBILITY_RANK[had]) out[key] = v
+        }
+        byFold.set(fold, out)
+    }
+    return out
+}
+
+/** The rule on the nearest of `folders` (deepest first) that has one. With a `fold`, a folder and a key
+ *  match when the disk reads their names as one. */
+function nearestRule(
+    folders: string[],
+    rules: Record<string, Visibility>,
+    fold?: NameFold,
+): Visibility | undefined {
+    const byName = fold ? foldRules(rules, fold) : rules
+    for (const folder of folders) {
+        const v = byName[fold ? fold(folder) : folder]
+        if (v) return v
+    }
+    return undefined
+}
+
 /**
  * Resolve a FILE's effective visibility: an explicit frontmatter value wins; else the
  * nearest ancestor folder's `folderVisibility` entry (deepest wins); else "all". Pure —
  * no I/O, so a stray `visibility: "all"` inside an otherwise-hidden folder is honored
  * as an explicit per-file override (see docs/vault/visibility.md for the tradeoff vs.
- * a "folder is a hard floor" policy).
+ * a "folder is a hard floor" policy). Given the `fold` of the vault's disk, a folder is
+ * matched to a rule the way the disk matches the two names.
  */
 export function resolveVisibility(
     path: string,
     fileVisibility: FileVisibility,
     folderVisibility: Record<string, Visibility>,
+    fold?: NameFold,
 ): Visibility {
     if (isVisibilityLiteral(fileVisibility)) return fileVisibility
-    for (const folder of ancestorFolders(path, false)) {
-        const v = folderVisibility[folder]
-        if (v) return v
-    }
-    return 'all'
+    return nearestRule(ancestorFolders(path, false), folderVisibility, fold) ?? 'all'
 }
 
 /**
  * Resolve a FOLDER's own effective visibility (folders have no frontmatter, so there is
  * no "explicit value" tier beyond the folder's own `folderVisibility` entry): its own
- * entry wins, else its ancestors' (deepest wins), else "all". Pure — no I/O.
+ * entry wins, else its ancestors' (deepest wins), else "all". Pure — no I/O. Given the
+ * `fold` of the vault's disk, a folder is matched to a rule the way the disk matches the two names.
  */
 export function resolveFolderVisibility(
     path: string,
     folderVisibility: Record<string, Visibility>,
+    fold?: NameFold,
 ): Visibility {
-    for (const folder of ancestorFolders(path, true)) {
-        const v = folderVisibility[folder]
-        if (v) return v
-    }
-    return 'all'
+    return nearestRule(ancestorFolders(path, true), folderVisibility, fold) ?? 'all'
 }
 
 /** Chat may read anything except explicitly hidden notes (chat-only files ARE visible
@@ -425,10 +457,11 @@ function cascadeForDir(
     dir: string,
     folderVisibility: Record<string, Visibility>,
     cache: Map<string, Visibility>,
+    fold?: NameFold,
 ): Visibility {
     let v = cache.get(dir)
     if (v === undefined) {
-        v = resolveFolderVisibility(dir, folderVisibility)
+        v = resolveFolderVisibility(dir, folderVisibility, fold)
         cache.set(dir, v)
     }
     return v
@@ -548,6 +581,22 @@ export interface DenyEntry {
     /** On the first entry: every folder that a rule hides and that has a `.git`. Such a folder may hold no
      *  file any more, so no entry leads to it, and its history still holds what was there. */
     repos?: string[]
+}
+
+/** Every spelling of each folder that a rule hides and that holds no file now (its disk may not be mounted
+ *  yet), by the list {@link buildDenyPaths} returned. What is put there later is as hidden as what was there
+ *  before. They are no entries: such a folder names no note, so a count of hidden notes and the lists of
+ *  notes leave them out. */
+const unseenByList = new WeakMap<DenyEntry[], string[]>()
+
+/** The spellings of the folders `entries` leaves unseen; none for a list this module did not return. */
+export function unseenForms(entries: DenyEntry[]): string[] {
+    return unseenByList.get(entries) ?? []
+}
+
+/** Whether `entries` hides anything: a file, a past chat, or a folder a rule hides that holds no file yet. */
+export function hidesAnything(entries: DenyEntry[]): boolean {
+    return entries.length > 0 || unseenForms(entries).length > 0
 }
 
 /** Where the daemon records what its runs changed (core/src/daemonRuns/store.ts), and where core notes
@@ -716,6 +765,7 @@ async function walkDenyEntries(
         repos,
     )
     const cascadeCache = new Map<string, Visibility>()
+    const fold = nameFoldFor(canonicalRoot)
 
     const resolved = await mapWithConcurrency(
         walked,
@@ -732,7 +782,7 @@ async function walkDenyEntries(
                 rel === '.daemon/memory' || rel.startsWith('.daemon/memory/')
             const cascade = memoryNote
                 ? 'all'
-                : cascadeForDir(dir, folderVisibility, cascadeCache)
+                : cascadeForDir(dir, folderVisibility, cascadeCache, fold)
             const own = await readOwnVisibility(join(root, rel))
             const explicit = isVisibilityLiteral(own)
             return {
@@ -771,7 +821,7 @@ async function walkDenyEntries(
     const hiddenRepos = repos.filter(
         r =>
             (trashHidden && inTrash(r.rel)) ||
-            !isVisibleToChannel(cascadeForDir(r.rel, folderVisibility, cascadeCache), channel),
+            !isVisibleToChannel(cascadeForDir(r.rel, folderVisibility, cascadeCache, fold), channel),
     )
 
     // Past chats hidden from this channel (`.settings` chatVisibility) are entries too, so every
@@ -803,6 +853,7 @@ async function walkDenyEntries(
                     : { rel: f.rel, abs: f.abs, aliases }
             })
     )
+    const unseen = unseenFolders(root, canonicalRoot, folderVisibility, channel, resolved, hiddenRepos, fold)
     if (hiddenRepos.length > 0) {
         // A hidden folder with only its `.git` left still hides something: the `.git` is the entry.
         // A `.git` link to a folder that is no repository names none, and a rule on it would reach that folder.
@@ -816,7 +867,52 @@ async function walkDenyEntries(
         if (entries[0]) entries[0].repos = Array.from(new Set(hiddenRepos.flatMap(r => [join(canonicalRoot, r.rel), r.canonicalAbs])))
     }
     const runs = entries.length > 0 ? (await Promise.all(RUN_FOLDERS.map(r => runRecordsEntry(root, canonicalRoot, r)))).flat() : []
-    return [...entries, ...runs, ...chatEntries]
+    const list = [...entries, ...runs, ...chatEntries]
+    if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => u.forms))))
+    return list
+}
+
+/** A folder that a rule hides and that holds no file the walk found, with every absolute spelling it can be
+ *  reached at. */
+interface UnseenFolder {
+    rel: string
+    forms: string[]
+}
+
+/** The folders a rule hides for `channel` that the walk found nothing in, and that have no `.git` of their
+ *  own (those are held as repositories). Each is named by the rule's own spelling, joined onto the root as
+ *  written and as resolved, and by the place a link at it leads to, so a disk that mounts there later is
+ *  covered whatever it brings. */
+function unseenFolders(
+    root: string,
+    canonicalRoot: string,
+    rules: Record<string, Visibility>,
+    channel: VisibilityChannel,
+    walked: { rel: string }[],
+    repos: WalkedFile[],
+    fold: NameFold,
+): UnseenFolder[] {
+    const held = new Set<string>(repos.map(r => fold(r.rel)))
+    const filled = new Set<string>()
+    for (const f of walked)
+        for (let at = splitRelPath(f.rel).dir; at !== '' && !filled.has(fold(at)); at = splitRelPath(at).dir) filled.add(fold(at))
+    const out: UnseenFolder[] = []
+    for (const [rel, v] of Object.entries(rules)) {
+        if (!rel || rel.split('/').includes('..') || isVisibleToChannel(v, channel)) continue
+        if (filled.has(fold(rel)) || held.has(fold(rel))) continue
+        const forms = new Set<string>()
+        for (const base of new Set([canonicalRoot, root])) {
+            const at = join(base, rel)
+            for (const form of bothSpellings(at)) forms.add(form)
+            try {
+                forms.add(resolve(dirname(at), readlinkSync(at)))
+            } catch {
+                // not a link
+            }
+        }
+        out.push({ rel, forms: Array.from(forms) })
+    }
+    return out
 }
 
 /** One entry for a folder of daemon run state (`RUN_FOLDERS`), which names hidden files and the git ids
@@ -1152,12 +1248,19 @@ export function sandboxDenyRead(
     entries: DenyEntry[],
     vaultRoot: string,
 ): string[] {
-    if (entries.length === 0) return []
+    const unseen = unseenForms(entries)
+    if (entries.length === 0 && unseen.length === 0) return []
     // Both guard earlier copies of NOTES; a vault that hides only chats leaves them readable.
-    const notes = entries.some(isNoteEntry)
+    const notes = unseen.length > 0 || entries.some(isNoteEntry)
     return [
         ...absDenyPaths(entries),
-        ...(notes ? [...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.map(r => join(vaultRoot, r))] : []),
+        ...(notes
+            ? [
+                  ...gitHistoryPaths(vaultRoot, entries),
+                  ...RUN_FOLDERS.map(r => join(vaultRoot, r)),
+                  ...unseen.flatMap(f => [f, join(f, '.git')]),
+              ]
+            : []),
     ]
 }
 
@@ -1176,7 +1279,7 @@ export function sandboxDenyRead(
  * `buildChatSandboxOption`, the daemon's `buildQueryOptions`, the Seatbelt wrapper for non-Claude
  * backends — resolves it here, so the token cannot be covered on one path and missed on another.
  *
- * Gated on `entries.length > 0`, like everything else here. That gate is not a weakening: an
+ * Gated on `hidesAnything(entries)`, like everything else here. That gate is not a weakening: an
  * unrestricted vault is spawned with NO sandbox at all (both `buildChatSandboxOption` and
  * `buildQueryOptions` omit the option entirely), so there is no profile a token deny could ride in
  * on, and nothing for it to protect: the vault hides nothing.
@@ -1376,7 +1479,7 @@ export function vaultWriteProtectedPaths(vaultRoot: string): string[] {
  * hand, would rather refuse to open the session than open it silently unprotected.
  */
 export function sandboxFailIfUnavailable(entries: DenyEntry[]): boolean {
-    return entries.length > 0
+    return hidesAnything(entries)
 }
 
 /** Both path forms of every entry, for an O(1) same-process membership check (e.g. a

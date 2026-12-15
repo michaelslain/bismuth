@@ -923,10 +923,12 @@ export function createChatSession(
                         message: frame.message,
                     })
                 else {
-                    recordError(
-                        `chat: ${provider()} turn`,
-                        frame.message || 'Something went wrong.',
-                    )
+                    // Stopped from outside the app (a shutdown, an install): shown, not saved as an app error
+                    if (frame.code !== 'stopped')
+                        recordError(
+                            `chat: ${provider()} turn`,
+                            frame.message || 'Something went wrong.',
+                        )
                     setTurnError(frame.message || 'Something went wrong.')
                     if (awaitingHistory) errorBeforeHistory = true
                     // The session ended — a queued follow-up still gets dispatched on a fresh one.

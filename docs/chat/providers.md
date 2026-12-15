@@ -76,8 +76,8 @@ The Claude driver is `core/src/chat.ts`, with its spawn options in `core/src/cha
 
 #### Server mode
 
-- Lifecycle: `opencodeServer.ts` starts one shared server lazily on the first opencode chat: `opencode serve --port 0 --hostname 127.0.0.1` (a random free port) with the same augmented PATH every Bismuth-spawned CLI uses.
-  It waits for the `server listening on <url>` banner (opencode 1 prefixes it with `opencode`), then binds the major's client to the URL. Every opencode chat in a vault that hides nothing shares that one process. A vault that hides notes gets a `serve` process of its own per hidden set, wrapped by `confineArgv` and stopped when idle.
+- Lifecycle: `opencodeServer.ts` starts one server per vault lazily on that vault's first opencode chat: `opencode serve --port 0 --hostname 127.0.0.1` (a random free port) with the same augmented PATH every Bismuth-spawned CLI uses.
+  It waits for the `server listening on <url>` banner (opencode 1 prefixes it with `opencode`), then binds the major's client to the URL. Every opencode chat in a vault that hides nothing shares that vault's process, so two open vaults never share one and each chat's Bismuth MCP names its own vault (`opencodeSlotKey`). A vault that hides notes gets a `serve` process of its own per hidden set, wrapped by `confineArgv` and stopped when idle.
   It is killed on process exit, and a startup failure resolves `null` so sessions fall back to run mode. The handle is `{version, client, url}`, and the driver branches on `version`.
   The bullets below describe opencode 1; [server mode on opencode 2](#server-mode-on-opencode-2) lists what differs.
 - Spawning. Bismuth uses the SDK's typed client but not its process-spawning helpers, which hardcode a bare `process.env` and cannot take the augmented PATH a Finder-launched app needs.

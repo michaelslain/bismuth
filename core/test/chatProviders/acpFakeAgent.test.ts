@@ -851,35 +851,100 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(existsSync(pidFile)).toBe(false)
     }, 30_000)
 
-    test('both spawns of a retried launch run under the confinement', async () => {
-        const root = vault()
+    /** A `gemini` stub that records each launch's pid and what the hidden file looked like to it. A
+     *  launch with the first spelling exits at once; `failBoth` makes the fallback spelling exit too. */
+    function geminiStub(root: string, failBoth = false) {
         const hidden = join(root, 'Private', 'a.md')
         const dir = tempDir('bismuth-acp-conf-gemini-')
         dirs.push(dir)
         const log = join(root, 'reads.log')
+        const pids = join(root, 'launch-pids.log')
         const bin = join(dir, 'gemini')
         writeFileSync(
             bin,
-            `#!/bin/bash\necho $$ > ${JSON.stringify(pidFile)}\n` +
+            `#!/bin/bash\necho $$ >> ${JSON.stringify(pids)}\n` +
                 `if cat ${JSON.stringify(hidden)} >/dev/null 2>&1; then echo READ >> ${JSON.stringify(log)}; else echo DENIED >> ${JSON.stringify(log)}; fi\n` +
                 `[ "$1" = "--experimental-acp" ] && exit 1\n` +
+                (failBoth ? 'exit 1\n' : '') +
                 `exec bun run ${JSON.stringify(FAKE_AGENT_SCRIPT)} "$@"\n`,
         )
         chmodSync(bin, 0o755)
         process.env.PATH = `${dir}:${savedPath ?? ''}`
+        const reads = () =>
+            existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
+        const launched = () =>
+            existsSync(pids)
+                ? readFileSync(pids, 'utf8').trim().split('\n').map(Number)
+                : []
+        return { reads, launched }
+    }
+
+    test('a launch whose first arguments fail runs under the confinement with the fallback ones, and leaves no process behind', async () => {
+        const root = vault()
+        const { reads, launched } = geminiStub(root)
         const id = 'acp-conf-retry-' + Date.now()
         const col = makeChatFrameCollector(24_000)
         chatIds.push(['gemini', id])
         CHAT_BACKENDS.gemini.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
         // The first launch exits at once (a CLI that does not know the flag), so the driver spawns the
-        // fallback spelling: both launches record what the hidden file looked like to them.
-        const reads = () =>
-            existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
-        await waitForCondition(() => reads().length >= 2, 15_000, 'both launches')
-        // The fallback process outlives its session (the first exit already tore the chat down), so this
-        // test stops it by its own pid.
-        process.kill(Number(readFileSync(pidFile, 'utf8').trim()), 'SIGKILL')
+        // fallback spelling, which answers the message.
+        await col.waitFor(f => f.type === 'done')
+        const [first, second] = launched()
+        spawned.push(first!, second!)
+        expect(launched().length).toBe(2)
         expect(reads()).toEqual(['DENIED', 'DENIED'])
+        expect(col.frames.some(f => f.type === 'error')).toBe(false)
+        expect(
+            col.frames.some(f => f.type === 'assistant-text' && f.text.includes(FAKE_TURN_TEXT)),
+        ).toBe(true)
+        expect(CHAT_BACKENDS.gemini.hasSession(id)).toBe(true)
+        expect(pidAlive(first!)).toBe(false)
+        expect(pidAlive(second!)).toBe(true)
+        CHAT_BACKENDS.gemini.closeChat(id)
+        expect(await waitProcessesGone([first!, second!])).toEqual([])
+    }, 40_000)
+
+    test('a launch whose both argument sets fail ends the message with one error and no result, with no process left', async () => {
+        const root = vault()
+        const { launched } = geminiStub(root, true)
+        const id = 'acp-conf-bothfail-' + Date.now()
+        const col = makeChatFrameCollector(24_000)
+        chatIds.push(['gemini', id])
+        CHAT_BACKENDS.gemini.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        await col.waitFor(f => f.type === 'error')
+        await waitForCondition(() => !CHAT_BACKENDS.gemini.hasSession(id), 5_000, 'the session to close')
+        await new Promise(r => setTimeout(r, 500))
+        spawned.push(...launched())
+        expect(launched().length).toBe(2)
+        expect(col.frames.filter(f => f.type === 'error').length).toBe(1)
+        expect(col.frames.filter(f => f.type === 'result').length).toBe(0)
+        expect(doneCount(col)).toBe(0)
+        expect(await waitProcessesGone(launched())).toEqual([])
+    }, 40_000)
+
+    test('Stop while the retry starts ends the message once and leaves no process', async () => {
+        const root = vault()
+        const { launched } = geminiStub(root)
+        const dir = dirs[dirs.length - 1]!
+        // The fallback launch starts late, so Stop lands while it is the live process.
+        const bin = join(dir, 'gemini')
+        writeFileSync(
+            bin,
+            readFileSync(bin, 'utf8').replace('exec bun run', 'sleep 3\nexec bun run'),
+        )
+        const id = 'acp-conf-retrystop-' + Date.now()
+        const col = makeChatFrameCollector(24_000)
+        chatIds.push(['gemini', id])
+        CHAT_BACKENDS.gemini.sendMessage({ chatId: id, cwd: root, sink: col.sink, text: 'hello' })
+        await waitForCondition(() => launched().length >= 2, 15_000, 'the fallback launch')
+        CHAT_BACKENDS.gemini.abortTurn?.(id)
+        await waitForCondition(() => !CHAT_BACKENDS.gemini.hasSession(id), 5_000, 'the session to close')
+        spawned.push(...launched())
+        expect(await waitProcessesGone(launched())).toEqual([])
+        await new Promise(r => setTimeout(r, 1500))
+        expect(launched().length).toBe(2)
+        expect(doneCount(col)).toBe(1)
+        expect(col.frames.some(f => f.type === 'error')).toBe(false)
     }, 40_000)
 
     test('openclaw and the two adapters refuse a restricted vault without spawning', async () => {

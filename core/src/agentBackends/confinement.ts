@@ -16,6 +16,7 @@ import { readFolderVisibilityResult } from '../folderVisibility'
 import {
     buildSandboxDenyPaths,
     helperSecretPaths,
+    hidesAnything,
     realOr,
     resolveDenyPlan,
     vaultWriteProtectedPaths,
@@ -92,10 +93,11 @@ export function codexConfinementArgs(denyPaths: string[], readOnly: string[] = [
     ]
 }
 
-/** The exit code, 'slow' when it is not back in `limit` ms, or null when it cannot be run. */
-async function exitCode(argv: string[], cwd: string, limit: number): Promise<number | 'slow' | null> {
+/** The exit code, 'slow' when it is not back in `limit` ms, or null when it cannot be run. `input` is
+ *  what the process reads on its stdin. */
+async function exitCode(argv: string[], cwd: string, limit: number, input = ''): Promise<number | 'slow' | null> {
     try {
-        const p = Bun.spawn(argv, { cwd, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+        const p = Bun.spawn(argv, { cwd, stdin: Buffer.from(input), stdout: 'ignore', stderr: 'ignore' })
         let slow = false
         const timer = setTimeout(() => {
             slow = true
@@ -144,13 +146,16 @@ const PROBE_OPENED = 9
  *  several times what an idle one does. */
 const checkLimit = (paths: number) => 10_000 + 30 * paths
 
-/** Exits 42 only when the shell ran, opened the control file (its first argument) and could open none
- *  of the other arguments, files and folders alike. Exit 0 proves nothing: a binary that ignores its
- *  arguments exits 0. */
+/** Exits 42 only when the shell ran, opened the control file (its first argument), could open none of the
+ *  other arguments and none of the paths on its stdin, and read as many paths there as the count on the
+ *  first line says, files and folders alike. Exit 0 proves nothing: a binary that ignores its arguments
+ *  exits 0. */
 const PROBE =
     '{ :; } 2>/dev/null < "$1" || exit 8; shift; ' +
-    'for p do if { :; } 2>/dev/null < "$p"; then exit 9; fi; done; exit 42'
-const PROBE_CHUNK = 1000
+    'for p do if { :; } 2>/dev/null < "$p"; then exit 9; fi; done; ' +
+    'read -r n || exit 8; i=0; ' +
+    'while IFS= read -r p; do if { :; } 2>/dev/null < "$p"; then exit 9; fi; i=$((i+1)); done; ' +
+    '[ "$i" = "$n" ] || exit 8; exit 42'
 
 type Check = 'held' | 'opened' | 'slow' | 'failed'
 
@@ -167,13 +172,15 @@ async function check(
 ): Promise<Check> {
     const before = proven.get(id)
     const present = paths.filter(p => !before?.has(p) && existsSync(p))
-    if (present.length === 0 && !before) return 'failed'
-    const limit = checkLimit(present.length)
-    for (let i = 0; i < present.length; i += PROBE_CHUNK) {
-        const argv = ['/bin/sh', '-c', PROBE, 'sh', CONTROL, ...present.slice(i, i + PROBE_CHUNK)]
-        const code = await exitCode(wrap(argv), cwd, limit)
-        if (code !== PROBE_OK) return code === 'slow' ? 'slow' : code === PROBE_OPENED ? 'opened' : 'failed'
-    }
+    // With no path to try the probe still runs once, which shows that the mechanism starts and reads the
+    // paths it is given (a vault whose only rule is on a folder that is not there yet).
+    if (present.length === 0 && before) return 'held'
+    // The paths go on stdin, one per line, so the command line stays the same length however many there are.
+    // A name with a line break cannot be a line and goes on the command line.
+    const lines = present.filter(p => !p.includes('\n'))
+    const argv = ['/bin/sh', '-c', PROBE, 'sh', CONTROL, ...present.filter(p => p.includes('\n'))]
+    const code = await exitCode(wrap(argv), cwd, checkLimit(present.length), `${lines.length}\n${lines.map(p => `${p}\n`).join('')}`)
+    if (code !== PROBE_OK) return code === 'slow' ? 'slow' : code === PROBE_OPENED ? 'opened' : 'failed'
     prove(id, present)
     return 'held'
 }
@@ -257,7 +264,7 @@ export async function resolveConfinement(
                     "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
                     `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
             }
-        if (plan.entries.length === 0) return { kind: 'open' }
+        if (!hidesAnything(plan.entries)) return { kind: 'open' }
         // the folder of daemon run records is no file the user hid
         const hiddenCount = plan.entries.filter(e => e.kind !== 'runs').length
         const backend = BACKENDS[backendId]

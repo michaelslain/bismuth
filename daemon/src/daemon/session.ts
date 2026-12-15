@@ -18,6 +18,7 @@ import {
     buildSandboxDenyPaths,
     sandboxFailIfUnavailable,
     type DenyEntry,
+    hidesAnything,
 } from '../../../core/src/visibility.ts'
 import { mcpBin, cliBin, docsDir } from '../../../core/src/installedTools.ts'
 import { recordDaemonSessionId } from './sessionIds.ts'
@@ -362,7 +363,7 @@ export function buildQueryOptions(
     // the dangerouslyDisableSandbox parameter. When false, the dangerouslyDisableSandbox parameter is
     // completely ignored and all commands must run sandboxed. Default: true." Conditional on the same
     // guard as everything else here, so an unrestricted vault is unaffected.
-    if (denyEntries.length > 0) {
+    if (hidesAnything(denyEntries)) {
         options.managedSettings = {
             permissions: { deny: buildManagedSettingsDeny(denyEntries) },
         }

@@ -72,7 +72,7 @@ import { harperSpellcheck } from './editor/harper'
 import { yamlSchema, isInFrontmatter } from './editor/yamlSchema'
 import { frontmatterBodyRange } from './editor/frontmatterUtils'
 import { hideFrontmatter } from './editor/hideFrontmatter'
-import { normalizeFrontmatterSpacing } from './editor/normalizeFrontmatter'
+import { minimalChange, normalizeFrontmatterSpacing } from './editor/normalizeFrontmatter'
 import { isConfigBuffer, isSettingsBuffer } from './editor/settingsBuffer'
 import { InkOverlay } from './editor/InkOverlay'
 import { settingsSchemaFor } from '../../core/src/schema/themedSettingsSchema'
@@ -131,6 +131,17 @@ import {
     hasActiveCellEdit,
 } from './editor/tableWidget'
 import { baseAfterSave, threeWayMerge } from './editor/saveReconcile'
+import { createBufferSaver } from './editor/bufferSaver'
+import {
+    clearPendingEdit,
+    createStashLedger,
+    pendingEditKey,
+    planRecovery,
+    readPendingEdit,
+    stashPendingEdit,
+    sweepPendingEdits,
+} from './editor/pendingEdit'
+import { flushForUnload } from './editor/unloadFlush'
 import { rebuildSeed } from './editor/rebuildSeed'
 import {
     ExternalReload,
@@ -138,7 +149,6 @@ import {
 } from './editor/reconcileDispatch'
 import { decideSseReconcile } from './editor/sseReconcile'
 import { mapReaderAnchor } from './editor/readerAnchor'
-import { keepaliveSaveInit } from './editor/keepaliveSave'
 import { noteLinkClicks } from './editor/linkClicks'
 import {
     fitContentTheme,
@@ -280,6 +290,28 @@ const yamlHighlight = HighlightStyle.define([
 // a calendar chip) rather than outside the window. Module-level: a drag can start in one editor
 // instance and be dropped on another, or on a non-editor pane, so this can't live per-Editor.
 let internalAppDrag = false
+
+// What a stashed buffer's key is scoped by: the vault's root path, which is the same on every launch
+// (a backend address is not: the desktop sidecar picks a new port each time). Fetched once; until it
+// arrives, or where the backend cannot say, the backend address stands in.
+let stashScope: string | undefined
+let stashScopeReady: Promise<void> | undefined
+function ensureStashScope(): Promise<void> {
+    stashScopeReady ??= api
+        .terminalInfo()
+        .then(i => {
+            if (i.vault) stashScope = i.vault
+            else stashScopeReady = undefined // the backend could not say: ask again next time
+        })
+        .catch(() => {
+            stashScopeReady = undefined // the backend did not answer: ask again next time
+        })
+        .then(() => {
+            // Stashes of notes nobody reopened go once they are old; the scan runs once per launch.
+            sweepPendingEdits(typeof localStorage === 'undefined' ? undefined : localStorage)
+        })
+    return stashScopeReady
+}
 
 // Vault template paths, fetched once and cached, for the settings.yaml `template:`
 // autocomplete. Sync getter (CM completion sources run synchronously); the first call
@@ -798,12 +830,19 @@ export function Editor(props: {
     // stale and the pending save is about to overwrite it (this is what made table edits
     // "disappear on click-off, reappear on reload").
     let pendingSave = false
-    // The on-disk content this buffer's local edits are a DELTA from — the merge anchor for
-    // save()'s three-way reconcile (#46: an autosave used to be an unconditional last-write-wins
-    // PUT, silently discarding whichever side — local or external — wrote last). Set on load and
-    // after every successful write/reconcile; deliberately distinct from lastSavedText, which
-    // tracks what we last WROTE rather than what the buffer started from. See saveReconcile.ts.
-    let diskBase: string | undefined
+    // Owns the on-disk content this buffer's local edits are a DELTA from (the merge anchor for a
+    // save's three-way reconcile) and runs every save of the buffer, so a save started for a note
+    // that has since been switched away from finishes against its own anchor and leaves the new
+    // note's alone. The anchor is set on load and after every successful write/reconcile;
+    // deliberately distinct from lastSavedText, which tracks what we last WROTE rather than what the
+    // buffer started from. See bufferSaver.ts and saveReconcile.ts.
+    const saver = createBufferSaver({
+        read: path => api.read(path),
+        write: (path, contents) => api.write(path, contents),
+        writeChecked: (path, contents, baseText) => api.writeChecked(path, contents, baseText),
+    })
+    // Which stash a finished save may clear: only one made before the save was asked for.
+    const stashes = createStashLedger()
     // #46: a disk pull (SSE reconcile or save-merge residue) arrived while a table cell was
     // mid-edit — reconciling then would rebuild the widget (eq() is serialize-based) and
     // destroy the cell's un-committed keystrokes, which live only in the cell's DOM until
@@ -906,67 +945,47 @@ export function Editor(props: {
         onCleanup(() => wrapper.removeEventListener('keydown', onDrawKey, true))
     })
 
-    // A save used to be an unconditional last-write-wins PUT /file: whatever the buffer held got
-    // written straight over disk, with no regard for whether disk had moved on since the buffer
-    // was loaded (#46 — DATA LOSS: an external CLI/daemon edit landing while a local edit was
-    // pending got silently clobbered by the pending autosave; the reverse also happened — the
-    // user's own newest keystrokes reverted when disk changed elsewhere mid-edit). Now: read the
-    // TRUE current disk content right before writing, three-way-merge it against `diskBase` (what
-    // this buffer's edits are a delta from) and `text` (the buffer), and use the server's optional
-    // `baseText` optimistic-concurrency check as a tighter belt-and-suspenders guard against a
-    // writer racing the read→write gap itself. A disjoint external edit merges in (and gets
-    // reconciled into the live buffer below); an overlapping one keeps the user's text and toasts —
-    // never a silent loss either direction. See app/src/editor/saveReconcile.ts.
-    const MAX_MERGE_ATTEMPTS = 5
+    // A save reads the TRUE current disk content right before writing, three-way-merges it against
+    // the buffer's merge anchor (what its edits are a delta from) and `text` (the buffer), and uses
+    // the server's `baseText` optimistic-concurrency check as a guard against a writer racing the
+    // read→write gap itself (#46). A disjoint external edit merges in (and gets reconciled into the
+    // live buffer below); an overlapping one keeps the user's text and toasts, so neither side is
+    // lost silently. The anchor is captured when the save is asked for, so a save started by a note
+    // switch still merges against the note it belongs to. See editor/bufferSaver.ts and
+    // editor/saveReconcile.ts.
     /** Resolves with the text that reached disk: `text`, plus whatever the merge took from there. */
     const save = async (path: string, text: string): Promise<string> => {
-        let disk: string
-        try {
-            disk = await api.read(path)
-        } catch {
-            disk = diskBase ?? text // read failed (rare) — fall back to the pre-fix blind-write base
-        }
-        let finalText = text
-        let conflicted = false
-        for (let attempt = 0; ; attempt++) {
-            const merge = threeWayMerge(diskBase ?? disk, text, disk)
-            finalText = merge.text
-            if (merge.conflict) conflicted = true // toast once below, not once per retry
-            lastSavedText = finalText // record before the await so a fast SSE echo still matches
-            if (attempt >= MAX_MERGE_ATTEMPTS) {
-                // A writer that keeps racing us this many times in a row is pathological — write
-                // unconditionally rather than drop the user's edit forever. Still strictly safer than
-                // the pre-fix behavior, which took this path on EVERY save, not just after 5 straight
-                // genuine collisions.
-                await api.write(path, finalText)
-                break
-            }
-            const res = await api.writeChecked(path, finalText, disk)
-            if (!res.conflict) break
-            disk = res.current // disk moved again between our read and write — retry against it, no extra round trip
-        }
+        const stashMark = stashes.mark() // a stash made after this point holds a newer buffer than `text`
+        const { finalText, conflicted, live } = await saver.save(path, text, {
+            onMerged: merged => {
+                lastSavedText = merged // record before the write so a fast SSE echo still matches
+            },
+            nextBase: (saved, written) => {
+                if (!view) return written
+                const buffer = view.state.doc.toString()
+                // A table cell is mid-edit: the buffer stays one step behind disk (see below), so
+                // the anchor rewinds to `saved` and the next save re-applies the external hunk.
+                if (written !== saved && buffer === saved && hasActiveCellEdit(view)) return saved
+                return baseAfterSave(saved, written, buffer)
+            },
+        })
         if (conflicted) {
             pushToast(
                 'This note changed elsewhere while you were editing — your edits were kept, but check nearby content for an overwritten external change.',
             )
         }
-        diskBase = view
-            ? baseAfterSave(text, finalText, view.state.doc.toString())
-            : finalText
+        stashes.clearCovered(editStore(), pendingKeyFor(path), stashMark) // what was stashed before this save is on disk now
         primeNoteCache(path, finalText) // keep the body cache warm so a reopen is instant
         // The merge may have pulled in a disjoint external edit the visible buffer doesn't show yet
         // (e.g. the live-evidence typo fix) — reconcile it into the view so the screen matches disk.
-        // Only when the buffer hasn't moved on since `text` was captured; if the user kept typing,
-        // baseAfterSave left the anchor at `text`, so the next autosave merges the edit in again.
-        if (view && finalText !== text && view.state.doc.toString() === text) {
+        // Only for the buffer that asked: after a note switch the view is another note's. Only when
+        // the buffer hasn't moved on since `text` was captured; if the user kept typing, the anchor
+        // stayed at `text`, so the next autosave merges the edit in again.
+        if (live && view && finalText !== text && view.state.doc.toString() === text) {
             if (hasActiveCellEdit(view)) {
-                // A table cell is mid-edit: reconciling now would rebuild the widget and destroy the
-                // cell's un-committed keystrokes (#46). Leave the buffer one step behind disk and
-                // REWIND the merge anchor to `text` — finalText is text + the external hunk, so with
-                // base=text the next save re-applies that hunk instead of mistaking its absence in
-                // the buffer for a local deletion. The blur release (cellBlurTick) pulls the buffer
-                // up to disk the moment the cell commits.
-                diskBase = text
+                // Reconciling now would rebuild the widget and destroy the cell's un-committed
+                // keystrokes (#46). The blur release (cellBlurTick) pulls the buffer up to disk the
+                // moment the cell commits.
                 reloadDeferred = true
             } else {
                 view.dispatch(
@@ -978,6 +997,50 @@ export function Editor(props: {
         props.onSaved()
         if (settings.vault.backupOnSave) api.backup() // local-git snapshot; no-op when nothing changed
         return finalText
+    }
+
+    // Where a note's unsaved buffer is stashed when the page may go away before the write finishes
+    // (editor/pendingEdit.ts): one slot per note, scoped to this vault.
+    const editStore = () => (typeof localStorage === 'undefined' ? undefined : localStorage)
+    const pendingKeyFor = (path: string) => pendingEditKey(stashScope ?? apiBase(), path)
+    const stashBuffer = (path: string, text: string, base: string): void => {
+        const key = pendingKeyFor(path)
+        stashes.stamp(key)
+        stashPendingEdit(editStore(), key, { path, text, base, at: Date.now() })
+    }
+    void ensureStashScope()
+
+    // Opens the stash of `path`, if any, into the live `v` that was built from `opened`.
+    const recoverStash = async (path: string, opened: string, v: EditorView): Promise<void> => {
+        await ensureStashScope()
+        const key = pendingKeyFor(path)
+        const stash = readPendingEdit(editStore(), key)
+        if (!stash) return
+        let disk: string
+        try {
+            disk = await api.read(path)
+        } catch {
+            return // the file cannot be read now: the stash stays for the next open
+        }
+        if (view !== v) return // the buffer went away while the file was read: the stash stays
+        const plan = planRecovery(stash, disk)
+        if (plan.action === 'drop') {
+            clearPendingEdit(editStore(), key)
+            return
+        }
+        const doc = v.state.doc.toString()
+        // The merge anchor becomes the file as it is, so the recovered edit is a delta from it.
+        if (saver.base() === opened) saver.setBase(disk)
+        // Typing since the note opened is a local change too: merge it with the recovered text.
+        const merged = doc === opened ? null : threeWayMerge(opened, doc, plan.text)
+        const target = merged ? merged.text : plan.text
+        stashes.stamp(key) // a save asked for from here on carries the recovered edit
+        if (target !== doc) v.dispatch({ changes: minimalChange(doc, target) }) // not an ExternalReload: the autosave must write it
+        if (plan.conflict || merged?.conflict) {
+            pushToast(
+                'Typing from before the window reloaded overlaps a change made to this note meanwhile — your typing was kept, but check nearby content.',
+            )
+        }
     }
 
     // The current buffer's path, tracked at component scope so the unload handler (added
@@ -1026,26 +1089,57 @@ export function Editor(props: {
 
     // Flush the debounced autosave NOW, so a reload / file-switch can't drop an edit still
     // sitting in the 800ms timer (e.g. a table cell committed on click-off right before you
-    // reload). `keepalive` lets the PUT survive page unload, where a normal async write
-    // would be cancelled.
-    const flushSave = (keepalive: boolean): void => {
+    // reload). The buffer is stashed in storage first (synchronous, so it outlives anything the
+    // page does next), then written; a successful save clears the stash.
+    const flushSave = (unloading: boolean): void => {
         if (!pendingSave || !view || !activePath) return
-        clearTimeout(saveTimer)
+        const path = activePath
         const text = view.state.doc.toString()
+        const base = saver.base() ?? text
+        if (unloading) {
+            // The page is going away: whatever starts now may never finish. The keep-alive PUT
+            // writes only while the file still holds `base`, so lines another writer added since
+            // the last save are never written over; the stash is merged in on the next open. The
+            // timer and the pending flag stay as they are, so a page that turns out to survive (a
+            // cancelled unload) saves through the normal merge path.
+            const key = pendingKeyFor(path)
+            stashes.stamp(key)
+            flushForUnload(
+                {
+                    store: editStore(),
+                    key,
+                    fetch: (url, init) => fetch(url, init),
+                    url: `${apiBase()}/file`,
+                },
+                { path, text, base, at: Date.now() },
+            )
+            return
+        }
+        clearTimeout(saveTimer)
         pendingSave = false
         lastSavedText = text
-        if (keepalive) {
-            try {
-                void fetch(
-                    `${apiBase()}/file`,
-                    keepaliveSaveInit(activePath, text),
-                )
-            } catch {
-                /* best effort on unload */
-            }
-        } else {
-            void save(activePath, text) // in-app navigation: a normal async write completes fine
-        }
+        // In-app navigation: a normal async write completes fine. `save` merges against the anchor
+        // this buffer has right now, even though the editor is about to show another note. Stashed
+        // first so a failed or interrupted write is recovered on the next open.
+        stashBuffer(path, text, base)
+        void save(path, text).catch((e: unknown) => {
+            pushFailureToast(`Couldn't save ${basename(path)}`, e)
+        })
+    }
+
+    // The save of the buffer that stays on screen: the autosave timer's body (set by the view effect),
+    // run now. Unlike `flushSave(false)` it leaves `pendingSave` and the save-text record alone until
+    // the write lands, so the reconcile guard holds during the write and a failed write stays pending.
+    let autosaveNow: (() => Promise<void>) | undefined
+    const saveInPlace = (): void => {
+        if (!pendingSave || !view || !activePath || !autosaveNow) return
+        clearTimeout(saveTimer)
+        const text = view.state.doc.toString()
+        stashBuffer(activePath, text, saver.base() ?? text)
+        const path = activePath
+        void autosaveNow().catch((e: unknown) => {
+            pushFailureToast(`Couldn't save ${basename(path)}`, e)
+        })
     }
 
     // Awaitable flush, for the rename flows: callers (NoteTitle / file-tree rename) await this so the
@@ -1054,18 +1148,35 @@ export function Editor(props: {
     const flushSaveAsync = async (): Promise<void> => {
         if (!pendingSave || !view || !activePath) return
         clearTimeout(saveTimer)
+        const path = activePath
         const text = view.state.doc.toString()
         pendingSave = false
         lastSavedText = text
-        await save(activePath, text)
+        stashBuffer(path, text, saver.base() ?? text)
+        await save(path, text)
     }
 
+    // A reload, a quit and a window close all end in one of these; each flushes what is pending.
+    // `beforeunload` alone is skipped for some navigations (WebKit runs it only for a page the
+    // person has interacted with), `pagehide` is not, and a page hidden by the OS may never be
+    // shown again.
     const onBeforeUnload = (): void => flushSave(true)
-    if (typeof window !== 'undefined')
+    // A page kept in the back/forward cache is frozen, not closed: it keeps running when shown again.
+    const onPageHide = (e: PageTransitionEvent): void => (e.persisted ? saveInPlace() : flushSave(true))
+    const onVisibilityHidden = (): void => {
+        if (document.visibilityState === 'hidden') saveInPlace()
+    }
+    if (typeof window !== 'undefined') {
         window.addEventListener('beforeunload', onBeforeUnload)
+        window.addEventListener('pagehide', onPageHide)
+        document.addEventListener('visibilitychange', onVisibilityHidden)
+    }
     onCleanup(() => {
-        if (typeof window !== 'undefined')
+        if (typeof window !== 'undefined') {
             window.removeEventListener('beforeunload', onBeforeUnload)
+            window.removeEventListener('pagehide', onPageHide)
+            document.removeEventListener('visibilitychange', onVisibilityHidden)
+        }
     })
 
     // Enter in the find bar on a query with no literal match asks it as a question about this note,
@@ -1328,6 +1439,7 @@ export function Editor(props: {
             carriedDoc =
                 view && path ? { path, text: view.state.doc.toString() } : null
             flushSave(false)
+            autosaveNow = undefined
             clearTimeout(reorderTimer) // drop any pending B12 reorder for the buffer being torn down
             if (view) unregisterEditor(view)
             view?.destroy()
@@ -1350,18 +1462,15 @@ export function Editor(props: {
             carriedDoc && carriedDoc.path === path ? carriedDoc.text : null
         carriedDoc = null
         if (pathChanged) {
-            // A DIFFERENT buffer, and the only case any of this belongs to. These three used to
-            // run on every rebuild, which is a lie about a buffer that never changed — and one
-            // `save()` believes: it re-reads `diskBase` AFTER its own `await api.read`, so a
-            // rebuild landing inside that window handed the in-flight save a merge anchor equal
-            // to the buffer it was writing. `threeWayMerge` reads base === mine as "this buffer
-            // has no local change", takes disk instead, and dispatches the revert straight back
-            // into the fresh view. Measured: a 106-char buffer written down to the 87 chars on
-            // disk, one frame after the rebuild. `pendingSave = false` disarmed the SSE
-            // reconcile's own guard the same way.
+            // A DIFFERENT buffer, and the only case any of this belongs to. A rebuild of the same
+            // buffer keeps its merge anchor and its pending flag: resetting them hands an in-flight
+            // save an anchor equal to the buffer it is writing, which reads as "no local change" and
+            // reverts the buffer to disk (measured: a 106-char buffer written down to the 87 chars on
+            // disk, one frame after the rebuild). A save the old buffer started keeps the anchor it
+            // had (bufferSaver.ts), and the cleanup above has already started it.
             lastSavedText = undefined // forget the prior file's save text
             pendingSave = false
-            diskBase = undefined // the merge anchor is set once the fresh text loads below
+            saver.switchBuffer() // the merge anchor is set once the fresh text loads below
             setDraw(false)
         }
         if (!path) return
@@ -1396,6 +1505,31 @@ export function Editor(props: {
         // Read editor settings here so this effect re-runs (rebuilding the view) when
         // any of them change — that re-applies live preview / gutter / wrapping toggles.
         const ed = settings.editor
+
+        // The autosave write: the timer runs it once typing pauses, and `saveInPlace` runs it when the
+        // page is hidden. `fallbackText` stands in for the buffer's text when the view is gone.
+        const autosaveRun = async (fallbackText?: string): Promise<void> => {
+            // Auto-format on save: enforce one blank line between frontmatter and body. Apply
+            // it to the LIVE editor via a minimal diff (so the cursor stays put and the fix is
+            // visible immediately, not only after a reload). Annotated ExternalReload so this
+            // programmatic edit doesn't re-trigger autosave. Notes only — not config buffers.
+            const isMd = !isConfigBuffer(path)
+            if (isMd && view) {
+                const cur = view.state.doc.toString()
+                const normalized = normalizeFrontmatterSpacing(cur)
+                if (normalized !== cur) {
+                    view.dispatch(externalReconcileSpec(cur, normalized))
+                }
+            }
+            const text = view ? view.state.doc.toString() : fallbackText
+            if (text === undefined) return
+            const written = await save(path, text)
+            // Clear only if nothing was typed during the write — else a newer edit is pending.
+            // `written` counts too: save() just brought the buffer up to what it merged in.
+            const now = view?.state.doc.toString()
+            if (now === text || now === written) pendingSave = false
+        }
+        autosaveNow = () => autosaveRun()
 
         // Autosave: skip disk-pulled reloads so we don't loop against externally
         // rewritten files (e.g. DAEMON.md).
@@ -1445,33 +1579,10 @@ export function Editor(props: {
             }
             clearTimeout(saveTimer)
             saveTimer = setTimeout(
-                async () => {
-                    // Auto-format on save: enforce one blank line between frontmatter and body. Apply
-                    // it to the LIVE editor via a minimal diff (so the cursor stays put and the fix is
-                    // visible immediately, not only after a reload). Annotated ExternalReload so this
-                    // programmatic edit doesn't re-trigger autosave. Notes only — not config buffers.
-                    const isMd = !isConfigBuffer(path)
-                    if (isMd && view) {
-                        const cur = view.state.doc.toString()
-                        const normalized = normalizeFrontmatterSpacing(cur)
-                        if (normalized !== cur) {
-                            view.dispatch(
-                                externalReconcileSpec(cur, normalized),
-                            )
-                        }
-                    }
-                    const text = view
-                        ? view.state.doc.toString()
-                        : u.state.doc.toString()
-                    const written = await save(path, text)
-                    // Clear only if nothing was typed during the write — else a newer edit is pending.
-                    // `written` counts too: save() just brought the buffer up to what it merged in.
-                    const now = view?.state.doc.toString()
-                    if (now === text || now === written) pendingSave = false
-                    // First edit of a buffer that's never been saved this session (lastSavedText === undefined):
-                    // use a short floor so a brand-new note persists fast instead of waiting the full debounce
-                    // (B1 — new-file first edits felt lost for ~800ms). Subsequent edits use the normal delay.
-                },
+                () => autosaveRun(u.state.doc.toString()),
+                // First edit of a buffer that's never been saved this session (lastSavedText === undefined):
+                // use a short floor so a brand-new note persists fast instead of waiting the full debounce
+                // (B1 — new-file first edits felt lost for ~800ms). Subsequent edits use the normal delay.
                 lastSavedText === undefined
                     ? Math.min(settings.editor.autoSaveDelay, 150)
                     : settings.editor.autoSaveDelay,
@@ -1616,7 +1727,7 @@ export function Editor(props: {
         // block above means exactly a freshly-opened one. A same-path rebuild must keep the
         // anchor it already had: `text` is that buffer's LIVE document, local edits included, so
         // claiming it as the base is what tells the merge those edits were never made.
-        if (diskBase === undefined) diskBase = text
+        if (saver.base() === undefined) saver.setBase(text)
         // Warm the path/template completion caches on settings open (async fetch) so the
         // FIRST `path`-typed popup has data instead of an empty list while it loads.
         if (isYaml && isSettingsBuffer(path)) {
@@ -1969,6 +2080,12 @@ export function Editor(props: {
         // edit can re-lint all open notes — without touching the last-focused view that
         // the template picker targets. unregisterEditor runs in the onCleanup above.
         trackEditor(view)
+        // Typing a previous page left behind (the page went away before the write finished, see
+        // editor/pendingEdit.ts): merged into the file as it is now, as an ordinary local change that
+        // the autosave writes through the same merge as any other edit. Only a freshly-opened note: a
+        // same-note rebuild already holds its own live edits. It runs once the view stands, outside
+        // this effect's tracking: Solid tracks only up to the first await.
+        if (pathChanged) void recoverStash(path, text, view)
         setEditorFlush(view, flushSaveAsync) // so a rename can persist this buffer before moving (B6)
         setCmView(view) // the ink overlay (Solid-side) reacts to view rebuilds through this
         // #46 blur release (defined above the constructor); dies with the view's DOM on rebuild.
@@ -2067,7 +2184,7 @@ export function Editor(props: {
         // clobber in-progress typing (e.g. a just-committed table cell). This used to also mean the
         // upcoming autosave would blindly overwrite whatever landed on disk during this window (#46)
         // — that's fixed at the source now: save() re-reads disk itself and three-way-merges (see
-        // saveReconcile.ts) rather than trusting a possibly-stale `diskBase`, so skipping the buffer
+        // saveReconcile.ts) rather than trusting a possibly-stale merge anchor, so skipping the buffer
         // reconcile here no longer risks losing the external edit once the pending save runs.
         if (pendingSave) return
         // A table cell is actively being edited: its keystrokes exist only in the cell's DOM
@@ -2095,7 +2212,7 @@ export function Editor(props: {
         if (path !== props.path) return
         if (!view) return // view destroyed while we were awaiting
         // Re-check after the await: the user may have clicked into a cell while we read disk.
-        // (Before diskBase advances, so the merge anchor still matches what the buffer holds.)
+        // (Before the merge anchor advances, so the merge anchor still matches what the buffer holds.)
         if (hasActiveCellEdit(view)) {
             reloadDeferred = true
             return
@@ -2113,11 +2230,11 @@ export function Editor(props: {
             // disk read — `onDisk` is stale evidence about a buffer that no longer exists.
             // Applying it would revert the in-flight edit, and the very save that edit triggers
             // would then write the reverted buffer straight over disk (the measured data loss).
-            // Touch neither diskBase nor lastIgnoredVersion: that save's own echo re-runs this
+            // Touch neither the merge anchor nor lastIgnoredVersion: that save's own echo re-runs this
             // effect against fresh state once it lands.
             return
         }
-        diskBase = onDisk // buffer has no pending edits here, so this IS (or is about to become) its base
+        saver.setBase(onDisk) // buffer has no pending edits here, so this IS (or is about to become) its base
         if (decision === 'noop') {
             // No-op refresh (e.g., our own debounced save echoed back). Record so
             // future identical events don't even trigger the read.

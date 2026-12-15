@@ -30,6 +30,8 @@ import {
 import { readFolderVisibilityResult } from './folderVisibility'
 import { cliGateChannel } from './visibilityCliGate'
 import { realpathLoose } from './realPath'
+import { nameFoldFor } from './diskNames'
+import { vaultRealRel } from './readDenied'
 
 export { isDeniedPath, type DenyEntry, type VisibilityChannel } from './visibility'
 
@@ -242,6 +244,10 @@ export function agentMemoryDirAllowed(vault: string, dir: string): boolean {
  * (`resolveFolderVisibility`: own entry, else nearest ancestor) and the channel rule in
  * visibility.ts (chat sees everything but hidden; daemon only unrestricted). THROWS when
  * `.settings` is unparseable — undetermined is not "nothing is restricted".
+ *
+ * A folder is compared the way the vault's disk does: a name in another case or another Unicode form
+ * is the same folder, and so is the folder a link on the way leads to (the nearest existing parent is
+ * resolved, the rest of the path follows it).
  */
 export async function folderRestricted(
     vault: string,
@@ -250,5 +256,11 @@ export async function folderRestricted(
     const res = await readFolderVisibilityResult(vault)
     if (!res.ok) throw new VisibilityUndeterminedError(res.reason)
     const visible = channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
-    return dirRel => !visible(resolveFolderVisibility(dirRel, res.map))
+    const fold = nameFoldFor(vault)
+    const hidden = (dirRel: string) => !visible(resolveFolderVisibility(dirRel, res.map, fold))
+    return dirRel => {
+        if (hidden(dirRel)) return true
+        const real = vaultRealRel(vault, dirRel)
+        return real !== null && real !== dirRel && hidden(real)
+    }
 }

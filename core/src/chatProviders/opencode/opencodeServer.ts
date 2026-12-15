@@ -1,10 +1,11 @@
 // core/src/chatProviders/opencodeServer.ts
-// Lifecycle for the ONE persistent `opencode serve` process shared by every opencode chat this core
-// process hosts — started lazily on the first opencode chat, kept alive for the rest of the
-// process's life, never one-per-chat — except that a change to the local-model config (the
-// `OPENCODE_CONFIG_CONTENT` it was spawned with) replaces it, once no turn is in flight. Every
-// request below carries a `directory` query param, so one server multiplexes every vault/chat this core process serves, mirroring the daemon's "one process,
-// many vault brains" shape (core/src/daemon.ts).
+// Lifecycle for the persistent `opencode serve` process every opencode chat of one vault shares —
+// started lazily on the vault's first opencode chat, kept alive for the rest of the process's life,
+// never one-per-chat — except that a change to the local-model config (the `OPENCODE_CONFIG_CONTENT`
+// it was spawned with) replaces it, once no turn is in flight. The config names the vault's own
+// Bismuth MCP (`BISMUTH_VAULT`), and a server carries one config for its whole life, so two open
+// vaults never share a server: each rides its own, and a chat's Bismuth tools act on its own vault.
+// Every request below carries a `directory` query param.
 //
 // OPENCODE 2: the same lifecycle serves both majors; only the client differs. opencode 2's `serve`
 // prints `server listening on <url>`, guards its `/api` routes with the password this module puts
@@ -33,9 +34,9 @@
 // VISIBILITY GATE (docs/vault/visibility.md): a vault that hides files gets its own `serve` process,
 // wrapped by the OS read-deny profile for exactly that vault's hidden set (agentBackends/
 // confinement.ts). A process carries one confinement for its whole life, so the slot is keyed by
-// (profile, confinement key): a vault's turns only ever reach the server that enforces its set, two
-// vaults with different sets never share one, and a vault with nothing hidden rides the open slot,
-// never a confined one. A hidden-set change is a new key, so the next turn starts a new server; the
+// (profile, slot key): a vault's turns only ever reach the server that enforces its set, two
+// vaults with different sets never share one, and a vault with nothing hidden rides the open slot
+// of its own (`opencodeSlotKey`), never a confined one. A hidden-set change is a new key, so the next turn starts a new server; the
 // old one, once idle, is stopped (reapIdleConfinedServers). opencode keeps its sessions in one
 // on-disk store every server reads, so a chat goes on in the same session on the new server.
 //
@@ -133,8 +134,50 @@ export const OPENCODE_STREAM_CLOSED = 'bismuth.opencode.stream-closed'
  *  caller can run it under a different config without disturbing the first. */
 export type OpencodeProfile = 'default' | 'compact'
 
-/** The slot key of a server with no confinement. */
+/** The slot key of a server with no confinement and no vault. */
 const OPEN_KEY = 'open'
+
+/** The slot key of the server a turn runs on. A confined server is keyed by its confinement, which
+ *  already names the vault's hidden set. A vault with nothing hidden gets an open slot of its own,
+ *  since its server's injected config names that vault's Bismuth MCP; no vault is the bare open slot. */
+export function opencodeSlotKey(
+    confinement: Confinement | undefined,
+    vault?: string,
+): string {
+    if (confinement && confinement.kind !== 'open')
+        return confinementKey(confinement)
+    return vault ? `${OPEN_KEY}:${vault}` : OPEN_KEY
+}
+
+const isOpenKey = (key: string) =>
+    key === OPEN_KEY || key.startsWith(`${OPEN_KEY}:`)
+
+/** The slot a call reaches: its confinement's, else its vault's open slot, else the latest open one. */
+function callerSlotKey(
+    profile: OpencodeProfile,
+    conf: Confinement | null,
+    vault: string | undefined,
+): string {
+    return conf
+        ? confinementKey(conf)
+        : vault
+          ? opencodeSlotKey(undefined, vault)
+          : latestOpenKey(profile)
+}
+
+/** The open slot of `profile` a caller that names no vault reaches: the one asked for last, so a
+ *  history read or an auth call lands on the server the person is using. */
+function latestOpenKey(profile: OpencodeProfile): string {
+    let best = OPEN_KEY
+    let at = -1
+    for (const [id, slot] of slots) {
+        const [p, key] = id.split('\0')
+        if (p !== profile || !isOpenKey(key) || slot.lastUsed <= at) continue
+        best = key
+        at = slot.lastUsed
+    }
+    return best
+}
 
 /** How long a confined server may sit with no turn and no caller before it is stopped. A caller holds
  *  a handle only between `ensureOpencodeServer` and registering its listener, well inside this. */
@@ -195,7 +238,7 @@ function slotFor(
             replacing: null,
         }
         slots.set(id, slot)
-        if (key !== OPEN_KEY) startReaper()
+        if (!isOpenKey(key)) startReaper()
     }
     slot.confinement ??= confinement
     return slot
@@ -233,7 +276,7 @@ export function reapIdleConfinedServers(
     return n
 }
 
-/** `key` is the confinement key (`confinementKey`) of the server the turn runs on; omitted is the
+/** `key` is the slot key (`opencodeSlotKey`) of the server the turn runs on; omitted is the bare
  *  open slot. */
 export function registerOpencodeServerListener(
     sessionId: string,
@@ -606,6 +649,9 @@ function replaceServer(
  * `seed` is the config a caller that passes no `local` wants a NEW server to start with: a slot that
  * was reaped or never started has no remembered config, and a turn must not start its server bare.
  * It is used only when the slot has none of its own.
+ *
+ * `vault` picks the open slot: each vault's server carries that vault's Bismuth MCP. A call that
+ * names none reaches the open server asked for last. A confined slot is already one per vault.
  */
 export function ensureOpencodeServer(
     bin: string,
@@ -613,13 +659,14 @@ export function ensureOpencodeServer(
     profile: OpencodeProfile = 'default',
     confinement?: Confinement,
     seed?: OpencodeLocalEnv | null,
+    vault?: string,
 ): Promise<OpencodeServerHandle | null> {
     if (confinement?.kind === 'refused')
         return Promise.reject(new Error(confinement.message))
     const conf = confinement && confinement.kind !== 'open' ? confinement : null
     const slot = slotFor(
         profile,
-        conf ? confinementKey(conf) : OPEN_KEY,
+        callerSlotKey(profile, conf, vault),
         conf,
     )
     slot.lastUsed = Date.now()
@@ -630,7 +677,7 @@ export function ensureOpencodeServer(
     ) {
         // A replacement is pending: queue behind it, then re-evaluate against the server it leaves.
         return slot.replacing.then(() =>
-            ensureOpencodeServer(bin, local, profile, confinement, seed),
+            ensureOpencodeServer(bin, local, profile, confinement, seed, vault),
         )
     }
     const plan = planServerChange({
@@ -655,6 +702,7 @@ export function ensureOpencodeServer(
 export function liveOpencodeServer(
     profile: OpencodeProfile,
     confinement?: Confinement,
+    vault?: string,
 ): Promise<OpencodeServerHandle | null> {
     const conf =
         confinement &&
@@ -662,9 +710,7 @@ export function liveOpencodeServer(
         confinement.kind !== 'refused'
             ? confinement
             : null
-    const slot = slots.get(
-        `${profile}\0${conf ? confinementKey(conf) : OPEN_KEY}`,
-    )
+    const slot = slots.get(`${profile}\0${callerSlotKey(profile, conf, vault)}`)
     if (!slot?.live || !slot.starting) return Promise.resolve(null)
     return slot.starting.catch(() => null)
 }
@@ -693,7 +739,7 @@ export function stopAllOpencodeServers(): void {
         }
         slot.live = null
         slot.starting = null
-        if (slot.confinement) slots.delete(id)
+        if (id.split('\0')[1] !== OPEN_KEY) slots.delete(id)
     }
 }
 

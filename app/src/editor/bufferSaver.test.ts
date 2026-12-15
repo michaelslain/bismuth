@@ -1,0 +1,186 @@
+// app/src/editor/bufferSaver.test.ts
+//
+// The save path of one note buffer, against an in-memory vault that behaves like core's PUT /file
+// (an optional `baseText` makes the write conditional). The cases are the ways typing met a file
+// another writer had changed: a save that outlives its note, two saves in a row, a writer racing
+// the write.
+
+import { describe, expect, test } from 'bun:test'
+import { createBufferSaver, type CheckedWrite, type SaveIO } from './bufferSaver'
+
+function vault(files: Record<string, string>) {
+    const log: string[] = []
+    const io: SaveIO = {
+        read: async path => {
+            await Promise.resolve()
+            return files[path] ?? ''
+        },
+        write: async (path, contents) => {
+            log.push(`write ${path}`)
+            files[path] = contents
+        },
+        writeChecked: async (path, contents, baseText): Promise<CheckedWrite> => {
+            await Promise.resolve()
+            if ((files[path] ?? '') !== baseText) return { conflict: true, current: files[path] ?? '' }
+            log.push(`write ${path}`)
+            files[path] = contents
+            return { conflict: false }
+        },
+    }
+    return { files, log, io }
+}
+
+const A0 = '# A\n\nfirst\nsecond\n'
+const B0 = '# B\n\nbeta\n'
+
+describe('a save started for a note the editor then leaves', () => {
+    // The note switch: the pending edit is flushed for the old note, and only then does the editor
+    // reset for the new one. The old note's save is still reading the file when the reset happens.
+    test('writes the old note, keeps the line an agent added since the last save, leaves the new note alone', async () => {
+        const v = vault({ 'a.md': A0, 'b.md': B0 })
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0)
+        v.files['a.md'] = `${A0}agent line\n` // lands after the editor loaded the note
+        const typed = '# A\n\nfirst typed\nsecond\n'
+
+        const flush = saver.save('a.md', typed) // the note-switch flush
+        saver.switchBuffer() // the editor moves on to b.md before the save has read the file
+        saver.setBase(B0)
+        const out = await flush
+
+        expect(v.files['a.md']).toBe('# A\n\nfirst typed\nsecond\nagent line\n')
+        expect(v.files['b.md']).toBe(B0)
+        expect(v.log).toEqual(['write a.md'])
+        expect(out.live).toBe(false)
+        // the new note's merge anchor and the write it will do next are its own
+        expect(saver.base()).toBe(B0)
+    })
+
+    test('does not hand the new note the old note as its merge anchor', async () => {
+        const v = vault({ 'a.md': A0, 'b.md': B0 })
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0)
+        const flush = saver.save('a.md', `${A0}more\n`)
+        saver.switchBuffer()
+        saver.setBase(B0)
+        await flush
+        const next = await saver.save('b.md', `${B0}typed\n`)
+        expect(v.files['b.md']).toBe(`${B0}typed\n`)
+        expect(next.conflicted).toBe(false)
+    })
+
+    test('the nextBase and onMerged hooks of a left note are never called', async () => {
+        const v = vault({ 'a.md': A0 })
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0)
+        const calls: string[] = []
+        const flush = saver.save('a.md', `${A0}x\n`, {
+            onMerged: () => calls.push('merged'),
+            nextBase: () => {
+                calls.push('base')
+                return 'x'
+            },
+        })
+        saver.switchBuffer()
+        await flush
+        expect(calls).toEqual([])
+    })
+})
+
+describe('a save of the note that is still open', () => {
+    test('keeps lines that landed since the last save, whole', async () => {
+        const v = vault({ 'a.md': A0 })
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0)
+        v.files['a.md'] = `${A0}dictated line\n`
+        const out = await saver.save('a.md', '# A\n\nfirst typed\nsecond\n')
+        expect(v.files['a.md']).toBe('# A\n\nfirst typed\nsecond\ndictated line\n')
+        expect(out.live).toBe(true)
+        expect(out.conflicted).toBe(false)
+        expect(saver.base()).toBe(v.files['a.md']!)
+    })
+
+    test('an overlapping change keeps the typed text and says so', async () => {
+        const v = vault({ 'a.md': A0 })
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0)
+        v.files['a.md'] = '# A\n\n1st\nsecond\n'
+        const out = await saver.save('a.md', '# A\n\nFIRST\nsecond\n')
+        expect(v.files['a.md']).toBe('# A\n\nFIRST\nsecond\n')
+        expect(out.conflicted).toBe(true)
+    })
+
+    test('a writer racing the write is merged on the retry, not written over', async () => {
+        const v = vault({ 'a.md': A0 })
+        const saver = createBufferSaver({
+            ...v.io,
+            writeChecked: async (path, contents, baseText) => {
+                if (!v.files['raced']) {
+                    v.files['raced'] = 'yes'
+                    v.files[path] = `${A0}raced line\n` // lands between the read and the write
+                }
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase(A0)
+        await saver.save('a.md', '# A\n\nfirst typed\nsecond\n')
+        expect(v.files['a.md']).toBe('# A\n\nfirst typed\nsecond\nraced line\n')
+    })
+
+    test('two saves in a row run one after the other, the second against what the first wrote', async () => {
+        const v = vault({ 'a.md': A0 })
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0)
+        const t1 = '# A\n\nfirst typed\nsecond\n'
+        const t2 = '# A\n\nfirst typed twice\nsecond\n'
+        const p1 = saver.save('a.md', t1)
+        const p2 = saver.save('a.md', t2)
+        const [o1, o2] = await Promise.all([p1, p2])
+        expect(v.files['a.md']).toBe(t2)
+        expect(o1.conflicted).toBe(false)
+        expect(o2.conflicted).toBe(false)
+    })
+
+    test('a failed save does not stop the saves queued behind it', async () => {
+        const v = vault({ 'a.md': A0 })
+        let fail = true
+        const saver = createBufferSaver({
+            ...v.io,
+            writeChecked: async (path, contents, baseText) => {
+                if (fail) {
+                    fail = false
+                    throw new Error('offline')
+                }
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase(A0)
+        const first = saver.save('a.md', `${A0}one\n`)
+        const second = saver.save('a.md', `${A0}two\n`)
+        await expect(first).rejects.toThrow('offline')
+        await second
+        expect(v.files['a.md']).toBe(`${A0}two\n`)
+    })
+
+    test('a file that cannot be read is written against the buffer text, not skipped', async () => {
+        const v = vault({ 'a.md': A0 })
+        const saver = createBufferSaver({
+            ...v.io,
+            read: async () => {
+                throw new Error('gone')
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase(A0)
+        await saver.save('a.md', `${A0}typed\n`)
+        expect(v.files['a.md']).toBe(`${A0}typed\n`)
+    })
+})

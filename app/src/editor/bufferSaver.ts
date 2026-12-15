@@ -1,0 +1,115 @@
+// app/src/editor/bufferSaver.ts
+//
+// The save path of one note buffer: read disk, three-way-merge the buffer into it, write with a
+// concurrency check, retry when disk moved again. Plain TypeScript over an injected `SaveIO`, so a
+// test drives it with an in-memory disk; Editor.tsx supplies `api` and the view-dependent parts
+// (`nextBase`, `onMerged`).
+//
+// A save outlives the buffer that asked for it: a note switch starts the old note's save and then
+// resets the editor for the new note while that save is still reading disk. Each save therefore
+// carries what it needs from the moment it was asked for, never from the editor's live state:
+//   - its merge anchor (`base`), captured when `save` is called. Read after the await instead, it
+//     is already the NEW buffer's (unset), and a text merged against "disk is the base" overwrites
+//     every line that landed in the file since the buffer was loaded.
+//   - its buffer generation. Once the editor has moved to another buffer, a finishing save writes
+//     its own path and leaves the new buffer's anchor and bookkeeping alone.
+// Saves of one buffer run one after another, so the second reads the disk the first wrote.
+
+import { threeWayMerge } from './saveReconcile'
+
+export type CheckedWrite =
+    | { conflict: false }
+    | { conflict: true; current: string }
+
+export interface SaveIO {
+    read(path: string): Promise<string>
+    write(path: string, contents: string): Promise<void>
+    writeChecked(
+        path: string,
+        contents: string,
+        baseText: string,
+    ): Promise<CheckedWrite>
+}
+
+export interface SaveOutcome {
+    /** The text that reached disk: the buffer plus whatever the merge took from the file. */
+    finalText: string
+    /** An external edit overlapped the buffer's own; the buffer's text was kept. */
+    conflicted: boolean
+    /** False when the editor moved to another buffer while this save ran. */
+    live: boolean
+}
+
+export interface SaveHooks {
+    /** Called with each merged text right before it is written, only while the buffer is current. */
+    onMerged?: (text: string) => void
+    /** The merge anchor after the write, only while the buffer is current. Defaults to what was written. */
+    nextBase?: (saved: string, written: string) => string
+}
+
+/** A writer racing the read-to-write gap this many times in a row is written over, so the person's
+ *  edit is never dropped forever. */
+export const MAX_MERGE_ATTEMPTS = 5
+
+export function createBufferSaver(io: SaveIO) {
+    let generation = 0
+    let base: string | undefined
+    let chain: Promise<unknown> = Promise.resolve()
+
+    async function run(
+        path: string,
+        text: string,
+        baseAtCall: string | undefined,
+        gen: number,
+        hooks: SaveHooks,
+    ): Promise<SaveOutcome> {
+        // The buffer still current: its anchor may have moved since the call (an earlier save of
+        // it finished). Another buffer now: the anchor from the call is the only right one.
+        const anchor = gen === generation ? base : baseAtCall
+        let disk: string
+        try {
+            disk = await io.read(path)
+        } catch {
+            disk = anchor ?? text // the read failed (rare): the unchecked-write base
+        }
+        let finalText = text
+        let conflicted = false
+        for (let attempt = 0; ; attempt++) {
+            const merge = threeWayMerge(anchor ?? disk, text, disk)
+            finalText = merge.text
+            if (merge.conflict) conflicted = true
+            if (gen === generation) hooks.onMerged?.(finalText)
+            if (attempt >= MAX_MERGE_ATTEMPTS) {
+                await io.write(path, finalText)
+                break
+            }
+            const res = await io.writeChecked(path, finalText, disk)
+            if (!res.conflict) break
+            disk = res.current // disk moved again between the read and the write: retry against it
+        }
+        const live = gen === generation
+        if (live) base = hooks.nextBase ? hooks.nextBase(text, finalText) : finalText
+        return { finalText, conflicted, live }
+    }
+
+    return {
+        /** The editor now shows a different buffer (or none): the next anchor is set when it loads. */
+        switchBuffer(): void {
+            generation++
+            base = undefined
+            chain = Promise.resolve()
+        },
+        base: (): string | undefined => base,
+        setBase(text: string | undefined): void {
+            base = text
+        },
+        /** Merge `text` into the file at `path` and write it. Never rejects the saves queued behind it. */
+        save(path: string, text: string, hooks: SaveHooks = {}): Promise<SaveOutcome> {
+            const baseAtCall = base
+            const gen = generation
+            const result = chain.then(() => run(path, text, baseAtCall, gen, hooks))
+            chain = result.catch(() => {})
+            return result
+        },
+    }
+}

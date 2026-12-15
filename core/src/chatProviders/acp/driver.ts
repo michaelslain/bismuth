@@ -421,6 +421,11 @@ interface AcpSession {
     stdoutPending: string
     /** True once the fallbackArgs respawn has been tried (retried ONCE, never looped). */
     usedFallbackArgs: boolean
+    /** The process whose exit the handshake is still judging (a first launch that may be retried with
+     *  fallbackArgs): its exit neither ends the session nor reports an error. */
+    deciding?: ReturnType<typeof Bun.spawn> | null
+    /** True while a chat message waits on session setup, so a Stop or a failed start still ends it. */
+    startingMessage?: boolean
     /** The local-model resolution this session was created under (null = the setting is off for it),
      *  kept so the fallbackArgs respawn gets the same env as the first spawn. */
     local: ResolvedLocal | null
@@ -788,6 +793,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                     s.pendingCalls.clear()
                     return
                 }
+                if (s.deciding === proc) return // the handshake decides: retry with fallbackArgs or fail
                 sessions.delete(s.id)
                 const message = unsandboxed
                     ? sandboxFailedMessage
@@ -805,7 +811,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                         costUsd: s.translateState.costUsd,
                     })
                     emit(s, { type: 'done' })
-                }
+                } else s.startingMessage = false // the error below ends the waiting message
                 emit(
                     s,
                     unsandboxed
@@ -814,6 +820,20 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 )
             })
             .catch(() => {})
+    }
+
+    /** Ends the message that waited on session setup, once, after a Stop: a result and one done. A
+     *  failed start ends it with its error frame instead, which the client reads as the turn's end. */
+    function endStartingMessage(s: AcpSession): void {
+        if (!s.startingMessage) return
+        s.startingMessage = false
+        emit(s, {
+            type: 'result',
+            isError: false,
+            numTurns: 1,
+            costUsd: s.translateState.costUsd,
+        })
+        emit(s, { type: 'done' })
     }
 
     function attachProc(
@@ -857,16 +877,27 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
      *  --acp) is tolerated by trying the documented spelling first and only reaching for the guess
      *  if the CLI's own exit tells us the flag didn't parse. */
     async function handshake(s: AcpSession): Promise<boolean> {
+        const retryable = !!agent.fallbackArgs && !s.usedFallbackArgs
+        if (retryable) s.deciding = s.proc
         const first = await raceExit(
             s,
             call(s, 'initialize', INITIALIZE_PARAMS),
         )
-        if (first.ok) return true
-        if (!first.exited || !agent.fallbackArgs || s.usedFallbackArgs)
+        if (first.ok) {
+            s.deciding = null
+            return true
+        }
+        // Nothing is left to retry: the first process stays the session's process.
+        const giveUp = (): false => {
+            s.deciding = null
+            if (s.swapping) s.proc = null
             return false
+        }
+        if (!first.exited || !retryable || !agent.fallbackArgs) return giveUp()
+        if (sessions.get(s.id) !== s) return giveUp() // closed (Stop) while the first launch ran
         s.usedFallbackArgs = true
         const bin = whichBinary(agent.binary)
-        if (!bin) return false
+        if (!bin) return giveUp()
         // Same per-chat argv extension as createSession's primary spawn (s.id is the chat id — see
         // AcpSession's own `id` field doc comment) — currently dead for every agent that HAS
         // fallbackArgs (only gemini, which has no sessionKeyArgs), kept consistent in case a future
@@ -882,8 +913,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             s.local,
             s.confinement,
         )
-        if (!proc) return false
+        if (!proc) return giveUp()
         attachProc(s, proc)
+        s.deciding = null
         const second = await raceExit(
             s,
             call(s, 'initialize', INITIALIZE_PARAMS),
@@ -897,6 +929,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         sink: ChatSink,
         memoryDir: string | undefined,
         resumeId?: string,
+        hasMessage = false,
     ): Promise<AcpSession | null> {
         const bin = whichBinary(agent.binary)
         if (!bin) {
@@ -1068,6 +1101,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
               )
             : null
 
+        s.startingMessage = hasMessage
         const handshakeOk = await handshake(s)
         if (sessions.get(chatId) !== s) return null // closed while we awaited
         if (!handshakeOk) {
@@ -1076,6 +1110,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 code: 'spawn',
                 message: `${agent.label} did not complete the ACP handshake.`,
             })
+            s.startingMessage = false // the error ends the waiting message
             closeChat(chatId)
             return null
         }
@@ -1139,11 +1174,14 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             applyMode(s)
         } catch (e) {
             s.loading = false
+            // A Stop or an exit already ended the message and the chat; nothing more to report.
+            if (sessions.get(chatId) !== s) return null
             emit(s, {
                 type: 'error',
                 code: 'error',
                 message: `${agent.label} could not start a session: ${e instanceof Error ? e.message : String(e)}`,
             })
+            s.startingMessage = false // the error ends the waiting message
             closeChat(chatId)
             return null
         }
@@ -1654,8 +1692,13 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                         ctx.cwd,
                         ctx.sink,
                         ctx.memoryDir,
+                        undefined,
+                        true,
                     )
                     if (!created) return
+                    // Stopped while the session started: the message ended and nothing is sent.
+                    if (!created.startingMessage) return
+                    created.startingMessage = false
                     runOrQueue(created, ctx.text, ctx.images)
                 })()
                 return
@@ -1687,9 +1730,12 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
         transcriptLog: (chatId: string) => {
             const s = sessions.get(chatId)
-            return s
-                ? liveTranscript(s, { model: s.modelShape.currentModelId })
-                : undefined
+            if (!s) return undefined
+            // A message waiting on session setup is a turn in progress: a Stop ends it once.
+            return {
+                ...liveTranscript(s, { model: s.modelShape.currentModelId }),
+                turnActive: s.turnActive || !!s.startingMessage,
+            }
         },
 
         seedTranscript: (chatId: string, frames: ChatFrame[]) => {
@@ -1699,6 +1745,12 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
         abortTurn: (chatId: string) => {
             const s = sessions.get(chatId)
+            if (s?.startingMessage) {
+                // Stop while the agent is still starting: the message ends and whichever process is alive stops.
+                endStartingMessage(s)
+                closeChat(chatId)
+                return
+            }
             if (!s || !s.turnActive) return
             s.aborting = true
             s.queue = []
