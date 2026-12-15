@@ -11,6 +11,9 @@
 //   3. slow suites, one at a time, only when the slow suites run (BISMUTH_FAST_TESTS unset): the
 //      files that import core/test/slowGate.ts spawn real agent binaries, PTYs and websockets.
 //
+// The parallel phase shares the lock with other runs' parallel phases while the machine has room;
+// phases two and three take it whole (`sharesLock`), keeping the run's place in line.
+//
 // A run the earlier durations put at a few seconds of work goes ahead of long ones in the line for the
 // lock (`isShortRun`).
 //
@@ -31,7 +34,23 @@ import {
     killTreeNow,
     stopHungRun,
 } from './testHang'
-import { gitCommonDir, waitForTestLock } from './testLock'
+import {
+    appendHistory,
+    CORES_PER_WORKER,
+    gitCommonDir,
+    LOAD_TARGET,
+    type LockRelease,
+    lockPath,
+    MIN_SHARE_WORKERS,
+    type Machine,
+    machineNow,
+    type Need,
+    needFor,
+    readHistory,
+    type Release,
+    sharedCount,
+    waitForTestLock,
+} from './testLock'
 
 /** Test files that wait on real fs.watch events; they run serially in phase two. */
 export const WATCHER_TESTS = [
@@ -110,6 +129,67 @@ export function isShortRun(
 
 export type Phase = { label: string; args: string[] }
 
+/** May this phase share the test lock with other runs? Only the parallel one: the watcher and slow
+ *  phases exist because their files fail beside other suites. Pure. */
+export function sharesLock(p: Phase): boolean {
+    return p.label === PARALLEL
+}
+
+const PARALLEL = 'parallel'
+
+/**
+ * Workers for a parallel phase that starts now: what fits in the cores the machine has free up to
+ * LOAD_TARGET, after the cores already busy (or the `others` runs sharing the lock, if more: one
+ * that just joined has not started its workers). Never more than `max`, never fewer than
+ * MIN_SHARE_WORKERS, the fewest a sharing run joins with. Pure.
+ */
+export function fitWorkers(
+    max: number,
+    machine: Machine,
+    others: number,
+    need: Need,
+): number {
+    const busy = Math.max(machine.busy, others * need.cores)
+    const free = machine.cores * LOAD_TARGET - busy
+    const fit = Math.floor(free / CORES_PER_WORKER)
+    return Math.min(max, Math.max(MIN_SHARE_WORKERS, fit))
+}
+
+/** One history record for a run that held the lock in parts: shared for the parallel phase, whole
+ *  for the others. Pure. */
+export function runRecord(
+    holds: Omit<LockRelease, 'cwd'>[],
+): Omit<LockRelease, 'cwd'> {
+    const sum = (xs: Omit<LockRelease, 'cwd'>[], k: 'heldMs' | 'waitedMs') =>
+        xs.reduce((a, h) => a + h[k], 0)
+    const shared = holds.filter(h => h.shared)
+    const whole = holds.filter(h => !h.shared)
+    const cpu = shared.reduce((a, h) => a + (h.cpuMs ?? 0), 0)
+    return {
+        label: holds[0].label,
+        acquiredAt: holds[0].acquiredAt,
+        releasedAt: holds.at(-1)!.releasedAt,
+        heldMs: sum(holds, 'heldMs'),
+        // The wait before the first hold: with acquiredAt it gives when the run asked.
+        waitedMs: holds[0].waitedMs,
+        shared: shared.length ? Math.max(...shared.map(h => h.shared!)) : undefined,
+        cpuMs: cpu || undefined,
+        sharedMs: sum(shared, 'heldMs'),
+        wholeMs: sum(whole, 'heldMs'),
+    }
+}
+
+/** The phase with its `--parallel=` count lowered to `workers` (never raised). Pure. */
+export function withWorkers(p: Phase, workers: number): Phase {
+    return {
+        ...p,
+        args: p.args.map(a => {
+            const n = a.startsWith('--parallel=') ? Number(a.slice(11)) : NaN
+            return n > workers ? `--parallel=${workers}` : a
+        }),
+    }
+}
+
 export type PhasePlan = {
     /** Test files to run; `'all'` runs the whole suite (positional dirs narrow it). */
     files: string[] | 'all'
@@ -142,7 +222,7 @@ export function testPhases(plan: PhasePlan): Phase[] {
     const parallelArgs = ['test', `--parallel=${workers}`, ...timing]
     if (plan.files === 'all')
         phases.push({
-            label: 'parallel',
+            label: PARALLEL,
             args: [
                 ...parallelArgs,
                 ...[...serial].map(f => `--path-ignore-patterns=${f}`),
@@ -153,7 +233,7 @@ export function testPhases(plan: PhasePlan): Phase[] {
         const rest = plan.files.filter(f => !serial.has(f))
         if (rest.length)
             phases.push({
-                label: 'parallel',
+                label: PARALLEL,
                 args: [...parallelArgs, ...rest.map(exact)],
             })
     }
@@ -225,16 +305,55 @@ export async function runPhases(
         abort?: Promise<unknown>
         /** The lock to take; the repo's own unless a test passes another. */
         lock?: string
+        /** The machine a parallel phase is sized to; machineNow() unless a test passes another. */
+        machine?: () => Machine
         /** Where a hung run's log goes; hangDir() unless a test passes another. */
         hangLogs?: string
     },
 ): Promise<boolean> {
     if (!phases.length) return true
-    const release = await waitForTestLock(opts.label, opts.lock, {
-        short: isShortRun(phases, readTimings(timingsFile())),
-        abort: opts.abort,
-    })
-    if (!release) return false
+    const lock = opts.lock ?? lockPath()
+    const askedAt = Date.now()
+    const short = isShortRun(phases, readTimings(timingsFile()))
+    const need = needFor(opts.label, readHistory(lock))
+    let release: Release | undefined
+    let sharing = false
+    let cpuMs = 0
+    const holds: NonNullable<ReturnType<Release>>[] = []
+    /** Let go of the hold, keeping its record for the run's one history line. */
+    const letGo = () => {
+        const hold = release?.({ cpuMs: sharing ? cpuMs : undefined, defer: true })
+        if (hold) holds.push(hold)
+        release = undefined
+        cpuMs = 0
+    }
+    /** Hold the lock the way phase `p` needs it, letting go of a hold of the other kind first. */
+    const holdFor = async (p: Phase) => {
+        const shared = sharesLock(p)
+        if (release && shared === sharing) return true
+        letGo()
+        release = await waitForTestLock(opts.label, lock, {
+            short,
+            abort: opts.abort,
+            askedAt,
+            shared: shared ? need : undefined,
+        })
+        sharing = shared
+        return !!release
+    }
+    /** A parallel phase sized to the cores free when it starts, unless BISMUTH_TEST_WORKERS fixes it. */
+    const fitPhase = (p: Phase) => {
+        const env = opts.env ?? process.env
+        if (!sharesLock(p) || env.BISMUTH_TEST_WORKERS) return p
+        const max = Number(p.args.find(a => a.startsWith('--parallel='))?.slice(11))
+        if (!max) return p
+        const others = Math.max(0, sharedCount(lock) - 1)
+        const workers = fitWorkers(max, (opts.machine ?? machineNow)(), others, need)
+        if (workers < max && !opts.quiet)
+            console.log(`${p.label}: ${workers} workers, not ${max}: the machine is busy`)
+        return withWorkers(p, workers)
+    }
+    if (!(await holdFor(phases[0]))) return false
     opts.onLock?.()
     const hangMs = opts.hangMs ?? hangLimit()
     const deadline = awakeDeadline(hangMs)
@@ -245,12 +364,22 @@ export async function runPhases(
     }
     const interrupted = () => {
         killRunning()
+        letGo()
+        if (holds.length) appendHistory(lock, runRecord(holds))
+        holds.length = 0
         process.exit(130)
     }
     // Before the lock's own handlers, so the next run starts only once these tests are gone.
     for (const sig of INTERRUPTS) process.prependListener(sig, interrupted)
     try {
-        for (const p of phases) {
+        for (const phase of phases) {
+            if (sharesLock(phase) !== sharing) {
+                // Waiting for the lock is not the run's own time: the deadline pauses.
+                deadline.pause()
+                if (!(await holdFor(phase))) return false
+                deadline.resume()
+            }
+            const p = fitPhase(phase)
             const started = Date.now()
             // `opts.env` replaces the environment rather than adding to it: a sanitized env is
             // defined by the keys it lacks.
@@ -303,12 +432,13 @@ export async function runPhases(
                         `\n[test run hung] still going after ${Math.round(hangMs / 60_000)} minutes, so it was stopped ` +
                         `and the next run can go (killed pids: ${killed.join(' ')}).\n` +
                         `${existsSync(log) ? `What it was doing: ${log}` : `No log could be saved in ${dirname(log)}`}\n`
-                else if (p !== phases.at(-1))
+                else if (phase !== phases.at(-1))
                     hung = `\n[test run hung] this phase ended, but the run had used up its ${Math.round(hangMs / 60_000)} minutes, so the rest did not run.\n`
                 if (!opts.quiet) process.stdout.write(hung)
             }
             const code = await proc.exited
             running = undefined
+            cpuMs += Number(proc.resourceUsage()?.cpuTime.total ?? 0n) / 1000
             // The rest of the output, without waiting on a leaked process that holds the pipe.
             await Promise.all(streams.map(c => c.finish(PIPE_GRACE_MS)))
             const result = {
@@ -323,7 +453,8 @@ export async function runPhases(
     } finally {
         for (const sig of INTERRUPTS) process.off(sig, interrupted)
         deadline.stop()
-        release()
+        letGo()
+        if (holds.length) appendHistory(lock, runRecord(holds))
     }
 }
 

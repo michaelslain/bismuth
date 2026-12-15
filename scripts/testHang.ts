@@ -43,25 +43,45 @@ export function awakePart(gapMs: number, tickMs = TICK_MS): number {
     return gapMs > 0 && gapMs <= tickMs * 2 ? gapMs : 0
 }
 
-/** `expired` resolves after `ms` of awake time, unless `stop()` comes first. */
+/** `expired` resolves after `ms` of awake time, unless `stop()` comes first. Time between `pause()`
+ *  and `resume()` does not count. */
 export function awakeDeadline(
     ms: number,
     tickMs = Math.min(TICK_MS, ms),
-): { expired: Promise<'expired'>; stop: () => void } {
+): {
+    expired: Promise<'expired'>
+    stop: () => void
+    pause: () => void
+    resume: () => void
+} {
     let awake = 0
     let last = Date.now()
+    let paused = false
     let timer: ReturnType<typeof setInterval> | undefined
     const expired = new Promise<'expired'>(done => {
         timer = setInterval(() => {
             const now = Date.now()
-            awake += awakePart(now - last, tickMs)
+            if (!paused) awake += awakePart(now - last, tickMs)
             last = now
             if (awake < ms) return
             clearInterval(timer)
             done('expired')
         }, tickMs)
     })
-    return { expired, stop: () => clearInterval(timer) }
+    return {
+        expired,
+        stop: () => clearInterval(timer),
+        pause: () => {
+            const now = Date.now()
+            awake += awakePart(now - last, tickMs)
+            last = now
+            paused = true
+        },
+        resume: () => {
+            last = Date.now()
+            paused = false
+        },
+    }
 }
 
 export type Proc = { pid: number; ppid: number; cpu: number; command: string }

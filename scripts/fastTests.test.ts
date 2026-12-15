@@ -2,12 +2,16 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { CORES_PER_WORKER, LOAD_TARGET, MIN_SHARE_WORKERS } from './testLock'
 import {
+    fitWorkers,
     isShortRun,
+    runRecord,
     SHORT_RUN_MS,
     testPhases,
     testWorkers,
     WATCHER_TESTS,
+    withWorkers,
 } from './fastTests'
 
 const ignores = WATCHER_TESTS.map(f => `--path-ignore-patterns=${f}`)
@@ -111,6 +115,76 @@ describe('testWorkers', () => {
     test('BISMUTH_TEST_WORKERS overrides it; a non-number is ignored', () => {
         expect(testWorkers({ BISMUTH_TEST_WORKERS: '3' }, 16, 64 * GB)).toBe(3)
         expect(testWorkers({ BISMUTH_TEST_WORKERS: 'x' }, 16, 64 * GB)).toBe(8)
+    })
+})
+
+describe('fitWorkers', () => {
+    const need = { cores: 8, memory: GB }
+    const idle = { cores: 15, busy: 0, freeMemory: 64 * GB }
+    const fits = (busy: number) => Math.floor((15 * LOAD_TARGET - busy) / CORES_PER_WORKER)
+
+    test('an idle machine keeps the planned count', () => {
+        expect(fitWorkers(7, idle, 0, need)).toBe(Math.min(7, fits(0)))
+    })
+
+    test('cores already busy take workers away', () => {
+        expect(fitWorkers(7, { ...idle, busy: 9 }, 0, need)).toBe(
+            Math.min(7, Math.max(MIN_SHARE_WORKERS, fits(9))),
+        )
+    })
+
+    test('a run that just joined counts before its workers start', () => {
+        expect(fitWorkers(7, idle, 1, need)).toBe(Math.min(7, Math.max(MIN_SHARE_WORKERS, fits(8))))
+    })
+
+    test('a full machine still gets the fewest a run shares with, or the planned count if lower', () => {
+        expect(fitWorkers(7, { ...idle, busy: 40 }, 2, need)).toBe(MIN_SHARE_WORKERS)
+        expect(fitWorkers(2, { ...idle, busy: 40 }, 2, need)).toBe(2)
+    })
+})
+
+describe('runRecord', () => {
+    const base = { label: 'gate', acquiredAt: 0, releasedAt: 0, heldMs: 0, waitedMs: 0 }
+
+    test('one hold still records its split', () => {
+        expect(runRecord([{ ...base, heldMs: 5 }])).toEqual({
+            ...base,
+            heldMs: 5,
+            shared: undefined,
+            cpuMs: undefined,
+            sharedMs: 0,
+            wholeMs: 5,
+        })
+    })
+
+    test('a shared hold then a whole one make one record with the split', () => {
+        const r = runRecord([
+            { ...base, acquiredAt: 10, releasedAt: 70, heldMs: 60, waitedMs: 5, shared: 2, cpuMs: 480 },
+            { ...base, acquiredAt: 80, releasedAt: 90, heldMs: 10, waitedMs: 10 },
+        ])
+        expect(r).toEqual({
+            ...base,
+            acquiredAt: 10,
+            releasedAt: 90,
+            heldMs: 70,
+            waitedMs: 5,
+            shared: 2,
+            cpuMs: 480,
+            sharedMs: 60,
+            wholeMs: 10,
+        })
+    })
+})
+
+describe('withWorkers', () => {
+    const p = { label: 'parallel', args: ['test', '--parallel=7', 'cli/'] }
+
+    test('lowers the count', () => {
+        expect(withWorkers(p, 3).args).toEqual(['test', '--parallel=3', 'cli/'])
+    })
+
+    test('never raises it', () => {
+        expect(withWorkers(p, 9).args).toEqual(p.args)
     })
 })
 

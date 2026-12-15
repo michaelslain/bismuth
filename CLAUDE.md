@@ -70,8 +70,9 @@ gates: `docs/contributing/testing.md`; Storybook and every `bench/` tool with it
   clone runs `bun run hooks:install`.
 - **Gates run the tests the dependency graph selects** and skip a tree that already passed; build a
   test's repo paths from `import.meta.dir` so the graph sees them (`docs/contributing/testing.md`).
-- **One test suite runs at a time on the machine**: gates and `test:fast` wait on
-  `.claude/coord/test.lock` in the main checkout. A merged tip is verified with `bun run gate:tree`,
+- **Test runs share the machine through one lock**: gates and `test:fast` wait on
+  `.claude/coord/test.lock` in the main checkout; parallel phases share it while the machine has
+  room, watcher and slow phases hold it alone. A merged tip is verified with `bun run gate:tree`,
   never `bun run gate`, which checks only staged files.
 - **`bun test core -- <pattern>` does not filter**: Bun's positional args are OR'd path substrings
   and `core` already matches everything. Pass the file path.

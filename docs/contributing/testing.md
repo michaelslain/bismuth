@@ -135,8 +135,11 @@ The pre-commit gate (`bun run gate`) checks nothing on a merged tip with nothing
 
 ## Wait for another test run
 
-A gate, `bun run test:fast` and `bun run gate:tree` take a machine-wide test lock and wait while another run holds it.
-Parallel suites from several checkouts make the watcher tests time out, and two suites side by side each take so much longer that they finish no sooner on average, so only one suite runs at a time; a single `bun test <file>` takes no lock.
+A gate, `bun run test:fast` and `bun run gate:tree` take a machine-wide test lock and wait while it has no room for them; a single `bun test <file>` takes no lock.
+A run's parallel phase shares the lock with other runs' parallel phases while the machine has room for one more: the cores left free (busy cores come from the CPU time the cores spent idle, not the load average) hold at least 4 workers, free memory covers what a run of that kind has used, and, when `BISMUTH_TEST_SLOTS` is set, fewer than that many runs hold it (1 turns sharing off). There is no fixed number of runs: on a 15-core Mac two runs at the default worker count fill the cores.
+When the phase starts it takes only the workers that fit in the free cores, so the runs together keep the busy cores at or under the machine's core count: past it, tests finish no faster.
+Its watcher and slow phases hold the lock alone, because watcher tests time out when other suites churn files beside them; the run keeps its place in line when it asks for the lock whole.
+A run that needs the lock whole holds back every run that asked after it, so a stream of sharing runs never keeps it waiting.
 Runs take the lock in the order they asked for it, except that a run with only seconds of work goes ahead of every longer run that asked up to 15 minutes before it.
 A run is short when the last recorded durations of its test files put it at 15 seconds or less; a file with no recorded duration, a watcher or slow suite among them, makes it long.
 A run whose typecheck has already failed leaves the line at once instead of waiting for its turn.
@@ -151,8 +154,11 @@ On a machine where a healthy run needs longer, set `BISMUTH_TEST_HANG_MINUTES`.
 The lock is the directory `.claude/coord/test.lock` in the main checkout, shared by every worktree; its `owner` file names the holder and, as `at=`, when it took the lock in epoch milliseconds.
 Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line: when the run asked, in epoch milliseconds, less 15 minutes for a short run.
 A run ahead in line that leaves a free lock alone for a few seconds, such as a suspended process, is passed over.
-Each release appends a JSON line to `.claude/coord/test-lock-history.jsonl` with the label, the checkout, and how long the run held the lock and waited for it; tools read the holder, the waiters and that history to estimate when the lock frees up.
-A lock whose holder process has exited is taken over.
+Runs sharing the lock are listed in `test.lock/members/<pid>`, and the `owner` file names one of them; a waiting run that can share also leaves `test.lock.shared/<pid>`.
+A checkout whose scripts know only a whole lock sees a shared lock as held and waits for it; the runs sharing it point the `owner` file at a live member every second, so it never names a dead run for long.
+Each run appends one JSON line to `.claude/coord/test-lock-history.jsonl` when it lets go of the lock, with the label, the checkout, how long it held the lock and waited for it, and, for a run that shared it, how many runs held it when it joined (`shared`), the CPU time its shared phase used (`cpuMs`) and its held time split into shared and whole (`sharedMs`, `wholeMs`); shared holds overlap in time, so held times add up to more than the clock; tools read the holder, the waiters and that history to estimate when the lock frees up, and the lock reads it for how many cores a run of each label uses.
+`bun scripts/testLockReplay.ts` replays the history under 1 to 3 sharing runs and prints how many runs an hour each could finish and how long runs would have waited.
+A lock whose holder process has exited, with no sharing run left in it, is taken over.
 A lock made by hand (`mkdir` of the directory, with no `pid=` in its owner line) is waited on until it is removed or an hour old; a session holding one runs its gates with `BISMUTH_TEST_LOCK_HELD=1`, or they wait on its own lock.
 
 ## Run the type checker
@@ -427,10 +433,10 @@ Imports come from Bun's own parser and resolver (`Bun.Transpiler.scanImports`, `
 Path literals and paths built from `import.meta.dir` are read from the file with comments stripped, and `foldPath` evaluates `join`, `resolve`, templates, `+` and `new URL(…, import.meta.url)`.
 `scripts/testGraph.test.ts` pins each edge kind on small in-memory repos.
 
-`scripts/fastTests.ts` turns a selection into phases (`testPhases`): the parallel phase across `testWorkers()` processes (half the cores, capped by memory; `BISMUTH_TEST_WORKERS` overrides it), then `WATCHER_TESTS` one at a time, then, in the full tier, the files that import `core/test/slowGate.ts` one at a time.
+`scripts/fastTests.ts` turns a selection into phases (`testPhases`): the parallel phase across `testWorkers()` processes (half the cores, capped by memory; `BISMUTH_TEST_WORKERS` overrides it), which `runPhases` lowers with `fitWorkers` when the phase starts so the busy cores stay within `LOAD_TARGET` of the machine's, then `WATCHER_TESTS` one at a time, then, in the full tier, the files that import `core/test/slowGate.ts` one at a time; `sharesLock` says which phases may share the test lock.
 The parallel phase passes `--timings` with the per-file durations of earlier runs (`.git/bismuth-gate/timings.json`, refreshed by `--update-timings`), so Bun starts the slowest files first.
 A selection is passed as `./`-prefixed paths, because a bare path is a substring match.
-`scripts/passCache.ts` reads and writes the pass records (`isGreen`, `recordPass`), and `scripts/testLock.ts` holds the test lock (`acquireTestLock`).
+`scripts/passCache.ts` reads and writes the pass records (`isGreen`, `recordPass`), and `scripts/testLock.ts` holds the test lock (`acquireTestLock`; `hasRoom` decides whether one more run may share it, `needFor` reads a label's cores from the history). `scripts/testLockReplay.ts` replays the history (`replay`).
 `runPhases` in `scripts/fastTests.ts` gives each run the deadline `HANG_MS` from `scripts/testHang.ts`, which counts awake time (`awakeDeadline`), saves the log under `.git/bismuth-gate/hangs/`, and kills only the stuck run's own process tree (`stopHungRun`).
 
 The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `cli/test/cliHarness.ts`, because Bun runs files in parallel but the tests inside one file one at a time.

@@ -13,8 +13,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+    hasRoom,
     historyPath,
     lockPath,
+    membersPath,
+    needFor,
     ownerAt,
     ownerPid,
     trimHistory,
@@ -349,3 +352,136 @@ test('a run whose wait is aborted leaves the line without the lock', async () =>
         if (held !== undefined) process.env.BISMUTH_TEST_LOCK_HELD = held
     }
 })
+
+test('hasRoom lets one more run share while the cores and memory have room, up to the cap', () => {
+    const need = { cores: 8, memory: 2e9 }
+    // One run's 8 cores busy on 15: 7 left, room for 6 workers.
+    const oneRun = { cores: 15, busy: 8, freeMemory: 10e9 }
+    expect(hasRoom(() => oneRun, 0, need)).toBe(true)
+    expect(hasRoom(() => oneRun, 1, need)).toBe(true)
+    expect(hasRoom(() => oneRun, 1, need, 1)).toBe(false)
+    // No fixed number of runs: a bigger machine fits more.
+    expect(hasRoom(() => ({ ...oneRun, cores: 64, busy: 24 }), 3, need)).toBe(true)
+    // A member whose load has not shown in the average yet still counts.
+    expect(hasRoom(() => ({ ...oneRun, busy: 0 }), 1, need)).toBe(true)
+    expect(hasRoom(() => ({ ...oneRun, busy: 0 }), 2, need, 10)).toBe(false)
+    // Other sessions' load, or too little memory, leave no room for a second.
+    expect(hasRoom(() => ({ ...oneRun, busy: 12 }), 1, need)).toBe(false)
+    expect(hasRoom(() => ({ ...oneRun, freeMemory: 1e9 }), 1, need)).toBe(false)
+})
+
+test('needFor reads cores from recent holds of the same label, and keeps the default without them', () => {
+    const h = (label: string, cpuMs: number) => ({
+        label,
+        cwd: '/x',
+        acquiredAt: 0,
+        releasedAt: 60_000,
+        heldMs: 60_000,
+        waitedMs: 0,
+        shared: 1,
+        cpuMs,
+    })
+    expect(needFor('gate', []).cores).toBe(8)
+    const hist = [h('gate', 120_000), h('gate', 360_000), h('gate', 180_000), h('test:fast', 600_000)]
+    expect(needFor('gate', hist).cores).toBe(3)
+    expect(needFor('test:fast', hist).cores).toBe(8)
+    // A whole hold says nothing about a shared phase; a run's record divides by its shared time.
+    const whole = { ...h('gate', 60_000), shared: undefined }
+    expect(needFor('gate', [whole, whole, whole]).cores).toBe(8)
+    const run = { ...h('gate', 240_000), heldMs: 90_000, sharedMs: 60_000, wholeMs: 30_000 }
+    expect(needFor('gate', [run, run, run]).cores).toBe(4)
+})
+
+/** A process that takes `lock` sharing (or whole), notes when it starts and ends, holding it `holdMs`. */
+function sharer(
+    lock: string,
+    name: string,
+    order: string,
+    { shared = true, holdMs = 600, cap = 3 } = {},
+) {
+    const env = { ...process.env }
+    delete env.BISMUTH_TEST_LOCK_HELD
+    // An idle machine, so the cap alone decides, however busy the machine running the test is.
+    const opts = `{ pollMs: 50, turnPolls: 10_000, cap: ${cap}, machine: () => ({ cores: 100, busy: 0, freeMemory: 1e12 })${shared ? ', shared: { cores: 1, memory: 1 }' : ''} }`
+    return Bun.spawn(
+        [
+            process.execPath,
+            '-e',
+            `const { acquireTestLock } = await import(${JSON.stringify(join(import.meta.dir, 'testLock.ts'))})
+             const release = acquireTestLock(${JSON.stringify(name)}, ${JSON.stringify(lock)}, ${opts})
+             const note = s => require('node:fs').appendFileSync(${JSON.stringify(order)}, s)
+             note(${JSON.stringify(name + '( ')})
+             Bun.sleepSync(${holdMs})
+             note(${JSON.stringify(name + ') ')})
+             release()`,
+        ],
+        { env, stdout: 'ignore', stderr: 'inherit' },
+    )
+}
+
+const freshLock = () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    return { lock: join(dir, 'test.lock'), order: join(dir, 'order') }
+}
+
+test('sharing runs hold the lock together, and the last one out removes it', async () => {
+    const { lock, order } = freshLock()
+    const runs = ['a', 'b', 'c'].map(n => sharer(lock, n, order, { holdMs: 1500 }))
+    expect(await Promise.all(runs.map(r => r.exited))).toEqual([0, 0, 0])
+    const events = readFileSync(order, 'utf8').trim().split(' ')
+    // Every run started before any ended.
+    expect(events.slice(0, 3).every(e => e.endsWith('('))).toBe(true)
+    expect(existsSync(lock)).toBe(false)
+    const recs = readFileSync(historyPath(lock), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    expect(Math.max(...recs.map(r => r.shared))).toBeGreaterThan(1)
+}, 30_000)
+
+test('no more runs share the lock than the cap allows', async () => {
+    const { lock, order } = freshLock()
+    const runs = ['a', 'b', 'c'].map(n => sharer(lock, n, order, { holdMs: 800, cap: 2 }))
+    expect(await Promise.all(runs.map(r => r.exited))).toEqual([0, 0, 0])
+    let open = 0
+    let most = 0
+    for (const e of readFileSync(order, 'utf8').trim().split(' ')) {
+        open += e.endsWith('(') ? 1 : -1
+        most = Math.max(most, open)
+    }
+    expect(most).toBe(2)
+}, 30_000)
+
+test('a lock held whole, as an older checkout holds it, keeps sharing runs out', async () => {
+    const { lock, order } = freshLock()
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'owner'), `gate pid=${process.pid} since 00:00:00 at=1 /old\n`)
+    const run = sharer(lock, 'a', order)
+    await waitFor(() => waiters(lock).length === 1)
+    Bun.sleepSync(300)
+    expect(existsSync(order)).toBe(false)
+    Bun.spawnSync(['rm', '-rf', lock])
+    expect(await run.exited).toBe(0)
+}, 30_000)
+
+test('a run that needs the lock whole waits for the sharers, and sharers after it wait for it', async () => {
+    const { lock, order } = freshLock()
+    const first = sharer(lock, 'a', order, { holdMs: 1500 })
+    await waitFor(() => existsSync(order))
+    const whole = sharer(lock, 'W', order, { shared: false, holdMs: 300 })
+    await waitFor(() => waiters(lock).length === 1)
+    const late = sharer(lock, 'b', order, { holdMs: 300 })
+    expect(await Promise.all([first, whole, late].map(r => r.exited))).toEqual([0, 0, 0])
+    expect(readFileSync(order, 'utf8')).toBe('a( a) W( W) b( b) ')
+}, 30_000)
+
+test('a sharer that leaves first hands the owner line to one still holding the lock', async () => {
+    const { lock, order } = freshLock()
+    const first = sharer(lock, 'a', order, { holdMs: 400 })
+    await waitFor(() => existsSync(order))
+    const second = sharer(lock, 'b', order, { holdMs: 2500 })
+    await waitFor(() => readFileSync(order, 'utf8').includes('b('))
+    expect(await first.exited).toBe(0)
+    const owner = readFileSync(join(lock, 'owner'), 'utf8')
+    expect(owner).toContain(`b pid=${second.pid} `)
+    expect(existsSync(join(membersPath(lock), String(first.pid)))).toBe(false)
+    expect(await second.exited).toBe(0)
+    expect(existsSync(lock)).toBe(false)
+}, 30_000)

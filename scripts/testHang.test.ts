@@ -58,6 +58,16 @@ test('awakeDeadline expires once its awake time is used up, and never after stop
     ).toBe('no')
 })
 
+test('awakeDeadline does not count the time between pause() and resume()', async () => {
+    const started = Date.now()
+    const d = awakeDeadline(60, 10)
+    d.pause()
+    await Bun.sleep(100)
+    d.resume()
+    await d.expired
+    expect(Date.now() - started).toBeGreaterThanOrEqual(150)
+})
+
 test('BISMUTH_TEST_HANG_MINUTES moves the deadline, and a bad value keeps it', () => {
     expect(hangLimit({})).toBe(HANG_MS)
     expect(hangLimit({ BISMUTH_TEST_HANG_MINUTES: '40' })).toBe(40 * 60_000)

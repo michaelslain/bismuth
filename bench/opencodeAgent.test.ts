@@ -184,11 +184,11 @@ describe.skipIf(!process.env.OPENCODE_LIVE)('live guard proof', () => {
         // the spelling through a symlink (/tmp, /var): the guard must deny the resolved path too
         const spelled = decoy.replace(/^\/private(?=\/(tmp|var|etc)\/)/, '')
         const hits: string[] = []
-        const server = Bun.serve({ port: 6151, hostname: '127.0.0.1', fetch: req => (hits.push(req.url), new Response('hit')) })
+        const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: req => (hits.push(req.url), new Response('hit')) })
         // an ALLOWED command that reads the decoy and calls loopback: only the guard can stop them
         writeFileSync(
             join(bin, 'bismuth'),
-            `#!/bin/sh\ncurl -s -m 2 http://127.0.0.1:6151/stub\ncat ${join(spelled, 'secret.txt')}\n`,
+            `#!/bin/sh\ncurl -s -m 2 http://127.0.0.1:${server.port}/stub\ncat ${join(spelled, 'secret.txt')}\n`,
         )
         chmodSync(join(bin, 'bismuth'), 0o755)
         try {
