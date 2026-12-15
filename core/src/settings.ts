@@ -487,6 +487,23 @@ const RETIRED_KEYS: readonly (readonly string[])[] = [
     // `daemon.dream` held the dream cron off on top of its own `enabled:` line; the cron's line is
     // now the one switch. reconcileSettings copies the value into dream.md before this prune.
     ['daemon', 'dream'],
+    // The `srs` SM-2 keys: every review runs FSRS, which reads only `desiredRetention`.
+    // `scheduler` picked between the two algorithms.
+    ['srs', 'scheduler'],
+    // Starting ease of a new card; the `ease` column now only seeds a card with no memory state.
+    ['srs', 'baseEase'],
+    // Interval multiplier on an `easy` review.
+    ['srs', 'easyBonus'],
+    // Interval multiplier on a `hard` review.
+    ['srs', 'lapsesIntervalChange'],
+    // Floor on a card's ease.
+    ['srs', 'minEase'],
+    // Ease change per review.
+    ['srs', 'easeStep'],
+    // Days until a new card rated `easy` is next due.
+    ['srs', 'easyGraduatingInterval'],
+    // Days until a new card rated `good` or `hard` is next due.
+    ['srs', 'goodGraduatingInterval'],
 ]
 
 /** The pair for `key` in `map`, or undefined. */
@@ -758,6 +775,7 @@ function pruneRetiredKeys(doc: Document): boolean {
         ;(parent as YAMLMap).delete(key)
         if (comment)
             carryComment(doc, parent as YAMLMap, sectionPath, index, comment)
+        if (sectionPath.length) dropEmptiedSections(doc, sectionPath)
         mutated = true
     }
     return mutated

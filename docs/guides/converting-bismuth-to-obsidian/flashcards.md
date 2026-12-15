@@ -7,7 +7,7 @@ Bismuth's markdown cards use the Obsidian Spaced Repetition plugin's syntax and 
 Bismuth:
 - `docs/flashcards/srs.md`: markdown card syntax, the deck-tag rule, the `<!--SR:...-->` scheduling comment, row cards, bidirectional bases.
 - `docs/bases/views/flashcards.md`: the `view: flashcards` base and its field bindings.
-- `docs/settings/reference.md`: the `srs:` section (SM-2 parameters).
+- `docs/settings/reference.md`: the `srs:` section (`desiredRetention`).
 - `docs/cli/reference.md`: `card all`.
 
 Obsidian Spaced Repetition plugin (a community plugin, not core):
@@ -50,7 +50,7 @@ The Spaced Repetition plugin has the same `::`, `:::`, `?` and `??` forms. A dec
    - A front or back containing a newline needs the multi-line form (`?` one way, `??` both ways) with the comment on its own line after the block. Separate cards with a blank line.
    - Row cards whose rows come from `source: notes` (the data lives in other notes' frontmatter) follow the same procedure; `base render` returns the resolved rows for them.
 5. Deck tags. Keep the Bismuth tags. If a note holds cards for several decks, Bismuth uses the first deck for all of them (one deck per note), while the plugin allows several tags per note. Nothing to do, but mention it if you see two `flashcards/...` tags in one note.
-6. SM-2 settings. The `srs:` section of `.settings` (base ease, bonuses, graduating intervals) has no file to write. List each non-default value (`bismuth settings get --key srs --vault "$SRC"`) in the report as a setting to apply by hand in the plugin.
+6. Scheduler setting. The `srs:` section of `.settings` (`desiredRetention`) has no file to write. When its value is not the default, list it (`bismuth settings get --key srs --vault "$SRC"`) in the report as a setting to apply by hand in the plugin.
 7. Prose lines that use a delimiter. A line like "`::` is a one-way card" is prose in Bismuth only because of how its parser reads it, and the plugin may read any line with `::` or `:::` as a card. List candidates and compare against `card all`'s questions. Do not edit them; report each as "may become an extra card (unverified)":
    ```bash
    bismuth card all --vault "$SRC" | jq -r '.[].notePath' | sort -u | while read -r n; do grep -nE ':{2,3}' "$SRC/$n"; done
@@ -59,7 +59,7 @@ The Spaced Repetition plugin has the same `::`, `:::`, `?` and `??` forms. A dec
 ## Lossy
 
 - Cram mode writes nothing in Bismuth, so there is nothing to convert.
-- The `srs:` parameters (step 6), and any difference between SM-2 in Bismuth and the plugin's algorithm: scheduled dates carry over, but future intervals follow the plugin's rules.
+- The `srs:` parameter (step 6), and any difference between FSRS in Bismuth and the plugin's algorithm: scheduled dates carry over, but future intervals follow the plugin's rules.
 - A `<!--FSRS:...-->` comment beside an SR comment, and the `dueStability`, `dueDifficulty` and `dueReviews` columns: the plugin does not read FSRS state. Due dates and intervals carry over.
 - The row-card base itself (its view and field bindings) is replaced by the generated cards note.
 - Bismuth's "bold is always a cloze" behaviour (step 2), until the plugin is configured.

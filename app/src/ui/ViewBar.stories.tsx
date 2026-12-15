@@ -60,6 +60,20 @@ export const CrumbOnly: Story = {
             <ViewBar identity={<Crumb icon="Table">Reading List</Crumb>} />
         </Frame>
     ),
+    play: async ({ canvasElement }) => {
+        // The icon centres on the title's capitals, not on its taller line box (which left it low).
+        const title = canvasElement.querySelector('[data-bar-title]') as HTMLElement
+        await waitFor(() => expect(title.parentElement!.querySelector('svg')).not.toBeNull())
+        const icon = title.parentElement!.querySelector('svg')!.getBoundingClientRect()
+        const cap = document.createElement('span')
+        cap.style.cssText = 'display:inline-block;width:1px;height:1cap;vertical-align:baseline'
+        title.appendChild(cap)
+        const c = cap.getBoundingClientRect()
+        cap.remove()
+        await expect(
+            Math.abs((icon.top + icon.bottom) / 2 - (c.top + c.bottom) / 2),
+        ).toBeLessThan(0.75)
+    },
 }
 
 /** Breadcrumb + view tabs + a settings toggle on the right (the Bases shape). */

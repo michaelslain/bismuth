@@ -38,7 +38,7 @@ A note is collected only if its tags include `flashcards` or `flashcards/<deck>`
 | Converted | per note: `N SR comment(s) moved onto the card line`, `custom deck tag rewritten to flashcards`, `folder deck added as tag #flashcards/<folder>` |
 | Lossy | `several deck tags in one note, every card uses the first` |
 
-Nothing from this area lands under Needs a decision. The command does not report a cloze-marker setting that was turned off in the plugin, plugin options such as new-card limits and burying siblings (the SM-2 parameters live in the `srs` section of `.settings`), or a comment that could not be moved because its card does not start a paragraph.
+Nothing from this area lands under Needs a decision. The command does not report a cloze-marker setting that was turned off in the plugin, plugin options such as new-card limits, burying siblings and the plugin's SM-2 parameters (Bismuth schedules with FSRS, which reads only `srs.desiredRetention` in `.settings`), or a comment that could not be moved because its card does not start a paragraph.
 
 ## Resolve a Lossy item by hand
 

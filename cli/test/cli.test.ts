@@ -396,7 +396,7 @@ test('`bismuth app reorder <tabId> <index>` rejects a non-integer index before e
     expect(err).toContain('invalid index')
 })
 
-// --- `card review` must honour settings.srs (not the hardcoded SM-2 defaults) ------------------
+// --- `card review` must honour settings.srs (not the hardcoded defaults) ------------------
 
 test('`card review` honours settings.srs instead of the hardcoded defaults', async () => {
     const { readNote } = await import('../../core/src/files')
@@ -407,7 +407,7 @@ test('`card review` honours settings.srs instead of the hardcoded defaults', asy
 
     const deckPath = 'Deck.md'
     const vault = makeVault({
-        '.settings': 'srs:\n  easyGraduatingInterval: 9\n',
+        '.settings': 'srs:\n  desiredRetention: 0.8\n',
         [deckPath]:
             '---\ntype: base\nview: flashcards\n---\n\n| front | back | due | ease | interval |\n| --- | --- | --- | --- | --- |\n| a | b |  |  |  |\n',
     })
@@ -421,7 +421,7 @@ test('`card review` honours settings.srs instead of the hardcoded defaults', asy
         before.rows[0].note,
         'easy',
         today(),
-        { ...DEFAULT_SRS, easyGraduatingInterval: 9 },
+        { ...DEFAULT_SRS, desiredRetention: 0.8 },
         undefined,
     )
 
@@ -444,10 +444,13 @@ test('`card review` honours settings.srs instead of the hardcoded defaults', asy
     })
     expect(after.rows[0].note.interval).toBe(expected.interval)
     // Sanity: the configured value actually diverges from what the hardcoded default would produce.
-    expect(expected.interval).not.toBe(DEFAULT_SRS.easyGraduatingInterval)
+    expect(expected.interval).not.toBe(
+        applyReviewToRow(before.rows[0].note, 'easy', today(), DEFAULT_SRS, undefined)
+            .interval,
+    )
 })
 
-test('`card review` (legacy inline note card) honours settings.srs instead of the hardcoded defaults', async () => {
+test('`card review` (inline note card) honours settings.srs instead of the hardcoded defaults', async () => {
     const { noteCards } = await import('../../core/src/srs/cards')
     const { schedule, DEFAULT_SRS } =
         await import('../../core/src/srs/scheduler')
@@ -455,7 +458,7 @@ test('`card review` (legacy inline note card) honours settings.srs instead of th
 
     const notePath = 'Card.md'
     const vault = makeVault({
-        '.settings': 'srs:\n  easyGraduatingInterval: 9\n',
+        '.settings': 'srs:\n  desiredRetention: 0.8\n',
         [notePath]: 'Q1::A1\n',
     })
     const cardId = `${notePath}::0::0`
@@ -466,10 +469,12 @@ test('`card review` (legacy inline note card) honours settings.srs instead of th
     // system timezone, so comparing ISO due-dates across that boundary is flaky near midnight UTC.
     const expected = schedule(null, 'easy', today(), {
         ...DEFAULT_SRS,
-        easyGraduatingInterval: 9,
+        desiredRetention: 0.8,
     })
     // Sanity: the configured value actually diverges from what the hardcoded default would produce.
-    expect(expected.interval).not.toBe(DEFAULT_SRS.easyGraduatingInterval)
+    expect(expected.interval).not.toBe(
+        schedule(null, 'easy', today(), DEFAULT_SRS).interval,
+    )
 
     const result = await runCli(vault, 'card', 'review', cardId, 'easy')
     expect(result.code).toBe(0)

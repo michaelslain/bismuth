@@ -5,7 +5,7 @@ export type CardType =
     | 'multi-reversed'
     | 'cloze'
 
-/** `again` means the answer was forgotten. Under SM-2 it schedules exactly like `hard`. */
+/** `again` means the answer was forgotten. */
 export type ReviewResponse = 'again' | 'hard' | 'good' | 'easy'
 
 export const REVIEW_RESPONSES: readonly ReviewResponse[] = [
@@ -24,7 +24,7 @@ export interface SchedulingInfo {
     due: string // "YYYY-MM-DD"
     interval: number // whole days
     ease: number // integer, e.g. 250
-    /** FSRS memory state: both present, or neither (a card only SM-2 has scheduled). */
+    /** FSRS memory state: both present, or neither (a card with only interval and ease is seeded from them on review). */
     stability?: number // days until recall falls to 90%
     difficulty?: number // 1 to 10
 }

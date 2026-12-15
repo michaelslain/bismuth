@@ -18,7 +18,6 @@ import IconButton from '../ui/IconButton'
 import Text from '../ui/Text'
 import Readout from '../ui/Readout'
 import { type ViewBarSlots } from '../ui/ViewBar'
-import TextButton from '../ui/TextButton'
 import BarLabel from '../ui/BarLabel'
 import IconBar from '../ui/IconBar'
 import { parseCombo } from '../ui/ascii/parseCombo'
@@ -26,6 +25,7 @@ import { renderMarkdown } from './markdown'
 import { EditCardsModal } from './EditCardsModal'
 import FlashcardEditModal from './FlashcardEditModal'
 import FlipCard from './FlipCard'
+import RemoveRowButton from '../ui/RemoveRowButton'
 import GradeButton from './GradeButton'
 import PlaySoundButton from './PlaySoundButton'
 import { splitSounds } from './cardSounds'
@@ -33,7 +33,7 @@ import FlashcardsSummary from './FlashcardsSummary'
 import FlashcardsProgress from './FlashcardsProgress'
 import {
     answerColumn,
-    gradesFor,
+    GRADES,
     promptColumn,
     resetKeys,
     scheduleColumns,
@@ -113,8 +113,7 @@ export type FlashcardsBarState = {
     cram: () => boolean
     shuffled: () => boolean
     again: () => number
-    /** Whether the tally has an `again` count: always with FSRS, and under SM-2 only while the
-     *  session still holds one made before the scheduler was switched. */
+    /** Whether the tally has an `again` count. */
     showAgain: () => boolean
     hard: () => number
     good: () => number
@@ -156,16 +155,10 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
             <div class={styles['count']} data-testid="fc-count">
                 <Readout
                     parts={[
+                        // One muted readout, apart from the base's title: a bold first number read as
+                        // part of the title.
                         <>
-                            <Text
-                                as="span"
-                                inherit
-                                weight="bold"
-                                tone="default"
-                            >
-                                {state.position()}
-                            </Text>{' '}
-                            / {state.total()}
+                            {state.position()} / {state.total()}
                         </>,
                         ...(state.direction()
                             ? [
@@ -282,7 +275,7 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
 
 /**
  * Flashcards view over a base's rows. Cards are table rows (front/back/due/ease/interval).
- * Reviewing flips to the back (front kept as a small italic caption) and writes fixed-SM-2
+ * Revealing shows the answer under the question (which turns muted), and grading writes FSRS
  * scheduling back to the row. Cram mode reviews ALL cards ignoring due dates and never changes
  * scheduling. Faces render markdown (mono prose font; `code` monospace).
  *
@@ -379,9 +372,8 @@ export function FlashcardsView(props: {
         }
     }
 
-    // Per-session tally for the host bar's `readouts` region — one bucket per SM-2 grade so EASY
-    // shows
-    // distinctly (it used to be folded into GOOD, hiding it from the progress surface).
+    // Per-session tally for the host bar's `readouts` region — one bucket per grade, so each
+    // shows on its own.
     const [againCount, setAgainCount] = createSignal(restored.again ?? 0)
     const [hardCount, setHardCount] = createSignal(restored.hard)
     const [goodCount, setGoodCount] = createSignal(restored.good)
@@ -471,9 +463,8 @@ export function FlashcardsView(props: {
         const answer = answerSide(c).sounds
         return answer.length > 0 ? answer : prompt
     }
-    // The grades the scheduler offers, read live so a settings change redraws the row and the keys
-    // with no remount.
-    const grades = () => gradesFor(settings.srs.scheduler)
+    // Every grade the review row draws and the keys answer to.
+    const grades = () => GRADES
     const gradeKeys = () =>
         GRADE_KEYS.filter(g => grades().includes(g.response))
 
@@ -654,6 +645,7 @@ export function FlashcardsView(props: {
     // premature "Cram complete" or resurfacing an already-mastered card. So we
     // reconcile it against the post-delete deck BEFORE the refetch lands (the delete itself has
     // already succeeded by then, so a failure never touches the counters).
+    let stageEl: HTMLDivElement | undefined
     const deleteCurrent = () =>
         withWriteLock(async () => {
             const c = current()
@@ -676,6 +668,11 @@ export function FlashcardsView(props: {
                 return
             }
             setRevealed(false)
+            // The next card often takes the same queue key, so its card is not remounted and focus
+            // would stay on `[x]`: the next Space would delete again instead of revealing.
+            requestAnimationFrame(() =>
+                stageEl?.querySelector<HTMLElement>('[data-flip-card]')?.focus(),
+            )
             setSessionTotal(t => (t === null ? t : Math.max(0, t - removed)))
             setPending(p => reindexPendingAfterDelete(p, c.index))
             if (wasCram) {
@@ -740,13 +737,7 @@ export function FlashcardsView(props: {
                 onClick={resetCurrentCard}
                 size="sm"
             />
-            <TextButton
-                danger
-                aria-label="Delete this card"
-                onClick={deleteCurrent}
-            >
-                delete
-            </TextButton>
+            <RemoveRowButton label="Delete this card" onClick={deleteCurrent} />
         </IconBar>
     )
 
@@ -875,7 +866,7 @@ export function FlashcardsView(props: {
                 />
             </Show>
 
-            <div class={styles['stage']}>
+            <div class={styles['stage']} ref={stageEl}>
                 <Show
                     when={queue().length > 0}
                     fallback={
@@ -907,9 +898,8 @@ export function FlashcardsView(props: {
                 by item value, so when the current card's index OR direction changes the element is
                 disposed and a fresh one is created (instant reset to front + entrance anim). Keying on
                 direction too means a bidirectional row's forward→reverse hand-off remounts cleanly
-                instead of flipping backward. When only the row data refreshes (same index+dir) the
-                value is unchanged, so it does NOT remount. The flip is a keyframe animation on the
-                persistent element, so it only animates when toggling `revealed` on the SAME card.
+                instead of carrying the reveal over. When only the row data refreshes (same index+dir)
+                the value is unchanged, so it does NOT remount.
               */}
                             <For
                                 each={[`${current()!.index}:${current()!.dir}`]}

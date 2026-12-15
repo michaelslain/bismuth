@@ -46,7 +46,7 @@ export function EditCardsModal(props: {
     basePath: string
     frontField: string
     backField: string
-    /** SM-2 scheduling columns (defaults match core/src/srs/reviewRow.ts's FORWARD_FIELDS) — read
+    /** Scheduling columns (defaults match core/src/srs/reviewRow.ts's FORWARD_FIELDS) — read
      *  only to know which keys "reset progress" strips; this modal never schedules a review. */
     dueField?: string
     easeField?: string

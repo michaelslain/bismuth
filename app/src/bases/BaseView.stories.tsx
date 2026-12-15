@@ -607,19 +607,16 @@ const REVIEW_DECK: Row[] = [
     cardRow('french-4', { front: 'demain', back: 'tomorrow', due: fcToday }),
 ]
 
-/** Reviewing a deck with the FSRS scheduler on, at whatever size the window is. Try it: the play
+/** Reviewing a deck, at whatever size the window is. Try it: the play
  *  icon at the card's top right sounds a note; click the card to see the answer, then pick again,
  *  hard, good or easy (or press 0 to 3) and watch the count in the bar. Opens on the first answer. */
 export const ReviewADeck: Story = {
     beforeEach: () => {
-        const prev = settings.srs.scheduler
-        setSettings('srs', 'scheduler', 'fsrs')
         saveSession(REVIEW_PATH, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
         const assetUrl = api.assetUrl
         api.assetUrl = (t: string) => REVIEW_SOUNDS[t] ?? assetUrl(t)
         setTransport(fakeTransport({ rows: REVIEW_DECK, files: { [REVIEW_PATH]: FLASHCARD_BASE_BODY } }))
         return () => {
-            setSettings('srs', 'scheduler', prev)
             api.assetUrl = assetUrl
         }
     },
@@ -643,11 +640,6 @@ export const ReviewADeck: Story = {
 /** FSRS at the tight width: the tally gains `again` (short form `a 0 h 0 g 0 e 0`) and the two bar
  *  groups still read as two, nothing overlapping or clipped. */
 export const FlashcardsFsrsTight: Story = {
-    beforeEach: () => {
-        const prev = settings.srs.scheduler
-        setSettings('srs', 'scheduler', 'fsrs')
-        return () => setSettings('srs', 'scheduler', prev)
-    },
     render: () => <FlashcardsPane w="502px" path="decks/vocab-fsrs-tight.md" />,
     play: async ({ canvasElement }) => {
         await expectOneBar(canvasElement)

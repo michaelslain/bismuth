@@ -260,6 +260,38 @@ describe('upgrading an old-era settings file through reconcile', () => {
         rmSync(vault, { recursive: true, force: true })
     })
 
+    test('a saved srs section with the SM-2 keys loads, keeps desiredRetention and loses the SM-2 keys on reconcile', async () => {
+        const vault = emptyVault()
+        writeFileSync(
+            join(vault, SETTINGS_FILE),
+            'srs:\n  scheduler: sm2\n  baseEase: 260\n  desiredRetention: 0.85\n',
+        )
+        const before = (await serializeSettingsForFrontend(vault)) as any
+        expect(before.srs).toEqual({ desiredRetention: 0.85 })
+        await reconcileSettings(vault)
+        const text = readFileSync(join(vault, SETTINGS_FILE), 'utf8')
+        expect(text).not.toContain('scheduler')
+        expect(text).not.toContain('baseEase')
+        expect(text).toContain('desiredRetention: 0.85')
+        const feed = (await serializeSettingsForFrontend(vault)) as any
+        expect(feed.srs).toEqual({ desiredRetention: 0.85 })
+        rmSync(vault, { recursive: true, force: true })
+    })
+
+    test('an srs section holding only SM-2 keys is removed whole, and a comment above one keeps it', async () => {
+        const vault = emptyVault()
+        writeFileSync(join(vault, SETTINGS_FILE), 'srs:\n  scheduler: sm2\n  baseEase: 260\n')
+        await reconcileSettings(vault)
+        expect(readFileSync(join(vault, SETTINGS_FILE), 'utf8')).not.toContain('srs')
+        writeFileSync(join(vault, SETTINGS_FILE), 'srs:\n  # why sm2\n  scheduler: sm2\n')
+        await reconcileSettings(vault)
+        const text = readFileSync(join(vault, SETTINGS_FILE), 'utf8')
+        expect(text).toContain('# why sm2')
+        expect(text).not.toContain('scheduler')
+        expect((await serializeSettingsForFrontend(vault)) as any).toBeTruthy()
+        rmSync(vault, { recursive: true, force: true })
+    })
+
     test('reconcile is idempotent — a second upgrade pass changes nothing', async () => {
         const { vault, text } = await upgradeOldVault()
         await reconcileSettings(vault)

@@ -305,15 +305,15 @@ export const KEYBINDING_CATALOG = [
     },
     {
         id: 'flashcard-flip',
-        label: 'Flip flashcard',
+        label: 'Reveal flashcard answer',
         default: 'Space',
-        doc: 'Flip the current flashcard between its front and back.',
+        doc: 'Reveal the current flashcard\'s answer under its question.',
     },
     {
         id: 'flashcard-again',
         label: 'Grade flashcard again',
         default: '0, `',
-        doc: 'Grade the current flashcard Again (forgotten) and advance to the next one. Only with the FSRS scheduler.',
+        doc: 'Grade the current flashcard Again (forgotten) and advance to the next one.',
     },
     {
         id: 'flashcard-hard',

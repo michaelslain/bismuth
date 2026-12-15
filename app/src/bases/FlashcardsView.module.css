@@ -1,4 +1,4 @@
-/* FlashcardsView.module.css — the flashcard review stage (bases/FlashcardsView.tsx). The flip card,
+/* FlashcardsView.module.css — the flashcard review stage (bases/FlashcardsView.tsx). The card,
    the end-of-session/empty summary and the progress meter are FlipCard, FlashcardsSummary and
    FlashcardsProgress, each with its own module; this file owns what is left.
 
@@ -37,36 +37,38 @@
 .tally .e { --tally-n: var(--green); }
 .tally-n { color: var(--tally-n); }
 
-/* Stage — fills the full pane height. The card area (.cardwrap) is the ONLY flexible/scrolling
-   piece (flex: 1 1 auto, min-height: 0) so it shrinks-then-scrolls at a short window height; the
-   grade row is flex: 0 0 auto so it always claims its full natural size and is never squeezed off
-   the bottom. No `height: 100%`: the stage is the host's flexible child next to the progress meter,
-   and `height: 100%` is how the grade row got pushed off the fold the last time. */
+/* Stage — fills the full pane height. The card and its grades are one column at reading width,
+   starting a share of the way down the pane (the ::before spacer), so the question sits in the same
+   place on every card and the grades follow the words instead of waiting at the pane's bottom edge.
+   The card area (.cardwrap) is the only piece that shrinks and scrolls, so at a short pane the grade
+   row (flex: 0 0 auto) is never squeezed off the bottom. No `height: 100%`: the stage is the
+   host's flexible child next to the progress meter. */
 .stage {
+  --flash-w: 560px;
   flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center;
-  gap: var(--sp-7); padding: var(--sp-7); overflow: hidden;
+  justify-content: flex-start; gap: var(--sp-7); padding: var(--sp-7); overflow: hidden;
 }
+/* The spacer GROWS into free room, up to 22%, and never shrinks the card: with no free room it is
+   0, and only then does the cardwrap shrink and scroll. */
+.stage::before { content: ''; flex: 1 1 0; max-height: 22%; }
 /* --bar-icon-gap — the one bracket-sibling gap, shared with the sidebar bar and IconBar groups — so
-   [hard] [good] [easy] read at the same rhythm as any other bracket row in the app. */
-.grade-row { flex: 0 0 auto; display: flex; justify-content: center; gap: var(--bar-icon-gap); }
+   [hard] [good] [easy] read at the same rhythm as any other bracket row in the app. The row's
+   inset matches the cardwrap's, so [again] starts on the card's left edge. */
+.grade-row {
+  flex: 0 0 auto; display: flex; justify-content: flex-start; gap: var(--bar-icon-gap);
+  width: min(var(--flash-w), 100%); padding-inline: calc(var(--ascii-corner-w, 1ch) / 2); box-sizing: border-box;
+}
 
-/* The card's area: flexes to fill whatever height the grade row leaves it, and — since the card
-   carries a hard height floor — scrolls (safely centered, so the overflow stays reachable) once the
-   pane is shorter than the card. */
+/* The card's area, at reading width (pane-relative, never `vw`: the deck lives in a pane). It
+   scrolls once the pane is shorter than the card, and a scroller clips, so it is padded by the
+   typed box's own overhang: AsciiCellEdges draws its glyphs half a tile outside the card. */
 .cardwrap {
-  /* 100% of the STAGE, not 92vw — pane-relative. `vw` is the window, but this view lives in a pane,
-     so in a split pane or beside the sidebar the card was sized against a viewport far wider than
-     its own container and overhung it. */
-  --cardwrap-max-w: 680px;
-  perspective: 1800px; width: min(var(--cardwrap-max-w), 100%);
-  flex: 1 1 auto; min-height: 0; display: flex; align-items: safe center; justify-content: center;
-  overflow-y: auto;
-  /* Never a horizontal scrollbar: the card is exactly this box's width and wraps its own content (a
-     wide `pre` scrolls itself), so x has nothing legitimate to scroll. Without this, a NEW card's
-     `card-appear` slide-in (translateX(40px)) overflowed x for ~7 frames and flashed a horizontal
-     bar on every advance. (overflow-y stays auto for a short pane.) */
+  width: min(var(--flash-w), 100%); flex: 0 1 auto; min-height: 0;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: calc(var(--ascii-tile-h, var(--cell-h)) / 2) calc(var(--ascii-corner-w, 1ch) / 2);
+  box-sizing: border-box; overflow-y: auto;
+  /* Never a horizontal scrollbar: the card is this box's width and wraps its own content (a wide
+     `pre` scrolls itself), and a NEW card's `card-appear` slide-in (translateX(40px)) would
+     otherwise flash one on every advance. */
   overflow-x: hidden;
-  /* A size container so the flip's push-back (`card-flip` in FlipCard.module.css) can be exactly
-     half the card's width — `50cqi` — whatever width the pane gives it. */
-  container-type: inline-size;
 }

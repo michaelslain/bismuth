@@ -1,6 +1,6 @@
 # The flashcards layout
 
-The flashcards layout reviews a base's rows as spaced-repetition cards: each row is one card with a front, a back and three scheduling columns the reviewer fills in. How grades change the schedule (SM-2 or FSRS), and the separate markdown-card syntax, live in [Flashcards and spaced repetition](../../flashcards/srs.md). Decks from Anki arrive as this layout; see [Importing an Anki deck](../../guides/importing-anki.md).
+The flashcards layout reviews a base's rows as spaced-repetition cards: each row is one card with a front, a back and three scheduling columns the reviewer fills in. How grades change the schedule, and the separate markdown-card syntax, live in [Flashcards and spaced repetition](../../flashcards/srs.md). Decks from Anki arrive as this layout; see [Importing an Anki deck](../../guides/importing-anki.md).
 
 ```markdown
 ---
@@ -22,7 +22,7 @@ Every key below is a top-level frontmatter key beside `view: flashcards`. Each n
 | Key | Type | Allowed values | Default | Effect |
 |---|---|---|---|---|
 | `frontField` | string | any column name | `front` | Column shown first; rendered as markdown |
-| `backField` | string | any column name | `back` | Column revealed on flip; rendered as markdown |
+| `backField` | string | any column name | `back` | Column shown under the question once the card is revealed; rendered as markdown |
 | `dueField` | string | any column name | `due` | Next review date, `YYYY-MM-DD` |
 | `easeField` | string | any column name | `ease` | Ease factor, written by the reviewer |
 | `intervalField` | string | any column name | `interval` | Interval in days, written by the reviewer |
@@ -43,19 +43,19 @@ The companion name always follows the configured name: `dueField: nextReview` gi
 
 ## Review a deck
 
-The stage shows one card at a time and a progress meter. Flip the card, then grade it.
+The stage shows one card at a time and a progress meter. The card is a dashed box holding the question; reveal it and the card turns over, coming back round with the answer under a `---` rule, in full ink, while the question stays above it in muted ink. Then grade it with the row under the card. The card's own actions (sound, edit, reset, `[x]` delete) sit over its top right corner.
 
 | Key | Action |
 |---|---|
-| Space | Flip the card (also: click it) |
-| 0 or `` ` `` | Grade **again**: you forgot it (FSRS scheduler only) |
+| Space | Reveal the answer (also: click the card) |
+| 0 or `` ` `` | Grade **again**: you forgot it |
 | 1 | Grade **hard** |
 | 2 | Grade **good** |
 | 3 | Grade **easy** |
 
-The grade keys work only after the card is flipped. All of them are rebindable keybindings (`flashcard-flip`, `flashcard-again`, `flashcard-hard`, `flashcard-good`, `flashcard-easy`); see [Keybindings](../../settings/keybindings.md). The grade buttons show the current key under each label.
+The grade keys work only once the answer shows. All of them are rebindable keybindings (`flashcard-flip`, `flashcard-again`, `flashcard-hard`, `flashcard-good`, `flashcard-easy`); see [Keybindings](../../settings/keybindings.md). The grade buttons show the current key under each label.
 
-A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **hard**, **good** and **easy** tally, with **again** in front under FSRS. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
+A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **again**, **hard**, **good** and **easy** tally. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
 
 Your place in a deck (position, tally, cram and shuffle state) survives switching tabs, but not reloading the app.
 
@@ -83,7 +83,7 @@ While a deck is the file you are on, every chat message carries the card on scre
 
 ## Play a card's sound
 
-A card side that embeds an audio file (`![[hola.mp3]]`) shows a play button in the card's corner instead of the embed. It plays the sounds of the side showing, in order, or the front's again when the answer has none. Flipping or leaving the card stops them, and a file that will not play says so in a toast.
+A card side that embeds an audio file (`![[hola.mp3]]`) shows a play button in the card's corner instead of the embed. It plays the sounds of the side showing, in order, or the front's again when the answer has none. Revealing the answer or leaving the card stops them, and a file that will not play says so in a toast.
 
 ## Edit, reset and delete the current card
 

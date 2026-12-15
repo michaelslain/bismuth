@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import {
     answerColumn,
     promptColumn,
-    gradesFor,
+    GRADES,
     resetKeys,
     scheduleColumns,
     stripSchedule,
@@ -28,12 +28,9 @@ describe('scheduleColumns', () => {
     })
 })
 
-describe('gradesFor', () => {
-    it('sm2 has no again', () => {
-        expect(gradesFor('sm2')).toEqual(['hard', 'good', 'easy'])
-    })
-    it('fsrs adds again first', () => {
-        expect(gradesFor('fsrs')).toEqual(['again', 'hard', 'good', 'easy'])
+describe('GRADES', () => {
+    it('offers again first, then hard, good and easy', () => {
+        expect(GRADES).toEqual(['again', 'hard', 'good', 'easy'])
     })
 })
 

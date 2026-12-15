@@ -620,7 +620,7 @@ describe('localBackend cards/review (in-process)', () => {
     test('uses the vault srs settings and the reverse columns', async () => {
         const row = '{"front":"q","back":"a","dueBack":null}'
         const { fa, files } = memVault({
-            '.settings': 'srs:\n  scheduler: fsrs\n',
+            '.settings': 'srs:\n  desiredRetention: 0.9\n',
             'c.base.jsonl': base(row),
         })
         setFileAccess(fa)
@@ -639,7 +639,7 @@ describe('localBackend cards/review (in-process)', () => {
         expect('due' in line).toBe(false) // the forward side stays untouched
     })
 
-    test('a missing or broken .settings falls back to sm2', async () => {
+    test('a missing or broken .settings falls back to the default retention', async () => {
         const variants: Record<string, string>[] = [{}, { '.settings': 'srs: [unclosed' }]
         for (const settings of variants) {
             const { fa, files } = memVault({
@@ -654,9 +654,32 @@ describe('localBackend cards/review (in-process)', () => {
                 response: 'good',
             })
             const line = JSON.parse(files['c.base.jsonl'].split('\n')[1])
-            expect(line.interval).toBe(1)
-            expect('dueStability' in line).toBe(false)
+            expect(line.interval).toBe(2)
+            expect(line.dueStability).toBe(2.3065)
         }
+    })
+
+    test('a .settings still holding the old SM-2 keys reviews with FSRS and keeps desiredRetention', async () => {
+        const settings = 'srs:\n  scheduler: sm2\n  baseEase: 260\n  desiredRetention: 0.8\n'
+        const run = async (text: string) => {
+            const { fa, files } = memVault({
+                '.settings': text,
+                'c.base.jsonl': base('{"front":"q","back":"a","due":"2026-06-01","interval":10,"ease":250}'),
+            })
+            setFileAccess(fa)
+            const be = createLocalBackend({ vault: '/v' })
+            await be.dispatch('POST', '/cards/review', {
+                file: 'c.base.jsonl',
+                index: 0,
+                response: 'good',
+            })
+            return JSON.parse(files['c.base.jsonl'].split('\n')[1])
+        }
+        const old = await run(settings)
+        expect(typeof old.dueStability).toBe('number')
+        // Against the default retention (0.9): a dropped 0.8 would fall back to it and match.
+        const plain = await run('')
+        expect(old.interval).toBeGreaterThan(plain.interval)
     })
 
     test('an unknown response answers 400', async () => {

@@ -18,7 +18,7 @@ bidirectional: false
   back: house
 ```
 
-Write only `front` and `back`. The reviewer writes `due`, `ease` and `interval` onto each row when it is graded, plus `dueStability` and `dueDifficulty` when the vault's `srs.scheduler` is `fsrs`. Do not turn an Anki package into rows by hand: run `bismuth import anki <file>` (`docs/guides/importing-anki.md`).
+Write only `front` and `back`. The reviewer writes `due`, `ease` and `interval` onto each row when it is graded, plus `dueStability` and `dueDifficulty`. Do not turn an Anki package into rows by hand: run `bismuth import anki <file>` (`docs/guides/importing-anki.md`).
 
 ## Config keys
 
@@ -27,7 +27,7 @@ Write only `front` and `back`. The reviewer writes `due`, `ease` and `interval` 
 | `frontField` | `string` | `"front"` | Prompt column, rendered as markdown. |
 | `backField` | `string` | `"back"` | Answer column, rendered as markdown. |
 | `dueField` | `string` | `"due"` | `YYYY-MM-DD`. Missing or empty means a new card, due now. |
-| `easeField` | `string` | `"ease"` | SM-2 ease, written by the reviewer. |
+| `easeField` | `string` | `"ease"` | Ease, written by the reviewer and carried unchanged; 250 when a card has none. |
 | `intervalField` | `string` | `"interval"` | Interval in days, written by the reviewer. |
 | `bidirectional` | `boolean` | `false` | Review each row both ways; the reverse schedule lives in `<field>Back` columns (`dueBack`, `easeBack`, `intervalBack`). |
 

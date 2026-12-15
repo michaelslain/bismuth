@@ -178,8 +178,8 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 
 | id | default | action |
 |---|---|---|
-| `flashcard-flip` | `Space` | Flip flashcard |
-| `flashcard-again` | ``0, ` `` | Grade flashcard again (FSRS scheduler) |
+| `flashcard-flip` | `Space` | Reveal flashcard answer |
+| `flashcard-again` | ``0, ` `` | Grade flashcard again |
 | `flashcard-hard` | `1` | Grade flashcard hard |
 | `flashcard-good` | `2` | Grade flashcard good |
 | `flashcard-easy` | `3` | Grade flashcard easy |

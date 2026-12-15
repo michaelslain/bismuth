@@ -11,45 +11,23 @@ import {
     type MemoryState,
 } from './fsrs'
 
+/** The ease a card carries when it has none. FSRS never grows it, but the `ease` column is still
+ *  written, and `memoryFromSm2(interval, ease)` seeds a card that has only that column. */
 export const BASE_EASE = 250
-const EASY_BONUS = 1.3
-const LAPSES_INTERVAL_CHANGE = 0.5
-const MAX_INTERVAL = 36525
-const MIN_EASE = 130
-const EASE_STEP = 20
-
-export type SrsScheduler = 'sm2' | 'fsrs'
 
 /** Tunable scheduling parameters (settings.srs). Field names match the schema so the
  *  backend's appConfig.srs is itself a valid SrsConfig (identity mapping). */
 export interface SrsConfig {
-    scheduler: SrsScheduler // which algorithm a review runs; the ease/interval keys below are SM-2 only
-    desiredRetention: number // FSRS: chance of recall a card is scheduled to come back at
-    baseEase: number // starting ease for a new card
-    easyBonus: number // extra interval multiplier on an "easy" review
-    lapsesIntervalChange: number // interval multiplier on a "hard" review
-    minEase: number // floor on ease
-    easeStep: number // ease change per review
-    easyGraduatingInterval: number // days until next review when a new card is rated "easy"
-    goodGraduatingInterval: number // days until next review when a new card is rated "good"/"hard"
+    desiredRetention: number // chance of recall a card is scheduled to come back at
 }
 
-/** Defaults equal to the historic hardcoded constants — used when no config is passed
- *  (keeps tests and non-server callers behaving exactly as before). */
+/** Defaults used when no config is passed (tests and non-server callers). */
 export const DEFAULT_SRS: SrsConfig = {
-    scheduler: 'sm2',
     desiredRetention: 0.9,
-    baseEase: BASE_EASE,
-    easyBonus: EASY_BONUS,
-    lapsesIntervalChange: LAPSES_INTERVAL_CHANGE,
-    minEase: MIN_EASE,
-    easeStep: EASE_STEP,
-    easyGraduatingInterval: 4,
-    goodGraduatingInterval: 1,
 }
 
 /**
- * Compute the next schedule for a single sub-card.
+ * Compute the next schedule for a single sub-card with FSRS.
  * `prev` is null for a brand-new card.
  */
 export function schedule(
@@ -58,20 +36,7 @@ export function schedule(
     today: string,
     cfg: SrsConfig = DEFAULT_SRS,
 ): SchedulingInfo {
-    if (cfg.scheduler === 'fsrs') return scheduleFsrs(prev, response, today, cfg)
-    // Under SM-2 a forgotten card is a hard one.
-    const graded = response === 'again' ? 'hard' : response
-    const { interval, ease } =
-        prev === null
-            ? scheduleNew(graded, cfg)
-            : scheduleExisting(prev, graded, cfg)
-
-    const clampedInterval = Math.max(1, Math.min(interval, MAX_INTERVAL))
-    return {
-        due: addDaysISO(today, clampedInterval),
-        interval: clampedInterval,
-        ease,
-    }
+    return scheduleFsrs(prev, response, today, cfg)
 }
 
 export const round4 = (x: number) => Math.round(x * 10000) / 10000
@@ -111,47 +76,10 @@ function scheduleFsrs(
     return {
         due: addDaysISO(today, days),
         interval: days,
-        ease: prev !== null && Number.isFinite(prev.ease) ? prev.ease : cfg.baseEase,
+        ease: prev !== null && Number.isFinite(prev.ease) ? prev.ease : BASE_EASE,
         stability: round4(next.stability),
         difficulty: round4(next.difficulty),
     }
-}
-
-function scheduleNew(
-    response: ReviewResponse,
-    cfg: SrsConfig,
-): { interval: number; ease: number } {
-    if (response === 'easy') {
-        return {
-            interval: cfg.easyGraduatingInterval,
-            ease: cfg.baseEase + cfg.easeStep,
-        }
-    }
-    return { interval: cfg.goodGraduatingInterval, ease: cfg.baseEase }
-}
-
-function scheduleExisting(
-    prev: SchedulingInfo,
-    response: ReviewResponse,
-    cfg: SrsConfig,
-): { interval: number; ease: number } {
-    let ease = prev.ease
-    let interval: number
-
-    if (response === 'hard') {
-        ease = Math.max(cfg.minEase, ease - cfg.easeStep)
-        interval = Math.max(
-            1,
-            Math.round(prev.interval * cfg.lapsesIntervalChange),
-        )
-    } else if (response === 'good') {
-        interval = Math.round(prev.interval * (ease / 100))
-    } else {
-        ease = ease + cfg.easeStep
-        interval = Math.round(prev.interval * (ease / 100) * cfg.easyBonus)
-    }
-
-    return { interval, ease }
 }
 
 /** Matches a full SR scheduling comment, e.g. <!--SR:!2026-06-01,4,270-->. The form every
@@ -163,7 +91,7 @@ const FSRS_BODY = String.raw`(?:${MEMORY_PAIR}|x)(?:;(?:${MEMORY_PAIR}|x))*`
 
 /** Matches the memory comment that follows the SR comment on the same line, e.g.
  *  <!--FSRS:8.2956,1-->: one `stability,difficulty` per SR entry in order, `;` between them and
- *  `x` for an entry with none. Only written under fsrs. */
+ *  `x` for an entry with none. */
 export const FSRS_COMMENT_RE = new RegExp(`<!--FSRS:${FSRS_BODY}-->`)
 
 const FSRS_COMMENT_G = new RegExp(FSRS_COMMENT_RE.source, 'g')

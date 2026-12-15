@@ -1,12 +1,12 @@
-// Visual spec for <FlipCard> — the flashcard: a PlainButton holding both faces for the CSS 3D flip,
-// with the per-card actions pinned outside it. The interactive story holds real state (a signal)
+// Visual spec for <FlipCard>, the flashcard: a typed box with no fill that reveals the answer under a
+// `---`, with the per-card actions in a row above it. The interactive story holds real state (a signal)
 // and asserts the reveal in play(); the static ones pin each resting state.
 import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import FlipCard from './FlipCard'
 import IconButton from '../ui/IconButton'
-import TextButton from '../ui/TextButton'
+import RemoveRowButton from '../ui/RemoveRowButton'
 import IconBar from '../ui/IconBar'
 
 const meta = {
@@ -18,10 +18,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** The card lives in a size container in the app (`.cardwrap`): the flip's push-back is `50cqi`. */
+/** The card at the deck's reading width, with room for the typed box's overhanging glyphs. */
 function Stage(props: { children: unknown }) {
     return (
-        <div style={{ width: '680px', 'container-type': 'inline-size' }}>
+        <div style={{ width: '560px', padding: '12px' }}>
             {props.children as never}
         </div>
     )
@@ -33,11 +33,11 @@ const ANSWER = '<p><strong>Paris</strong> — on the <em>Seine</em></p>'
 const Actions = () => (
     <IconBar label="Card actions">
         <IconButton icon="Pencil" label="Edit this card" size="sm" onClick={() => {}} />
-        <TextButton danger onClick={() => {}}>delete</TextButton>
+        <RemoveRowButton label="Delete this card" onClick={() => {}} />
     </IconBar>
 )
 
-/** At rest: the front face shows, the back is inert. */
+/** At rest: the question alone, in full ink. */
 export const Front: Story = {
     args: { revealed: false, onReveal: () => {}, promptHtml: PROMPT, answerHtml: ANSWER },
     render: args => (
@@ -46,17 +46,16 @@ export const Front: Story = {
         </Stage>
     ),
     play: async ({ canvasElement }) => {
-        const front = canvasElement.querySelector('[data-face="front"]')!
-        const back = canvasElement.querySelector('[data-face="back"]')!
-        expect(front.hasAttribute('inert')).toBe(false)
-        expect(back.hasAttribute('inert')).toBe(true)
+        expect(canvasElement.querySelector('[data-face="front"]')).not.toBeNull()
+        expect(canvasElement.querySelector('[data-face="back"]')).toBeNull()
         expect(
             canvasElement.querySelector('button[aria-pressed]')!.getAttribute('aria-pressed'),
         ).toBe('false')
     },
 }
 
-/** Revealed: the answer face is live, with the prompt as an italic caption above the divider. */
+/** Revealed: the question steps back to muted ink, and the answer is the one bright thing, under
+ *  a `---`. */
 export const Revealed: Story = {
     args: { revealed: true, onReveal: () => {}, promptHtml: PROMPT, answerHtml: ANSWER },
     render: args => (
@@ -65,17 +64,17 @@ export const Revealed: Story = {
         </Stage>
     ),
     play: async ({ canvasElement }) => {
-        expect(
-            canvasElement.querySelector('[data-face="front"]')!.hasAttribute('inert'),
-        ).toBe(true)
-        expect(
-            canvasElement.querySelector('[data-face="back"]')!.hasAttribute('inert'),
-        ).toBe(false)
+        const front = canvasElement.querySelector('[data-face="front"]') as HTMLElement
+        const back = canvasElement.querySelector('[data-face="back"]') as HTMLElement
+        expect(back).not.toBeNull()
+        // The answer sits below the question, and the two inks differ: the answer is the bright one.
+        expect(back.getBoundingClientRect().top).toBeGreaterThan(front.getBoundingClientRect().bottom)
+        expect(getComputedStyle(front).color).not.toBe(getComputedStyle(back).color)
     },
 }
 
 /** A code fence on the answer: it scrolls sideways only, so a vertical wheel over it scrolls the
- *  card body instead of stopping at the fence (global.css's app-wide `overscroll-behavior: none`
+ *  deck instead of stopping at the fence (global.css's app-wide `overscroll-behavior: none`
  *  stops it at any box whose `overflow-y` computes to `auto`). */
 export const CodeAnswer: Story = {
     args: {
@@ -98,7 +97,7 @@ export const CodeAnswer: Story = {
     },
 }
 
-/** With the pinned actions: outside the reveal button, so a click on one never flips the card. */
+/** With the actions: outside the reveal button, so a click on one never reveals the card. */
 export const WithActions: Story = {
     args: { revealed: false, onReveal: () => {}, promptHtml: PROMPT, answerHtml: ANSWER },
     render: args => (

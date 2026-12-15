@@ -191,13 +191,19 @@ const SUSPENDED = 'Anki/Spanish/Verbs (suspended).base.jsonl'
 const BIOLOGY = 'Anki/Science/Biology.base.jsonl'
 const SCIENCE = 'Anki/Science.base.jsonl'
 
-function vault(scheduler: 'fsrs' | 'sm2'): string {
+function vault(): string {
     const dir = mkdtempSync(join(tmpdir(), 'bismuth-anki-e2e-'))
-    setScheduler(dir, scheduler)
+    writeFileSync(join(dir, '.settings'), 'srs:\n  desiredRetention: 0.9\n')
     return dir
 }
-const setScheduler = (v: string, scheduler: 'fsrs' | 'sm2') =>
-    writeFileSync(join(v, '.settings'), `srs:\n  scheduler: ${scheduler}\n  desiredRetention: 0.9\n`)
+/** Rewrite one row of a base in place, the way another app or a hand edit would leave it. */
+function editRow(v: string, rel: string, index: number, edit: (row: Record<string, any>) => void) {
+    const lines = readFileSync(join(v, rel), 'utf8').split('\n')
+    const row = JSON.parse(lines[index + 1])
+    edit(row)
+    lines[index + 1] = JSON.stringify(row)
+    writeFileSync(join(v, rel), lines.join('\n'))
+}
 const rows = (v: string, rel: string): Record<string, any>[] =>
     readFileSync(join(v, rel), 'utf8')
         .split('\n')
@@ -247,8 +253,8 @@ function expectFsrsRow(row: Record<string, any>, today: string, next: Memory) {
     expect(Number.isFinite(row.dueStability) && Number.isFinite(row.dueDifficulty)).toBe(true)
 }
 
-test('anki package to fsrs reviews to sm2 and back, checked against numbers written out here', async () => {
-    const v = vault('fsrs')
+test('anki package to fsrs reviews and a card whose memory columns are gone, checked against numbers written out here', async () => {
+    const v = vault()
     const pkg = buildPackage()
     const imp = await importInto(v, pkg)
     expect(imp.code, imp.err).toBe(0)
@@ -353,7 +359,6 @@ test('anki package to fsrs reviews to sm2 and back, checked against numbers writ
     // Forgetting cut the stability well below what it was, and the card is due much sooner.
     expect(nextA.s).toBeLessThan(FSRS_CARD.s / 2)
     expect(after.interval).toBeLessThan(30)
-    const intervalA: number = after.interval
 
     // fsrs: the other imported card remembered (good).
     await review(v, VERBS, plain.index, 'good')
@@ -370,39 +375,29 @@ test('anki package to fsrs reviews to sm2 and back, checked against numbers writ
     // The review of one card left its neighbours' bytes alone.
     expect(rowOf(v, VERBS, 'ser').row).toEqual(lapsed)
 
-    // sm2: the memory columns are gone, the log grew by one, the dates follow the SM-2 rule.
-    setScheduler(v, 'sm2')
-    await review(v, VERBS, fsrsCard.index, 'good')
-    after = rowOf(v, VERBS, 'hola **amigo**').row
-    const logS = logOf(after)
-    expect(logS).toHaveLength(5)
-    expect(logS[4][1]).toBe('good')
-    expect(after).not.toHaveProperty('dueStability')
-    expect(after).not.toHaveProperty('dueDifficulty')
-    expect(after.ease).toBe(230)
-    expect(after.interval).toBe(Math.max(1, Math.round(intervalA * 2.3)))
-    expect(after.due).toBe(addDays(logS[4][0], after.interval))
-
-    // fsrs again: no stale 30.5 and no NaN. With the columns gone, the log seeds the memory.
-    setScheduler(v, 'fsrs')
+    // A card whose memory columns were stripped (a hand edit, another app): the log seeds the memory.
+    editRow(v, VERBS, fsrsCard.index, row => {
+        delete row.dueStability
+        delete row.dueDifficulty
+    })
     await review(v, VERBS, fsrsCard.index, 'good')
     after = rowOf(v, VERBS, 'hola **amigo**').row
     const logF = logOf(after)
-    expect(logF).toHaveLength(6)
-    const dayF = logF[5][0]
-    const seeded = replay(logS)!
-    const elapsedF = between(logS[4][0], dayF)
+    expect(logF).toHaveLength(5)
+    const dayF = logF[4][0]
+    const seeded = replay(logA)!
+    const elapsedF = between(logA[3][0], dayF)
     expectFsrsRow(after, dayF, step(seeded, 'good', elapsedF))
     expect(after.dueStability).not.toBe(FSRS_CARD.s)
 }, 20_000)
 
-test('a card switched fsrs, sm2, fsrs never holds NaN or an old stability', async () => {
-    const v = vault('fsrs')
+test('a card with only interval and ease is seeded from them, never from a new card, and never holds NaN', async () => {
+    const v = vault()
     expect((await importInto(v, buildPackage())).code).toBe(0)
     const NEW = 'derivative of $x^2$'
     const idx = rowOf(v, SCIENCE, NEW).index
 
-    // fsrs: a first review is a seed-free start from the grade's own numbers (again: S0 = w0).
+    // A first review is a seed-free start from the grade's own numbers (again: S0 = w0).
     await review(v, SCIENCE, idx, 'again')
     let row = rowOf(v, SCIENCE, NEW).row
     const first = step(null, 'again', 0)
@@ -413,19 +408,20 @@ test('a card switched fsrs, sm2, fsrs never holds NaN or an old stability', asyn
     const today = addDays(row.due, -row.interval)
     expect(row.due).toBe(addDays(today, 1))
 
-    // sm2: ease 250 times a 1 day interval is 2.5, which rounds to 3; the memory is dropped.
-    setScheduler(v, 'sm2')
-    await review(v, SCIENCE, idx, 'good')
-    row = rowOf(v, SCIENCE, NEW).row
-    expect(row).not.toHaveProperty('dueStability')
-    expect(row).not.toHaveProperty('dueDifficulty')
-    expect(row).toMatchObject({ interval: 3, ease: 250 })
-    const sm2Day = addDays(row.due, -3)
-    expect(between(today, sm2Day)).toBeLessThanOrEqual(1)
+    // The card as an SM-2 app leaves it: interval 3, ease 250, no memory columns, no log.
+    const sm2Day = today
+    editRow(v, SCIENCE, idx, r => {
+        delete r.dueStability
+        delete r.dueDifficulty
+        delete r.dueReviews
+        r.interval = 3
+        r.ease = 250
+        r.due = addDays(sm2Day, 3)
+    })
+    const stored = rowOf(v, SCIENCE, NEW).row
+    expect(stored.due).toBe(addDays(sm2Day, 3)) // its due date stands until it is reviewed
 
-    // fsrs: the memory is seeded from interval 3 and ease 250, then stepped. Reviewed the day the
-    // SM-2 review set (or a day later when the clock crossed midnight in between), never from 0.212.
-    setScheduler(v, 'fsrs')
+    // The memory is seeded from interval 3 and ease 250, then stepped; never from 0.212.
     await review(v, SCIENCE, idx, 'good')
     row = rowOf(v, SCIENCE, NEW).row
     const seededMemory = seed(3, 250)

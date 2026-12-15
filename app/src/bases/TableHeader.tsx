@@ -1,7 +1,7 @@
 // The table's header row: one sticky <th> per column, with the reorder/resize affordances the
 // pointer maths in tableColumnDrag.ts drives. It owns no gesture state — TableView hands the hover
 // indexes in and takes the pointer events back out — so it renders in Storybook with stubs.
-import { For, Show, type Component } from 'solid-js'
+import { createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'
 import type { BaseConfig } from '../../../core/src/bases/types'
 import { columnLabel } from './columnLabel'
 import DropCue from '../ui/DropCue'
@@ -36,8 +36,42 @@ const headerEdges = (last: boolean): AsciiEdge[] =>
         ? ['top', 'left', 'right', 'bottom']
         : ['top', 'left', 'bottom']
 
-const TableHeader: Component<TableHeaderProps> = props => (
-    <thead ref={el => props.ref?.(el)} class={props.class}>
+const TableHeader: Component<TableHeaderProps> = props => {
+    // The sticky header's backdrop hides rows scrolling beneath its `=` line. At rest nothing is
+    // beneath, and the ring's lower band would only paint over the first row's top — a group
+    // band's tint would start half a glyph low. So the lower band shows only while a row sits
+    // under the header. Any scroll can move one there; one capture listener sees them all.
+    let thead: HTMLTableSectionElement | undefined
+    const [covering, setCovering] = createSignal(false)
+    onMount(() => {
+        let frame = 0
+        const measure = () => {
+            frame = 0
+            // The sticky box is the <th>, not the <thead>: the thead scrolls away with the rows.
+            const th = thead?.querySelector('th')
+            const row = thead?.nextElementSibling?.firstElementChild
+            if (!th || !row) return
+            setCovering(row.getBoundingClientRect().top < th.getBoundingClientRect().bottom - 0.5)
+        }
+        const onScroll = () => {
+            if (!frame) frame = requestAnimationFrame(measure)
+        }
+        // A restored scroll position may already put a row under the header before any scroll.
+        frame = requestAnimationFrame(measure)
+        document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+        onCleanup(() => {
+            document.removeEventListener('scroll', onScroll, { capture: true })
+            if (frame) cancelAnimationFrame(frame)
+        })
+    })
+    return (
+    <thead
+        ref={el => {
+            thead = el
+            props.ref?.(el)
+        }}
+        class={props.class}
+    >
         <tr>
             <For each={props.cols}>
                 {(c, i) => (
@@ -57,6 +91,7 @@ const TableHeader: Component<TableHeaderProps> = props => (
                             edges={headerEdges(i() === props.cols.length - 1)}
                             edgeWeight={{ bottom: 'heavy' }}
                             backdrop
+                            backdropBelow={covering()}
                         />
                         <DropCue active={props.overIdx === i()} />
                         <Label inline class={styles.thLabel}>
@@ -70,6 +105,7 @@ const TableHeader: Component<TableHeaderProps> = props => (
             </For>
         </tr>
     </thead>
-)
+    )
+}
 
 export default TableHeader

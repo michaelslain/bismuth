@@ -441,7 +441,7 @@ export function Crumb(props: {
     return (
         <span class={cx(styles.crumb, props.class)}>
             <Show when={props.icon}>
-                {i => <Icon value={i()} size={props.iconSize} />}
+                {i => <Icon value={i()} size={props.iconSize} style={{ height: '1cap', contain: 'layout' }} />}
             </Show>
             <b data-testid="crumb-title" data-bar-title>{props.children}</b>
         </span>

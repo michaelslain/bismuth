@@ -97,7 +97,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | drawing | A `.draw` file of hand-drawn pages, opened in the drawing editor. | [Drawing](../drawing/overview.md) |
 | epub | A `.epub` file; it opens in the book reader in `text` mode, one chapter per page, with its text kept in a companion note. | [Read an epub](../bases/views/book.md#read-an-epub) |
 | file tree | The sidebar section that lists the vault's folders and files. | [Vault structure](../vault/structure.md) |
-| flashcard | A card written as markdown in a note tagged `flashcards`, or a row of a base drawn with the flashcards layout, scheduled with SM-2 or FSRS. | [Flashcards](../flashcards/srs.md) |
+| flashcard | A card written as markdown in a note tagged `flashcards`, or a row of a base drawn with the flashcards layout, scheduled with FSRS. | [Flashcards](../flashcards/srs.md) |
 | frontmatter | The YAML block between two `---` lines at the top of a note; its keys are the note's properties. | [Frontmatter](../vault/frontmatter.md) |
 | image | A raster or vector image file (png, jpg, svg, heic and the other image formats) that opens in the preview. A PDF is not an image. | [Vault structure](../vault/structure.md) |
 | inbox page | A `type: daemon-page` note the daemon writes under `<vault>/.daemon/pages/` to ask you to approve or dismiss something; it is a note, shown inside the daemon page. | [Daemon pages](../daemon/pages.md) |

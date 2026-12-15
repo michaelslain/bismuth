@@ -58,8 +58,8 @@ const ColumnMappingFields: Component<ColumnMappingFieldsProps> = props => (
                 onToggle={() => props.onBidirectional?.(!props.bidirectional)}
             />
             <SettingsHint>
-                scheduling uses the standard SM-2 algorithm (fixed, not
-                configurable). use{' '}
+                scheduling uses FSRS; <InlineCode>srs.desiredRetention</InlineCode>{' '}
+                in .settings sets how often cards come back. use{' '}
                 <Text as="span" inherit weight="bold">
                     cram
                 </Text>{' '}

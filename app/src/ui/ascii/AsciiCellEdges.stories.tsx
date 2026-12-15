@@ -239,7 +239,7 @@ export const SummaryCell: Story = {
  *  glyphs straddle outside the host. Left: backdrop on; right: off, the overhang shows the content. */
 const BUSY = Array.from({ length: 9 }, (_, i) => (i % 2 ? '+-----+-----+-----+' : '|     |     |     |')).join('\n')
 
-function BackdropHost(props: { backdrop: boolean; label: string }) {
+function BackdropHost(props: { backdrop: boolean; label: string; below?: boolean }) {
     return (
         <div style={{ position: 'relative', margin: '18px' }}>
             <Text as="div" size="ui" tone="faint" style={{ 'white-space': 'pre', 'line-height': 'var(--cell-h)' }}>
@@ -265,6 +265,7 @@ function BackdropHost(props: { backdrop: boolean; label: string }) {
                     edges={['top', 'right', 'bottom', 'left']}
                     edgeWeight={{ bottom: 'heavy' }}
                     backdrop={props.backdrop}
+                    backdropBelow={props.below}
                 />
             </div>
         </div>
@@ -621,3 +622,25 @@ export const MiniGrid437: Story = miniGrid(437)
 /** 611px wide: 152.75px columns, not a whole number of `ch`. */
 export const MiniGrid611: Story = miniGrid(611)
 
+
+/** `backdropBelow={false}`: the ring keeps its top and sides and drops its bottom band, so the row
+ *  under a sticky header shows its own top (a group band's tint) while nothing scrolls beneath. */
+export const BackdropNotBelow: Story = {
+    render: () => (
+        <Row label="below on // off">
+            <BackdropHost backdrop label="below" />
+            <BackdropHost backdrop below={false} label="above" />
+        </Row>
+    ),
+    play: async ({ canvasElement }) => {
+        await whenAsciiGlyphTilesInstalled()
+        const ring = (label: string) =>
+            getComputedStyle(
+                canvasElement.querySelector<HTMLElement>(`[data-cell-host="${label}"] [data-backdrop]`)!,
+            )
+        expect(parseFloat(ring('below').borderBottomWidth), 'the full ring has a bottom band').toBeGreaterThan(0)
+        expect(parseFloat(ring('above').borderBottomWidth), 'no bottom band').toBe(0)
+        expect(parseFloat(ring('above').borderTopWidth), 'the top band stays').toBeGreaterThan(0)
+        expect(parseFloat(ring('above').borderLeftWidth), 'the side bands stay').toBeGreaterThan(0)
+    },
+}

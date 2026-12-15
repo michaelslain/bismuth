@@ -219,15 +219,7 @@ export interface Settings {
         installRelayHooks: boolean
     }
     srs: {
-        scheduler: 'sm2' | 'fsrs'
         desiredRetention: number
-        baseEase: number
-        easyBonus: number
-        lapsesIntervalChange: number
-        minEase: number
-        easeStep: number
-        easyGraduatingInterval: number
-        goodGraduatingInterval: number
     }
     templates: {
         folder: string // vault folder containing template .md files

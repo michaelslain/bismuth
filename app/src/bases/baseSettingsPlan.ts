@@ -189,7 +189,7 @@ const FIELDS_BY_KIND: Partial<Record<ViewType, FieldDef[]>> = {
             key: 'easeField',
             role: 'Ease',
             def: 'ease',
-            hint: "column holding each card's SM-2 ease factor.",
+            hint: "column holding each card's ease (kept, never changed).",
         },
         {
             key: 'intervalField',

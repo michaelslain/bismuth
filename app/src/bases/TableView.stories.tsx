@@ -181,6 +181,16 @@ export const LargeTable: Story = {
         expect(canvasElement.querySelectorAll('tbody tr').length).toBe(2000)
         // the 8 declared columns + the file.name column runView puts first (declaredColumns)
         expect(canvasElement.querySelectorAll('thead th').length).toBe(9)
+        // Rows scrolled under the sticky header: its backdrop reaches below the `=` line again, so
+        // no row's ink shows through the glyphs.
+        const th = canvasElement.querySelector('thead th') as HTMLElement
+        const backdrop = th.querySelector('[data-backdrop]') as HTMLElement
+        canvasElement.querySelector<HTMLElement>('[data-testid="large-table-scroller"]')!.scrollTop = 45
+        await waitFor(() =>
+            expect(backdrop.getBoundingClientRect().bottom).toBeGreaterThan(
+                th.getBoundingClientRect().bottom + 1,
+            ),
+        )
     },
 }
 
@@ -199,6 +209,11 @@ export const Grouped: Story = {
         )
     },
     play: async ({ canvasElement }) => {
+        // At rest the header's backdrop stops at the `=` line, so the first band's tint starts
+        // right under it, like every later band's starts at its own rule.
+        const th = canvasElement.querySelector('thead th') as HTMLElement
+        const backdrop = th.querySelector('[data-backdrop]') as HTMLElement
+        expect(Math.abs(backdrop.getBoundingClientRect().bottom - th.getBoundingClientRect().bottom)).toBeLessThan(0.5)
         // Each group is a band holding `● LABEL // N`, spanning every column.
         const bands = [
             ...canvasElement.querySelectorAll<HTMLElement>('tbody td[colspan]'),

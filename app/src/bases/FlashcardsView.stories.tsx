@@ -18,7 +18,7 @@ import { settings, setSettings } from '../settings'
 import { TabScopeContext } from '../ui/tabScopeContext'
 import Text from '../ui/Text'
 import { api } from '../api'
-import type { ViewBarSlots } from '../ui/ViewBar'
+import ViewBar, { Crumb, type ViewBarSlots } from '../ui/ViewBar'
 
 const meta = {
     title: 'Bases/FlashcardsView',
@@ -316,58 +316,40 @@ export const MeterShrinksNarrow: Story = {
     },
 }
 
-/** Every scrolling overflow seen on ANY frame of a flip, per element and axis, plus how many frames
- *  carried `data-flipping`. A flip lasts `--flip-dur` (200ms) and its scrollbars lived only mid-turn, so sampling
- *  before and after (what this file's stories used to do) passed while the user watched a
- *  scrollbar flash on every flip. This runs a rAF loop across the whole flip instead.
- *
- *  Watched: the card, `.flip-inner`, everything inside it (both faces, the answer body), and every
- *  ancestor up to <html> — which covers `.cardwrap`, the element that actually overflowed (and
- *  that also flashed a horizontal bar during a NEW card's slide-in entrance, which a sample
- *  spanning a grade catches too). A 3D
- *  rotateY projects the card's near edge LARGER than the card under perspective, and ANY ancestor
- *  whose overflow is auto can turn that into a scrollbar, so the whole chain is checked, not only
- *  the faces. `[data-face=front]` is a `data-` runtime hook (FlipCard.tsx); everything else is reached
- *  through the DOM from it, never by a hashed module class. */
-async function sampleFlip(
-    front: HTMLElement,
+/** Every scroll bar seen on ANY frame while `start` runs: the card, everything in it, and every
+ *  ancestor up to <html> (which covers `.cardwrap`, the one scroller around the card). Sampled with
+ *  a rAF loop rather than before and after, because a bar that flashes for a few frames (a NEW
+ *  card's slide-in entrance) is one a person sees. `[data-flip-card]` is a `data-` runtime hook;
+ *  everything else is reached through the DOM from it, never by a hashed module class. */
+async function sampleScrollbars(
+    card: HTMLElement,
     start: () => Promise<unknown>,
     ms = 750,
-): Promise<{ overflows: string[]; flippingFrames: number; frames: number }> {
-    const inner = front.parentElement as HTMLElement
-    const card = inner.parentElement as HTMLElement
-    // Inside the card, a scrolling overflow is only wrong DURING the turn — at rest the showing
-    // face's long answer is supposed to scroll, and the hidden face is never painted. Above the
-    // card (`.cardwrap` and up), no frame may overflow at all.
-    const own: HTMLElement[] = [
-        card,
-        inner,
-        ...Array.from(inner.querySelectorAll<HTMLElement>('*')),
-    ]
-    const ancestors: HTMLElement[] = []
-    for (let a = card.parentElement; a; a = a.parentElement) ancestors.push(a)
+): Promise<string[]> {
+    const els = () => {
+        const c = card.isConnected
+            ? card
+            : (document.querySelector('[data-flip-card]') as HTMLElement | null)
+        if (!c) return []
+        const out: HTMLElement[] = [c, ...Array.from(c.querySelectorAll<HTMLElement>('*'))]
+        for (let a = c.parentElement; a; a = a.parentElement) out.push(a)
+        return out
+    }
     const scrolls = (v: string) => v === 'auto' || v === 'scroll'
     const label = (el: HTMLElement) =>
-        el === card
-            ? 'flip-card'
-            : el === inner
-              ? 'flip-inner'
-              : `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`
-    const overflows = new Set<string>()
-    let flippingFrames = 0
-    let frames = 0
+        el.hasAttribute('data-flip-card')
+            ? 'card'
+            : `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`
+    const seen = new Set<string>()
     const t0 = performance.now()
     const done = new Promise<void>(resolve => {
         const tick = () => {
-            frames++
-            const turning = inner.hasAttribute('data-flipping')
-            if (turning) flippingFrames++
-            for (const el of turning ? [...own, ...ancestors] : ancestors) {
+            for (const el of els()) {
                 const cs = getComputedStyle(el)
-                const dx = el.scrollWidth - el.clientWidth
-                const dy = el.scrollHeight - el.clientHeight
-                if (scrolls(cs.overflowX) && dx > 0) overflows.add(`${label(el)} x`)
-                if (scrolls(cs.overflowY) && dy > 0) overflows.add(`${label(el)} y`)
+                if (scrolls(cs.overflowX) && el.scrollWidth - el.clientWidth > 0)
+                    seen.add(`${label(el)} x`)
+                if (scrolls(cs.overflowY) && el.scrollHeight - el.clientHeight > 0)
+                    seen.add(`${label(el)} y`)
             }
             if (performance.now() - t0 < ms) requestAnimationFrame(tick)
             else resolve()
@@ -376,21 +358,16 @@ async function sampleFlip(
     })
     await start()
     await done
-    return { overflows: [...overflows], flippingFrames, frames }
+    return [...seen]
 }
 
-const reducedMotion = () =>
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-// `basePath` set so `cardActions()` renders (the ✎/🗑 buttons live on BOTH faces
-// unconditionally — see FlashcardsView.tsx's `cardActions`), which every story above leaves
-// unexercised since none of them pass a basePath.
+// `basePath` set so `cardActions()` renders (the card's own edit / reset / delete row), which
+// every story above leaves unexercised since none of them pass a basePath.
 const REVEAL_BASE_PATH = 'stories/flashcards-revealed-demo.md'
 
-/** Answer revealed: click the front face, same as a user pressing Space. The CSS-module
- *  migration (2026-08) left every story above at rest, so `.flip-card.flipped`, the grade
- *  row (`.grade`/`.grade.hard`/`.good`/`.easy`), and `.qcaption`/`.card-md.abody`'s active
- *  layout had NO story reaching them at all — an unrendered state is an unprotected state. */
+/** Answer revealed: click the question, same as a user pressing Space. The question stays and
+ *  steps back to muted ink; the answer sits under the `---` in full ink; no frame of the reveal
+ *  shows a scroll bar. */
 export const Revealed: Story = {
     render: () => (
         <Pane w="1100px">
@@ -403,41 +380,34 @@ export const Revealed: Story = {
         </Pane>
     ),
     play: async ({ canvasElement }) => {
-        // Both faces stay mounted for the CSS 3D flip, and the back's caption echoes the prompt, so
-        // a canvas-wide text query is ambiguous between two real elements. Scope to the front face
-        // (`data-face`, the runtime hook FlipCard.tsx sets) — the one a user can actually see and
-        // hit before the reveal.
         const front = canvasElement.querySelector('[data-face="front"]') as HTMLElement
-        // `[data-face=front]` is a direct child of `.flip-inner`, the element `data-flipping` +
-        // the `animationend` listener live on (FlipCard.tsx) — reach it via the DOM
-        // parent, not a class query, since `.flip-inner` is a hashed module local.
-        const flipInner = front.parentElement as HTMLElement
-        // Flip scrollbars, sampled on EVERY frame of the flip (see `sampleFlip`): no element in
-        // the card or anywhere above it may show a scrollbar at any point of the turn.
-        const flip = await sampleFlip(front, () =>
+        const card = canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        const inkBefore = getComputedStyle(front).color
+        const bars = await sampleScrollbars(card, () =>
             userEvent.click(within(front).getByText('capital of France')),
         )
-        await expect(flip.overflows).toEqual([])
-        // ...and the loop really did straddle the animation, rather than proving nothing by
-        // sampling a card at rest (the flip is skipped outright under reduced motion).
-        if (!reducedMotion())
-            await expect(flip.flippingFrames).toBeGreaterThan(5)
+        await expect(bars).toEqual([])
+        const back = canvasElement.querySelector('[data-face="back"]') as HTMLElement
+        await expect(back).not.toBeNull()
+        await expect(back.textContent).toContain('Paris')
+        // The question is still there, above the answer, and quieter than it was.
+        await expect(front.isConnected).toBe(true)
+        await expect(back.getBoundingClientRect().top).toBeGreaterThan(
+            front.getBoundingClientRect().bottom,
+        )
+        await waitFor(() => expect(getComputedStyle(front).color).not.toBe(inkBefore))
+        await expect(getComputedStyle(back).color).toBe(inkBefore)
+        // The grade row starts on the card's left edge.
+        const again = within(canvasElement).getByRole('button', { name: 'again' })
+        await expect(
+            Math.abs(again.getBoundingClientRect().left - card.getBoundingClientRect().left),
+        ).toBeLessThan(1)
 
         // No "SPACE to reveal answer" hint any more — deleted along with `.fliphint`
         // (bases-polish Task 6). Space still reveals; this just removes the on-card text.
         await expect(
             canvasElement.textContent?.includes('to reveal answer'),
         ).toBe(false)
-
-        // Once the flip's `animationend` fires, `data-flipping` clears and a long answer can
-        // scroll again.
-        await waitFor(
-            () => {
-                expect(flipInner.hasAttribute('data-flipping')).toBe(false)
-            },
-            { timeout: 2000 },
-        )
-        await expect(getComputedStyle(front).overflowY).toBe('auto')
 
         // Grading row: three same-tone TextButtons, no `hard` danger colour (bases-polish Task 6),
         // each with its live keybinding as a cap set UNDER the label (GradeButton) — the cap sits
@@ -455,15 +425,12 @@ export const Revealed: Story = {
     },
 }
 
-/** The hidden face must be inert, and the card's actions must not sit inside its reveal button.
- *  Both faces stay mounted for the CSS 3D flip (see FlipCard.module.css's .flip-inner), and
- *  `backface-visibility: hidden` hides the back VISUALLY without removing it from the tab order —
- *  `inert` removes exactly that, and (unlike `display:none`) does not disturb the transform the flip
- *  animates. The actions (edit / reset / delete) are ONE set outside the card button: a control
- *  inside another control is not valid, and a click on one must never flip the card. */
+/** Before the reveal the answer is not on the card at all (nothing to tab into or read aloud), and
+ *  the card's actions are ONE set outside its reveal button: a control inside another control is
+ *  not valid, and a click on one must never reveal the card. */
 const INERT_BASE_PATH = 'stories/flashcards-inert-demo.md'
 
-export const HiddenFaceIsInert: Story = {
+export const AnswerHiddenUntilRevealed: Story = {
     render: () => (
         <Pane w="1100px">
             <FlashcardsView
@@ -475,32 +442,20 @@ export const HiddenFaceIsInert: Story = {
         </Pane>
     ),
     play: async ({ canvasElement }) => {
-        const front = canvasElement.querySelector(
-            '[data-face="front"]',
-        ) as HTMLElement
-        const back = canvasElement.querySelector(
-            '[data-face="back"]',
-        ) as HTMLElement
-        await expect(front).not.toBeNull()
-        await expect(back).not.toBeNull()
+        await expect(canvasElement.querySelector('[data-face="front"]')).not.toBeNull()
+        await expect(canvasElement.querySelector('[data-face="back"]')).toBeNull()
+        await expect(canvasElement.textContent).not.toContain('Paris')
 
-        // Not revealed: the front is live, the back is inert.
-        await expect(front.hasAttribute('inert')).toBe(false)
-        await expect(back.hasAttribute('inert')).toBe(true)
-
-        // Exactly one "Edit this card", reachable, and not nested inside the reveal button.
+        // Exactly one "Edit this card", and not nested inside the reveal button.
         const edits = canvasElement.querySelectorAll('[aria-label="Edit this card"]')
         await expect(edits.length).toBe(1)
-        await expect(edits[0].closest('[inert]')).toBeNull()
         await expect(edits[0].parentElement?.closest('button')).toBeNull()
-
-        // A click on an action must not reveal the card.
-        const card = front.closest('button') as HTMLElement
+        const card = canvasElement.querySelector('[data-flip-card]') as HTMLElement
         await expect(card.getAttribute('aria-pressed')).toBe('false')
     },
 }
 
-/** Acceptance 5: the flip card is a real button — Tab-reachable, and Enter reveals it. Space is
+/** Acceptance 5: the card is a real button — Tab-reachable, and Enter reveals it. Space is
  *  the deck's own rebindable `flashcard-flip` key (KeyboardDefaultsRevealAndGrade below), so Enter
  *  is what proves the native button semantics. No focus ring is drawn. */
 export const FlipCardRevealsOnEnter: Story = {
@@ -525,11 +480,7 @@ export const FlipCardRevealsOnEnter: Story = {
             expect(card.getAttribute('aria-pressed')).toBe('true'),
         )
         await expect(getComputedStyle(card).outlineStyle).toBe('none')
-        await expect(
-            canvasElement
-                .querySelector('[data-face="back"]')!
-                .hasAttribute('inert'),
-        ).toBe(false)
+        await expect(canvasElement.querySelector('[data-face="back"]')).not.toBeNull()
     },
 }
 
@@ -661,13 +612,13 @@ export const KeyboardDefaultsRevealAndGrade: Story = {
 
         // Space still reveals with the "SPACE to reveal answer" hint gone (bases-polish Task 6
         // deleted `.fliphint`). Each grade shows its default key as a cap under its label
-        // (GradeButton), in grade order, and names it in its `title` too.
+        // (GradeButton), in grade order — again, hard, good, easy — and names it in its `title` too.
         await expect(
             canvasElement.textContent?.includes('to reveal answer'),
         ).toBe(false)
         await expect(
             [...canvasElement.querySelectorAll('[data-kbd]')].map(k => k.textContent),
-        ).toEqual(['1', '2', '3'])
+        ).toEqual(['0', '1', '2', '3'])
         const hardBtn = await within(canvasElement).findByRole('button', {
             name: 'hard',
         })
@@ -684,12 +635,9 @@ export const KeyboardDefaultsRevealAndGrade: Story = {
     },
 }
 
-/** Graded BEFORE the flip finished — Space, then '1' straight away. The card is disposed
- *  mid-animation, so its `animationend` never fires; when `flipping` lived on the view rather than
- *  the card it stayed set and the NEXT card mounted with `data-flipping` stuck on, its faces
- *  pinned to `overflow: hidden` so a long answer could never scroll. The flag now belongs to the
- *  keyed card, so the next card must mount at rest. */
-export const GradedMidFlipStartsAtRest: Story = {
+/** Reveal and grade in one breath — Space, then '1' straight away. The next card slides in with no
+ *  scroll bar on any frame, at rest, its answer hidden. */
+export const GradedAtOnceShowsTheNextCard: Story = {
     render: () => (
         <Pane w="1100px">
             <FlashcardsView rows={DECK} config={config} onReviewed={() => {}} />
@@ -698,22 +646,15 @@ export const GradedMidFlipStartsAtRest: Story = {
     play: async ({ canvasElement }) => {
         const first = canvasElement.querySelector('[data-face="front"]') as HTMLElement
         const shownBefore = first.textContent ?? ''
-        // Sampled across the aborted flip AND the next card's slide-in entrance, which shares
-        // `.cardwrap` (the one ancestor that ever overflowed) with the card it replaces.
-        const run = await sampleFlip(first, () => userEvent.keyboard(' 1'))
-        await expect(run.overflows).toEqual([])
-        let next: HTMLElement | null = null
+        const card = canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        const bars = await sampleScrollbars(card, () => userEvent.keyboard(' 1'))
+        await expect(bars).toEqual([])
         await waitFor(() => {
-            next = canvasElement.querySelector('[data-face="front"]') as HTMLElement | null
+            const next = canvasElement.querySelector('[data-face="front"]')
             expect(next).not.toBeNull()
             expect(next!.textContent).not.toBe(shownBefore)
         })
-        const nextInner = next!.parentElement as HTMLElement
-        await expect(nextInner.hasAttribute('data-flipping')).toBe(false)
-        await expect(getComputedStyle(next!).overflowY).toBe('auto')
-        // And it stays at rest past the length of the flip it never started.
-        await new Promise(r => setTimeout(r, 700))
-        await expect(nextInner.hasAttribute('data-flipping')).toBe(false)
+        await expect(canvasElement.querySelector('[data-face="back"]')).toBeNull()
     },
 }
 
@@ -722,10 +663,8 @@ const LONG_ANSWER = Array.from(
     (_, i) => `${i + 1}. step ${i + 1} of the long answer`,
 ).join('\n')
 
-/** A long answer: the flip shows no scrollbar on any frame (the faces go `overflow: hidden` for
- *  the turn and the turn's geometry keeps `.cardwrap` clear), and once it settles the answer
- *  scrolls again — the one overflow that is supposed to exist. */
-export const LongAnswerScrollsAfterFlip: Story = {
+/** A long answer: the deck's card area scrolls to reach it, and the grade row stays on screen. */
+export const LongAnswerScrolls: Story = {
     render: () => (
         <Pane w="1100px">
             <FlashcardsView
@@ -742,26 +681,17 @@ export const LongAnswerScrollsAfterFlip: Story = {
         </Pane>
     ),
     play: async ({ canvasElement }) => {
-        const front = canvasElement.querySelector('[data-face="front"]') as HTMLElement
-        const inner = front.parentElement as HTMLElement
-        const back = front.nextElementSibling as HTMLElement
-        const flip = await sampleFlip(front, () => userEvent.keyboard(' '))
-        await expect(flip.overflows).toEqual([])
-        if (!reducedMotion())
-            await expect(flip.flippingFrames).toBeGreaterThan(5)
-        await waitFor(
-            () => expect(inner.hasAttribute('data-flipping')).toBe(false),
-            { timeout: 2000 },
-        )
-        // Settled: SOMETHING in the back face scrolls the answer, and actually moves.
-        const scroller = [back, ...Array.from(back.querySelectorAll<HTMLElement>('*'))].find(
-            el =>
-                getComputedStyle(el).overflowY === 'auto' &&
-                el.scrollHeight > el.clientHeight,
-        )
-        await expect(scroller).toBeDefined()
-        scroller!.scrollTop = 60
-        await expect(scroller!.scrollTop).toBeGreaterThan(0)
+        await userEvent.keyboard(' ')
+        await waitFor(() => expect(canvasElement.querySelector('[data-face="back"]')).not.toBeNull())
+        const card = canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        const wrap = card.parentElement!.parentElement as HTMLElement
+        await expect(getComputedStyle(wrap).overflowY).toBe('auto')
+        await expect(wrap.scrollHeight).toBeGreaterThan(wrap.clientHeight)
+        wrap.scrollTop = 60
+        await expect(wrap.scrollTop).toBeGreaterThan(0)
+        const hard = within(canvasElement).getByRole('button', { name: 'hard' })
+        const pane = canvasElement.getBoundingClientRect()
+        await expect(hard.getBoundingClientRect().bottom).toBeLessThanOrEqual(pane.bottom)
     },
 }
 
@@ -1052,6 +982,10 @@ export const DeleteWithUndo: Story = {
         })
         await userEvent.click(await within(canvasElement).findByLabelText(/delete this card/i))
         await waitFor(() => expect(front()).not.toBe(before))
+        // Focus leaves `[x]` for the next card, so Space reveals it rather than deleting again.
+        await waitFor(() =>
+            expect(document.activeElement).toBe(canvasElement.querySelector('[data-flip-card]')),
+        )
         expect(spy.named('rowDelete')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 0])
         const toast = toasts().at(-1)!
         expect(toast.message).toBe(`deleted card ${before}`)
@@ -1110,13 +1044,6 @@ export const Shuffled: Story = {
 
 // ── FSRS: the fourth grade, the tally, sounds, and a reset that clears what FSRS remembers ────
 
-/** FSRS on for one story; the returned function puts the setting back. */
-function fsrsOn(): () => void {
-    const prev = settings.srs.scheduler
-    setSettings('srs', 'scheduler', 'fsrs')
-    return () => setSettings('srs', 'scheduler', prev)
-}
-
 /** The tally as a person reads it: `innerText` leaves out what the bar's short/long swap hides. */
 function tallyText(canvasElement: HTMLElement): string {
     const el = canvasElement.querySelector('[data-testid="fc-tally"]') as HTMLElement
@@ -1158,12 +1085,8 @@ let fsrsSpy: ReturnType<typeof spyApi> | undefined
 const fsrsBeforeEach = (path: string) => () => {
     reviewed.n = 0
     saveSession(path, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
-    const off = fsrsOn()
     fsrsSpy = spyApi(['reviewCardRow'])
-    return () => {
-        off()
-        fsrsSpy!.restore()
-    }
+    return () => fsrsSpy!.restore()
 }
 
 /** FSRS: four grades, again first, keys 0 1 2 3 under them. Ends with the answer showing and the
@@ -1190,10 +1113,8 @@ export const FsrsRevealed: Story = {
 
 const FSRS_KEYS_PATH = 'stories/flashcards-fsrs-keys-demo.md'
 
-/** FSRS graded by keyboard: click the card, press 0 / 1 / 2 / 3, watch the tally above. Switching
- *  the scheduler back to SM-2 mid-session drops the button and the key but keeps the count already
- *  made. */
-export const FsrsGradedByKeyboard: Story = {
+/** Graded by keyboard: click the card, press 0 / 1 / 2 / 3, watch the tally above. */
+export const GradedByKeyboard: Story = {
     beforeEach: fsrsBeforeEach(FSRS_KEYS_PATH),
     render: () => <TalliedDeck path={FSRS_KEYS_PATH} rows={DECK} />,
     play: async ({ canvasElement }) => {
@@ -1201,23 +1122,9 @@ export const FsrsGradedByKeyboard: Story = {
         await waitFor(() => expect(card()).not.toBeNull())
         await userEvent.click(card())
         await waitFor(() => expect(buttonNames(canvasElement)).toHaveLength(4))
-
         await userEvent.keyboard('0')
         await waitFor(() => expect(tallyText(canvasElement)).toBe('again 1 hard 0 good 0 easy 0'))
-
-        // The scheduler switched under the running session: the row and the key follow with no
-        // remount, and the count already made stays.
         await userEvent.click(card())
-        await waitFor(() => expect(buttonNames(canvasElement)).toHaveLength(4))
-        setSettings('srs', 'scheduler', 'sm2')
-        await waitFor(() => expect(buttonNames(canvasElement)).toEqual(['hard', 'good', 'easy']))
-        await userEvent.keyboard('0')
-        await new Promise(resolve => setTimeout(resolve, 200))
-        await expect(buttonNames(canvasElement)).toHaveLength(3) // `0` did nothing: still revealed
-        await expect(tallyText(canvasElement)).toContain('again 1')
-        setSettings('srs', 'scheduler', 'fsrs')
-        await waitFor(() => expect(buttonNames(canvasElement)).toHaveLength(4))
-
         await userEvent.keyboard('1')
         await waitFor(() => expect(tallyText(canvasElement)).toBe('again 1 hard 1 good 0 easy 0'))
         await userEvent.click(card())
@@ -1239,12 +1146,8 @@ export const FsrsCram: Story = {
     beforeEach: () => {
         reviewed.n = 0
         saveSession(FSRS_CRAM_PATH, { cram: true, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
-        const off = fsrsOn()
         fsrsSpy = spyApi(['reviewCardRow'])
-        return () => {
-            off()
-            fsrsSpy!.restore()
-        }
+        return () => fsrsSpy!.restore()
     },
     render: () => <TalliedDeck path={FSRS_CRAM_PATH} rows={DECK} />,
     play: async ({ canvasElement }) => {
@@ -1420,7 +1323,7 @@ const MEMORY_NOTE = {
 let resetSpy: ReturnType<typeof spyApi> | undefined
 let setStoredRows: (rows: Row[]) => void = () => {}
 
-/** The stored row shown beside the card: reset progress strips the SM-2 columns, FSRS's stability and
+/** The stored row shown beside the card: reset progress strips the due / ease / interval columns, FSRS's stability and
  *  difficulty, and the review log, and nothing else. Try it: press the reset icon on the card. */
 export const ResetClearsMemory: Story = {
     beforeEach: () => {
@@ -1462,5 +1365,65 @@ export const ResetClearsMemory: Story = {
             keep: 'a tag',
         })
         await expect(resetSpy!.named('rowUpdate')).toHaveLength(1)
+    },
+}
+
+// ── The deck as the app draws it ────────────────────────────────────────────────────────────────
+// The base's real toolbar (name, count, tally, deck tools) over a working deck: click the card (or
+// Space) to reveal, 0/1/2/3 to grade, [x] deletes with an undo toast. Every write is faked: grades
+// and deletes change only this story's rows.
+const IN_BAR_PATH = 'stories/flashcards-in-bar.md'
+/** The story's rows, so the faked delete and undo edit what the deck shows. */
+let inBarRows: { get: () => Row[]; set: (r: Row[]) => void } | undefined
+
+/** The base's toolbar over the deck, at a full pane's size, every control live. */
+export const InToolbar: Story = {
+    beforeEach: () => {
+        saveSession(IN_BAR_PATH, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+        return spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowCreate', 'rowReorder', 'read'], {
+            rowDelete: (_path, index) =>
+                inBarRows?.set(inBarRows.get().filter((_, i) => i !== index)),
+            rowReorder: () => inBarRows?.set(DECK),
+            read: async () => AFTER_DELETE,
+        }).restore
+    },
+    render: () => {
+        const [rows, setRows] = createSignal(DECK)
+        inBarRows = { get: rows, set: setRows }
+        const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+        return (
+            <>
+                <Pane w="1100px" h="640px">
+                    <div style={{ display: 'flex', 'flex-direction': 'column', height: '100%' }}>
+                        <ViewBar identity={<Crumb icon="Table">vocab</Crumb>} {...(slots() ?? {})} />
+                        <div style={{ flex: '1 1 auto', 'min-height': 0 }}>
+                            <FlashcardsView
+                                rows={rows()}
+                                config={config}
+                                basePath={IN_BAR_PATH}
+                                onBarSlots={setSlots}
+                                onReviewed={() => {}}
+                            />
+                        </div>
+                    </div>
+                </Pane>
+                <ToastHost />
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const card = await waitFor(() => {
+            const c = canvasElement.querySelector('[data-flip-card]') as HTMLElement | null
+            expect(c).not.toBeNull()
+            return c!
+        })
+        // No scroll bar anywhere around the card. The story stays at the question, so a person
+        // trying it reveals the card themself; `Revealed` checks the bars across a reveal.
+        await expect(await sampleScrollbars(card, async () => {})).toEqual([])
+        await expect(card.getAttribute('aria-pressed')).toBe('false')
+        // The card and its actions share one right edge.
+        const c = card.getBoundingClientRect()
+        const x = within(canvasElement).getByLabelText('Delete this card')
+        await expect(Math.abs(x.getBoundingClientRect().right - c.right)).toBeLessThan(1)
     },
 }

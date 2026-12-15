@@ -1,110 +1,79 @@
-/* FlipCard.module.css — the flashcard (bases/FlipCard.tsx), split out of FlashcardsView.module.css.
-   OWNS the host, the PlainButton card, the two faces and their 3D flip, the entrance animation, the
-   answer face (.qcaption/.fcdiv/.abody) and the card prose (.card-md + its heading ramp), plus the
-   pinned per-card actions slot.
+/* FlipCard.module.css — the flashcard (bases/FlipCard.tsx). OWNS the host, the typed card box, the
+   question and answer, the entrance animation and the card prose (.card-md + its heading ramp), plus
+   the per-card actions row.
 
-   Layout sizes that are not spacing are custom properties, defined once here: the card's height
-   floor and the two image caps. Face padding is a multiple of `--sp-7` (the top clears the pinned
-   actions) rather than a literal.
-
-   The faces are told apart by `data-face`, not a class — nothing hashes an attribute, production CSS
-   reads it here, and stories query it.
+   The question and answer are told apart by `data-face`, not a class: nothing hashes an attribute,
+   and stories query it.
 
    :hover RULES THE BASELINE HARNESS CANNOT SEE (computed styles are captured at rest):
-   .host:hover .card-actions, .host:hover .flip-face. */
+   .host:hover .card-actions. */
 
 .host {
-  --flip-card-h: 420px;
-  --flip-caption-img-max: 200px;
+  --flip-card-min-h: 200px;
   --flip-img-max: 320px;
-  /* The flip's one duration — `data-flipping`'s window (FlipCard.tsx) ends on animationend, so
-     nothing else needs to know it. A whole card turning is --dur-grow's "a surface moving", and
-     --dur-grow already carries --motion-scale. */
-  --flip-dur: var(--dur-grow);
-  position: relative; width: 100%;
+  position: relative; width: 100%; display: flex; flex-direction: column;
 }
 
-/* Per-card actions pinned to the card's top-right. QUIET AT REST BY INK, never by opacity: a control
-   held at opacity .4 was ~1.7:1 and no state is ever shown by opacity (DESIGN.md). They rest in
-   --text-muted and take --fg when the card is hovered OR when focus is anywhere inside the actions,
-   so a keyboard user gets the same firm state a pointer does. Position and ink only — the button
-   spacing comes from IconBar (ui/IconBar.tsx). */
-.card-actions { position: absolute; top: var(--sp-4); right: var(--sp-5); z-index: 3; color: var(--text-muted); transition: color var(--dur) var(--ease); }
+/* Per-card actions: a quiet row above the box's top-right corner, outside its border. QUIET AT
+   REST BY INK, never by opacity (DESIGN.md): --text-muted at rest, --fg when the card is hovered or
+   focus is inside the actions. Button spacing comes from IconBar (ui/IconBar.tsx). */
+.card-actions { align-self: flex-end; margin-bottom: var(--sp-3); color: var(--text-muted); transition: color var(--dur) var(--ease); }
 .host:hover .card-actions, .card-actions:focus-within { color: var(--fg); }
 
 /* The card is a PlainButton: doubled so it out-ranks PlainButton's own reset whatever the sheet
-   order. No focus ring, by decision. */
-.flip-card.flip-card { display: block; width: 100%; min-height: var(--flip-card-h); perspective: 1200px; cursor: pointer; text-align: left; outline: none; }
-.flip-inner { position: relative; width: 100%; min-height: var(--flip-card-h); transform-style: preserve-3d; }
-.flip-card.flipped .flip-inner { transform: rotateY(180deg); }
-/* The flip, and why it is an animation rather than a `transform` transition.
-   A plain rotateY about the card's centre swings one vertical edge TOWARD the viewer, and under
-   .flip-card's perspective that edge projects larger than the card — up to ~15px wider and ~70px
-   taller mid-turn at 680px. That projected box is scrollable overflow for the stage's `.cardwrap`
-   (overflow-y: auto, so overflow-x computes to auto too), which flashed a vertical then a horizontal
-   scrollbar on every flip.
-   The fix is geometric, not a clip: push the card back by translateZ(-half its width) while it
-   turns, so no point of it ever comes nearer than the rest plane (z <= 0 at every frame). Under
-   perspective a point at z <= 0 projects no larger than it sits, so the turning card's projected
-   box always stays inside its resting box and `.cardwrap` has nothing to scroll.
-   Keyframes are chosen so the push-back always LEADS the swing: in 0-25% the depth goes 0 -> 50cqi
-   while the angle goes 0 -> 45deg, and sin(45deg * f) <= f for every f, whatever the easing (both
-   share one eased progress per segment); 75-100% mirrors it. `50cqi` is half the width of the
-   `.cardwrap` size container this card sits in. `reverse` plays the same path back for a card that
-   un-flips. */
-.flip-inner[data-flipping] { animation: card-flip var(--flip-dur) reverse; }
-.flip-card.flipped .flip-inner[data-flipping] { animation-direction: normal; }
-@keyframes card-flip {
-  0% { transform: translateZ(0) rotateY(0deg); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.75); }
-  25% { transform: translateZ(-50cqi) rotateY(45deg); animation-timing-function: linear; }
-  75% { transform: translateZ(-50cqi) rotateY(135deg); animation-timing-function: cubic-bezier(0.25, 0.25, 0.5, 1); }
-  100% { transform: translateZ(0) rotateY(180deg); }
+   order. No fill: the typed `+ - - +` edges (AsciiCellEdges) alone say "this is the card", as on a
+   board. The words sit four tiles in from the typed sides, so they never crowd the box. No focus ring,
+   by decision. */
+.card.card {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; width: 100%;
+  min-height: var(--flip-card-min-h); box-sizing: border-box;
+  padding: var(--sp-7) calc(4 * var(--ascii-tile-w, 1ch));
+  cursor: pointer; text-align: left; outline: none;
 }
-/* Entrance: a NEW card remounts (keyed by row index+dir) and plays a crisp scale+fade in. The flip
-   (rotateY) is a separate animation on the persistent element, so switching cards never flips
-   backward — it just appears. */
+/* The question is the card's headline until the answer shows; then it steps back to muted ink and
+   the answer, at the same size under the `---`, is the one bright thing. Display size, never below
+   the prose it would otherwise be (a large editor size wins). */
+.card-md.prompt, .card-md.answer { font-size: max(var(--fs-display), var(--prose-font-size)); line-height: var(--lh-tight); color: var(--fg); }
+.card-md.prompt { transition: color var(--dur) var(--ease); }
+.card[data-revealed] .card-md.prompt { color: var(--text-muted); }
+/* A list, table or code block in the answer reads at prose size: forty display-size steps are a
+   wall, and a short answer ("Paris") keeps the headline size. */
+.card-md.answer :is(ul, ol, table, pre) { font-size: var(--prose-font-size); line-height: 1.55; }
+.rule { margin: var(--sp-6) 0; flex: 0 0 auto; }
+
+/* Reveal turns the card over: it swings edge-on and comes back round with the answer showing. The
+   answer, the rule and the question's step back to muted wait for the edge-on moment, so the change
+   reads as the other side of the card. Scaled down while it turns so the near edge never grows past
+   the box and raises a scroll bar. */
+.card[data-revealed] { animation: card-turn var(--dur-pop) ease-in-out both; }
+.card[data-revealed] .rule, .card[data-revealed] .card-md.answer {
+  animation: card-turn-show var(--dur-pop) step-end both;
+}
+.card[data-revealed] .card-md.prompt { transition-delay: calc(var(--dur-pop) / 2); }
+@keyframes card-turn {
+  0% { transform: perspective(3000px) rotateY(0) scale(1); }
+  50% { transform: perspective(3000px) rotateY(90deg) scale(0.8); }
+  100% { transform: perspective(3000px) rotateY(0) scale(1); }
+}
+@keyframes card-turn-show {
+  0% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+/* Entrance: a NEW card remounts (keyed by row index+dir) and plays a crisp scale+fade in. */
 .card-appear { animation: card-appear var(--dur-grow) var(--ease) both; }
 @keyframes card-appear {
   from { opacity: 0; transform: translateX(40px) scale(0.97); }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card-appear { animation: none; }
-  .flip-inner[data-flipping] { animation: none; }
+  .card-appear, .card[data-revealed], .card[data-revealed] .rule, .card[data-revealed] .card-md.answer { animation: none; }
+  .card[data-revealed] .card-md.prompt { transition-delay: 0s; }
 }
-.flip-face {
-  position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  /* `safe center` centers content that fits but falls back to start-alignment when it overflows —
-     without `safe`, a tall card (e.g. a long numbered list) is pushed above the scroll origin by
-     the centering and its top is clipped/unreachable. */
-  display: flex; flex-direction: column; align-items: stretch; justify-content: safe center; gap: 0;
-  padding: calc(var(--sp-7) * 2) calc(var(--sp-7) * 2) calc(var(--sp-7) * 1.5); box-sizing: border-box; overflow-y: auto;
-  /* In-flow: flat surface + hairline, no elevation shadow. */
-  background: var(--surface-1);
-  border: var(--rule); border-radius: var(--r-0);
-}
-.host:hover .flip-face { border-color: var(--accent); }
-.flip-face[data-face='back'] { transform: rotateY(180deg); justify-content: flex-start; }
-
-/* Flip scrollbars inside the card: `data-flipping` (set for the `--flip-dur` `card-flip` animation, cleared
-   on its animationend/animationcancel — FlipCard.tsx) forces both faces and the answer body to
-   `overflow: hidden` for that window, so no scrollbar can appear mid-rotation even on a face whose
-   content overflows at rest. Once settled, their own `overflow-y: auto` takes back over so a long
-   answer still scrolls. */
-.flip-inner[data-flipping] .flip-face,
-.flip-inner[data-flipping] .abody { overflow: hidden; }
-
-/* Answer face: italic prompt echo, hairline divider, then the answer body. Prose face — the same
-   font the editor uses for note prose, not the UI/mono stack. */
-.qcaption { font-family: var(--prose-font); font-size: var(--prose-font-size); font-style: italic; line-height: var(--lh-tight); color: var(--text-muted); text-align: left; margin-bottom: var(--sp-6); }
-.qcaption p { margin: 0; }
-.qcaption img { max-width: 100%; max-height: var(--flip-caption-img-max); object-fit: contain; border-radius: var(--r-0); }
-.fcdiv { width: 100%; height: 1px; background: linear-gradient(90deg, transparent, var(--border) 12%, var(--border) 88%, transparent); margin-bottom: var(--sp-6); flex: 0 0 auto; }
-.abody { overflow-y: auto; max-height: 100%; padding-right: var(--sp-2); }
 
 /* Card prose: the same prose font + size the editor uses for note prose (`--prose-font`/
-   `--prose-font-size`, global.css) — inline `code`/```fences``` below stay the UI/mono stack at
-   `--code-font-size`, same as the editor's own size-reset. Markdown-rendered. */
+   `--prose-font-size`, global.css); inline `code` and fences stay the UI/mono stack at
+   `--code-font-size`, as in the editor. Markdown-rendered. */
 .card-md { font-family: var(--prose-font); font-size: var(--prose-font-size); line-height: 1.55; text-align: left; color: var(--fg); max-width: 100%; }
 /* The SHARED content heading ramp (--fs-h1..h6 / --fw-h1..h6, global.css's `styles/tokens.css`
    section). Setting nothing is not neutral: a card's h1-h3 would fall through to the BROWSER's
@@ -115,12 +84,6 @@
 .card-md :global(h4) { font-size: var(--fs-h4); font-weight: var(--fw-h4); line-height: var(--lh-tight); }
 .card-md :global(h5) { font-size: var(--fs-h5); font-weight: var(--fw-h5); line-height: var(--lh-tight); }
 .card-md :global(h6) { font-size: var(--fs-h6); font-weight: var(--fw-h6); line-height: var(--lh-tight); color: var(--text-muted); }
-/* The prompt, alone on the front face, is the card's one headline: the display size, never below
-   the prose it would otherwise be (a large editor size wins), and larger than the answer body's
-   --fs-title on the back so the two faces read as question -> answer. Set on the front face, so
-   the back's italic prompt echo (.qcaption) stays caption-sized. */
-.flip-face[data-face='front'] .card-md { font-size: max(var(--fs-display), var(--prose-font-size)); line-height: var(--lh-tight); }
-.card-md.abody { font-size: var(--fs-title); line-height: 1.62; color: color-mix(in srgb, var(--fg) 86%, var(--text-muted)); text-align: left; width: 100%; }
 .card-md p { margin: 0 0 var(--sp-5); }
 .card-md p:last-child { margin-bottom: 0; }
 .card-md ul, .card-md ol { text-align: left; margin: var(--sp-3) 0; padding-left: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-5); }

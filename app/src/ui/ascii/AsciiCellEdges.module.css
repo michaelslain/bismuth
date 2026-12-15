@@ -83,6 +83,10 @@
     top: 0;
     border-top-width: 0;
 }
+.backdropNoBottom {
+    bottom: 0;
+    border-bottom-width: 0;
+}
 .edges[data-edges='left']:not([data-heavy]) { -webkit-mask-box-image-source: var(--ascii-edges-0001, linear-gradient(transparent, transparent)); }
 .edges[data-edges='bottom']:not([data-heavy]) { -webkit-mask-box-image-source: var(--ascii-edges-0010, linear-gradient(transparent, transparent)); }
 .edges[data-edges='bottom left']:not([data-heavy]) { -webkit-mask-box-image-source: var(--ascii-edges-0011, linear-gradient(transparent, transparent)); }

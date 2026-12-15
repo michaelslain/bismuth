@@ -1802,8 +1802,10 @@ test('POST /cards/review (row-based) advances a flashcard base row', async () =>
         })
         expect(res.ok).toBe(true)
         const data = await (await ownerFetch(`${base}/base?file=Deck.md`)).json()
-        expect(data.rows[0].note.interval).toBe(1)
+        // FSRS (the only scheduler): a new card graded good is due in two days.
+        expect(data.rows[0].note.interval).toBe(2)
         expect(typeof data.rows[0].note.due).toBe('string')
+        expect(typeof data.rows[0].note.dueStability).toBe('number')
     } finally {
         server.stop(true)
     }

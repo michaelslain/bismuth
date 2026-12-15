@@ -22,15 +22,11 @@ export function scheduleColumns(
     }
 }
 
-/** The grades a scheduler offers, in the order the review row draws them: `again` only exists under
- *  FSRS, where it means the answer was forgotten. */
-export function gradesFor(scheduler: 'sm2' | 'fsrs'): ReviewResponse[] {
-    return scheduler === 'fsrs'
-        ? ['again', 'hard', 'good', 'easy']
-        : ['hard', 'good', 'easy']
-}
+/** The grades a review offers, in the order the review row draws them. `again` means the answer was
+ *  forgotten. */
+export const GRADES: readonly ReviewResponse[] = ['again', 'hard', 'good', 'easy']
 
-/** Every column a "reset progress" strips: a direction's SM-2 triple and the three columns FSRS keeps
+/** Every column a "reset progress" strips: a direction's due / ease / interval triple and the three columns FSRS keeps
  *  beside it (stability, difficulty, the review log), and the same for the `*Back` companions on a
  *  bidirectional deck. */
 export function resetKeys(

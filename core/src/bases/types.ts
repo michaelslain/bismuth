@@ -126,14 +126,14 @@ export interface ViewConfig {
     // top-level frontmatter keys folded into this default view (like `dateField`).
     googleCalendarId?: string // which Google calendar to sync with (default "primary")
     googleCalendarSync?: boolean // whether two-way sync is enabled for THIS calendar base
-    // Flashcards view: which columns carry the card fields + SM-2 scheduling state.
+    // Flashcards view: which columns carry the card fields + scheduling state.
     frontField?: string // default "front"
     backField?: string // default "back"
     dueField?: string // default "due"
     easeField?: string // default "ease"
     intervalField?: string // default "interval"
     // When true, every card is reviewed in BOTH directions (front→back AND back→front),
-    // each direction carrying its own independent SM-2 schedule. The reverse schedule
+    // each direction carrying its own independent schedule. The reverse schedule
     // lives in companion columns: `<dueField>Back` / `<easeField>Back` / `<intervalField>Back`
     // (defaults dueBack / easeBack / intervalBack). Replaces the old `:::` reversed card.
     bidirectional?: boolean

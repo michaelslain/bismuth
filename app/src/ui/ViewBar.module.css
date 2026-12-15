@@ -139,6 +139,12 @@
 .viewbar .crumb { font-size: var(--fs-ui); color: var(--text-muted); display: flex; align-items: center; gap: var(--sp-4); white-space: nowrap; min-width: 0; }
 .viewbar .crumb b { color: var(--fg); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .viewbar .crumb svg { color: var(--faint); }
+/* The icon centres on the title's capitals, not on its line box: the line box carries descender
+   room under the baseline, so box-centring left the icon low. The icon's slot is one cap tall and
+   sits on the title's baseline (no text, so its baseline is its bottom edge); the glyph centres in
+   it and overhangs it evenly. Crumb sets the slot's `1cap` height on Icon (an inline style there
+   would beat this file); `align-items: baseline` puts slot and title on one baseline. */
+.viewbar .crumb { align-items: baseline; }
 /* ── The collapse ladder ──────────────────────────────────────────────────────────────────────
    Every view bar gets narrow-pane behaviour by TAGGING its controls, not by writing queries. A view
    declares INTENT — `<BarLabel drop="early|late">` on a word, `data-bar-drop` on a whole control —

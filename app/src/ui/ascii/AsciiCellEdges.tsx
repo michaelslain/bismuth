@@ -29,6 +29,9 @@ export type AsciiCellEdgesProps = {
      *  content scrolling beneath never shows through. With no `top` edge the ring skips its top band
      *  (the cell above owns that line). Default false. */
     backdrop?: boolean
+    /** With `backdrop`: false skips the ring's bottom band, for while nothing sits beneath the
+     *  cell, so the row under it shows its own top (a group band's tint). Default true. */
+    backdropBelow?: boolean
     class?: string
 }
 
@@ -49,7 +52,7 @@ const AsciiCellEdges: Component<AsciiCellEdgesProps> = props => {
                 <div
                     aria-hidden="true"
                     data-backdrop
-                    class={`${styles.backdrop} ${(props.edges ?? ['top', 'left']).includes('top') ? '' : styles.backdropNoTop}`}
+                    class={`${styles.backdrop} ${(props.edges ?? ['top', 'left']).includes('top') ? '' : styles.backdropNoTop} ${props.backdropBelow === false ? styles.backdropNoBottom : ''}`}
                 />
             </Show>
             <div

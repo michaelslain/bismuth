@@ -5,7 +5,7 @@ import { addDaysISO, isRealISODate } from '../dates'
 import { memoryColumns } from './memoryColumns'
 import { formatReviewLog, parseReviewLog, replayReviews } from './reviewLog'
 
-/** Which note columns carry this review's SM-2 scheduling state. Defaults to the
+/** Which note columns carry this review's scheduling state. Defaults to the
  *  forward triple; a bidirectional reverse review passes the `*Back` companions. */
 export interface ScheduleFields {
     due: string
@@ -45,9 +45,9 @@ function readDue(v: unknown): string | null {
 /**
  * Apply a flashcard review to a base row's scheduling columns. A row whose due column is
  * empty, missing or unreadable is treated as a new card. Returns a new note object with the
- * due / interval / ease columns advanced (plus the stability and difficulty columns under
- * FSRS); all other fields are preserved. `fields` selects which columns to read/write: pass
- * the `*Back` triple to schedule the reverse direction of a bidirectional card independently.
+ * due / interval / ease columns advanced (plus the stability and difficulty columns); all other
+ * fields are preserved. `fields` selects which columns to read/write: pass the `*Back` triple to
+ * schedule the reverse direction of a bidirectional card independently.
  */
 export function applyReviewToRow(
     note: Record<string, unknown>,
@@ -57,24 +57,30 @@ export function applyReviewToRow(
     fields: ScheduleFields = FORWARD_FIELDS,
 ): Record<string, unknown> {
     const cols = memoryColumns(fields.due)
+    const readable = readDue(note[fields.due])
+    // A due column that is not a real date but sits beside a real interval is still a reviewed
+    // card (SM-2 never read the date, so such rows exist): it counts as due today, and its interval
+    // and ease seed its memory, rather than starting over as a new card.
+    const intervalSeen = toNumber(note[fields.interval])
     const rawDue = note[fields.due]
-    const due = readDue(rawDue)
-    // SM-2 never reads `prev.due`, so an unreadable one still carries its interval and ease; fsrs
-    // needs the date and treats such a card as new.
-    const known = due !== null || (cfg.scheduler !== 'fsrs' && rawDue != null && rawDue !== '')
+    const due =
+        readable ??
+        (rawDue != null && rawDue !== '' && Number.isFinite(intervalSeen) && intervalSeen > 0
+            ? today
+            : null)
+    const known = due !== null
     const log = parseReviewLog(note[cols.reviews])
     let prev: SchedulingInfo | null = null
     if (known) {
         const intervalN = toNumber(note[fields.interval])
         const easeN = toNumber(note[fields.ease])
         prev = {
-            due: due ?? String(rawDue),
+            due,
             interval: Number.isFinite(intervalN) ? intervalN : 0,
-            ease: Number.isFinite(easeN) ? easeN : (cfg.baseEase ?? BASE_EASE),
+            ease: Number.isFinite(easeN) ? easeN : BASE_EASE,
         }
         // The log is current when its last review is the one the interval counts from.
         const logCurrent =
-            due !== null &&
             log.length > 0 &&
             log[log.length - 1].day === addDaysISO(due, -prev.interval)
         const s = toNumber(note[cols.stability])
@@ -89,7 +95,7 @@ export function applyReviewToRow(
         ) {
             prev.stability = s
             prev.difficulty = d
-        } else if (cfg.scheduler === 'fsrs' && logCurrent) {
+        } else if (logCurrent) {
             const seeded = replayReviews(log)
             if (seeded) {
                 prev.stability = seeded.stability
