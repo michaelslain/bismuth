@@ -11,6 +11,9 @@
 //   3. slow suites, one at a time, only when the slow suites run (BISMUTH_FAST_TESTS unset): the
 //      files that import core/test/slowGate.ts spawn real agent binaries, PTYs and websockets.
 //
+// A run the earlier durations put at a few seconds of work goes ahead of long ones in the line for the
+// lock (`isShortRun`).
+//
 // A run still going after HANG_MS of awake time is stopped and fails (scripts/testHang.ts), so it
 // cannot keep the other checkouts waiting.
 //
@@ -19,7 +22,7 @@
 //   bun run scripts/fastTests.ts            # the whole fast suite
 //   bun run scripts/fastTests.ts core/ cli/ # only these workspace directories
 import { cpus, totalmem } from 'node:os'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
     awakeDeadline,
@@ -28,7 +31,7 @@ import {
     killTreeNow,
     stopHungRun,
 } from './testHang'
-import { acquireTestLock, gitCommonDir } from './testLock'
+import { gitCommonDir, waitForTestLock } from './testLock'
 
 /** Test files that wait on real fs.watch events; they run serially in phase two. */
 export const WATCHER_TESTS = [
@@ -70,6 +73,39 @@ export function ensureTimings(file: string): void {
     if (existsSync(file)) return
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, JSON.stringify({ version: 1, files: {} }) + '\n')
+}
+
+/** Each file's last duration in milliseconds, from a `--timings` file. */
+export function readTimings(file: string): Record<string, number> {
+    try {
+        return JSON.parse(readFileSync(file, 'utf8')).files ?? {}
+    } catch {
+        return {}
+    }
+}
+
+/** A run of at most this much work is short. The commit gates in the lock's history hold it for
+ *  under 12 s or over 27 s, with next to nothing between. */
+export const SHORT_RUN_MS = 15_000
+
+/** Will these phases take only seconds? A file without a recorded duration (a new one, or one that
+ *  runs one at a time) makes the run a long one, as does a phase that names no files. Pure. */
+export function isShortRun(
+    phases: Phase[],
+    durations: Record<string, number>,
+): boolean {
+    let total = 0
+    for (const p of phases) {
+        const files = p.args.filter(a => a.startsWith('./'))
+        if (!files.length) return false
+        const times = files.map(f => durations[f.slice(2)] ?? Infinity)
+        const sum = times.reduce((a, b) => a + b, 0)
+        const workers = Number(
+            p.args.find(a => a.startsWith('--parallel='))?.split('=')[1] ?? 1,
+        )
+        total += Math.max(sum / workers, ...times)
+    }
+    return total <= SHORT_RUN_MS
 }
 
 export type Phase = { label: string; args: string[] }
@@ -179,10 +215,13 @@ export async function runPhases(
         quiet?: boolean
         env?: Record<string, string | undefined>
         onPhase?: (p: Phase, r: PhaseResult) => void
+        /** Called once the run holds the test lock. */
+        onLock?: () => void
         /** Awake time the run may take; hangLimit() unless a test shortens it. */
         hangMs?: number
-        /** Resolves when the run is already lost, as by a failed typecheck: the running phase is
-         *  stopped and no other starts, so the lock goes to the next run. */
+        /** Resolves when the run is already lost, as by a failed typecheck: a run still waiting for the
+         *  lock leaves the line, a running phase is stopped and no other starts, so the lock goes to
+         *  the next run. */
         abort?: Promise<unknown>
         /** The lock to take; the repo's own unless a test passes another. */
         lock?: string
@@ -191,7 +230,12 @@ export async function runPhases(
     },
 ): Promise<boolean> {
     if (!phases.length) return true
-    const release = acquireTestLock(opts.label, opts.lock)
+    const release = await waitForTestLock(opts.label, opts.lock, {
+        short: isShortRun(phases, readTimings(timingsFile())),
+        abort: opts.abort,
+    })
+    if (!release) return false
+    opts.onLock?.()
     const hangMs = opts.hangMs ?? hangLimit()
     const deadline = awakeDeadline(hangMs)
     // A gate ended by a signal takes its running phase with it: nothing else would stop it.

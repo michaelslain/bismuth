@@ -2,7 +2,13 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { testPhases, testWorkers, WATCHER_TESTS } from './fastTests'
+import {
+    isShortRun,
+    SHORT_RUN_MS,
+    testPhases,
+    testWorkers,
+    WATCHER_TESTS,
+} from './fastTests'
 
 const ignores = WATCHER_TESTS.map(f => `--path-ignore-patterns=${f}`)
 const GB = 1024 ** 3
@@ -111,4 +117,24 @@ describe('testWorkers', () => {
 test('every listed watcher file exists', () => {
     const root = join(import.meta.dir, '..')
     expect(WATCHER_TESTS.filter(f => !existsSync(join(root, f)))).toEqual([])
+})
+
+describe('isShortRun', () => {
+    const phase = (files: string[], workers = 4) => ({
+        label: 'parallel',
+        args: ['test', `--parallel=${workers}`, ...files.map(f => `./${f}`)],
+    })
+
+    test('a run whose files the timings put at a few seconds is short', () => {
+        expect(isShortRun([phase(['a.test.ts', 'b.test.ts'])], { 'a.test.ts': 2000, 'b.test.ts': 3000 })).toBe(true)
+    })
+
+    test('its slowest file bounds it from below, however many workers share the rest', () => {
+        expect(isShortRun([phase(['a.test.ts'], 8)], { 'a.test.ts': SHORT_RUN_MS + 1 })).toBe(false)
+    })
+
+    test('a file without a recorded time, or a phase naming no files, makes it long', () => {
+        expect(isShortRun([phase(['new.test.ts'])], {})).toBe(false)
+        expect(isShortRun([{ label: 'all', args: ['test'] }], {})).toBe(false)
+    })
 })

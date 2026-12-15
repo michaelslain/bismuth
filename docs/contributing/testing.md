@@ -102,8 +102,9 @@ The selection widens where the dependency cannot be read from the code:
 | A file inside a workspace that no file loads, names or reads, such as a fixture read through a computed path | Every test in that workspace |
 | Anything | The always-run tests: those that read a repo file through a path the graph cannot evaluate |
 
-A docs-only commit runs the tests that read `docs/`.
+A change under `docs/` runs the tests that read or name that page themselves, plus the tests that reach a source file reading `docs/` (the `bismuth docs` command) and say "docs" in their own code or a test helper they load. A test that loads such a source file only for its other commands does not run.
 If a test reads a repo file through a path built at run time from something other than `import.meta.dir`, `__dirname` or the cwd, a change to that file selects the test only through the always-run rule; build such paths with `join(import.meta.dir, …)` so the dependency is visible.
+A file a test writes into a child process's script as `JSON.stringify(join(import.meta.dir, …))` is an ordinary dependency, and a `git ls-files` run in a directory the test made outside the repo does not make it always-run.
 
 ## Skip a tree that already passed
 
@@ -136,7 +137,9 @@ The pre-commit gate (`bun run gate`) checks nothing on a merged tip with nothing
 
 A gate, `bun run test:fast` and `bun run gate:tree` take a machine-wide test lock and wait while another run holds it.
 Parallel suites from several checkouts make the watcher tests time out, and two suites side by side each take so much longer that they finish no sooner on average, so only one suite runs at a time; a single `bun test <file>` takes no lock.
-Runs take the lock in the order they asked for it.
+Runs take the lock in the order they asked for it, except that a run with only seconds of work goes ahead of every longer run that asked up to 15 minutes before it.
+A run is short when the last recorded durations of its test files put it at 15 seconds or less; a file with no recorded duration, a watcher or slow suite among them, makes it long.
+A run whose typecheck has already failed leaves the line at once instead of waiting for its turn.
 While waiting, the gate prints `[test lock] waiting`, the holder's owner line and how many runs are ahead, every 30 seconds.
 
 A run still going after 15 minutes is stuck: it is stopped, fails, and frees the lock for the next run.
@@ -146,7 +149,7 @@ Nothing reruns it for you.
 On a machine where a healthy run needs longer, set `BISMUTH_TEST_HANG_MINUTES`.
 
 The lock is the directory `.claude/coord/test.lock` in the main checkout, shared by every worktree; its `owner` file names the holder and, as `at=`, when it took the lock in epoch milliseconds.
-Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line.
+Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line: when the run asked, in epoch milliseconds, less 15 minutes for a short run.
 A run ahead in line that leaves a free lock alone for a few seconds, such as a suspended process, is passed over.
 Each release appends a JSON line to `.claude/coord/test-lock-history.jsonl` with the label, the checkout, and how long the run held the lock and waited for it; tools read the holder, the waiters and that history to estimate when the lock frees up.
 A lock whose holder process has exited is taken over.
@@ -161,7 +164,7 @@ bun run typecheck
 (cd core && bunx tsc --noEmit)     # one workspace
 ```
 
-`bun run typecheck` (`scripts/typecheck.ts`) runs `tsc --noEmit` from inside every directory in `WORKSPACES` (`scripts/treeGate.ts`) at once, the same check the gates run, and prints the output of every one that fails. That list is the workspaces plus the root tooling folders `scripts`, `bench` and `services`, each with its own `tsconfig.json`. Each workspace pins its own `typescript` in its `package.json`, so one compiler version never leaks into another; the tooling folders use the root's `typescript`, `@types/bun` and `@types/node`. `bench/tsconfig.json` maps `pdf-lib` and `@napi-rs/canvas` to core's copies, since bench tools load them through core at run time. Test files are part of every workspace's program, so a type error in a test fails the typecheck; `scripts/tsconfigCoversTests.test.ts` asks each workspace's own `tsc --listFilesOnly` for its files and fails naming any `*.test.ts(x)` the `tsconfig.json` does not select.
+`bun run typecheck` (`scripts/typecheck.ts`) runs `tsc --noEmit --incremental` from inside every directory in `WORKSPACES` (`scripts/treeGate.ts`) at once, the same check the gates run, and prints the output of every one that fails. Each run is incremental: a workspace's `tsc` keeps its build info in `.claude/tsc/<workspace>.tsbuildinfo` of the checkout, so the next run rechecks only the files changed since, in that workspace or in another one it imports, and still reports every error, old ones included. A run works on its own copy of that file and moves it into place when `tsc` exits, so two runs in one checkout do not write the same file. That list is the workspaces plus the root tooling folders `scripts`, `bench` and `services`, each with its own `tsconfig.json`. Each workspace pins its own `typescript` in its `package.json`, so one compiler version never leaks into another; the tooling folders use the root's `typescript`, `@types/bun` and `@types/node`. `bench/tsconfig.json` maps `pdf-lib` and `@napi-rs/canvas` to core's copies, since bench tools load them through core at run time. Test files are part of every workspace's program, so a type error in a test fails the typecheck; `scripts/tsconfigCoversTests.test.ts` asks each workspace's own `tsc --listFilesOnly` for its files and fails naming any `*.test.ts(x)` the `tsconfig.json` does not select.
 
 Every workspace and tooling `tsconfig.json` extends `tsconfig.base.json`, which sets `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, bundler module resolution and `noEmit`.
 The `app` program also checks the `core/src/` files it imports. Its `include` covers `src`, `test` and `scripts`, so a compile-time assertion inside a test file is evaluated too.

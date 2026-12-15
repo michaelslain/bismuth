@@ -18,6 +18,7 @@ import {
     ownerAt,
     ownerPid,
     trimHistory,
+    waitForTestLock,
     waiters,
     waitingPath,
 } from './testLock'
@@ -106,7 +107,13 @@ test('a run that waited takes the lock, clears its waiter file and records the h
 }, 15_000)
 
 /** A process that takes `lock`, notes its name in `order` as it starts and ends, and lets go. */
-function runner(lock: string, name: string, order: string, turnPolls = 12) {
+function runner(
+    lock: string,
+    name: string,
+    order: string,
+    turnPolls = 12,
+    short = false,
+) {
     const env = { ...process.env }
     delete env.BISMUTH_TEST_LOCK_HELD
     return Bun.spawn(
@@ -114,7 +121,7 @@ function runner(lock: string, name: string, order: string, turnPolls = 12) {
             process.execPath,
             '-e',
             `const { acquireTestLock } = await import(${JSON.stringify(join(import.meta.dir, 'testLock.ts'))})
-             const release = acquireTestLock(${JSON.stringify(name)}, ${JSON.stringify(lock)}, { pollMs: 50, turnPolls: ${turnPolls} })
+             const release = acquireTestLock(${JSON.stringify(name)}, ${JSON.stringify(lock)}, { pollMs: 50, turnPolls: ${turnPolls}, short: ${short} })
              const note = s => require('node:fs').appendFileSync(${JSON.stringify(order)}, s)
              note(${JSON.stringify(name + '(')})
              Bun.sleepSync(50)
@@ -275,4 +282,70 @@ test('every worktree of a repo shares the lock under the main checkout', () => {
     const expected = join(main, '.claude', 'coord', 'test.lock')
     expect(lockPath(main)).toBe(expected)
     expect(lockPath(wt)).toBe(expected)
+})
+
+/** A lock held by this live process, in a fresh temp dir. */
+function heldLock() {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bismuth-lock-')))
+    const lock = join(dir, 'test.lock')
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'owner'), `t pid=${process.pid} /t\n`)
+    return { dir, lock, order: join(dir, 'order') }
+}
+
+test('a short run goes ahead of a long one that asked first', async () => {
+    const { lock, order } = heldLock()
+    const long = runner(lock, 'long', order)
+    await waitFor(() => existsSync(join(waitingPath(lock), String(long.pid))))
+    const short = runner(lock, 'short', order, 12, true)
+    await waitFor(() => existsSync(join(waitingPath(lock), String(short.pid))))
+    Bun.spawnSync(['rm', '-rf', lock])
+    expect(await short.exited).toBe(0)
+    expect(await long.exited).toBe(0)
+    expect(readFileSync(order, 'utf8')).toBe('short() long() ')
+}, 30_000)
+
+test('a short run counts as asking 15 minutes early, so it never passes a run waiting longer', async () => {
+    const { lock } = heldLock()
+    mkdirSync(waitingPath(lock), { recursive: true })
+    // Live processes standing in for waiters that never take the lock, so the short run passes
+    // over every run ahead of it and removes that run's file.
+    const longAgo = Bun.spawn(['sleep', '60'])
+    const lately = Bun.spawn(['sleep', '60'])
+    const now = Date.now()
+    const fake = (p: { pid: number }, ago: number) =>
+        writeFileSync(
+            join(waitingPath(lock), String(p.pid)),
+            `fake pid=${p.pid} at=${now - ago} /f\n`,
+        )
+    Bun.spawnSync(['rm', '-rf', lock])
+    mkdirSync(waitingPath(lock), { recursive: true })
+    fake(longAgo, 20 * 60_000)
+    fake(lately, 10 * 60_000)
+    const short = runner(lock, 'short', join(lock, '..', 'order'), 2, true)
+    expect(await short.exited).toBe(0)
+    expect(existsSync(join(waitingPath(lock), String(longAgo.pid)))).toBe(false)
+    expect(existsSync(join(waitingPath(lock), String(lately.pid)))).toBe(true)
+    longAgo.kill()
+    lately.kill()
+}, 30_000)
+
+test('a run whose wait is aborted leaves the line without the lock', async () => {
+    const { lock } = heldLock()
+    let abort = () => {}
+    const aborted = new Promise<void>(r => (abort = r))
+    const held = process.env.BISMUTH_TEST_LOCK_HELD
+    delete process.env.BISMUTH_TEST_LOCK_HELD
+    try {
+        const got = waitForTestLock('doomed', lock, { pollMs: 20, abort: aborted })
+        const mine = join(waitingPath(lock), String(process.pid))
+        await waitFor(() => existsSync(mine))
+        abort()
+        expect(await got).toBeUndefined()
+        expect(existsSync(mine)).toBe(false)
+        expect(readFileSync(join(lock, 'owner'), 'utf8')).toContain(`pid=${process.pid}`)
+        expect(process.env.BISMUTH_TEST_LOCK_HELD).toBeUndefined()
+    } finally {
+        if (held !== undefined) process.env.BISMUTH_TEST_LOCK_HELD = held
+    }
 })

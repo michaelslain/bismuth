@@ -9,14 +9,17 @@
 //   gate pid=4242 since 13:02:11 at=1793000531000 /Users/m/Documents/dev/bismuth/.claude/worktrees/x
 //
 // `at=` is the epoch milliseconds the lock was taken. A run waiting for the lock leaves a file
-// `test.lock.waiting/<pid>` beside it (`<label> pid=<pid> at=<ms since waiting> <cwd>`), removed once
+// `test.lock.waiting/<pid>` beside it (`<label> pid=<pid> at=<its place in line> <cwd>`), removed once
 // it takes the lock or exits. Each release appends one JSON line to `test-lock-history.jsonl` in the
 // same folder: label, cwd, when the lock was taken and released, and how long it was held and
 // waited for. Together they let a tool (the main-merger skill's merge queue) estimate when the lock
 // frees up.
 //
-// Runs take the lock in the order they asked: each one writes its waiter file first and tries the
-// lock only when no live run asked before it. The lock directory stays the only arbiter, so a
+// Runs take the lock in the order of their `at=`: the epoch milliseconds they asked, less
+// SHORT_HEAD_START_MS for a run with only seconds of work (scripts/fastTests.ts decides which those
+// are). So a short run goes ahead of every long one that asked up to that much earlier, and a long run
+// that has waited longer than that is passed by nobody. Each run writes its waiter file first and
+// tries the lock only when no live run is ahead of it. The lock directory stays the only arbiter, so a
 // checkout whose copy of this file polls without queueing shares the lock safely. A run ahead that
 // leaves a free lock alone for TURN_POLLS polls (a suspended process, a pid reused after a kill) is
 // passed over, so it cannot block the line.
@@ -45,6 +48,9 @@ const POLL_MS = 500
 /** Polls a free lock is left to each run ahead. At POLL_MS that is 6 s, three times the 2 s poll of
  *  a checkout that does not queue. */
 const TURN_POLLS = 12
+/** How much earlier a short run counts as having asked. Replaying the lock's history gives the same
+ *  waits for any value from 10 minutes up; this bounds how long short runs can hold a long one back. */
+const SHORT_HEAD_START_MS = 15 * 60_000
 const REPORT_MS = 30_000
 const HAND_LOCK_STALE_MS = 60 * 60_000
 /** A takeover lasts milliseconds; a guard this old was left by a run killed in the middle of one. */
@@ -109,9 +115,11 @@ export function trimHistory(text: string, keep = HISTORY_KEEP): string {
     return lines.slice(-keep).join('\n') + '\n'
 }
 
-function appendHistory(lock: string, rec: LockRelease): void {
+function appendHistory(lock: string, hold: Omit<LockRelease, 'cwd'>): void {
     const file = historyPath(lock)
     try {
+        const { label, ...times } = hold
+        const rec: LockRelease = { label, cwd: process.cwd(), ...times }
         appendFileSync(file, JSON.stringify(rec) + '\n')
         const text = readFileSync(file, 'utf8')
         const trimmed = trimHistory(text)
@@ -123,7 +131,7 @@ function appendHistory(lock: string, rec: LockRelease): void {
 
 type Waiter = { pid: number; at: number; line: string }
 
-/** The live runs waiting for a lock, in the order they asked. */
+/** The live runs waiting for a lock, first in line first. */
 function waitingRuns(lock: string): Waiter[] {
     const dir = waitingPath(lock)
     let names: string[] = []
@@ -151,12 +159,12 @@ function waitingRuns(lock: string): Waiter[] {
     return live.sort((a, b) => a.at - b.at || a.pid - b.pid)
 }
 
-/** The live runs waiting for a lock: their owner-style lines, oldest first. */
+/** The live runs waiting for a lock: their owner-style lines, first in line first. */
 export function waiters(lock: string): string[] {
     return waitingRuns(lock).map(w => w.line)
 }
 
-function alive(pid: number): boolean {
+export function alive(pid: number): boolean {
     try {
         process.kill(pid, 0)
         return true
@@ -236,46 +244,59 @@ function tryTake(dir: string): boolean {
     }
 }
 
-/**
- * Take the lock, waiting while another live run holds it or asked for it first. Returns a release
- * function. Re-entrant: inside a holder (BISMUTH_TEST_LOCK_HELD set) it returns a no-op. Sets
- * BISMUTH_TEST_LOCK_HELD in this process so spawned children inherit it.
- */
-export function acquireTestLock(
+export type LineOptions = {
+    pollMs?: number
+    turnPolls?: number
+    /** The run has only seconds of work: it goes ahead of long ones. */
+    short?: boolean
+}
+
+type Place = {
+    /** One look at the lock: the release function once this run has taken it. */
+    poll: () => (() => void) | undefined
+    /** Leave the line without the lock. */
+    leave: () => void
+}
+
+/** Join the line for the lock `dir`. */
+function joinLine(
     label: string,
-    dir = lockPath(),
-    { pollMs = POLL_MS, turnPolls = TURN_POLLS } = {},
-): () => void {
-    if (process.env[HELD_ENV]) return () => {}
+    dir: string,
+    { turnPolls = TURN_POLLS, short = false }: LineOptions,
+): Place {
     const started = Date.now()
+    const place = started - (short ? SHORT_HEAD_START_MS : 0)
     const waitFile = join(waitingPath(dir), String(process.pid))
     const unwait = () => rmSync(waitFile, { force: true })
     const queue = () => {
         mkdirSync(waitingPath(dir), { recursive: true })
         writeFileSync(
             waitFile,
-            `${label} pid=${process.pid} at=${started} ${process.cwd()}\n`,
+            `${label} pid=${process.pid} at=${place} ${process.cwd()}\n`,
         )
+    }
+    const leave = () => {
+        unwait()
+        process.off('exit', unwait)
     }
     process.on('exit', unwait)
     // Always written, over any file a dead run with this pid left.
     queue()
-    let acquiredAt = started
     let freePolls = 0
     let lastReport = 0
-    for (;;) {
+    const poll = () => {
         // Written again when a run that passed this one over, or a cleanup by hand, removed it.
         if (!existsSync(waitFile)) queue()
         const ahead = waitingRuns(dir).filter(
             w =>
-                w.at < started || (w.at === started && w.pid < process.pid),
+                w.at < place || (w.at === place && w.pid < process.pid),
         )
         const owner = readOwner(dir)
         // Counted in polls, not time: every waiter stops polling while the machine sleeps.
         freePolls = !existsSync(dir) || isStale(dir, owner) ? freePolls + 1 : 0
         if (freePolls > ahead.length * turnPolls && tryTake(dir)) {
             // First, so a run killed from here on leaves a lock that names a dead pid.
-            acquiredAt = Date.now()
+            const acquiredAt = Date.now()
             const time = new Date(acquiredAt).toTimeString().slice(0, 8)
             writeFileSync(
                 join(dir, 'owner'),
@@ -283,7 +304,8 @@ export function acquireTestLock(
             )
             for (const w of ahead)
                 rmSync(join(waitingPath(dir), String(w.pid)), { force: true })
-            break
+            leave()
+            return holdLock(label, dir, started, acquiredAt)
         }
         if (Date.now() - lastReport >= REPORT_MS) {
             const waited = Math.round((Date.now() - started) / 1000)
@@ -300,10 +322,18 @@ export function acquireTestLock(
             )
             lastReport = Date.now()
         }
-        sleep(pollMs)
+        return undefined
     }
-    unwait()
-    process.off('exit', unwait)
+    return { poll, leave }
+}
+
+/** Mark the lock this process has just taken as held. Returns its release function. */
+function holdLock(
+    label: string,
+    dir: string,
+    started: number,
+    acquiredAt: number,
+): () => void {
     process.env[HELD_ENV] = dir
     let released = false
     const release = () => {
@@ -315,7 +345,6 @@ export function acquireTestLock(
         const releasedAt = Date.now()
         appendHistory(dir, {
             label,
-            cwd: process.cwd(),
             acquiredAt,
             releasedAt,
             heldMs: releasedAt - acquiredAt,
@@ -329,4 +358,47 @@ export function acquireTestLock(
             process.exit(130)
         })
     return release
+}
+
+/**
+ * Take the lock, waiting while another live run holds it or is ahead in the line. Returns a release
+ * function. Re-entrant: inside a holder (BISMUTH_TEST_LOCK_HELD set) it returns a no-op. Sets
+ * BISMUTH_TEST_LOCK_HELD in this process so spawned children inherit it. Blocks the event loop.
+ */
+export function acquireTestLock(
+    label: string,
+    dir = lockPath(),
+    opts: LineOptions = {},
+): () => void {
+    if (process.env[HELD_ENV]) return () => {}
+    const line = joinLine(label, dir, opts)
+    for (;;) {
+        const release = line.poll()
+        if (release) return release
+        sleep(opts.pollMs ?? POLL_MS)
+    }
+}
+
+/**
+ * `acquireTestLock` that keeps the event loop running while it waits. Once `abort` resolves, the run
+ * leaves the line and the result is undefined.
+ */
+export async function waitForTestLock(
+    label: string,
+    dir = lockPath(),
+    { abort, ...opts }: LineOptions & { abort?: Promise<unknown> } = {},
+): Promise<(() => void) | undefined> {
+    if (process.env[HELD_ENV]) return () => {}
+    let aborted = false
+    void abort?.then(() => (aborted = true))
+    const line = joinLine(label, dir, opts)
+    for (;;) {
+        const release = line.poll()
+        if (release) return release
+        await Bun.sleep(opts.pollMs ?? POLL_MS)
+        if (aborted) {
+            line.leave()
+            return undefined
+        }
+    }
 }

@@ -18,7 +18,10 @@
 // on these exact files.
 //
 // The typecheck runs across every workspace (they import each other's source) at the same time as
-// the tests, and is skipped when no code file changed. A clean working tree records its pass, so the
+// the tests, and is skipped when no code file changed. Each workspace's tsc keeps its build info in
+// `.claude/tsc/<workspace>.tsbuildinfo` of the checkout, so a later run rechecks only the files that
+// changed since, in that workspace or in another one it imports. A run works on its own copy and
+// moves it into place when tsc exits, so two runs in one checkout never write the same file. A clean working tree records its pass, so the
 // next gate on the same tree, in any worktree, skips it.
 //
 //   bun run gate:tree                    # fast tier; base: the upstream, else HEAD~1
@@ -26,7 +29,15 @@
 //   bun run gate:tree --full             # every test, slow suites included (pre-push)
 //   bun run gate:tree --no-cache         # ignore and do not write pass records
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import {
     ensureTimings,
@@ -51,6 +62,7 @@ import {
     snapshotRepo,
     type Selection,
 } from './testGraph'
+import { alive as pidAlive } from './testLock'
 
 /** Every directory the typecheck runs `tsc` in: the workspaces, plus the root tooling folders
  *  (`scripts`, `bench`, `services`), which no workspace's tsconfig reaches. */
@@ -104,15 +116,40 @@ export function startTypecheck(env = sanitizeGitEnv(process.env)): {
     failed: Promise<void>
 } {
     const started = Date.now()
-    const procs = WORKSPACES.map(w => ({
-        w,
-        p: Bun.spawn(['bunx', 'tsc', '--noEmit'], {
-            cwd: w,
-            env: env as Record<string, string>,
-            stdout: 'pipe',
-            stderr: 'pipe',
-        }),
-    }))
+    const infoDir = join(process.cwd(), '.claude', 'tsc')
+    mkdirSync(infoDir, { recursive: true })
+    // Copies a run killed mid-typecheck left behind.
+    for (const f of readdirSync(infoDir)) {
+        const pid = Number(f.match(/\.tsbuildinfo\.(\d+)$/)?.[1])
+        if (pid && !pidAlive(pid)) rmSync(join(infoDir, f), { force: true })
+    }
+    const procs = WORKSPACES.map(w => {
+        const info = join(infoDir, `${w}.tsbuildinfo`)
+        const mine = `${info}.${process.pid}`
+        if (existsSync(info)) copyFileSync(info, mine)
+        const p = Bun.spawn(
+            ['bunx', 'tsc', '--noEmit', '--incremental', '--tsBuildInfoFile', mine],
+            {
+                cwd: w,
+                env: env as Record<string, string>,
+                stdout: 'pipe',
+                stderr: 'pipe',
+            },
+        )
+        void p.exited.then(() => {
+            try {
+                if (existsSync(mine)) renameSync(mine, info)
+            } catch {
+                rmSync(mine, { force: true })
+            }
+        })
+        // Read from the start: a tsc whose output fills the pipe would block and never exit.
+        const output = Promise.all([
+            new Response(p.stdout).text(),
+            new Response(p.stderr).text(),
+        ]).then(([out, err]) => out + err)
+        return { w, p, output }
+    })
     // When the last tsc exited, which is before `wait()` is called when the tests take longer.
     let finished = started
     for (const { p } of procs)
@@ -127,13 +164,9 @@ export function startTypecheck(env = sanitizeGitEnv(process.env)): {
         failed,
         wait: async () => {
             const results = await Promise.all(
-                procs.map(async ({ w, p }) => {
-                    const [out, err, code] = await Promise.all([
-                        new Response(p.stdout).text(),
-                        new Response(p.stderr).text(),
-                        p.exited,
-                    ])
-                    return { w, ok: code === 0, output: out + err }
+                procs.map(async ({ w, p, output }) => {
+                    const [text, code] = await Promise.all([output, p.exited])
+                    return { w, ok: code === 0, output: text }
                 }),
             )
             const failed = results.filter(r => !r.ok)
@@ -256,6 +289,7 @@ export async function runChecks(
     const tc = typecheck ? startTypecheck() : undefined
     const log: string[] = []
     let phasesRun = 0
+    let gotLock = false
     let testsFailed = false
     let failedOutput = ''
     const testsOk = await runPhases(plan.phases, {
@@ -264,6 +298,7 @@ export async function runChecks(
         quiet: true,
         env: sanitizeGitEnv(process.env),
         abort: tc?.failed,
+        onLock: () => (gotLock = true),
         onPhase: (p, r) => {
             phasesRun++
             testsFailed ||= !r.ok
@@ -284,7 +319,9 @@ export async function runChecks(
         if (!r.ok) {
             if (!testsOk && !testsFailed)
                 process.stdout.write(
-                    `${dim(`[${prefix}]`)} tests stopped at phase ${phasesRun + 1} of ${plan.phases.length}: the typecheck had failed\n`,
+                    !gotLock
+                        ? `${dim(`[${prefix}]`)} tests did not run: the typecheck failed while waiting for the test lock\n`
+                        : `${dim(`[${prefix}]`)} tests stopped at phase ${phasesRun + 1} of ${plan.phases.length}: the typecheck had failed\n`,
                 )
             log.unshift(`$ tsc --noEmit (per workspace)\n${r.output}`)
             failedOutput = r.output + '\n' + failedOutput

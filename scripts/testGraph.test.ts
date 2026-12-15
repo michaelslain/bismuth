@@ -227,6 +227,49 @@ describe('foldPath', () => {
     })
 })
 
+describe('git ls-files in a test', () => {
+    test('makes a test always-run unless it lists only a directory the test made in a temp dir', () => {
+        const always = (code: string) =>
+            alwaysTests(buildGraph(repo({ 'core/test/x.test.ts': code }))).has('core/test/x.test.ts')
+        expect(always("const root = repoRoot(import.meta.dir)\ngit(join(root, '.'), 'ls-files')")).toBe(true)
+        expect(always("const here = import.meta.dir\nconst vault = mkdtempSync(join(tmpdir(), 'v'))\ngit(join(vault, 'a'), 'ls-files')")).toBe(false)
+        expect(always("const v = mkdtempSync('v')\ngit(join(import.meta.dir, '..'), 'ls-files')")).toBe(true)
+        expect(always("const v = mkdtempSync(join(tmpdir(), 'v'))\nconst REPO = dirname(import.meta.dir)\ngit(join(REPO, 'x'), 'ls-files')")).toBe(true)
+        expect(always("const here = import.meta.dir\nfunction temp() { return mkdtempSync(join(tmpdir(), 'v')) }\nfunction work() {\n    const vault = temp()\n    return { vault }\n}\nconst { vault } = work()\ngit(join(vault, 'a'), 'ls-files')")).toBe(false)
+    })
+})
+
+describe('a docs page', () => {
+    const files = {
+        'docs/a.md': '',
+        'cli/src/docsCmd.ts':
+            "import { readdirSync } from 'node:fs'\nimport { join } from 'node:path'\nexport const pages = () => readdirSync(join(import.meta.dir, '../../docs'))",
+        'cli/src/index.ts': "import './docsCmd'",
+        'cli/test/notes.test.ts': "import '../src/index'",
+        'cli/test/docs.test.ts': "import '../src/index'\nconst r = run(['docs', 'read', 'a.md'])",
+        'cli/test/viaHelper.test.ts': "import './helper'",
+        'cli/test/helper.ts': "import '../src/index'\nexport const read = () => run(['docs'])",
+        'core/test/page.test.ts':
+            "import { readFileSync } from 'node:fs'\nimport { join } from 'node:path'\nreadFileSync(join(import.meta.dir, '../../docs/a.md'))",
+    }
+
+    test('selects the tests that read it or say docs, not every test of a source that can read docs', () => {
+        expect(pick(files, ['docs/a.md'])).toEqual([
+            'cli/test/docs.test.ts',
+            'cli/test/viaHelper.test.ts',
+            'core/test/page.test.ts',
+        ])
+    })
+
+    test('a change to the source that reads docs still selects every test reaching it', () => {
+        expect(pick(files, ['cli/src/docsCmd.ts'])).toEqual([
+            'cli/test/docs.test.ts',
+            'cli/test/notes.test.ts',
+            'cli/test/viaHelper.test.ts',
+        ])
+    })
+})
+
 describe('the real repo', () => {
     const g = buildGraph(snapshotRepo(join(import.meta.dir, '..')))
     const sel = (f: string) => {
@@ -238,6 +281,36 @@ describe('the real repo', () => {
         const s = sel('cli/src/commands/calendar.ts')
         expect(s).toContain('cli/test/cliCalendar.test.ts')
         expect(s).toContain('mcp/test/cli.test.ts')
+    })
+
+    test('a docs page selects the docs checks and not the CLI suites that never read docs', () => {
+        const s = sel('docs/README.md')
+        for (const t of [
+            'scripts/check-docs.test.ts',
+            'cli/test/docsMemoryCommands.test.ts',
+            'mcp/test/serverInstructions.test.ts',
+        ])
+            expect(s).toContain(t)
+        expect(s).not.toContain('cli/test/cliCalendar.test.ts')
+        expect(sel('docs/bases/authoring.md')).toContain('cli/test/guideCommands.test.ts')
+        expect(sel('docs/settings/tokens.md')).toContain('core/test/theme/tokensDoc.test.ts')
+    })
+
+    test('tests that start a child process on a file of their own folder are not always-run', () => {
+        const always = alwaysTests(g)
+        for (const t of [
+            'scripts/testHang.test.ts',
+            'scripts/testLock.test.ts',
+            'core/test/webClip/fetchPage.test.ts',
+            'core/test/agentBackends/confinement.test.ts',
+        ])
+            expect(always).not.toContain(t)
+        expect([...(g.deps.get('scripts/testHang.test.ts') ?? [])]).toContain(
+            'scripts/fastTests.ts',
+        )
+        expect(sel('core/src/webClip/fetchPage.ts')).toContain(
+            'core/test/webClip/fetchPage.test.ts',
+        )
     })
 
     test('the source-scanning guards run for any app source change', () => {

@@ -25,6 +25,12 @@
 //   - a test whose closure reads a repo location through a path that cannot be evaluated is an
 //     "always" test and runs on every selection.
 //
+// A docs page is data, not code: a source file that reads docs/ (the `bismuth docs` command) reads
+// it only when asked to. So a change under docs/ selects the tests that read or name the page
+// themselves, plus the tests reaching such a source file whose own code says "docs"
+// (see `readsDocs`). A test that exercises the docs through a source file without ever naming them
+// is not selected.
+//
 //   bun run scripts/testGraph.ts <changed path>...   # print the selection for these paths
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -316,6 +322,74 @@ export type ComputedReads = {
 
 const escapeRe = (s: string) => s.replace(/[$.*+?^()[\]{}|\\]/g, '\\$&')
 
+const TEMP_CALL = /(?<![\w$.])(mkdtemp\w*|tmpdir|tempDir)\s*\(/
+
+/** The text from `from` to the brace that closes the first `{` after it. */
+function braceBlock(code: string, from: number): string {
+    const open = code.indexOf('{', from)
+    if (open < 0) return ''
+    let depth = 0
+    for (let i = open; i < code.length; i++) {
+        if (code[i] === '{') depth++
+        else if (code[i] === '}' && --depth === 0) return code.slice(from, i + 1)
+    }
+    return code.slice(from)
+}
+
+/** Names in `code` that hold a temp directory: bound from a temp call (`mkdtemp…`, `tmpdir`,
+ *  `tempDir`), from a local function that makes one, or from another such name. */
+function tempNames(code: string): Set<string> {
+    const fns = new Map<string, string>()
+    for (const m of code.matchAll(
+        /(?:function\s+([\w$]+)\s*\(|(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>)/g,
+    ))
+        fns.set(m[1] ?? m[2], braceBlock(code, m.index! + m[0].length))
+    const bindings = [
+        ...code.matchAll(/(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*([^\n;]+)/g),
+    ].map(m => ({ names: m[1].match(/[\w$]+/g) ?? [], rhs: m[2] }))
+    const tempFns = new Set<string>()
+    const names = new Set<string>()
+    const uses = (text: string) =>
+        TEMP_CALL.test(text) ||
+        [...tempFns].some(f => new RegExp(`(?<![\\w$.])${escapeRe(f)}\\s*\\(`).test(text)) ||
+        [...names].some(n => new RegExp(`(?<![\\w$.])${escapeRe(n)}(?![\\w$])`).test(text))
+    for (let grew = true; grew; ) {
+        grew = false
+        for (const [f, body] of fns)
+            if (!tempFns.has(f) && uses(body)) grew = !!tempFns.add(f)
+        for (const b of bindings)
+            if (uses(b.rhs))
+                for (const n of b.names)
+                    if (!names.has(n) && !tempFns.has(n)) grew = !!names.add(n)
+    }
+    return names
+}
+
+/** Does every `ls-files` in `code` run in a temp directory the code made, as a test listing a
+ *  vault it built there? `mentions` says whether an expression names a repo location. */
+function listsOnlyTempDirs(
+    code: string,
+    mentions: (expr: string) => boolean,
+): boolean {
+    if (!TEMP_CALL.test(code)) return false
+    const temp = tempNames(code)
+    const isTemp = (x: string) => {
+        const head = x.match(/^(?:(?:path\.)?(?:join|resolve)\(\s*)?([\w$]+)/)?.[1]
+        return !!head && temp.has(head) && !mentions(x)
+    }
+    const total = code.match(/\bls-files\b/g)?.length ?? 0
+    const proven = callArguments(code, /(?<![\w$.])[A-Za-z_$][\w$]*\(/g).filter(
+        args => {
+            const parts = splitArgs(args)
+            return (
+                parts.some(p => stringValue(p) === 'ls-files') &&
+                parts.some(isTemp)
+            )
+        },
+    ).length
+    return total > 0 && proven === total
+}
+
 /** What a file reads or names through paths built from a repo location. */
 export function computedReads(
     code: string,
@@ -327,13 +401,26 @@ export function computedReads(
     const names = foldedNames(code, file, inherited)
     const files = new Set<string>()
     const readDirs = new Set<string>()
-    let unresolved = /\bls-files\b/.test(code)
-    if (unresolved) readDirs.add('')
     const mentions = (s: string) =>
         LOCATION.test(s) ||
         [...names.keys()].some(n =>
             new RegExp(`(?<![\\w$.])${escapeRe(n)}(?![\\w$])`).test(s),
         )
+    let unresolved =
+        /\bls-files\b/.test(code) &&
+        !listsOnlyTempDirs(code, mentions)
+    if (unresolved) readDirs.add('')
+    /** `args` without each `JSON.stringify(<an existing file>)`: a path written into a child
+     *  process's script. The file it folds to is already an edge. */
+    const withoutKnownFiles = (args: string) => {
+        let out = args
+        for (const inner of callArguments(args, /\bJSON\.stringify\(/g)) {
+            const f = foldPath(inner, file, names)
+            if (f && !f.under && paths.has(f.path))
+                out = out.replace(`JSON.stringify(${inner})`, '')
+        }
+        return out
+    }
     // Every join/resolve/URL/template anywhere: an existing file it folds to is an edge.
     const exprs = [
         ...callArguments(
@@ -381,7 +468,7 @@ export function computedReads(
             if (!f.under && paths.has(f.path)) files.add(f.path)
             else if (f.path === '' || dirs.has(f.path)) readDirs.add(f.path)
         }
-        if (!folded && mentions(args)) unresolved = true
+        if (!folded && mentions(withoutKnownFiles(args))) unresolved = true
     }
     return { files: [...files], dirs: [...readDirs], unresolved }
 }
@@ -578,6 +665,21 @@ export function alwaysTests(graph: Graph): Set<string> {
     return new Set(graph.tests.filter(t => readers.has(t)))
 }
 
+const DOCS = 'docs/'
+
+/** Files beside the tests (a `test/` folder's helpers) that a test loads, and the test itself. */
+const isTestSide = (f: string) => isTestFile(f) || /(^|\/)test\//.test(f)
+
+/** Does a test, or a test helper it loads, say "docs" anywhere in its code? */
+function readsDocs(test: string, graph: Graph): boolean {
+    const seen = new Set([test])
+    for (const f of seen) {
+        if (/docs/i.test(graph.code.get(f) ?? '')) return true
+        for (const d of graph.deps.get(f) ?? []) if (isTestSide(d)) seen.add(d)
+    }
+    return false
+}
+
 /** Files that read `f` through a directory: `readdirSync(SRC)` reads every file under SRC. */
 function dirReaders(f: string, graph: Graph): string[] {
     const out: string[] = []
@@ -610,8 +712,16 @@ export function selectTests(
     const reasons: string[] = []
     for (const f of changed) {
         const readers = dirReaders(f, graph)
+        const direct = closure([f], graph.rdeps)
         closure([f, ...readers], graph.rdeps).forEach(t => {
-            if (isTestFile(t)) picked.add(t)
+            if (!isTestFile(t)) return
+            if (
+                !f.startsWith(DOCS) ||
+                direct.has(t) ||
+                readers.includes(t) ||
+                readsDocs(t, graph)
+            )
+                picked.add(t)
         })
         if (graph.rdeps.has(f) || readers.length || isTestFile(f)) continue
         const top = f.includes('/') ? f.split('/')[0] : f
