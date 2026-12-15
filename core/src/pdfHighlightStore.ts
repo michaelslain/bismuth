@@ -4,6 +4,7 @@
 import { AppError } from './error'
 import type { FileAccess } from './fileAccess'
 import { inkSidecarFor } from './fileKinds'
+import { pagesFingerprint } from './pdfFingerprint'
 import { fitImage, pageBoxFor } from './drawing/pageInk'
 import { arrangedIn, parseDoc, serializeDoc } from './drawing/model'
 import type { Highlight, HighlightRect } from './drawing/model'
@@ -175,19 +176,24 @@ async function applyAndWrite(
 /** One read-modify-write of the PDF: removes match by geometry id against the file as it is now,
  *  adds that already exist are skipped, every other object is kept. With `arranged` (the mark of the sidecar
  *  the edits were made beside, null for none) they are refused once the pages were rearranged, since they
- *  name pages by number. */
+ *  name pages by number. With `pages` (the `pagesFingerprint` of the PDF the edits were drawn on) they are
+ *  refused once the PDF holds other pages, such as pages another program put in another order, which
+ *  leaves no mark in the sidecar. */
 export async function editPdfHighlights(
     io: HighlightIO,
     pdf: string,
     edits: PdfHighlightEdits,
     deps?: PdfHighlightDeps,
     arranged?: string | null,
+    pages?: string,
 ): Promise<{ ok: true; rewrote: boolean }> {
     assertPdfPath(pdf)
     const bytes = await io.readBinary(pdf)
     if (!bytes) throw new AppError('ENOENT', `not found: ${pdf}`, 404)
     if (!edits.add.length && !edits.remove.length) return { ok: true, rewrote: false }
     if (arranged !== undefined && arranged !== arrangedIn(await io.readText(inkSidecarFor(pdf)).catch(() => null)))
+        throw new AppError('PDF_CHANGED', `the pages of ${pdf} were rearranged, so these highlights were not saved`, 409)
+    if (pages !== undefined && pages !== (await pagesFingerprint(bytes, pdf)))
         throw new AppError('PDF_CHANGED', `the pages of ${pdf} were rearranged, so these highlights were not saved`, 409)
     const d = await resolveDeps(deps)
     const r = await applyAndWrite(io, pdf, bytes, edits, d)

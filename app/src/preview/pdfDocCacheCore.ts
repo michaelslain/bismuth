@@ -33,9 +33,11 @@ export type PdfDocCache<D> = {
     /** The extent of a change is unknown (a path-less server event, e.g. the stream's connect
      *  snapshot): ask `isFresh` about every live entry and drop only those answering false. A
      *  throwing check keeps its entry (offline is not a change). An entry replaced while its check
-     *  was in flight is left alone. */
+     *  was in flight is left alone. `dropped` hears each key dropped, so a document already open on
+     *  that file (whose range reads would now fetch another file's bytes) can be let go too. */
     revalidateAll: (
         isFresh: (key: string, value: CachedPdf<D>) => Promise<boolean>,
+        dropped?: (key: string) => void,
     ) => Promise<void>
     rename: (from: string, to: string) => void
     /** Deleted: same as invalidate. */
@@ -120,7 +122,7 @@ export function createPdfDocCache<D>(opts: { max: number }): PdfDocCache<D> {
         invalidateAll() {
             for (const key of [...entries.keys()]) evictKey(key)
         },
-        async revalidateAll(isFresh) {
+        async revalidateAll(isFresh, dropped) {
             await Promise.all(
                 [...entries].map(async ([key, entry]) => {
                     let fresh = true
@@ -129,7 +131,9 @@ export function createPdfDocCache<D>(opts: { max: number }): PdfDocCache<D> {
                     } catch {
                         return
                     }
-                    if (!fresh && entries.get(key) === entry) evictKey(key)
+                    if (fresh || entries.get(key) !== entry) return
+                    evictKey(key)
+                    dropped?.(key)
                 }),
             )
         },

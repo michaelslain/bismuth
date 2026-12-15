@@ -194,6 +194,22 @@ describe('revalidateAll', () => {
         release()
         expect(a.destroy).toHaveBeenCalledTimes(1)
     })
+
+    test('those holding a changed doc open hear of it, and only of the ones dropped', async () => {
+        const cache = createPdfDocCache<Record<string, never>>({ max: 3 })
+        cache.put('same.pdf', fakeDoc())
+        cache.put('changed.pdf', fakeDoc())
+        cache.put('raced.pdf', fakeDoc())()
+        const heard: string[] = []
+        await cache.revalidateAll(
+            async key => {
+                if (key === 'raced.pdf') cache.put('raced.pdf', fakeDoc())()
+                return key === 'same.pdf'
+            },
+            key => heard.push(key),
+        )
+        expect(heard).toEqual(['changed.pdf'])
+    })
 })
 
 describe('createSelfWriteGate', () => {

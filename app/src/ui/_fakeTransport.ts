@@ -1017,14 +1017,19 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 return { id: 'fb_story' } as unknown as T
             }
             if (pathname === '/pdf/highlights') {
-                const { path: p, edits } = body as {
+                const { path: p, edits, arranged, pages } = body as {
                     path: string
                     edits: PdfHighlightEdits
+                    arranged?: string | null
+                    pages?: string
                 }
                 return (await editPdfHighlights(
                     highlightIO,
                     p,
                     edits,
+                    undefined,
+                    arranged,
+                    pages,
                 )) as unknown as T
             }
             if (pathname === '/pdf/highlights/migrate') {

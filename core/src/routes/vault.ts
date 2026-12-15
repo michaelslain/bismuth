@@ -882,13 +882,14 @@ export function vaultMutatingRoutes(
         // Bismuth cannot rewrite answers 409 PDF_NOT_WRITABLE and nothing is written.
         'POST /pdf/highlights': mutatingHandler(
             async req => {
-                const { path, edits, arranged } = (await req.json()) as {
+                const { path, edits, arranged, pages } = (await req.json()) as {
                     path: string
                     arranged?: string | null
+                    pages?: string
                     edits: PdfHighlightEdits
                 }
                 const io = highlightIOFor(await getFileAccess(), cfg.vault)
-                return Response.json(await besidePages(await getFileAccess(), cfg.vault, path, () => editPdfHighlights(io, path, edits, undefined, arranged)))
+                return Response.json(await besidePages(await getFileAccess(), cfg.vault, path, () => editPdfHighlights(io, path, edits, undefined, arranged, pages)))
             },
             b => b.path,
         ),

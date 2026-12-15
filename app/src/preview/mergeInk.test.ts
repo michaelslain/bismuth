@@ -23,8 +23,27 @@ describe('mergeInk', () => {
         expect(read(mergeInk('', ink([[10]]), ink([[]], { dark: true })))).toEqual([[10]])
     })
 
-    test('a page drawn on in both is the one being saved', () => {
-        expect(read(mergeInk(ink([[1], [2]]), ink([[1, 10], [2]]), ink([[1, 20], [2]])))).toEqual([[1, 10], [2]])
+    test('a page drawn on in both keeps both windows\' strokes', () => {
+        expect(read(mergeInk(ink([[1], [2]]), ink([[1, 10], [2]]), ink([[1, 20], [2]])))).toEqual([[1, 20, 10], [2]])
+        // the base unreadable as a page (a read that failed in between): nothing on the page is dropped
+        expect(read(mergeInk(ink([[1]]), ink([[1, 10, 11]]), ink([[1, 20]])))).toEqual([[1, 20, 10, 11]])
+    })
+
+    test('a stroke erased in one window is gone, and one erased in both is not taken twice', () => {
+        expect(read(mergeInk(ink([[1, 2, 3]]), ink([[1, 3]]), ink([[1, 2, 3, 20]])))).toEqual([[1, 3, 20]])
+        expect(read(mergeInk(ink([[1, 2, 3]]), ink([[1, 3, 10]]), ink([[1, 3]])))).toEqual([[1, 3, 10]])
+        // two equal strokes, one erased: the other stays
+        expect(read(mergeInk(ink([[2, 2]]), ink([[2]]), ink([[2, 2, 5]])))).toEqual([[2, 5]])
+    })
+
+    test('highlights in a sealed pdf\'s sidecar merge by id', () => {
+        const hl = (id: string, c = 'hl') => ({ id, c, rects: [{ x: 1, y: 1, w: 1, h: 1 }] })
+        const page = (...hs: ReturnType<typeof hl>[]) => serializeDoc({ ...emptyDoc(), pages: [{ strokes: [], highlights: hs }] })
+        const ids = (t: string | null) => parseDoc(t!).pages[0]!.highlights?.map(h => `${h.id}${h.c}`)
+        expect(ids(mergeInk(page(hl('a')), page(hl('a'), hl('b')), page(hl('a'), hl('c'))))).toEqual(['ahl', 'chl', 'bhl'])
+        // recoloured here and removed there: the recoloured one stays, so nothing is lost
+        expect(ids(mergeInk(page(hl('a'), hl('b')), page(hl('a', '#f00'), hl('b')), page(hl('b'))))).toEqual(['bhl', 'a#f00'])
+        expect(ids(mergeInk(page(hl('a'), hl('b')), page(hl('b')), page(hl('a'), hl('b'))))).toEqual(['bhl'])
     })
 
     test('ink made for another order of the pages is refused', () => {

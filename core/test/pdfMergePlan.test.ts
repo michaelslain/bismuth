@@ -112,6 +112,18 @@ describe('planMerge', () => {
         expect(forms('A C F:xy F I F K M', 'A C F I F:pq K M')).toEqual(['=0', '=1', '~2', '=3', '=4', '5>4', '=6', '=7'])
     })
 
+    test('a filled-in sheet never stands in for one filled in differently, though no blank one is there', () => {
+        // the sheet written on with xy was left out of the newer version, and one written on with pq added
+        expect(forms('A F:xy F:ab B', 'A F:ab F:pq B')).toEqual(['=0', '~1', '=2', '+2', '=3'])
+        // the sheets moved: each still goes to the one holding its own writing
+        expect(forms('A F:xy F:ab B', 'A F:abc F:xyz B')).toEqual(['=0', '2>1', '1>2', '=3'])
+        // B' differs from the second B by almost nothing added, and is as like it as the first: it updates the first
+        const e = evidence(['A', "B'", 'C'], ['A', 'B', 'B', 'C'])
+        const added = e.added
+        e.added = (i, j) => (i === 1 && j === 1 ? 0.01 : added(i, j))
+        expect(show(planMerge(e))).toEqual(['=0', '=1', '+2', '=2'])
+    })
+
     test('a filled-in sheet stays a neighbour the blank ones are told apart by', () => {
         expect(plan("A F G' F Q G B", "A G' F G B")).toEqual(['=0', '~1', '=2', '=3', '~4', '=5', '=6'])
     })

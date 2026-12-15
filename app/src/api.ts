@@ -992,11 +992,14 @@ export const api = {
     // the file; a PDF Bismuth cannot rewrite rejects (409 PDF_NOT_WRITABLE).
     // `arranged` is the mark of the sidecar they were made beside: rearranged since, they are refused
     // (409 PDF_CHANGED).
-    editPdfHighlights: (path: string, edits: PdfHighlightEdits, arranged: string | null) =>
+    /** With `pages` (the pdf's `pdfPageInfo().of` as the edits were drawn on it), a pdf whose pages changed
+     *  since is refused with `PDF_CHANGED` and nothing is written. */
+    editPdfHighlights: (path: string, edits: PdfHighlightEdits, arranged: string | null, pages?: string) =>
         postJson<{ ok: true; rewrote?: boolean }>('/pdf/highlights', {
             path,
             edits,
             arranged,
+            ...(pages ? { pages } : {}),
         }),
     // The PDF's highlights as the server's light reader sees them; no pdf.js text extraction.
     pdfHighlights: (path: string) =>

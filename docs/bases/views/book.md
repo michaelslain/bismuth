@@ -270,7 +270,7 @@ Bookmarks are stored where the PDF preview keeps them, in the page file's `<file
 
 In `pages` mode, the `highlight` button in the view bar arms the highlighter. While it is armed, dragging over a page draws a translucent box in the current colour and releasing saves it, and clicking a box removes it. The button disarms after each box. Without arming, the pointer turns into an X over a box and the box deepens with a short fade: click to remove it, and press `undo` on the toast to put it back. A drag that starts on a box still turns the page. Right-click it for the colour menu, the same colours and the same current colour as the PDF preview; the button's icon is drawn in that colour.
 
-A box is stored where the PDF preview stores highlights for that file: inside a PDF as a standard highlight annotation, in the sidecar for an image or for a PDF that cannot be rewritten. Boxes made in the preview show in the book. On a Mac the transcript lines under a new box also gain `==marks==` in the page's companion note; elsewhere only the box saves.
+A box is stored where the PDF preview stores highlights for that file: inside a PDF as a standard highlight annotation, in the sidecar for an image or for a PDF that cannot be rewritten. Boxes made in the preview show in the book, and so do boxes another program or window adds to or removes from the PDF while the book is open. On a Mac the transcript lines under a new box also gain `==marks==` in the page's companion note; elsewhere only the box saves.
 
 Mod+Z and Mod+Shift+Z (the `ink-undo` and `ink-redo` keybindings) undo and redo bookmark and box edits for the pages on screen, last edit first. Inside a transcript section they undo and redo the typing instead.
 
@@ -287,7 +287,7 @@ Mod+Z and Mod+Shift+Z (the `ink-undo` and `ink-redo` keybindings) undo and redo 
 
 `bookPageRefs` in `core/src/bases/bookPages.ts` reads each row's page column with `resolveProperty` and keeps the rows whose value is an image or PDF path (`isImagePath`, `isPdfPath`), falling back to `binaryForCompanion` on the row's own path. `expandLeaves` turns those refs into one leaf per image and per PDF page, given each PDF's page count. `spreadFor` maps a leaf to the pair shown with it, and `stepSpread` returns the first leaf of the next or previous spread. All four are pure, so the app and the server share them.
 
-When a PDF in the book is rewritten (`onPdfReplaced`), `recheckPages` in `BookView` compares the fingerprint of its pages with the one last read and reads the pictures, page count, text and highlights again when they differ. Edits made while it asks are held, then applied to the same pages or dropped with a message.
+When a PDF in the book is rewritten (`onPdfReplaced`), `recheckPages` in `BookView` compares the fingerprint of its pages with the one last read and reads the pictures, page count and text again when they differ; it reads the highlights again either way, since a PDF with the same pages may hold other highlights. Edits made while it asks are held, then applied to the same pages or dropped with a message.
 
 `normalizeView` in `core/src/bases/parse.ts` reads `page`, `bookLayout`, `bookMode` and `bookFlow`; `BASE_VIEW_KINDS` in `app/src/baseViews.ts` lists the kind in the New Base menu, and `baseTemplate('book')` writes no `source:`.
 

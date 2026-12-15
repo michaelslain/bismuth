@@ -64,12 +64,13 @@ import type {
 import { pushFailureToast } from '../ui/ToastHost'
 import { registerSidecarFlush } from '../editorRegistry'
 import { onServerChange } from '../serverVersion'
-import { mergeInk } from './mergeInk'
+import { mergeDoc, mergeInk } from './mergeInk'
 import { cancelSelfWrite, expectSelfWrite, pdfReplaced } from './pdfDocCache'
 import {
     applyEditsToPages,
     diffHighlights,
     isEmptyEdits,
+    sameHighlight,
 } from './highlightSaveDiff'
 import type { AnnotationLoadState, AnnotationStore } from './annotationTypes'
 
@@ -91,6 +92,24 @@ const isPdfPath = (p: string) => /\.pdf$/i.test(p)
 /** The doc's highlights per page (index = page), the shape the diff works on. */
 const highlightsOf = (d: DrawingDoc): Highlight[][] =>
     d.pages.map(p => p.highlights ?? [])
+
+/** Whether two sets of highlights (index = page) hold the same highlights, a page past either end none.
+ *  By place and colour, not id: a highlight saved here is reported by the PDF under the id the PDF gives it. */
+function sameSets(a: Highlight[][], b: Highlight[][]): boolean {
+    for (let p = 0; p < Math.max(a.length, b.length); p++) {
+        const left = [...(b[p] ?? [])]
+        if ((a[p] ?? []).length !== left.length) return false
+        for (const h of a[p] ?? []) {
+            const k = left.findIndex(o => sameHighlight(h, o))
+            if (k < 0) return false
+            left.splice(k, 1)
+        }
+    }
+    return true
+}
+
+/** `d` written and read back, so equal marks compare equal however they were made. */
+const normalized = (d: DrawingDoc): DrawingDoc => parseDoc(serializeDoc(d))
 
 /** `d` without any highlight — what a PDF's sidecar holds. */
 function stripHighlights(d: DrawingDoc): DrawingDoc {
@@ -275,6 +294,9 @@ export default function createAnnotationStore(
     // Bumped to open the sidecar again, with the highlights of the rearranged PDF that asked for it.
     const [reloads, setReloads] = createSignal(0)
     let reported: { path: string; pages: Highlight[][] } | null = null
+    // The pages of the PDF whose highlights were reported last, as `pdfPageInfo` names them: a highlight save
+    // carries it, so one drawn just before another program rearranged the pages is refused, not misplaced.
+    let pagesOf: { binary: string; of: Promise<string | undefined> } | null = null
 
     const setMode = (sess: Session, mode: 'pdf' | 'sidecar') => {
         sess.mode = mode
@@ -325,13 +347,21 @@ export default function createAnnotationStore(
         return true
     }
 
-    /** Show what another window or program put in the sidecar. Edits here come first: their save merges, and
-     *  this runs again after it. A file that cannot be read, or is gone, leaves the view as it is. */
+    /** The part of `d` the sidecar holds: without the highlights that live in the PDF. */
+    const inkOf = (sess: Session, d: DrawingDoc): DrawingDoc =>
+        sess.mode === 'pdf' ? stripHighlights(d) : sess.pdfOnly ? withoutHighlightIds(d, sess.pdfOnly) : d
+    /** `ink` from the sidecar with the highlights `from` shows that live in the PDF. */
+    const dress = (sess: Session, ink: DrawingDoc, from: DrawingDoc): DrawingDoc =>
+        sess.mode === 'pdf' ? withPdfHighlights(ink, highlightsOf(from)) : sess.pdfOnly ? withForeignHighlights(ink, sess.pdfOnly) : ink
+
+    /** Show what another window or program put in the sidecar as soon as it is there, with this store's
+     *  edits not saved yet on top: on a page both drew on, both windows' strokes. Undo and redo keep
+     *  working and never take the other window's ink away. While a save runs it waits: the save merges,
+     *  and this runs again after it. A file that cannot be read, or is gone, leaves the view as it is. */
     const catchUp = async (): Promise<void> => {
         const sess = session
-        const idle = () =>
-            sess === session && !sess.stale && !dirty && saving === 0 && untrack(loadState) === 'ready'
-        while (behind && idle()) {
+        const ready = () => sess === session && !sess.stale && saving === 0 && untrack(loadState) === 'ready'
+        while (behind && ready()) {
             behind = false
             const seen = saves
             const read = ++reads
@@ -341,13 +371,15 @@ export default function createAnnotationStore(
                 behind = true
                 return
             }
-            if (!idle() || seen !== saves) behind = true
+            if (!ready() || seen !== saves) behind = true
             else sess.onDisk = text
         }
-        if (!idle() || sess.base === sess.onDisk || !sess.onDisk.trim()) return
+        if (!ready() || sess.base === sess.onDisk || !sess.onDisk.trim()) return
         let theirs: DrawingDoc
+        let was: DrawingDoc
         try {
             theirs = parseDoc(sess.onDisk)
+            was = sess.base.trim() ? parseDoc(sess.base) : freshDoc()
         } catch {
             return
         }
@@ -357,12 +389,15 @@ export default function createAnnotationStore(
             // highlights in the sidecar are moved into the PDF when it is opened, not here
             if (theirs.pages.some(p => p.highlights?.length)) return
             sess.sidecarKey = serializeDoc(stripHighlights(theirs))
-            if (cur) theirs = withPdfHighlights(theirs, highlightsOf(cur))
-        } else if (sess.pdfOnly) theirs = withForeignHighlights(theirs, sess.pdfOnly)
+        }
+        // what the other writer changed since this store last agreed with the file, put on what this store
+        // shows and on every state its undo and redo go back to
+        const [w, t] = [normalized(was), normalized(theirs)]
+        const rebase = (d: DrawingDoc) => dress(sess, mergeDoc(w, normalized(inkOf(sess, d)), t), d)
         sess.base = sess.onDisk
-        // an undo would take the other window's ink away
-        resetHistory()
-        setDoc(theirs)
+        undoStack = undoStack.map(rebase)
+        redoStack = redoStack.map(rebase)
+        setDoc(rebase(cur ?? freshDoc()))
     }
 
     const saveSidecar = (sess: Session, d: DrawingDoc): Promise<void> =>
@@ -425,8 +460,10 @@ export default function createAnnotationStore(
         if (!isEmptyEdits(edits)) {
             try {
                 const sent = await withPdfIds(sess, edits)
+                const of = pagesOf?.binary === sess.binary ? await pagesOf.of : undefined
+                // armed only now, so a change another program makes while the fingerprint is read is not taken for this save's echo
                 expectSelfWrite(sess.binary)
-                const res = await api.editPdfHighlights(sess.binary, sent, d.arranged ?? null)
+                const res = await api.editPdfHighlights(sess.binary, sent, d.arranged ?? null, of)
                 if (res.rewrote) pdfReplaced(sess.binary, true)
                 failStreak = false
                 retryDelay = SAVE_DELAY
@@ -568,7 +605,15 @@ export default function createAnnotationStore(
         return merged
     }
 
+    /** Read the pages of the PDF as now shown, for the next highlight saves to carry. Never while edits drawn on
+     *  the pages shown before are unsaved: their save must carry the pages they were drawn on. */
+    const readPagesOf = () => {
+        const bin = untrack(binary)
+        if (!isPdfPath(bin)) return void (pagesOf = null)
+        pagesOf = { binary: bin, of: api.pdfPageInfo(bin).then(r => r.of, () => undefined) }
+    }
     const setPdfHighlights = (pages: Highlight[][]) => {
+        if (!dirty && saving === 0) readPagesOf()
         const state = untrack(loadState)
         // A cached document reports before the sidecar has loaded: keep it for the end of the load.
         if (state !== 'ready') {
@@ -589,19 +634,39 @@ export default function createAnnotationStore(
         const sess = session
         pages = takeMigrated(session, pages)
         if (!dirty && saving === 0) {
+            // the set already shown (a file read again with nothing changed): the undo history stays
+            if (sameSets(pages.map(p => p.map(inMemoryColor)), session.saved)) return void setHighlightsSettled(true)
             applyPdfHighlights(pages)
             setHighlightsSettled(true)
             return
         }
-        // Unsaved edits: save them first, then show the PDF's set with those edits on top of it
-        // (the PDF now holds both, and the reload their save causes is not announced).
-        const cur = untrack(doc)
-        const mine = cur ? diffHighlights(session.saved, highlightsOf(cur)) : null
+        // Unsaved edits: save them first, then show the PDF's set with what that save put in it (the PDF now
+        // holds both, and the reload the save causes is not announced). What is still unsaved is worked out
+        // after the save: an edit whose save failed, or one made while it ran, stays on top and is sent again.
+        const before = sess.saved
         void flush().then(() => {
             // refused: the PDF is loaded again, and that report is the one to show
-            if (token !== loadToken || sess.stale) return
-            applyPdfHighlights(mine ? applyEditsToPages(pages, mine) : pages)
+            if (token !== loadToken || sess.stale || sess !== session) return
+            if (sess.mode === 'sidecar') {
+                applyForeignHighlights(pages)
+                setHighlightsSettled(true)
+                return
+            }
+            const shown = applyEditsToPages(pages, diffHighlights(before, sess.saved))
+            const cur = untrack(doc)
+            const unsaved = cur ? diffHighlights(sess.saved, highlightsOf(cur)) : null
+            // a highlight made here and saved is known in the PDF's set by the id the PDF gave it, unless the set
+            // shown holds it by its own id (the report was read before the save)
+            const shownIds = new Set(shown.flat().map(h => h.id))
+            if (unsaved) unsaved.remove = unsaved.remove.map(r => (shownIds.has(r.id) ? r : { ...r, id: sess.fileIds.get(r.id) ?? r.id }))
+            applyPdfHighlights(shown)
             setHighlightsSettled(true)
+            // the pages shown are now the PDF's, unless edits drawn on the earlier ones are still to send
+            if (!unsaved || isEmptyEdits(unsaved)) return void readPagesOf()
+            const now = untrack(doc) ?? freshDoc()
+            setDoc(withPdfHighlights(now, applyEditsToPages(highlightsOf(now), unsaved)))
+            dirty = true
+            scheduleSave()
         })
     }
 
@@ -752,6 +817,7 @@ export default function createAnnotationStore(
                         if (pendingPdf) {
                             applyPdfHighlights(takeMigrated(sess, pendingPdf))
                             setHighlightsSettled(true)
+                            readPagesOf()
                         }
                         pendingPdf = null
                     } else {
@@ -765,6 +831,7 @@ export default function createAnnotationStore(
                 } else if (pendingPdf) {
                     applyPdfHighlights(pendingPdf)
                     setHighlightsSettled(true)
+                    readPagesOf()
                     pendingPdf = null
                 }
                 setLoadState('ready')
@@ -804,6 +871,8 @@ export default function createAnnotationStore(
         edit,
         undo,
         redo,
+        canUndo: () => undoStack.length > 0,
+        canRedo: () => redoStack.length > 0,
         resetHistory,
         flush,
         unsaved: () => dirty,

@@ -22,6 +22,7 @@ import { expect, waitFor } from 'storybook/test'
 import { flushSidecarsAtOrUnder } from '../editorRegistry'
 import createAnnotationStore from './createAnnotationStore'
 import { api, setTransport } from '../api'
+import { start as startServerEvents } from '../serverVersion'
 import { fakeTransport } from '../ui/_fakeTransport'
 import { emptyDoc, parseDoc, serializeDoc } from '../../../core/src/drawing/model'
 import type { AnnotationStore } from './annotationTypes'
@@ -358,5 +359,69 @@ export const PdfInkChangedElsewhere: Story = {
         draw(1, 15)
         await store().flush()
         expect(await onDisk()).toEqual([[2, 20], [1, 10, 15]])
+    },
+}
+
+const LIVE_SIDECAR = 'assets/live.png.draw'
+let liveStore: AnnotationStore | undefined
+let liveEvents: { onmessage?: (e: { data: string }) => void; close: () => void } = { close: () => {} }
+let stopLiveEvents: (() => void) | undefined
+
+function LiveHost() {
+    const store = createAnnotationStore(() => LIVE_SIDECAR, () => 'assets/live.png')
+    liveStore = store
+    return <div data-testid="annotation-store-host">loadState: {store.loadState()}</div>
+}
+
+/** Two windows draw on the same file at once. Each shows the other's strokes as they land, the page drawn
+ *  on in both keeps both windows' strokes, and undo takes back only this window's stroke. */
+export const TwoWindowsDrawAtOnce: Story = {
+    render: () => {
+        liveStore = undefined
+        stopLiveEvents?.()
+        liveEvents = { close: () => {} }
+        setTransport(fakeTransport({ files: { [LIVE_SIDECAR]: inkOf([[1], [2]]) } }))
+        stopLiveEvents = startServerEvents({
+            eventSourceFactory: () => liveEvents as unknown as EventSource,
+            fetchVersion: async () => ({ version: 0 }),
+            setIntervalFn: () => 0 as never,
+            clearIntervalFn: () => {},
+        })
+        return <LiveHost />
+    },
+    play: async () => {
+        let version = 1000
+        const store = () => liveStore!
+        const otherWindowWrites = async (pages: number[][]) => {
+            await api.write(LIVE_SIDECAR, inkOf(pages))
+            liveEvents.onmessage?.({ data: JSON.stringify({ version: ++version, paths: [LIVE_SIDECAR] }) })
+        }
+        const onDisk = async () => strokesOf(parseDoc(await api.read(LIVE_SIDECAR)).pages)
+        const draw = (page: number, n: number) =>
+            store().edit(d => ({
+                ...d,
+                pages: d.pages.map((p, i) => (i === page ? { ...p, strokes: [...p.strokes, pen(n)] } : p)),
+            }))
+        const held = () => strokesOf(store().doc()?.pages as never)
+        await waitFor(() => expect(liveStore?.loadState()).toBe('ready'), { timeout: 5000 })
+
+        // a stroke here, not yet saved, while the other window saves one on another page
+        draw(0, 10)
+        await otherWindowWrites([[1], [2, 20]])
+        await waitFor(() => expect(held()).toEqual([[1, 10], [2, 20]]))
+        store().undo()
+        expect(held()).toEqual([[1], [2, 20]])
+        store().redo()
+        await store().flush()
+        expect(await onDisk()).toEqual([[1, 10], [2, 20]])
+
+        // both draw on the same page
+        draw(0, 12)
+        await otherWindowWrites([[1, 10, 11], [2, 20]])
+        await waitFor(() => expect(held()).toEqual([[1, 10, 11, 12], [2, 20]]))
+        await store().flush()
+        expect(await onDisk()).toEqual([[1, 10, 11, 12], [2, 20]])
+        await waitFor(() => expect(held()).toEqual([[1, 10, 11, 12], [2, 20]]))
+        stopLiveEvents?.()
     },
 }

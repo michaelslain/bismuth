@@ -9,6 +9,8 @@ import {
     type PdfHighlightEdits,
 } from '../src/pdfHighlightStore'
 import { AppError } from '../src/error'
+import { PDFDocument } from 'pdf-lib'
+import { pagesFingerprint } from '../src/pdfFingerprint'
 import { fitImage } from '../src/drawing/pageInk'
 import {
     emptyDoc,
@@ -68,6 +70,24 @@ function fakeDeps(over: Partial<PdfHighlightDeps> = {}) {
 }
 
 describe('editPdfHighlights', () => {
+    test('edits drawn on other pages than the file holds now are refused, and nothing is written', async () => {
+        const pdf = async (...sizes: [number, number][]) => {
+            const d = await PDFDocument.create()
+            for (const size of sizes) d.addPage(size)
+            return d.save()
+        }
+        const drawnOn = await pdf([100, 200], [300, 400])
+        const now = await pdf([300, 400], [100, 200])
+        const { io, writes } = memIO({ 'a.pdf': now })
+        const edits = { add: [{ page: 0, highlight: hl('x') }], remove: [] }
+        const e = await editPdfHighlights(io, 'a.pdf', edits, fakeDeps().deps, null, await pagesFingerprint(drawnOn, 'a.pdf')).catch(x => x)
+        expect(e.code).toBe('PDF_CHANGED')
+        expect(e.statusCode).toBe(409)
+        expect(writes).toEqual([])
+        await editPdfHighlights(io, 'a.pdf', edits, fakeDeps().deps, null, await pagesFingerprint(now, 'a.pdf'))
+        expect(writes).toEqual(['a.pdf'])
+    })
+
     test('one read-modify-write of the pdf', async () => {
         const { io, files, writes } = memIO({ 'a.pdf': PDF })
         const { deps, applied } = fakeDeps()

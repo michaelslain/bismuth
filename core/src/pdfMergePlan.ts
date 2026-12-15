@@ -216,10 +216,21 @@ export function planMerge(e: MergeEvidence, cuts: { sameMin?: number; addedMin?:
         }
         return true
     }
-    pairAlike((i, j) => !copyOld(i) && !copyNew(j) && ownInk(i, j))
+    // Another sheet of the same form that the old page is found on as well, paired or not, shows how much of
+    // it is the form: a pair that would update the old page must hold its own writing beyond that, or a
+    // filled-in sheet would stand in for another one filled in differently. One that keeps it loses nothing.
+    const ownWriting = (i: number, j: number) => {
+        if (e.added(i, j) < addedMin) return true
+        const l = e.like[i]![j]!
+        let form = 0
+        for (const a of alike) if (a.i === i && a.j !== j && a.like <= l) form = Math.max(form, a.like)
+        // all of the old page is there: a sheet with nothing on it but the form loses nothing
+        return form === 0 || l >= 1 || (l - form) / (1 - form) >= sameMin
+    }
+    pairAlike((i, j) => !copyOld(i) && !copyNew(j) && ownInk(i, j) && ownWriting(i, j))
     pairTwins(twins, oldOf, newOf, pair)
     // a copy left over may be the page a newer one was written on
-    pairAlike(() => true)
+    pairAlike(ownWriting)
 
     // blank with blank, between the new pages its nearest matched neighbours are
     for (let i = 0; i < oldCount; i++) {

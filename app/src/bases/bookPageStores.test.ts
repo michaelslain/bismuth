@@ -141,6 +141,19 @@ describe('pageSlots', () => {
 })
 
 describe('createEditHistory', () => {
+    test('a file whose highlights were read anew has nothing to undo: the press goes to the file before it', () => {
+        const log: string[] = []
+        const store = (file: string, can: boolean) => ({ undo: () => log.push(`undo ${file}`), redo: () => {}, canUndo: () => can })
+        const stores: Record<string, ReturnType<typeof store>> = { a: store('a', true), b: store('b', false) }
+        const h = createEditHistory()
+        h.record('a')
+        h.record('b')
+        h.record('b')
+        expect(h.undo(f => stores[f])).toBe(true)
+        expect(log).toEqual(['undo a'])
+        expect(h.undo(f => stores[f])).toBe(false)
+    })
+
     test('undo goes to the file edited last, skipping files turned away from; redo returns it', () => {
         const { log, make } = recorder()
         const s = createPageStores(make)

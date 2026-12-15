@@ -556,7 +556,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             }
             case 'POST /pdf/highlights': {
                 const io = highlightIOFor(await fa(), vault)
-                const result = await besidePages(await fa(), vault, b.path, () => editPdfHighlights(io, b.path, b.edits, undefined, b.arranged))
+                const result = await besidePages(await fa(), vault, b.path, () => editPdfHighlights(io, b.path, b.edits, undefined, b.arranged, b.pages))
                 emit([b.path])
                 return result
             }

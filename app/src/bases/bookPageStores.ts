@@ -157,7 +157,7 @@ export function pageSlots(args: {
     return out
 }
 
-type GetUndo = (file: string) => Pick<AnnotationStore, 'undo' | 'redo'> | undefined
+type GetUndo = (file: string) => Pick<AnnotationStore, 'undo' | 'redo' | 'canUndo' | 'canRedo'> | undefined
 
 /** Mod+Z order across the stores of the pages on screen: the file edited last is undone first. */
 export function createEditHistory() {
@@ -167,7 +167,8 @@ export function createEditHistory() {
         while (from.length) {
             const file = from.pop()!
             const store = get(file)
-            if (!store) continue
+            // a store whose history was reset (its highlights read anew) has nothing left to take back
+            if (!store || (redo ? store.canRedo : store.canUndo)?.() === false) continue
             if (redo) store.redo()
             else store.undo()
             to.push(file)

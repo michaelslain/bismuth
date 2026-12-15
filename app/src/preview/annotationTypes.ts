@@ -20,6 +20,10 @@ export type AnnotationStore = {
     edit: (fn: (d: DrawingDoc) => DrawingDoc) => void
     undo: () => void
     redo: () => void
+    /** Whether `undo` / `redo` has anything to take back or bring back: a history reset (the PDF's
+     *  highlights read anew) empties both. Optional so a story's stand-in store can leave them out. */
+    canUndo?: () => boolean
+    canRedo?: () => boolean
     resetHistory: () => void
     /** Write any pending edit now. */
     flush: () => Promise<void>

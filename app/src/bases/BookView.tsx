@@ -1072,6 +1072,8 @@ const BookView: Component<BookViewProps> = props => {
     /** Text typed before the file's own was read: it is saved once that is in, if the page held none and the
      *  pages are still those it was typed on. */
     const unreadText = new Map<string, string>()
+    /** The message saying what was typed on a page was not saved, by page. */
+    const unreadToasts = new Map<string, number>()
     const saveUnread = async (key: string, file: string, page: number, typed: string) => {
         const waiting = unreadText.has(key)
         unreadText.set(key, typed)
@@ -1086,10 +1088,16 @@ const BookView: Component<BookViewProps> = props => {
         unreadText.delete(key)
         const t = untrack(transcripts).get(file)
         if (t && rereads.get(file) === pagesThen && !t.pages.find(p => p.page === page)?.text) return saveText(key, text)
-        pushFailureToast(`couldn't read the text of ${basename(file)} in time, so what you typed on page ${page} was not saved`, undefined, {
-            ttl: 0,
-            action: { label: 'copy the text', onClick: () => copyText(text) },
-        })
+        // one message per page typed on, holding the latest text: each pause would otherwise add another
+        const shown = unreadToasts.get(key)
+        if (shown !== undefined) dismissToast(shown)
+        unreadToasts.set(
+            key,
+            pushFailureToast(`couldn't read the text of ${basename(file)} in time, so what you typed on page ${page} was not saved`, undefined, {
+                ttl: 0,
+                action: { label: 'copy the text', onClick: () => copyText(text) },
+            }),
+        )
     }
     const saveText = (key: string, text: string) => {
         const l = leaves()[leafIndexOf(key)]
@@ -2074,8 +2082,8 @@ const BookView: Component<BookViewProps> = props => {
     })
     /** Files rewritten while the sorter was open, which reads the pages itself; asked once it closes. */
     const afterSorter = new Set<string>()
-    /** `file` was rewritten: read its pages again unless they are those on screen, and hold edits until
-     *  that is known, since an edit names its page by number. */
+    /** `file` was rewritten: read its pages again unless they are those on screen, and its highlights
+     *  whatever its pages, and hold edits until that is known, since an edit names its page by number. */
     const recheckPages = async (file: string) => {
         // a book that closed still owes the edits it holds an answer
         if (closed && !rechecks.has(file)) return
@@ -2106,7 +2114,8 @@ const BookView: Component<BookViewProps> = props => {
                 ask.marksDue = true
             }
         }
-        if (now && marksOwed.has(file)) ask.marksDue = true
+        // the same pages may hold other highlights: another window or Preview added or removed some
+        if (now) ask.marksDue = true
         // one the server cannot read may still hold the same pages: what was done to it is kept
         if (ask.marksDue) {
             // what the preview does when it opens the file anew: the boxes as they are in it now

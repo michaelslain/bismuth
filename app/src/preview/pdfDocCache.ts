@@ -176,7 +176,8 @@ onServerChange(
     createServerChangeRouter({
         gate: selfWrites,
         replaced: key => pdfReplaced(key),
-        revalidate: () => void pdfCache.revalidateAll(stillFresh),
+        // a file rewritten while the connection was lost: those holding it open drop their document too
+        revalidate: () => void pdfCache.revalidateAll(stillFresh, key => pdfReplaced(key)),
     }),
 )
 
