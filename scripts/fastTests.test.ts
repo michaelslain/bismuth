@@ -119,27 +119,26 @@ describe('testWorkers', () => {
 })
 
 describe('fitWorkers', () => {
-    const need = { cores: 8, memory: GB }
-    const idle = { cores: 15, busy: 0, freeMemory: 64 * GB }
+    const idle = { cores: 15, busy: 0, freeMemory: 64 * GB, load: 0 }
     const fits = (busy: number) => Math.floor((15 * LOAD_TARGET - busy) / CORES_PER_WORKER)
 
     test('an idle machine keeps the planned count', () => {
-        expect(fitWorkers(7, idle, 0, need)).toBe(Math.min(7, fits(0)))
+        expect(fitWorkers(7, idle, [])).toBe(Math.min(7, fits(0)))
     })
 
     test('cores already busy take workers away', () => {
-        expect(fitWorkers(7, { ...idle, busy: 9 }, 0, need)).toBe(
+        expect(fitWorkers(7, { ...idle, busy: 9 }, [])).toBe(
             Math.min(7, Math.max(MIN_SHARE_WORKERS, fits(9))),
         )
     })
 
     test('a run that just joined counts before its workers start', () => {
-        expect(fitWorkers(7, idle, 1, need)).toBe(Math.min(7, Math.max(MIN_SHARE_WORKERS, fits(8))))
+        expect(fitWorkers(7, idle, [{ cores: 8, young: true }])).toBe(Math.min(7, Math.max(MIN_SHARE_WORKERS, fits(8))))
     })
 
     test('a full machine still gets the fewest a run shares with, or the planned count if lower', () => {
-        expect(fitWorkers(7, { ...idle, busy: 40 }, 2, need)).toBe(MIN_SHARE_WORKERS)
-        expect(fitWorkers(2, { ...idle, busy: 40 }, 2, need)).toBe(2)
+        expect(fitWorkers(7, { ...idle, busy: 40 }, [{ cores: 8, young: false }])).toBe(MIN_SHARE_WORKERS)
+        expect(fitWorkers(2, { ...idle, busy: 40 }, [{ cores: 8, young: false }])).toBe(2)
     })
 })
 

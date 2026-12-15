@@ -44,11 +44,13 @@ import {
     MIN_SHARE_WORKERS,
     type Machine,
     machineNow,
-    type Need,
     needFor,
     readHistory,
     type Release,
-    sharedCount,
+    coresInUse,
+    reservations,
+    type Reservation,
+    reserveCores,
     waitForTestLock,
 } from './testLock'
 
@@ -139,17 +141,16 @@ const PARALLEL = 'parallel'
 
 /**
  * Workers for a parallel phase that starts now: what fits in the cores the machine has free up to
- * LOAD_TARGET, after the cores already busy (or the `others` runs sharing the lock, if more: one
- * that just joined has not started its workers). Never more than `max`, never fewer than
- * MIN_SHARE_WORKERS, the fewest a sharing run joins with. Pure.
+ * LOAD_TARGET, after the cores in use (`coresInUse`: the busy cores and load average, and what the
+ * other runs sharing the lock reserved). Never more than `max`, never fewer than MIN_SHARE_WORKERS,
+ * the fewest a sharing run joins with. Pure.
  */
 export function fitWorkers(
     max: number,
     machine: Machine,
-    others: number,
-    need: Need,
+    others: Reservation[],
 ): number {
-    const busy = Math.max(machine.busy, others * need.cores)
+    const busy = coresInUse(machine, others)
     const free = machine.cores * LOAD_TARGET - busy
     const fit = Math.floor(free / CORES_PER_WORKER)
     return Math.min(max, Math.max(MIN_SHARE_WORKERS, fit))
@@ -347,8 +348,9 @@ export async function runPhases(
         if (!sharesLock(p) || env.BISMUTH_TEST_WORKERS) return p
         const max = Number(p.args.find(a => a.startsWith('--parallel='))?.slice(11))
         if (!max) return p
-        const others = Math.max(0, sharedCount(lock) - 1)
-        const workers = fitWorkers(max, (opts.machine ?? machineNow)(), others, need)
+        const others = reservations(lock, process.pid)
+        const workers = fitWorkers(max, (opts.machine ?? machineNow)(), others)
+        reserveCores(lock, workers * CORES_PER_WORKER)
         if (workers < max && !opts.quiet)
             console.log(`${p.label}: ${workers} workers, not ${max}: the machine is busy`)
         return withWorkers(p, workers)

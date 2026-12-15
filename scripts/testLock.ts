@@ -50,7 +50,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs'
-import { cpus, freemem, platform } from 'node:os'
+import { cpus, freemem, loadavg, platform } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const HELD_ENV = 'BISMUTH_TEST_LOCK_HELD'
@@ -264,6 +264,7 @@ function members(lock: string): { pid: number; line: string }[] {
         if (!Number.isInteger(pid)) continue
         if (!alive(pid)) {
             rmSync(join(dir, name), { force: true })
+            rmSync(join(reservedPath(lock), name), { force: true })
             continue
         }
         try {
@@ -280,32 +281,97 @@ export function sharedCount(lock: string): number {
     return members(lock).length
 }
 
+/** The folder where each member of a shared lock writes the cores it counts for, by pid. */
+export function reservedPath(lock: string): string {
+    return join(lock, 'cores')
+}
+
+/** Claim `cores` for this run in a shared lock it is a member of. */
+export function reserveCores(lock: string, cores: number): void {
+    try {
+        mkdirSync(reservedPath(lock), { recursive: true })
+        writeFileSync(join(reservedPath(lock), String(process.pid)), `${cores}\n`)
+    } catch {
+        // The lock went away under it: there is nothing left to count against.
+    }
+}
+
+/** How long a member's reserved cores count on top of the busy cores after it joins or sizes its
+ *  workers: until then its workers may not have started, so the CPU sample and the load average miss
+ *  them. Measured 2026-12-14: a 7-worker phase's CPU showed in the sample 0.3 to 1.3 s after it
+ *  spawned (10 to 13 cores); 5 s leaves room for a slow start. */
+export const RAMP_MS = 5_000
+
+/** The cores one member of a shared lock counts for, and whether its workers may not show in the
+ *  CPU sample yet. */
+export type Reservation = { cores: number; young: boolean }
+
+/**
+ * The cores each live member of a shared lock counts for, other than `except`: what it reserved, or
+ * DEFAULT_NEED's cores (a member from a checkout that does not reserve). Young for RAMP_MS after the
+ * reservation was written.
+ */
+export function reservations(lock: string, except?: number, now = Date.now()): Reservation[] {
+    return members(lock)
+        .filter(m => m.pid !== except)
+        .map(m => {
+            for (const file of [join(reservedPath(lock), String(m.pid)), join(membersPath(lock), String(m.pid))]) {
+                try {
+                    const young = now - statSync(file).mtimeMs < RAMP_MS
+                    const n = Number(readFileSync(file, 'utf8'))
+                    return { cores: Number.isFinite(n) && n > 0 ? n : DEFAULT_NEED.cores, young }
+                } catch {
+                    // No reservation: fall back to the member file's age.
+                }
+            }
+            return { cores: DEFAULT_NEED.cores, young: false }
+        })
+}
+
+/**
+ * The cores in use, counting what is about to be: the busy cores, the 1-minute load average or the
+ * reserved cores of members whose workers have had time to show, whichever is most, plus the
+ * reserved cores of members that joined or sized their workers within RAMP_MS. The load average
+ * counts too because a test phase that spawns many short processes can queue on the system (load
+ * 89 on 15 cores with 6 busy, 2026-12-14) while the CPU sample shows cores free. Pure.
+ */
+export function coresInUse(machine: Machine, reserved: Reservation[]): number {
+    const sum = (rs: Reservation[]) => rs.reduce((a, r) => a + r.cores, 0)
+    return (
+        Math.max(machine.busy, machine.load, sum(reserved.filter(r => !r.young))) +
+        sum(reserved.filter(r => r.young))
+    )
+}
+
 export type Machine = {
     cores: number
     /** Cores busy now, other sessions' work included. */
     busy: number
     /** Bytes the system can hand out without swapping. */
     freeMemory: number
+    /** The 1-minute load average: runnable and waiting processes, which the busy cores miss. */
+    load: number
 }
 
 /**
- * May one more run share the lock that `holding` runs already share? The busy cores (or the
- * members' cores, if more: a member that just joined has not started its workers yet) have to leave room under
- * LOAD_TARGET for MIN_SHARE_WORKERS workers, and the memory has to hold one more run. There is no
- * fixed number of runs: how many fit follows the machine (two runs at the default worker count fill
- * this Mac's 15 cores). `cap` is only BISMUTH_TEST_SLOTS. `machine` is read only past the cap check,
- * since reading it takes a moment.
+ * May one more run share the lock whose members hold `reserved`? The cores in use (`coresInUse`: a
+ * member that joined seconds ago has not started its workers, so the CPU sample misses it) have to
+ * leave room under LOAD_TARGET for MIN_SHARE_WORKERS workers,
+ * and the memory has to hold one more run. There is no fixed number of runs: how many fit follows the
+ * machine (two runs at the default worker count fill this Mac's 15 cores). `cap` is only
+ * BISMUTH_TEST_SLOTS. `machine` is read only past the cap check, since reading it takes a moment.
  */
 export function hasRoom(
     machineNow: () => Machine,
-    holding: number,
+    reserved: Reservation[],
     need: Need,
     cap = Infinity,
 ): boolean {
+    const holding = reserved.length
     if (holding === 0) return true
     if (holding >= cap) return false
     const machine = machineNow()
-    const busy = Math.max(machine.busy, holding * need.cores)
+    const busy = coresInUse(machine, reserved)
     return (
         machine.cores * LOAD_TARGET - busy >= MIN_SHARE_WORKERS * CORES_PER_WORKER &&
         machine.freeMemory >= need.memory
@@ -363,6 +429,7 @@ export function machineNow(): Machine {
         cores: cpus().length,
         busy: busyCores(),
         freeMemory: availableMemory(),
+        load: loadavg()[0],
     }
 }
 
@@ -484,6 +551,8 @@ function tryJoin(
             const enter = () => {
                 mkdirSync(membersPath(dir), { recursive: true })
                 writeFileSync(join(membersPath(dir), String(process.pid)), line)
+                // Counted at a full run's cores until its parallel phase sizes its workers.
+                reserveCores(dir, DEFAULT_NEED.cores)
             }
             if (!existsSync(dir) || isStale(dir, readOwner(dir))) {
                 if (existsSync(dir)) {
@@ -498,10 +567,10 @@ function tryJoin(
                 writeFileSync(join(dir, 'owner'), line)
                 return 1
             }
-            const live = members(dir)
+            const live = reservations(dir)
             // Held whole: by an older checkout, a whole run or a hand-made lock.
             if (!live.length) return 0
-            if (!hasRoom(machine, live.length, need, cap)) return 0
+            if (!hasRoom(machine, live, need, cap)) return 0
             enter()
             if (!ownerAlive(readOwner(dir)))
                 writeFileSync(join(dir, 'owner'), line)
@@ -516,6 +585,7 @@ function leaveShared(dir: string): void {
     for (let i = 0; ; i++) {
         const done = guarded(dir, () => {
             rmSync(join(membersPath(dir), String(process.pid)), { force: true })
+            rmSync(join(reservedPath(dir), String(process.pid)), { force: true })
             const owner = readOwner(dir)
             const rest = members(dir)
             if (!rest.length) {
@@ -617,7 +687,7 @@ function joinLine(
             (!!shared &&
                 holding > 0 &&
                 !wholeAhead &&
-                hasRoom(machine, holding, shared, cap))
+                hasRoom(machine, reservations(dir), shared, cap))
         // Counted in polls, not time: every waiter stops polling while the machine sleeps.
         freePolls = canEnter ? freePolls + 1 : 0
         if (freePolls > ahead.length * turnPolls) {

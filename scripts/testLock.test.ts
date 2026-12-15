@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+    coresInUse,
     hasRoom,
     historyPath,
     lockPath,
@@ -353,21 +354,34 @@ test('a run whose wait is aborted leaves the line without the lock', async () =>
     }
 })
 
+test('coresInUse adds what young members reserved to the most of the sample, the load and the rest', () => {
+    const m = { cores: 15, busy: 3, freeMemory: 1e12, load: 5 }
+    expect(coresInUse(m, [])).toBe(5)
+    expect(coresInUse(m, [{ cores: 8, young: false }])).toBe(8)
+    expect(coresInUse(m, [{ cores: 8, young: true }])).toBe(13)
+    expect(coresInUse({ ...m, busy: 12 }, [{ cores: 8, young: false }, { cores: 6, young: true }])).toBe(18)
+})
+
 test('hasRoom lets one more run share while the cores and memory have room, up to the cap', () => {
     const need = { cores: 8, memory: 2e9 }
+    const r = (cores: number, young = false) => ({ cores, young })
     // One run's 8 cores busy on 15: 7 left, room for 6 workers.
-    const oneRun = { cores: 15, busy: 8, freeMemory: 10e9 }
-    expect(hasRoom(() => oneRun, 0, need)).toBe(true)
-    expect(hasRoom(() => oneRun, 1, need)).toBe(true)
-    expect(hasRoom(() => oneRun, 1, need, 1)).toBe(false)
+    const oneRun = { cores: 15, busy: 8, freeMemory: 10e9, load: 0 }
+    expect(hasRoom(() => oneRun, [], need)).toBe(true)
+    expect(hasRoom(() => oneRun, [r(8)], need)).toBe(true)
+    expect(hasRoom(() => oneRun, [r(8)], need, 1)).toBe(false)
     // No fixed number of runs: a bigger machine fits more.
-    expect(hasRoom(() => ({ ...oneRun, cores: 64, busy: 24 }), 3, need)).toBe(true)
+    expect(hasRoom(() => ({ ...oneRun, cores: 64, busy: 24 }), [r(8), r(8), r(8)], need)).toBe(true)
     // A member whose load has not shown in the average yet still counts.
-    expect(hasRoom(() => ({ ...oneRun, busy: 0 }), 1, need)).toBe(true)
-    expect(hasRoom(() => ({ ...oneRun, busy: 0 }), 2, need, 10)).toBe(false)
+    expect(hasRoom(() => ({ ...oneRun, busy: 0 }), [r(8)], need)).toBe(true)
+    expect(hasRoom(() => ({ ...oneRun, busy: 0 }), [r(8), r(8)], need, 10)).toBe(false)
     // Other sessions' load, or too little memory, leave no room for a second.
-    expect(hasRoom(() => ({ ...oneRun, busy: 12 }), 1, need)).toBe(false)
-    expect(hasRoom(() => ({ ...oneRun, freeMemory: 1e9 }), 1, need)).toBe(false)
+    expect(hasRoom(() => ({ ...oneRun, busy: 12 }), [r(8)], need)).toBe(false)
+    expect(hasRoom(() => ({ ...oneRun, freeMemory: 1e9 }), [r(8)], need)).toBe(false)
+    // A load average past the cores, from processes queued on the system, leaves none either.
+    expect(hasRoom(() => ({ ...oneRun, busy: 4, load: 30 }), [r(8)], need)).toBe(false)
+    // A member that joined seconds ago counts on top of the sample, which has not seen it.
+    expect(hasRoom(() => oneRun, [r(8, true)], need)).toBe(false)
 })
 
 test('needFor reads cores from recent holds of the same label, and keeps the default without them', () => {
@@ -397,12 +411,13 @@ function sharer(
     lock: string,
     name: string,
     order: string,
-    { shared = true, holdMs = 600, cap = 3 } = {},
+    { shared = true, holdMs = 600, cap = 3, cores = 100, busy = 0 } = {},
 ) {
     const env = { ...process.env }
     delete env.BISMUTH_TEST_LOCK_HELD
-    // An idle machine, so the cap alone decides, however busy the machine running the test is.
-    const opts = `{ pollMs: 50, turnPolls: 10_000, cap: ${cap}, machine: () => ({ cores: 100, busy: 0, freeMemory: 1e12 })${shared ? ', shared: { cores: 1, memory: 1 }' : ''} }`
+    // A made-up machine, idle by default so the cap alone decides, however busy the machine running
+    // the test is.
+    const opts = `{ pollMs: 50, turnPolls: 10_000, cap: ${cap}, machine: () => ({ cores: ${cores}, busy: ${busy}, freeMemory: 1e12, load: 0 })${shared ? ', shared: { cores: 1, memory: 1 }' : ''} }`
     return Bun.spawn(
         [
             process.execPath,
@@ -447,6 +462,19 @@ test('no more runs share the lock than the cap allows', async () => {
         most = Math.max(most, open)
     }
     expect(most).toBe(2)
+}, 30_000)
+
+test('two runs arrive 2 s apart on a busy machine: the second waits, though its CPU sample shows room', async () => {
+    const { lock, order } = freshLock()
+    // Another session keeps 8 of 15 cores busy. The first run's workers have not started, so the
+    // sample still says 8, but its reservation counts on top: 16, no room for a second.
+    const machine = { cap: 10, cores: 15, busy: 8 }
+    const first = sharer(lock, 'a', order, { ...machine, holdMs: 3000 })
+    await waitFor(() => existsSync(order))
+    Bun.sleepSync(2000)
+    const second = sharer(lock, 'b', order, { ...machine, holdMs: 200 })
+    expect(await Promise.all([first.exited, second.exited])).toEqual([0, 0])
+    expect(readFileSync(order, 'utf8').trim()).toBe('a( a) b( b)')
 }, 30_000)
 
 test('a lock held whole, as an older checkout holds it, keeps sharing runs out', async () => {
