@@ -18,7 +18,8 @@ import { pushThematicBreak } from './horizontalRule'
 import { pushTaskLine } from './tasks'
 import { pushBulletLine, pushOrderedLine } from './lists'
 import { pushMath } from './math'
-import { tableLine } from './tables'
+import { tableInSelection, tableLine } from './tables'
+import { pushFootnoteDef, pushFootnoteRefs } from './footnotes'
 import {
     pushBareUrls,
     pushBlockId,
@@ -49,6 +50,7 @@ export function buildDecorations(
         htmlBlockLines,
         calloutBlockByLine,
         drawBlockByLine,
+        footnotes,
     } = regions
     const deco: Range<Decoration>[] = []
     const doc = view.state.doc
@@ -139,10 +141,17 @@ export function buildDecorations(
 
             // GFM table. A non-active block is covered by the block-replace widget pushed
             // above, so its lines need no per-line decoration (skip them). The active
-            // (raw-source) block shows monospace pipes for structural / power edits.
+            // (raw-source) block, and a block a selection takes in, shows monospace pipes.
             const tableBlock = tableBlockByLine.get(line.number)
             if (tableBlock) {
-                if (tableBlock.startLine === activeTableOpen)
+                if (
+                    tableBlock.startLine === activeTableOpen ||
+                    tableInSelection(
+                        view.state,
+                        doc.line(tableBlock.startLine).from,
+                        doc.line(tableBlock.endLine).to,
+                    )
+                )
                     deco.push(tableLine.range(line.from))
                 pos = line.to + 1
                 continue
@@ -199,6 +208,9 @@ export function buildDecorations(
                 pos = line.to + 1
                 continue
             }
+
+            // ---- footnote definition (`[^1]: text`): a muted line led by its small label ----
+            pushFootnoteDef(deco, text, line.from, onCursor)
 
             // ---- task list lines (- [ ] / - [x]) ----
             // Must run BEFORE the bullet block so task lines never get a bullet glyph.
@@ -284,6 +296,9 @@ export function buildDecorations(
 
             // wikilinks [[target#heading|alias]] — reveal only the basename (or alias).
             pushWikilinks(deco, text, line.from, revealsRange)
+
+            // footnote references `[^1]`: a small raised label whose hover shows the note.
+            pushFootnoteRefs(deco, text, line.from, footnotes, revealsRange)
 
             // `~slug` memory references — the 3rd brain's `[[wikilink]]`.
             pushMemoryRefs(deco, text, line.from)

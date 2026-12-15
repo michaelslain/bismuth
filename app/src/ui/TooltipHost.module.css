@@ -31,3 +31,11 @@
   align-items: baseline;
   gap: var(--sp-3);
 }
+
+/* prose (a footnote's note): wraps at a reading width, each line on the ui line height. */
+.wrap {
+  white-space: normal;
+  max-width: 40ch;
+  line-height: var(--lh-ui);
+  padding-block: var(--sp-2);
+}

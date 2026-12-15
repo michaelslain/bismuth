@@ -4095,3 +4095,85 @@ export const TableClickKeepsPlace: Story = {
         }
     },
 }
+
+const TABLES_FOOTNOTES_TEXT = [
+    'Drag a selection from this line into the table below: the table turns back into its markdown.',
+    '',
+    '| plan | due | owner |',
+    '| --- | --- | --- |',
+    '| draft | Monday | Ada |',
+    '| review | Friday | Lin |',
+    '',
+    'Card files go back a long way[^1], and Luhmann kept about ninety thousand cards[^luhmann].',
+    'Hover a number to read its note.',
+    '',
+    '```md',
+    '- [ ] a task inside code is only text',
+    '#not-a-tag [[not a link]] %%not a comment%%',
+    '```',
+    '',
+    '[^1]: Konrad Gessner sorted [cut-up slips](https://example.com/gessner) into *Pandectae* in 1548, one of the oldest card files on record.',
+    '[^luhmann]: Niklas Luhmann, who called the box his partner in conversation.',
+    '',
+].join('\n')
+
+/** A rendered table turns back into its markdown while a selection covers any of it; footnote
+ *  references draw as small numbers whose note shows on hover, and the definitions read as notes
+ *  at the end; a code block's task, tag, link and comment are plain text. Try it: drag a
+ *  selection into the table, hover `1`. */
+export const TablesFootnotesAndCode: Story = {
+    render: () => {
+        setTransport(
+            fakeTransport({
+                files: { 'Tables, footnotes and code.md': TABLES_FOOTNOTES_TEXT },
+            }),
+        )
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Tables, footnotes and code.md"
+                    initialText={TABLES_FOOTNOTES_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const dom = canvasElement.querySelector('.cm-editor')
+        const view = dom && EditorView.findFromDOM(dom as HTMLElement)
+        if (!view) throw new Error('could not find EditorView')
+
+        // At rest: the table is drawn, its pipes are not.
+        await waitFor(() => expect(canvasElement.querySelector('table')).not.toBeNull())
+        await expect(canvasElement.textContent).not.toMatch(/\| --- \|/)
+
+        const refs = [...canvasElement.querySelectorAll<HTMLElement>('.cm-footnote-ref')]
+        await expect(refs.map(r => r.textContent)).toEqual(['1', 'luhmann'])
+        await expect(refs[0].getAttribute('data-tooltip')).toBe(
+            'Konrad Gessner sorted cut-up slips into Pandectae in 1548, one of the oldest card files on record.',
+        )
+        await expect(canvasElement.querySelectorAll('.cm-footnote-def')).toHaveLength(2)
+
+        // Nothing inside the code block draws as a task, tag or link.
+        const code = [...canvasElement.querySelectorAll('.cm-line')].filter(l =>
+            l.textContent?.includes('a task inside code'),
+        )
+        await expect(code).toHaveLength(1)
+        await expect(code[0].querySelector('input[type=checkbox]')).toBeNull()
+
+        // A selection from the prose above into the table shows the table's source.
+        const doc = view.state.doc.toString()
+        view.dispatch({
+            selection: { anchor: doc.indexOf('Drag'), head: doc.indexOf('Monday') },
+        })
+        await waitFor(() => expect(canvasElement.textContent).toMatch(/\| --- \| --- \| --- \|/))
+        await expect(canvasElement.querySelector('.cm-content table')).toBeNull()
+
+        // Back to a caret on the heading: the table is drawn again, ready to try by hand.
+        view.dispatch({ selection: { anchor: 0 } })
+        await waitFor(() => expect(canvasElement.querySelector('table')).not.toBeNull())
+    },
+}

@@ -19,6 +19,7 @@ import { scanHtmlBlocks } from './htmlPreview'
 import { scanCallouts, type CalloutHeader } from './callout'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
 import { isDiagramLang } from './diagramInks'
+import { collectFootnotes } from './livePreview/footnotes'
 import {
     drawFenceKind,
     scanDrawBlocks,
@@ -74,6 +75,9 @@ export interface BlockRegions {
     // drawBlockByLine. Kept separate because livePreview needs to distinguish "this is a draw
     // fence, never decorate it as an ordinary code block" from "this is any line of a draw block."
     drawFenceLines: Set<number>
+    // Footnote definitions (`[^label]: text`) outside code: label → note text, read by the
+    // reference marks so hovering `[^label]` shows its note.
+    footnotes: Map<string, string>
 }
 
 // Fenced-code-fence detection, shared by computeBlockRegions() (open + close) and
@@ -286,7 +290,17 @@ export function computeBlockRegions(doc: Text): BlockRegions {
         }
     }
 
+    // precompute footnote definitions. Fast path: a definition needs "[^".
+    const footnotes =
+        full.indexOf('[^') === -1
+            ? new Map<string, string>()
+            : collectFootnotes(
+                  doc,
+                  n => codeLines.has(n) || frontmatterLines.has(n),
+              )
+
     return {
+        footnotes,
         frontmatterLines,
         frontmatterOpen,
         frontmatterClose,

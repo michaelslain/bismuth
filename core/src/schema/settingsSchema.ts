@@ -999,6 +999,11 @@ export const SETTINGS_SCHEMA: Schema = {
             default: 'clippings',
             doc: 'Vault folder where saved web pages go. Empty saves them at the vault root.',
         },
+        images: {
+            type: enumType(['link', 'download']),
+            default: 'link',
+            doc: "A saved web page's pictures: link leaves them on the web, so they need a connection and go when the site removes them; download saves each into the attachments folder, so the note keeps them.",
+        },
     }),
     // The vault-wide property registry. Free-form `{name: typeString}`, validated
     // leniently by registry.loadRegistry — seeded empty on first launch.

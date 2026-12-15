@@ -28,6 +28,7 @@ These lines are not tasks:
 | `-[ ] buy` | no space after the bullet |
 | `- [  ] buy` or `- [] buy` | the box holds two characters or none |
 | `1. [ ] buy` | numbered lists are not recognised |
+| `- [ ] buy` inside a ` ``` ` or `~~~` code block | code is text: no task view, count or archive reads it |
 
 Indented task lines are tasks, and a deeper-indented line under a task belongs to that task (a sub-task or a wrapped continuation).
 

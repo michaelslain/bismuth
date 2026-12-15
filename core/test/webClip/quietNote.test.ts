@@ -13,7 +13,7 @@ const LIVE: [string, string, string][] = [
     ['a link', 'a [[Secret|x]] b', 'a [⁠[Secret|x]] b'],
     ['an embed', '![[Secret.png]]', '![⁠[Secret.png]]'],
     ['a memory reference', '(~secret-plan)', '(~⁠secret-plan)'],
-    ['a task', '```\n  - [ ] buy [due 2026-12-15]\n```', '```\n  - [ ] buy [due 2026-12-15]\n```'],
+    ['a task', 'a\n  - [ ] buy [due 2026-12-15]', 'a\n  - [ ] buy [due 2026-12-15]'],
     ['a comment in list code', '- a\n\t```\n\t%%time\n\n\t%%bash\n\t```', '- a\n\t```\n\t%⁠%time\n\n\t%⁠%bash\n\t```'],
     ['an anchored comment', '==w==%%c%%', '==w==%⁠%c%⁠%'],
     ['a button', '```button\nlabel: x\n```', '```⁠button\nlabel: x\n```'],

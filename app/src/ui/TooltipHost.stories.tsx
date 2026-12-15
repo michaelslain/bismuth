@@ -355,3 +355,22 @@ export const BesideAHeading: Story = {
         insideViewport(tip)
     },
 }
+
+/** A long note marked `data-tooltip-wrap` (a footnote's): the bubble wraps at a reading width
+ *  instead of running off the screen on one line. */
+export const WrappedNote: Story = {
+    render: () => (
+        <Pinned
+            style={{ top: '40%', left: '40%' }}
+            tip="Konrad Gessner sorted cut-up slips into Pandectae in 1548, one of the oldest card files on record, and later scholars copied the habit for centuries."
+        />
+    ),
+    play: async ({ canvasElement }) => {
+        canvasElement.querySelector('button')!.setAttribute('data-tooltip-wrap', '')
+        const { tip } = await hover(canvasElement)
+        const lineHeight = parseFloat(getComputedStyle(bubble()!).lineHeight)
+        expect(tip.height).toBeGreaterThan(lineHeight * 2)
+        expect(tip.width).toBeLessThan(window.innerWidth / 2)
+        insideViewport(tip)
+    },
+}

@@ -313,11 +313,13 @@ Saves a web page as a new note. Headless; the page is downloaded and converted o
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `clip` | `<url> [--title <text>] [--folder <dir>] [--vault <dir>] [--pretty]` | Downloads the page, converts it to markdown and writes a new note. Prints `{path, title, words}`. | no |
+| `clip` | `<url> [--title <text>] [--folder <dir>] [--images link\|download] [--vault <dir>] [--pretty]` | Downloads the page, converts it to markdown and writes a new note. Prints `{path, title, words}`, plus `images` (the saved pictures) when pictures are downloaded. | no |
 
 The note opens with YAML frontmatter, then the page as markdown. The keys are `title`, `source` (the address after redirects), `author`, `site`, `published` and `saved` (today); a value the page does not state is left out.
 The file is named after the title with characters that are unsafe in a file name or a wikilink removed. A page with no usable title takes its host name, and a name already taken gets ` 1`, ` 2` and so on. An existing note is never changed.
 The folder is `--folder`, else `clip.folder` in `.settings` (default `clippings`, empty for the vault root). It must stay inside the vault and cannot be a dot-folder.
+
+`--images download` saves the page's pictures into the attachment folder and points the note at them; `--images link` keeps them on the web. Without the flag, `clip.images` in `.settings` decides (default `link`).
 
 For an agent, `clip` refuses a folder or path that is not visible to it with `refused: that path is not visible to this agent`.
 

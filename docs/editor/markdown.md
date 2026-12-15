@@ -26,7 +26,8 @@ Read this page to learn what each markdown construct looks like in the editor an
 | `---`, `***` or `___` on a line | A horizontal rule | Put the cursor on the line |
 | `---` block at the top of the file | A shaded properties panel with dimmed keys | Edit it in place |
 | ` ```lang ` fence | A code block with a language label, a copy button and line numbers | Double-click it, or type inside |
-| `\| a \| b \|` table | An editable table; see [tables](tables.md) | Right-click a cell, then Edit source |
+| `\| a \| b \|` table | An editable table; see [tables](tables.md) | Right-click a cell, then Edit source; or drag a selection into it |
+| `[^1]` in the text, `[^1]: note` on its own line | A small raised `1`; hovering it shows the note. The definition line reads as a muted note with its label raised | Move the caret onto the reference or the definition line to show its brackets |
 | `$x^2$` | Typeset math, inline | Click a symbol in it, or step onto it with an arrow key, to edit its LaTeX in a box under it |
 | `$$` on its own line, then LaTeX, then `$$` | A typeset display equation | Click it, or move the caret onto it, to show the LaTeX with the result below |
 | `<div>...</div>` | The HTML, rendered | Click it, or move the caret into it |
@@ -43,7 +44,7 @@ Raw source appears under three rules, from smallest to largest:
 
 - **A token**: bold, italic, strike, code, a link, a wikilink or a math span shows its markers when your caret or selection touches it, including the position right before or after its markers. In `**bold** *italic*`, putting the caret in the bold word reveals only `**bold**`.
 - **A line prefix**: a bullet, number or checkbox shows its raw marker only when the caret is on the marker itself. Pressing `Home` puts the caret just past the marker and keeps it rendered, so click the marker to edit it.
-- **A line or block**: headings, quotes and rules show their raw syntax on any line the caret or selection touches. Code blocks, callouts, tables, HTML blocks and multi-line math show theirs when you enter them, as the table above says.
+- **A line or block**: headings, quotes and rules show their raw syntax on any line the caret or selection touches. Code blocks, callouts, tables, HTML blocks and multi-line math show theirs when you enter them, as the table above says. A selection that takes in any part of a table shows the whole table as its markdown, and a mouse drag that reaches a drawn table selects all of its source; the grid comes back when the selection clears.
 
 An editor without focus shows everything rendered. Card editors rely on this, so a card never shows its first line as raw source.
 
@@ -91,11 +92,23 @@ With text selected, typing a character from `editor.wrapSelectionChars` wraps th
 
 Each foldable heading and list item has a small triangle in the left margin. Left-click it to fold or unfold for now, until the note is reloaded; right-click it to lock the fold so it survives closing the note. Locked folds are saved in the browser, per note. A line inside a fenced code block is code, not structure: a `# comment` or a `- ` line there has no triangle, and a heading's fold takes a code block under it whole. A chat message folds the same way, with the same triangle ([chat](../chat/overview.md#how-do-i-fold-a-message-a-heading-or-a-list)).
 
+## Write a footnote
+
+A footnote is a reference in the text, `[^1]`, and a definition on its own line, `[^1]: The note.`, usually at the end of the note. The reference draws as a small raised label, and hovering it shows the note as plain text. A label can be any word without spaces (`[^luhmann]`). A reference with no definition stays as written, and a `[^1]` inside code is text.
+
+```md
+Card files go back a long way[^1].
+
+[^1]: Konrad Gessner sorted cut-up slips in 1548.
+```
+
 ## Code blocks
 
 A fenced code block shows its language and a copy button above the code (the same header a code block in a chat message wears), with line numbers in the margin and colors that follow the active theme. The language comes from the info string: names and aliases of the standard CodeMirror language list, plus `matlab`, `py`, `jl` and `hs`.
 
 Double-click inside the block, or start typing in it, to show the raw fences. Moving the cursor out hides them again. Frontmatter and ` ```yaml ` blocks color their keys the same way.
+
+What a code block holds is text to every reader: a `- [ ]` line in it is no task, and a `#word`, `[[link]]` or `%%comment%%` in it is no tag, link or comment, in the app, the CLI and the graph alike.
 
 A fence with no closing ` ``` ` yet is code down to the end of the note, as markdown reads it: a block still being typed, or streaming into a chat reply, shows its `# comment` lines as code, never as headings, and the block takes its closing row once the fence closes.
 

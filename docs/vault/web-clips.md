@@ -45,15 +45,30 @@ clip:
 
 An empty `folder` saves at the vault root. The app and the command both use it.
 
+## Keep a page's pictures in the vault
+
+A saved page links to its pictures on the web unless `clip.images` is `download`; then each picture is saved into the vault and the note shows the saved copy, so it stays when the site removes it or you are offline:
+
+```yaml
+clip:
+  images: download
+```
+
+`bismuth clip <url> --images download` does the same for one save, and `--images link` keeps the links for one save. The app's **Save web page…** follows the setting.
+
+The pictures go in the attachment folder (`attachments.folder`, `attachments` unless set; `.` puts them beside the note), named after the note: `Zettelkasten-1.jpg`, `Zettelkasten-2.png`. A save never overwrites a file that is already there. The command prints the saved pictures as `images` in its JSON.
+
+A picture stays linked to the web when it does not download, is not a PNG, JPEG, GIF, WebP, AVIF or BMP (an SVG can hold a script), is over 20 MB, comes after the first 100 pictures or 200 MB of one page, or is still downloading a minute after the pictures started. A picture that fails to download or to be written never fails the save. When the attachment folder is hidden or outside the vault, or an agent cannot see it, every picture stays linked. Pictures inside a code block are text and stay as written.
+
 ## What a saved page keeps
 
 A saved page keeps headings, lists, quotes, links, images, tables, code blocks and footnotes as markdown, and math as LaTeX. A table with merged cells stays an HTML table, because markdown has none.
 
-Code blocks keep their text, with a few changed characters so a note reader does not act on it: a tab becomes four spaces, a `- [ ]` line gets a no-break space, and `%%` in list code can get an invisible character. A Makefile or notebook cell copied from a saved page can fail for no visible reason.
+Code blocks keep their text, with a few changed characters: a tab becomes four spaces, and `%%` in list code can get an invisible character so it is not read as a comment. A Makefile or notebook cell copied from a saved page can fail for no visible reason.
 
 A page that is mostly a picture, such as a pin, becomes a note with its title, the picture and its description: what the page gives other sites for a link preview.
 
-Images stay on the web: the note links to them, so they need a connection and disappear if the site removes them. A picture that was a link keeps the picture and loses the link.
+Images stay on the web unless `clip.images` is `download`: the note links to them, so they need a connection and disappear if the site removes them. A picture that was a link keeps the picture and loses the link.
 
 The text of a page is only text. Words that look like a Bismuth task, tag, wikilink, comment, button or query show as written and do nothing, so a page cannot add tasks to your lists or run anything in your vault.
 
@@ -69,7 +84,7 @@ The text of a page is only text. Words that look like a Bismuth task, tag, wikil
 
 ## How it works
 
-A save runs in three steps. `core/src/webClip/fetchPage.ts` downloads the page: it accepts `http` and `https`, checks the address of every redirect before connecting, and stops at 20 seconds or `MAX_PAGE_BYTES`. `pageToNote.ts` extracts the article with defuddle on a linkedom document, scrubs it and converts it to markdown; a page with no text is replaced by its link preview (`og:title`, `og:image`, `og:description`), which takes the same path. `inertMarkdown.ts` disarms anything a note reader would act on. `saveClip.ts` names the file and creates it, never overwriting one. Its last step, before the file is written, is `quietNote.ts`: it checks the finished note, with its title and properties, and disarms anything still left.
+A save runs in three steps. `core/src/webClip/fetchPage.ts` downloads the page: it accepts `http` and `https`, checks the address of every redirect before connecting, and stops at 20 seconds or `MAX_PAGE_BYTES`. `pageToNote.ts` extracts the article with defuddle on a linkedom document, scrubs it and converts it to markdown; a page with no text is replaced by its link preview (`og:title`, `og:image`, `og:description`), which takes the same path. `inertMarkdown.ts` disarms anything a note reader would act on. `saveClip.ts` names the file and creates it, never overwriting one. With `clip.images: download`, `clipImages.ts` first downloads each picture through `fetchImage` (the same address checks, with the page as the Referer), writes it with an exclusive create, and points the note at it; if the note cannot be written, the pictures it wrote are removed again. Its last step, before the file is written, is `quietNote.ts`: it checks the finished note, with its title and properties, and disarms anything still left.
 
 **Save web page…** is `SaveWebPage` in `app/src/clip/`. It calls `POST /clip` (`core/src/routes/clip.ts`), which answers only the owner and runs the same `saveClip`. `core/src/schema/clipSchema.ts` declares the properties a saved page carries.
 

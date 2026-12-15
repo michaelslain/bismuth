@@ -19,6 +19,7 @@ import { AppError, createError } from './error'
 import { readAllNotes } from './readAllNotes'
 import { formatDateField, advanceDateByRecurrence } from './taskFields'
 import { TASK_LINE, parseTaskLine, extractTasks } from './taskParse'
+import { readFences } from './codeFences'
 import type { Task } from './taskParse'
 
 export type TaskStatus = 'todo' | 'done' | 'in-progress' | 'cancelled' | 'other'
@@ -243,7 +244,7 @@ export {
 /**
  * Permanently remove every resolved (done/cancelled) task item — head line plus its
  * indented children — from the content. Returns the rewritten content and the number of
- * task items removed. Pure; git keeps the history. Backs the "Archive tasks" commands.
+ * task items removed; a checkbox inside a fenced code block is left alone. Pure; git keeps the history. Backs the "Archive tasks" commands.
  */
 export function archiveResolvedTasks(content: string): {
     content: string
@@ -251,16 +252,17 @@ export function archiveResolvedTasks(content: string): {
 } {
     const eol = content.includes('\r\n') ? '\r\n' : '\n'
     const lines = content.split(/\r?\n/)
+    const fences = readFences(lines)
     const out: string[] = []
     let removed = 0
     let i = 0
     while (i < lines.length) {
-        if (!parseTaskLine(lines[i], '', i)) {
+        if (fences.code[i] || !parseTaskLine(lines[i], '', i)) {
             out.push(lines[i])
             i++
             continue
         }
-        const { items, end } = collectBlock(lines, i)
+        const { items, end } = collectBlock(lines, i, fences)
         for (const it of items) {
             if (isResolvedStatus(it.status)) removed++
             else out.push(...it.lines)

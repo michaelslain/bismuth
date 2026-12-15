@@ -21,6 +21,7 @@ import type { TaskStatus, Priority } from './tasks'
 import { parseFields } from './taskFields'
 import { statusFromChar } from './taskReorder'
 import { INLINE_TAG_REGEX } from './tags'
+import { codeFenceMask } from './codeFences'
 
 export interface Task {
     path: string // vault-relative file path
@@ -81,10 +82,14 @@ export function parseTaskLine(
     }
 }
 
+/** Every checkbox task in a note. A checkbox written inside a fenced code block is an example,
+ *  not a task, and is skipped. */
 export function extractTasks(content: string, path: string): Task[] {
     const out: Task[] = []
     const lines = content.split(/\r?\n/)
+    const code = codeFenceMask(lines)
     for (let i = 0; i < lines.length; i++) {
+        if (code[i]) continue
         const t = parseTaskLine(lines[i], path, i)
         if (t) out.push(t)
     }

@@ -18,9 +18,10 @@ export default function clipRoutes(ctx: RouteContext): Record<string, Handler> {
             const endWrite = beginLongUserWrite(ctx.cfg.vault, [])
             const saved = await saveClip(ctx.cfg.vault, { url }).finally(endWrite)
             // The watcher will notice the new file too; these drop its echo, so one save is one refresh.
-            ctx.markSelfWritten([saved.path])
-            ctx.rearmSelfWritten([saved.path])
-            await ctx.invalidate(saved.path)
+            const written = [saved.path, ...(saved.images ?? [])]
+            ctx.markSelfWritten(written)
+            ctx.rearmSelfWritten(written)
+            for (const path of written) await ctx.invalidate(path)
             return ok(saved)
         }),
     }

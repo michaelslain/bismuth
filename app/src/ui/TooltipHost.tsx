@@ -5,7 +5,8 @@
 // may also carry `data-tooltip-keybinding="<catalog id>"`: the bubble then adds that binding's live
 // combo (settings.keybindings, read on every open) as a muted Kbd beside the name. A holder whose
 // row below is taken (a section heading under it) carries `data-tooltip-side="right"`, and the
-// bubble opens beside it instead, centred on its row.
+// bubble opens beside it instead, centred on its row. A holder whose text is prose (a footnote's
+// note) carries `data-tooltip-wrap`: the bubble then wraps at a reading width instead of one line.
 //
 // Hover is found by hit-testing the pointer position on document-level pointermove, never by an
 // event targeted at the element itself: a DISABLED button gets no pointer events in some engines
@@ -68,6 +69,7 @@ const contentOf = (el: HTMLElement): TooltipContent | null =>
 const TooltipHost: Component<TooltipHostProps> = props => {
     const [holder, setHolder] = createSignal<HTMLElement | null>(null)
     const [content, setContent] = createSignal<TooltipContent | null>(null)
+    const [wrap, setWrap] = createSignal(false)
     const [bubble, setBubble] = createSignal<HTMLDivElement>()
     let timer: ReturnType<typeof setTimeout> | undefined
     /** Pending / shown holder, so repeat moves over the same button do nothing. */
@@ -85,6 +87,7 @@ const TooltipHost: Component<TooltipHostProps> = props => {
 
     const open = (el: HTMLElement) => {
         setContent(contentOf(el))
+        setWrap(el.hasAttribute('data-tooltip-wrap'))
         setHolder(el)
     }
 
@@ -183,6 +186,7 @@ const TooltipHost: Component<TooltipHostProps> = props => {
         const el = holder()
         const node = bubble()
         content()
+        wrap()
         if (!el || !node) return
         const r = el.getBoundingClientRect()
         const placed = placeTooltip({
@@ -207,7 +211,10 @@ const TooltipHost: Component<TooltipHostProps> = props => {
                         setBubble(el)
                     }}
                     class={props.class ? `${styles.bubble} ${props.class}` : styles.bubble}
-                    classList={{ [styles.withKey]: !!content()?.combo && !!content()?.label }}
+                    classList={{
+                        [styles.withKey]: !!content()?.combo && !!content()?.label,
+                        [styles.wrap]: wrap(),
+                    }}
                     data-tooltip-bubble=""
                     aria-hidden="true"
                 >

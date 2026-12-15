@@ -13,6 +13,7 @@ import type { EditorState, TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
 import { reorderTaskBlocks } from '../../../core/src/taskReorder'
+import { readFences, type Fences } from '../../../core/src/codeFences'
 
 // `- `/`* `/`+ ` bullet then `[<one char>]` then a space. Mirrors core's TASK_LINE so the
 // editor and backend agree on what counts as a task line.
@@ -39,12 +40,25 @@ interface FoldGroup {
     count: number // number of resolved task items in the trailing run
 }
 
+type Code = Fences & {
+    /** For each 1-indexed line, whether it sits in a fenced code block (index 0 unused). A
+     *  checkbox there is an example, not a task. */
+    mask: boolean[]
+}
+
+function codeLines(state: EditorState): Code {
+    const fences = readFences(state.doc.toString().split('\n'))
+    return { ...fences, mask: [false, ...fences.code] }
+}
+
 // Walk one contiguous task block starting at `startLine` (1-indexed). A line joins the
 // current item when indented deeper than the block's base indent; a task line at the base
-// indent starts a new item; anything else ends the block. Mirrors core's collectBlock.
+// indent starts a new item; anything else ends the block. A code block a child line opens
+// joins the item whole when it is closed. Mirrors core's collectBlock.
 function scanBlock(
     state: EditorState,
     startLine: number,
+    code: Code,
 ): { items: { resolved: boolean; headLine: number }[]; endLine: number } {
     const doc = state.doc
     const base = indentWidth(doc.line(startLine).text)
@@ -53,7 +67,11 @@ function scanBlock(
     while (i <= doc.lines) {
         const text = doc.line(i).text
         const indent = indentWidth(text)
-        if (isTaskLine(text) && indent === base) {
+        // `closer` is keyed and valued 0-indexed.
+        const closer = items.length > 0 && indent > base ? (code.closer.get(i - 1) ?? -1) : -1
+        if (closer >= 0) {
+            i = closer + 2 // the closer's 0-indexed line, then the line after it, 1-indexed
+        } else if (isTaskLine(text) && indent === base) {
             items.push({
                 resolved: isResolvedChar(statusChar(text)),
                 headLine: i,
@@ -71,16 +89,17 @@ function scanBlock(
 // Find every block's foldable trailing run of resolved tasks. A block is only foldable when
 // it has both open and resolved items (otherwise there's nothing to hide / no list context),
 // and we only fold a *contiguous* trailing run so a manually-interleaved list stays intact.
-function foldGroups(state: EditorState): FoldGroup[] {
+export function foldGroups(state: EditorState): FoldGroup[] {
     const doc = state.doc
     const groups: FoldGroup[] = []
+    const code = codeLines(state)
     let line = 1
     while (line <= doc.lines) {
-        if (!isTaskLine(doc.line(line).text)) {
+        if (code.mask[line] || !isTaskLine(doc.line(line).text)) {
             line++
             continue
         }
-        const { items, endLine } = scanBlock(state, line)
+        const { items, endLine } = scanBlock(state, line, code)
         let trailing = 0
         for (let k = items.length - 1; k >= 0; k--) {
             if (items[k].resolved) trailing++
@@ -112,13 +131,17 @@ export function reorderAroundLine(
     const doc = state.doc
     if (lineNo < 1 || lineNo > doc.lines || !isTaskLine(doc.line(lineNo).text))
         return null
+    const code = codeLines(state)
+    if (code.mask[lineNo]) return null
     let line = 1
     while (line <= doc.lines) {
-        if (!isTaskLine(doc.line(line).text)) {
+        if (code.mask[line] || !isTaskLine(doc.line(line).text)) {
             line++
             continue
         }
-        const { endLine } = scanBlock(state, line)
+        // The block holds every code block it touches whole, so the slice reorders the same way
+        // the whole note would.
+        const { endLine } = scanBlock(state, line, code)
         if (lineNo >= line && lineNo <= endLine) {
             const from = doc.line(line).from
             const to = doc.line(endLine).to

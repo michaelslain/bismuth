@@ -575,6 +575,7 @@ templates:
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `folder` | path (folders) | `clippings` | Vault folder where saved web pages go. Empty saves them at the vault root. |
+| `images` | `link` \| `download` | `link` | `download` saves a page's pictures into the attachment folder (`attachments.folder`) and points the note at them; `link` keeps them on the web. See [Save web pages](../vault/web-clips.md#keep-a-pages-pictures-in-the-vault). |
 
 ```yaml
 clip:

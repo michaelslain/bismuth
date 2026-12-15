@@ -1,8 +1,10 @@
 // Pure task-status and task-block primitives, split out of tasks.ts so the FRONTEND
 // (app/src/editor/taskFold.ts, app/src/bases/taskWrite.ts) can value-import them without
 // dragging tasks.ts's fileAccess → files.ts (node:path / node:fs) into the WebView bundle.
-// This module imports nothing with runtime IO — only a type from tasks.ts (erased at build).
+// This module imports nothing with runtime IO: a type from tasks.ts (erased at build) and the
+// import-free codeFences.ts.
 import type { TaskStatus } from './tasks'
+import { readFences, type Fences } from './codeFences'
 
 // `- `, `* `, or `+ ` bullet, then `[<one char>]`, then a space and the body. Mirrors
 // tasks.ts's TASK_LINE — kept local here so this module stays IO-free (no tasks.ts runtime).
@@ -71,10 +73,15 @@ function leadingWidth(line: string): number {
 // Split a contiguous run of task lines (starting at `lines[start]`, whose heads share the
 // same base indent) into items. Returns the items and the index just past the block. A
 // line joins the current item if it's deeper-indented than the head; a task line at the
-// base indent starts a new item; anything else ends the block.
+// base indent starts a new item; anything else ends the block. A code block a child line opens
+// joins the item whole, through its closing fence at any indent, so moving or removing the item
+// never splits it. A fence nothing closes gets no such pass: its lines go by indent like any
+// other, so a stray one never takes the rest of the note with it. `fences` is the note's
+// `readFences`, computed when absent.
 export function collectBlock(
     lines: string[],
     start: number,
+    fences: Fences = readFences(lines),
 ): { items: TaskBlockItem[]; end: number } {
     const baseIndent = leadingWidth(lines[start])
     const items: TaskBlockItem[] = []
@@ -83,7 +90,12 @@ export function collectBlock(
         const line = lines[i]
         const status = taskStatusOf(line)
         const indent = leadingWidth(line)
-        if (status !== null && indent === baseIndent) {
+        const closer =
+            items.length > 0 && indent > baseIndent ? (fences.closer.get(i) ?? -1) : -1
+        if (closer >= 0) {
+            items[items.length - 1].lines.push(...lines.slice(i, closer + 1))
+            i = closer + 1
+        } else if (status !== null && indent === baseIndent) {
             items.push({ status, lines: [line] })
             i++
         } else if (
@@ -103,21 +115,22 @@ export function collectBlock(
 /**
  * Sink resolved (done/cancelled) task items to the bottom of each contiguous task block,
  * preserving the relative order within the open and resolved groups (stable). Non-task
- * regions pass through untouched. Pure and idempotent once sorted — keeps completed and
+ * regions, fenced code included, pass through untouched. Pure and idempotent once sorted — keeps completed and
  * cancelled todos pinned to the bottom of their list automatically.
  */
 export function reorderTaskBlocks(content: string): string {
     const eol = content.includes('\r\n') ? '\r\n' : '\n'
     const lines = content.split(/\r?\n/)
+    const fences = readFences(lines)
     const out: string[] = []
     let i = 0
     while (i < lines.length) {
-        if (taskStatusOf(lines[i]) === null) {
+        if (fences.code[i] || taskStatusOf(lines[i]) === null) {
             out.push(lines[i])
             i++
             continue
         }
-        const { items, end } = collectBlock(lines, i)
+        const { items, end } = collectBlock(lines, i, fences)
         const open = items.filter(it => !isResolvedStatus(it.status))
         const done = items.filter(it => isResolvedStatus(it.status))
         for (const it of [...open, ...done]) out.push(...it.lines)

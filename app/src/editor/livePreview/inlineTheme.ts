@@ -86,4 +86,22 @@ export const inlineTheme: ThemeSpec = {
         'border-bottom-color':
             'color-mix(in srgb, var(--violet) 14%, transparent)',
     },
+    // Footnotes (livePreview/footnotes.ts): a reference `[^1]` is its label in small raised
+    // accent type, the way a printed page marks one; its note opens in the app tooltip on hover.
+    // A definition line `[^1]: text` reads muted, led by the same small label.
+    '.cm-footnote-ref, .cm-footnote-label': {
+        color: 'var(--accent)',
+        'font-size': 'var(--fs-micro)',
+        'vertical-align': 'super',
+        'line-height': '0',
+    },
+    '.cm-footnote-ref': {
+        cursor: 'help',
+    },
+    '.cm-footnote-label': {
+        'margin-right': 'var(--sp-2)',
+    },
+    '.cm-footnote-def': {
+        color: 'var(--text-muted)',
+    },
 }

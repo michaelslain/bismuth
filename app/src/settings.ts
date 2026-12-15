@@ -231,6 +231,7 @@ export interface Settings {
     }
     clip: {
         folder: string // vault folder for saved web pages; "" = the vault root
+        images: 'link' | 'download' // a saved page's pictures: left on the web, or saved into attachments
     }
     // Global keyboard shortcuts, keyed by action id (core/src/keybindings.ts).
     // Each value is a combo like "Mod+P" (Mod = Cmd on macOS / Ctrl elsewhere);

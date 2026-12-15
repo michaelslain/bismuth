@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { gzipSync, brotliCompressSync, constants, deflateSync } from 'node:zlib'
 import { AppError } from '../../src/error'
-import { fetchPage, fetchPageDeps, MAX_PAGE_BYTES } from '../../src/webClip/fetchPage'
+import { fetchImage, fetchPage, fetchPageDeps, MAX_IMAGE_BYTES, MAX_PAGE_BYTES } from '../../src/webClip/fetchPage'
 import { SPAWN_TIMEOUT_MS } from '../spawnBudget'
 
 type Handler = (req: Request) => Response | Promise<Response>
@@ -254,5 +254,38 @@ describe('a refused compressed page', () => {
         await new Promise(r => setTimeout(r, 1500))
         const burned = process.cpuUsage(start)
         expect((burned.user + burned.system) / 1000).toBeLessThan(120)
+    })
+})
+
+describe('fetchImage', () => {
+    test('reads a picture through a redirect, sending the page as the Referer', async () => {
+        let referer = null as string | null
+        const s = serve(req => {
+            const u = new URL(req.url)
+            if (u.pathname === '/old') return Response.redirect(`http://127.0.0.1:${s.port}/pic`, 302)
+            referer = req.headers.get('referer')
+            return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } })
+        })
+        const got = await fetchImage(`http://127.0.0.1:${s.port}/old`, 'https://e.com/post')
+        expect([...got.bytes]).toEqual([1, 2, 3])
+        expect(got.type).toBe('image/png')
+        expect(referer).toBe('https://e.com/post')
+    })
+
+    test('refuses an svg, a page and a private address', async () => {
+        const s = serve(req =>
+            new URL(req.url).pathname === '/svg'
+                ? new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } })
+                : html('<p>x</p>'),
+        )
+        expect((await code(fetchImage(`http://127.0.0.1:${s.port}/svg`))).code).toBe('CLIP_NOT_AN_IMAGE')
+        expect((await code(fetchImage(`http://127.0.0.1:${s.port}/page`))).code).toBe('CLIP_NOT_AN_IMAGE')
+        fetchPageDeps.isPublic = realDeps.isPublic
+        expect((await code(fetchImage('http://169.254.169.254/x.png'))).code).toBe('CLIP_PRIVATE_ADDRESS')
+    })
+
+    test('stops a picture past the size limit', async () => {
+        const s = serve(() => new Response(new Uint8Array(MAX_IMAGE_BYTES + 1), { headers: { 'content-type': 'image/jpeg' } }))
+        expect((await code(fetchImage(`http://127.0.0.1:${s.port}/big`))).code).toBe('CLIP_TOO_BIG')
     })
 })

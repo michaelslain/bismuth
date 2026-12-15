@@ -1,6 +1,13 @@
 // app/src/editor/livePreview/tables.ts
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view'
-import { type Range, StateField, type EditorState } from '@codemirror/state'
+import {
+    EditorSelection,
+    EditorState,
+    type Range,
+    StateField,
+    type Transaction,
+    type TransactionSpec,
+} from '@codemirror/state'
 import { groupTableBlocks } from '../tableModel'
 import { TableWidget } from '../tableWidget'
 import {
@@ -10,6 +17,44 @@ import {
 } from '../tableState'
 
 export const tableLine = Decoration.line({ class: 'cm-table' })
+
+/** True when a non-empty selection range takes in part of the table spanning `from`..`to`. A
+ *  selected table shows its markdown source with the selection on it, the way selected lines of
+ *  any other block show theirs; a caret alone keeps the grid. */
+export function tableInSelection(
+    state: EditorState,
+    from: number,
+    to: number,
+): boolean {
+    return state.selection.ranges.some(
+        r => !r.empty && r.from < to && r.to > from,
+    )
+}
+
+/** A pointer drag into a drawn table stops at its edge, since the table is one atomic block.
+ *  A drag whose end lands on the edge it came toward takes in the whole table instead, so the
+ *  table shows its source with all of it selected, and the drag goes on through the source
+ *  lines from there. */
+export function dragIntoTable(tr: Transaction): Transaction | TransactionSpec[] {
+    if (!tr.selection || !tr.isUserEvent('select.pointer')) return tr
+    const tables = tr.startState.field(tableWidgetField, false)
+    if (!tables) return tr
+    const sel = tr.selection
+    let changed = false
+    const ranges = sel.ranges.map(r => {
+        if (r.empty) return r
+        let head = r.head
+        tables.between(r.head, r.head, (from, to) => {
+            if (r.head === from && r.anchor < from) head = to
+            else if (r.head === to && r.anchor > to) head = from
+        })
+        if (head === r.head) return r
+        changed = true
+        return EditorSelection.range(r.anchor, head)
+    })
+    if (!changed) return tr
+    return [tr, { selection: EditorSelection.create(ranges, sel.mainIndex), sequential: true }]
+}
 
 // Block-level decorations (here: the editable <table> widget that replaces a whole
 // table block) MUST be provided by a StateField — CodeMirror forbids block decorations
@@ -26,6 +71,7 @@ function buildTableWidgets(state: EditorState): DecorationSet {
         if (b.startLine === activeOpen) continue
         const from = doc.line(b.startLine).from
         const to = doc.line(b.endLine).to
+        if (tableInSelection(state, from, to)) continue
         deco.push(
             Decoration.replace({
                 widget: new TableWidget(b.cells, b.aligns, notePath),
@@ -52,6 +98,7 @@ export const tableWidgetField = StateField.define<DecorationSet>({
     // unit. The active (raw-source) table is excluded from this set, so it stays editable.
     provide: f => [
         EditorView.decorations.from(f),
+        EditorState.transactionFilter.of(dragIntoTable),
         EditorView.atomicRanges.of(
             view => view.state.field(f, false) ?? Decoration.none,
         ),

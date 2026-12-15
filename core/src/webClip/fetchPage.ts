@@ -1,4 +1,5 @@
-// Downloads one public web page, refusing addresses on this machine or the local network.
+// Downloads one public web page, or one picture on it, refusing addresses on this machine or the
+// local network.
 import { lookup as dnsLookup } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
@@ -13,6 +14,16 @@ export type FetchedPage = {
     /** The address after redirects. */
     url: string
 }
+
+export type FetchedImage = {
+    bytes: Buffer
+    /** The picture's media type, such as `image/png`. */
+    type: string
+}
+
+/** What one download accepts: the Accept header, the media types whose body is read, and the
+ *  largest body. */
+type Want = { accept: string; reads: (type: string) => boolean; maxBytes: number; tooBig: string }
 
 type Resolved = { address: string; family: number }
 
@@ -32,6 +43,31 @@ const MAX_REDIRECTS = 5
 const TOTAL_MS = 20_000
 const USER_AGENT =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+/** The largest picture that is downloaded, in bytes. */
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** Pictures a note keeps. SVG is left out: it can carry script. */
+export const IMAGE_TYPES: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/avif': 'avif',
+    'image/bmp': 'bmp',
+}
+
+const PAGE: Want = {
+    accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+    reads: type => isPageType(type),
+    maxBytes: MAX_PAGE_BYTES,
+    tooBig: 'that page is too big to save.',
+}
+const IMAGE: Want = {
+    accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+    reads: type => type in IMAGE_TYPES,
+    maxBytes: MAX_IMAGE_BYTES,
+    tooBig: 'that picture is too big to save.',
+}
+
 const PERSON_HINT = ' it may show the page only to a person in a browser.'
 
 const NOT_FOUND = 'that site could not be found. check the link and your internet connection.'
@@ -74,7 +110,7 @@ async function checkedLookup(host: string): Promise<Resolved[]> {
 
 type Hop = { status: number; headers: http.IncomingHttpHeaders; body: Buffer }
 
-function requestOnce(url: URL, signal: AbortSignal): Promise<Hop> {
+function requestOnce(url: URL, signal: AbortSignal, want: Want, referer?: string): Promise<Hop> {
     return new Promise((resolve, reject) => {
         const host = url.hostname.startsWith('[') ? url.hostname.slice(1, -1) : url.hostname
         if (isIP(host) && !fetchPageDeps.isPublic(host)) return reject(privateError())
@@ -90,9 +126,10 @@ function requestOnce(url: URL, signal: AbortSignal): Promise<Hop> {
                 agent: false,
                 headers: {
                     'User-Agent': USER_AGENT,
-                    Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+                    Accept: want.accept,
                     'Accept-Language': 'en-US,en;q=0.8',
                     'Accept-Encoding': 'gzip, deflate, br',
+                    ...(referer ? { Referer: referer } : {}),
                 },
                 // Not called for a literal IP, which was judged above.
                 lookup: ((name: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
@@ -120,7 +157,7 @@ function requestOnce(url: URL, signal: AbortSignal): Promise<Hop> {
                     .trim()
                     .toLowerCase()
                 // Only a page's body is read; a redirect or an error status is judged from its headers.
-                if (isRedirect || status >= 400 || !isPageType(type)) {
+                if (isRedirect || status >= 400 || !want.reads(type)) {
                     res.destroy()
                     return resolve({ status, headers: res.headers, body: Buffer.alloc(0) })
                 }
@@ -150,8 +187,8 @@ function requestOnce(url: URL, signal: AbortSignal): Promise<Hop> {
                 }
                 source.on('data', (chunk: Buffer) => {
                     size += chunk.length
-                    if (size > MAX_PAGE_BYTES) {
-                        stop(new AppError('CLIP_TOO_BIG', 'that page is too big to save.', 413))
+                    if (size > want.maxBytes) {
+                        stop(new AppError('CLIP_TOO_BIG', want.tooBig, 413))
                         return
                     }
                     chunks.push(chunk)
@@ -205,15 +242,23 @@ function decodeBody(body: Buffer, contentType: string): string {
     return new TextDecoder(charset ?? 'utf-8').decode(body)
 }
 
-/** Throws AppError: `CLIP_BAD_URL` (400), `CLIP_PRIVATE_ADDRESS` (403), `CLIP_NOT_A_PAGE` (415),
- *  `CLIP_TOO_BIG` (413), `CLIP_FETCH_FAILED` (502). */
-export async function fetchPage(input: string): Promise<FetchedPage> {
+/** Requests `input`, following redirects, each one checked before it connects. Returns the final
+ *  answer with a 2xx status. */
+async function follow(
+    input: string,
+    want: Want,
+    referer?: string,
+    outer?: AbortSignal,
+): Promise<{ res: Hop; url: URL }> {
     let url = parseTarget(input)
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), TOTAL_MS)
+    const stop = () => abort.abort()
+    outer?.addEventListener('abort', stop)
+    if (outer?.aborted) abort.abort()
     try {
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            const res = await requestOnce(url, abort.signal)
+            const res = await requestOnce(url, abort.signal, want, referer)
             if (res.status >= 300 && res.status < 400) {
                 const location = res.headers.location
                 if (!location) throw failed(`the site answered with status ${res.status} and no place to go.`)
@@ -231,15 +276,45 @@ export async function fetchPage(input: string): Promise<FetchedPage> {
                 const extra = [401, 403, 429].includes(res.status) ? PERSON_HINT : ''
                 throw failed(`the site answered with status ${res.status}.${extra}`)
             }
-            const contentType = String(res.headers['content-type'] ?? '')
-            const type = contentType.split(';')[0].trim().toLowerCase()
-            if (!isPageType(type)) {
-                throw new AppError('CLIP_NOT_A_PAGE', `that link is ${typeName(type)}, not a web page.`, 415)
-            }
-            return { html: decodeBody(res.body, contentType), url: url.href }
+            return { res, url }
         }
         throw failed('the site sent us around in circles.')
     } finally {
         clearTimeout(timer)
+        outer?.removeEventListener('abort', stop)
     }
+}
+
+const mediaType = (res: Hop) =>
+    String(res.headers['content-type'] ?? '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase()
+
+/** Throws AppError: `CLIP_BAD_URL` (400), `CLIP_PRIVATE_ADDRESS` (403), `CLIP_NOT_A_PAGE` (415),
+ *  `CLIP_TOO_BIG` (413), `CLIP_FETCH_FAILED` (502). */
+export async function fetchPage(input: string): Promise<FetchedPage> {
+    const { res, url } = await follow(input, PAGE)
+    const type = mediaType(res)
+    if (!isPageType(type)) {
+        throw new AppError('CLIP_NOT_A_PAGE', `that link is ${typeName(type)}, not a web page.`, 415)
+    }
+    return { html: decodeBody(res.body, String(res.headers['content-type'] ?? '')), url: url.href }
+}
+
+/** One picture from a saved page, with the same address checks as the page. `referer` is the
+ *  page's address: some sites send a picture only to their own pages. Throws as `fetchPage`, and
+ *  `CLIP_NOT_AN_IMAGE` (415) for anything but a picture a note keeps. */
+export async function fetchImage(
+    input: string,
+    referer?: string,
+    limits: { maxBytes?: number; signal?: AbortSignal } = {},
+): Promise<FetchedImage> {
+    const want = limits.maxBytes === undefined ? IMAGE : { ...IMAGE, maxBytes: Math.min(MAX_IMAGE_BYTES, limits.maxBytes) }
+    const { res } = await follow(input, want, referer, limits.signal)
+    const type = mediaType(res)
+    if (!(type in IMAGE_TYPES)) {
+        throw new AppError('CLIP_NOT_AN_IMAGE', `that link is ${typeName(type)}, not a picture.`, 415)
+    }
+    return { bytes: res.body, type }
 }

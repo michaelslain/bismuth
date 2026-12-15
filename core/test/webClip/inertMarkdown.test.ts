@@ -174,7 +174,7 @@ describe('code keeps its text, math keeps what LaTeX reads', () => {
         const out = clean(md)
         for (const piece of [
             '```ts\n#not-a-tag [[not-a-link]] %%x%% - [ ] y\n```',
-            '~~~\n-\u00a0[ ] in tilde code [[z]]\n~~~',
+            '~~~\n- [ ] in tilde code [[z]]\n~~~',
             '`#t [[l]] %%c%% - [ ]`',
             '``a ` [[b]] ``',
             '$a_{i} \\le b$',
@@ -261,9 +261,17 @@ describe('fences inside a quote or first in a list item', () => {
 
 describe('tasks inside clipped code', () => {
     const tasks = ['- [ ] a', '* [x] b', '+ [/] c [due 2026-12-15]', '  - [ ] nested', '\t- [ ] tabbed']
-    test('code stays readable and is no task', () => {
+    test('a fenced block is no task to any reader, so its code is kept as written', () => {
         for (const line of tasks) {
-            for (const md of ['```\n' + line + '\n```', '~~~\n' + line + '\n~~~', '`x\n' + line + '`', '```\ncode\n' + line + '\n' + line + '\n```']) {
+            for (const md of ['```\n' + line + '\n```', '~~~\n' + line + '\n~~~', '```\ncode\n' + line + '\n' + line + '\n```']) {
+                expect(extractTasks(md, 'a.md'), md).toEqual([])
+                expect(clean(md)).toBe(md)
+            }
+        }
+    })
+    test('inline code across lines stays readable and is no task', () => {
+        for (const line of tasks) {
+            for (const md of ['`x\n' + line + '`']) {
                 expect(extractTasks(md, 'a.md').length, md).toBeGreaterThan(0)
                 const out = clean(md)
                 expect(extractTasks(out, 'a.md'), out).toEqual([])

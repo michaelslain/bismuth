@@ -50,3 +50,10 @@ test('an agent is refused a hidden folder and gets the same message note new giv
     expect(r.code).toBe(1)
     expect(r.err).toContain('refused: that path is not visible to this agent')
 })
+
+test('--images takes link or download only', async () => {
+    const v = makeVault({ '.settings': '# s\n' })
+    const r = await run(['clip', 'https://example.com/', '--images', 'all', '--vault', v])
+    expect(r.code).toBe(1)
+    expect(r.err).toContain('--images is link or download')
+})

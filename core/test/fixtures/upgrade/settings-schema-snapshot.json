@@ -2406,6 +2406,19 @@
     "max": null,
     "required": false
   },
+  "clip.images": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "download",
+        "link"
+      ]
+    },
+    "default": "link",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "codex": {
     "type": {
       "kind": "object"
