@@ -76,6 +76,6 @@ One predicate, `editorReferencePath` in `noteRef.ts`, decides both the drop cue 
 | Terminal | upload helpers in `Terminal.tsx` |
 | Bases card | `bases/cardImageDrop.ts` |
 
-The drag-over cue on every chat surface is `ui/DropCue`.
+The drag-over cue on every chat surface is `ui/DropCue`. It eases in when a drag arrives and fades out when it leaves; a drag that comes back mid-fade brings it straight back. A dropped image eases into the message box: the attachment row slides open (`ui/Collapsible`) and the picture fades up into its slot. Motion follows `--motion-scale` and the system reduced-motion setting, which turn it off.
 
-Source: `app/src/nativeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dropIntake.ts`, `app/src/dnd/viewDrag.ts`, `app/src/dnd/noteRef.ts`, `app/src/dnd/geometry.ts`, `app/src/shell/railDragPreview.ts`, `app/src/chat/createChatDropTarget.ts`, `app/src/chat/chatDrop.ts`, `app/src/quickAsk/QuickAsk.tsx`, `app/src/daemon/daemonChatArming.ts`, `app/src/chat/ChatComposerBar.tsx`, `app/src/nativeClipboard.ts`, `app/src/fileIntake.ts`, `core/src/tmpFiles.ts`, `app/src-tauri/src/lib.rs`
+Source: `app/src/nativeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dropIntake.ts`, `app/src/dnd/viewDrag.ts`, `app/src/dnd/noteRef.ts`, `app/src/dnd/geometry.ts`, `app/src/shell/railDragPreview.ts`, `app/src/chat/createChatDropTarget.ts`, `app/src/chat/chatDrop.ts`, `app/src/quickAsk/QuickAsk.tsx`, `app/src/daemon/daemonChatArming.ts`, `app/src/chat/ChatComposerBar.tsx`, `app/src/ui/DropCue.tsx`, `app/src/nativeClipboard.ts`, `app/src/fileIntake.ts`, `core/src/tmpFiles.ts`, `app/src-tauri/src/lib.rs`

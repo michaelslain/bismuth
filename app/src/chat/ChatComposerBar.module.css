@@ -48,10 +48,11 @@
     border-color: var(--accent);
 }
 
+/* No row gap: the attachment row always sits in its Collapsible (closed at 0 height when empty),
+   so a gap here would stand above the draft with no chips; the row carries its own space below. */
 .main {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-3);
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -84,8 +85,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--sp-3);
+    padding-bottom: var(--sp-3);
 }
+/* A file dropped (or pasted) into the chat settles into its slot: it fades up from a little
+   smaller while the row (ui/Collapsible) slides open to make room for it. */
 .attachment {
+    animation: attachment-in var(--dur-grow) var(--ease) both;
     position: relative;
     width: 56px;
     height: 56px;
@@ -137,4 +142,12 @@
 .below {
     max-width: var(--chat-column);
     margin: var(--sp-3) auto 0;
+}
+
+@keyframes attachment-in {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .attachment { animation: none; }
 }

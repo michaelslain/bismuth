@@ -2,7 +2,9 @@
 // itself while a draggable is over it. Props: active, className, edges.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
+import { createSignal } from 'solid-js'
 import DropCue from './DropCue'
+import TextButton from './TextButton'
 
 const meta = {
     title: 'UI/DropCue',
@@ -47,6 +49,45 @@ export const Active: Story = {
         expect(getComputedStyle(edges).backgroundColor).toBe(accent)
     },
 }
+/** Going inactive fades the box out before it unmounts, rather than snapping away; a cue that was
+ *  never shown mounts nothing (Inactive, below). */
+export const FadesOut: Story = {
+    render: args => {
+        const [on, setOn] = createSignal(true)
+        return (
+            <div style={{ display: 'grid', gap: 'var(--sp-3)', 'justify-items': 'center' }}>
+                <TextButton onClick={() => setOn(v => !v)}>toggle the drag</TextButton>
+                <div
+                    data-testid="cue-host"
+                    style={{
+                        position: 'relative',
+                        width: 'calc(2 * var(--ascii-corner-w, 1ch) + 20 * var(--ascii-pitch, 2ch))',
+                        height: 'calc(2 * var(--ascii-tile-h, var(--cell-h)) + 10 * var(--ascii-pitch, 2ch))',
+                        background: 'var(--bg)',
+                        border: '1px solid var(--border)',
+                    }}
+                >
+                    <DropCue {...args} active={on()} />
+                </div>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const host = canvasElement.querySelector<HTMLElement>('[data-testid="cue-host"]')!
+        const cue = await waitFor(() => {
+            const el = host.firstElementChild as HTMLElement | null
+            if (!el) throw new Error('drop cue not drawn')
+            return el
+        })
+        canvasElement.querySelector('button')!.click()
+        // still there, leaving, for the length of its exit
+        await waitFor(() => expect(cue.hasAttribute('data-leaving')).toBe(true))
+        await waitFor(() => expect(host.children.length).toBe(0))
+        canvasElement.querySelector('button')!.click()
+        await waitFor(() => expect(host.children.length).toBe(1))
+    },
+}
+
 /** `active: false` paints NOTHING: the cue is not mounted at all (no hidden element, no zero-opacity
  *  ring). The frame is therefore the bare host box by design, and the play proves that emptiness
  *  rather than leaving it to be mistaken for a render failure. */

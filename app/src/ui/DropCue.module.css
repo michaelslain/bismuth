@@ -8,4 +8,21 @@
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   pointer-events: none;
   z-index: var(--z-overlay);
+  /* Eases in: the box settles onto the host from a hair larger, as if the drop target leans in to
+     meet the file. Out: a plain fade, quicker, so a drag that leaves never lags behind the pointer. */
+  animation: drop-cue-in var(--dur-grow) var(--ease) both;
+}
+.cue[data-leaving] {
+  animation: drop-cue-out var(--dur) var(--ease) both;
+}
+@keyframes drop-cue-in {
+  from { opacity: 0; transform: scale(1.015); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes drop-cue-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cue, .cue[data-leaving] { animation: none; }
 }

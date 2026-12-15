@@ -47,6 +47,7 @@ import { addChatReference } from './chatContext'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import CloseButton from '../ui/CloseButton'
+import Collapsible from '../ui/Collapsible'
 
 export type ChatComposerBarProps = {
     /** undefined = no session yet (daemon, pre-arm): identical render; typing goes to a local
@@ -326,7 +327,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                     </div>
                 </Show>
                 <div class={styles.main}>
-                    <Show when={attachments().length > 0}>
+                    <Collapsible open={attachments().length > 0}>
                         <div class={styles.attachments}>
                             <For each={attachments()}>
                                 {(att, i) => (
@@ -350,7 +351,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                                 )}
                             </For>
                         </div>
-                    </Show>
+                    </Collapsible>
                     <div class={styles.input}>
                         <ChatComposer
                             value={draftValue}

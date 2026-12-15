@@ -30,7 +30,7 @@ import {
     type FakeChatFrames,
 } from './_fakeChatSocket'
 import { forgetChatSession } from './chatSessionStore'
-import { retainChatSessions } from './chatSessions'
+import { chatSession, retainChatSessions } from './chatSessions'
 import { setTransport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
 import { chatHistoryFixture } from './_chatHistoryFixtures'
@@ -526,6 +526,69 @@ export const Empty: Story = {
         await expect(body.getBoundingClientRect().width).toBeLessThanOrEqual(
             680,
         )
+    },
+}
+
+/** A drag of files over the chat, to try by hand: drag an image from Finder (or any file) over the
+ *  pane. The drop cue eases in over the whole pane and fades out when the drag leaves; dropping an
+ *  image slides the attachment row open in the message box and the picture settles into it.
+ *  Another file lands as its path in the draft. The play walks the same path with a synthetic drag
+ *  and a generated picture, then removes it again, so the story opens on an empty message box. */
+export const DropFiles: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketChat
+                chatId="story-chat-drop"
+                frames={[
+                    ...SESSION_OPEN,
+                    { type: 'user-message', text: 'Can you read the chart in this screenshot?' },
+                    {
+                        type: 'assistant-text',
+                        text: 'Sure. Drag the screenshot onto the chat and I will read it.',
+                    },
+                    { type: 'result', isError: false, numTurns: 1, costUsd: 0.0041 },
+                    { type: 'done' },
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await findText(canvasElement, 'Drag the screenshot')
+        // dispatched inside the pane; it bubbles to the chat tab's own drag handlers
+        const target = canvasElement.querySelector<HTMLElement>('.cm-content')!
+        const dt = new DataTransfer()
+        dt.items.add(new File(['x'], 'shot.png', { type: 'image/png' }))
+        target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }))
+        const cue = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('[data-edges]')?.parentElement
+            if (!el) throw new Error('drop cue not drawn')
+            return el
+        })
+        await expect(cue.getAnimations().length).toBeGreaterThan(0)
+        target.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: null }))
+        await waitFor(() => expect(canvasElement.querySelector('[data-edges]')).toBeNull())
+
+        // a real picture, drawn here, so the chip shows an image and not a blank square
+        const c = document.createElement('canvas')
+        c.width = c.height = 64
+        const g = c.getContext('2d')!
+        const grad = g.createLinearGradient(0, 0, 64, 64)
+        grad.addColorStop(0, '#4b7bec')
+        grad.addColorStop(1, '#f7b731')
+        g.fillStyle = grad
+        g.fillRect(0, 0, 64, 64)
+        const blob = await new Promise<Blob>(r => c.toBlob(b => r(b!), 'image/png'))
+        const session = chatSession('story-chat-drop')!
+        await session.addDroppedFiles([new File([blob], 'chart.png', { type: 'image/png' })])
+        const chip = await waitFor(() => {
+            const img = canvasElement.querySelector<HTMLElement>('img[alt="chart.png"]')
+            if (!img) throw new Error('attachment not shown')
+            return img.parentElement!
+        })
+        await expect(chip.getAnimations().length).toBeGreaterThan(0)
+        await Promise.allSettled(chip.getAnimations().map(a => a.finished))
+        session.removeAttachment(0)
+        await waitFor(() => expect(canvasElement.querySelector('img[alt="chart.png"]')).toBeNull())
     },
 }
 
