@@ -43,11 +43,12 @@ import { realpathSync } from 'node:fs'
 import { cpus, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { AppError } from '../error'
+import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
 import { sidecarPairs } from '../files'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
-import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
+import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { areaRoot, gitRaw, pinRun, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
 import { beginUserWrite, recordingActive } from './userWrites'
 import { vaultPathOf } from './writePaths'
@@ -648,9 +649,20 @@ const tmpName = (run: string, it: Item): string => `${TMP_PREFIX}${run}-${it.n}.
 /** What a put back or redo needs to know while it writes. */
 type Job = { vault: string; run: string; since: number }
 
+/** A vault file's last look and its replacement happen under the note's hold, so an app save or a
+ *  CLI write between them cannot be replaced unseen. A hold that cannot be had throws, and the
+ *  file is left as unreadable. */
+function underHold(job: Job, it: Item, step: () => Promise<'ok' | LeftReason>): Promise<'ok' | LeftReason> {
+    if (it.file.area !== 'vault') return step()
+    return holdNote(job.vault, it.rel, step)
+}
+
 /** Write `data` to the file at `segs`, only when it still holds `expected` right before the
  *  rename. A file that was absent is created with `link`, which never replaces one. */
-async function writeGuarded(job: Job, it: Item, expected: Cur, data: Bytes): Promise<'ok' | LeftReason> {
+const writeGuarded = (job: Job, it: Item, expected: Cur, data: Bytes): Promise<'ok' | LeftReason> =>
+    underHold(job, it, () => writeGuardedNow(job, it, expected, data))
+
+async function writeGuardedNow(job: Job, it: Item, expected: Cur, data: Bytes): Promise<'ok' | LeftReason> {
     const segs = it.segs!
     const abs = join(it.root, ...segs)
     const dir = dirname(abs)
@@ -713,10 +725,14 @@ async function keptFromTrash({ vault }: Job, it: Item): Promise<LeftReason | nul
     return same(bytesOf(await inspect(it.root, it.segs!)), it.cur) ? null : 'conflict'
 }
 
-async function trashItem(job: Job, it: Item): Promise<'ok' | LeftReason> {
+const trashItem = (job: Job, it: Item): Promise<'ok' | LeftReason> => underHold(job, it, () => trashItemNow(job, it))
+
+async function trashItemNow(job: Job, it: Item): Promise<'ok' | LeftReason> {
     const kept = await keptFromTrash(job, it)
     if (kept) return kept
-    await deleteEntrySynced(job.vault, it.disk)
+    // a vault file is held already (underHold); anything else has no hold to wait for
+    if (it.file.area === 'vault') await deleteHeldEntrySynced(job.vault, it.disk)
+    else await deleteEntrySynced(job.vault, it.disk)
     await pruneEmptyDirs(it.root, dirname(join(it.root, ...it.segs!)), job.since)
     return 'ok'
 }

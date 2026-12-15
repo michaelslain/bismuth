@@ -53,6 +53,7 @@ The service definition itself lives outside this directory: see [the service fil
 | `pages/.email/state.json` | JSON | Which pages the email bridge mailed, under which Message-ID. See [inbox by email](email.md#how-it-works) |
 | `buttons/.state/<key>.json` | JSON | A prompt button's job status, keyed by the button's 16-character key. See [buttons](../editor/buttons.md) |
 | `buttons/.triggers/<key>` | empty file | A pending "run this pressed button" request |
+| `locks/.<16 hex digits>.lock` | lock file | A note being read and written back right now, by any process (the app's server, a `bismuth` command, the daemon), named by a hash of the note's path. It is removed when the write lands; one left by a process that died is taken over after 10 seconds. See [storage](../overview/storage.md#what-happens-when-two-programs-write-one-note) |
 | `link-fixes.jsonl` | JSON lines | Suggested and refused fixes for broken and lonely notes, one line per problem. See [broken and lonely notes](../vault/broken-links.md) |
 | `memory/<name>.md`, `memory/<folder>/<name>.md` | markdown | The memory graph. See [memory](memory.md) |
 | `logs/activity-YYYY-MM-DD.jsonl` | JSON lines | The activity log, below |

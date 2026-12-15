@@ -14,6 +14,11 @@
 //   - its buffer generation. Once the editor has moved to another buffer, a finishing save writes
 //     its own path and leaves the new buffer's anchor and bookkeeping alone.
 // Saves of one buffer run one after another, so the second reads the disk the first wrote.
+//
+// A save also outlives its note's path: the note can move while it runs. The move waits for a write
+// already under way and then takes the file away (core's moveEntrySynced holds the note), so a save
+// that finds its file gone where a move is known writes to where the note went, never back to the
+// old path, which would bring it back with the typing and leave the moved note without it.
 
 import { threeWayMerge } from './saveReconcile'
 
@@ -32,6 +37,8 @@ export interface SaveIO {
 }
 
 export interface SaveOutcome {
+    /** Where the text landed: the path asked for, or where the note moved while the save ran. */
+    path: string
     /** The text that reached disk: the buffer plus whatever the merge took from the file. */
     finalText: string
     /** An external edit overlapped the buffer's own; the buffer's text was kept. */
@@ -45,6 +52,8 @@ export interface SaveHooks {
     onMerged?: (text: string) => void
     /** The merge anchor after the write, only while the buffer is current. Defaults to what was written. */
     nextBase?: (saved: string, written: string) => string
+    /** Where the note at a path is now, after any move made while this save ran (moveTrail.ts). */
+    where?: (path: string) => string
 }
 
 /** A writer racing the read-to-write gap this many times in a row is written over, so the person's
@@ -66,12 +75,31 @@ export function createBufferSaver(io: SaveIO) {
         // The buffer still current: its anchor may have moved since the call (an earlier save of
         // it finished). Another buffer now: the anchor from the call is the only right one.
         const anchor = gen === generation ? base : baseAtCall
+        let target = path
         let disk: string
         try {
-            disk = await io.read(path)
+            disk = await io.read(target)
         } catch {
             disk = anchor ?? text // the read failed (rare): the unchecked-write base
         }
+        // The file is gone (an absent note reads as empty) while the buffer came from a note that had
+        // text, and a move took the note elsewhere: write there instead. `where` is asked from the
+        // path the save was asked for, so it follows every move so far, in order, each time.
+        const movedTo = (): string | null => {
+            if (disk !== '' || !anchor || !hooks.where) return null
+            const now = hooks.where(path)
+            return now === target ? null : now
+        }
+        const follow = async (to: string): Promise<void> => {
+            target = to
+            try {
+                disk = await io.read(target)
+            } catch {
+                disk = anchor ?? text
+            }
+        }
+        const first = movedTo()
+        if (first !== null) await follow(first)
         let finalText = text
         let conflicted = false
         for (let attempt = 0; ; attempt++) {
@@ -80,16 +108,18 @@ export function createBufferSaver(io: SaveIO) {
             if (merge.conflict) conflicted = true
             if (gen === generation) hooks.onMerged?.(finalText)
             if (attempt >= MAX_MERGE_ATTEMPTS) {
-                await io.write(path, finalText)
+                await io.write(target, finalText)
                 break
             }
-            const res = await io.writeChecked(path, finalText, disk)
+            const res = await io.writeChecked(target, finalText, disk)
             if (!res.conflict) break
             disk = res.current // disk moved again between the read and the write: retry against it
+            const to = movedTo()
+            if (to !== null) await follow(to)
         }
         const live = gen === generation
         if (live) base = hooks.nextBase ? hooks.nextBase(text, finalText) : finalText
-        return { finalText, conflicted, live }
+        return { path: target, finalText, conflicted, live }
     }
 
     return {

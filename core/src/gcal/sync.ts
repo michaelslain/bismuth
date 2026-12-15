@@ -10,6 +10,7 @@
 // are skipped (recurrence is Phase 3). The base file stays clean; all sync state is external.
 import { randomUUID } from 'node:crypto'
 import { readNote, writeNote } from '../files'
+import { holdNote } from '../noteWriteLock'
 import { parseBaseFile } from '../bases/parse'
 import { readBaseConfigRaw } from '../bases/baseFile'
 import { reassemble } from '../bases/rowOps'
@@ -169,6 +170,22 @@ function resolveConflict(
     return localUpdated > remoteUpdated ? 'local' : 'remote'
 }
 
+/** The base as it is now, with each remote event this sync pulled applied again to its row. A row
+ *  the app edited meanwhile keeps the fields Google did not change, and the next sync pushes them;
+ *  where both changed one field, Google's value is kept, as the sync decided. */
+function mergeInto(
+    text: string,
+    meta: { name: string; path: string },
+    pulled: Map<string, GEvent>,
+): { text: string; rows: Row[]; config: ReturnType<typeof parseBaseFile>['config'] } {
+    const { rows, config } = parseBaseFile(text, meta)
+    for (const row of rows) {
+        const ev = pulled.get(String(row.note.id ?? ''))
+        if (ev) applyRemoteToNote(row.note, ev)
+    }
+    return { text, rows, config }
+}
+
 export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     const {
         vault,
@@ -264,6 +281,9 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     }
     const deleteBids = new Set<string>()
     const newRows: Row[] = []
+    // the remote event last applied to each row, by bismuthId: replayed onto the base as it is at
+    // the write, when the app edited it while the sync talked to Google
+    const pulled = new Map<string, GEvent>()
     const toStamp: Array<{ gcalId: string; bid: string }> = [] // pulled events to tag with their bismuthId
     const baseFile = rows[0]?.file ?? placeholderFile(meta.name, meta.path)
 
@@ -334,6 +354,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             )
             if (winner === 'remote') {
                 applyRemoteToNote(row.note, ev)
+                pulled.set(link.bismuthId, ev)
                 // sig from the WRITTEN note (not `mapped`) so the next sync's sigOfNote matches and
                 // doesn't mis-read a preserved category / applied recurrence as a fresh local edit.
                 bs.links[ev.id] = {
@@ -355,6 +376,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             }
         } else if (remoteChanged) {
             applyRemoteToNote(row.note, ev)
+            pulled.set(link.bismuthId, ev)
             bs.links[ev.id] = {
                 bismuthId: link.bismuthId,
                 etag: ev.etag,
@@ -464,6 +486,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                     res.pushedUpdate++
                 } else {
                     applyRemoteToNote(row.note, fresh)
+                    pulled.set(bid, fresh)
                     bs.links[entry.gcalId] = {
                         bismuthId: bid,
                         etag: fresh.etag,
@@ -533,10 +556,17 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     // git churn) every interval and widen the window to clobber a concurrent in-app edit.
     // pulledUpdate counts every applyRemoteToNote, so it covers all in-place row mutations.
     if (newRows.length || deleteBids.size || res.pulledUpdate) {
-        const finalRows = rows
-            .filter(r => !deleteBids.has(String(r.note.id ?? '')))
-            .concat(newRows)
-        await writeNote(vault, basePath, reassemble(text, finalRows, config))
+        // Read again and write under the base's hold, which the app's base edits take too: the
+        // sync talked to Google for a while, and an edit made meanwhile must not be overwritten.
+        await holdNote(vault, basePath, async () => {
+            const now = await readNote(vault, basePath).catch(() => null)
+            if (now === null) return // deleted while syncing: nothing to write back into
+            const merged = now === text ? { text, rows, config } : mergeInto(now, meta, pulled)
+            const finalRows = merged.rows
+                .filter(r => !deleteBids.has(String(r.note.id ?? '')))
+                .concat(newRows.filter(r => !merged.rows.some(m => String(m.note.id ?? '') === String(r.note.id))))
+            await writeNote(vault, basePath, reassemble(merged.text, finalRows, merged.config))
+        })
     }
     if (listed.nextSyncToken) bs.syncToken = listed.nextSyncToken // enable next incremental sync
     bs.lastSyncAt = new Date().toISOString()

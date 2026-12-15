@@ -25,6 +25,7 @@ import {
     readNote,
     writeNote,
 } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import { setFrontmatterKey } from '../../../core/src/frontmatter'
 import { parseBaseFile, FRONTMATTER_RE } from '../../../core/src/bases/parse'
 import {
@@ -359,9 +360,11 @@ export const commands: CommandMap = {
             if (!givenPath) fail('<basePath> required')
             const basePath = resolveBasePath(vault, givenPath)
             const note = requireJson(args)
-            const { text, name } = await readBase(vault, basePath)
-            const next = upsertRow(text, { name, path: basePath }, null, note)
-            await writeNote(vault, basePath, next)
+            await holdNote(vault, basePath, async () => {
+                const { text, name } = await readBase(vault, basePath)
+                const next = upsertRow(text, { name, path: basePath }, null, note)
+                await writeNote(vault, basePath, next)
+            })
             out({ ok: true }, args)
         },
     },
@@ -377,9 +380,11 @@ export const commands: CommandMap = {
             const basePath = resolveBasePath(vault, givenPath)
             const index = intArg(indexStr, '<index>')
             const note = requireJson(args)
-            const { text, name } = await readBase(vault, basePath)
-            const next = upsertRow(text, { name, path: basePath }, index, note)
-            await writeNote(vault, basePath, next)
+            await holdNote(vault, basePath, async () => {
+                const { text, name } = await readBase(vault, basePath)
+                const next = upsertRow(text, { name, path: basePath }, index, note)
+                await writeNote(vault, basePath, next)
+            })
             out({ ok: true }, args)
         },
     },
@@ -397,15 +402,17 @@ export const commands: CommandMap = {
             if (!match || eq < 1) fail('--match <field>=<value> required')
             const basePath = resolveBasePath(vault, givenPath)
             const patch = requireJson(args)
-            const { text, name } = await readBase(vault, basePath)
-            const next = patchRowWhere(
-                text,
-                { name, path: basePath },
-                match.slice(0, eq),
-                match.slice(eq + 1),
-                patch,
-            )
-            await writeNote(vault, basePath, next)
+            await holdNote(vault, basePath, async () => {
+                const { text, name } = await readBase(vault, basePath)
+                const next = patchRowWhere(
+                    text,
+                    { name, path: basePath },
+                    match.slice(0, eq),
+                    match.slice(eq + 1),
+                    patch,
+                )
+                await writeNote(vault, basePath, next)
+            })
             out({ ok: true }, args)
         },
     },
@@ -419,9 +426,11 @@ export const commands: CommandMap = {
             if (!givenPath) fail('<basePath> required')
             const basePath = resolveBasePath(vault, givenPath)
             const index = intArg(indexStr, '<index>')
-            const { text, name } = await readBase(vault, basePath)
-            const next = deleteRow(text, { name, path: basePath }, index)
-            await writeNote(vault, basePath, next)
+            await holdNote(vault, basePath, async () => {
+                const { text, name } = await readBase(vault, basePath)
+                const next = deleteRow(text, { name, path: basePath }, index)
+                await writeNote(vault, basePath, next)
+            })
             out({ ok: true }, args)
         },
     },
@@ -436,9 +445,11 @@ export const commands: CommandMap = {
             const basePath = resolveBasePath(vault, givenPath)
             const from = intArg(fromStr, '<from>')
             const to = intArg(toStr, '<to>')
-            const { text, name } = await readBase(vault, basePath)
-            const next = reorderRow(text, { name, path: basePath }, from, to)
-            await writeNote(vault, basePath, next)
+            await holdNote(vault, basePath, async () => {
+                const { text, name } = await readBase(vault, basePath)
+                const next = reorderRow(text, { name, path: basePath }, from, to)
+                await writeNote(vault, basePath, next)
+            })
             out({ ok: true }, args)
         },
     },
@@ -457,7 +468,10 @@ export const commands: CommandMap = {
             const entries = await agentDenyEntries(vault)
 
             // Converts one base: returns the report line. Throws an AppError on a refusal.
-            const migrateOne = async (rawFrom: string): Promise<string> => {
+            const migrateOne = (rawFrom: string): Promise<string> =>
+                holdNote(vault, normalizeVaultPath(rawFrom), () => migrateLocked(rawFrom))
+            // The caller holds the source note: its read, the new file and its trashing are one step.
+            const migrateLocked = async (rawFrom: string): Promise<string> => {
                 const from = normalizeVaultPath(rawFrom)
                 if (isDeniedPath(entries, from))
                     throw createError('EACCES', `not available: ${from}`, 403)
@@ -634,51 +648,53 @@ export const commands: CommandMap = {
             // half migrated.
             for (const rel of rels) {
                 try {
-                    const text = await readNote(vault, rel)
-                    // findQueryFences walks lines split on `\n` — deliberately not
-                    // taught to tolerate a stray `\r`, the way editor/queryBlock.ts's
-                    // own fence matcher never sees CRLF either (CodeMirror normalizes
-                    // line endings on load). That fails SAFE — nothing gets corrupted —
-                    // but silently: every query block in the file would otherwise go
-                    // unreported, reading as "nothing to migrate" rather than "couldn't
-                    // check". Report it instead of matching by contorting the parser.
-                    if (text.includes('\r\n')) {
-                        skipped.push({
-                            file: rel,
-                            error: 'CRLF line endings — the query-fence scanner only supports LF, so this file was not checked for legacy query blocks. Convert to LF to migrate.',
-                        })
-                        continue
-                    }
-                    let changedHere = 0
-                    let cursor = 0
-                    const segments: string[] = []
-                    findQueryFences(text).forEach((fence, block) => {
-                        segments.push(text.slice(cursor, fence.bodyFrom))
-                        const result = migrateQueryBody(fence.body, todayIso)
-                        if (result === null) {
-                            unconvertible.push({ file: rel, block })
-                            segments.push(fence.body)
-                        } else if (!result.changed) {
-                            segments.push(fence.body)
-                        } else {
-                            changedHere++
-                            const leaves = [
-                                ...(result.unrecognized ?? []),
-                                ...(result.ignored ?? []),
-                            ]
-                            if (leaves.length)
-                                degraded.push({ file: rel, block, leaves })
-                            segments.push(result.body)
+                    await holdNote(vault, rel, async () => {
+                        const text = await readNote(vault, rel)
+                        // findQueryFences walks lines split on `\n` — deliberately not
+                        // taught to tolerate a stray `\r`, the way editor/queryBlock.ts's
+                        // own fence matcher never sees CRLF either (CodeMirror normalizes
+                        // line endings on load). That fails SAFE — nothing gets corrupted —
+                        // but silently: every query block in the file would otherwise go
+                        // unreported, reading as "nothing to migrate" rather than "couldn't
+                        // check". Report it instead of matching by contorting the parser.
+                        if (text.includes('\r\n')) {
+                            skipped.push({
+                                file: rel,
+                                error: 'CRLF line endings — the query-fence scanner only supports LF, so this file was not checked for legacy query blocks. Convert to LF to migrate.',
+                            })
+                            return
                         }
-                        cursor = fence.bodyTo
+                        let changedHere = 0
+                        let cursor = 0
+                        const segments: string[] = []
+                        findQueryFences(text).forEach((fence, block) => {
+                            segments.push(text.slice(cursor, fence.bodyFrom))
+                            const result = migrateQueryBody(fence.body, todayIso)
+                            if (result === null) {
+                                unconvertible.push({ file: rel, block })
+                                segments.push(fence.body)
+                            } else if (!result.changed) {
+                                segments.push(fence.body)
+                            } else {
+                                changedHere++
+                                const leaves = [
+                                    ...(result.unrecognized ?? []),
+                                    ...(result.ignored ?? []),
+                                ]
+                                if (leaves.length)
+                                    degraded.push({ file: rel, block, leaves })
+                                segments.push(result.body)
+                            }
+                            cursor = fence.bodyTo
+                        })
+                        segments.push(text.slice(cursor))
+                        const next = segments.join('')
+                        if (changedHere > 0) {
+                            if (!dryRun) await writeNote(vault, rel, next)
+                            files.push({ file: rel, changed: changedHere })
+                            changed += changedHere
+                        }
                     })
-                    segments.push(text.slice(cursor))
-                    const next = segments.join('')
-                    if (changedHere > 0) {
-                        if (!dryRun) await writeNote(vault, rel, next)
-                        files.push({ file: rel, changed: changedHere })
-                        changed += changedHere
-                    }
                 } catch (err) {
                     skipped.push({
                         file: rel,

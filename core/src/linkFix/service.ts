@@ -221,8 +221,9 @@ export function undoLinkFix(
                 const trash =
                     deps.trash ??
                     (async (r: string, p: string) => {
-                        const { deleteEntrySynced } = await import('../gcal/moveSynced')
-                        await deleteEntrySynced(r, p)
+                        // held already: this hold's own delete
+                        const { deleteHeldEntrySynced } = await import('../gcal/moveSynced')
+                        await deleteHeldEntrySynced(r, p)
                     })
                 await trash(root, path)
             } else await write(fa, root, path, before)

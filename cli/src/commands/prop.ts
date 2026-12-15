@@ -37,6 +37,7 @@ import {
     fileExists,
     listMarkdown,
 } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import { isCompanionable, companionPathFor } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
 import { parseFrontmatter } from '../../../core/src/frontmatter'
@@ -209,15 +210,17 @@ export const commands: CommandMap = {
             if (isCompanionable(file) && !fileExists(vault, file))
                 throw createError('ENOENT', `prop set: no such file: ${file}`)
             const notePath = propNotePath(file)
-            let md: string
-            try {
-                md = await readNote(vault, notePath)
-            } catch (err) {
-                if (isCompanionable(file) && isEnoent(err)) md = ''
-                else throw err
-            }
-            const next = setBaseConfigKey(notePath, md, key, parseValue(value))
-            await writeNote(vault, notePath, next)
+            await holdNote(vault, notePath, async () => {
+                let md: string
+                try {
+                    md = await readNote(vault, notePath)
+                } catch (err) {
+                    if (isCompanionable(file) && isEnoent(err)) md = ''
+                    else throw err
+                }
+                const next = setBaseConfigKey(notePath, md, key, parseValue(value))
+                await writeNote(vault, notePath, next)
+            })
             out({ ok: true, path: notePath }, args)
         },
     },
@@ -235,18 +238,22 @@ export const commands: CommandMap = {
                     `prop delete: no such file: ${file}`,
                 )
             const notePath = propNotePath(file)
-            let md: string
-            try {
-                md = await readNote(vault, notePath)
-            } catch (err) {
-                if (isCompanionable(file) && isEnoent(err)) {
-                    out({ ok: true }, args)
-                    return
+            const found = await holdNote(vault, notePath, async () => {
+                let md: string
+                try {
+                    md = await readNote(vault, notePath)
+                } catch (err) {
+                    if (isCompanionable(file) && isEnoent(err)) return false
+                    throw err
                 }
-                throw err
+                const next = deleteBaseConfigKey(notePath, md, key)
+                await writeNote(vault, notePath, next)
+                return true
+            })
+            if (!found) {
+                out({ ok: true }, args)
+                return
             }
-            const next = deleteBaseConfigKey(notePath, md, key)
-            await writeNote(vault, notePath, next)
             out({ ok: true, path: notePath }, args)
         },
     },

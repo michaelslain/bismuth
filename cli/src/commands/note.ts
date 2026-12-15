@@ -9,6 +9,7 @@ import {
     readNote,
     writeNote,
 } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import { appendJot, DEFAULT_JOT_NOTE, resolveJotNote } from '../../../core/src/jot'
 import { noteStem } from '../../../core/src/pathUtils'
 import {
@@ -43,7 +44,7 @@ async function writeFromTemplate(
         now: new Date(),
         title: noteStem(rel),
     })
-    await writeNote(vault, rel, text)
+    await holdNote(vault, rel, () => writeNote(vault, rel, text))
 }
 
 /** `--template-folder`, else the vault's `.settings` `templates.folder` (schema default `Templates`). */
@@ -154,7 +155,7 @@ export const commands: CommandMap = {
                     (await folderRestricted(vault, channel))(dirname(path)))
             )
                 fail('refused: the jot note is not visible to this agent')
-            appendJot(vault, path, text)
+            await holdNote(vault, path, async () => appendJot(vault, path, text))
             out({ path }, args)
         },
     },
@@ -241,28 +242,30 @@ export const commands: CommandMap = {
             )
                 fail('refused: that daily note is not visible to this agent')
 
-            if (await Bun.file(`${vault}/${path}`).exists()) {
-                out({ path, created: false }, args)
-                return
-            }
+            // The exists check and the create are one step: the app opening today's note at the same
+            // moment must not have one of the two overwrite the other.
+            const created = await holdNote(vault, path, async () => {
+                if (await Bun.file(`${vault}/${path}`).exists()) return false
 
-            let templateRaw: string | null = null
-            if (config.template && isDeniedPath(entries, config.template)) {
-                console.error(
-                    'warning: the template for this daily note is not visible to this agent; created without it',
+                let templateRaw: string | null = null
+                if (config.template && isDeniedPath(entries, config.template)) {
+                    console.error(
+                        'warning: the template for this daily note is not visible to this agent; created without it',
+                    )
+                } else if (
+                    config.template &&
+                    (await Bun.file(`${vault}/${config.template}`).exists())
+                ) {
+                    templateRaw = await readNote(vault, config.template)
+                }
+                await writeNote(
+                    vault,
+                    path,
+                    dailyNoteContent(config, now, templateRaw),
                 )
-            } else if (
-                config.template &&
-                (await Bun.file(`${vault}/${config.template}`).exists())
-            ) {
-                templateRaw = await readNote(vault, config.template)
-            }
-            await writeNote(
-                vault,
-                path,
-                dailyNoteContent(config, now, templateRaw),
-            )
-            out({ path, created: true }, args)
+                return true
+            })
+            out({ path, created }, args)
         },
     },
 }

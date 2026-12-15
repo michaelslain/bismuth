@@ -132,6 +132,7 @@ import {
 } from './editor/tableWidget'
 import { baseAfterSave, threeWayMerge } from './editor/saveReconcile'
 import { createBufferSaver } from './editor/bufferSaver'
+import { followMoves, moveMark } from './editor/moveTrail'
 import {
     clearPendingEdit,
     createStashLedger,
@@ -852,6 +853,9 @@ export function Editor(props: {
         write: (path, contents) => api.write(path, contents),
         writeChecked: (path, contents, baseText) => api.writeChecked(path, contents, baseText),
     })
+    // The moves a save of this buffer follows are those made since it opened (editor/moveTrail.ts):
+    // a save still writing when its note moves lands where the note went, not at the old path.
+    let bufferMoveMark = moveMark()
     // Which stash a finished save may clear: only one made before the save was asked for.
     const stashes = createStashLedger()
     // #46: a disk pull (SSE reconcile or save-merge residue) arrived while a table cell was
@@ -977,7 +981,9 @@ export function Editor(props: {
     }
     const saveNow = async (path: string, text: string): Promise<string> => {
         const stashMark = stashes.mark() // a stash made after this point holds a newer buffer than `text`
-        const { finalText, conflicted, live } = await saver.save(path, text, {
+        const movesFrom = bufferMoveMark // read now: a note switch moves the mark on before this save lands
+        const { path: landed, finalText, conflicted, live } = await saver.save(path, text, {
+            where: p => followMoves(p, movesFrom),
             onMerged: merged => {
                 lastSavedText = merged // record before the write so a fast SSE echo still matches
             },
@@ -996,7 +1002,7 @@ export function Editor(props: {
             )
         }
         stashes.clearCovered(editStore(), pendingKeyFor(path), stashMark) // what was stashed before this save is on disk now
-        primeNoteCache(path, finalText) // keep the body cache warm so a reopen is instant
+        primeNoteCache(landed, finalText) // keep the body cache warm so a reopen is instant
         // The merge may have pulled in a disjoint external edit the visible buffer doesn't show yet
         // (e.g. the live-evidence typo fix) — reconcile it into the view so the screen matches disk.
         // Only for the buffer that asked: after a note switch the view is another note's. Only when
@@ -1014,7 +1020,7 @@ export function Editor(props: {
                 )
             }
         }
-        if (!isConfigBuffer(path)) emitNoteEvent({ kind: 'note-save', path, text: finalText })
+        if (!isConfigBuffer(landed)) emitNoteEvent({ kind: 'note-save', path: landed, text: finalText })
         props.onSaved()
         if (settings.vault.backupOnSave) api.backup() // local-git snapshot; no-op when nothing changed
         return finalText
@@ -1506,6 +1512,7 @@ export function Editor(props: {
             pendingSave = false
             reloadHeldBack = false
             saver.switchBuffer() // the merge anchor is set once the fresh text loads below
+            bufferMoveMark = moveMark()
             setDraw(false)
         }
         if (!path) return

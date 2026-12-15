@@ -1,5 +1,8 @@
 import { deleteEntry, moveEntry, trashPathFor } from '../files'
 import { withSyncLock } from './lock'
+import { readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
 import {
     movedSyncPairs,
     normaliseBasePath as normalise,
@@ -20,7 +23,50 @@ export async function moveEntrySynced(
     opts: RekeyOpts = {},
 ): Promise<void> {
     const f = normalise(from)
-    const t = normalise(to)
+    // Under the note's hold, so a save that read `from` cannot write it back after it left: its write
+    // waits, finds the file gone and follows the move (app/src/editor/bufferSaver.ts).
+    return holdEntry(vault, f, () => moveEntrySyncedNow(vault, f, normalise(to), opts))
+}
+
+/** What a read-and-write-back can hold: text the app reads and writes whole. A binary is only ever
+ *  replaced, so holding each one would buy nothing and cost a lock file and timer apiece. */
+const HELD_KIND = /\.(md|base\.jsonl|base|sheet|draw|json|jsonl|txt|canvas)$/i
+
+/** Every file under `rel` (itself, when it is a file) that a writer may hold, vault-relative. */
+function filesUnder(vault: string, rel: string): string[] {
+    try {
+        if (!statSync(join(vault, rel)).isDirectory()) return [rel]
+        const names = readdirSync(join(vault, rel), { recursive: true }) as string[]
+        return names
+            .map(n => `${rel}/${n.replace(/\\/g, '/')}`)
+            .filter(r => {
+                if (!HELD_KIND.test(r)) return false
+                try {
+                    return statSync(join(vault, r)).isFile()
+                } catch {
+                    return false
+                }
+            })
+    } catch {
+        return [rel] // gone: the move or delete reports it
+    }
+}
+
+/** Run `work` holding `rel` and, for a folder, every file under it, so a read-and-write-back of any
+ *  of them already under way lands first and none starts until `work` is done. Holds are taken in
+ *  one order (by lock name), and a writer holds one note at a time, so two of these never wait on
+ *  each other in a circle. */
+async function holdEntry<T>(vault: string, path: string, work: () => Promise<T>): Promise<T> {
+    // an absolute path into the vault is listed and held as the vault-relative one it names
+    const rel = vaultRelative(vault, path)
+    const byName = new Map<string, string>()
+    for (const r of [rel, ...filesUnder(vault, rel)]) byName.set(noteLockName(r), r)
+    const order = [...byName.keys()].sort().map(n => byName.get(n)!)
+    const step = (i: number): Promise<T> => (i === order.length ? work() : holdNote(vault, order[i], () => step(i + 1)))
+    return step(0)
+}
+
+async function moveEntrySyncedNow(vault: string, f: string, t: string, opts: RekeyOpts): Promise<void> {
     const pairs = movedSyncPairs(vault, f, t, opts)
     if (pairs.length === 0) {
         moveEntry(vault, f, t)
@@ -50,6 +96,18 @@ export async function deleteEntrySynced(
     opts: RekeyOpts = {},
 ): Promise<{ trashPath: string }> {
     const p = normalise(path)
+    // Under the hold of every file it takes away, as a move is: a write already under way lands
+    // first instead of bringing the note back after it went to the trash.
+    return holdEntry(vault, p, () => deleteEntrySyncedNow(vault, p, opts))
+}
+
+/** `deleteEntrySynced` for a caller that already holds the file at `path` (`holdNote`): taking the
+ *  hold again would wait for the caller's own. */
+export function deleteHeldEntrySynced(vault: string, path: string, opts: RekeyOpts = {}): Promise<{ trashPath: string }> {
+    return deleteEntrySyncedNow(vault, normalise(path), opts)
+}
+
+async function deleteEntrySyncedNow(vault: string, p: string, opts: RekeyOpts): Promise<{ trashPath: string }> {
     const trashPath = trashPathFor(p)
     const pairs = movedSyncPairs(vault, p, trashPath, opts)
     // nothing is re-keyed to the name yet, so a clash may take the next one

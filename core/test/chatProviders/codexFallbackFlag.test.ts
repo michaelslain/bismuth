@@ -124,3 +124,13 @@ describe('codex retries a rejected --json with --experimental-json', () => {
         },
     )
 })
+
+describe('stopsTreeBeforeExit', () => {
+    test('only Windows, with nothing parsed and the run still alive, stops the tree before the exit', () => {
+        expect(codex.stopsTreeBeforeExit('win32', false, false)).toBe(true)
+        expect(codex.stopsTreeBeforeExit('win32', true, false)).toBe(false)
+        expect(codex.stopsTreeBeforeExit('win32', false, true)).toBe(false)
+        expect(codex.stopsTreeBeforeExit('darwin', false, false)).toBe(false)
+        expect(codex.stopsTreeBeforeExit('linux', false, false)).toBe(false)
+    })
+})

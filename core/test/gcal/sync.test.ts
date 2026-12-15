@@ -731,3 +731,36 @@ test('a `.settings` accent token colours the `accent` category on push, over the
     withCategory('#dc2127')
     expect(await pushedColor()).toBe('11')
 })
+
+test('an app edit made while the sync talks to Google is kept, and the pulled change lands too', async () => {
+    g.seed({ id: 'g-a', summary: 'Alpha', start: { date: '2026-06-24' }, end: { date: '2026-06-25' } })
+    g.seed({ id: 'g-b', summary: 'Beta', start: { date: '2026-06-28' }, end: { date: '2026-06-29' } })
+    await run()
+    g.touch('g-a', { summary: 'Alpha moved', start: { date: '2026-06-26' }, end: { date: '2026-06-27' } })
+    // The app edits the base after the sync read it: Beta retitled, one new row.
+    const fakeFetch = globalThis.fetch
+    let edited = false
+    globalThis.fetch = (async (input: any, init: any) => {
+        const out = await fakeFetch(input, init)
+        if (!edited) {
+            edited = true
+            const rows = readRows()
+            const beta = rows.find(n => n.title === 'Beta')!
+            beta.title = 'Beta (app)'
+            beta.localUpdated = at(900)
+            rows.push({ id: 'app-1', title: 'Added in the app', date: '2026-06-30', localUpdated: at(901) })
+            writeBase(rows)
+        }
+        return out
+    }) as unknown as typeof fetch
+    const r = await run()
+    expect(r.pulledUpdate).toBe(1)
+    const titles = readRows().map(n => n.title).sort()
+    expect(titles).toEqual(['Added in the app', 'Alpha moved', 'Beta (app)'])
+    // the next sync pushes the app's edits
+    globalThis.fetch = fakeFetch
+    const next = await run()
+    expect(next.pushedNew).toBe(1)
+    expect(next.pushedUpdate).toBe(1)
+    expect(g.events.get('g-b').summary).toBe('Beta (app)')
+})

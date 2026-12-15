@@ -184,3 +184,83 @@ describe('a save of the note that is still open', () => {
         expect(v.files['a.md']).toBe(`${A0}typed\n`)
     })
 })
+
+describe('a save still writing when its note moves', () => {
+    const vaultWithMove = (onFirstWrite: (files: Record<string, string>) => void) => {
+        const v = vault({ 'a.md': A0 })
+        let moved = false
+        const io: SaveIO = {
+            ...v.io,
+            // the move lands between the save's read and its write, as `bismuth move` can
+            writeChecked: async (path, contents, baseText) => {
+                if (!moved) {
+                    moved = true
+                    onFirstWrite(v.files)
+                }
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        }
+        return { ...v, io }
+    }
+    const moveAtoB = (files: Record<string, string>) => {
+        files['b.md'] = files['a.md']
+        delete files['a.md']
+    }
+
+    test('lands the typing in the moved note and never brings the old path back', async () => {
+        const v = vaultWithMove(moveAtoB)
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const typed = `${A0}typed\n`
+        const out = await saver.save('a.md', typed, { where: p => (p === 'a.md' ? 'b.md' : p) })
+        expect(v.files['b.md']).toBe(typed)
+        expect('a.md' in v.files).toBe(false)
+        expect(out.path).toBe('b.md')
+    })
+
+    test('a note already gone when the save reads it is followed too', async () => {
+        const v = vault({ 'b.md': A0 })
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const typed = `${A0}typed\n`
+        const out = await saver.save('a.md', typed, { where: p => (p === 'a.md' ? 'b.md' : p) })
+        expect(v.files).toEqual({ 'b.md': typed })
+        expect(out.path).toBe('b.md')
+    })
+
+    test('a note moved twice while the save runs lands at its last path', async () => {
+        const v = vault({ 'a.md': A0 })
+        const moves: [string, string][] = []
+        const move = (from: string, to: string) => {
+            v.files[to] = v.files[from]
+            delete v.files[from]
+            moves.push([from, to])
+        }
+        let writes = 0
+        const io: SaveIO = {
+            ...v.io,
+            writeChecked: async (path, contents, baseText) => {
+                writes++
+                if (writes === 1) move('a.md', 'b.md')
+                if (writes === 2) move('b.md', 'c.md')
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        }
+        const where = (p: string) => moves.reduce((at, [from, to]) => (at === from ? to : at), p)
+        const saver = createBufferSaver(io)
+        saver.setBase(A0)
+        const typed = `${A0}typed\n`
+        const out = await saver.save('a.md', typed, { where })
+        expect(v.files).toEqual({ 'c.md': typed })
+        expect(out.path).toBe('c.md')
+    })
+
+    test('with no move known, an emptied note is written as before', async () => {
+        const v = vaultWithMove(files => (files['a.md'] = ''))
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const out = await saver.save('a.md', `${A0}typed\n`, { where: p => p })
+        expect(out.path).toBe('a.md')
+        expect('a.md' in v.files).toBe(true)
+    })
+})

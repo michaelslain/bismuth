@@ -103,10 +103,12 @@ interface FileAccess {
 | `POST /cards/review` | A base row when the body carries `{file, index}`, else a markdown card by `{id}` |
 | `POST /replace` | `replaceInVault` |
 
+Each content write reads the note and writes it back inside `holdNote` (`core/src/noteWriteLock.ts`), so a save and a task toggle of one note at once both land. The device has no lock files: the app is the only writer, and the hold's per-note queue orders its writes.
+
 A row update, delete or reorder whose `index` is missing or not an integer is refused with a 400, because an omitted index would otherwise append a duplicate row or delete the first one.
 
 ### Change detection
 
 There is no `/events` stream. `inProcessTransport.eventsUrl()` returns an empty string, so no `EventSource` opens. The mobile entry calls `backend.subscribe(evt => …)` to drive refetches, with the `api.version()` poll as a backstop. The payload has the same `{ version, paths }` shape the server's stream carries, so the app's refetch logic is shared.
 
-Source: `core/src/localBackend.ts`, `core/src/fileAccess.ts`, `app/src/api.ts`, `app/src/mobile/{bootMobile,inProcessTransport,tauriFileAccess}.ts`, `core/src/taskMigrateRun.ts`
+Source: `core/src/localBackend.ts`, `core/src/noteWriteLock.ts`, `core/src/fileAccess.ts`, `app/src/api.ts`, `app/src/mobile/{bootMobile,inProcessTransport,tauriFileAccess}.ts`, `core/src/taskMigrateRun.ts`

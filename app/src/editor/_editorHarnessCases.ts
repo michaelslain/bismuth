@@ -184,6 +184,25 @@ describe('a write in flight', () => {
         expect(h.text()).toBe('helloA')
     })
 
+    test('typing whose write is out when the note is renamed outside the app lands in the renamed note', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
+        await h.settle()
+        const hold = h.backend.hold()
+        h.type('A')
+        await h.until(() => h!.backend.writing() > 0, 'the write to start')
+        // `bismuth move a.md b.md`: the app hears of it, then the file moves while the write is out
+        const win = document.defaultView!
+        win.dispatchEvent(new win.CustomEvent('bismuth-moved', { detail: { from: 'a.md', to: 'b.md' } }))
+        h.setPath('b.md')
+        h.backend.rename('a.md', 'b.md')
+        await h.settle()
+        hold.release()
+        await h.until(() => h!.backend.files.get('b.md') === 'helloA', 'the typing to land in b.md')
+        await h.settle()
+        expect(h.backend.files.has('a.md')).toBe(false)
+        expect(h.text()).toBe('helloA')
+    })
+
     test('a note that changes path keeps the guard until the write lands', async () => {
         h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello', 'b.md': 'hello' }, initialText: 'hello' })
         await h.settle()

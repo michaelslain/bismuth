@@ -70,3 +70,166 @@ test('a note named in another Unicode form shares its hold', async () => {
     await Promise.all([first, second])
     expect(order).toEqual(['first starts', 'first ends', 'second'])
 })
+
+test('a note held by another process is waited for, and no lock file is left behind', async () => {
+    const root = tempDir('note-lock-')
+    const { mkdirSync, writeFileSync, readFileSync, readdirSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    writeFileSync(join(root, 'a.md'), 'start\n')
+    mkdirSync(join(root, '.daemon'), { recursive: true })
+    // Another process (a `bismuth` command) reads the note, holds it a while, then writes it back.
+    const lockModule = join(import.meta.dir, '../src/noteWriteLock.ts')
+    const child = Bun.spawn(
+        [
+            process.execPath,
+            '-e',
+            `const { holdNote } = await import(${JSON.stringify(lockModule)})
+             const fs = await import('node:fs')
+             const p = ${JSON.stringify(join(root, 'a.md'))}
+             await holdNote(${JSON.stringify(root)}, 'a.md', async () => {
+                 const text = fs.readFileSync(p, 'utf8')
+                 console.log('held')
+                 await Bun.sleep(700)
+                 fs.writeFileSync(p, text + 'other process\\n')
+             })`,
+        ],
+        { stdout: 'pipe', stderr: 'inherit' },
+    )
+    const reader = child.stdout.getReader()
+    const { value } = await reader.read()
+    expect(new TextDecoder().decode(value)).toContain('held')
+    // This process's read-modify-write of the same note waits for the other's to land.
+    await holdNote(root, 'a.md', async () => {
+        const text = readFileSync(join(root, 'a.md'), 'utf8')
+        writeFileSync(join(root, 'a.md'), text + 'this process\n')
+    })
+    expect(await child.exited).toBe(0)
+    expect(readFileSync(join(root, 'a.md'), 'utf8')).toBe('start\nother process\nthis process\n')
+    expect(readdirSync(join(root, '.daemon/locks'))).toEqual([])
+})
+
+test('a note being written is moved only once its write has landed', async () => {
+    const root = tempDir('note-lock-move-')
+    const { existsSync, readFileSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { moveEntrySynced } = await import('../src/gcal/moveSynced')
+    const priorGcal = process.env.BISMUTH_GCAL_DIR
+    process.env.BISMUTH_GCAL_DIR = tempDir('note-lock-move-gcal-')
+    try {
+        writeFileSync(join(root, 'a.md'), 'start\n')
+        let release!: () => void
+        // A save that read the note and has not written yet.
+        const save = holdNote(root, 'a.md', async () => {
+            const text = readFileSync(join(root, 'a.md'), 'utf8')
+            await new Promise<void>(r => (release = r))
+            writeFileSync(join(root, 'a.md'), text + 'typed\n')
+        })
+        const move = moveEntrySynced(root, 'a.md', 'b.md')
+        await Bun.sleep(50)
+        expect(existsSync(join(root, 'a.md'))).toBe(true) // the move waits for the save
+        release()
+        await Promise.all([save, move])
+        expect(existsSync(join(root, 'a.md'))).toBe(false)
+        expect(readFileSync(join(root, 'b.md'), 'utf8')).toBe('start\ntyped\n')
+    } finally {
+        if (priorGcal === undefined) delete process.env.BISMUTH_GCAL_DIR
+        else process.env.BISMUTH_GCAL_DIR = priorGcal
+    }
+})
+
+test('an absolute path into the vault and the vault-relative path share one hold', async () => {
+    const root = tempDir('note-lock-abs-')
+    const order: string[] = []
+    let release!: () => void
+    const first = holdNote(root, 'notes/a.md', async () => {
+        order.push('first starts')
+        await new Promise<void>(r => (release = r))
+        order.push('first ends')
+    })
+    const second = holdNote(root, `${root}/notes/a.md`, async () => void order.push('absolute'))
+    await Bun.sleep(30)
+    expect(order).toEqual(['first starts'])
+    release()
+    await Promise.all([first, second])
+    expect(order).toEqual(['first starts', 'first ends', 'absolute'])
+})
+
+test('a process that exits inside a hold leaves no lock behind', async () => {
+    const root = tempDir('note-lock-exit-')
+    const { mkdirSync, readdirSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    mkdirSync(join(root, '.daemon'), { recursive: true })
+    const lockModule = join(import.meta.dir, '../src/noteWriteLock.ts')
+    const child = Bun.spawn([
+        process.execPath,
+        '-e',
+        `const { holdNote } = await import(${JSON.stringify(lockModule)})
+         await holdNote(${JSON.stringify(root)}, 'a.md', async () => process.exit(1))`,
+    ])
+    expect(await child.exited).toBe(1)
+    expect(readdirSync(join(root, '.daemon/locks'))).toEqual([])
+})
+
+test('a folder is moved only once a write of a note inside it has landed', async () => {
+    const root = tempDir('note-lock-folder-')
+    const { mkdirSync, existsSync, readFileSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { moveEntrySynced } = await import('../src/gcal/moveSynced')
+    const priorGcal = process.env.BISMUTH_GCAL_DIR
+    process.env.BISMUTH_GCAL_DIR = tempDir('note-lock-folder-gcal-')
+    try {
+        mkdirSync(join(root, 'Projects/sub'), { recursive: true })
+        writeFileSync(join(root, 'Projects/sub/x.md'), 'start\n')
+        let release!: () => void
+        const toggle = holdNote(root, 'Projects/sub/x.md', async () => {
+            const text = readFileSync(join(root, 'Projects/sub/x.md'), 'utf8')
+            await new Promise<void>(r => (release = r))
+            writeFileSync(join(root, 'Projects/sub/x.md'), text + 'toggled\n')
+        })
+        const move = moveEntrySynced(root, 'Projects', 'Archive')
+        await Bun.sleep(50)
+        expect(existsSync(join(root, 'Projects/sub/x.md'))).toBe(true)
+        release()
+        await Promise.all([toggle, move])
+        expect(existsSync(join(root, 'Projects'))).toBe(false)
+        expect(readFileSync(join(root, 'Archive/sub/x.md'), 'utf8')).toBe('start\ntoggled\n')
+    } finally {
+        if (priorGcal === undefined) delete process.env.BISMUTH_GCAL_DIR
+        else process.env.BISMUTH_GCAL_DIR = priorGcal
+    }
+})
+
+test('a folder given as an absolute path still waits for a write inside it', async () => {
+    const root = tempDir('note-lock-absfolder-')
+    const { mkdirSync, existsSync, readFileSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { moveEntrySynced } = await import('../src/gcal/moveSynced')
+    const priorGcal = process.env.BISMUTH_GCAL_DIR
+    process.env.BISMUTH_GCAL_DIR = tempDir('note-lock-absfolder-gcal-')
+    try {
+        mkdirSync(join(root, 'P/sub'), { recursive: true })
+        writeFileSync(join(root, 'P/sub/x.md'), 'start\n')
+        let release!: () => void
+        const toggle = holdNote(root, 'P/sub/x.md', async () => {
+            const text = readFileSync(join(root, 'P/sub/x.md'), 'utf8')
+            await new Promise<void>(r => (release = r))
+            writeFileSync(join(root, 'P/sub/x.md'), text + 'toggled\n')
+        })
+        const move = moveEntrySynced(root, join(root, 'P'), 'Q')
+        await Bun.sleep(50)
+        expect(existsSync(join(root, 'P/sub/x.md'))).toBe(true)
+        release()
+        await Promise.all([toggle, move])
+        expect(readFileSync(join(root, 'Q/sub/x.md'), 'utf8')).toBe('start\ntoggled\n')
+    } finally {
+        if (priorGcal === undefined) delete process.env.BISMUTH_GCAL_DIR
+        else process.env.BISMUTH_GCAL_DIR = priorGcal
+    }
+})
+
+test('a relative path that starts like a relative vault root is not shortened', async () => {
+    const { vaultRelative } = await import('../src/noteWriteLock')
+    expect(vaultRelative('notes', 'notes/a.md')).toBe('notes/a.md')
+    expect(vaultRelative('/v', '/v/notes/a.md')).toBe('notes/a.md')
+    expect(vaultRelative('/v', '/v2/a.md')).toBe('/v2/a.md')
+})

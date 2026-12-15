@@ -20,6 +20,7 @@ import { upsertRow } from '../../../core/src/bases/rowOps'
 import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { resolveBasePath } from '../baseResolve'
 import { readNote, writeNote } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import { loadAppConfig } from '../../../core/src/settings'
 import type { Card } from '../../../core/src/srs/types'
 import {
@@ -114,25 +115,27 @@ export const commands: CommandMap = {
                 const response = asResponse(flag(args, 'response'))
                 if (isDeniedPath(await agentDenyEntries(vault), file))
                     fail(`not available: ${file}`)
-                const text = await readNote(vault, file)
-                const name = baseNameOf(file)
-                const { rows } = parseBaseFile(text, { name, path: file })
-                const row = rows[index]
-                if (!row) fail(`row not found: ${file}#${index}`)
-                const fields = scheduleFieldsFrom({
-                    dueField: flag(args, 'dueField'),
-                    easeField: flag(args, 'easeField'),
-                    intervalField: flag(args, 'intervalField'),
+                await holdNote(vault, file, async () => {
+                    const text = await readNote(vault, file)
+                    const name = baseNameOf(file)
+                    const { rows } = parseBaseFile(text, { name, path: file })
+                    const row = rows[index]
+                    if (!row) fail(`row not found: ${file}#${index}`)
+                    const fields = scheduleFieldsFrom({
+                        dueField: flag(args, 'dueField'),
+                        easeField: flag(args, 'easeField'),
+                        intervalField: flag(args, 'intervalField'),
+                    })
+                    const note = applyReviewToRow(
+                        row.note,
+                        response,
+                        todayISO(),
+                        srs,
+                        fields,
+                    )
+                    const next = upsertRow(text, { name, path: file }, index, note)
+                    await writeNote(vault, file, next)
                 })
-                const note = applyReviewToRow(
-                    row.note,
-                    response,
-                    todayISO(),
-                    srs,
-                    fields,
-                )
-                const next = upsertRow(text, { name, path: file }, index, note)
-                await writeNote(vault, file, next)
                 out({ ok: true }, args)
                 return
             }

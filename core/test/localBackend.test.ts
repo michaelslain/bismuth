@@ -511,6 +511,33 @@ describe('localBackend dispatch (no HTTP / no Bun)', () => {
             be.dispatch('POST', '/tasks/toggle', { path: 't.md', line: 0 }),
         ).rejects.toMatchObject({ statusCode: 400 })
     })
+
+    test('a task toggle and a save to one note at once lose neither', async () => {
+        const { fa, files } = memVault({ 't.md': '- [ ] a\n- [ ] b\n' })
+        // A slow device: every read yields, so two unheld writers would read the same text.
+        const read = fa.readNote
+        fa.readNote = async (root, rel) => {
+            const text = await read(root, rel)
+            await new Promise(r => setTimeout(r, 5))
+            return text
+        }
+        setFileAccess(fa)
+        const be = createLocalBackend({ vault: '/v' })
+        await Promise.all([
+            be.dispatch('POST', '/tasks/toggle', { path: 't.md', line: 0, status: '/' }),
+            be.dispatch('POST', '/tasks/toggle', { path: 't.md', line: 1, status: '/' }),
+        ])
+        expect(files['t.md']).toBe('- [/] a\n- [/] b\n')
+        const base = files['t.md']
+        const [saved] = await Promise.all([
+            be.dispatch('PUT', '/file', { path: 't.md', contents: base + 'typed\n', baseText: base }),
+            be.dispatch('POST', '/tasks/toggle', { path: 't.md', line: 0, status: ' ' }),
+        ])
+        // the toggle always lands; the save either lands on top or comes back as a conflict
+        expect(files['t.md'].startsWith('- [ ] a\n')).toBe(true)
+        if (files['t.md'].includes('typed')) expect(saved).toBe('ok')
+        else expect(saved).toMatchObject({ conflict: true })
+    })
 })
 
 describe('localBackend settings + themes (iPad parity with the desktop server)', () => {

@@ -22,6 +22,7 @@
 import { buildGraph } from './engine'
 import { attachLayout, computeViewLayouts } from './layout-cache'
 import { getFileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
 import { besidePages, settlePagesFor } from './pdfPagesSave'
 import { approveTranscriptCheck, checkPageFile, editCompanion, markTranscript, readStoredTranscript, transcribe, type TranscribeRequest } from './transcribe'
 import { writeTranscriptPage } from './transcript'
@@ -299,21 +300,23 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             // ---- content-only writes ----
             case 'PUT /file': {
                 // checked and written as one step, like the server's PUT /file
-                const conflict = await besidePages(access, vault, b.path, async () => {
+                const conflict = await besidePages(access, vault, b.path, () => holdNote(vault, b.path, async () => {
                     const current = b.baseText === undefined ? undefined : (await readNoteOrEmpty(b.path))
                     if (current !== b.baseText) return { conflict: true, current }
                     await access.writeNote(vault, b.path, b.contents)
-                })
+                }))
                 if (conflict) return conflict
                 emit([b.path])
                 return 'ok'
             }
             case 'POST /set-property': {
-                const raw = await readOrNull(b.path)
-                if (raw === null)
-                    throw new AppError('ENOENT', 'note not found', 404)
-                const next = setBaseConfigKey(b.path, raw, b.key, b.value)
-                await access.writeNote(vault, b.path, next)
+                await holdNote(vault, b.path, async () => {
+                    const raw = await readOrNull(b.path)
+                    if (raw === null)
+                        throw new AppError('ENOENT', 'note not found', 404)
+                    const next = setBaseConfigKey(b.path, raw, b.key, b.value)
+                    await access.writeNote(vault, b.path, next)
+                })
                 emit([b.path])
                 return 'ok'
             }
@@ -338,26 +341,31 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 const written: string[] = []
                 const skipped: string[] = []
                 for (const [path, ops] of byPath) {
-                    const raw = await readOrNull(path)
-                    if (raw === null) {
-                        skipped.push(path) // vanished: reported, not fatal to the batch
-                        continue
-                    }
-                    let next = raw
-                    for (const op of ops)
-                        next = setBaseConfigKey(path, next, op.key, op.value)
-                    await access.writeNote(vault, path, next)
-                    written.push(path)
+                    // one hold per note, never one around the batch
+                    await holdNote(vault, path, async () => {
+                        const raw = await readOrNull(path)
+                        if (raw === null) {
+                            skipped.push(path) // vanished: reported, not fatal to the batch
+                            return
+                        }
+                        let next = raw
+                        for (const op of ops)
+                            next = setBaseConfigKey(path, next, op.key, op.value)
+                        await access.writeNote(vault, path, next)
+                        written.push(path)
+                    })
                 }
                 emit(written)
                 return { skipped }
             }
             case 'POST /delete-property': {
-                const raw = await readOrNull(b.path)
-                if (raw === null)
-                    throw new AppError('ENOENT', 'note not found', 404)
-                const next = deleteBaseConfigKey(b.path, raw, b.key)
-                await access.writeNote(vault, b.path, next)
+                await holdNote(vault, b.path, async () => {
+                    const raw = await readOrNull(b.path)
+                    if (raw === null)
+                        throw new AppError('ENOENT', 'note not found', 404)
+                    const next = deleteBaseConfigKey(b.path, raw, b.key)
+                    await access.writeNote(vault, b.path, next)
+                })
                 emit([b.path])
                 return 'ok'
             }
@@ -379,18 +387,20 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                         `row index must be an integer or null to append, got ${JSON.stringify(b.index)}`,
                         400,
                     )
-                const text = (await readOrNull(b.file)) ?? ''
-                const name = fileBasename(b.file)
-                await access.writeNote(
-                    vault,
-                    b.file,
-                    upsertRow(
-                        text,
-                        { name, path: b.file },
-                        b.index ?? null,
-                        b.note,
-                    ),
-                )
+                await holdNote(vault, b.file, async () => {
+                    const text = (await readOrNull(b.file)) ?? ''
+                    const name = fileBasename(b.file)
+                    await access.writeNote(
+                        vault,
+                        b.file,
+                        upsertRow(
+                            text,
+                            { name, path: b.file },
+                            b.index ?? null,
+                            b.note,
+                        ),
+                    )
+                })
                 emit([b.file])
                 return 'ok'
             }
@@ -416,25 +426,27 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                             `row index must be an integer or null to append, got ${JSON.stringify(u.index)}`,
                             400,
                         )
-                const text = (await readOrNull(b.file)) ?? ''
-                const name = fileBasename(b.file)
-                await access.writeNote(
-                    vault,
-                    b.file,
-                    upsertRows(
-                        text,
-                        { name, path: b.file },
-                        b.updates.map(
-                            (u: {
-                                index?: number | null
-                                note: Record<string, unknown>
-                            }) => ({
-                                index: u.index ?? null,
-                                note: u.note,
-                            }),
+                await holdNote(vault, b.file, async () => {
+                    const text = (await readOrNull(b.file)) ?? ''
+                    const name = fileBasename(b.file)
+                    await access.writeNote(
+                        vault,
+                        b.file,
+                        upsertRows(
+                            text,
+                            { name, path: b.file },
+                            b.updates.map(
+                                (u: {
+                                    index?: number | null
+                                    note: Record<string, unknown>
+                                }) => ({
+                                    index: u.index ?? null,
+                                    note: u.note,
+                                }),
+                            ),
                         ),
-                    ),
-                )
+                    )
+                })
                 emit([b.file])
                 return 'ok'
             }
@@ -450,40 +462,46 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                         `row index must be an integer, got ${JSON.stringify(b.index)}`,
                         400,
                     )
-                const text = await readOrNull(b.file)
-                if (text === null)
-                    throw new AppError('ENOENT', 'note not found', 404)
-                const name = fileBasename(b.file)
-                await access.writeNote(
-                    vault,
-                    b.file,
-                    deleteRow(text, { name, path: b.file }, b.index),
-                )
+                await holdNote(vault, b.file, async () => {
+                    const text = await readOrNull(b.file)
+                    if (text === null)
+                        throw new AppError('ENOENT', 'note not found', 404)
+                    const name = fileBasename(b.file)
+                    await access.writeNote(
+                        vault,
+                        b.file,
+                        deleteRow(text, { name, path: b.file }, b.index),
+                    )
+                })
                 emit([b.file])
                 return 'ok'
             }
             case 'POST /row/reorder': {
-                const text = await readOrNull(b.file)
-                if (text === null)
-                    throw new AppError('ENOENT', 'note not found', 404)
-                const name = fileBasename(b.file)
-                await access.writeNote(
-                    vault,
-                    b.file,
-                    reorderRow(text, { name, path: b.file }, b.from, b.to),
-                )
+                await holdNote(vault, b.file, async () => {
+                    const text = await readOrNull(b.file)
+                    if (text === null)
+                        throw new AppError('ENOENT', 'note not found', 404)
+                    const name = fileBasename(b.file)
+                    await access.writeNote(
+                        vault,
+                        b.file,
+                        reorderRow(text, { name, path: b.file }, b.from, b.to),
+                    )
+                })
                 emit([b.file])
                 return 'ok'
             }
             case 'POST /tasks/toggle': {
-                const content = await readOrNull(b.path)
-                if (content === null)
-                    throw new AppError('ENOENT', 'note not found', 404)
-                await access.writeNote(
-                    vault,
-                    b.path,
-                    applyTaskToggle(content, b.line, b.status, todayISO()),
-                )
+                await holdNote(vault, b.path, async () => {
+                    const content = await readOrNull(b.path)
+                    if (content === null)
+                        throw new AppError('ENOENT', 'note not found', 404)
+                    await access.writeNote(
+                        vault,
+                        b.path,
+                        applyTaskToggle(content, b.line, b.status, todayISO()),
+                    )
+                })
                 emit([b.path])
                 return 'ok'
             }
@@ -496,30 +514,32 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     )
                 const srs = await srsConfig()
                 if (b.file != null && b.index != null) {
-                    const text = await readOrNull(b.file)
-                    if (text === null)
-                        throw new AppError('ENOENT', 'note not found', 404)
-                    const name = fileBasename(b.file)
-                    const { rows } = parseBaseFile(text, { name, path: b.file })
-                    const row = rows[b.index]
-                    if (!row)
-                        throw new AppError(
-                            'EINVAL',
-                            `row not found: ${b.file}#${b.index}`,
-                            400,
+                    await holdNote(vault, b.file, async () => {
+                        const text = await readOrNull(b.file)
+                        if (text === null)
+                            throw new AppError('ENOENT', 'note not found', 404)
+                        const name = fileBasename(b.file)
+                        const { rows } = parseBaseFile(text, { name, path: b.file })
+                        const row = rows[b.index]
+                        if (!row)
+                            throw new AppError(
+                                'EINVAL',
+                                `row not found: ${b.file}#${b.index}`,
+                                400,
+                            )
+                        const note = applyReviewToRow(
+                            row.note,
+                            b.response as ReviewResponse,
+                            todayISO(),
+                            srs,
+                            scheduleFieldsFrom(b),
                         )
-                    const note = applyReviewToRow(
-                        row.note,
-                        b.response as ReviewResponse,
-                        todayISO(),
-                        srs,
-                        scheduleFieldsFrom(b),
-                    )
-                    await access.writeNote(
-                        vault,
-                        b.file,
-                        upsertRow(text, { name, path: b.file }, b.index, note),
-                    )
+                        await access.writeNote(
+                            vault,
+                            b.file,
+                            upsertRow(text, { name, path: b.file }, b.index, note),
+                        )
+                    })
                     emit([b.file])
                     return 'ok'
                 }

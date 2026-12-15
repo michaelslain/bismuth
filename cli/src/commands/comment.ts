@@ -16,6 +16,7 @@ import {
     BOOLEAN_FLAGS,
 } from '../args'
 import { readNote, writeNote, listMarkdown } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import { AppError, createError } from '../../../core/src/error'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
 import {
@@ -193,42 +194,45 @@ export const commands: CommandMap = {
                     'usage: comment add <path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai|user]',
                 )
             const author = authorFlag(args)
-            const md = await readOne(vault, path)
-            const on = flag(args, 'on')
-            const lineRaw = flag(args, 'line')
-            const line =
-                lineRaw === undefined
-                    ? undefined
-                    : parseN(lineRaw, 'comment add --line <n> (a positive integer)')
-            let at: Range
-            let change: TextChange
-            if (on !== undefined) {
-                if (on === '')
-                    throw createError('EINVAL', '--on needs the words to attach to')
-                const within =
-                    line === undefined
-                        ? { from: 0, to: md.length }
-                        : lineRange(md, line)
-                const hit = findWords(md, on, within, text, author)
-                if (!hit)
-                    throw createError(
-                        'EINVAL',
-                        `comment add: "${on}" not found${line ? ` on line ${line}` : ''} outside code, math and comments`,
-                    )
-                ;({ at, change } = hit)
-            } else {
-                const end =
-                    line === undefined
-                        ? { from: 0, to: md.replace(/\s+$/, '').length }
-                        : lineRange(md, line)
-                const pos = end.to
-                at = { from: pos, to: pos }
-                change = addCommentChange(md, at, text, author)
-            }
-            await writeNote(vault, path, applyChange(md, change))
-            const n = parseComments(applyChange(md, change)).find(
-                c => c.from >= change.from && c.from < change.from + change.insert.length,
-            )?.n
+            const n = await holdNote(vault, path, async () => {
+                const md = await readOne(vault, path)
+                const on = flag(args, 'on')
+                const lineRaw = flag(args, 'line')
+                const line =
+                    lineRaw === undefined
+                        ? undefined
+                        : parseN(lineRaw, 'comment add --line <n> (a positive integer)')
+                let at: Range
+                let change: TextChange
+                if (on !== undefined) {
+                    if (on === '')
+                        throw createError('EINVAL', '--on needs the words to attach to')
+                    const within =
+                        line === undefined
+                            ? { from: 0, to: md.length }
+                            : lineRange(md, line)
+                    const hit = findWords(md, on, within, text, author)
+                    if (!hit)
+                        throw createError(
+                            'EINVAL',
+                            `comment add: "${on}" not found${line ? ` on line ${line}` : ''} outside code, math and comments`,
+                        )
+                    ;({ at, change } = hit)
+                } else {
+                    const end =
+                        line === undefined
+                            ? { from: 0, to: md.replace(/\s+$/, '').length }
+                            : lineRange(md, line)
+                    const pos = end.to
+                    at = { from: pos, to: pos }
+                    change = addCommentChange(md, at, text, author)
+                }
+                await writeNote(vault, path, applyChange(md, change))
+                const n = parseComments(applyChange(md, change)).find(
+                    c => c.from >= change.from && c.from < change.from + change.insert.length,
+                )?.n
+                return n
+            })
             out({ ok: true, path, n, author }, args)
         },
     },
@@ -243,12 +247,14 @@ export const commands: CommandMap = {
             if (!path || text === undefined) fail(`usage: ${usage}`)
             const n = parseN(nRaw, usage)
             const author = authorFlag(args)
-            const md = await readOne(vault, path)
-            await writeNote(
-                vault,
-                path,
-                applyChange(md, replyChange(md, n, text, author)),
-            )
+            await holdNote(vault, path, async () => {
+                const md = await readOne(vault, path)
+                await writeNote(
+                    vault,
+                    path,
+                    applyChange(md, replyChange(md, n, text, author)),
+                )
+            })
             out({ ok: true, path, n, author }, args)
         },
     },
@@ -261,8 +267,10 @@ export const commands: CommandMap = {
             const [path, nRaw] = positionals(args)
             const n = parseN(nRaw, 'comment resolve <path> <n>')
             if (!path) fail('usage: comment resolve <path> <n>')
-            const md = await readOne(vault, path)
-            await writeNote(vault, path, applyChange(md, resolveChange(md, n)))
+            await holdNote(vault, path, async () => {
+                const md = await readOne(vault, path)
+                await writeNote(vault, path, applyChange(md, resolveChange(md, n)))
+            })
             out({ ok: true, path, n }, args)
         },
     },

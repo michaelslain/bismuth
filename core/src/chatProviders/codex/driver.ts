@@ -159,6 +159,9 @@ interface CodexSession {
 
 const sessions = new Map<string, CodexSession>()
 
+/** How long a run's stderr may stay open around its exit before the turn goes on without it. */
+const STDERR_SETTLE_MS = 2000
+
 export function hasSession(chatId: string): boolean {
     return sessions.has(chatId)
 }
@@ -616,7 +619,8 @@ async function runTurn(
     // helper it started would otherwise outlive the run, and one holding stdout open would keep the
     // read below from ending, so the retry would never start. Keyed on this run's own pid, never on
     // `s.proc`, which by then may be the retry's process. On Windows the run has no group of its own
-    // and taskkill cannot walk the tree of an exited pid, so helpers there are not reached.
+    // and taskkill cannot walk the tree of an exited pid, so there the tree is stopped before the exit
+    // is awaited (see stopsTreeBeforeExit).
     void proc.exited
         .catch(() => 1)
         .then(code => {
@@ -691,8 +695,18 @@ async function runTurn(
         /* stream torn down mid-read (kill/abort) — the exit handler below reports the outcome */
     }
 
+    // Windows has no group, and taskkill cannot walk the tree of an exited pid: a run that ended with
+    // nothing parsed (the first arguments rejected) loses its helpers' parent link the moment it
+    // exits, so its tree is stopped here while the run is still alive, before the retry below. It
+    // waits briefly for stderr to close first (or the run to exit), so the error the run printed is
+    // whole; a helper holding stderr open cannot keep the run waiting past that.
+    if (stopsTreeBeforeExit(process.platform, parsedAnyLine, proc.exitCode !== null)) {
+        await Promise.race([stderrPromise.catch(() => ''), proc.exited.catch(() => 1), Bun.sleep(STDERR_SETTLE_MS)])
+        if (proc.exitCode === null) killProcessTree(proc.pid)
+    }
     const exitCode = await proc.exited.catch(() => 1)
-    const stderr = await stderrPromise
+    // a helper that inherited the pipe can hold it open after the run exits
+    const stderr = await Promise.race([stderrPromise, Bun.sleep(STDERR_SETTLE_MS).then(() => '')])
     cleanup()
     const wasAborting = s.aborting
     s.proc = null
@@ -933,6 +947,16 @@ export function rebindSink(
 export function detachSink(chatId: string, sink: ChatSink): boolean {
     const s = sessions.get(chatId)
     return s ? detachSessionSink(s, sink) : false
+}
+
+/** Whether a run's whole tree is stopped before its exit is awaited: on Windows only, when nothing
+ *  was parsed (the retry-with-the-other-flag case) and the process has not exited yet. */
+export function stopsTreeBeforeExit(
+    platform: NodeJS.Platform,
+    parsedAnyLine: boolean,
+    exited: boolean,
+): boolean {
+    return platform === 'win32' && !parsedAnyLine && !exited
 }
 
 // Kill any in-flight Codex children on backend shutdown (mirrors chat.ts/opencode.ts/acp/driver.ts).

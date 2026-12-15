@@ -1,36 +1,109 @@
 // core/src/noteWriteLock.ts
-// One note's writes, one at a time within this process: a save checks the note and then replaces it,
-// a task toggle reads the note and writes it back, and a jot appended in between would be lost.
+// One note's writes, one at a time, across every process that writes the vault: a save checks the
+// note and then replaces it, a task toggle reads the note and writes it back, and a jot appended in
+// between would be lost. The app's server, the `bismuth` CLI and the daemon are separate processes,
+// so a hold is two locks: a queue within this process, then a lock file the other processes see
+// (`FileAccess.lock`, a file under `.daemon/locks/`). The iPad's backend runs in the app's own
+// process and has no lock file; the queue alone covers it.
+//
 // Every writer that reads a note and writes it back whole runs its read and its write inside one
 // `holdNote`. A holder never takes the same note again: the second hold would wait for the first.
+//
+// No static import of node or Bun here: the iPad's in-process backend loads this module.
 
-import { nameFoldFor, type NameFold } from './diskNames'
+import { getFileAccess } from './fileAccess'
+
+/** Where the lock files live, vault-relative. `.daemon/*` is outside the backup and the watcher. */
+export const NOTE_LOCK_DIR = '.daemon/locks'
+
+/** How often a running holder renews its lock file, well inside the 10 s after which another
+ *  process takes a lock over as its holder's. A machine asleep renews nothing, which is the case
+ *  the takeover is for. */
+const RENEW_MS = 3_000
 
 const held = new Map<string, Promise<unknown>>()
-const folds = new Map<string, NameFold>()
 
-/** `rel` as one spelling per note: forward slashes, no `.` or empty segments, `..` resolved, and
- *  case and Unicode form folded the way the vault's disk compares names. */
-function noteKey(root: string, rel: string): string {
-    let fold = folds.get(root)
-    if (!fold) folds.set(root, (fold = nameFoldFor(root)))
+/** `rel` as one spelling per note: forward slashes, no `.` or empty segments, `..` resolved, Unicode
+ *  composed and lower-cased. A disk that tells case apart then has two notes share one hold, which
+ *  only orders their writes; never one note under two holds. */
+export function noteLockName(rel: string): string {
     const parts: string[] = []
     for (const seg of rel.split(/[\\/]+/)) {
         if (seg === '' || seg === '.') continue
         if (seg === '..') parts.pop()
         else parts.push(seg)
     }
-    return `${root.replace(/[\\/]+$/, '')}\0${fold(parts.join('/'))}`
+    return parts.join('/').normalize('NFC').toLowerCase()
 }
 
-/** Run `work` once every earlier holder of this note in this process is done. */
+/** `rel` inside `root` when it is an absolute path into the vault (the CLI takes either), else
+ *  `rel` as given: both spellings of a note name one hold. */
+export function vaultRelative(root: string, rel: string): string {
+    // only an absolute path is made relative: a relative one is the vault's own already
+    if (!/^([\\/]|[A-Za-z]:[\\/])/.test(rel)) return rel
+    const r = root.replace(/[\\/]+$/, '')
+    if (!r) return rel
+    const fold = (s: string) => s.replace(/\\/g, '/').normalize('NFC').toLowerCase()
+    const fr = fold(r)
+    const f = fold(rel)
+    return f.startsWith(fr + '/') ? f.slice(fr.length + 1) : rel
+}
+
+/** Two 32-bit FNV-1a hashes of `s` (different seeds) as 16 hex digits: a lock file name with no
+ *  path in it, the same in every process. A collision only has two notes share a lock. */
+function lockFileName(s: string): string {
+    let a = 0x811c9dc5
+    let b = 0x01000193 ^ 0x5bd1e995
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i)
+        a = Math.imul(a ^ c, 0x01000193)
+        b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15)
+    }
+    return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
+}
+
+/** A lock that could not even be made (a vault folder that cannot hold `.daemon`, a read-only
+ *  disk) is skipped, so a note there behaves as it did before locks: the queue still orders this
+ *  process's writes. A lock held by another process past the wait is an error the caller sees. */
+function lockUnavailable(e: unknown): boolean {
+    const code = (e as { code?: unknown })?.code
+    return code === 'ENOENT' || code === 'EROFS' || code === 'EACCES' || code === 'EPERM' || code === 'ENOTDIR'
+}
+
+/** Holds the note's lock file while `work` runs, renewing it; runs `work` without one where there
+ *  is no lock file to take. */
+async function underFileLock<T>(root: string, key: string, work: (stillHeld: () => boolean) => Promise<T>): Promise<T> {
+    const files = await getFileAccess()
+    if (!files.lock) return work(() => true)
+    let started = false
+    try {
+        return await files.lock(root, `${NOTE_LOCK_DIR}/${lockFileName(key)}`, async stillHeld => {
+            started = true
+            const renew = setInterval(() => void stillHeld(), RENEW_MS)
+            try {
+                return await work(stillHeld)
+            } finally {
+                clearInterval(renew)
+            }
+        })
+    } catch (e) {
+        if (started || !lockUnavailable(e)) throw e
+        return work(() => true)
+    }
+}
+
+/** Run `work` once every earlier holder of this note, in this process and in any other, is done.
+ *  `stillHeld()` answers whether this process still has the note's lock file; it is false only after
+ *  this process stalled over 10 s (the machine slept) and another took the lock over. */
 export function holdNote<T>(
     root: string,
     rel: string,
-    work: () => Promise<T>,
+    work: (stillHeld: () => boolean) => Promise<T>,
 ): Promise<T> {
-    const key = noteKey(root, rel)
-    const run = (held.get(key) ?? Promise.resolve()).then(work, work)
+    const name = noteLockName(vaultRelative(root, rel))
+    const key = `${root.replace(/[\\/]+$/, '')}\0${name}`
+    const locked = () => underFileLock(root, name, work)
+    const run = (held.get(key) ?? Promise.resolve()).then(locked, locked)
     const settled = run.catch(() => {})
     held.set(key, settled)
     void settled.then(() => {

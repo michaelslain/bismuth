@@ -25,6 +25,7 @@ import { taskToRow } from '../../../core/src/bases/taskRow'
 import type { Task } from '../../../core/src/tasks'
 import { migrateContent } from '../../../core/src/taskMigrate'
 import { readNote, writeNote, listMarkdown } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import {
     agentDenyEntries,
     filterByPath,
@@ -110,18 +111,21 @@ export const commands: CommandMap = {
                     )
                 }
             }
-            const content = await readNote(vault, file)
-            // Mirror POST /tasks/toggle: split on "\n", toggle/set the target line in place.
-            // toggleTaskLine/setTaskLineStatus may return TWO lines (recurrence inserts the next
-            // occurrence above the completed one); splicing into one slot preserves order after join.
-            const lines = content.split('\n')
-            const idx = line - 1 // 1-based → 0-based
-            if (idx < 0 || idx >= lines.length) fail('line out of range')
-            lines[idx] =
-                status !== undefined
-                    ? setTaskLineStatus(lines[idx], status, todayISO())
-                    : toggleTaskLine(lines[idx], todayISO())
-            await writeNote(vault, file, reorderTaskBlocks(lines.join('\n')))
+            // Read and write under one hold so an app save to this note between them is not lost.
+            await holdNote(vault, file, async () => {
+                const content = await readNote(vault, file)
+                // Mirror POST /tasks/toggle: split on "\n", toggle/set the target line in place.
+                // toggleTaskLine/setTaskLineStatus may return TWO lines (recurrence inserts the next
+                // occurrence above the completed one); splicing into one slot preserves order after join.
+                const lines = content.split('\n')
+                const idx = line - 1 // 1-based → 0-based
+                if (idx < 0 || idx >= lines.length) fail('line out of range')
+                lines[idx] =
+                    status !== undefined
+                        ? setTaskLineStatus(lines[idx], status, todayISO())
+                        : toggleTaskLine(lines[idx], todayISO())
+                await writeNote(vault, file, reorderTaskBlocks(lines.join('\n')))
+            })
             out('ok', args)
         },
     },
@@ -135,10 +139,11 @@ export const commands: CommandMap = {
             const deny = await agentDenyEntries(vault)
             if (file) {
                 if (isDeniedPath(deny, file)) fail(`not available: ${file}`)
-                const { content, removed } = archiveResolvedTasks(
-                    await readNote(vault, file),
-                )
-                if (removed > 0) await writeNote(vault, file, content)
+                const removed = await holdNote(vault, file, async () => {
+                    const res = archiveResolvedTasks(await readNote(vault, file))
+                    if (res.removed > 0) await writeNote(vault, file, res.content)
+                    return res.removed
+                })
                 out({ removed, files: removed > 0 ? 1 : 0 }, args)
                 return
             }
@@ -146,10 +151,13 @@ export const commands: CommandMap = {
             let removed = 0
             let files = 0
             for (const rel of rels) {
-                const res = archiveResolvedTasks(await readNote(vault, rel))
-                if (res.removed > 0) {
-                    await writeNote(vault, rel, res.content)
-                    removed += res.removed
+                const n = await holdNote(vault, rel, async () => {
+                    const res = archiveResolvedTasks(await readNote(vault, rel))
+                    if (res.removed > 0) await writeNote(vault, rel, res.content)
+                    return res.removed
+                })
+                if (n > 0) {
+                    removed += n
                     files++
                 }
             }
@@ -183,9 +191,12 @@ export const commands: CommandMap = {
             // the vault half migrated — it is skipped and reported, the rest proceed.
             for (const rel of rels) {
                 try {
-                    const res = migrateContent(await readNote(vault, rel))
+                    const res = await holdNote(vault, rel, async () => {
+                        const r = migrateContent(await readNote(vault, rel))
+                        if (r.changed > 0 && !dryRun) await writeNote(vault, rel, r.content)
+                        return r
+                    })
                     if (res.changed > 0) {
-                        if (!dryRun) await writeNote(vault, rel, res.content)
                         files.push({ file: rel, changed: res.changed })
                         changed += res.changed
                         const lines = res.content.split(/\r\n|\r|\n/)

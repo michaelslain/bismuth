@@ -544,6 +544,25 @@ function takeOverLock(path: string, beforeRemove?: () => void): boolean {
     }
 }
 
+/** Locks this process holds right now, by lock file path, with the token that marks each as ours.
+ *  A process that exits while holding one (a CLI command that fails with `process.exit` inside a
+ *  hold) removes it on the way out, so other writers do not wait out the stale time. */
+const heldLocks = new Map<string, string>()
+let exitHookSet = false
+function releaseHeldLocksOnExit(): void {
+    if (exitHookSet) return
+    exitHookSet = true
+    process.on('exit', () => {
+        for (const [path, token] of heldLocks) {
+            try {
+                if (readFileSync(path, 'utf8') === token) unlinkSync(path)
+            } catch {
+                /* gone meanwhile */
+            }
+        }
+    })
+}
+
 /** Runs `fn` while holding an exclusive lock on `rel`, shared by every process on the machine. The
  *  lock is a dot-prefixed sibling (`.daemon/.link-fixes.jsonl.lock`) so the watcher, the sidebar and
  *  the backup never see it. Retries every 20 ms; a stale lock (`lockIsStale`) is taken over; one that
@@ -602,9 +621,12 @@ export async function withFileLock<T>(
         // read again: the lock may have been taken between the first read and the renewal
         return isOurs(path)
     }
+    releaseHeldLocksOnExit()
+    heldLocks.set(path, token)
     try {
         return await fn(stillHeld)
     } finally {
+        if (heldLocks.get(path) === token) heldLocks.delete(path)
         if (isOurs(path)) removeLock(path, isOurs)
     }
 }

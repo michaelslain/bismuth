@@ -8,6 +8,7 @@ import {
     listTree,
     checkMove,
 } from '../../../core/src/files'
+import { holdNote } from '../../../core/src/noteWriteLock'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
 import { tellAppMoved } from '../tellAppMoved'
 import { normaliseBasePath } from '../../../core/src/gcal/manifest'
@@ -57,7 +58,9 @@ export const commands: CommandMap = {
             const [path] = positionals(args)
             if (!path) fail('write: <path> required')
             const content = flag(args, 'content') ?? (await Bun.stdin.text())
-            await writeNote(vault, path, content)
+            // A whole-note replace reads nothing, but a holder that read the old text and writes it back
+            // after this would undo it: this write waits its turn.
+            await holdNote(vault, path, () => writeNote(vault, path, content))
             out({ ok: true }, args)
         },
     },
