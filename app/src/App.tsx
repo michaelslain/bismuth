@@ -150,6 +150,8 @@ import { isExportable } from './export/formats'
 import { createBootGate } from './bootGate'
 import { homeContent, retargetSeed } from './homePage'
 import { createStatusBarFeed } from './shell/statusBarFeed'
+import { dictationLine, dictationPhase } from './voice/dictation'
+import { handleDictationKey } from './voice/dictationKeys'
 import { publishEditorTabs } from './chat/chatContext'
 import { previewPane, applyZoomOp } from './preview/previewPanes'
 import { startAppSelectionTracking } from './chat/appSelection'
@@ -2647,6 +2649,8 @@ export default function App() {
             return
         }
 
+        // Dictation (default Alt+D), and the dismiss key while it listens.
+        if (handleDictationKey(e)) return
         // Insert template (default Alt+T): don't hijack while typing in a form field
         // (palette search, calendar title, etc.). The note editor is contentEditable,
         // not an INPUT/TEXTAREA, so insertion from a focused note still works.
@@ -3181,7 +3185,7 @@ export default function App() {
             resizing={edgeResizing()}
             sidebarSide={sidebarSide()}
             tabRailSide={tabRailSide()}
-            statusBarVisible={statusBarVisible()}
+            statusBarVisible={statusBarVisible() || dictationPhase() !== null}
             sidebarEdge={
                 <Show when={!switcherOpen()}>
                     <EdgeHandle
@@ -3748,6 +3752,7 @@ export default function App() {
                     onCopyLocation={copyStatusLocation}
                     onOpenInbox={openDaemon}
                     segments={statusFeed.segments()}
+                    dictation={dictationLine(settings.keybindings['ui-dismiss'] || 'Escape')}
                     onRunCommand={id => void commands().get(id)?.action()}
                     onTrust={command => {
                         setPendingTrust(command)

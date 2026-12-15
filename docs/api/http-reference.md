@@ -23,7 +23,7 @@ This page covers server basics, who is calling, then the routes by area:
 - [Server basics](#server-basics): dispatch, access, errors, CORS, change events
 - [Who is calling](#who-is-calling-channels-and-visibility-gating): the credential, and the owner, chat and daemon channels
 - Routes by area:
-  [files and notes](#files-and-notes), [attachments](#attachments-and-uploads), [search](#search), [graph](#graph), [bases and rows](#bases-and-rows), [tasks](#tasks), [flashcards](#flashcards),
+  [files and notes](#files-and-notes), [attachments](#attachments-and-uploads), [dictation](#dictation), [search](#search), [graph](#graph), [bases and rows](#bases-and-rows), [tasks](#tasks), [flashcards](#flashcards),
   [settings and themes](#settings-and-themes), [daemon](#daemon), [memory recall](#memory-recall), [chat history and agents](#chat-history-and-agents), [Google Calendar](#google-calendar),
   [relay and app control](#relay-and-app-control), [install, doctor and update](#install-doctor-and-update), [server state and change events](#server-state-and-change-events)
 - [WebSockets](#websockets): `/chat`, `/ui`, `/terminal`
@@ -233,6 +233,15 @@ A fetch failure or too many redirects is `502`.
 If the extension in `path` disagrees with the content type, the extension is corrected.
 
 `POST /tmp-file` stages bytes in `~/.bismuth/tmp` (override `BISMUTH_TMP_DIR`) under a sanitised name, so a pasted file gets a path without becoming a vault file. Files older than 24 hours are removed at boot.
+
+## Dictation
+
+[Dictation](../editor/dictation.md) sends each phrase a person says and gets its words back. Both routes are owner only (`403 forbidden`), and neither keeps anything.
+
+| Route | Request | Response | Access and effects |
+|---|---|---|---|
+| `POST /voice/hear` | Raw 16 kHz mono 16-bit PCM as the body, at most 30 seconds | `{text}`, empty when there are no words in it. `400` for an odd number of bytes, an unknown `voice.language` or a machine that cannot run the model; `413` for a longer phrase | owner only; an empty body gets the model ready, which downloads it the first time |
+| `GET /voice/speech` | none | `{ok, reason?, downloading?}`: whether speech can run here, and 0..1 while the model downloads | owner only; none |
 
 ## Search
 
@@ -819,4 +828,4 @@ With paths it fingerprints the changed notes (wikilinks, tags, icon) to decide w
 The route key set is pinned by `core/test/routes/routeTable.test.ts`, so a route moved between modules cannot appear, vanish or change method unnoticed.
 The in-process backend for mobile (`core/src/localBackend.ts`) answers the same keys without HTTP and refuses the machine-level ones, including doctor, status-bar trust and the daemon cron and process routes, with `501`; see the [mobile overview](../mobile/overview.md).
 
-Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/server/access.ts`, `core/src/urlSignature.ts`, `core/src/routes/ownerOnly.ts`, `core/src/writeGate.ts`, `core/src/ownerToken.ts`, `core/src/runRegistry.ts`, `core/src/processEnv.ts`, `core/src/sse.ts`, `app/src/signedUrl.ts`
+Source: `core/src/server.ts`, `core/src/server/*.ts`, `core/src/routes/*.ts`, `core/src/mods/*.ts`, `core/src/server/access.ts`, `core/src/urlSignature.ts`, `core/src/routes/ownerOnly.ts`, `core/src/routes/voice.ts`, `core/src/writeGate.ts`, `core/src/ownerToken.ts`, `core/src/runRegistry.ts`, `core/src/processEnv.ts`, `core/src/sse.ts`, `app/src/signedUrl.ts`

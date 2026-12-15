@@ -741,6 +741,14 @@ export const SETTINGS_SCHEMA: Schema = {
             doc: "Model the ai page matcher asks the backend for. Empty (the default) uses the backend's own default model.",
         },
     }),
+    // Dictation: speech typed into a note, turned into words on this machine (core/src/voice/).
+    voice: object({
+        language: {
+            type: 'string',
+            default: 'auto',
+            doc: 'Language you dictate in: "auto" (the default: the speech model listens to each phrase and picks) or a two-letter code such as "en", "es" or "de". A code is more accurate, above all for short phrases. An unknown code makes dictation fail with a message naming it.',
+        },
+    }),
     // The reader: books, and images and PDFs opened in text mode (app/src/bases/BookView.tsx).
     reader: object({
         textScale: {

@@ -71,6 +71,7 @@ bun run build:app
 - [Buttons](editor/buttons.md) — a ` ```button ` fence: chips that run a daemon job, send a message or run a command
 - [The graph block](editor/graph-block.md) — a ` ```graph ` fence that renders an editable graph inside a note
 - [Comments in notes](editor/comments.md) — `%%text%%` remarks in a note, marked `[n]` with threads as sidenotes in the margin; the AI replies through `bismuth comment`
+- [Dictation](editor/dictation.md) — talk, and the words are typed at the cursor
 - [Template tokens and daily notes](templates/syntax.md) — `{{date}}`-style tokens, templates, and the daily note
 
 **Bases: queries and layouts**

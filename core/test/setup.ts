@@ -29,6 +29,10 @@ const BISMUTH_HOME_DIR = join(tmpdir(), `bismuth-home-test-${randomUUID()}`)
 process.env.BISMUTH_HOME = BISMUTH_HOME_DIR
 registerTempDir(BISMUTH_HOME_DIR)
 
+// No test starts the real speech model child (it would try to download 260 MB). core/src/voice/speech.ts
+// speechAvailable() answers "unavailable" while this is set; tests of the engine pass their own fake worker.
+process.env.BISMUTH_SPEECH_OFF = '1'
+
 // ...and the dirs above only reach a Bun.spawn child once the spawn default is fixed: Bun hands a
 // child the environment the process STARTED with, so a runtime assignment never reaches a spawn
 // without an explicit `env`, and every CLI, core or daemon a test spawned ran against the real

@@ -130,7 +130,7 @@ import {
     tableMergeUndo,
     hasActiveCellEdit,
 } from './editor/tableWidget'
-import { threeWayMerge } from './editor/saveReconcile'
+import { baseAfterSave, threeWayMerge } from './editor/saveReconcile'
 import { rebuildSeed } from './editor/rebuildSeed'
 import {
     ExternalReload,
@@ -148,6 +148,8 @@ import {
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
 import { cursor } from './editor/cursorTheme'
+import { dictationSpot } from './editor/dictationSpot'
+import { stopOnDismiss } from './voice/dictationKeys'
 import { recordError } from './recordError'
 
 // ExternalReload + externalReconcileSpec live in editor/reconcileDispatch.ts (shared,
@@ -746,6 +748,9 @@ const EDITOR_KEYBINDINGS: SettingsBinding[] = [
     { id: 'outdent', run: indentLess },
     // Config buffers carry no comments extension; the command returns false there.
     { id: 'add-comment', run: addCommentCommand },
+    // Before the editor's own Escape, which would spend the key on dropping a selection. A completion
+    // list still closes first.
+    { id: 'ui-dismiss', run: stopOnDismiss },
 ]
 
 export function Editor(props: {
@@ -913,7 +918,8 @@ export function Editor(props: {
     // reconciled into the live buffer below); an overlapping one keeps the user's text and toasts —
     // never a silent loss either direction. See app/src/editor/saveReconcile.ts.
     const MAX_MERGE_ATTEMPTS = 5
-    const save = async (path: string, text: string) => {
+    /** Resolves with the text that reached disk: `text`, plus whatever the merge took from there. */
+    const save = async (path: string, text: string): Promise<string> => {
         let disk: string
         try {
             disk = await api.read(path)
@@ -944,12 +950,14 @@ export function Editor(props: {
                 'This note changed elsewhere while you were editing — your edits were kept, but check nearby content for an overwritten external change.',
             )
         }
-        diskBase = finalText
+        diskBase = view
+            ? baseAfterSave(text, finalText, view.state.doc.toString())
+            : finalText
         primeNoteCache(path, finalText) // keep the body cache warm so a reopen is instant
         // The merge may have pulled in a disjoint external edit the visible buffer doesn't show yet
         // (e.g. the live-evidence typo fix) — reconcile it into the view so the screen matches disk.
         // Only when the buffer hasn't moved on since `text` was captured; if the user kept typing,
-        // the next autosave cycle re-merges against this fresh diskBase and reconciles then.
+        // baseAfterSave left the anchor at `text`, so the next autosave merges the edit in again.
         if (view && finalText !== text && view.state.doc.toString() === text) {
             if (hasActiveCellEdit(view)) {
                 // A table cell is mid-edit: reconciling now would rebuild the widget and destroy the
@@ -961,12 +969,15 @@ export function Editor(props: {
                 diskBase = text
                 reloadDeferred = true
             } else {
-                view.dispatch(externalReconcileSpec(text, finalText))
+                view.dispatch(
+                    externalReconcileSpec(text, finalText, view.state.selection),
+                )
             }
         }
         if (!isConfigBuffer(path)) emitNoteEvent({ kind: 'note-save', path, text: finalText })
         props.onSaved()
         if (settings.vault.backupOnSave) api.backup() // local-git snapshot; no-op when nothing changed
+        return finalText
     }
 
     // The current buffer's path, tracked at component scope so the unload handler (added
@@ -1452,10 +1463,11 @@ export function Editor(props: {
                     const text = view
                         ? view.state.doc.toString()
                         : u.state.doc.toString()
-                    await save(path, text)
+                    const written = await save(path, text)
                     // Clear only if nothing was typed during the write — else a newer edit is pending.
-                    if (view && view.state.doc.toString() === text)
-                        pendingSave = false
+                    // `written` counts too: save() just brought the buffer up to what it merged in.
+                    const now = view?.state.doc.toString()
+                    if (now === text || now === written) pendingSave = false
                     // First edit of a buffer that's never been saved this session (lastSavedText === undefined):
                     // use a short floor so a brand-new note persists fast instead of waiting the full debounce
                     // (B1 — new-file first edits felt lost for ~800ms). Subsequent edits use the normal delay.
@@ -1716,6 +1728,7 @@ export function Editor(props: {
                   ...(props.fitContent ? [fitContentTheme] : []),
                   ...(props.fitContent && props.readOnly ? [hideTrailingBlankLineTheme] : []),
                   notePathFacet.of(path),
+                  dictationSpot,
                   // Note candidates so a wikilink clicked inside a table cell resolves to its real vault
                   // path and opens (#33). A getter, not a snapshot, so it never goes stale.
                   noteNamesFacet.of(props.noteNames),
@@ -2160,7 +2173,9 @@ export function Editor(props: {
                 yMargin: Math.max(0, top.top - viewTop),
             }
         }
-        view.dispatch(externalReconcileSpec(current, onDisk))
+        view.dispatch(
+            externalReconcileSpec(current, onDisk, view.state.selection),
+        )
         if (anchor)
             view.dispatch({
                 effects: EditorView.scrollIntoView(anchor.pos, {

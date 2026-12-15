@@ -33,6 +33,15 @@ export function unregisterEditor(view: EditorView): void {
     flushers.delete(view)
 }
 
+/** The last-focused editor and the note path it shows, or null when none is live or it shows no
+ *  note (a config buffer has no path). Dictation types at this caret. */
+export function focusedNoteEditor(): { view: EditorView; path: string } | null {
+    const view = focusedView
+    if (!view || !view.dom.isConnected) return null
+    const path = view.state.facet(notePathFacet)
+    return path ? { view, path } : null
+}
+
 /** Register a view's awaitable autosave-flush (called by the Editor). */
 export function setEditorFlush(
     view: EditorView,

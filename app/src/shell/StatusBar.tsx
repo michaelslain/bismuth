@@ -7,6 +7,7 @@ import PlainButton from '../ui/PlainButton'
 import Text from '../ui/Text'
 import Caret from '../ui/Caret'
 import { InboxIndicator } from './InboxIndicator'
+import DictationReadout, { type DictationReadoutProps } from './DictationReadout'
 import StatusSegment from './StatusSegment'
 import type { DaemonState } from '../daemon/daemonPageModel'
 import styles from './StatusBar.module.css'
@@ -78,6 +79,8 @@ export function StatusBar(props: {
      *  (location, connection | inbox, daemon) — every existing story passes nothing and must not
      *  change. */
     segments?: StatusSegmentData[]
+    /** Set while dictation is on: its level and the key that stops it. */
+    dictation?: DictationReadoutProps
     onRunCommand?: (commandId: string) => void
     onTrust?: (command: string) => void
 }) {
@@ -220,6 +223,7 @@ export function StatusBar(props: {
                 {renderSegment}
             </Index>
             <div class={styles['status-spacer']} />
+            <Show when={props.dictation}>{d => <DictationReadout {...d()} />}</Show>
             <Index each={segments().filter(s => s.align === 'right')}>
                 {renderSegment}
             </Index>

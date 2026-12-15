@@ -19,7 +19,7 @@ describe('macOS entitlements', () => {
         expect(conf.bundle.macOS?.entitlements).toBe('Entitlements.plist')
     })
 
-    it('grants the sidecar JIT and lets it dlopen the extracted bun-pty library', () => {
+    it('grants the sidecar JIT, the bun-pty library, and the microphone', () => {
         const plist = readFileSync(
             join(tauriDir, conf.bundle.macOS.entitlements),
             'utf8',
@@ -27,6 +27,14 @@ describe('macOS entitlements', () => {
         expect(grantedKeys(plist).sort()).toEqual([
             'com.apple.security.cs.allow-jit',
             'com.apple.security.cs.disable-library-validation',
+            'com.apple.security.device.audio-input',
         ])
+    })
+
+    it('Info.plist explains the microphone prompt', () => {
+        const info = readFileSync(join(tauriDir, 'Info.plist'), 'utf8')
+        expect(info).toMatch(
+            /<key>NSMicrophoneUsageDescription<\/key>\s*<string>Bismuth types what you say into your note while dictation is on\.<\/string>/,
+        )
     })
 })

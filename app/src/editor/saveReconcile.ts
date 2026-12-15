@@ -28,6 +28,11 @@
 // that's ambiguous, and guessing wrong silently destroys someone's edit. Instead we keep the local
 // text (never revert what the user is actively looking at) and flag `conflict: true` so the caller
 // can surface it instead of pretending nothing happened.
+//
+// One shape is settled by lines, not characters: disk gained WHOLE LINES (a transcript written under
+// its embed, a row an agent appended). They keep their place and stay lines of their own whatever was
+// typed beside them, so nothing typed is ever joined to them (editor/insertedLines.ts).
+import { insertedLines, placeLines } from './insertedLines'
 import { minimalChange } from './normalizeFrontmatter'
 
 export interface MergeResult {
@@ -48,6 +53,8 @@ export interface MergeResult {
  *  - Only `disk` changed (idle buffer, pure external edit) → adopt `disk` — the external edit is
  *    the one that should win; there's no local edit to lose.
  *  - Only `local` changed (the common single-writer case) → `local` wins outright.
+ *  - BOTH changed, and disk only gained whole lines → they go in as lines of their own, in their
+ *    place, above a line typed at that same place.
  *  - BOTH changed, in DISJOINT regions → merge both edits onto `base` (neither side is lost).
  *  - BOTH changed, in OVERLAPPING regions → keep `local`, `conflict: true` (ambiguous; surfaced,
  *    never silently resolved).
@@ -61,6 +68,9 @@ export function threeWayMerge(
     if (local === base) return { text: disk, conflict: false }
     if (local === disk) return { text: disk, conflict: false }
 
+    const added = insertedLines(base, disk)
+    if (added) return { text: placeLines(base, local, added), conflict: false }
+
     const localDiff = minimalChange(base, local)
     const diskDiff = minimalChange(base, disk)
 
@@ -69,7 +79,7 @@ export function threeWayMerge(
     if (!disjoint) return { text: local, conflict: true }
 
     const merged =
-        localDiff.from <= diskDiff.from
+        localDiff.to <= diskDiff.from
             ? base.slice(0, localDiff.from) +
               localDiff.insert +
               base.slice(localDiff.to, diskDiff.from) +
@@ -81,4 +91,12 @@ export function threeWayMerge(
               localDiff.insert +
               base.slice(localDiff.to)
     return { text: merged, conflict: false }
+}
+
+/** The merge base after a save wrote `written` for a buffer that held `saved`. The buffer is brought
+ *  up to `written` only when nothing was typed during the write. When something was, it still lacks
+ *  what the merge took from disk, so it stays a delta from `saved`: claiming `written` would make the
+ *  next save read those missing lines as deleted by the person, and delete them on disk. */
+export function baseAfterSave(saved: string, written: string, buffer: string): string {
+    return buffer === saved || buffer === written ? written : saved
 }

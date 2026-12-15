@@ -116,6 +116,7 @@ export const ICON_MAP: Record<string, PhosphorEntry> = {
     Lock: { kind: 'slug', slug: 'lock' },
     Map: { kind: 'slug', slug: 'map-trifold' },
     Megaphone: { kind: 'slug', slug: 'megaphone' },
+    Mic: { kind: 'slug', slug: 'microphone' },
     Menu: { kind: 'slug', slug: 'list' },
     MessageSquare: { kind: 'slug', slug: 'chat-circle' },
     MessagesSquare: { kind: 'slug', slug: 'chats' },

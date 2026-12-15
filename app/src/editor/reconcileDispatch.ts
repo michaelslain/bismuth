@@ -13,21 +13,36 @@
 //    remote-changes contract), so user edits stay cleanly undoable around them.
 import {
     Annotation,
+    ChangeSet,
     Transaction,
+    type EditorSelection,
     type TransactionSpec,
 } from '@codemirror/state'
+import { insertedLines } from './insertedLines'
 import { minimalChange } from './normalizeFrontmatter'
 
 // Marks a transaction as "content pulled in from disk" rather than a user edit.
 export const ExternalReload = Annotation.define<boolean>()
 
-// Smallest-span patch from `current` to `next`, annotated per the invariants above.
+// Smallest-span patch from `current` to `next`, annotated per the invariants above. Whole lines that
+// arrive go in at their line start, and a caret in `selection` that sits at that very start moves down
+// with its own line: CodeMirror's default leaves it above, where the next keystroke would go in front
+// of the new lines.
 export function externalReconcileSpec(
     current: string,
     next: string,
+    selection?: EditorSelection,
 ): TransactionSpec {
+    const lines = insertedLines(current, next)
+    const changes = lines
+        ? { from: lines.at, to: lines.at, insert: lines.text }
+        : minimalChange(current, next)
     return {
-        changes: minimalChange(current, next),
+        changes,
+        selection:
+            selection && lines?.side === 'above'
+                ? selection.map(ChangeSet.of(changes, current.length), 1)
+                : undefined,
         annotations: [
             ExternalReload.of(true),
             Transaction.addToHistory.of(false),

@@ -118,6 +118,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `emoji-library` | Emoji library… | `Smile` | yes |
 | `edit-dictionary` | Edit custom dictionary… | `BookOpen` | yes |
 | `add-comment` | Add comment | `MessageSquare` | yes |
+| `dictate` | Start dictation | `Mic` | yes |
 
 ### Graph modes
 
@@ -195,6 +196,7 @@ Notes on individual commands:
 - `save-web-page`. It asks for a link, saves the page as a note and opens it. See [Save web pages](../vault/web-clips.md#save-a-link-from-the-app).
 - `edit-dictionary`. It opens the list of words you added to the spellcheck dictionary, so you can remove them.
 - `add-comment`. It opens a [comment](../editor/comments.md) card on the focused note's selection, or at its caret, and you write the comment. Its default shortcut is `Mod+Alt+M`.
+- `dictate`. It starts [dictation](../editor/dictation.md) at the focused note's caret, and a second run stops it. Its default shortcut is `Alt+D`. App control refuses it, because it turns on the microphone.
 - Graph modes. `graph-2nd` shows the vault, `graph-3rd` the memory graph, `graph-both` both with their cross-links, and `graph-local` turns on or off the lens that narrows the graph to the open note's neighbourhood. See [graph overview](../graph/overview.md).
 - Pane commands run the same logic as the matching [keybindings](keybindings.md).
 - Layout commands. `move-sidebar-side`, `move-tab-rail-side` and `toggle-status-bar` flip the `layout` keys and write `.settings`; `toggle-sidebar` and `toggle-tab-rail` show or pin the panels. See [shell layout](layout.md).
@@ -219,7 +221,7 @@ Notes on individual commands:
 `core/test/commands.test.ts` asserts that ids are unique and that every command has a label and an icon.
 
 `bindCommands(handlers, dailyNotes)` in `app/src/commands.ts` turns the catalog into a `Map<string, BoundCommand>`.
-A `BoundCommand` is `{ id, label, icon, interactive, action, isOn? }`, and `action` takes an optional `MouseEvent` so the create menu can anchor under the clicked button. `isOn` is set only for a command with an on state (`create-menu`, from the optional `createMenuOpen` handler); `ToolbarButton` in `App.tsx` passes it to `CommandButton`'s `on` prop, which draws the icon `selected` (bracketed) or `unselected`.
+A `BoundCommand` is `{ id, label, icon, interactive, action, isOn? }`, and `action` takes an optional `MouseEvent` so the create menu can anchor under the clicked button. `isOn` is set only for a command with an on state (`create-menu`, from the optional `createMenuOpen` handler, and `dictate`, while it listens); `ToolbarButton` in `App.tsx` passes it to `CommandButton`'s `on` prop, which draws the icon `selected` (bracketed) or `unselected`.
 `App.tsx` passes one `CommandHandlers` object, every action field required, so dropping a handler fails the typecheck. The palette, the toolbar, the tab bar and app control all read this one map. A catalog id with no binding is skipped silently.
 
 `resolveButtonCommands(btn, map)` returns the resolvable ids of a button in order. `ToolbarButton` in `App.tsx` takes index `[0]` and renders a disabled `CommandButton` (`app/src/shell/CommandButton.tsx`) when the list is empty. A non-empty `commands` beats `command`; an empty one defers to it.

@@ -394,6 +394,12 @@ export const KEYBINDING_CATALOG = [
         doc: 'In the focused note editor, open a comment card on the selection (attached to those words) or at the caret (an inline comment).',
     },
     {
+        id: 'dictate',
+        label: 'Dictate',
+        default: 'Alt+D',
+        doc: 'Start dictation in the focused note: what you say is typed at the caret. The same key stops it, and so does ui-dismiss.',
+    },
+    {
         id: 'ui-dismiss',
         label: 'Dismiss panel',
         default: 'Escape',

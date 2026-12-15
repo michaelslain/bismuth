@@ -158,6 +158,8 @@ export const COMMAND_CATALOG: CommandSpec[] = [
         icon: 'MessageSquare',
         interactive: true,
     },
+    // Turns on the microphone, so only a person may run it (UI_CONTROL_BLOCKLIST).
+    { id: 'dictate', label: 'Start dictation', icon: 'Mic', interactive: true },
     {
         id: 'quick-ask',
         label: 'Ask the daemon…',
@@ -174,7 +176,7 @@ export const COMMAND_IDS: string[] = COMMAND_CATALOG.map(c => c.id)
  * /ui/command → run-command). Two classes: heavyweight/system verbs an unattended CLI or daemon
  * caller shouldn't trigger blindly (spawning a window/backend, updating the app/daemon), and
  * opening a chat — a live, RECURSIVE agent session, a materially different trust boundary
- * than opening a note. Enforced authoritatively by the POST /ui/command route AND mirrored in the
+ * than opening a note. `dictate` is refused too: only a person turns on the microphone. Enforced authoritatively by the POST /ui/command route AND mirrored in the
  * frontend dispatch (app/src/uiControlClient.ts) as defense in depth. Auditable + reversible: one
  * list. (Opening a chat TAB is additionally blocked by open-tab rejecting a `::chat:` content.)
  *
@@ -191,6 +193,7 @@ export const UI_CONTROL_BLOCKLIST: string[] = [
     'daemon-update',
     'new-chat',
     'quick-ask',
+    'dictate',
 ]
 
 /** True if a command id may be run via app control (in the catalog and not blocklisted). */

@@ -3038,6 +3038,13 @@
     "max": null,
     "required": false
   },
+  "keybindings.dictate": {
+    "type": "keybind",
+    "default": "Alt+D",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings.equalize-panes": {
     "type": "keybind",
     "default": "Mod+Alt+=",
@@ -3964,6 +3971,22 @@
   "vault.backupOnSave": {
     "type": "boolean",
     "default": true,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "voice": {
+    "type": {
+      "kind": "object"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "voice.language": {
+    "type": "string",
+    "default": "auto",
     "min": null,
     "max": null,
     "required": false

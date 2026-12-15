@@ -396,6 +396,21 @@ Merging a newer version of a PDF into the one in the vault, from the page sorter
 
 ---
 
+## `voice`
+
+[Dictation](../editor/dictation.md) in a note, turned into words on this machine.
+
+| Key | Type | Default | Values | Effect |
+|---|---|---|---|---|
+| `language` | string | `auto` | `auto`, or a two-letter code such as `en`, `es`, `de` | The language you dictate in. `auto` lets the model listen to each phrase and pick. An unknown code makes dictation fail with a message naming it. |
+
+```yaml
+voice:
+  language: es
+```
+
+---
+
 ## `reader`
 
 The reader's text mode, in [book views](../bases/views/book.md#text-mode).

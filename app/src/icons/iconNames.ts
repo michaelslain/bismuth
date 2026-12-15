@@ -1,6 +1,6 @@
 // app/src/icons/iconNames.ts
 //
-// The 147 canonical icon names every icon set must resolve — the NAME seam registry.ts:3 refers
+// The 148 canonical icon names every icon set must resolve — the NAME seam registry.ts:3 refers
 // to. This list is SET-INDEPENDENT: it does not change when the art behind a name does (Nerd Font
 // -> Phosphor -> whatever comes next), which is what keeps the ~100 real call sites (FileTree,
 // toolbar, palette, command catalog...) stable across a set swap. Only the MAPPING from these
@@ -104,6 +104,7 @@ export const ICON_NAMES: string[] = [
     'Menu',
     'MessageSquare',
     'MessagesSquare',
+    'Mic',
     'Minus',
     'Moon',
     'Network',

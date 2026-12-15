@@ -14,12 +14,17 @@ import type { Extension } from '@codemirror/state'
 import { requestRelint } from './relint'
 import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
+import { canDictate } from './dictationSpot'
+import { settings } from '../settings'
+import { dictating, toggleDictation } from '../voice/dictation'
 
 export type EditorMenuItem = {
     label: string
     onSelect: () => void
     disabled?: boolean
     icon?: string
+    /** The key that does the same, as its setting spells it. */
+    shortcut?: string
     separatorBefore?: boolean
 }
 export type EditorMenuEvent = {
@@ -165,6 +170,15 @@ export function editorContextMenu(): Extension {
                         view.focus()
                         addCommentCommand(view)
                     },
+                })
+
+            // 4) Dictation, which types at the caret: the click, or the end of the selection.
+            if (dictating() || canDictate(view))
+                items.push({
+                    label: dictating() ? 'Stop dictation' : 'Start dictation',
+                    icon: 'Mic',
+                    shortcut: settings.keybindings.dictate,
+                    onSelect: () => void toggleDictation(view),
                 })
 
             window.dispatchEvent(

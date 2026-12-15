@@ -51,6 +51,7 @@ test('SETTINGS_SCHEMA nests the app sections, calendar, ui, server, folderIcons 
             'ui',
             'update',
             'vault',
+            'voice',
         ].sort(),
     )
 })
@@ -284,8 +285,8 @@ test('DEFAULTS.keybindings materializes every catalog combo', () => {
 
 // --- Task 2: the 25 new rebindable-keys ids, on top of the original 24. ---
 
-test('KEYBINDING_CATALOG has exactly 62 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + 2 math-field + flashcard-again)', () => {
-    expect(KEYBINDING_CATALOG.length).toBe(62)
+test('KEYBINDING_CATALOG has exactly 63 entries (24 original + 25 rebindable-keys + 3 file-menu + quick-ask + chat-history-delete + 2 book + chat-cycle-agent + highlight-text + add-comment + dictate + 2 math-field + flashcard-again)', () => {
+    expect(KEYBINDING_CATALOG.length).toBe(63)
 })
 
 test('every KEYBINDING_CATALOG id is unique', () => {
@@ -487,6 +488,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
             'ui',
             'update',
             'vault',
+            'voice',
         ].sort(),
     )
     const d = DEFAULTS as Record<string, Record<string, unknown>>
@@ -528,4 +530,13 @@ test('mods is an open map of booleans and mod command ids pass the command enums
     expect(bad).toHaveLength(1)
     expect(bad[0]!.path).toEqual(['mods', 'x'])
     expect(DEFAULTS.mods).toEqual({})
+})
+
+test('voice.language is a string defaulting to auto', () => {
+    const voice = objectFields(SETTINGS_SCHEMA.voice)
+    expect(Object.keys(voice)).toEqual(['language'])
+    expect(voice.language.type).toBe('string')
+    expect(voice.language.default).toBe('auto')
+    expect(voice.language.doc).toContain('auto')
+    expect((DEFAULTS as Record<string, Record<string, unknown>>).voice.language).toBe('auto')
 })

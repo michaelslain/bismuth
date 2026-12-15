@@ -21,6 +21,7 @@ describe('keybindingForCommand', () => {
                 'new-window',
                 'open-folder',
                 'quick-ask',
+                'dictate',
                 'reopen-tab',
                 'split-down',
                 'split-right',

@@ -12,10 +12,15 @@
       extracted to $TMPDIR at runtime, ad-hoc signed. Library validation refuses to dlopen it
       ("different Team IDs"), so every terminal tab failed with `lib.symbols` undefined.
 
+    - audio-input: dictation asks the webview for the microphone, and a hardened-runtime
+      app is refused it without this key. The usage text macOS shows is in Info.plist.
+
     Guarded by app/scripts/entitlements.test.ts.
 -->
 <plist version="1.0">
 <dict>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.disable-library-validation</key>

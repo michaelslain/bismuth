@@ -128,6 +128,7 @@ const OWNER_TOKEN = resolveOwnerToken(
 import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
 import type { UiWindowInfo } from '../../core/src/uiControl'
+import type { SpeechState } from '../../core/src/voice/voiceTypes'
 import type { LinkFix, LinkUndo } from '../../core/src/linkFix/types'
 import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
@@ -537,6 +538,21 @@ export type CoreConfig = { vault: string; memory: string | null }
 export const api = {
     /** How core was launched (GET /config), through the transport: owner token, boot retry, mobile. */
     config: () => getJson<CoreConfig>('/config'),
+    /** The words of one phrase of 16 kHz sound (POST /voice/hear), '' when it holds none. An empty
+     *  phrase only gets the speech model ready. Rejects with the server's sentence. */
+    hearPhrase: async (pcm: Int16Array, signal?: AbortSignal): Promise<string> => {
+        const r = await fetch(`${apiBase()}/voice/hear`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', ...ownerTokenHeaders() },
+            body: pcm as unknown as BodyInit,
+            signal,
+        })
+        if (!r.ok) throw new Error(await r.text())
+        return ((await r.json()) as { text: string }).text
+    },
+    /** Whether speech can be turned into words here, and how far the model's download is
+     *  (GET /voice/speech). */
+    speechState: () => getJson<SpeechState>('/voice/speech'),
     /** Import an Anki package by its path on disk (POST /import/anki); `dryRun` only says what it would do. */
     importAnki: (req: { file: string; into?: string; dryRun?: boolean }) =>
         postJson<AnkiImportResult>('/import/anki', req),

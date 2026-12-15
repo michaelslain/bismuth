@@ -7,6 +7,7 @@ import { COMMAND_CATALOG } from '../../core/src/commands'
 import type { ModCommandContribution } from '../../core/src/mods/types'
 import type { DailyNoteConfig } from '../../core/src/dailyNote'
 import { addCommentInLastEditor } from './editor/comments'
+import { dictating, toggleDictation } from './voice/dictation'
 
 /** Graph view mode, which brain the graph shows: 2nd=vault notes, 3rd=memory, both=vault+memory.
  *  The daemon's cron/process supervision view is its own page (`::daemon`). LOCAL is not a mode: it
@@ -221,6 +222,7 @@ export function bindCommands(
         'zoom-reset': h.zoomReset,
         // Acts on the last focused note editor itself (editor/comments.ts), so App passes nothing.
         'add-comment': addCommentInLastEditor,
+        dictate: () => void toggleDictation(),
     }
     const map = new Map<string, BoundCommand>()
     for (const spec of COMMAND_CATALOG) {
@@ -228,7 +230,7 @@ export function bindCommands(
         if (!action) continue // catalog entry without a binding — skip defensively
         map.set(spec.id, {
             id: spec.id,
-            label: spec.label,
+            label: spec.id === 'dictate' && dictating() ? 'Stop dictation' : spec.label,
             icon: spec.icon,
             interactive: spec.interactive,
             action,
@@ -237,7 +239,9 @@ export function bindCommands(
                     ? h.createMenuOpen
                     : spec.id === 'graph-local'
                       ? h.graphLocalOn
-                      : undefined,
+                      : spec.id === 'dictate'
+                        ? dictating
+                        : undefined,
         })
     }
     // Dynamic, user-defined daily-note commands. NOT in the static catalog; the toolbar

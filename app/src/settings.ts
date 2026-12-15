@@ -186,6 +186,9 @@ export interface Settings {
         provider: string // agent backend for the ai method: "auto" follows chat.provider
         model: string // "" = the backend's own default model
     }
+    voice: {
+        language: string // "auto" or a two-letter code: the language you dictate in
+    }
     reader: {
         textScale: number // text mode's type size, a multiple of the page width's own size
     }

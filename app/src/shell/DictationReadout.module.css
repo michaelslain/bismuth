@@ -1,0 +1,2 @@
+/* It never shrinks: the file's path beside it gives way first. */
+.readout { flex: 0 0 auto; color: var(--text-muted); }

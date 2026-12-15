@@ -166,8 +166,8 @@ describe('interactive commands', () => {
         const actual = COMMAND_CATALOG.filter(c => c.interactive)
             .map(c => c.id)
             .sort()
-        // quick-ask is interactive AND blocklisted (a person must type; app control cannot start it).
-        expect(actual).toEqual([...interactiveIds, 'quick-ask'].sort())
+        // quick-ask and dictate are interactive AND blocklisted: a person must type, or talk.
+        expect(actual).toEqual([...interactiveIds, 'quick-ask', 'dictate'].sort())
     })
 
     it('still allows every interactive command via app control (opening it to show a person how is the point)', () => {

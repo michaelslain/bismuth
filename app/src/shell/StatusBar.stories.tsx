@@ -277,3 +277,8 @@ export const NoDaemonBuiltin: Story = {
         />
     ),
 }
+
+/** Dictation is on: the path gives way, and the level sits before the daemon's readouts. */
+export const Dictating: Story = {
+    render: () => <StatusBar {...base} dictation={{ phase: 'listening', level: 0.6, stopKey: 'Escape' }} />,
+}

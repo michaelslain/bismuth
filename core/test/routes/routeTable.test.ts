@@ -59,6 +59,7 @@ const EXPECTED = [
     'GET /update/status',
     'GET /vault-data',
     'GET /version',
+    'GET /voice/speech',
     'POST /agents/free/install',
     'POST /app-errors',
     'POST /asset',
@@ -167,6 +168,7 @@ const EXPECTED = [
     'POST /ui/command',
     'POST /update/apply',
     'POST /update/cancel',
+    'POST /voice/hear',
     'PUT /file',
 ]
 

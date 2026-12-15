@@ -17,6 +17,7 @@ const COMMAND_KEYBINDINGS: Record<string, KeybindingId> = {
     export: 'export',
     'new-chat': 'new-chat',
     'quick-ask': 'quick-ask',
+    dictate: 'dictate',
     'equalize-panes': 'equalize-panes',
     'split-right': 'split-right',
     'split-down': 'split-down',

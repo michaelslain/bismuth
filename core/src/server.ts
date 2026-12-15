@@ -62,6 +62,7 @@ import { default as modsRoutes, modsMutatingRoutes } from './routes/mods'
 import { default as systemRoutes } from './routes/system'
 import { default as tasksRoutes, tasksMutatingRoutes } from './routes/tasks'
 import { default as vaultRoutes, vaultMutatingRoutes } from './routes/vault'
+import { default as voiceRoutes } from './routes/voice'
 import { createInvalidation } from './server/invalidation'
 import { createDenyEntries } from './server/denyMemo'
 import { createMutatingHandler } from './server/mutatingHandler'
@@ -517,6 +518,7 @@ export function createServer(cfg: CoreConfig) {
         ...systemRoutes(ctx),
         ...tasksRoutes(ctx),
         ...vaultRoutes(ctx),
+        ...voiceRoutes(ctx),
     }
     const mutatingRoutes: Record<string, Handler> = {
         ...basesMutatingRoutes(ctx),
@@ -672,6 +674,11 @@ export function createServer(cfg: CoreConfig) {
             // A mod's `bismuth.fetch` never reaches a Bismuth core, whatever address led here.
             if (req.headers.has(MOD_FETCH_HEADER))
                 return withCors(error('a mod cannot fetch from the app itself', 403), req)
+
+            // The first phrase of a dictation waits for the speech model's download, longer than any
+            // idle timeout. The speech engine has its own limits. Only the owner's call is let wait.
+            if (url.pathname === '/voice/hear' && req.method === 'POST' && requestChannel(req) === 'owner')
+                server.timeout(req, 0)
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade

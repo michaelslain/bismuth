@@ -1,5 +1,6 @@
 import { onCleanup, onMount, type JSX } from 'solid-js'
 import { Portal } from 'solid-js/web'
+import { modalStack } from './modalStack'
 import styles from './Modal.module.css'
 import { isDismissKey } from './widgetKeys'
 import { createOutsidePress } from './outsidePress'
@@ -46,9 +47,6 @@ const FOCUSABLE =
  *  focus once the dialog has visibly settled. */
 const LATE_MOUNT_MS = 2000
 
-/** Open modals, bottom to top. Every Modal listens on `window`, so with two open (portaled as
- *  siblings, not nested) each hears every key — this names the one that owns it. */
-const modalStack: symbol[] = []
 
 /**
  * Shared overlay shell: a Portal-mounted backdrop that closes on the dismiss key
