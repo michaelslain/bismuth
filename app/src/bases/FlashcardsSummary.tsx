@@ -1,5 +1,9 @@
-import { Show, type Component } from 'solid-js'
+import { For, Show, type Component } from 'solid-js'
 import TextButton from '../ui/TextButton'
+import RowList from '../ui/RowList'
+import ListRow from '../ui/ListRow'
+import Readout from '../ui/Readout'
+import SectionLabel from '../ui/SectionLabel'
 import { Icon } from '../icons/Icon'
 import EmptyState from '../ui/EmptyState'
 import InlineCode from '../ui/InlineCode'
@@ -17,7 +21,11 @@ export type FlashcardsSummaryProps = {
     good: number
     /** The session's frozen deck size (`done` in cram: how many cards were mastered). */
     total: number
+    /** `done` in cram: the cards that took the most tries, most first (prompt text, misses). */
+    hardest?: { prompt: string; misses: number }[]
     onRestart?: () => void
+    /** `done` in cram: start a new cram over only the cards missed at least once. */
+    onCramMissed?: () => void
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
@@ -111,9 +119,37 @@ const FlashcardsSummary: Component<FlashcardsSummaryProps> = props => (
                     {plural(props.reviewed, 'review', 'reviews')}.
                 </Show>
             </EmptyState>
-            <TextButton onClick={() => props.onRestart?.()}>
-                review again
-            </TextButton>
+            <Show when={props.cram && (props.hardest?.length ?? 0) > 0}>
+                <div class={styles.hardest} data-testid="fc-hardest">
+                    <SectionLabel>took the most tries</SectionLabel>
+                    <RowList>
+                        <For each={props.hardest}>
+                            {h => (
+                                <ListRow>
+                                    <Readout
+                                        parts={[
+                                            <Text as="span" inherit tone="default">
+                                                {h.prompt}
+                                            </Text>,
+                                            `${h.misses} ${plural(h.misses, 'miss', 'misses')}`,
+                                        ]}
+                                    />
+                                </ListRow>
+                            )}
+                        </For>
+                    </RowList>
+                </div>
+            </Show>
+            <div class={styles.actions}>
+                <Show when={props.cram && (props.hardest?.length ?? 0) > 0}>
+                    <TextButton onClick={() => props.onCramMissed?.()}>
+                        cram the missed ones
+                    </TextButton>
+                </Show>
+                <TextButton onClick={() => props.onRestart?.()}>
+                    review again
+                </TextButton>
+            </div>
         </div>
     </Show>
 )

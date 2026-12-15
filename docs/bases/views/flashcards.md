@@ -57,15 +57,25 @@ The grade keys work only once the answer shows. All of them are rebindable keybi
 
 A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **again**, **hard**, **good** and **easy** tally. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
 
-Your place in a deck (position, tally, cram and shuffle state) survives switching tabs, but not reloading the app.
+Your place in a deck (position, tally, cram and shuffle state) survives switching tabs and reloading the app. It is kept per deck and per vault on this device. A review started on an earlier day starts over at the first due card; a cram carries over.
 
 ## Cram a deck
 
 Click the cram icon (a lightning bolt) in the toolbar to review every card regardless of due date. Cram never writes a schedule.
 
-- Cards loop until each one is graded **easy**; **again**, **good** and **hard** bring the card back on a later pass.
-- The progress meter and the position count show cards mastered so far.
-- When every card is easy, the stage shows **Cram complete**. An empty deck shows **No cards in this deck**.
+A card stays in the cram until you grade it **easy**, and a card you miss comes back sooner than one you know:
+
+| grade | the card comes back |
+|---|---|
+| again | after 2 other cards |
+| hard | after 5 other cards |
+| good | at the end of the round |
+| easy | not again: the card is learned |
+
+- The progress meter and the position count show the cards learned so far.
+- When every card is easy, the stage shows **Cram complete**, with up to five cards that took the most tries and how many times you missed each. An empty deck shows **No cards in this deck**.
+- **cram the missed ones** starts a cram of only the cards you missed at least once; **review again** crams the whole deck.
+- A card added to the deck mid-cram joins the end of the round. A deleted card leaves it, and undoing the delete puts the card back on screen.
 - Turning cram on or off restarts the session at the first card with an empty tally.
 
 ## Shuffle a deck
@@ -130,7 +140,7 @@ The modal saves each edit as you make it and refreshes the review queue when it 
 
 `BaseView` renders flashcards full-pane: it hands `FlashcardsView` the base's resolved rows (`data().rows`) and skips `runView`, which is why filters, sort and limit do not apply. Field names come from the `ViewConfig` that `parse.ts`'s `normalizeView` builds.
 
-The queue is pure and unit-tested in `flashcardsQueue.ts`: `buildQueue` (due filter, cram, bidirectional), `backField` (the `Back` suffix), `nextPosAfterGrade`, `nextCramPos` and `itemKey` (`<rowIndex>:<dir>`, the cram retire key), the pending-grade overlay (`withoutPending`, `livePending`) that hides a graded card until the refetch brings its new due date, `shuffleQueue`, which orders the queue by a hash of the session's seed and each card's `itemKey`, so a card leaving the queue leaves the rest in place, and the per-base-path session store (`loadSession`, `saveSession`), which keeps the seed as `shuffle` (null for deck order). `flashcardsActions.ts` holds `scheduleColumns`, `resetKeys`, `stripSchedule` and `gradesFor` (the grades each scheduler offers). `cardSounds.ts` takes the audio embeds out of a side's text for `PlaySoundButton`.
+The queue is pure and unit-tested in `flashcardsQueue.ts`: `buildQueue` (due filter, cram, bidirectional), `backField` (the `Back` suffix), `nextPosAfterGrade`, `itemKey` (`<rowIndex>:<dir>`, the key a cram keeps each card by), the cram order (`cramRequeue` with its `CRAM_GAPS`, `reconcileCramOrder` for a deck that changes mid-cram, `hardestCards` for the done screen, and `cardPrint` with `remapByPrint` and `remapCram`, which carry the cram's keys to each card's row when rows move), the pending-grade overlay (`withoutPending`, `livePending`) that hides a graded card until the refetch brings its new due date, `shuffleQueue`, which orders the queue by a hash of the session's seed and each card's `itemKey`, so a card leaving the queue leaves the rest in place, and the per-base-path session store (`loadSession`, `saveSession`), which keeps the seed as `shuffle` (null for deck order) and the cram's `order`, `misses` and `only`, and writes each session through to `localStorage` under `bismuth.flashcards.session:<base path>::<backend address>`; `sessionForToday` starts a review saved on an earlier day over. `flashcardsActions.ts` holds `scheduleColumns`, `resetKeys`, `stripSchedule` and `gradesFor` (the grades each scheduler offers). `cardSounds.ts` takes the audio embeds out of a side's text for `PlaySoundButton`.
 
 Writes go to the base file by row index: a grade is `POST /cards/review` with `file` and `index` (`api.reviewCardRow`, which runs `applyReviewToRow` in `core/src/srs/reviewRow.ts`); edits and resets are `api.rowUpdate`, reset all is `api.rowUpdateMany`, adds are `api.rowCreate`, deletes `api.rowDelete`, reorders `api.rowReorder`. The bulk parser is `parseBulk` in `cardsEdit.ts`. `CardsListEditor` drags the `#` handle with pointer events, which the desktop app's WKWebView delivers where HTML5 drag-and-drop does not, sharing its slot and edge-scroll geometry with the book's page sorter in `pageSortDrag.ts`.
 

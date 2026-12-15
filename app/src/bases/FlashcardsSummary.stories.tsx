@@ -54,6 +54,41 @@ export const CramComplete: Story = {
     },
 }
 
+/** Cram complete with misses: the cards that took the most tries, most first, and "cram the
+ *  missed ones" beside "review again". */
+export const CramCompleteWithMisses: Story = {
+    args: {
+        variant: 'done',
+        cram: true,
+        reviewed: 14,
+        good: 2,
+        total: 8,
+        hardest: [
+            { prompt: 'capital of Japan', misses: 3 },
+            { prompt: 'capital of Peru', misses: 2 },
+            { prompt: 'capital of Egypt', misses: 1 },
+        ],
+    },
+    render: args => {
+        const [crams, setCrams] = createSignal(0)
+        return (
+            <>
+                <FlashcardsSummary {...args} onCramMissed={() => setCrams(n => n + 1)} />
+                <span data-testid="crams">{crams()}</span>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const list = canvasElement.querySelector('[data-testid="fc-hardest"]') as HTMLElement
+        expect(list.innerText).toContain('took the most tries')
+        expect(list.innerText).toContain('1 miss')
+        expect(list.innerText).not.toContain('1 misses')
+        await userEvent.click(c.getByRole('button', { name: 'cram the missed ones' }))
+        expect(canvasElement.querySelector('[data-testid="crams"]')!.textContent).toBe('1')
+    },
+}
+
 /** Nothing due: points at the cram button. */
 export const NothingDue: Story = {
     args: { variant: 'empty', cram: false, reviewed: 0, good: 0, total: 0 },

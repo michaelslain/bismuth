@@ -9,7 +9,7 @@ import {
     Show,
     For,
 } from 'solid-js'
-import { api } from '../api'
+import { api, cacheScope } from '../api'
 import { pushFailureToast } from '../ui/ToastHost'
 import { pushUndoToast } from '../undoToast'
 import { restoreRowAt } from './restoreRow'
@@ -61,9 +61,17 @@ import {
     livePending,
     pendingDue,
     type PendingGrades,
-    nextCramPos,
-    reindexRetiredAfterDelete,
-    reindexRetiredAfterInsert,
+    cramRequeue,
+    reconcileCramOrder,
+    sortByQueue,
+    hardestCards,
+    cardPrint,
+    remapByPrint,
+    remapCram,
+    placeRestored,
+    sessionForToday,
+    setSessionScope,
+    type RestoredCard,
     reindexPendingAfterDelete,
     itemKey,
     canGrade,
@@ -75,6 +83,9 @@ import {
 } from './flashcardsQueue'
 
 export { buildQueue, nextPosAfterGrade, type QueueItem, type CardDir }
+
+// Saved flashcard sessions belong to the vault this app talks to.
+setSessionScope(cacheScope)
 
 /** Grade → keybinding id, matched via `matchesKeybinding` and shown on the key badge
  *  (`settings.keybindings[id]`) so a rebind changes both the match and the display. */
@@ -317,7 +328,7 @@ export function FlashcardsView(props: {
     // tab unmounts this component, so without a restore the cram flag, queue position,
     // and per-grade tally would all reset to zero on return. Keyed by base path; a deck
     // with no base path (embedded query) simply starts fresh every mount.
-    const restored = loadSession(props.basePath)
+    const restored = sessionForToday(loadSession(props.basePath), todayISO())
     const [cram, setCram] = createSignal(restored.cram)
     // The shuffle seed while shuffle is on, null for deck order (flashcardsQueue.ts's shuffleQueue).
     const [shuffleSeed, setShuffleSeed] = createSignal<number | null>(
@@ -353,7 +364,7 @@ export function FlashcardsView(props: {
     })
     const queue = createMemo(() => withoutPending(dueQueue(), pending()))
 
-    const [pos, setPos] = createSignal(restored.pos)
+    const [pos, setPos] = createSignal(restored.cram ? 0 : restored.pos)
     const [revealed, setRevealed] = createSignal(false)
     // In-flight lock: true while a grade's async row-write / refetch is settling, so a
     // second press can't advance a second card (see canGrade / the double-skip fix).
@@ -379,16 +390,108 @@ export function FlashcardsView(props: {
     const [goodCount, setGoodCount] = createSignal(restored.good)
     const [easyCount, setEasyCount] = createSignal(restored.easy)
 
-    // Cram-until-easy pool: the itemKey()s of cards already rated "easy" this cram
-    // session. In cram mode a card graded good/hard stays IN the pool and resurfaces
-    // until it's finally easy; only "easy" retires it (see nextCramPos). Empty in
-    // normal mode. A new Set is assigned on each change so the signal stays reactive.
+    // Cram's learned cards: the itemKey()s graded "easy" this cram. Empty in normal mode. A new
+    // Set is assigned on each change so the signal stays reactive.
     const [retired, setRetired] = createSignal<Set<string>>(
         new Set(restored.retired),
     )
+    // Cram's learning order (flashcardsQueue.ts's `cramRequeue`): the cards still to learn, the one
+    // on screen first. Null until the cram starts, which reads as every card not yet learned, in
+    // queue order (`cramOrder` below).
+    const [order, setOrder] = createSignal<readonly string[] | null>(
+        restored.order ?? null,
+    )
+    // Cram: how many times each card was graded anything but easy. Drives the done screen's
+    // "took the most tries" list and "cram the missed ones".
+    const [misses, setMisses] = createSignal<Record<string, number>>(
+        restored.misses ?? {},
+    )
+    // Cram: the only cards this cram covers ("cram the missed ones"), or null for the whole deck.
+    const [only, setOnly] = createSignal<readonly string[] | null>(
+        restored.only ?? null,
+    )
+    const queueKeys = createMemo(() => dueQueue().map(itemKey))
+    const itemsByKey = createMemo(
+        () => new Map(dueQueue().map(it => [itemKey(it), it])),
+    )
+    // Only cards the deck holds right now: between a write and its refetch the order can name a
+    // key the rows do not have yet, or no longer.
+    const cramOrder = createMemo((): readonly string[] => {
+        const o = order()
+        if (o) {
+            const present = itemsByKey()
+            return o.every(k => present.has(k)) ? o : o.filter(k => present.has(k))
+        }
+        const learned = retired()
+        const allowed = only() ? new Set(only()) : null
+        return queueKeys().filter(
+            k => !learned.has(k) && (!allowed || allowed.has(k)),
+        )
+    })
+    // Each card's fingerprint (flashcardsQueue.ts's `cardPrint`), so a cram's keys can follow their
+    // cards when rows move: a delete or reorder in the cards list, or an edit of the file while the
+    // app was closed.
+    const prints = createMemo(() => {
+        const out: Record<string, string> = {}
+        for (const it of dueQueue())
+            out[itemKey(it)] = cardPrint(
+                it.dir,
+                String(it.r.note[frontField()] ?? ''),
+                String(it.r.note[backField()] ?? ''),
+            )
+        return out
+    })
+    // The prints the cram's keys were last checked against (null outside a cram).
+    let keptPrints: Record<string, string> | null = restored.prints ?? null
+    // A delete's undo waiting for its row to come back (`placeRestored`), and its cram.
+    let pendingRestore: { cards: RestoredCard[]; gen: number } | null = null
+    // Bumped whenever a new cram starts, so a late undo never writes into a different cram.
+    let cramGen = 0
+    createEffect(() => {
+        const now = prints()
+        if (!cram()) {
+            keptPrints = null
+            return
+        }
+        const keys = {
+            order: untrack(order),
+            retired: [...untrack(retired)],
+            misses: untrack(misses),
+            only: untrack(only),
+        }
+        let next = keptPrints ? remapCram(keys, remapByPrint(keptPrints, now)) : keys
+        if (pendingRestore) {
+            const placed =
+                pendingRestore.gen === cramGen
+                    ? placeRestored(next, pendingRestore.cards, now)
+                    : next
+            if (placed) {
+                next = placed
+                pendingRestore = null
+            }
+        }
+        keptPrints = now
+        // Cards added to the deck join the end of the round; keys of cards that are gone leave.
+        if (next.order) {
+            const reconciled = reconcileCramOrder(
+                next.order,
+                untrack(queueKeys),
+                new Set(next.retired),
+                next.only,
+            )
+            if (reconciled !== next.order) next = { ...next, order: reconciled }
+        }
+        if (next !== keys)
+            batch(() => {
+                setOrder(next.order)
+                setRetired(new Set(next.retired))
+                setMisses(next.misses)
+                setOnly(next.only)
+            })
+    })
 
-    // Persist the session on every state change so a tab switch (unmount) leaves the
-    // latest position, tally, and cram pool in the module store for the next mount.
+    // Persist the session on every state change, so a tab switch or a reload of the app resumes
+    // with the same position, tally and cram order.
     createEffect(() => {
         saveSession(props.basePath, {
             cram: cram(),
@@ -398,14 +501,25 @@ export function FlashcardsView(props: {
             hard: hardCount(),
             easy: easyCount(),
             retired: [...retired()],
+            order: order() ? [...order()!] : null,
+            misses: misses(),
+            only: only() ? [...only()!] : null,
+            prints: cram() ? prints() : null,
+            day: todayISO(),
             shuffle: shuffleSeed(),
         })
     })
 
-    const current = () => (pos() < queue().length ? queue()[pos()] : null)
+    const current = () => {
+        if (cram()) {
+            const head = cramOrder()[0]
+            return head === undefined ? null : (itemsByKey().get(head) ?? null)
+        }
+        return pos() < queue().length ? queue()[pos()] : null
+    }
     const graded = () => againCount() + hardCount() + goodCount() + easyCount()
-    // Distinct cards mastered (rated "easy") this cram session — the cram progress
-    // numerator, since re-reviews make the raw grade count (`graded`) exceed the deck.
+    // Distinct cards learned (rated "easy") this cram — the cram progress numerator, since
+    // re-reviews make the raw grade count (`graded`) exceed the deck.
     const mastered = () => retired().size
 
     // The progress denominator is ANCHORED ONCE per session and then frozen, so the
@@ -423,8 +537,12 @@ export function FlashcardsView(props: {
             setSessionTotal(progressTotal(len, untrack(graded), untrack(cram)))
         }
     })
+    // Cram counts its own: the cards learned plus the cards still to learn, which a grade only moves
+    // between, so the total holds still; a "cram the missed ones" session is just those cards.
     const total = () =>
-        sessionTotal() ?? progressTotal(queue().length, graded(), cram())
+        cram()
+            ? mastered() + cramOrder().length
+            : (sessionTotal() ?? progressTotal(queue().length, graded(), cram()))
     // Progress numerator: normal mode counts grades (each due card is graded once);
     // cram counts MASTERED (easy) cards, since cards loop until easy and the grade
     // count would otherwise blow past the deck size / 100%.
@@ -433,6 +551,26 @@ export function FlashcardsView(props: {
         const t = total()
         return t === 0 ? 0 : (progressCount() / t) * 100
     }
+
+    // The done screen's "took the most tries" list: the cards this cram missed most, by their
+    // prompt as plain text.
+    const hardest = () =>
+        cram()
+            ? hardestCards(misses(), queueKeys()).flatMap(h => {
+                  const it = itemsByKey().get(h.key)
+                  return it
+                      ? [
+                            {
+                                prompt:
+                                    promptSide(it).text.trim() ||
+                                    answerSide(it).text.trim() ||
+                                    'a sound card',
+                                misses: h.misses,
+                            },
+                        ]
+                      : []
+              })
+            : []
 
     // Prompt = the side being asked; answer = the side revealed. For a reverse card the
     // back column is the prompt and the front column is the answer.
@@ -502,15 +640,16 @@ export function FlashcardsView(props: {
         else setGoodCount(n => n + 1)
         try {
             if (cram()) {
-                // Cram-until-easy: only an "easy" grade retires the card from the pool; a
-                // again/good/hard grade leaves it in so it resurfaces on a later wrap. nextCramPos
-                // scans forward (wrapping) for the next still-unmastered card, or -1 when
-                // every card is easy → out-of-range pos shows the "Cram complete" screen.
-                const pool = new Set(retired())
-                if (response === 'easy') pool.add(itemKey(c))
-                setRetired(pool)
-                const np = nextCramPos(queue(), pos(), pool)
-                setPos(np === -1 ? queue().length : np)
+                // The card goes back into the order by how it went (`cramRequeue`): a miss comes
+                // back after a couple of cards, good at the end of the round, easy is learned. An
+                // empty order shows the "Cram complete" screen.
+                batch(() => {
+                    setOrder(cramRequeue(cramOrder(), response))
+                    if (response === 'easy')
+                        setRetired(new Set(retired()).add(key))
+                    else
+                        setMisses(m => ({ ...m, [key]: (m[key] ?? 0) + 1 }))
+                })
             } else {
                 // Stay put (mirrors deleteCurrent): the graded card already left the queue via
                 // `pending` above, so the next card shifted into the current pos. The refetch
@@ -548,9 +687,14 @@ export function FlashcardsView(props: {
         setHardCount(0)
         setGoodCount(0)
         setEasyCount(0)
-        // Empty the cram-until-easy pool so a restarted / re-toggled session re-masters
-        // every card from scratch.
+        // Empty the cram's learned cards, order and misses so a restarted / re-toggled session
+        // learns every card from scratch.
         setRetired(new Set<string>())
+        setOrder(null)
+        setMisses({})
+        setOnly(null)
+        cramGen++
+        pendingRestore = null
         // Drop the frozen denominator so the next queue (new mode / restarted session)
         // re-anchors the total from scratch.
         setSessionTotal(null)
@@ -560,6 +704,15 @@ export function FlashcardsView(props: {
         reshuffle()
         resetTally()
         if (!cram()) props.onReviewed()
+    }
+
+    // A new cram over only the cards the finished one missed at least once.
+    const cramMissed = () => {
+        const missed = Object.keys(misses()).filter(k => misses()[k] > 0)
+        if (missed.length === 0) return
+        reshuffle()
+        resetTally()
+        setOnly(missed)
     }
 
     const toggleCram = () => {
@@ -580,8 +733,8 @@ export function FlashcardsView(props: {
         // Outside a batch on purpose: the cram position below reads the queue in its new order.
         setShuffleSeed(shuffleSeed() === null ? newShuffleSeed() : null)
         if (cram()) {
-            const np = nextCramPos(queue(), -1, retired())
-            setPos(np === -1 ? queue().length : np)
+            const o = order()
+            if (o) setOrder(sortByQueue(o, queueKeys()))
         } else setPos(0)
     }
 
@@ -658,6 +811,25 @@ export function FlashcardsView(props: {
             const note = storedNote(row)
             const front = String(note[frontField()] ?? '').trim()
             const wasCram = cram()
+            // The row's place in the cram, put back on undo (`placeRestored`): for each of its
+            // cards, where it sat in the order, whether it was learned, its misses, and whether it
+            // was in a "cram the missed ones" set.
+            const gen = cramGen
+            const restoreCards: RestoredCard[] = wasCram
+                ? dueQueue()
+                      .filter(it => it.index === c.index)
+                      .map(it => {
+                          const k = itemKey(it)
+                          const at = cramOrder().indexOf(k)
+                          return {
+                              print: prints()[k],
+                              pos: at === -1 ? null : at,
+                              learned: retired().has(k),
+                              misses: misses()[k] ?? 0,
+                              inOnly: (only() ?? []).includes(k),
+                          }
+                      })
+                : []
             // The entries this row still has in the session — the frozen total drops by exactly
             // these (normal mode: its due, ungraded directions; cram: every direction).
             const removed = queue().filter(it => it.index === c.index).length
@@ -676,43 +848,45 @@ export function FlashcardsView(props: {
             setSessionTotal(t => (t === null ? t : Math.max(0, t - removed)))
             setPending(p => reindexPendingAfterDelete(p, c.index))
             if (wasCram) {
-                const newRetired = new Set(
-                    reindexRetiredAfterDelete(retired(), c.index),
+                // Off the screen at once; the refetch then moves every other key to its card's new
+                // row (the prints effect above).
+                const gone = new Set(
+                    dueQueue()
+                        .filter(it => it.index === c.index)
+                        .map(itemKey),
                 )
-                // buildQueue is pure, so the cram queue after the row is removed can be
-                // computed now (cram ignores due dates, so this matches the coming refetch).
-                const newQueue = ordered(
-                    buildQueue(
-                        props.rows.filter((_, i) => i !== c.index),
-                        dueField(),
-                        todayISO(),
-                        true,
-                        bidirectional(),
-                    ),
-                )
-                setRetired(newRetired)
-                // Reposition onto the next still-unmastered card in the shrunk deck (or the
-                // completion sentinel when none remain). Scanning from pos()-1 makes the slot
-                // the deleted card vacated the first candidate; nextCramPos never lands on a
-                // retired card and reports -1 only when every survivor is mastered.
-                const np =
-                    newQueue.length === 0
-                        ? 0
-                        : nextCramPos(newQueue, pos() - 1, newRetired)
-                setPos(np === -1 ? newQueue.length : np)
+                // Its other cram state goes too, and the remap forgets its keys: a duplicate card
+                // further down must not inherit it.
+                const keep = (k: string) => !gone.has(k)
+                const o = only()
+                batch(() => {
+                    setOrder(cramOrder().filter(keep))
+                    setRetired(new Set([...retired()].filter(keep)))
+                    setMisses(m =>
+                        Object.fromEntries(Object.entries(m).filter(([k]) => keep(k))),
+                    )
+                    if (o) setOnly(o.filter(keep))
+                })
+                if (keptPrints)
+                    keptPrints = Object.fromEntries(
+                        Object.entries(keptPrints).filter(([k]) => keep(k)),
+                    )
             }
             pushUndoToast(
                 front
                     ? `deleted card ${front.length > 40 ? `${front.slice(0, 39)}…` : front}`
                     : 'deleted card',
                 async () => {
-                    await restoreRowAt(basePath, note, c.index)
-                    if (wasCram)
-                        setRetired(
-                            new Set(
-                                reindexRetiredAfterInsert(retired(), c.index),
-                            ),
-                        )
+                    // The card comes back where it was: in its place in the order, learned or
+                    // missed as before, once the refetch holds its row again. Only into the same
+                    // cram: a restarted one keeps its fresh start.
+                    if (wasCram && gen === cramGen) pendingRestore = { cards: restoreCards, gen }
+                    try {
+                        await restoreRowAt(basePath, note, c.index)
+                    } catch (e) {
+                        pendingRestore = null
+                        throw e
+                    }
                     setSessionTotal(t => (t === null ? t : t + removed))
                     await props.onReviewed()
                 },
@@ -888,7 +1062,9 @@ export function FlashcardsView(props: {
                                 reviewed={graded()}
                                 good={goodCount()}
                                 total={total()}
+                                hardest={hardest()}
                                 onRestart={restart}
+                                onCramMissed={cramMissed}
                             />
                         }
                     >

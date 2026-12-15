@@ -36,6 +36,8 @@ A card is a block of consecutive lines; a blank line ends the block. Text that m
 
 Each cloze card hides one marker as `[...]` and reveals every marker, stripped of its delimiters, on the answer. `The ==sun== is a {{star}}` makes one card asking `The [...] is a star` and one asking `The sun is a [...]`. The three marker styles can be mixed in one block, and a cloze block may span several lines.
 
+A `front::back` line followed straight by other lines, such as a bullet with a note on the card, is still a card: in a block that opens on a `::` line and holds no `?` or `??` line, each line holding `::` or `:::` is a one-line card and the block's other lines are ignored.
+
 Each card of a two-way pair is scheduled on its own, so you can know one direction and still be drilled on the other.
 
 ## Which notes count, and what is a deck?
@@ -69,7 +71,7 @@ Cards from notes hidden from agents are left out of agent-run commands; see [vis
 
 ## What does cram mode do?
 
-Cram mode reviews every card in a deck regardless of due date and writes nothing. Toggle it with the CRAM button in the flashcards layout. A card graded again, good or hard comes back later in the session, and the session ends when every card has been graded easy. Cram applies to base-row decks; markdown cards have no cram mode. Details are on the [flashcards layout page](../bases/views/flashcards.md).
+Cram mode reviews every card in a deck regardless of due date and writes nothing. Toggle it with the cram icon in the flashcards layout's toolbar. A card graded again comes back after two other cards, hard after five, good at the end of the round, and the session ends when every card has been graded easy. The end screen lists the cards that took the most tries and offers a cram of only those. Cram applies to base-row decks; markdown cards have no cram mode. Details are on the [flashcards layout page](../bases/views/flashcards.md).
 
 ## How do base-row cards schedule?
 
@@ -117,7 +119,7 @@ The parser, the scheduler and the persistence format are separate pure modules i
 
 ### Parsing
 
-`parseCards(body)` in `parser.ts` splits a note body into blocks of consecutive non-blank lines and tests each block independently. A one-line block is tested for `:::` first, then `::`, then cloze markers; testing `:::` first keeps `dog:::perro` from reading as `dog:` and `:perro`. A multi-line block is tested for a `??` line, then a `?` line, then cloze markers. The front is everything before the separator line and the back everything after it. Cloze markers are matched by `CLOZE_RE`.
+`parseCards(body)` in `parser.ts` splits a note body into blocks of consecutive non-blank lines and tests each block independently. A one-line block is tested for `:::` first, then `::`, then cloze markers; testing `:::` first keeps `dog:::perro` from reading as `dog:` and `:perro`. A multi-line block that opens on a `::` line, with no `?` or `??` line and no standalone schedule line, is read line by line, each `::` line a one-line card. A multi-line block is tested for a `??` line, then a `?` line, then cloze markers. The front is everything before the separator line and the back everything after it. Cloze markers are matched by `CLOZE_RE`.
 
 `collectCards` reads every markdown note, takes its tags from frontmatter and body, and skips notes with no flashcard tag. `deckPathsFromTags` strips the `flashcards/` prefix to get deck names. `noteCards` skips the tag check and uses the deck `""` when the note has none.
 

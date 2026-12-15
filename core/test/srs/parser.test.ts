@@ -105,3 +105,45 @@ test('cloze card exposes clozeText', () => {
     const cards = parseCards('The ==sun== is a star')
     expect(cards[0].clozeText).toBe('The ==sun== is a star')
 })
+
+test('a card followed straight by a bullet is still a card', () => {
+    const cards = parseCards('Capital of Peru::Lima\n- look up the altitude')
+    expect(cards.length).toBe(1)
+    expect(cards[0].type).toBe('single-basic')
+    expect(cards[0].front).toBe('Capital of Peru')
+    expect(cards[0].back).toBe('Lima')
+    expect(cards[0].startLine).toBe(0)
+})
+
+test('consecutive :: lines in one block are each a card', () => {
+    const cards = parseCards('a::1\nb::2\n- note')
+    expect(cards.map(c => c.front)).toEqual(['a', 'b'])
+    expect(cards.map(c => c.startLine)).toEqual([0, 1])
+})
+
+test('a multi-line card keeps its bullet answer', () => {
+    const cards = parseCards('Name two primes\n?\n- 2\n- 3')
+    expect(cards.length).toBe(1)
+    expect(cards[0].type).toBe('multi-basic')
+    expect(cards[0].back).toContain('- 3')
+})
+
+test('a block opening on anything but a card keeps its old reading', () => {
+    expect(parseCards('```cpp\nstd::vector<int> v;\nstd::cout << v[0];\n```')).toEqual([])
+    expect(parseCards('Some prose about it\nsee also:: respiration')).toEqual([])
+})
+
+test('a multi-line cloze with a :: line and its schedule stays one cloze card', () => {
+    const md = 'The ==mitochondria== makes ATP\nsee also:: respiration\n<!--SR:!2026-12-20,4,250-->'
+    const cards = parseCards(md)
+    expect(cards.length).toBe(1)
+    expect(cards[0].type).toBe('cloze')
+})
+
+test('a card with bold in it, or a bold bullet under it, stays a basic card', () => {
+    const a = parseCards('Capital of France :: **Paris**\n- a bullet note')
+    expect(a.length).toBe(1)
+    expect(a[0].type).toBe('single-basic')
+    const b = parseCards('Q :: A\n- some **bold** note')
+    expect(b.map(c => c.type)).toEqual(['single-basic'])
+})

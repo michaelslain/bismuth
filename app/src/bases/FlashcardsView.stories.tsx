@@ -12,7 +12,7 @@ import { toasts, ToastHost } from '../ui/ToastHost'
 import { dismissToast } from '../ui/toastStore'
 import type { BaseConfig, Row } from '../../../core/src/bases/types'
 import { FlashcardsView } from './FlashcardsView'
-import { buildQueue, saveSession, shuffleQueue } from './flashcardsQueue'
+import { buildQueue, loadSession, saveSession, shuffleQueue } from './flashcardsQueue'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
 import { settings, setSettings } from '../settings'
 import { TabScopeContext } from '../ui/tabScopeContext'
@@ -1425,5 +1425,151 @@ export const InToolbar: Story = {
         const c = card.getBoundingClientRect()
         const x = within(canvasElement).getByLabelText('Delete this card')
         await expect(Math.abs(x.getBoundingClientRect().right - c.right)).toBeLessThan(1)
+    },
+}
+
+// ── Cram: a learning order, the misses, and the place kept across a reload ──────────────────────
+
+const CAPITALS: [string, string][] = [
+    ['France', 'Paris'],
+    ['Japan', 'Tokyo'],
+    ['Kenya', 'Nairobi'],
+    ['Iceland', 'Reykjavik'],
+    ['Peru', 'Lima'],
+    ['Canada', 'Ottawa'],
+    ['Egypt', 'Cairo'],
+    ['Norway', 'Oslo'],
+]
+const CRAM_DECK: Row[] = CAPITALS.map(([country, city], i) =>
+    cardRow(`capital-${i + 1}`, { front: `capital of ${country}`, back: city, due: null }),
+)
+
+const frontText = (canvasElement: HTMLElement) =>
+    canvasElement.querySelector('[data-face="front"]')?.textContent?.trim() ?? ''
+
+/** Reveal the card on screen and grade it with `key`, then wait for the next card or the end. */
+async function gradeShown(canvasElement: HTMLElement, key: string): Promise<string> {
+    const shown = frontText(canvasElement)
+    const card = canvasElement.querySelector('[data-flip-card]') as HTMLElement
+    await userEvent.click(card)
+    await userEvent.keyboard(key)
+    await waitFor(() => {
+        const next = canvasElement.querySelector('[data-face="front"]')
+        expect(next === null || frontText(canvasElement) !== shown || key !== '3').toBe(true)
+    })
+    return shown
+}
+
+const CRAM_ORDER_PATH = 'stories/flashcards-cram-order.md'
+
+/** Cram's order: a card graded hard comes back after five other cards, one graded good at the end
+ *  of the round, and only easy takes a card out. */
+export const CramMissesComeBackSooner: Story = {
+    beforeEach: () => {
+        saveSession(CRAM_ORDER_PATH, emptyCram())
+    },
+    render: () => <TalliedDeck path={CRAM_ORDER_PATH} rows={CRAM_DECK} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(frontText(canvasElement)).toBe('capital of France'))
+        const order: string[] = []
+        order.push(await gradeShown(canvasElement, '1')) // France: hard → after 5 cards
+        order.push(await gradeShown(canvasElement, '2')) // Japan: good → end of the round
+        for (let i = 0; i < 4; i++) order.push(await gradeShown(canvasElement, '3'))
+        await expect(order.map(f => f.replace('capital of ', ''))).toEqual([
+            'France',
+            'Japan',
+            'Kenya',
+            'Iceland',
+            'Peru',
+            'Canada',
+        ])
+        // Five cards after it was graded hard, France is back, ahead of Egypt, Norway and Japan.
+        await expect(frontText(canvasElement)).toBe('capital of France')
+        await expect(tallyText(canvasElement)).toContain('easy 4')
+    },
+}
+
+function emptyCram() {
+    return { cram: true, pos: 0, good: 0, hard: 0, easy: 0, retired: [] as string[] }
+}
+
+const CRAM_DONE_PATH = 'stories/flashcards-cram-done.md'
+
+/** A cram that just finished: the cards that took the most tries, and "cram the missed ones",
+ *  which starts a cram of only those cards. */
+export const CramCompleteShowsTheMissedCards: Story = {
+    beforeEach: () => {
+        saveSession(CRAM_DONE_PATH, {
+            ...emptyCram(),
+            hard: 4,
+            good: 2,
+            easy: 8,
+            retired: CRAM_DECK.map((_, i) => `${i}:fwd`),
+            order: [],
+            misses: { '1:fwd': 3, '4:fwd': 2, '6:fwd': 1 },
+        })
+    },
+    render: () => <TalliedDeck path={CRAM_DONE_PATH} rows={CRAM_DECK} />,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const list = await waitFor(() => {
+            const el = canvasElement.querySelector('[data-testid="fc-hardest"]') as HTMLElement
+            expect(el).not.toBeNull()
+            return el
+        })
+        await expect(list.innerText).toContain('capital of Japan')
+        await expect(list.innerText).toContain('3 misses')
+        await expect(list.innerText.indexOf('Japan')).toBeLessThan(list.innerText.indexOf('Peru'))
+        await userEvent.click(c.getByRole('button', { name: 'cram the missed ones' }))
+        const seen = new Set<string>()
+        for (let i = 0; i < 6 && canvasElement.querySelector('[data-flip-card]'); i++)
+            seen.add(await gradeShown(canvasElement, '3'))
+        await expect([...seen].sort()).toEqual([
+            'capital of Egypt',
+            'capital of Japan',
+            'capital of Peru',
+        ])
+        await waitFor(() => expect(canvasElement.textContent).toContain('Cram complete'))
+    },
+}
+
+const CRAM_TRY_PATH = 'stories/flashcards-cram-try.md'
+
+/** Try cram as the app draws it: the base's toolbar over an eight-card deck, already in cram.
+ *  Grade a card hard and it comes back five cards later; reload the page and the cram goes on
+ *  where it was. Finish it to see the cards that took the most tries. Nothing is written. */
+export const CramTryIt: Story = {
+    beforeEach: () => {
+        // Seed only a first visit, so a reload keeps the place: that is what is being tried.
+        if (!loadSession(CRAM_TRY_PATH).cram) saveSession(CRAM_TRY_PATH, emptyCram())
+        return spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowCreate', 'rowReorder'])
+            .restore
+    },
+    render: () => {
+        const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
+        return (
+            <>
+                <Pane w="1100px" h="640px">
+                    <div style={{ display: 'flex', 'flex-direction': 'column', height: '100%' }}>
+                        <ViewBar identity={<Crumb icon="Table">capitals</Crumb>} {...(slots() ?? {})} />
+                        <div style={{ flex: '1 1 auto', 'min-height': 0 }}>
+                            <FlashcardsView
+                                rows={CRAM_DECK}
+                                config={config}
+                                basePath={CRAM_TRY_PATH}
+                                onBarSlots={setSlots}
+                                onReviewed={() => {}}
+                            />
+                        </div>
+                    </div>
+                </Pane>
+                <ToastHost />
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-flip-card]')).not.toBeNull(),
+        )
     },
 }

@@ -43,6 +43,10 @@ function splitInlineSr(line: string): { clean: string; sr: string | null } {
     return { clean: stripScheduling(line), sr: line }
 }
 
+function hasMultiSeparator(lines: string[]): boolean {
+    return lines.some(l => l.trim() === '?' || l.trim() === '??')
+}
+
 function countCloze(text: string): number {
     const m = text.match(CLOZE_RE)
     return m ? m.length : 0
@@ -69,6 +73,30 @@ export function parseCards(body: string): ParsedCard[] {
             contentLines = lines.slice(0, lastIdx)
         }
         const endLine = start + contentLines.length - 1
+
+        // A block that opens on a `Q :: A` line and holds no `?`/`??` line and no standalone
+        // schedule is not a multi-line card, so each `::` line in it is a card of its
+        // own: `Q :: A` followed straight by `- a bullet` (a jot, a note under it) stays a card, and
+        // the lines beside it are prose. A block opening on anything else (a code fence, prose, a
+        // multi-line cloze) keeps its multi-line reading. Only notes tagged `flashcards` are read,
+        // so `word:: value` lines there are cards, as a single one always was.
+        if (
+            contentLines.length > 1 &&
+            scheduleLine === -1 &&
+            contentLines[0].includes('::') &&
+            !hasMultiSeparator(contentLines)
+        ) {
+            const inline = contentLines.flatMap((line, i) =>
+                line.includes('::') ? [{ line, at: start + i }] : [],
+            )
+            if (inline.length > 0) {
+                for (const { line, at } of inline) {
+                    const card = parseBlock([line], at, -1, at, [])
+                    if (card) cards.push(card)
+                }
+                continue
+            }
+        }
 
         const card = parseBlock(
             contentLines,

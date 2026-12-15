@@ -4,7 +4,6 @@ import {
     shuffleQueue,
     backField,
     itemKey,
-    nextCramPos,
     reindexRetiredAfterDelete,
     reindexPendingAfterDelete,
     reindexRetiredAfterInsert,
@@ -17,6 +16,17 @@ import {
     emptySession,
     loadSession,
     saveSession,
+    clearSessionsForTest,
+    cramRequeue,
+    reconcileCramOrder,
+    sortByQueue,
+    hardestCards,
+    cardPrint,
+    remapByPrint,
+    remapCram,
+    placeRestored,
+    sessionForToday,
+    setSessionScope,
     type QueueItem,
     type SessionState,
 } from './flashcardsQueue'
@@ -128,6 +138,11 @@ test('emptySession is a fresh zeroed session', () => {
         hard: 0,
         easy: 0,
         retired: [],
+        order: null,
+        misses: {},
+        only: null,
+        prints: null,
+        day: null,
         shuffle: null,
     })
 })
@@ -172,7 +187,7 @@ test('saveSession then loadSession resumes the exact position and tally', () => 
     saveSession(key, mid)
     // A remount reads it back — the user returns to card 4 (pos 3) with their tally
     // and cram-mastered pool intact.
-    expect(loadSession(key)).toEqual({ ...mid, again: 0 })
+    expect(loadSession(key)).toEqual({ ...emptySession(), ...mid, shuffle: undefined, day: undefined })
 })
 
 test("loadSession returns a COPY so signal writes don't mutate the stored record", () => {
@@ -339,7 +354,7 @@ test('session persistence is unchanged (SessionState carries no frozen total)', 
     }
     saveSession(key, mid)
     const restored = loadSession(key)
-    expect(restored).toEqual({ ...mid, again: 0 })
+    expect(restored).toEqual({ ...emptySession(), ...mid, shuffle: undefined, day: undefined })
     // Re-anchoring on remount reconstructs the original due total from restored state:
     // 2 graded + (say) 2 still queued == 4 due at session start.
     expect(
@@ -351,11 +366,7 @@ test('session persistence is unchanged (SessionState carries no frozen total)', 
     ).toBe(4)
 })
 
-// ── Cram-until-easy: re-review good/hard cards until every card is easy ─────────
-//
-// itemKey + nextCramPos implement the loop. A card graded good/hard stays in the
-// pool and resurfaces; only "easy" retires it. The session ends (nextCramPos → -1)
-// when every card has been retired.
+// ── Cram: learning order, misses and the cards that took the most tries ─────────
 
 test("itemKey encodes row index + direction so a bidirectional row's two sides differ", () => {
     const it = (index: number, dir: 'fwd' | 'rev'): QueueItem => ({
@@ -369,97 +380,236 @@ test("itemKey encodes row index + direction so a bidirectional row's two sides d
     expect(itemKey(it(3, 'fwd'))).toBe('3:fwd')
 })
 
-test('nextCramPos steps forward through the pool when nothing is retired', () => {
-    const q = buildQueue(
-        [row({}), row({}), row({})],
-        'due',
-        '2026-05-30',
-        true,
-        false,
-    )
-    expect(nextCramPos(q, 0, new Set())).toBe(1)
-    expect(nextCramPos(q, 1, new Set())).toBe(2)
+test('cramRequeue: again comes back after 2 cards, hard after 5, good at the end, easy leaves', () => {
+    const order = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    expect(cramRequeue(order, 'again')).toEqual(['b', 'c', 'a', 'd', 'e', 'f', 'g', 'h'])
+    expect(cramRequeue(order, 'hard')).toEqual(['b', 'c', 'd', 'e', 'f', 'a', 'g', 'h'])
+    expect(cramRequeue(order, 'good')).toEqual(['b', 'c', 'd', 'e', 'f', 'g', 'h', 'a'])
+    expect(cramRequeue(order, 'easy')).toEqual(['b', 'c', 'd', 'e', 'f', 'g', 'h'])
 })
 
-test('nextCramPos wraps to the front after the last card (loops the deck)', () => {
-    const q = buildQueue(
-        [row({}), row({}), row({})],
-        'due',
-        '2026-05-30',
-        true,
-        false,
-    )
-    // At the last position with nothing retired, the next card is the front again.
-    expect(nextCramPos(q, 2, new Set())).toBe(0)
+test('cramRequeue: a gap longer than the rest puts the card last; one card stays until easy', () => {
+    expect(cramRequeue(['a', 'b'], 'hard')).toEqual(['b', 'a'])
+    expect(cramRequeue(['a'], 'again')).toEqual(['a'])
+    expect(cramRequeue(['a'], 'easy')).toEqual([])
+    expect(cramRequeue([], 'good')).toEqual([])
 })
 
-test("nextCramPos skips retired (easy'd) cards", () => {
-    const q = buildQueue(
-        [row({}), row({}), row({})],
-        'due',
-        '2026-05-30',
-        true,
-        false,
-    )
-    // Cards 0 and 1 already easy; from pos 0 the only remaining pool card is index 2.
-    expect(nextCramPos(q, 0, new Set(['0:fwd', '1:fwd']))).toBe(2)
-    // And it wraps past the retired ones to reach it.
-    expect(nextCramPos(q, 2, new Set(['0:fwd', '1:fwd']))).toBe(2) // only 2 left → itself
-})
-
-test('nextCramPos returns -1 when every card is mastered (session complete)', () => {
-    const q = buildQueue([row({}), row({})], 'due', '2026-05-30', true, false)
-    expect(nextCramPos(q, 0, new Set(['0:fwd', '1:fwd']))).toBe(-1)
-})
-
-test("nextCramPos on a single unmastered card returns that same card until it's easy", () => {
-    const q = buildQueue([row({})], 'due', '2026-05-30', true, false)
-    // Not yet easy → keep showing it (only pool member).
-    expect(nextCramPos(q, 0, new Set())).toBe(0)
-    // Rated easy → retired, nothing left → complete.
-    expect(nextCramPos(q, 0, new Set(['0:fwd']))).toBe(-1)
-})
-
-test('full cram session: good/hard cards loop until each is rated easy', () => {
-    // Three cards. Simulate the view's grade loop: good/hard leaves a card in the
-    // pool, easy retires it. Drive until nextCramPos reports completion, asserting
-    // the user is forced back through the not-yet-easy cards.
-    const q = buildQueue(
-        [row({ front: 'a' }), row({ front: 'b' }), row({ front: 'c' })],
-        'due',
-        '2026-05-30',
-        true,
-        false,
-    )
-    const retired = new Set<string>()
-    let pos = 0
-    const visited: string[] = []
-
-    // Plan per (row index) how each visit is graded, in visit order:
-    //  a: good, then easy   b: hard, then good, then easy   c: easy
-    const plan: Record<number, ('good' | 'hard' | 'easy')[]> = {
-        0: ['good', 'easy'],
-        1: ['hard', 'good', 'easy'],
-        2: ['easy'],
+test('full cram: every card is learned, and a missed card comes back sooner than a good one', () => {
+    const plan: Record<string, ('again' | 'hard' | 'good' | 'easy')[]> = {
+        a: ['again', 'easy'],
+        b: ['good', 'easy'],
+        c: ['easy'],
+        d: ['hard', 'good', 'easy'],
     }
-    const cursor: Record<number, number> = { 0: 0, 1: 0, 2: 0 }
-
+    let order: string[] = ['a', 'b', 'c', 'd']
+    const seen: string[] = []
+    const misses: Record<string, number> = {}
     let guard = 0
-    while (pos !== -1 && guard++ < 100) {
-        const it = q[pos]
-        visited.push(String(it.r.note.front))
-        const grade = plan[it.index][cursor[it.index]++]
-        if (grade === 'easy') retired.add(itemKey(it))
-        pos = nextCramPos(q, pos, retired)
+    while (order.length && guard++ < 50) {
+        const k = order[0]
+        seen.push(k)
+        const g = plan[k].shift()!
+        if (g !== 'easy') misses[k] = (misses[k] ?? 0) + 1
+        order = cramRequeue(order, g)
     }
+    expect(order).toEqual([])
+    expect(seen.slice(0, 4)).toEqual(['a', 'b', 'c', 'a']) // again: back after 2 cards
+    expect(seen.filter(k => k === 'd').length).toBe(3)
+    expect(hardestCards(misses, ['a', 'b', 'c', 'd'])).toEqual([
+        { key: 'd', misses: 2 },
+        { key: 'a', misses: 1 },
+        { key: 'b', misses: 1 },
+    ])
+})
 
-    // Every card ended up retired (all easy) and the loop terminated.
-    expect(retired).toEqual(new Set(['0:fwd', '1:fwd', '2:fwd']))
-    expect(guard).toBeLessThan(100)
-    // 'b' (2 non-easy grades) was shown 3 times total; 'a' twice; 'c' once.
-    expect(visited.filter(x => x === 'b').length).toBe(3)
-    expect(visited.filter(x => x === 'a').length).toBe(2)
-    expect(visited.filter(x => x === 'c').length).toBe(1)
+test('reconcileCramOrder drops removed cards and appends new ones, never learned ones', () => {
+    const order = ['2:fwd', '0:fwd']
+    expect(reconcileCramOrder(order, ['0:fwd', '1:fwd', '2:fwd'], new Set(['1:fwd']), null)).toBe(order)
+    expect(
+        reconcileCramOrder(order, ['0:fwd', '1:fwd', '2:fwd', '3:fwd'], new Set(['1:fwd']), null),
+    ).toEqual(['2:fwd', '0:fwd', '3:fwd'])
+    expect(reconcileCramOrder(order, ['0:fwd'], new Set(), null)).toEqual(['0:fwd'])
+})
+
+test('reconcileCramOrder: a cram of the missed ones takes in no new card', () => {
+    const order = ['1:fwd']
+    expect(reconcileCramOrder(order, ['0:fwd', '1:fwd', '2:fwd'], new Set(), ['1:fwd'])).toBe(order)
+})
+
+test('sortByQueue re-deals the remaining cards in the queue order', () => {
+    expect(sortByQueue(['0:fwd', '2:fwd', '1:fwd'], ['2:fwd', '1:fwd', '0:fwd'])).toEqual([
+        '2:fwd',
+        '1:fwd',
+        '0:fwd',
+    ])
+})
+
+test('cardPrint tells cards apart by direction and text, and is stable', () => {
+    expect(cardPrint('fwd', 'a', 'b')).toBe(cardPrint('fwd', 'a', 'b'))
+    expect(cardPrint('fwd', 'a', 'b')).not.toBe(cardPrint('rev', 'a', 'b'))
+    expect(cardPrint('fwd', 'ab', '')).not.toBe(cardPrint('fwd', 'a', 'b'))
+})
+
+// A deck as itemKey → print, one forward card per row, from each row's text.
+const deckPrints = (rows: string[]) =>
+    Object.fromEntries(rows.map((t, i) => [`${i}:fwd`, cardPrint('fwd', t, '')]))
+
+test('remapByPrint follows cards through a delete in the cards list', () => {
+    const before = deckPrints(['a', 'b', 'c', 'd', 'e'])
+    const now = deckPrints(['a', 'b', 'd', 'e'])
+    const map = remapByPrint(before, now)
+    expect(map.get('0:fwd')).toBe('0:fwd')
+    expect(map.get('2:fwd')).toBeUndefined()
+    expect(map.get('3:fwd')).toBe('2:fwd')
+    expect(map.get('4:fwd')).toBe('3:fwd')
+})
+
+test('remapByPrint follows a reorder, keeps identical cards in order, and keeps an edited card', () => {
+    const map = remapByPrint(deckPrints(['a', 'x', 'b', 'x']), deckPrints(['b', 'x', 'a', 'x']))
+    expect(map.get('0:fwd')).toBe('2:fwd')
+    expect(map.get('2:fwd')).toBe('0:fwd')
+    expect(map.get('1:fwd')).toBe('1:fwd')
+    expect(map.get('3:fwd')).toBe('3:fwd')
+    const edited = remapByPrint(deckPrints(['a', 'b']), deckPrints(['a', 'B']))
+    expect(edited.get('1:fwd')).toBe('1:fwd')
+})
+
+test('remapCram carries order, learned, misses and only to the cards new rows, and drops a deleted card', () => {
+    const map = remapByPrint(deckPrints(['a', 'b', 'c', 'd', 'e']), deckPrints(['a', 'b', 'd', 'e']))
+    const keys = {
+        order: ['3:fwd', '2:fwd', '0:fwd'],
+        retired: ['4:fwd'],
+        misses: { '3:fwd': 2, '2:fwd': 1 },
+        only: ['3:fwd', '2:fwd'],
+    }
+    expect(remapCram(keys, map)).toEqual({
+        order: ['2:fwd', '0:fwd'],
+        retired: ['3:fwd'],
+        misses: { '2:fwd': 2 },
+        only: ['2:fwd'],
+    })
+    const same = remapByPrint(deckPrints(['a', 'b']), deckPrints(['a', 'b']))
+    const unchanged = { order: ['1:fwd'], retired: [], misses: {}, only: null }
+    expect(remapCram(unchanged, same)).toBe(unchanged)
+})
+
+test('placeRestored puts an undone card back at its place, learned or missed as before', () => {
+    const now = deckPrints(['a', 'b', 'c'])
+    const keys = { order: ['0:fwd', '2:fwd'], retired: [], misses: {}, only: null }
+    const back = placeRestored(
+        keys,
+        [{ print: now['1:fwd'], pos: 0, learned: false, misses: 2, inOnly: false }],
+        now,
+    )
+    expect(back).toEqual({ order: ['1:fwd', '0:fwd', '2:fwd'], retired: [], misses: { '1:fwd': 2 }, only: null })
+    const learned = placeRestored(
+        keys,
+        [{ print: now['1:fwd'], pos: null, learned: true, misses: 0, inOnly: false }],
+        now,
+    )
+    expect(learned?.retired).toEqual(['1:fwd'])
+    expect(learned?.order).toEqual(['0:fwd', '2:fwd'])
+})
+
+test('placeRestored waits while the row is not back yet', () => {
+    const keys = { order: ['0:fwd'], retired: [], misses: {}, only: null }
+    const card = { print: cardPrint('fwd', 'z', ''), pos: 0, learned: false, misses: 0, inOnly: false }
+    expect(placeRestored(keys, [card], deckPrints(['a']))).toBeNull()
+})
+
+test('sessionForToday starts a review over on a later day, keeps a cram and the same day', () => {
+    const s: SessionState = { ...emptySession(), pos: 4, good: 30, shuffle: 7, day: '2026-12-14' }
+    expect(sessionForToday(s, '2026-12-14')).toBe(s)
+    expect(sessionForToday(s, '2026-12-15')).toEqual({ ...emptySession(), shuffle: 7 })
+    const c: SessionState = { ...s, cram: true }
+    expect(sessionForToday(c, '2026-12-15')).toBe(c)
+})
+
+test('two vaults with a deck at the same path keep separate sessions', () => {
+    clearSessionsForTest()
+    const data = new Map<string, string>()
+    const store = {
+        getItem: (k: string) => data.get(k) ?? null,
+        setItem: (k: string, v: string) => void data.set(k, v),
+    }
+    let vault = 'http://a'
+    setSessionScope(() => vault)
+    try {
+        saveSession('decks/f.md', { ...emptySession(), good: 3 }, store)
+        vault = 'http://b'
+        expect(loadSession('decks/f.md', store).good).toBe(0)
+        clearSessionsForTest()
+        vault = 'http://a'
+        expect(loadSession('decks/f.md', store).good).toBe(3)
+    } finally {
+        setSessionScope(() => '')
+        clearSessionsForTest()
+    }
+})
+
+test('hardestCards keeps only missed cards, most first, ties in deck order, capped', () => {
+    const misses = { a: 1, b: 4, c: 0, d: 1, e: 2, f: 1, g: 1 }
+    expect(hardestCards(misses, ['a', 'b', 'c', 'd', 'e', 'f', 'g']).map(h => h.key)).toEqual([
+        'b',
+        'e',
+        'a',
+        'd',
+        'f',
+    ])
+    expect(hardestCards({}, ['a'])).toEqual([])
+})
+
+// ── The session survives a reload: written through to storage ───────────────
+function fakeStore(): Pick<Storage, 'getItem' | 'setItem'> & { data: Map<string, string> } {
+    const data = new Map<string, string>()
+    return {
+        data,
+        getItem: k => data.get(k) ?? null,
+        setItem: (k, v) => void data.set(k, v),
+    }
+}
+
+test('a cram in progress comes back after a reload of the app', () => {
+    const store = fakeStore()
+    const mid: SessionState = {
+        ...emptySession(),
+        cram: true,
+        good: 2,
+        retired: ['0:fwd'],
+        order: ['2:fwd', '1:fwd'],
+        misses: { '1:fwd': 2 },
+    }
+    saveSession('reload/deck.base.jsonl', mid, store)
+    clearSessionsForTest() // the app restarts: only storage is left
+    expect(loadSession('reload/deck.base.jsonl', store)).toEqual(mid)
+})
+
+test('a broken or foreign stored session loads as a fresh one', () => {
+    const store = fakeStore()
+    store.data.set('bismuth.flashcards.session:bad.md', '{not json')
+    expect(loadSession('bad.md', store)).toEqual(emptySession())
+    store.data.set(
+        'bismuth.flashcards.session:odd.md',
+        JSON.stringify({ cram: 'yes', pos: 'x', order: [1, 'a'], misses: { a: -1, b: 2 } }),
+    )
+    const s = loadSession('odd.md', store)
+    expect(s.cram).toBe(false)
+    expect(s.pos).toBe(0)
+    expect(s.order).toEqual(['a'])
+    expect(s.misses).toEqual({ b: 2 })
+})
+
+test('a store that refuses writes still keeps the session for this app session', () => {
+    const store = {
+        getItem: () => null,
+        setItem: () => {
+            throw new Error('full')
+        },
+    }
+    const s = { ...emptySession(), pos: 4 }
+    expect(() => saveSession('full.md', s, store)).not.toThrow()
+    expect(loadSession('full.md', store).pos).toBe(4)
 })
 
 // ── reindexRetiredAfterDelete: keep the cram pool valid when a row is deleted ───
@@ -493,27 +643,6 @@ test('reindexRetiredAfterDelete preserves both directions of a bidirectional row
 
 test('reindexRetiredAfterDelete on an empty pool returns empty', () => {
     expect(reindexRetiredAfterDelete([], 3)).toEqual([])
-})
-
-test('delete-mid-cram: reindexed pool + shrunk queue never falsely completes or resurfaces a card', () => {
-    // Deck a(0),b(1),c(2). Master c ('easy') -> retired {2:fwd}. Delete row a(0).
-    const retiredBefore = new Set(['2:fwd'])
-    const deleted = 0
-    const rowsAfter = [row({ front: 'b' }), row({ front: 'c' })] // a removed; b,c reindex to 0,1
-    const newQueue = buildQueue(rowsAfter, 'due', '2026-05-30', true, false)
-    const newRetired = new Set(
-        reindexRetiredAfterDelete(retiredBefore, deleted),
-    )
-
-    // c was mastered and stays mastered after the reindex: its key is now "1:fwd".
-    expect(newRetired.has('1:fwd')).toBe(true) // c (was index 2 -> now 1)
-    expect(newQueue.map(it => String(it.r.note.front))).toEqual(['b', 'c'])
-
-    // The still-unmastered survivor (b) is found, NOT a false "complete", and c is
-    // never re-surfaced.
-    const np = nextCramPos(newQueue, /* from */ -1, newRetired)
-    expect(np).not.toBe(-1)
-    expect(String(newQueue[np].r.note.front)).toBe('b')
 })
 
 test('reindexRetiredAfterInsert shifts keys at or above the inserted index up, keeps dir', () => {

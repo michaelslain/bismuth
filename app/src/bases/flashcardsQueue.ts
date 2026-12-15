@@ -131,9 +131,8 @@ export function progressTotal(
 
 /**
  * Decide the next queue position after grading the card at `pos`, for NON-cram
- * (normal / persisted) reviews. Cram now traverses via `nextCramPos` instead
- * (cards loop until mastered), so the `cram: true` branch here is only exercised
- * by the standalone unit tests and the no-persistence fallback path.
+ * (normal / persisted) reviews. Cram keeps its own order (`cramRequeue`), so the
+ * `cram: true` branch here is only exercised by the standalone unit tests.
  *
  * In a persisted non-cram review, scheduling pushes the graded card's due date
  * forward so it drops out of the due-only queue on the next refetch; the shorter
@@ -199,36 +198,6 @@ export function livePending(
 function isPending(it: QueueItem, pending: PendingGrades): boolean {
     const k = itemKey(it)
     return pending.has(k) && pending.get(k) === pendingDue(it)
-}
-
-/**
- * Cram traversal: after grading the card at `pos`, find the next card still in the
- * cram pool — i.e. NOT yet rated "easy" — scanning forward from `pos` and WRAPPING
- * around to the front. Returns the queue position to show next, or `-1` when every
- * card has been mastered (all retired), which the view treats as "Cram complete".
- *
- * This is the cram-until-easy loop: grading a card "good" or "hard" leaves it in
- * the pool, so it resurfaces on a later wrap; only "easy" retires it. The user
- * therefore keeps re-reviewing the good/hard cards, round after round, until each
- * one is easy. Because the scan starts at `pos + 1` and wraps, the current round
- * finishes (every remaining pool card is shown once) before a still-unmastered
- * card comes back around — rather than immediately re-showing the card just graded.
- *
- * With a single card left in the pool, a good/hard grade returns that same `pos`
- * (it is the only non-retired item), so it is shown again until finally rated easy.
- * `retired` holds `itemKey()`s of cards already rated easy this session.
- */
-export function nextCramPos(
-    queue: QueueItem[],
-    pos: number,
-    retired: Set<string>,
-): number {
-    const n = queue.length
-    for (let step = 1; step <= n; step++) {
-        const i = (pos + step) % n
-        if (!retired.has(itemKey(queue[i]))) return i
-    }
-    return -1 // every card mastered → session complete
 }
 
 /**
@@ -313,16 +282,231 @@ export function canGrade(state: {
 }
 
 /**
- * Ephemeral per-deck review-session state, preserved across a tab
- * unmount→remount (switching AWAY from the flashcards tab and back) so returning
- * resumes where the user left off instead of resetting to card 1 with a zeroed
- * tally. `pos` is the cram-mode queue offset (a persisted review stays at 0 as
- * cards drop out); the three counts are the per-grade tally. Lives only for the
- * app session (module scope) — never written to disk.
+ * Cram's learning order: the `itemKey()`s of the cards still to learn, the one on screen first.
+ * Grading takes the head and puts it back by how it went, so a missed card comes back soon instead
+ * of a whole deck later: `again` after `CRAM_GAPS.again` other cards, `hard` after
+ * `CRAM_GAPS.hard`, `good` at the end of the round, and `easy` leaves the order (learned). With
+ * fewer cards left than the gap, the card goes to the end, so with one card left it comes straight
+ * back until it is easy.
+ */
+export const CRAM_GAPS = { again: 2, hard: 5 } as const
+
+export function cramRequeue(
+    order: readonly string[],
+    response: 'again' | 'hard' | 'good' | 'easy',
+): string[] {
+    const [head, ...rest] = order
+    if (head === undefined) return []
+    if (response === 'easy') return rest
+    if (response === 'good') return [...rest, head]
+    const at = Math.min(CRAM_GAPS[response], rest.length)
+    return [...rest.slice(0, at), head, ...rest.slice(at)]
+}
+
+/**
+ * Bring a saved cram order in line with the deck as it is now: keys whose card is gone are
+ * dropped, and a card added since (in neither the order nor `learned`) joins the end, unless the
+ * cram covers only a chosen set (`only`, the missed cards of the last cram), which a new card is
+ * not part of. Returns `order` itself when nothing changed, so a signal holding it does not fire.
+ */
+export function reconcileCramOrder(
+    order: readonly string[],
+    queueKeys: readonly string[],
+    learned: ReadonlySet<string>,
+    only: readonly string[] | null,
+): readonly string[] {
+    const present = new Set(queueKeys)
+    const kept = order.filter(k => present.has(k))
+    const inOrder = new Set(kept)
+    const allowed = only ? new Set(only) : null
+    const added = queueKeys.filter(
+        k => !inOrder.has(k) && !learned.has(k) && (!allowed || allowed.has(k)),
+    )
+    if (added.length === 0 && kept.length === order.length) return order
+    return [...kept, ...added]
+}
+
+/** `order` re-dealt in the queue's current order (shuffle turned on or off): the same cards, in
+ *  the order the queue now lists them. */
+export function sortByQueue(
+    order: readonly string[],
+    queueKeys: readonly string[],
+): string[] {
+    const rank = new Map(queueKeys.map((k, i) => [k, i]))
+    return [...order].sort(
+        (a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity),
+    )
+}
+
+/** A short fingerprint of one card: its direction and both sides' text (FNV-1a). Cram keeps a
+ *  card by `itemKey`, its position in the deck; the print is how a saved cram finds each card again
+ *  once rows move (a delete or reorder in the cards list, an edit of the file while the app was
+ *  closed). */
+export function cardPrint(dir: CardDir, front: string, back: string): string {
+    let h = 0x811c9dc5
+    const text = `${dir}\u0000${front}\u0000${back}`
+    for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i)
+        h = Math.imul(h, 0x01000193)
+    }
+    return (h >>> 0).toString(36)
+}
+
+const rowOf = (key: string) => Number(key.slice(0, key.lastIndexOf(':')))
+const byRow = (a: string, b: string) => rowOf(a) - rowOf(b) || a.localeCompare(b)
+
+/**
+ * Where each card of the deck as it was (`before`: itemKey → print) sits in the deck as it is now
+ * (`now`). Cards are matched by print, the k-th card with a print to the k-th card with it now, in
+ * row order, so identical cards keep their order. A card whose print is gone keeps its key when
+ * that key is still free in `now` (an edit of the card's text); otherwise it has no entry (deleted).
+ */
+export function remapByPrint(
+    before: Readonly<Record<string, string>>,
+    now: Readonly<Record<string, string>>,
+): Map<string, string> {
+    const group = (prints: Readonly<Record<string, string>>) => {
+        const g = new Map<string, string[]>()
+        for (const k of Object.keys(prints).sort(byRow)) {
+            const list = g.get(prints[k])
+            if (list) list.push(k)
+            else g.set(prints[k], [k])
+        }
+        return g
+    }
+    const was = group(before)
+    const is = group(now)
+    const map = new Map<string, string>()
+    const taken = new Set<string>()
+    for (const [print, keys] of was) {
+        const into = is.get(print) ?? []
+        keys.forEach((k, i) => {
+            if (i < into.length) {
+                map.set(k, into[i])
+                taken.add(into[i])
+            }
+        })
+    }
+    for (const k of Object.keys(before))
+        if (!map.has(k) && k in now && !taken.has(k)) {
+            map.set(k, k)
+            taken.add(k)
+        }
+    return map
+}
+
+/** What a cram keeps per card, all by itemKey. */
+export type CramKeys = {
+    order: readonly string[] | null
+    retired: readonly string[]
+    misses: Readonly<Record<string, number>>
+    only: readonly string[] | null
+}
+
+/** `keys` carried through `map` (from `remapByPrint`): every key moved to where its card is now,
+ *  and a card that is gone dropped. Returns `keys` itself when no key moves. */
+export function remapCram(keys: CramKeys, map: ReadonlyMap<string, string>): CramKeys {
+    const all = [
+        ...(keys.order ?? []),
+        ...keys.retired,
+        ...Object.keys(keys.misses),
+        ...(keys.only ?? []),
+    ]
+    if (all.every(k => map.get(k) === k)) return keys
+    const move = (list: readonly string[]) =>
+        list.flatMap(k => (map.has(k) ? [map.get(k)!] : []))
+    const misses: Record<string, number> = {}
+    for (const [k, n] of Object.entries(keys.misses))
+        if (map.has(k)) misses[map.get(k)!] = n
+    return {
+        order: keys.order ? move(keys.order) : null,
+        retired: move(keys.retired),
+        misses,
+        only: keys.only ? move(keys.only) : null,
+    }
+}
+
+/** One card of a deleted row, as the cram held it: put back by `placeRestored` once undo brings
+ *  the row back. `pos` is its place in the order, null when it was learned or not in this cram. */
+export type RestoredCard = {
+    print: string
+    pos: number | null
+    learned: boolean
+    misses: number
+    inOnly: boolean
+}
+
+/**
+ * Put the cards of an undone delete back where the cram had them, once the deck holds them again
+ * (`now`). A card is found by print among the keys the cram does not hold yet, or holds only at the
+ * end of the order where a refetch appended it. Returns null while any card is not in the deck yet.
+ */
+export function placeRestored(
+    keys: CramKeys,
+    cards: readonly RestoredCard[],
+    now: Readonly<Record<string, string>>,
+): CramKeys | null {
+    const held = new Set([...keys.retired, ...(keys.order ?? [])])
+    const found: { card: RestoredCard; key: string }[] = []
+    const used = new Set<string>()
+    for (const card of cards) {
+        const free = Object.keys(now)
+            .sort(byRow)
+            .filter(k => now[k] === card.print && !used.has(k))
+        const key = free.find(k => !held.has(k)) ?? free.at(-1)
+        if (key === undefined) return null
+        used.add(key)
+        found.push({ card, key })
+    }
+    let order = (keys.order ?? []).filter(k => !used.has(k))
+    const retired = keys.retired.filter(k => !used.has(k))
+    const misses = { ...keys.misses }
+    let only = keys.only ? keys.only.filter(k => !used.has(k)) : null
+    const placed = [...found].sort((a, b) => (a.card.pos ?? 0) - (b.card.pos ?? 0))
+    for (const { card, key } of placed) {
+        if (card.learned) retired.push(key)
+        else if (card.pos !== null) {
+            const at = Math.min(card.pos, order.length)
+            order = [...order.slice(0, at), key, ...order.slice(at)]
+        }
+        if (card.misses > 0) misses[key] = card.misses
+        else delete misses[key]
+        if (card.inOnly && only) only = [...only, key]
+    }
+    return { order: keys.order ? order : null, retired, misses, only }
+}
+
+/** A saved normal-mode review belongs to the day it was made: on a later day the tally and
+ *  position start over (shuffle stays). A cram carries over, since it keeps no due dates. */
+export function sessionForToday(s: SessionState, today: string): SessionState {
+    if (s.cram || !s.day || s.day === today) return s
+    return { ...emptySession(), shuffle: s.shuffle ?? null }
+}
+
+/** The cards that took the most tries in a cram: keys with at least one miss, most first, ties in
+ *  the order given (the deck's), at most `limit`. */
+export function hardestCards(
+    misses: Readonly<Record<string, number>>,
+    deckOrder: readonly string[],
+    limit = 5,
+): { key: string; misses: number }[] {
+    return deckOrder
+        .filter(k => (misses[k] ?? 0) > 0)
+        .map(k => ({ key: k, misses: misses[k] }))
+        .sort((a, b) => b.misses - a.misses)
+        .slice(0, limit)
+}
+
+/**
+ * Per-deck review-session state, kept across a tab switch (module scope) and across a reload of
+ * the app (written through to localStorage), so returning to a deck resumes where the user left
+ * off. `pos` is the normal-mode queue offset (a persisted review stays at 0 as cards drop out);
+ * the counts are the per-grade tally.
  *
- * `retired` is the cram-until-easy pool bookkeeping: the `itemKey()`s of cards
- * already rated "easy" this cram session (empty in normal mode). Persisting it
- * lets a mid-cram tab switch resume with the mastered cards still retired.
+ * Cram keeps its own state: `retired` holds the `itemKey()`s of cards already learned (graded
+ * easy), `order` the cards still to learn in the order they come up (see `cramRequeue`), `misses`
+ * how many times each card was graded anything but easy, and `only` the set a "cram the missed
+ * ones" session covers (null for the whole deck).
  */
 export interface SessionState {
     cram: boolean
@@ -333,6 +517,16 @@ export interface SessionState {
     hard: number
     easy: number
     retired: string[]
+    /** Cram: the cards still to learn, head first. Absent = not started (every card, deck order). */
+    order?: string[] | null
+    /** Cram: itemKey → times graded again, hard or good. */
+    misses?: Record<string, number>
+    /** Cram: the only cards this cram covers, or null for every card. */
+    only?: string[] | null
+    /** Cram: itemKey → `cardPrint` of the deck the keys were saved against. */
+    prints?: Record<string, string> | null
+    /** The local date the session was saved on (`sessionForToday`). */
+    day?: string | null
     /** The shuffle seed while shuffle is on (see `shuffleQueue`); null or absent = deck order. */
     shuffle?: number | null
 }
@@ -347,36 +541,123 @@ export function emptySession(): SessionState {
         hard: 0,
         easy: 0,
         retired: [],
+        order: null,
+        misses: {},
+        only: null,
+        prints: null,
+        day: null,
         shuffle: null,
     }
 }
 
-// Session store, keyed by the deck's base path. Module scope so it survives a
-// FlashcardsView unmount (tab switch) but not a full app reload — matching the
-// noteCache / RowCache pattern of in-memory, SSE-lived caches.
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+
+const STORE_PREFIX = 'bismuth.flashcards.session:'
+
+const defaultStore = (): Store | undefined =>
+    typeof localStorage === 'undefined' ? undefined : localStorage
+
+// Session store, keyed by the deck's base path: module scope for a tab switch, and localStorage
+// behind it so a reload of the app resumes too (as cardFold.ts keeps a kanban card's fold).
 const sessions = new Map<string, SessionState>()
 
-/** Read the saved session for `key` (a deck's base path), or a fresh zeroed one.
- *  Returns a COPY — including a fresh `retired` array — so the caller's signal
- *  writes don't mutate the stored record. */
-export function loadSession(key: string | undefined): SessionState {
-    const saved = key ? sessions.get(key) : undefined
-    return saved
-        ? {
-              ...saved,
-              again: saved.again ?? 0,
-              retired: [...(saved.retired ?? [])],
-          }
-        : emptySession()
+// Which vault the sessions belong to (the backend's address), so two vaults with a deck at the same
+// path keep separate sessions. FlashcardsView sets it once at load; tests leave it empty.
+let scopeOf: () => string = () => ''
+
+/** Name the vault sessions are kept under: called once with the api's base address. */
+export function setSessionScope(scope: () => string): void {
+    scopeOf = scope
 }
 
-/** Persist the session for `key`. A missing key is a no-op — an unsaved deck
- *  (e.g. an embedded query with no base path) has nothing to resume. Copies
- *  `retired` so later mutation of the caller's array can't reach the store. */
+const memoryKey = (key: string) => `${scopeOf()}\u0000${key}`
+const storeKey = (key: string) => {
+    const scope = scopeOf()
+    return STORE_PREFIX + key + (scope ? `::${scope}` : '')
+}
+
+function readStored(key: string, store: Store | undefined): SessionState | undefined {
+    try {
+        const raw = store?.getItem(storeKey(key))
+        if (!raw) return undefined
+        const parsed = JSON.parse(raw) as Partial<SessionState>
+        if (!parsed || typeof parsed !== 'object') return undefined
+        const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+        const keys = (v: unknown) =>
+            Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : null
+        const stringMap = (v: unknown) => {
+            if (!v || typeof v !== 'object') return null
+            const out: Record<string, string> = {}
+            for (const [k, x] of Object.entries(v)) if (typeof x === 'string') out[k] = x
+            return out
+        }
+        const misses: Record<string, number> = {}
+        if (parsed.misses && typeof parsed.misses === 'object')
+            for (const [k, n] of Object.entries(parsed.misses))
+                if (typeof n === 'number' && n > 0) misses[k] = n
+        return {
+            cram: parsed.cram === true,
+            pos: num(parsed.pos),
+            again: num(parsed.again),
+            good: num(parsed.good),
+            hard: num(parsed.hard),
+            easy: num(parsed.easy),
+            retired: keys(parsed.retired) ?? [],
+            order: keys(parsed.order),
+            misses,
+            only: keys(parsed.only),
+            prints: stringMap(parsed.prints),
+            day: typeof parsed.day === 'string' ? parsed.day : null,
+            shuffle: typeof parsed.shuffle === 'number' ? parsed.shuffle : null,
+        }
+    } catch {
+        return undefined
+    }
+}
+
+function copySession(s: SessionState): SessionState {
+    return {
+        ...s,
+        again: s.again ?? 0,
+        retired: [...(s.retired ?? [])],
+        order: s.order ? [...s.order] : null,
+        misses: { ...(s.misses ?? {}) },
+        only: s.only ? [...s.only] : null,
+        prints: s.prints ? { ...s.prints } : null,
+    }
+}
+
+/** Read the saved session for `key` (a deck's base path), or a fresh zeroed one: from this app
+ *  session first, then from the last one. Returns a COPY, so the caller's signal writes don't
+ *  mutate the stored record. */
+export function loadSession(
+    key: string | undefined,
+    store: Store | undefined = defaultStore(),
+): SessionState {
+    if (!key) return emptySession()
+    const saved = sessions.get(memoryKey(key)) ?? readStored(key, store)
+    return saved ? copySession(saved) : emptySession()
+}
+
+/** Persist the session for `key`. A missing key is a no-op — an unsaved deck (e.g. an embedded
+ *  query with no base path) has nothing to resume. A full or blocked store only loses the resume
+ *  after a reload. */
 export function saveSession(
     key: string | undefined,
     state: SessionState,
+    store: Store | undefined = defaultStore(),
 ): void {
     if (!key) return
-    sessions.set(key, { ...state, retired: [...state.retired] })
+    const copy = copySession(state)
+    sessions.set(memoryKey(key), copy)
+    try {
+        store?.setItem(storeKey(key), JSON.stringify(copy))
+    } catch {
+        // Kept for this app session only.
+    }
+}
+
+/** Forget every in-memory session (tests, which share the module). */
+export function clearSessionsForTest(): void {
+    sessions.clear()
 }

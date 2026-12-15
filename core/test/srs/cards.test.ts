@@ -234,3 +234,13 @@ test('a card with a plain SR comment still parses and is due on its date', async
     })
     expect((await dueCards(vault, TODAY)).length).toBe(1)
 })
+
+test('applyReview finds a card followed straight by a bullet', async () => {
+    const vault = await vaultWith({ 'a.md': '#flashcards\n\n2+2::4\n- carry nothing' })
+    const cards = await collectCards(vault)
+    expect(cards.length).toBe(1)
+    await applyReview(vault, cards[0].id, 'good', TODAY)
+    const text = await readNote(vault, 'a.md')
+    expect(text).toContain('2+2::4 <!--SR:')
+    expect(text).toContain('\n- carry nothing')
+})
