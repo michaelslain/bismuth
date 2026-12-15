@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getFileAccess, setFileAccess, type FileAccess } from '../../src/fileAccess'
-import { withFileLock } from '../../src/files'
+import { lockCreateBusy, withFileLock } from '../../src/files'
 import { blankReasons, LINK_FIXES_FILE, loadLinkFixes, saveSuggestions, setIgnored } from '../../src/linkFix/store'
 import { makeVault } from '../helpers'
 
@@ -93,6 +93,17 @@ describe('link fixes store', () => {
 })
 
 describe('the lock', () => {
+    test('on Windows a create refused with EPERM or EACCES waits as for a held lock; elsewhere it is an error', () => {
+        const err = (code: string) => Object.assign(new Error(code), { code })
+        expect(lockCreateBusy(err('EEXIST'), 'darwin')).toBe(true)
+        for (const code of ['EPERM', 'EACCES']) {
+            expect(lockCreateBusy(err(code), 'win32')).toBe(true)
+            expect(lockCreateBusy(err(code), 'darwin')).toBe(false)
+            expect(lockCreateBusy(err(code), 'linux')).toBe(false)
+        }
+        expect(lockCreateBusy(err('ENOSPC'), 'win32')).toBe(false)
+    })
+
     test('a waiter that judged a lock stale leaves the fresh one another process swapped in', async () => {
         const root = lockVault()
         const lock = lockOf(root)

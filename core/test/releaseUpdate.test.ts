@@ -636,7 +636,8 @@ function runDetached(cmd: string[], env: Record<string, string>) {
 test('linux: the real helper swaps the AppImage and starts it without the old mount environment', async () => {
     const dir = tempDir('rel-linux-real-')
     const marker = join(dir, 'started.txt')
-    const bytes = Buffer.from(`#!/bin/sh\nenv > ${JSON.stringify(marker)}\nsleep 3\n`)
+    // `env >` creates the file before writing it, so the marker appears only once it is whole.
+    const bytes = Buffer.from(`#!/bin/sh\nenv > ${JSON.stringify(marker + '.part')} && mv ${JSON.stringify(marker + '.part')} ${JSON.stringify(marker)}\nsleep 3\n`)
     const r = linuxRun(dir, bytes, signLinux(key, bytes), { settleSeconds: 1 })
     await r.go()
     expect(r.c.last().phase).toBe('ready')

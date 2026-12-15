@@ -1,4 +1,4 @@
-import { test, expect, beforeEach, afterEach } from 'bun:test'
+import { test, expect, beforeEach, afterEach, afterAll } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -14,12 +14,20 @@ import {
     restoreChats,
     setChatVisibility,
 } from '../src/chatLogs'
+import { stopAllOpencodeServers } from '../src/chatProviders/opencode/opencodeServer'
 import { makeVault, tempDir } from './helpers'
+import { useTempHome } from './support/tempHome'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 // Chat logs are the agent CLI's session files under a temp CLAUDE_CONFIG_DIR; the run registry is
 // isolated so a booted server never touches ~/.bismuth/run.
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-chatlogs-run-')
+
+// Listing chats asks every installed agent for its own, and an installed opencode answers through
+// a real `opencode serve`: it runs in a home of its own and is stopped when the file ends, since
+// `bun test` never fires the process exit that stops it in the app.
+useTempHome()
+afterAll(stopAllOpencodeServers)
 
 let vault: string
 let sessions: string

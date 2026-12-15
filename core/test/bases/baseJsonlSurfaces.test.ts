@@ -11,7 +11,11 @@ import { listGcalSyncTargets } from '../../src/gcal/discover'
 import { createServer } from '../../src/server'
 import { makeVault } from '../helpers'
 import { shouldRunSlowTests } from '../slowGate'
-import { ownerFetch } from '../support/ownerFetch'
+import {
+    openVaultEvents,
+    WATCH_TEST_TIMEOUT_MS,
+    type VaultFrame,
+} from '../support/vaultEvents'
 
 const jsonl = (config: Record<string, unknown>, rows: unknown[] = []) =>
     [config, ...rows].map(o => JSON.stringify(o)).join('\n') + '\n'
@@ -125,38 +129,8 @@ describe('gcal discovery', () => {
 
 const slow = shouldRunSlowTests(process.env) ? test : test.skip
 
-type Ev = {
-    version: number
-    paths: string[]
-    dirty?: { graph: boolean; tree: boolean }
-}
-
-function collect(base: string): { events: Ev[]; stop: () => void } {
-    const events: Ev[] = []
-    const ac = new AbortController()
-    void (async () => {
-        try {
-            const res = await ownerFetch(`${base}/events`, { signal: ac.signal })
-            const reader = res.body!.getReader()
-            const dec = new TextDecoder()
-            let buf = ''
-            for (;;) {
-                const { value, done } = await reader.read()
-                if (done) return
-                buf += dec.decode(value)
-                const frames = buf.split('\n\n')
-                buf = frames.pop() ?? ''
-                for (const f of frames)
-                    if (f.startsWith('data: '))
-                        events.push(JSON.parse(f.slice(6)))
-            }
-        } catch {
-            // aborted
-        }
-    })()
-    return { events, stop: () => ac.abort() }
-}
-
+// Each step writes, then waits for the watcher's frame naming that file and for a marker written
+// after it: the frames between the previous marker and this one are everything the step caused.
 describe('server watcher', () => {
     slow(
         'editing an existing base is SSE-only; create and delete dirty tree + graph',
@@ -168,104 +142,85 @@ describe('server watcher', () => {
             const server = createServer({ vault, port: 0 })
             const base = `http://localhost:${server.port}`
             try {
-                const { events, stop } = collect(base)
+                const ev = await openVaultEvents(base, vault)
+                // Each step starts where the last one's closing marker ended.
+                let from = await ev.quiesce()
+                const step = async (path: string, act: () => void) => {
+                    const start = from
+                    act()
+                    await ev.waitForPath(path, start)
+                    from = await ev.quiesce()
+                    return ev.frames
+                        .slice(start, from)
+                        .filter(e => e.paths.includes(path))
+                }
+                const write = (path: string, body: string) => () =>
+                    writeFileSync(join(vault, path), body)
+                const quiet = (e: VaultFrame) => !e.dirty?.tree && !e.dirty?.graph
                 try {
-                    await Bun.sleep(1500)
-                    events.length = 0
-                    writeFileSync(
-                        join(vault, 'Cal.base.jsonl'),
-                        jsonl({ type: 'base' }, [{ id: 1 }]),
-                    )
-                    await Bun.sleep(1500)
-                    const edit = events.filter(e =>
-                        e.paths.includes('Cal.base.jsonl'),
+                    const edit = await step(
+                        'Cal.base.jsonl',
+                        write('Cal.base.jsonl', jsonl({ type: 'base' }, [{ id: 1 }])),
                     )
                     expect(edit.length).toBeGreaterThan(0)
-                    expect(
-                        edit.every(e => !e.dirty?.tree && !e.dirty?.graph),
-                    ).toBe(true)
+                    expect(edit.every(quiet)).toBe(true)
 
-                    events.length = 0
-                    writeFileSync(
-                        join(vault, 'Cal.base.jsonl'),
-                        jsonl({ type: 'base', icon: 'star' }, [{ id: 1 }]),
-                    )
-                    await Bun.sleep(1500)
-                    const iconEdit = events.filter(e =>
-                        e.paths.includes('Cal.base.jsonl'),
+                    const iconEdit = await step(
+                        'Cal.base.jsonl',
+                        write(
+                            'Cal.base.jsonl',
+                            jsonl({ type: 'base', icon: 'star' }, [{ id: 1 }]),
+                        ),
                     )
                     expect(iconEdit.some(e => e.dirty?.tree)).toBe(true)
                     expect(iconEdit.every(e => !e.dirty?.graph)).toBe(true)
 
-                    events.length = 0
-                    writeFileSync(
-                        join(vault, 'New.base.jsonl'),
-                        jsonl({ type: 'base' }),
+                    const create = await step(
+                        'New.base.jsonl',
+                        write('New.base.jsonl', jsonl({ type: 'base' })),
                     )
-                    await Bun.sleep(1500)
-                    const create = events.filter(e =>
-                        e.paths.includes('New.base.jsonl'),
-                    )
-                    expect(
-                        create.some(e => e.dirty?.tree && e.dirty?.graph),
-                    ).toBe(true)
-
-                    events.length = 0
-                    rmSync(join(vault, 'New.base.jsonl'))
-                    await Bun.sleep(1500)
-                    const del = events.filter(e =>
-                        e.paths.includes('New.base.jsonl'),
-                    )
-                    expect(del.some(e => e.dirty?.tree && e.dirty?.graph)).toBe(
+                    expect(create.some(e => e.dirty?.tree && e.dirty?.graph)).toBe(
                         true,
                     )
 
+                    const del = await step('New.base.jsonl', () =>
+                        rmSync(join(vault, 'New.base.jsonl')),
+                    )
+                    expect(del.some(e => e.dirty?.tree && e.dirty?.graph)).toBe(true)
+
                     // created post-boot: a row-only edit is SSE-only
-                    writeFileSync(
-                        join(vault, 'New.base.jsonl'),
-                        jsonl({ type: 'base' }),
+                    await step(
+                        'New.base.jsonl',
+                        write('New.base.jsonl', jsonl({ type: 'base' })),
                     )
-                    await Bun.sleep(1500)
-                    events.length = 0
-                    writeFileSync(
-                        join(vault, 'New.base.jsonl'),
-                        jsonl({ type: 'base' }, [{ id: 1 }]),
-                    )
-                    await Bun.sleep(1500)
-                    const rowEdit = events.filter(e =>
-                        e.paths.includes('New.base.jsonl'),
+                    const rowEdit = await step(
+                        'New.base.jsonl',
+                        write('New.base.jsonl', jsonl({ type: 'base' }, [{ id: 1 }])),
                     )
                     expect(rowEdit.length).toBeGreaterThan(0)
-                    expect(
-                        rowEdit.every(e => !e.dirty?.tree && !e.dirty?.graph),
-                    ).toBe(true)
+                    expect(rowEdit.every(quiet)).toBe(true)
 
                     // delete + recreate: a later line-1 icon change still dirties the tree
-                    rmSync(join(vault, 'New.base.jsonl'))
-                    await Bun.sleep(1500)
-                    writeFileSync(
-                        join(vault, 'New.base.jsonl'),
-                        jsonl({ type: 'base' }),
+                    await step('New.base.jsonl', () =>
+                        rmSync(join(vault, 'New.base.jsonl')),
                     )
-                    await Bun.sleep(1500)
-                    events.length = 0
-                    writeFileSync(
-                        join(vault, 'New.base.jsonl'),
-                        jsonl({ type: 'base', icon: 'star' }),
+                    await step(
+                        'New.base.jsonl',
+                        write('New.base.jsonl', jsonl({ type: 'base' })),
                     )
-                    await Bun.sleep(1500)
-                    const reIcon = events.filter(e =>
-                        e.paths.includes('New.base.jsonl'),
+                    const reIcon = await step(
+                        'New.base.jsonl',
+                        write('New.base.jsonl', jsonl({ type: 'base', icon: 'star' })),
                     )
                     expect(reIcon.some(e => e.dirty?.tree)).toBe(true)
                 } finally {
-                    stop()
+                    await ev.close()
                 }
             } finally {
                 server.stop(true)
             }
         },
-        30_000,
+        WATCH_TEST_TIMEOUT_MS,
     )
 })
 

@@ -313,6 +313,7 @@ Bun keeps the value for `fetch` after it is deleted, so every later test file in
 A test file that waits on real file-watch events is listed in `WATCHER_TESTS` in `scripts/fastTests.ts`, so `bun run test:fast` and the gates run it alone, after the parallel phase.
 macOS delivers file events late, or drops them, while other processes churn files, and parallel test workers are that churn: beside them a watcher test times out on an event that has not arrived, and alone it passes.
 A watcher test file left off the list fails at random, not every run.
+The phase runs whole files, so a watcher test goes in a file of watcher tests: `core/test/serverWatch.test.ts` holds the server tests that wait on the watcher, and the rest of the server tests run in parallel in `core/test/server.test.ts`.
 
 A test that waits on the vault watcher reads the server's `/events` stream through `openVaultEvents(base, vault)` from `core/test/support/vaultEvents.ts`, never a fixed sleep.
 The watcher takes seconds to go live on a loaded machine, then reports the writes made just before it started.

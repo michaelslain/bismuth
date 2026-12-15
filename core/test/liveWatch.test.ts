@@ -11,7 +11,6 @@ import {
 import { join } from 'node:path'
 import { watchLive } from '../src/liveWatch'
 import { tempDir } from './tempDirs'
-import { WATCH_TEST_TIMEOUT_MS } from './support/vaultEvents'
 
 type Cb = (event: string, filename: string | null) => void
 
@@ -242,22 +241,6 @@ test('close() before the watch is live stops probing and removes the probe', () 
     expect(fake.probeOf(root)).toBeUndefined()
     expect(fake.closed()).toBe(1)
 })
-
-test('with the real fs.watch, a write made the moment watchLive returns is reported', async () => {
-    const root = tempDir('live-watch-')
-    const got: (string | null)[] = []
-    const w = watchLive(root, f => got.push(f))
-    writeFileSync(join(root, 'b.md'), 'x')
-    try {
-        // The write is reported once the watcher's probe is delivered, which a busy FSEvents can
-        // hold back for seconds; the deadline leaves the test's own timeout room to report.
-        const deadline = Date.now() + WATCH_TEST_TIMEOUT_MS - 5000
-        while (!got.includes('b.md') && Date.now() < deadline) await tick()
-        expect(got).toContain('b.md')
-    } finally {
-        w.close()
-    }
-}, WATCH_TEST_TIMEOUT_MS)
 
 test('a write dropped while a sibling watcher opens or closes is still delivered', async () => {
     const root = tempDir('live-watch-')

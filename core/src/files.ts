@@ -1,7 +1,6 @@
 import { join, dirname, basename, resolve, sep } from 'node:path'
 import {
     mkdirSync,
-    renameSync,
     existsSync,
     writeFileSync,
     statSync,
@@ -466,6 +465,14 @@ const LOCK_STALE_MS = 10_000
 const LOCK_WAIT_MS = 15_000
 const LOCK_POLL_MS = 20
 
+/** Whether a refused create of the lock file means it is busy. Besides an existing lock (EEXIST),
+ *  Windows refuses a create with EPERM or EACCES while a released lock is still being deleted or a
+ *  scanner holds it open: the lock is about to be free, so the caller waits as for a held one. */
+export function lockCreateBusy(e: unknown, platform: NodeJS.Platform = process.platform): boolean {
+    const code = (e as NodeJS.ErrnoException)?.code
+    return code === 'EEXIST' || (platform === 'win32' && (code === 'EPERM' || code === 'EACCES'))
+}
+
 /** A lock whose holder is taken for dead: last touched over 10 s ago, or dated over 10 s ahead (the
  *  clock was set back since). Throws when the file is gone. */
 const lockIsStale = (path: string): boolean => Math.abs(Date.now() - statSync(path).mtimeMs) > LOCK_STALE_MS
@@ -477,7 +484,9 @@ const lockIsStale = (path: string): boolean => Math.abs(Date.now() - statSync(pa
 function removeLock(path: string, mine: (aside: string) => boolean): boolean {
     const aside = `${path}.${crypto.randomUUID()}`
     try {
-        renameSync(path, aside)
+        // retried on Windows, where a scanner or indexer holding the lock file refuses the rename for
+        // a moment; a refusal left the lock to go stale, and every waiter waited the 10 s
+        renameWithRetrySync(path, aside)
     } catch {
         return false // released or taken over meanwhile
     }
@@ -552,7 +561,7 @@ export async function withFileLock<T>(
             writeFileSync(path, token, { flag: 'wx' })
             break
         } catch (e) {
-            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+            if (!lockCreateBusy(e)) throw e
         }
         let stale = false
         try {

@@ -95,6 +95,12 @@ async function until(ok: () => boolean, what: string): Promise<void> {
     }
 }
 
+/** Sleeps up to `ms`, returning early once `ok()` holds: a probe's spacing without waiting it out. */
+async function within(ms: number, ok: () => boolean): Promise<void> {
+    const end = Date.now() + ms
+    while (!ok() && Date.now() < end) await sleep(25)
+}
+
 const named = (batches: string[][], path: string) =>
     batches.findIndex(b => b.includes(path))
 
@@ -122,7 +128,7 @@ async function live(
         if (Date.now() > deadline)
             throw new Error('the watch never reported its probe')
         writeFileSync(join(root!, 'probe.md'), String(Date.now()))
-        await sleep(probeEvery(debounceMs))
+        await within(probeEvery(debounceMs), () => named(batches, 'probe.md') >= 0)
     }
     await mark(batches)
     batches.length = 0
@@ -235,7 +241,7 @@ test(
                 if (Date.now() > deadline)
                     throw new Error('a .daemon/-only batch never invalidated')
                 writeFileSync(join(root, '.daemon', 'state.json'), '{}')
-                await sleep(probeEvery(DEBOUNCE_MS))
+                await within(probeEvery(DEBOUNCE_MS), () => calls.length > 0)
             }
             const before = calls.length
             writeFileSync(join(root, '.settings'), 'x')
@@ -279,7 +285,7 @@ test(
                 if (Date.now() > deadline)
                     throw new Error('a .daemon/pages/ change never ran a check')
                 writeFileSync(join(pagesDir, '.probe'), String(Date.now()))
-                await sleep(probeEvery(DEBOUNCE_MS))
+                await within(probeEvery(DEBOUNCE_MS), () => checks > 0)
             }
             expect(sent).toEqual([])
             createDaemonPage(root, { slug: 'from-cli', title: 'From the CLI' })

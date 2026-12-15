@@ -41,7 +41,7 @@ describe('testPhases', () => {
 
     test('a selection runs exactly its files, ./-prefixed so Bun does not substring-match them', () => {
         const phases = testPhases({
-            files: ['app/src/a.test.ts', 'core/test/server.test.ts'],
+            files: ['app/src/a.test.ts', 'core/test/serverWatch.test.ts'],
             workers: 3,
         })
         expect(phases).toEqual([
@@ -51,7 +51,7 @@ describe('testPhases', () => {
             },
             {
                 label: 'watchers, one at a time',
-                args: ['test', './core/test/server.test.ts'],
+                args: ['test', './core/test/serverWatch.test.ts'],
             },
         ])
     })

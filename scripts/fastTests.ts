@@ -35,9 +35,9 @@ import { gitCommonDir, waitForTestLock } from './testLock'
 
 /** Test files that wait on real fs.watch events; they run serially in phase two. */
 export const WATCHER_TESTS = [
-    'core/test/server.test.ts',
+    'core/test/serverWatch.test.ts',
     'core/test/sseRefresh.test.ts',
-    'core/test/liveWatch.test.ts',
+    'core/test/liveWatchReal.test.ts',
     'core/test/bases/baseJsonlSurfaces.test.ts',
     'core/test/themesRoute.test.ts',
     'daemon/test/fileWatch.test.ts',
