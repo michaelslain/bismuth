@@ -105,7 +105,7 @@ Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and 
 
 | Tier | Commands | Behaviour |
 |---|---|---|
-| Always allowed | `backends`, `backup`, `daemon`, `docs`, `doctor`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. |
+| Always allowed | `backends`, `backup`, `daemon`, `docs`, `doctor`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
 | Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `button` | Refused when an argument names a restricted note or folder. |
 | Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check` | Run, with restricted notes dropped before any count, group or summary. |
 | Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
@@ -305,7 +305,7 @@ Bookmarks how far a periodic job has processed a git repository, using a ref nam
 
 The repository is `--dir`, else `--vault`, else `BISMUTH_VAULT`.
 `diff` and `advance` first commit pending changes with a `checkpoint snapshot` message so the result reflects what is on disk; `--no-commit` skips that.
-`checkpoint diff` prints paths and a status letter, never file contents; for an agent it leaves out every path the vault restricts.
+`checkpoint diff` prints paths and a status letter, never file contents. An agent runs the three commands only on a vault Bismuth knows or its memory folder, and its `diff` leaves out every path the vault restricts, deleted hidden notes included ([what agents may read](../vault/visibility.md)).
 
 ## clip
 

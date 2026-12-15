@@ -253,7 +253,7 @@ async function listVisibilityFiles(
 }
 
 const HEAD_BYTES = 512
-const MAX_FRONTMATTER_BYTES = 64 * 1024
+export const MAX_FRONTMATTER_BYTES = 64 * 1024
 /** Just the opening fence — cheap enough to run against every file the walk finds. */
 const FRONTMATTER_OPEN_RE = /^---\r?\n/
 /** The FULL frontmatter block (opening fence through closing fence) — mirrors

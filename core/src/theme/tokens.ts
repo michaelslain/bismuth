@@ -254,9 +254,9 @@ export const THEMES: Record<ThemeName, ColorTokens> = {
         categoryGreen: '#5E7F4B',
         categoryGold: '#A07F3C',
         categoryRose: '#A85C7A',
-        danger: '#A8503F',
+        danger: '#933D2D',
         success: '#5E7F4B',
-        warning: '#B54708',
+        warning: '#854A00',
     },
     cathode: {
         background: '#05070A',
@@ -340,9 +340,9 @@ export const THEMES: Record<ThemeName, ColorTokens> = {
         categoryGreen: '#5E8A3C',
         categoryGold: '#A97928',
         categoryRose: '#C0387A',
-        danger: '#B03A2E',
+        danger: '#9C261C',
         success: '#4F7A34',
-        warning: '#A86A18',
+        warning: '#7E4300',
     },
 }
 
@@ -371,9 +371,9 @@ export const SEMANTIC_DARK: SemanticTokens = {
 }
 /** Light fallback — the `.paper` scope's values. */
 export const SEMANTIC_LIGHT: SemanticTokens = {
-    danger: '#A8503F',
+    danger: '#933D2D',
     success: '#5E7F4B',
-    warning: '#B54708',
+    warning: '#854A00',
 }
 
 // ── Elevation shadow color ─────────────────────────────────────────────────────

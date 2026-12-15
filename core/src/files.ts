@@ -275,9 +275,20 @@ export async function listTree(
             visibility: 'all' | 'chat-only' | 'hidden' | null
         }
     >()
+    // A note that cannot be read (an agent's sandbox denies it, or it went mid-walk) lists with no
+    // icon: its read error would end the listing and print its path. It reads as hidden, as the
+    // deny list counts it, so the badge and an agent's filter agree; one gone mid-walk has no value.
     await mapWithConcurrency(misses, 32, async entry => {
         const abs = join(root, entry.rel)
-        const text = await readNote(root, entry.rel)
+        let text: string
+        try {
+            text = await readNote(root, entry.rel)
+        } catch (e) {
+            const code = (e as NodeJS.ErrnoException).code
+            const gone = code === 'ENOENT' || code === 'ENOTDIR'
+            fresh.set(abs, { icon: null, visibility: gone ? null : 'hidden' })
+            return
+        }
         const data = isBasePath(entry.name)
             ? (readBaseConfigRaw(text) ?? {})
             : parseFrontmatter(text).data

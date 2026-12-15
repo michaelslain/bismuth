@@ -25,6 +25,11 @@ import { moveEntry } from '../src/files'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { moveEntrySynced } from '../src/gcal/moveSynced'
 import type { RunRecord } from '../src/daemonRuns/types'
+import { useSpawnBudget } from './spawnBudget'
+
+// Every test here runs real git: 2.4 s idle at most, slower when the Mac is shared, so Bun's 5 s
+// default fails tests that work.
+useSpawnBudget()
 
 afterEach(() => {
     delete undoHooks.afterFile

@@ -61,7 +61,7 @@ The left column is the daemon: a face, its name, and a chat. The right column ha
 | Box | Rows | Actions |
 |---|---|---|
 | inbox | One line per open page: status dot, title, age | Click to open the page; `[ archive ]` on hover deletes it |
-| crons | Name, schedule or watched path, last result | Click to open the definition; `[ run ]` and `[ off ]` (`[ on ]` when disabled) on hover; right-click for Run now, Enable or Disable, Delete; `[browse templates]` opens the [templates page](crons-and-processes.md#add-a-ready-made-cron) |
+| crons | Name, schedule in words with its day and time (`sundays at 18:00`, `weekdays at 17:00`) or watched path, last result | Click to open the definition; `[ run ]` and `[ off ]` (`[ on ]` when disabled) on hover; right-click for Run now, Enable or Disable, Delete; `[browse templates]` opens the [templates page](crons-and-processes.md#add-a-ready-made-cron) |
 | services | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]` on hover; right-click for Enable or Disable, Delete |
 | log | Recent activity events, newest first: time, name, what happened, then why (the run's trigger and model, a failure's reason, a skip's reason, the run's report line), and how many files a finished run changed. The doctor's repairs appear as `doctor` rows | Hover a row for its `[x]`, which deletes the entry at once with an undo toast. Click a row to unfold its detail; from there `[ open ]`, `[ copy path ]` and `[ delete ]` on the log file |
 

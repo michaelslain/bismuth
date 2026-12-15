@@ -301,8 +301,9 @@ const FILTERED_COMMANDS = new Set([
  *    itself with it in any vault holding one hidden note. Bare `checkpoint`, or any subcommand
  *    this build doesn't recognize, is NOT in this map and so REFUSES.
  *  - `checkpoint advance`/`checkpoint ref` touch only a git-ref pointer (a SHA, or nothing) and
- *    print no note content — the daemon's own crons legitimately call these (Feature #51
- *    change-scoping), and refusing them would brick that in any restricted vault.
+ *    print no note content: the daemon's own crons call them to scope a run to what changed, so
+ *    this gate lets them through. The command itself holds an agent to a vault Bismuth knows or
+ *    its memory folder (cli/src/commands/checkpoint.ts).
  */
 const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
     'checkpoint diff': 'filtered',

@@ -28,6 +28,11 @@ import { createMutatingHandler } from '../src/server/mutatingHandler'
 import { createServer } from '../src/server'
 import { readRunRecords } from '../src/runRegistry'
 import type { RunRecord } from '../src/daemonRuns/types'
+import { useSpawnBudget } from './spawnBudget'
+
+// Every test here runs real git: 2.4 s idle at most, slower when the Mac is shared, so Bun's 5 s
+// default fails tests that work.
+useSpawnBudget()
 
 const dec = new TextDecoder()
 const blobSha = (data: string | Uint8Array): string => {

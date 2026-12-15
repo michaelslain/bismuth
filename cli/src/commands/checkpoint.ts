@@ -15,10 +15,8 @@ import {
     checkpointRef,
     snapshotMessage,
 } from '../../../core/src/backup'
-import {
-    agentDenyEntries,
-    filterByPath,
-} from '../../../core/src/visibilityFilter'
+import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { agentDeltaFiles, knownArea } from '../../../core/src/daemonRuns/hiddenFiles'
 
 /** The repo to operate on: --dir wins, then --vault, then BISMUTH_VAULT. */
 function repoDir(args: string[]): string {
@@ -45,6 +43,17 @@ const commitMsg = (args: string[]): string | undefined =>
         ? undefined
         : snapshotMessage(new Date(), 'checkpoint')
 
+/** An agent names only a vault this machine knows, or its memory folder, each with a git history of
+ *  its own: any other folder can answer from a vault's repo under its own rules, or gain a repo. */
+async function agentArea(dir: string): Promise<{ vault: string; prefix: string }> {
+    const area = await knownArea(dir)
+    if (!area)
+        fail(
+            'an agent may use checkpoints only in a vault Bismuth knows, or its .daemon/memory folder; ask the person to run it',
+        )
+    return area
+}
+
 export const commands: CommandMap = {
     'checkpoint diff': {
         summary:
@@ -52,18 +61,22 @@ export const commands: CommandMap = {
         usage: '<ref> --dir <path> [--no-commit]',
         run: async args => {
             const dir = repoDir(args)
-            const delta = await checkpointDelta(
-                dir,
-                refName(args, 'diff'),
-                commitMsg(args),
-            )
-            // The delta is paths only (`git diff --name-status`), so an agent gets it filtered per
-            // file like `tree`; the owner's own hand gets every path.
-            const entries = await agentDenyEntries(dir)
+            const ref = refName(args, 'diff')
+            const channel = agentChannel()
+            if (!channel) {
+                // The owner's own hand gets every path.
+                out(await checkpointDelta(dir, ref, commitMsg(args)), args)
+                return
+            }
+            const area = await agentArea(dir)
+            const entries = await agentDenyEntries(area.vault)
+            const delta = await checkpointDelta(dir, ref, commitMsg(args))
+            // The delta is paths only, filtered per file like `tree`, and a file gone from disk is
+            // judged by what it was: the deny list knows only the files that are there now.
             out(
                 {
                     ...delta,
-                    files: filterByPath(delta.files, entries, f => f.path),
+                    files: await agentDeltaFiles(dir, area, delta, entries, channel),
                 },
                 args,
             )
@@ -75,6 +88,7 @@ export const commands: CommandMap = {
         usage: '<ref> --dir <path> [--no-commit]',
         run: async args => {
             const ref = refName(args, 'advance')
+            if (agentChannel()) await agentArea(repoDir(args))
             const head = await advanceCheckpoint(
                 repoDir(args),
                 ref,
@@ -88,6 +102,7 @@ export const commands: CommandMap = {
         usage: '<ref> --dir <path>',
         run: async args => {
             const ref = refName(args, 'ref')
+            if (agentChannel()) await agentArea(repoDir(args))
             out({ ref, sha: await checkpointRef(repoDir(args), ref) }, args)
         },
     },

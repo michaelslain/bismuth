@@ -237,7 +237,7 @@ Link text inside a visible note is visible content: `[[secret]]` written in `ope
 | Backlinks | A hidden note's link to a visible one is not a backlink. |
 | Tag nodes and counts | A tag used only by hidden notes is dropped. A tag a visible note also uses stays. |
 | Community labels | Communities are computed again on the filtered graph, so no label is a hidden note's title. |
-| Tree entries | A hidden file is omitted. A folder is omitted when it is restricted, when it held a hidden file, or when an ancestor is omitted, unless a visible file sits beneath it. |
+| Tree entries | A hidden file is omitted, and so is a note Bismuth cannot read; the listing goes on past it and never prints its path. A folder is omitted when it is restricted, when it held a hidden file, or when an ancestor is omitted, unless a visible file sits beneath it. |
 | Search hits, rows, tasks, cards, calendar events | Dropped before counting, grouping or sorting, so no total includes a hidden note. |
 | Semantic search hits | `bismuth search` with embeddings on, `POST /search/hybrid`, `POST /search/semantic` and the `similar:` line of `bismuth map --around` never return a hidden note, or for the daemon a `chat-only` one, as a hit, a neighbour or an excerpt. Denied notes are dropped before the result is cut to its limit, so a hidden best match takes no slot. A hidden note used as the `--around` anchor returns nothing. See [Semantic search](semantic-search.md). |
 | Map neighbourhood memories | The `memories:` list of `bismuth map --around` leaves out a memory note by its own `visibility`: `hidden` always, `chat-only` unless the session is chat. It gives the same answer for any spelling of `--vault` (trailing slash, `./`). |
@@ -281,6 +281,7 @@ Your own shell and the daemon log keep both in full.
 - A vault whose `.git`, or whose memory folder's `.git`, is missing, a symlink or a file pointing elsewhere, or that is not a vault Bismuth knows, counts as one that hides notes for both commands. Bismuth knows the vaults listed in `vaults.json` in its daemon folder.
 - While the vault holds a hidden note, the records in `.daemon/logs/runs` and the notes of the app's own saves in `.daemon/state` are denied to agents, through a link too. A sandboxed shell then answers `no run <id>` to `daemon changes`; the `bismuth_cli` tool answers.
 - `checkpoint diff`, `checkpoint advance` and `checkpoint ref` refuse a name of the form `run-<run id>`, which holds a run's old contents.
+- An agent's `checkpoint diff`, `checkpoint advance` and `checkpoint ref` take a `--dir` that is a vault Bismuth knows, or that vault's `.daemon/memory` folder, whose `.git` is its own folder or not made yet; any other folder is refused. `checkpoint diff` leaves out a file that was hidden when it was last committed, a file in a restricted folder, and, in a vault that hides notes, every file that is not on disk.
 
 ### Accepted existence signals
 

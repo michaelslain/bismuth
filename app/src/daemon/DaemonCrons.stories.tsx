@@ -144,6 +144,30 @@ const disabledCron = (name: string) => ({
     enabled: false,
 })
 
+/** Each row names its day and time the way the cron templates word it: `sundays at 18:00`, never
+ *  a bare `weekly`. */
+export const DayAndTime: Story = {
+    render: () => (
+        <div style={{ width: '420px', height: '200px' }}>
+            <DaemonCrons
+                {...baseProps}
+                crons={[
+                    { ...enabledCron, name: 'weekly-review', file: 'weekly-review', schedule: '0 18 * * 0' },
+                    { ...enabledCron, name: 'month-close', file: 'month-close', schedule: '0 18 1 * *' },
+                    { ...enabledCron, name: 'end-of-workday', file: 'end-of-workday', schedule: '0 17 * * 1-5' },
+                    { ...enabledCron, name: 'evening-recap', file: 'evening-recap', schedule: '0 20 * * *' },
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        for (const when of ['sundays at 18:00', 'the 1st at 18:00', 'weekdays at 17:00', 'daily at 20:00'])
+            await expect(canvas.getByText(when)).toBeInTheDocument()
+        await expect(canvas.queryByText('weekly')).toBeNull()
+    },
+}
+
 /** Disabled crons collapse in the box: the enabled rows show, the disabled ones fold into one
  *  trailing `show 2 disabled` line that expands them in place. */
 export const Disabled: Story = {

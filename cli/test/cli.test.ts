@@ -1,5 +1,5 @@
 import { expect } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeSampleVault, makeVault } from '../../core/test/helpers'
@@ -117,6 +117,9 @@ test('`checkpoint diff` drops hidden paths for an agent against a REAL git repo,
         ],
         { cwd: vault },
     ).exited
+    // An agent diffs only a vault this machine knows.
+    const daemonHome = mkdtempSync(join(tmpdir(), 'bismuth-checkpoint-home-'))
+    writeFileSync(join(daemonHome, 'vaults.json'), JSON.stringify([vault]))
 
     const daemon = Bun.spawn(
         [
@@ -132,7 +135,11 @@ test('`checkpoint diff` drops hidden paths for an agent against a REAL git repo,
         {
             stdout: 'pipe',
             stderr: 'pipe',
-            env: { ...process.env, BISMUTH_AGENT_CHANNEL: 'daemon' },
+            env: {
+                ...process.env,
+                BISMUTH_AGENT_CHANNEL: 'daemon',
+                BISMUTH_DAEMON_DIR: daemonHome,
+            },
         },
     )
     const [daemonOut, , daemonCode] = await Promise.all([
@@ -145,6 +152,7 @@ test('`checkpoint diff` drops hidden paths for an agent against a REAL git repo,
     const agentPaths = JSON.parse(daemonOut).files.map((f: any) => f.path)
     expect(agentPaths).toContain('open.md')
     expect(agentPaths).not.toContain('Private/secret.md')
+    rmSync(daemonHome, { recursive: true, force: true })
 
     // The owner (channel unset) still gets the real diff.
     const owner = Bun.spawn(
