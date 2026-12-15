@@ -37,6 +37,8 @@ export type DaemonCronsProps = {
     onRun: (name: string) => void
     onToggle: (name: string, enabled: boolean) => void
     onDelete: (name: string) => Promise<void>
+    /** Opens the templates page on its crons. Absent → no `[browse templates]` line. */
+    onBrowseTemplates?: () => void
     limit?: RowLimit
     class?: string
 }
@@ -224,6 +226,15 @@ function DaemonCrons(props: DaemonCronsProps) {
             </For>
         </div>
     )
+    const browseEl = () => (
+        <Show when={props.onBrowseTemplates}>
+            <div class={styles.browse}>
+                <TextButton onClick={() => props.onBrowseTemplates?.()}>
+                    browse templates
+                </TextButton>
+            </div>
+        </Show>
+    )
     const menuEl = () => (
         <Show when={menu()}>
             {m => (
@@ -258,6 +269,7 @@ function DaemonCrons(props: DaemonCronsProps) {
                         </Show>
                         {disabledEl('daemon-crons-disabled')}
                     </Show>
+                    {browseEl()}
                     {menuEl()}
                 </>
             }
@@ -280,6 +292,7 @@ function DaemonCrons(props: DaemonCronsProps) {
                     </Show>
                     {disabledEl()}
                 </Show>
+                {browseEl()}
                 {menuEl()}
             </DaemonSection>
         </Show>

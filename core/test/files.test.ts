@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { test, expect, afterEach } from 'bun:test'
-import { mkdirSync, existsSync, readdirSync, rmSync, readFileSync } from 'node:fs'
+import { mkdirSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     listMarkdown,
@@ -322,6 +322,27 @@ test('moveEntry allows a case-only rename of a directory', async () => {
     expect(names).not.toContain('proj')
 })
 
+// On a case-insensitive disk `P.pdf.draw` and `p.pdf.draw` are ONE file, so the sidecar "orphan at
+// the destination" the carry evicts is the source itself: ink and the companion note went with it.
+const probe = tempDir('bismuth-case-probe-')
+writeFileSync(join(probe, 'Probe'), '')
+const caseInsensitive = existsSync(join(probe, 'probe'))
+rmSync(probe, { recursive: true, force: true })
+
+test.skipIf(!caseInsensitive)('a case-only rename of a pdf keeps its ink and its companion note', async () => {
+    const dir = tempDir('bismuth-move-case-sidecars-')
+    created.push(dir)
+    writeFileSync(join(dir, 'P.pdf'), 'pdf bytes')
+    writeFileSync(join(dir, 'P.pdf.draw'), '{"ink":1}\n')
+    writeFileSync(join(dir, 'P.pdf.md'), '---\ntags: [a]\n---\nmy own words\n')
+    moveEntry(dir, 'P.pdf', 'p.pdf')
+    const names = readdirSync(dir).sort()
+    expect(names).toEqual(['p.pdf', 'p.pdf.draw', 'p.pdf.md'])
+    expect(readFileSync(join(dir, 'p.pdf.draw'), 'utf-8')).toBe('{"ink":1}\n')
+    expect(readFileSync(join(dir, 'p.pdf.md'), 'utf-8')).toContain('my own words')
+    expect(existsSync(join(dir, '.trash'))).toBe(false)
+})
+
 test('moveEntry still rejects a genuine collision between two distinct files', async () => {
     const dir = tempDir('bismuth-move-real-collide-')
     created.push(dir)
@@ -348,6 +369,31 @@ test('deleteEntry moves a file into .trash and returns its trash path', async ()
     expect(existsSync(join(dir, 'note.md'))).toBe(false)
     expect(trashPath.startsWith('.trash/')).toBe(true)
     expect(await readNote(dir, trashPath)).toBe('# Bye')
+})
+
+test('two same-named files deleted in the same millisecond both survive in .trash', async () => {
+    const dir = tempDir('bismuth-del-twice-')
+    created.push(dir)
+    await writeNote(dir, 'a/note.md', 'one')
+    await writeNote(dir, 'b/note.md', 'two')
+    const now = Date.now
+    const at = now() + 60_000
+    Date.now = () => at
+    try {
+        const first = deleteEntry(dir, 'a/note.md').trashPath
+        const second = deleteEntry(dir, 'b/note.md').trashPath
+        expect(await readNote(dir, first)).toBe('one')
+        expect(await readNote(dir, second)).toBe('two')
+        // a name another process took first is never replaced either
+        await writeNote(dir, 'c/note.md', 'three')
+        expect(() => deleteEntry(dir, 'c/note.md', first)).toThrow(/already in the trash/)
+        await writeNote(dir, `.trash/${at + 2}-note.md`, 'theirs')
+        expect(await readNote(dir, deleteEntry(dir, 'c/note.md').trashPath)).toBe('three')
+        expect(await readNote(dir, `.trash/${at + 2}-note.md`)).toBe('theirs')
+        expect(await readNote(dir, first)).toBe('one')
+    } finally {
+        Date.now = now
+    }
 })
 
 test('deleteEntry moves a whole folder into .trash', async () => {

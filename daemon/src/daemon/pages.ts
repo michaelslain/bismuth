@@ -9,6 +9,7 @@
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { sendMessage, composeBackendRefusalNote } from './session'
+import { trackedSession, type RunStarter } from './runHooks'
 import { parseFrontmatter } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
@@ -80,13 +81,24 @@ function summarize(text: string): string {
     return trimmed.length > 500 ? trimmed.slice(0, 500) + '…' : trimmed
 }
 
+/** Seams for tests; production passes nothing. */
+export type PageRuntimeDeps = {
+    send?: typeof sendMessage
+    owner?: () => Promise<boolean>
+    startRecorder?: RunStarter
+}
+
 /**
  * Run any approved daemon-inbox action pending for one vault. Called immediately after
  * processTriggers in the same 5s trigger loop (see cron.ts's processAllTriggers) — no separate
  * interval.
  */
-export async function processPageTriggers(ctx: VaultContext): Promise<void> {
-    const triggers = await listTriggers(ctx.pageTriggerDir, isOwner)
+export async function processPageTriggers(
+    ctx: VaultContext,
+    deps: PageRuntimeDeps = {},
+): Promise<void> {
+    const send = deps.send ?? sendMessage
+    const triggers = await listTriggers(ctx.pageTriggerDir, deps.owner ?? isOwner)
 
     for (const slug of triggers) {
         await consumeTrigger(ctx.pageTriggerDir, slug)
@@ -137,11 +149,20 @@ export async function processPageTriggers(ctx: VaultContext): Promise<void> {
         // never resumed). Completion is written deterministically here in try/catch, not by the LLM.
         void (async () => {
             try {
-                const response = await sendMessage(finalPrompt, ctx, {
-                    newSession: true,
-                    model: state.model,
-                    timeoutSecs: state.timeoutSecs,
-                })
+                // The approved action is a run: it logs started/finished and records the files it
+                // changed. The reply classifier below is not.
+                const response = await trackedSession(
+                    ctx,
+                    { kind: 'page', name: slug },
+                    recorder =>
+                        send(finalPrompt, ctx, {
+                            newSession: true,
+                            model: state.model,
+                            timeoutSecs: state.timeoutSecs,
+                            recorder,
+                        }),
+                    deps.startRecorder,
+                )
                 await writePageState(ctx, slug, {
                     ...state,
                     status: 'done',

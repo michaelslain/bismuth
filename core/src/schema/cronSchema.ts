@@ -49,6 +49,10 @@ export function cronSchema(frontmatter: Record<string, unknown>): Schema {
             type: FLAG,
             doc: 'Whether a missed schedule fires late. Schedule crons only.',
         },
+        added: {
+            type: 'string',
+            doc: 'When a template added the cron (ISO time). A cron that has never run first fires at its next scheduled time after this.',
+        },
         notify: { type: FLAG, doc: 'An OS notification per run.' },
         model: { type: 'string', doc: "The session's model. Defaults to haiku." },
         effort: {

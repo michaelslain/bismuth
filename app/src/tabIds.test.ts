@@ -14,6 +14,7 @@ import {
     GRAPH_TAB,
     isUnnamedNote,
     MODS_TAB,
+    TEMPLATES_TAB,
     MOD_PAGE_PREFIX,
     setModPageLabelProvider,
     setModPageIconProvider,
@@ -134,7 +135,9 @@ describe('mod tabs', () => {
     })
     test('the mods tab reads mods with a Wrench', () => {
         expect(contentLabel(MODS_TAB)).toBe('mods')
+        expect(contentLabel(TEMPLATES_TAB)).toBe('templates')
         expect(contentIcon(MODS_TAB)).toBe('Wrench')
+        expect(contentIcon(TEMPLATES_TAB)).toBe('Layers')
     })
     test('a mod page takes its title and icon from the providers', () => {
         const id = MOD_PAGE_PREFIX + 'clock:main'

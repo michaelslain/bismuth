@@ -4,6 +4,7 @@
 // while the run goes on. One server process holds the jobs; a restart forgets them (the finished
 // pages are already in the companion). Jobs run one at a time in start order, because the engines
 // are machine-heavy, and a start after a cancel waits for the stopped engine to settle.
+import { beginUserWrite, watchUserWrite } from './daemonRuns/userWrites'
 import { AppError } from './error'
 import { companionPathFor } from './fileKinds'
 import {
@@ -22,6 +23,8 @@ type Job = {
     root: string
     req: TranscribeJobRequest
     opts: { mark?: (paths: string[]) => void; settings?: TranscriptionSettings }
+    /** the person asked for it, or joined it: what it writes is then their own write */
+    asUser: boolean
     state: TranscribeJobState
     ctrl: AbortController
     choice?: MathChoice
@@ -135,7 +138,19 @@ async function run(job: Job): Promise<void> {
 }
 
 function enqueue(job: Job, work: () => Promise<void>): void {
-    job.settled = queue.then(work)
+    job.settled = queue.then(async () => {
+        // The job writes the companion long after its request was answered: a person's job is noted
+        // for as long as it runs, so a daemon run that is recording does not take the transcript for
+        // its own. An agent's job is not noted: its transcript is that run's change.
+        const endWrite = watchUserWrite(() =>
+            job.asUser ? beginUserWrite(job.root, [companionPathFor(job.req.file)]) : undefined,
+        )
+        try {
+            await work()
+        } finally {
+            endWrite()
+        }
+    })
     queue = job.settled.catch(() => {})
 }
 
@@ -158,23 +173,28 @@ async function seedPages(job: Job, explicit: number[]): Promise<void> {
 }
 
 /** Start the file's transcription in the background; answers the job at once. A start while a job for
- *  the file is running joins it. Throws EINVAL / UNSUPPORTED_FILE for a request that cannot run. */
+ *  the file is running joins it. `asUser` false: an agent asked, so its writes are not the person's.
+ *  Throws EINVAL / UNSUPPORTED_FILE for a request that cannot run. */
 export function startTranscribeJob(
     root: string,
     req: TranscribeJobRequest,
-    opts: Job['opts'] = {},
+    { asUser = true, ...opts }: Job['opts'] & { asUser?: boolean } = {},
 ): TranscribeJobState {
     const kind = checkPageFile(req.file)
     if (req.math !== undefined && !['ask', 'careful', 'fast', 'ai'].includes(req.math))
         throw new AppError('EINVAL', 'math must be ask, careful, fast or ai', 400)
     const live = jobs.get(req.file)
-    if (live && live.state.state === 'running') return snapshot(live)
+    if (live && live.state.state === 'running') {
+        if (asUser) live.asUser = true
+        return snapshot(live)
+    }
     const explicit = kind === 'pdf' && req.pages?.length ? [...new Set(req.pages)].sort((a, b) => a - b) : []
     const seeded = kind === 'image' ? [1] : req.onlyMissing ? [] : explicit
     const job: Job = {
         root,
         req,
         opts,
+        asUser,
         state: {
             file: req.file,
             state: 'running',

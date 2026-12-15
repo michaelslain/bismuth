@@ -105,7 +105,7 @@ An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the serv
 `startVault` brings one vault online:
 
 1. Create the vault's `.daemon` directories and run `reconcileSeeds` ([seeding](crons-and-processes.md#seeded-crons-and-files)).
-2. Delete activity logs older than 30 days and log `brain-started`.
+2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on boot close the runs the previous daemon died in (`closeInterruptedRuns`), and log `brain-started`.
 3. On boot only, kill processes left behind by a previous daemon instance (`reapOrphans`).
 4. Start the vault's enabled background processes and its trigger watcher.
 5. Start the vault's single recursive file watcher, which feeds file-change crons.

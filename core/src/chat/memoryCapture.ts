@@ -8,6 +8,7 @@ import {
     writeAutoNote,
     type TranscriptEntry,
 } from '@bismuth/memory'
+import { beginUserWrite } from '../daemonRuns/userWrites'
 import { buildDenyPaths, isDeniedPath } from '../visibility'
 import { readSettings } from '../settings'
 import type { ChatSession } from './registry'
@@ -151,7 +152,13 @@ export function captureToMemory(
             if (touchedRestricted) return // a chat-only/hidden file was discussed or opened — never capture
             const body = buildAutoNoteBody(entries)
             if (body === null) return // trivial
-            await writeAutoNote(memoryDir, sessionId, 'chat', body)
+            // Not the work of a daemon run that happens to be recording: noted, so it is not put back.
+            const endWrite = beginUserWrite(cwd, ['.daemon/memory'])
+            try {
+                await writeAutoNote(memoryDir, sessionId, 'chat', body)
+            } finally {
+                endWrite?.()
+            }
         } catch {
             /* best-effort — memory capture must never surface as a chat error */
         }

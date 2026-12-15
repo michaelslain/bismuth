@@ -30,6 +30,30 @@ restart: on-failure
 
 [Set up the daemon](setup.md) shows how to create these from the CLI. Frontmatter is one `key: value` per line. Inline comments, multi-line values and YAML lists are not supported, and every value is a string.
 
+## Add a ready-made cron
+
+The daemon comes with cron templates, listed on the templates page: press `[browse templates]` in the crons box of the [daemon page](overview.md#daemon-page), or run the **Open templates** command. Search by name or by what you want done, or move through the names with the arrow keys. Each template shows what it does, what to use it for, an example of what it leaves you, and its `instructions`, the prompt the daemon gets.
+
+Press `[add]` to add the cron, switched on. It first runs at its next scheduled time, not at once; the toast's `[undo]` removes it. `[remove]` on an added template deletes its cron file, and that toast's `[undo]` writes the file back with any edits you made. While the daemon is off, an added cron waits until you turn it on. From the CLI:
+
+```bash
+bismuth daemon cron templates --pretty
+bismuth daemon cron create --template weekly-review --vault ~/vault
+```
+
+| Template id | Runs | What it does |
+|---|---|---|
+| `weekly-review` | Sundays at 18:00 | What your week of notes and tasks adds up to |
+| `overdue-tasks` | Weekdays at 17:00 | Finds tasks past due and proposes new dates |
+| `link-notes` | Every night at 21:00 | Links notes you touched to related notes |
+| `flashcards` | Every evening at 20:00 | Adds flashcards to notes tagged `flashcards` |
+| `exam-prep` | Every day at 16:00 | Writes a study plan when an exam is coming up |
+| `sort-notes` | Saturdays at 10:00 | Proposes folders for loose notes |
+| `pdf-summary` | When a PDF is added or changed | Writes a short summary of each new PDF |
+| `month-review` | The 1st at 18:00 | Sums up the month that just ended in one page |
+
+An added template is an ordinary cron file, `crons/<id>.md`: edit its schedule or prompt like any other. Adding one whose file or name exists is refused. What each run changed can be [read and put back](run-changes.md).
+
 ## Cron keys
 
 | Key | Values | Default | Effect |
@@ -40,6 +64,7 @@ restart: on-failure
 | `watch` | path or glob, relative to the vault | none | Required with `on: file-change` |
 | `enabled` | `false` to disable | on | Only the exact text `false` disables; `False` does not |
 | `catchup` | `false` to turn off | on | Whether a missed schedule fires late. Schedule crons only |
+| `added` | ISO time | none | Set by a template: a cron that has never run first fires at its next scheduled time after this, not at once |
 | `notify` | `true` | off | An OS notification per run, with the result, when the vault's `daemon.notifications` is on |
 | `model` | model name | `haiku` | The session's model |
 | `effort` | `low`, `high`, any other value | the SDK default | `low` and `high` pass through; any other value becomes `medium` |
@@ -120,7 +145,7 @@ The report's first line is `notes=<count> size=<KB> items=<total>`, followed by 
 - Create. `bismuth daemon cron create "<name>" --vault <vault>` writes a disabled template at `crons/<slug>.md`, where the slug is the lowercase name with other characters turned into dashes, up to 100 characters. A name with no letters or digits, or an existing slug, is refused.
 - Delete. `bismuth daemon cron delete <name> --vault <vault>` removes the file and refuses a cron that is running. A vault snapshot can restore it.
 
-`<name>` accepts either the file name or the `name:` value. The daemon page has no create control; ask the daemon in its chat, which runs these commands and asks you to approve each one.
+`<name>` accepts either the file name or the `name:` value. The app adds only [templates](#add-a-ready-made-cron); for any other cron, ask the daemon in its chat, which runs these commands and asks you to approve each one.
 
 ## What happens when a cron fails
 
@@ -139,7 +164,7 @@ A failed or killed cron with `catchup` on is retried before its next scheduled t
 
 The cooldown holds back only the extra retry. A scheduled fire is never suppressed, so a failing hourly cron still fires every hour. A success, an unknown result or a skip resets the count.
 
-A schedule cron is overdue, and fires late, when it has never run, when a minute its schedule matches has passed since its last non-failed run ended without firing it, or when that run is more than 1.01 periods old. The period is estimated from the schedule's shape: `*/N` minutes or hours, then weekly, monthly, daily and hourly patterns. A laptop that sleeps through a daily 3:00 cron or a Sunday 7:00 cron therefore runs it on wake, even when the last run was itself late. A late fire from the scheduler's minute tick is logged as `catching up on a missed run`, not `on schedule`.
+A schedule cron is overdue, and fires late, when it has never run (a cron with an `added` time counts from that time, so a template waits for its first scheduled time and still catches up if the machine slept through it), when a minute its schedule matches has passed since its last non-failed run ended without firing it, or when that run is more than 1.01 periods old. The period is estimated from the schedule's shape: `*/N` minutes or hours, then weekly, monthly, daily and hourly patterns. A laptop that sleeps through a daily 3:00 cron or a Sunday 7:00 cron therefore runs it on wake, even when the last run was itself late. A late fire from the scheduler's minute tick is logged as `catching up on a missed run`, not `on schedule`.
 
 If the daemon dies while a cron runs, the cron stays in `.running.json` and the next boot re-fires it.
 
@@ -225,4 +250,4 @@ Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), neve
 
 The upgrade rule depends on `PRIOR_SEED_HASHES` in `daemon/src/daemon/seeds.ts`, an append-only list of the SHA-256 of every earlier stock body of each default cron. A hash missing from the list does not raise an error: the daemon treats that stock file as customized and never upgrades it. To change `dream`, append the SHA-256 of the outgoing body to `PRIOR_SEED_HASHES.dream`, then edit `defaultCrons.ts`. Never list the current body. The hash is taken without the frontmatter `enabled:` line (`stripEnabled` in `core/src/seededCronSwitch.ts`), so a cron switched on or off still matches its stock version, and core edits that line as text (`withEnabled`) rather than through a YAML round-trip. `bun test daemon` walks the git history of `defaultCrons.ts` and fails, naming the hash to add, if any shipped body is neither current nor listed.
 
-Source: `daemon/src/daemon/{cron,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`
+Source: `daemon/src/daemon/{cron,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`

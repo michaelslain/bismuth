@@ -1,0 +1,62 @@
+/* TemplateDetail.module.css: TemplateDetail.tsx is the ONLY importer. The facts on the left, the example
+   page on the right; one column where TemplateBrowser (the size container) is narrow. */
+.detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+    align-items: start;
+    gap: var(--sp-7);
+    max-width: 900px;
+}
+.facts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    min-width: 0;
+}
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--sp-2) var(--sp-5);
+}
+.does {
+    margin: var(--sp-4) 0 0;
+    max-width: 46ch;
+}
+.uses {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    margin: var(--sp-6) 0 var(--sp-5);
+}
+.use {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-4);
+}
+/* the daemon's instructions are mechanism, read rarely: a narrower measure keeps them from pulling level
+   with the template's own words */
+.source {
+    max-width: 64ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+/* An example that is a note of its own is a page: a letter sheet's proportions, the same as a drawing
+   page's, with what does not fit cut off at its foot. Any other example's box is its own size. */
+.page {
+    width: 100%;
+    aspect-ratio: 816 / 1056;
+}
+.example {
+    height: 100%;
+    min-width: 0;
+    overflow: hidden;
+    max-height: 640px;
+    padding: var(--sp-5) var(--sp-6);
+    box-sizing: border-box;
+}
+@container (max-width: 640px) {
+    .detail {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -12,6 +12,7 @@
 // if its catalog capability says it has a VERIFIED enforcement mechanism for that channel. Anything
 // else refuses — loudly, with both ways out named — rather than running unprotected.
 import {
+    isNoteEntry,
     resolveDenyPlan,
     visibilityRefusalMessage,
     noSandboxRefusalMessage,
@@ -79,13 +80,13 @@ export async function resolveVisibilityGate(
                 `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
         }
     }
-    const restricted = plan.entries
+    const restricted = plan.entries.filter(e => e.kind !== 'runs')
     if (restricted.length === 0) return { allowed: true }
     // A chat's entry can be a session file and its subagent folder; count chats by session file.
     const chats = restricted.filter(
         e => e.kind === 'chat' && e.abs.endsWith('.jsonl'),
     ).length
-    const notes = restricted.filter(e => e.kind !== 'chat').length
+    const notes = restricted.filter(isNoteEntry).length
 
     // Unknown id: refuse before backendOf() can degrade it into the default backend's answer.
     if (!isBackendId(backendId)) {

@@ -33,6 +33,10 @@ export interface ActivityEvent {
     detail?: string
     /** A cron's closing report line, on `finished`. */
     summary?: string
+    /** The run this event starts or ends: its record is `.daemon/logs/runs/<run>.json`. */
+    run?: string
+    /** How many files that run changed, on `finished`. */
+    files?: number
     /** The day file the event was read from (`activity-YYYY-MM-DD.jsonl`, under `.daemon/logs/`).
      *  Set by readActivity, never written by the daemon. */
     file?: string
@@ -41,7 +45,7 @@ export interface ActivityEvent {
 export interface ActivityQuery {
     /** Newest N events. Defaults to ACTIVITY_DEFAULT_LIMIT, clamped to ACTIVITY_MAX_LIMIT. */
     limit?: number
-    /** Only this kind ("cron" | "process" | "daemon" | "session"). */
+    /** Only this kind ("cron" | "process" | "daemon" | "session" | "doctor" | "page" | "button"). */
     kind?: string
     /** Only this cron/process name. */
     name?: string

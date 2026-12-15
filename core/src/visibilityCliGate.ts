@@ -79,6 +79,7 @@ import {
     AGENT_PROTECTED_PATHS,
     buildDenyPaths,
     findDeniedEntry,
+    isNoteEntry,
     isVisibleToChat,
     isVisibleToDaemon,
     normalizeForCompare,
@@ -310,6 +311,11 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
     // `prop check` with a folder (or nothing) validates every note under it, so it filters its
     // own list through `agentDenyEntries`; the rest of `prop` stays path-scoped.
     'prop check': 'filtered',
+    // Both read old file contents out of git and `undo` writes files, all named by a record rather
+    // than by argv. They filter and refuse by the record themselves (core/src/daemonRuns/
+    // hiddenFiles.ts); this tier adds the argv checks and refuses a subfolder posing as the vault.
+    'daemon changes': 'filtered',
+    'daemon undo': 'filtered',
     // The status bar preview can count notes by a `query` filter, which leaks counts of hidden notes.
     'settings status-bar': 'refuse-when-restricted',
     // Rewriting `.settings` rewrites the visibility rules themselves (`settings set folderVisibility
@@ -493,14 +499,14 @@ export function decideCliGate(
     if (tier === 'refuse-when-restricted') {
         // `history` drops chats hidden from the session's channel itself (cli/src/commands/history.ts),
         // so hidden chats alone do not refuse it. A hidden NOTE still does: any transcript may quote one.
-        const notes = restricted.filter(e => e.kind !== 'chat').length
+        const notes = restricted.filter(isNoteEntry).length
         if (
             (args[0] ?? '').toLowerCase() === 'history' &&
             notes === 0 &&
             !opts.folderRulesRestrict
         )
             return { allowed: true }
-        const chats = restricted.length - notes
+        const chats = restricted.filter(e => e.kind === 'chat').length
         return {
             allowed: false,
             reason:
@@ -565,6 +571,9 @@ export function decideCliGate(
             for (const raw of pathCandidates(arg)) {
                 const folder = relFolderToken(raw, opts.vaultRoot)
                 if (!folder) continue
+                // a link to a denied folder or file, or a path through one
+                const linked = findDeniedEntry(restricted, folder)
+                if (linked) return refusal(linked)
                 const key = normalizeForCompare(folder)
                 const entryIdx = entryRels.findIndex(r =>
                     r.startsWith(`${key}/`),

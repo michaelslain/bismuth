@@ -1,0 +1,105 @@
+/* app/src/daemon/RunChanges.module.css — RunChanges.tsx is the ONLY importer.
+   A quiet block inside a log row's detail: it starts where the detail text starts (the row hands it
+   a padded column), so its chevrons, headline and diffs share that one left edge. No boxes. */
+.changes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    padding-block: var(--sp-1);
+    min-width: 0;
+}
+/* The headline and its one action, on a line. */
+.head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-4);
+}
+/* Why a put back left this file alone, under its own row, level with the path. */
+.why {
+    display: block;
+    padding-left: calc(1ch + var(--sp-3));
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.others {
+    display: block;
+    padding-top: var(--sp-3);
+}
+.file {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+/* chevron, path, word, +n, -n: the path takes the slack and clips from the left. */
+.file-line {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    white-space: nowrap;
+    font-size: var(--fs-micro);
+    line-height: var(--lh-ui);
+    color: var(--fg);
+}
+.file-line:hover .name {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+}
+/* A file a put back took back: muted ink, and only its counts struck through. */
+.file-line[data-put-back] :is(.dir, .name, .word, .added, .removed) {
+    color: var(--text-muted);
+}
+.file-line[data-put-back] :is(.added, .removed) {
+    text-decoration: line-through;
+}
+.chevron {
+    width: 1ch;
+}
+/* The path clips at its left with an ellipsis (an rtl box over an ltr <bdi>, so the slashes and a
+   leading dot keep their place) and the file name never shrinks. */
+.path {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+}
+.dir {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+    color: var(--fg);
+}
+.name {
+    flex: 0 0 auto;
+    color: var(--fg);
+}
+.word {
+    flex-shrink: 0;
+}
+.added {
+    flex-shrink: 0;
+    color: var(--success);
+}
+.removed {
+    flex-shrink: 0;
+    color: var(--danger);
+}
+/* The unfolded diff, full width of the block, with the file's own `[ open ]` under it. */
+.diff {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    padding-block: var(--sp-1) var(--sp-3);
+}
+.diff > :first-child {
+    align-self: stretch;
+}
+.open {
+    flex-shrink: 0;
+}

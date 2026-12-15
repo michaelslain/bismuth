@@ -9,7 +9,10 @@
 // inside the detail never collapse it, so its text can be selected. The actions stop their click:
 // the log box (DaemonSection) opens the section on any click it cannot trace to an item still
 // inside it, and the confirm swap unmounts the button that was clicked.
-import { createSignal, Show } from 'solid-js'
+// A row of a run that recorded its changes (`event.run`, a RunSource to read it from) shows `4 files`
+// before the duration when closed and, opened, loads the run and draws its changes block
+// (RunChanges.tsx) after the daemon's text and before the log actions.
+import { createEffect, createSignal, Show, untrack } from 'solid-js'
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
 import activityLine from './activityLine'
 import { clockTime } from './logDays'
@@ -19,6 +22,8 @@ import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import CloseButton from '../ui/CloseButton'
 import RowActions from '../ui/RowActions'
+import RunChanges from './RunChanges'
+import { closedFiles, runBlock, type RunSource } from './runChangesText'
 import styles from './DaemonLogRow.module.css'
 
 export type DaemonLogRowProps = {
@@ -35,6 +40,12 @@ export type DaemonLogRowProps = {
     /** Removes this event from its log file; the row stays in its confirm state until it settles.
      *  Omitted → no `[ delete ]`. */
     onDelete?: () => Promise<void>
+    /** Where this event's run is read from and put back through. Omitted → no changes block. */
+    runs?: RunSource
+    /** The run is still going: its changes show, with no `[ put back ]`. */
+    live?: boolean
+    /** Opens a changed file (vault-relative). Omitted → no `[ open ]` under a diff. */
+    onOpenFile?: (path: string) => void
     class?: string
 }
 
@@ -45,6 +56,18 @@ function DaemonLogRow(props: DaemonLogRowProps) {
         props.onOpenLog !== undefined ||
         props.onCopyPath !== undefined ||
         props.onDelete !== undefined
+    const run = () => props.event.run
+    // Opening a row of a recorded run asks the source for it; whether it is already loaded is the
+    // source's to know.
+    createEffect(() => {
+        const id = run()
+        if (props.expanded && id && props.runs) untrack(() => props.runs?.load(id))
+    })
+    const view = () => {
+        const id = run()
+        return id && props.runs ? props.runs.view(id) : null
+    }
+    const block = () => (props.runs ? runBlock(props.event, view()) : 'none')
     // A delete is immediate; the caller's undo toast is the way back (every delete in the app).
     const [busy, setBusy] = createSignal(false)
     const remove = async () => {
@@ -92,6 +115,13 @@ function DaemonLogRow(props: DaemonLogRowProps) {
                     >
                         {line().note ?? ''}
                     </Text>
+                    <Show when={closedFiles(props.event)}>
+                        {n => (
+                            <Text as="span" inherit class={styles.files}>
+                                {n()}
+                            </Text>
+                        )}
+                    </Show>
                     <Text as="span" inherit class={styles.duration}>
                         {line().duration ?? ''}
                     </Text>
@@ -125,6 +155,25 @@ function DaemonLogRow(props: DaemonLogRowProps) {
                             <Text as="span" size="micro" inherit class={styles.text}>
                                 {d()}
                             </Text>
+                        )}
+                    </Show>
+                    <Show when={block() === 'loading'}>
+                        <Text as="span" size="micro" tone="muted">
+                            loading changes
+                        </Text>
+                    </Show>
+                    <Show when={block() === 'block' && view()}>
+                        {v => (
+                            <RunChanges
+                                view={v()!}
+                                left={props.runs!.left(run()!)}
+                                busy={props.runs!.busy(run()!)}
+                                onPutBack={
+                                    props.live ? undefined : () => props.runs!.putBack(run()!)
+                                }
+                                onRedo={props.live ? undefined : () => props.runs!.redo(run()!)}
+                                onOpen={props.onOpenFile}
+                            />
                         )}
                     </Show>
                     <Show when={hasActions()}>

@@ -3,6 +3,7 @@ import { test, expect, spyOn } from 'bun:test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
+import { recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
 import { ownerFetch } from './support/ownerFetch'
 
 // Throwaway machine dirs for the two boot writes createServer makes against a vault path: the
@@ -446,4 +447,42 @@ test('GET /gcal/status stays open on a plain dev core (read-only)', async () => 
     expect(r.status).toBe(200)
     expect(JSON.parse(r.body)).toMatchObject({ connected: true })
     expect(r.after).toEqual(r.before)
+})
+
+test('an auto-sync is noted as the app writing the calendar, for a daemon run that is recording', async () => {
+    const vault = calendarVault()
+    const home = tempDir('bismuth-gcal-noted-state-')
+    writeFileSync(join(home, 'state.json'), readFileSync(join(gcalHome, 'state.json')))
+    const restoreEnv = setEnv({
+        BISMUTH_GCAL_DIR: home,
+        BISMUTH_GCAL_TICK_MS: '10',
+        BISMUTH_DAEMON_DIR: machineDir,
+        BISMUTH_RUN_DIR: runDir,
+        BISMUTH_NO_TASK_MIGRATE: '1',
+        ...OPTED_IN,
+    })
+    const errors = spyOn(console, 'error').mockImplementation(() => {})
+    const noted: string[][] = []
+    const spy = spyOn(globalThis, 'fetch').mockImplementation((async () => {
+        const now = Date.now()
+        noted.push([...userWritesBetween(vault, now, now)])
+        return new Response('refused by test', { status: 503 })
+    }) as unknown as typeof fetch)
+    let server: ReturnType<typeof createServer> | undefined
+    try {
+        recordingStarted(vault, 'r1')
+        server = createServer({ vault, port: 0 })
+        for (let i = 0; i < 400 && noted.length === 0; i++) await sleep(10)
+        expect(noted[0]).toEqual(['Cal.md'])
+        // over with the sync, also when it failed
+        const open = () => userWritesBetween(vault, Date.now(), Date.now()).size
+        for (let i = 0; i < 400 && open() > 0; i++) await sleep(10)
+        expect(open()).toBe(0)
+    } finally {
+        await server?.stop(true)
+        spy.mockRestore()
+        errors.mockRestore()
+        recordingEnded(vault, 'r1')
+        restoreEnv()
+    }
 })

@@ -143,6 +143,9 @@ They override framework habits, and most violations compile, render and pass tes
   `SIGNED_PATHS` and is signed in the app (`app/src/signedUrl.ts`).
 - **A mutation marks the paths it writes** (`core/src/selfWriteMarks.ts`) so the watcher drops its
   own echo.
+- **A route that writes vault files for the person goes through `mutatingHandler` or `ownerWrite`**
+  (`core/src/routes/ownerWrite.ts`). Without that note, a daemon run open at the same time records
+  the write as its own, and putting the run back undoes the person's save.
 - **The CLI owns every feature; MCP is a thin adapter.** A new capability is a `bismuth` command,
   reachable from a shell and through `bismuth_cli`; never a new MCP tool. The only named tools are the
   daemon-gated memory tools. Each has a CLI twin (`mcp/src/cliTwins.ts`, `cli/test/mcpParity.test.ts`),
@@ -225,6 +228,7 @@ They override framework habits, and most violations compile, render and pass tes
 | editor, ink | `docs/editor/markdown.md`, `docs/editor/ink.md` |
 | chat backends | `docs/chat/overview.md`, `docs/chat/backends.md` |
 | daemon | `docs/daemon/overview.md` |
+| what a daemon run changed, put back and redo (`core/src/daemonRuns/`, `bismuth daemon changes`, `bismuth daemon undo`) | `docs/daemon/run-changes.md` |
 | memory injection (and the files, chats and docs recall injects beside it), the session-start brain, the vault map, the dream | `docs/daemon/communication.md`, `docs/vault/map.md`, `docs/daemon/memory.md` |
 | inbox <-> email bridge, `bismuth daemon email`, `~/.bismuth/email.json` | `docs/daemon/email.md` |
 | feedback page, `bismuth feedback`, the hosted relay in `services/feedback/` | `docs/overview/feedback.md` |

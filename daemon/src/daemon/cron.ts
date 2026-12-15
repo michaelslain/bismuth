@@ -3,6 +3,8 @@ import { readdir, readFile, writeFile, unlink } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { sendMessage, composeBackendRefusalNote } from './session'
+import { beginRun, runFields } from './runHooks'
+import { startRunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 import {
     BRAIN_REPORT_PLACEHOLDER,
     resolveBrainAgenda,
@@ -25,6 +27,9 @@ import {
 } from './incrementalCron'
 
 const execFileAsync = promisify(execFile)
+
+/** What a cron run calls out to; tests swap these for fakes (the real session needs the Agent SDK). */
+export const cronSeams = { send: sendMessage, startRecorder: startRunRecorder }
 
 // Moved to cronPrompt.ts; re-exported so every cron.ts export stays.
 export { buildCronPrompt, substituteNowFacts, cronMemoryInstruction }
@@ -99,6 +104,10 @@ export interface ScheduleCronJob extends CronJobBase {
     schedule: string
     cron: CronExpression
     catchup: boolean
+    /** When the file was added from a template (epoch ms), from frontmatter `added:` (ISO time).
+     *  A cron with no last run waits for its first scheduled time after this instead of firing at
+     *  once. Absent or unreadable: a never-run cron is overdue. */
+    added?: number
 }
 
 /**
@@ -193,12 +202,14 @@ function parseCronFrontmatter(
     if (!schedule) return null
     const cron = parseCronExpression(schedule)
     if (!cron) return null
+    const added = Date.parse(frontmatter.added?.trim() ?? '')
     return {
         ...base,
         on: 'schedule',
         schedule,
         cron,
         catchup: frontmatter.catchup !== 'false',
+        ...(Number.isFinite(added) ? { added } : {}),
     }
 }
 
@@ -384,6 +395,9 @@ export function cronActivityEvent(
         summary?: string
         startedAt?: number
         endedAt?: number
+        /** The run's record, and how many files it changed (carried only when above 0). */
+        run?: string
+        files?: number
     },
 ): Omit<ActivityEvent, 'ts'> {
     const event: Omit<ActivityEvent, 'ts'> = {
@@ -395,6 +409,10 @@ export function cronActivityEvent(
     if (outcome.cause !== undefined) event.cause = outcome.cause
     if (outcome.detail !== undefined) event.detail = outcome.detail
     if (outcome.summary) event.summary = outcome.summary
+    if (outcome.result !== 'skipped') {
+        if (outcome.run) event.run = outcome.run
+        if (outcome.files) event.files = outcome.files
+    }
     if (
         outcome.result !== 'skipped' &&
         outcome.startedAt !== undefined &&
@@ -843,7 +861,15 @@ export function shouldCatchUp(
     if (job.on === 'file-change') return false
     if (!job.catchup) return false
     const last = lastFired[job.name]
-    if (!last) return true // never fired — catch up
+    if (!last) {
+        // Never fired. A cron added from a template waits for its first scheduled time, and
+        // still catches up if the machine slept through it.
+        if (job.added === undefined) return true
+        return (
+            now - job.added > getIntervalMs(job.cron) * 1.01 ||
+            missedTickSince(job.cron, job.added, now)
+        )
+    }
     const elapsed = now - new Date(last.timestamp).getTime()
     const interval = getIntervalMs(job.cron)
 
@@ -1050,6 +1076,8 @@ async function restoreDir(
     dir: string,
     snapshot: Map<string, string>,
     jobName: string,
+    /** Awaited before the first change this makes: the run recorder's before-snapshot. */
+    beforeChange: () => Promise<void> = async () => {},
 ): Promise<void> {
     // Restore modified or deleted files
     for (const [file, content] of snapshot) {
@@ -1059,6 +1087,7 @@ async function restoreDir(
                 console.warn(
                     `[cron] Guard: "${jobName}" modified ${dir}/${file} — reverting`,
                 )
+                await beforeChange()
                 await writeFile(join(dir, file), content, 'utf-8')
             }
         } catch {
@@ -1066,6 +1095,7 @@ async function restoreDir(
             console.warn(
                 `[cron] Guard: "${jobName}" deleted ${dir}/${file} — restoring`,
             )
+            await beforeChange()
             await writeFile(join(dir, file), content, 'utf-8')
         }
     }
@@ -1078,6 +1108,7 @@ async function restoreDir(
                 console.warn(
                     `[cron] Guard: "${jobName}" created ${dir}/${f} — removing`,
                 )
+                await beforeChange()
                 await unlink(join(dir, f))
             }
         }
@@ -1274,11 +1305,19 @@ async function startJob(
     const startedAt = Date.now()
     await markRunning(ctx, job.name)
     const startDetail = cronStartDetail(opts.reason, job, opts.changedPaths)
+    // Recording starts before the `started` event so the event can name the run. A skipped run
+    // returned above and records nothing.
+    const run = await beginRun(
+        ctx.root,
+        { kind: 'cron', name: job.name },
+        cronSeams.startRecorder,
+    )
     await logActivity(ctx, {
         kind: 'cron',
         name: job.name,
         event: 'started',
         detail: startDetail,
+        ...(run.id ? { run: run.id } : {}),
     })
     console.log(`${tag} started (${startDetail})`)
 
@@ -1292,6 +1331,62 @@ async function startJob(
         ownCronContent = await readFile(ownCronFile, 'utf-8')
     } catch {}
     const procSnap = await snapshotDir(ctx.processesDir)
+    // Puts back what the session did to its own definition and to the processes folder.
+    // The recorder sees these reverts as a tool call of the run's own, so they cancel the edits
+    // they undo and the files they restored are not listed. Opened lazily: a run that touched
+    // neither pays for no snapshot.
+    let guardOpen = false
+    const beforeGuardChange = async () => {
+        if (guardOpen) return
+        guardOpen = true
+        await run.recorder?.toolStarted('guard', {
+            paths: [ownCronFile, ctx.processesDir],
+        })
+    }
+    const restoreGuards = async () => {
+        try {
+            // Restore the running cron's own definition if it self-modified.
+            // Other crons + external edits are NOT reverted (previous bug).
+            if (ownCronContent !== null) {
+                try {
+                    const current = await readFile(ownCronFile, 'utf-8')
+                    if (current !== ownCronContent) {
+                        console.warn(
+                            `${tag} modified its own definition — reverting`,
+                        )
+                        await beforeGuardChange()
+                        await writeFile(ownCronFile, ownCronContent, 'utf-8')
+                    }
+                } catch {
+                    // File deleted by session — restore it
+                    console.warn(
+                        `${tag} deleted its own definition — restoring`,
+                    )
+                    await beforeGuardChange()
+                    await writeFile(ownCronFile, ownCronContent, 'utf-8')
+                }
+            }
+            // Process definitions are still broadly guarded (rarely edited externally)
+            await restoreDir(
+                ctx.processesDir,
+                procSnap,
+                job.name,
+                beforeGuardChange,
+            )
+        } catch (err) {
+            console.error(`${tag} guard restore failed:`, err)
+        }
+        if (guardOpen) await run.recorder?.toolFinished('guard')
+    }
+    // The end of the run, once, on every path: the guards put things back first, then the record is
+    // closed, so it holds what the run left and not its own clean-up. It is closed before the
+    // `finished` event is logged, which carries its `run` and `files`.
+    let closing: ReturnType<typeof run.finish> | undefined
+    const closeRun = () =>
+        (closing ??= (async () => {
+            await restoreGuards()
+            return run.finish()
+        })())
     // Seeded before the run, so a page the run files is new to the announcer however it got there.
     await seedPageNotices(ctx)
 
@@ -1313,13 +1408,14 @@ async function startJob(
                 triggerContext,
                 notify: job.notify,
             })
-            const response = await sendMessage(prompt, ctx, {
+            const response = await cronSeams.send(prompt, ctx, {
                 model: job.model,
                 effort: job.effort,
                 tier: job.tier,
                 abortController: ac,
                 timeoutSecs: job.timeout,
                 newSession: true,
+                recorder: run.recorder,
             })
 
             if (job.waitFor) {
@@ -1342,6 +1438,7 @@ async function startJob(
                 }
             }
 
+            const closed = await closeRun()
             const parsed = parseCronResult(response.result)
             const result = parsed.result
             const detail = cronResultDetail(parsed)
@@ -1359,6 +1456,7 @@ async function startJob(
                     startedAt,
                     endedAt,
                     summary: lastReportLine(response.result),
+                    ...runFields(closed),
                 }),
             )
             console.log(
@@ -1394,6 +1492,7 @@ async function startJob(
                 )
             }
         } catch (err) {
+            const closed = await closeRun()
             if (ac.signal.aborted) {
                 // Always record the kill with the current timestamp, even if the
                 // previous result was also "killed". Without this, consecutive kills
@@ -1417,6 +1516,7 @@ async function startJob(
                         startedAt,
                         endedAt: Date.now(),
                         detail: `aborted after ${job.timeout ?? 'default'}s`,
+                        ...runFields(closed),
                     }),
                 )
                 console.warn(
@@ -1443,6 +1543,7 @@ async function startJob(
                     startedAt,
                     endedAt: Date.now(),
                     detail: err instanceof Error ? err.message : String(err),
+                    ...runFields(closed),
                 }),
             )
             if (job.notify) {
@@ -1456,27 +1557,8 @@ async function startJob(
             // Inbox pages filed during the run notify whatever the outcome. The vault's file watcher
             // usually got there first; the shared seen set keeps it to one notice per page.
             await announceVaultPages(ctx).catch(() => {})
-            // Restore the running cron's own definition if it self-modified.
-            // Other crons + external edits are NOT reverted (previous bug).
-            if (ownCronContent !== null) {
-                try {
-                    const current = await readFile(ownCronFile, 'utf-8')
-                    if (current !== ownCronContent) {
-                        console.warn(
-                            `${tag} modified its own definition — reverting`,
-                        )
-                        await writeFile(ownCronFile, ownCronContent, 'utf-8')
-                    }
-                } catch {
-                    // File deleted by session — restore it
-                    console.warn(
-                        `${tag} deleted its own definition — restoring`,
-                    )
-                    await writeFile(ownCronFile, ownCronContent, 'utf-8')
-                }
-            }
-            // Process definitions are still broadly guarded (rarely edited externally)
-            await restoreDir(ctx.processesDir, procSnap, job.name)
+            // Normally already done by the path above; this covers a throw before it got there.
+            await closeRun()
             jobAbortControllers.delete(key)
             await markDone(ctx, job.name)
             runningJobs.delete(key)

@@ -44,6 +44,8 @@ export interface CommandHandlers {
     openFeedback: () => void
     // Open the mods page (`::mods`) as its own tab.
     openMods: () => void
+    // Open the templates page (`::templates`) as its own tab.
+    openTemplates: () => void
     // Run one mod command by its full `mod:<mod>:<id>`; a mod that is off runs nothing.
     runModCommand: (id: string) => void
     setMode: (mode: GraphMode) => void
@@ -167,6 +169,7 @@ export function bindCommands(
         'open-inbox': h.openDaemon,
         'give-feedback': h.openFeedback,
         'open-mods': h.openMods,
+        'open-templates': h.openTemplates,
         'open-folder': h.openFolder,
         'new-window': h.newWindow,
         'create-menu': h.openCreateMenu,

@@ -9,7 +9,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 
 <vault>/.daemon/                   one per vault
   identity.md  PAGES.md
-  crons/  processes/  pages/  buttons/  memory/  logs/
+  crons/  processes/  pages/  buttons/  memory/  logs/  state/
   session-id  session-ids
 ```
 
@@ -56,6 +56,8 @@ The service definition itself lives outside this directory: see [the service fil
 | `link-fixes.jsonl` | JSON lines | Suggested and refused fixes for broken and lonely notes, one line per problem. See [broken and lonely notes](../vault/broken-links.md) |
 | `memory/<name>.md`, `memory/<folder>/<name>.md` | markdown | The memory graph. See [memory](memory.md) |
 | `logs/activity-YYYY-MM-DD.jsonl` | JSON lines | The activity log, below |
+| `logs/runs/<id>.json` | JSON | The files one cron, page or button run changed. See [run changes](run-changes.md#how-it-works) |
+| `state/recording/`, `state/user-writes.jsonl` | marker files, JSON lines | Which runs are recording, and what you saved from the app meanwhile; empty or absent when no run is going |
 | `logs/<process>.{stdout,stderr}.log` | text | A background process's output, appended |
 | `logs/.errored-chats.jsonl` | JSON lines | Agent sessions that marked themselves as errored. See [errored sessions](#errored-sessions-logserrored-chatsjsonl) |
 | `logs/sessions/<session id>.jsonl`, `logs/sessions/<session id>/` | JSON lines | A Claude daemon session's full transcript and its subagents' transcripts, written only with `daemon.keepLogs`. See [keep every log](#keep-every-log-with-daemonkeeplogs) |
@@ -69,7 +71,7 @@ A trigger file's name is its payload and its presence is the signal: the file's 
 
 ## Activity log (`logs/activity-YYYY-MM-DD.jsonl`)
 
-The activity log is the daemon's history: every cron outcome, background-process lifecycle moment and brain start, plus every repair the [doctor](../overview/doctor.md) applies, one JSON object per line, one file per UTC day. `crons/.last-fired.json` keeps only the latest result per cron; the log is the only place to see what an earlier failure was.
+The activity log is the daemon's history: every cron, inbox page and button run, background-process lifecycle moment and brain start, plus every repair the [doctor](../overview/doctor.md) applies, one JSON object per line, one file per UTC day. `crons/.last-fired.json` keeps only the latest result per cron; the log is the only place to see what an earlier failure was.
 
 ```json
 {
@@ -86,20 +88,24 @@ The activity log is the daemon's history: every cron outcome, background-process
 | Field | Type | Meaning |
 |---|---|---|
 | `ts` | ISO-8601 UTC | When the event was logged |
-| `kind` | `cron`, `process`, `daemon`, `session` or `doctor` | What produced it |
-| `name` | string | The cron or process name; the daemon's name for `daemon` events; `doctor` for doctor events |
+| `kind` | `cron`, `page`, `button`, `process`, `daemon`, `session` or `doctor` | What produced it |
+| `name` | string | The cron, page, button or process name; the daemon's name for `daemon` events; `doctor` for doctor events |
 | `event` | string | The moment, from the table below |
 | `outcome` | `success`, `failed`, `unknown`, `killed` or `skipped` | Only on an event that ends a unit of work |
 | `cause` | `environment`, `timeout` or `job` | Why a run failed or was killed |
 | `durationMs` | number | Wall-clock time of a run that ended |
 | `detail` | string | A one-line explanation |
 | `summary` | string | A cron's closing report line, at most 300 characters |
+| `run` | string | The run's id, on the events of a cron, page or button session; names its record in `logs/runs/` |
+| `files` | number | How many files the run changed, on `finished` |
 
 | `kind` | `event` | Notes |
 |---|---|---|
 | `cron` | `started` | A run began; `detail` says why (`on schedule`, `catching up on a missed run`, `run on request`, `resumed after a daemon restart`, `file changed: <paths>`), then the cron's `model`, or `tier <name>`, and its effort, joined with ` // ` |
 | `cron` | `finished` | Carries `outcome`, `durationMs` and `summary`. A failure carries `cause`; one the session reported (`cause: job`) has the session's own reason in `detail`, and an `unknown` outcome's `detail` says the run printed no result marker |
 | `cron` | `skipped` | An incremental cron found nothing changed and no pending agenda; `detail` holds the reason |
+| `cron`, `page`, `button` | `finished`, `killed` outcome at a brain start | The daemon died during the run; the next boot closes it with the files recorded so far |
+| `page`, `button` | `started`, `finished` | An approved inbox page or a pressed prompt button ran |
 | `process` | `started` | `detail` is `pid <n>` |
 | `process` | `exited` | `outcome` is `success` on code 0, `failed` on another code, `killed` on a signal |
 | `process` | `restarting` | `detail` is the wait and the restart count |
@@ -109,7 +115,7 @@ The activity log is the daemon's history: every cron outcome, background-process
 | `daemon` | `cron-retired` | `reconcileSeeds` renamed a merged cron to `.disabled` |
 | `doctor` | `repair` | The doctor applied one repair. `outcome` is `success` or `failed`; `detail` is the finding id, what the repair did, the backup commit for a destructive one, and the first warning of a failed one, joined with ` // ` |
 
-Read it with `bismuth daemon logs --vault <vault>` (flags `--limit`, `--kind`, `--name`, `--since`), or `GET /daemon/logs`. Files older than 30 days are deleted when a vault's brain starts, unless the vault sets [`daemon.keepLogs`](#keep-every-log-with-daemonkeeplogs). The daemon only appends, so a crash costs at most a truncated last line, and a full disk never fails a cron. A log row's `[x]` or `[ delete ]` on the daemon page removes one entry by rewriting its day file; the rewrite starts over when the daemon appended meanwhile, so no new line is lost.
+Read it with `bismuth daemon logs --vault <vault>` (flags `--limit`, `--kind`, `--name`, `--since`), or `GET /daemon/logs`. Files older than 30 days, and the run records beside them, are deleted when a vault's brain starts, unless the vault sets [`daemon.keepLogs`](#keep-every-log-with-daemonkeeplogs). The daemon only appends, so a crash costs at most a truncated last line, and a full disk never fails a cron. A log row's `[x]` or `[ delete ]` on the daemon page removes one entry by rewriting its day file; the rewrite starts over when the daemon appended meanwhile, so no new line is lost.
 
 ## Keep every log with `daemon.keepLogs`
 
@@ -122,7 +128,7 @@ daemon:
 
 With it on, two things change:
 
-- The activity log is never pruned: every `logs/activity-YYYY-MM-DD.jsonl` stays.
+- The activity log is never pruned: every `logs/activity-YYYY-MM-DD.jsonl` and every run record in `logs/runs/` stays.
 - After every turn of a daemon session on the Claude backend, the session's transcript (each prompt, tool call, tool result and reply) is copied to `logs/sessions/<session id>.jsonl`, and its subagents' transcripts to `logs/sessions/<session id>/`. Claude Code deletes its own copies under `~/.claude/projects` after its cleanup period, 30 days by default; the vault's copy is never deleted. A timed-out or failed run is copied too.
 
 A session's id appears in `session-ids`, so a run in the activity log can be matched to its transcript by time. The Codex backend keeps its sessions under `.daemon/codex/`, which the daemon never prunes. Turning the setting off stops new copies and lets the next brain start prune activity older than 30 days; copies already in `logs/sessions/` stay until deleted by hand. Backups skip `logs/`, so transcripts never enter a vault snapshot.

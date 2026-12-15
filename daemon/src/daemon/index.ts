@@ -37,7 +37,8 @@ import {
     waitForDaemon,
 } from '../lib/platform.ts'
 import { augmentPath } from '../lib/childEnv.ts'
-import { logActivity, retainActivityLogs } from '../lib/activityLog'
+import { closeInterruptedRuns, logActivity, retainActivityLogs } from '../lib/activityLog'
+import { clearRecordings } from '../../../core/src/daemonRuns/userWrites.ts'
 import { safeTick } from '../lib/safeTick'
 import { appRemovalWatcher } from '../lib/appRemoval'
 import {
@@ -75,6 +76,9 @@ const activeVaults = new Set<string>()
 let reconcileInterval: ReturnType<typeof setInterval> | null = null
 
 /** A daemon lifecycle line. stampConsole (called first in main) adds the time. */
+/** When this daemon process started: a run logged before it belongs to a previous process. */
+const bootStartedAt = Date.now()
+
 function log(message: string): void {
     console.log(message)
 }
@@ -164,11 +168,28 @@ async function startVault(
 ): Promise<void> {
     await ensureVaultDirs(ctx)
 
+    // A recording marker left by a daemon that died would keep the app noting its saves. At boot no
+    // run of this process is recording yet, so they all go, before any interrupted cron is re-fired.
+    if (opts.boot) {
+        try {
+            clearRecordings(ctx.root)
+        } catch (err) {
+            log(`Could not clear run recordings for ${ctx.name}: ${err}`)
+        }
+    }
+
     // Retention runs here rather than on a ticker — brain-start is the one moment the daemon is
     // guaranteed to touch this vault, and a day-granular window does not need finer timing. Same
     // opportunistic shape as the daemon inbox's own GC. `daemon.keepLogs` keeps every day file.
     const pruned = await retainActivityLogs(ctx)
     if (pruned > 0) log(`Pruned ${pruned} expired activity log(s) for ${ctx.name}`)
+
+    // Runs the previous daemon died in get a closing row (with their run and files), before an
+    // interrupted cron is re-fired below. Boot only: a run started since is this process's own.
+    if (opts.boot) {
+        const closed = await closeInterruptedRuns(ctx, bootStartedAt)
+        if (closed > 0) log(`Closed ${closed} interrupted run(s) for ${ctx.name}`)
+    }
 
     // Deliberately no `detail: ctx.root`: this log lives INSIDE that vault and every reader
     // already scopes its query to one vault, so the absolute path adds nothing — while

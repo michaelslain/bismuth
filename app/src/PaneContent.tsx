@@ -27,6 +27,7 @@ const DaemonPageHost = lazy(() => import('./daemon/DaemonPageHost'))
 const FeedbackPageHost = lazy(() => import('./feedback/FeedbackPageHost'))
 // The mods page (app/src/mods/). Lazy, like the daemon page.
 const ModsPageHost = lazy(() => import('./mods/ModsPageHost'))
+const TemplatesPageHost = lazy(() => import('./templates/TemplatesPageHost'))
 // The chat tab. Lazy: it pulls in the shared markdown renderer (marked + KaTeX). Rendered INLINE —
 // unmounting it on a tab/pane switch is harmless, because the chat's session (WS, transcript,
 // draft, streaming turn) lives in the registry App retains (chat/chatSessions.ts), not in the view.
@@ -51,6 +52,7 @@ import {
     DAEMON_TAB,
     FEEDBACK_TAB,
     MODS_TAB,
+    TEMPLATES_TAB,
     MOD_PAGE_PREFIX,
     isSentinel,
 } from './tabIds'
@@ -139,6 +141,11 @@ export function PaneContent(props: {
             <Match when={props.path === MODS_TAB}>
                 <PaneSuspense>
                     <ModsPageHost onOpen={props.onOpen} />
+                </PaneSuspense>
+            </Match>
+            <Match when={props.path === TEMPLATES_TAB}>
+                <PaneSuspense>
+                    <TemplatesPageHost />
                 </PaneSuspense>
             </Match>
             {/* A mod page. A restored tab whose mod is off finds no page: ModPage draws the off line. */}

@@ -5,6 +5,7 @@
    below it; the detail starts at the `who` column so it reads as belonging to that event. */
 .entry {
     --log-time-w: 4.5em;
+    container-type: inline-size;
     font-size: var(--fs-micro);
     color: var(--text-muted);
 }
@@ -60,6 +61,19 @@
 .note-wrap {
     white-space: normal;
     overflow-wrap: anywhere;
+}
+/* `4 files`, only on a finished run that changed some: right-aligned in a column of its own just
+   before the duration, so rows without one move nothing (the note takes the slack either way). */
+.files {
+    flex-shrink: 0;
+    text-align: right;
+    color: var(--text-muted);
+}
+/* A narrow pane gives the note the room: the opened row's headline still counts the files. */
+@container (max-width: 30rem) {
+    .files {
+        display: none;
+    }
 }
 .duration {
     flex-shrink: 0;

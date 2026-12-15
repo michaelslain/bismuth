@@ -152,7 +152,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 |---|---|---|---|
 | `app windows` | `[--api <url>]` | Lists open windows: id, label, active tab, tab count. | yes |
 | `app tabs` | `[--window <id>]` | Lists the open tabs and panes in a window. A pane showing a PDF or image carries `preview`: `page`, `pageCount`, `zoom` (1 is fit width) and `mode`. | yes |
-| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
+| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon`, `::templates`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
 | `app close` | `<tabId> [--window <id>]` | Closes a tab. | yes |
 | `app focus` | `<tabId> [--window <id>]` | Activates a tab. | yes |
 | `app rename` | `<tabId> <name> [--window <id>]` | Sets a custom tab label. | yes |
@@ -339,10 +339,13 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 | `daemon stop` | none | Unloads the service (`launchctl unload`, or `systemctl stop` plus `disable`). It does not restart on its own. Exits `1` on failure. | no |
 | `daemon restart` | none | Restarts the service in place without rewriting its config. Exits `1` unless a new daemon process comes up. | no |
 | `daemon graph` | `--vault <dir>` | Prints the vault's daemon graph (daemon hub, crons, processes). | no |
-| `daemon logs` | `--vault <dir> [--limit n] [--kind cron\|process\|daemon\|session\|doctor] [--name <name>] [--since <iso>]` | Prints the activity log, newest first. | no |
+| `daemon logs` | `--vault <dir> [--limit n] [--kind cron\|process\|daemon\|session\|doctor\|page\|button] [--name <name>] [--since <iso>]` | Prints the activity log, newest first. | no |
 | `daemon errored` | `--reason "<what went wrong>" [--session <id>] [--vault <dir>]` | Marks an agent session as errored for a later debugging review. The session id defaults to `CLAUDE_CODE_SESSION_ID`. | no |
 | `daemon errored list` | `[--since <iso>] [--vault <dir>]` | Prints the vault's errored-session marks, oldest first. | no |
-| `daemon cron create` | `<name...> --vault <dir>` | Creates a cron from a template, disabled. | no |
+| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. An agent channel never gets a file the vault hides from it, and gets no diff text in a vault that hides notes ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon undo` | `<run> --vault <dir> [--redo]` | Puts back the run's files, or with `--redo` brings its changes back. Prints `{changed, already, left}`; exits `1` when a file was left. An agent channel is refused in a vault that hides notes, and for a run that changed settings, a service or another protected file ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon cron templates` | none | Lists the ready-made crons: `id`, `name`, `when`, `does`, `uses`. | no |
+| `daemon cron create` | `<name...> --vault <dir>` or `--template <id> --vault <dir>` | Creates a cron from a template, disabled; with `--template` adds a ready-made cron, switched on. A name with `--template`, or an unknown id, fails listing the ids. | no |
 | `daemon cron delete` | `<name...> --vault <dir>` | Deletes a cron definition. | no |
 | `daemon cron toggle` | `<name> --vault <dir> [--off]` | Sets the cron's `enabled` frontmatter. | no |
 | `daemon cron run` | `<name> --vault <dir>` | Asks the daemon to run the cron now. | no |
@@ -359,7 +362,7 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 
 `daemon email` manages the mail account of the [inbox by email](../daemon/email.md) bridge.
 
-`daemon stop` and `daemon restart` call the daemon's service control directly, so they need no server. An agent may run the whole `daemon` group.
+`daemon stop` and `daemon restart` call the daemon's service control directly, so they need no server. An agent may run the whole `daemon` group; `changes` and `undo` then answer by the vault's [visibility rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed).
 
 ## docs
 

@@ -26,6 +26,8 @@ import { sendCodexMessage } from './codexSession.ts'
 import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { startAwakeTimeout } from './awakeTimeout.ts'
+import { recorderHooks } from './runHooks.ts'
+import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
 // The compiled daemon binary doesn't bundle the Agent SDK's native CLI, and runs under launchd with
 // a minimal PATH, so the SDK can't find `claude` on its own — resolve the user's real binary once
@@ -189,6 +191,9 @@ export interface SendOptions {
     newSession?: boolean
     /** Named effort tier (fast, balanced, deep) resolved per backend by tier.ts. */
     tier?: string
+    /** Records what this run changes: the Claude path hooks every tool call (runHooks.ts), the Codex
+     *  path reads its tool items. Absent for a session that is not a run (a reply classifier). */
+    recorder?: RunRecorder
 }
 
 /** The bundled Bismuth tools available to a daemon session (undefined when the GUI app never
@@ -287,6 +292,10 @@ export function buildQueryOptions(
     if (existingSessionId && !opts?.newSession) {
         options.resume = existingSessionId
     }
+
+    // The run recorder's snapshots around every tool call that can write. Subagents of this
+    // session fire the same hooks.
+    if (opts?.recorder) options.hooks = recorderHooks(opts.recorder)
 
     // Ambient inheritance is OPT-IN (settings.daemon.inheritUserMcp, default false = the previous
     // behavior). `['user']` admits this machine's own MCP servers (~/.claude.json) and plugins
@@ -412,7 +421,7 @@ export async function sendMessage(
     // degraded to "claude" here regardless of what was asked for.
     const { backend, refusal } = resolveDaemonBackend(
         ctx.backend,
-        denyEntries.length,
+        denyEntries.filter(e => e.kind !== 'runs').length,
     )
     if (refusal) console.error(`[session:${ctx.name}] ${refusal}`)
 

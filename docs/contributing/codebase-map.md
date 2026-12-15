@@ -145,7 +145,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Tasks | `tasks.ts`, `taskParse.ts`, `taskFields.ts`, `taskCreate.ts`, `taskEdit.ts`, `taskReorder.ts`, `taskMigrate.ts`, `taskMigrateRun.ts`, `taskLegacy.ts` |
 | Calendar | `calendar.ts`, `dates.ts`, and `gcal/` |
 | AI visibility | `visibility.ts`, `folderVisibility.ts` (the folder rules read from settings), `visibilityFilter.ts` (the one shared filter), `visibilityCliGate.ts`, `ownership.ts` |
-| Daemon read window | `daemon.ts`, `daemonGraph.ts`, `daemonState.ts`, `daemonViz.ts`, `daemonInstall.ts`, `daemonActivity.ts`, `daemonPages.ts`, `serviceUnit.ts` |
+| Daemon read window | `daemon.ts`, `daemonGraph.ts`, `daemonState.ts`, `daemonViz.ts`, `daemonInstall.ts`, `daemonActivity.ts`, `daemonPages.ts`, `cronTemplates.ts`, `serviceUnit.ts`, and `daemonRuns/` (what each run changed: recording, put back, redo) |
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
 | Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
@@ -217,6 +217,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `mods/` | The mod runtime: one Web Worker per mod with a watchdog, the permission-gated host API, the frame that draws a mod's pages and widgets, and the mods page | `modRuntime.ts` |
 | `quickAsk/` | The `Mod+K` popover: the chat in a popover beside the caret or at the pane top, one resumable conversation per note, with apply | `QuickAskHost.tsx` |
 | `daemon/` | The daemon page, its docked chat, inbox, crons and processes | `DaemonPageHost.tsx` |
+| `templates/` | The templates page: its tabs, and the browser each tab lists its templates in | `TemplatesPageHost.tsx` |
 | `feedback/` | The feedback page: the draft form and the daemon interview | `FeedbackPageHost.tsx` |
 | `voice/` | [Dictation](../editor/dictation.md): the microphone capture, the phrase cutter and the session | `dictation.ts` |
 | `preview/` | Image, PDF and code previews, annotation stores, outline and bookmarks | `previewKind.ts` |

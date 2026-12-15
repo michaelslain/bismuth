@@ -14,6 +14,7 @@ import {
     transcribeJobSettled,
     transcribeJobState,
 } from '../src/transcribeJob'
+import { recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
 import { readTranscript } from '../src/transcript'
 import { runTool } from '../src/marker'
 import { makeVault } from './helpers'
@@ -77,6 +78,28 @@ describe('progress', () => {
         )
         expect(s.etaMs).toBeUndefined()
         expect((await stored(root, 'a.pdf')).map(p => p.text)).toEqual([1, 2, 3, 4, 5].map(n => `${PROSE} ${n}`))
+    })
+
+    test('the whole job is noted as the app writing the companion, also for a run that records later', async () => {
+        const root = makeVault({})
+        await pdf(root, 'a.pdf', 2)
+        const now = () => [...userWritesBetween(root, Date.now(), Date.now())]
+        const during: string[][] = []
+        setTranscribeEngines({
+            onDevice: async (_abs, _kind, pages) => {
+                const n = pages![0]
+                if (n === 1) recordingStarted(root, 'r1')
+                await new Promise(r => setTimeout(r, 600))
+                during.push(now())
+                return [{ page: n, text: PROSE, confidence: 0.9 }]
+            },
+        })
+        startTranscribeJob(root, { file: 'a.pdf', engine: 'auto', math: 'fast' }, { settings })
+        await transcribeJobSettled('a.pdf')
+        expect(during).toEqual([['a.pdf.md'], ['a.pdf.md']])
+        await new Promise(r => setTimeout(r, 10))
+        expect(now()).toEqual([])
+        recordingEnded(root, 'r1')
     })
 
     test('a low-confidence page read by ai shows reading, then done by ai, before the next page starts', async () => {

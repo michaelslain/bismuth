@@ -1,3 +1,4 @@
+import { endChatToolWrites } from './chat/chatToolWrites'
 import { randomUUID } from 'node:crypto'
 import {
     getSessionMessages,
@@ -14,6 +15,7 @@ import {
 import { eraseClaudeSession } from './chatProviders/privateErase'
 import {
     buildDenyPaths,
+    isNoteEntry,
     noSandboxRefusalMessage,
     osSandboxAvailable,
     type DenyEntry,
@@ -426,7 +428,7 @@ async function createSession(
             code: 'visibility-refused',
             binary: 'claude',
             message: noSandboxRefusalMessage(
-                denyEntries.filter(e => e.kind !== 'chat').length,
+                denyEntries.filter(isNoteEntry).length,
                 denyEntries.filter(e => e.kind === 'chat' && e.abs.endsWith('.jsonl')).length,
             ),
         })
@@ -1236,6 +1238,7 @@ export function closeChat(chatId: string): void {
     captureToMemory(s)
     if (s.closeTimer) clearTimeout(s.closeTimer)
     sessions.delete(chatId)
+    endChatToolWrites(s)
     // Reject every pending permission as a deny so canUseTool promises don't dangle.
     denyAllPending(s)
     // Close the input queue first so the multi-turn stream ends gracefully, then tear the query down.

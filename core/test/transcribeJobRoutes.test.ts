@@ -9,6 +9,7 @@ import { createLocalBackend } from '../src/localBackend'
 import { setTranscribeEngines } from '../src/transcribe'
 import { resetTranscribeJobs, transcribeJobSettled } from '../src/transcribeJob'
 import { readRunRecords } from '../src/runRegistry'
+import { recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
 import { makeVault, tempDir } from './helpers'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
 
@@ -122,4 +123,41 @@ test('the in-process backend answers the posts 503 and the get null', async () =
             code: 'VISION_UNAVAILABLE',
             statusCode: 503,
         })
+})
+
+test('only a job the app asked for, or joined, is noted as the person writing the transcript', async () => {
+    let release = () => {}
+    const reading: (() => void)[] = []
+    setTranscribeEngines({
+        onDevice: async (_a, _k, p) => {
+            reading.shift()?.()
+            await new Promise<void>(r => (release = r))
+            return [{ page: p![0], text: 't', confidence: 0.9 }]
+        },
+    })
+    await withServer({}, async (api, vault) => {
+        recordingStarted(vault, 'r1')
+        const noted = () => userWritesBetween(vault, Date.now(), Date.now()).has('p.pdf.md')
+        const start = async (restricted: boolean) => {
+            const begun = new Promise<void>(r => reading.push(r))
+            const res = await api.post('/transcribe/job', { file: 'p.pdf', engine: 'on-device', pages: [1] }, restricted)
+            expect(res.status).toBe(200)
+            await begun
+        }
+        try {
+            await start(true)
+            expect(noted()).toBe(false)
+            expect((await api.post('/transcribe/job', { file: 'p.pdf' })).status).toBe(200) // the app joins
+            for (let i = 0; i < 100 && !noted(); i++) await Bun.sleep(20)
+            expect(noted()).toBe(true)
+            release()
+            await transcribeJobSettled('p.pdf')
+            await start(false)
+            expect(noted()).toBe(true)
+            release()
+            await transcribeJobSettled('p.pdf')
+        } finally {
+            recordingEnded(vault, 'r1')
+        }
+    })
 })

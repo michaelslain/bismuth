@@ -61,6 +61,7 @@ import { hybridSearchRoute } from '../hybridSearch'
 import { docsSearchRoute } from '../docsHybrid'
 import { listFsPaths } from '../fsPaths'
 import { replaceInVault } from '../replace'
+import { beginLongUserWrite } from '../daemonRuns/userWrites'
 import { spawnVaultBackend } from '../openFolder'
 import {
     ok,
@@ -89,6 +90,10 @@ export default function vaultRoutes(
         unmarkSelfWritten,
         cfg,
     } = ctx
+    /** The app is writing `paths` outside mutatingHandler: note it for a daemon run that is
+     *  recording, owner channel only. Call the result once the write is over. */
+    const userWrite = (req: Request, paths: string[]): (() => void) | undefined =>
+        requestChannel(req) === 'owner' ? beginLongUserWrite(cfg.vault, paths) : undefined
     /** The epub's bytes through the file layer (traversal-guarded), or null when the file is missing. */
     const readEpubBytes = async (path: string): Promise<Uint8Array | null> => {
         try {
@@ -286,12 +291,15 @@ export default function vaultRoutes(
                 // the write actually resolves. Without this every save produced TWO SSE events —
                 // this handler's own invalidate() below, then the OS watcher noticing its own echo
                 // a beat later and scheduling a second, identical one.
+                const endUserWrite = userWrite(req, [path])
                 markSelfWritten([path])
                 try {
                     await writeNote(cfg.vault, path, contents)
                 } catch (e) {
                     unmarkSelfWritten([path])
                     throw e
+                } finally {
+                    endUserWrite?.()
                 }
             })
             if (refused) return refused
@@ -449,7 +457,12 @@ export default function vaultRoutes(
             if (bytes.byteLength > MAX_ASSET_BYTES)
                 return error('attachment too large', 413)
             const finalRel = uniqueAssetPath(cfg.vault, target)
-            await writeBinary(cfg.vault, finalRel, bytes)
+            const endUserWrite = userWrite(req, [finalRel])
+            try {
+                await writeBinary(cfg.vault, finalRel, bytes)
+            } finally {
+                endUserWrite?.()
+            }
             return ok({ path: finalRel })
         },
 
@@ -482,7 +495,12 @@ export default function vaultRoutes(
                     ? `${dot >= 0 ? target.slice(0, dot) : target}.${wantExt}`
                     : target
             const finalRel = uniqueAssetPath(cfg.vault, desiredPath)
-            await writeBinary(cfg.vault, finalRel, bytes)
+            const endUserWrite = userWrite(req, [finalRel])
+            try {
+                await writeBinary(cfg.vault, finalRel, bytes)
+            } finally {
+                endUserWrite?.()
+            }
             return ok({ path: finalRel })
         }),
 
@@ -561,11 +579,16 @@ export default function vaultRoutes(
             ) {
                 templateRaw = await readNote(cfg.vault, config.template)
             }
-            await writeNote(
-                cfg.vault,
-                path,
-                dailyNoteContent(config, now, templateRaw),
-            )
+            const endUserWrite = userWrite(req, [path])
+            try {
+                await writeNote(
+                    cfg.vault,
+                    path,
+                    dailyNoteContent(config, now, templateRaw),
+                )
+            } finally {
+                endUserWrite?.()
+            }
             await invalidate(path)
             return ok({ path, created: true })
         },

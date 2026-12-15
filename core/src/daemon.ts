@@ -38,6 +38,7 @@ import { isDaemonAlive, readFrontmatter, readJsonObj } from './daemonState'
 import { isTempPath } from './tempPath'
 import { isDevVaultRoot } from './devVaultRoot'
 import { writeFileAtomicSync } from './atomicWrite'
+import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
@@ -1018,6 +1019,30 @@ export function createCron(name: string, home: string): { file: string } {
         `schedule: 0 9 * * *`,
         `enabled: false`,
     ])
+}
+
+/** Create `<home>/crons/<id>.md` from the ready-made cron `id` (`cronTemplates.ts`), switched on.
+ *  An unknown `id` → `AppError("ENOENT", …, 404)`; a cron that already has that file or that
+ *  display name → `AppError("EEXIST", …, 409)`. The write is `wx` for the same reason as
+ *  `createDaemonFile`: the OS decides whether the file existed, with no window in between. */
+export function createCronFromTemplate(
+    id: string,
+    home: string,
+): { file: string; name: string } {
+    const t = CRON_TEMPLATES.find(c => c.id === id)
+    if (!t) throw new AppError('ENOENT', `No cron template "${id}"`, 404)
+    const dir = join(home, 'crons')
+    mkdirSync(dir, { recursive: true })
+    if (resolveDaemonFile(dir, t.name) || resolveDaemonFile(dir, t.id))
+        throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
+    try {
+        writeFileSync(join(dir, `${t.id}.md`), cronFileText(t, new Date()), { flag: 'wx' })
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST')
+            throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
+        throw err
+    }
+    return { file: t.id, name: t.name }
 }
 
 /** Create `<home>/processes/<slug>.md` from a template: `name`, a placeholder `command`,

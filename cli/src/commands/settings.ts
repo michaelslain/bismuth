@@ -111,15 +111,17 @@ export const commands: CommandMap = {
                 return
             }
             const isOwner = !cliIsAgentHand()
+            // the folder of run records is denied beside the notes, and is not one of them
+            const entries = plan.entries.filter(e => e.kind !== 'runs')
             out(
                 isOwner
                     ? {
                           channel,
                           determined: true,
-                          count: plan.entries.length,
-                          entries: plan.entries.map(e => e.rel),
+                          count: entries.length,
+                          entries: entries.map(e => e.rel),
                       }
-                    : { channel, determined: true, count: plan.entries.length },
+                    : { channel, determined: true, count: entries.length },
                 args,
             )
         },

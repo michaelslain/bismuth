@@ -123,6 +123,7 @@ import {
     TERMINAL_PREFIX,
     GRAPH_TAB,
     DAEMON_TAB,
+    TEMPLATES_TAB,
     isChatSurface,
     DAEMON_CHAT_ID,
     FEEDBACK_TAB,
@@ -1440,6 +1441,7 @@ export default function App() {
     const openDaemon = () => openTool(DAEMON_TAB)
     const openFeedback = () => openTool(FEEDBACK_TAB)
     const openMods = () => openTool(MODS_TAB)
+    const openTemplates = () => openTool(TEMPLATES_TAB)
     const runModCommand = (id: string) => {
         const target = modCommandTarget(modContributions().pages, id)
         if ('open' in target) openTool(target.open)
@@ -1575,6 +1577,7 @@ export default function App() {
                 openDaemon,
                 openFeedback,
                 openMods,
+                openTemplates,
                 runModCommand,
                 setMode,
                 toggleGraphLocal,

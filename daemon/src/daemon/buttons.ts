@@ -7,6 +7,7 @@
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { sendMessage, composeBackendRefusalNote } from './session'
+import { trackedSession, type RunStarter } from './runHooks'
 import { isOwner } from '../lib/owner'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import type { VaultContext } from '../lib/config.ts'
@@ -30,6 +31,7 @@ export interface ButtonState {
 export type ButtonRuntimeDeps = {
     send?: typeof sendMessage
     owner?: () => Promise<boolean>
+    startRecorder?: RunStarter
 }
 
 // Keyed by `${ctx.root}::${key}` so two vaults never collide and an overlapping poll never
@@ -93,11 +95,19 @@ export async function processButtonTriggers(
 
         void (async () => {
             try {
-                const response = await send(state.prompt!, ctx, {
-                    newSession: true,
-                    model: state.model,
-                    timeoutSecs: state.timeoutSecs,
-                })
+                // A press is a run: it logs started/finished and records the files it changed.
+                const response = await trackedSession(
+                    ctx,
+                    { kind: 'button', name: state.label ?? key },
+                    recorder =>
+                        send(state.prompt!, ctx, {
+                            newSession: true,
+                            model: state.model,
+                            timeoutSecs: state.timeoutSecs,
+                            recorder,
+                        }),
+                    deps.startRecorder,
+                )
                 await writeState(ctx, key, {
                     ...state,
                     status: 'done',

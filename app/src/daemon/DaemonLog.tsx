@@ -4,7 +4,8 @@
 // open across re-polls by logDetail.ts's `eventKey`); from there the row acts on the log file the
 // event lives in: `[ open ]` it, `[ copy path ]`, or `[ delete ]` the entry. `limit` row-caps the
 // list behind a `+N more` line that opens the section; `variant="full"` shows every row grouped
-// under day labels (logDays.ts).
+// under day labels (logDays.ts). With a `runs` source an opened row of a recorded run shows what the
+// run changed, and its put back (DaemonLogRow, RunChanges).
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
 import DaemonSection from './DaemonSection'
@@ -13,6 +14,7 @@ import DaemonLogRow from './DaemonLogRow'
 import Text from '../ui/Text'
 import { groupByDay } from './logDays'
 import { eventKey, logPath } from './logDetail'
+import { runIsLive, type RunSource } from './runChangesText'
 import type { RowLimit } from './daemonRowBudget'
 import styles from './DaemonLog.module.css'
 
@@ -30,6 +32,9 @@ export type DaemonLogProps = {
     onCopyPath?: (path: string) => void
     /** Removes one event from its log file. Omitted → no `[ delete ]`. */
     onDelete?: (e: ActivityEvent) => Promise<void>
+    /** Where an opened row's run (its recorded changes) is read from and put back through. Omitted
+     *  → no changes block. The same `onOpen` opens a changed file. */
+    runs?: RunSource
     class?: string
 }
 
@@ -69,6 +74,9 @@ function DaemonLog(props: DaemonLogProps) {
                 onDelete={
                     path && props.onDelete ? () => props.onDelete!(e) : undefined
                 }
+                runs={props.runs}
+                live={runIsLive(props.events, e)}
+                onOpenFile={props.onOpen}
             />
         )
     }

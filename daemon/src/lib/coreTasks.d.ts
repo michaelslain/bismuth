@@ -3,7 +3,7 @@ export interface CoreDenyEntry {
     rel: string
     abs: string
     aliases?: string[]
-    kind?: 'chat'
+    kind?: 'chat' | 'runs'
 }
 
 /** Mirrors dueTasks in core/src/dueTasks.ts: open tasks due before `before`, earliest first. */

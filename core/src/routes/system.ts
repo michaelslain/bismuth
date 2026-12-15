@@ -11,6 +11,7 @@ import { submitFeedback } from '../feedback'
 import { feedbackErrors, parseAppErrorReport, recordAppError } from '../appErrors'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { ownerWrite } from './ownerWrite'
 
 const enc = new TextEncoder()
 
@@ -94,7 +95,8 @@ export default function systemRoutes(
         'POST /doctor/fix': ownerOnly(ctx, async req => {
             const opts = doctorFixOptions(await req.json().catch(() => ({})))
             if (!opts) return error('only must be an array of strings', 400)
-            return ok(await doctorApply(cfg.vault, opts))
+            // a repair can rewrite or delete any vault file: noted as the person's, whatever it is
+            return ok(await ownerWrite(cfg.vault, [], () => doctorApply(cfg.vault, opts)))
         }),
 
         // Self-update (core/src/selfUpdate.ts). Auto-detects when the source build is

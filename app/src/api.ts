@@ -154,6 +154,7 @@ import type { TranscribeJobRequest, TranscribeJobState } from '../../core/src/tr
 import type { DaemonSnapshot } from '../../core/src/daemonGraph'
 import type { ActivityEvent } from '../../core/src/daemonActivity'
 import type { DaemonPage, ResolveResult } from '../../core/src/daemonPages'
+import type { RunView, UndoResult } from '../../core/src/daemonRuns/types'
 import type { ButtonState, PressRequest, PressResult } from '../../core/src/buttons/buttonTypes'
 import type { MigrationReport } from '../../core/src/taskMigrateRun'
 import type { TaskPatch } from '../../core/src/taskEdit'
@@ -624,6 +625,18 @@ export const api = {
         }).then(r => r.line),
     restoreDaemonLogEntry: (file: string, line: string) =>
         post('/daemon/logs/restore', { file, line }).then(() => {}),
+    // One daemon run's changes as the log shows them. An unknown run rejects with the text
+    // `no such run` (404). Owner-only.
+    daemonRun: (id: string) =>
+        getJson<RunView>(`/daemon/run?id=${encodeURIComponent(id)}`),
+    // Put back what a run changed / bring it back. Files edited since are left, named in `left`.
+    undoDaemonRun: (id: string) =>
+        postJson<UndoResult>('/daemon/run/undo', { id }),
+    redoDaemonRun: (id: string) =>
+        postJson<UndoResult>('/daemon/run/redo', { id }),
+    // Add a built-in cron template, switched on. Resolves the new cron's file and name.
+    addCronTemplate: (id: string) =>
+        postJson<{ file: string; name: string }>('/daemon/cron/template', { id }),
     graphViews: () =>
         getJson<{ second: ViewLayout; third: ViewLayout }>('/graph/views'),
     tree: () => getJson<TreeEntry[]>('/tree'),

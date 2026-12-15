@@ -1,0 +1,27 @@
+/* TemplateKinds.module.css: TemplateKinds.tsx is the ONLY importer. States are colour and weight,
+   nothing drawn (DESIGN.md), as in TemplateIndex. */
+.kinds {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    padding: var(--sp-6) 0;
+    border-right: var(--rule-soft);
+}
+.kind {
+    padding: var(--sp-1) var(--sp-6) var(--sp-1) var(--sp-5);
+}
+.kind:not([aria-pressed='true']):hover .name,
+.kind:not([aria-pressed='true']):focus-visible .name {
+    color: var(--fg);
+}
+@container (max-width: 560px) {
+    .kinds {
+        flex-direction: row;
+        gap: var(--sp-5);
+        padding: var(--sp-4) var(--sp-5) 0;
+        border-right: 0;
+    }
+    .kind {
+        padding: var(--sp-1) 0;
+    }
+}

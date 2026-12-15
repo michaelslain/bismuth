@@ -175,6 +175,10 @@ const ALLOWED_FILES: AllowEntry[] = [
         reason: "the outline tree's own arrow/Enter navigation — identical spatial contract to FileTree.tsx",
     },
     {
+        file: 'templates/TemplateIndex.tsx',
+        reason: "ArrowUp/ArrowDown in the search move the pick through the names under it: list navigation, not a named command",
+    },
+    {
         file: 'ui/Modal.tsx',
         reason: 'the Tab/Shift+Tab focus trap — a WAI-ARIA dialog requirement, never a rebindable command (this file\'s dismiss already reads ui-dismiss)',
     },

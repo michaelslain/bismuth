@@ -1,0 +1,13 @@
+/* CronTemplates.module.css: CronTemplates.tsx is the ONLY importer. */
+.crons {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+.off {
+    padding: var(--sp-5) var(--sp-7) 0;
+}
+.browser {
+    flex: 1;
+}

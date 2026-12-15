@@ -1177,3 +1177,38 @@ test('the tick names a catch-up fire as catch-up and a matching minute as schedu
     expect(shouldFireOnTick(job, last, new Date(2026, 9, 25, 7, 0, 0))).toBe('schedule')
     expect(shouldFireOnTick(job, last, SAT_1308)).toBe(null)
 })
+
+// ── a cron added from a template waits for its first scheduled time ──────────
+
+async function addedJob(schedule: string, added: Date) {
+    cronFile('tpl', `name: tpl\nschedule: ${schedule}\nadded: ${added.toISOString()}`)
+    const [job] = await loadCronJobs(ctx)
+    return job!
+}
+
+test('a template cron added on a Wednesday does not fire before Sunday 18:00, fires then, and catches up after a sleep', async () => {
+    const job = await addedJob('0 18 * * 0', new Date(2026, 11, 16, 12, 0))
+    expect(shouldCatchUp(job, {}, new Date(2026, 11, 16, 12, 1).getTime())).toBe(false)
+    expect(shouldCatchUp(job, {}, new Date(2026, 11, 20, 17, 59).getTime())).toBe(false)
+    if (job.on === 'schedule') expect(shouldFire(job.cron, new Date(2026, 11, 20, 18, 0))).toBe(true)
+    // the machine slept through Sunday 18:00: overdue by Monday
+    expect(shouldCatchUp(job, {}, new Date(2026, 11, 21, 9, 0).getTime())).toBe(true)
+})
+
+test('a monthly template cron waits for the 1st and catches up after it', async () => {
+    const job = await addedJob('0 9 1 * *', new Date(2026, 11, 16, 12, 0))
+    expect(shouldCatchUp(job, {}, new Date(2026, 11, 31, 23, 0).getTime())).toBe(false)
+    expect(shouldCatchUp(job, {}, new Date(2027, 0, 1, 10, 0).getTime())).toBe(true)
+})
+
+test('an unreadable added value is absent, so a never-run cron is overdue as before', async () => {
+    cronFile('tpl', 'name: tpl\nschedule: 0 18 * * 0\nadded: soon')
+    const [job] = await loadCronJobs(ctx)
+    expect(shouldCatchUp(job!, {}, new Date(2026, 11, 16, 12, 1).getTime())).toBe(true)
+})
+
+test('a last run still decides catch-up when the cron carries added', async () => {
+    const job = await addedJob('0 18 * * 0', new Date(2026, 11, 1, 12, 0))
+    const last = { tpl: { timestamp: new Date(2026, 11, 6, 18, 0).toISOString(), result: 'success' } } as never
+    expect(shouldCatchUp(job, last, new Date(2026, 11, 14, 10, 0).getTime())).toBe(true)
+})

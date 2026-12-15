@@ -85,6 +85,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `open-graph` | Open graph view | `Share2` |  |
 | `open-daemon` | Open daemon | `Bot` |  |
 | `open-mods` | Open mods | `Wrench` |  |
+| `open-templates` | Open templates | `Layers` |  |
 | `open-inbox` | Open daemon inbox | `Inbox` |  |
 | `give-feedback` | Give feedback… | `Megaphone` |  |
 | `search` | Search | `Search` |  |

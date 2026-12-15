@@ -1,0 +1,42 @@
+/* TemplateIndex.module.css: TemplateIndex.tsx is the ONLY importer. Names in columns, one column per
+   heading, folding to a single column in a narrow pane (TemplateBrowser is the size container). */
+.index {
+    padding: var(--sp-6) var(--sp-5);
+}
+.search {
+    max-width: 320px;
+    margin: 0 var(--sp-5) var(--sp-6);
+}
+.none,
+.heading {
+    padding: 0 var(--sp-5);
+}
+.groups {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 240px));
+    gap: var(--sp-6);
+}
+.group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.entry {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-4);
+    min-width: 0;
+    padding: var(--sp-1) var(--sp-5);
+}
+/* States are colour and weight, nothing drawn (DESIGN.md): a name is muted, lifts to full ink on
+   hover, and the picked one is accent and bold. */
+.entry:not([aria-pressed='true']):hover .name,
+.entry:not([aria-pressed='true']):focus-visible .name {
+    color: var(--fg);
+}
+@container (max-width: 560px) {
+    .groups {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

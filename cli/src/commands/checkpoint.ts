@@ -27,9 +27,14 @@ function repoDir(args: string[]): string {
     return d
 }
 
+/** A daemon run's pin (core/src/daemonRuns/store.ts) shares the namespace. It is not a checkpoint: a
+ *  diff against it lists the ids of old file contents, and advancing it drops them from the repo. */
+const RUN_PIN = /^run-[0-9a-z]{9}-[0-9a-z]+$/i
+
 function refName(args: string[], cmd: string): string {
     const ref = positionals(args)[0]
     if (!ref) fail(`usage: checkpoint ${cmd} <ref> --dir <path>`)
+    if (RUN_PIN.test(ref)) fail(`${ref} holds what a daemon run changed; see \`bismuth daemon changes\``)
     return ref
 }
 

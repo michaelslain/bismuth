@@ -24,14 +24,22 @@
  * down a cron. Every I/O path here swallows its error (and says so on the console, which is where
  * such a failure belonged in the first place).
  */
-import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { enqueueWrite } from './writeQueue'
+import { pruneRuns, readRun } from '../../../core/src/daemonRuns/store.ts'
 import { ACTIVITY_RETENTION_DAYS, type VaultContext } from './config'
 
 /** `doctor` is never written here: core appends it, one event per repair the doctor applies
  *  (core/src/daemonActivity.ts appendActivity). Listed so the vocabulary lives in one place. */
-export type ActivityKind = 'cron' | 'process' | 'daemon' | 'session' | 'doctor'
+export type ActivityKind =
+    | 'cron'
+    | 'process'
+    | 'daemon'
+    | 'session'
+    | 'doctor'
+    | 'page'
+    | 'button'
 
 /** Mirrors LastFiredEntry['result'] (daemon/src/daemon/cron.ts) so the log and `.last-fired.json`
  *  never disagree about vocabulary. */
@@ -60,6 +68,10 @@ export interface ActivityEvent {
     detail?: string
     /** The run's own closing report line (a cron's last non-empty output line), on `finished`. */
     summary?: string
+    /** The run this event starts or ends: its record is `.daemon/logs/runs/<run>.json`. */
+    run?: string
+    /** How many files that run changed, on `finished`, when it changed any. */
+    files?: number
 }
 
 const PREFIX = 'activity-'
@@ -156,13 +168,21 @@ export async function logActivity(
     }
 }
 
-/** Brain-start retention for one vault: prune expired day files, or keep every one when the vault
- *  sets `daemon.keepLogs`. Returns how many were removed. Never throws. */
+/** Brain-start retention for one vault: prune expired day files and, with them, the records and
+ *  pinned file versions of runs older than the same window, or keep every one when the vault sets
+ *  `daemon.keepLogs`. Returns how many day files were removed. Never throws. */
 export async function retainActivityLogs(
     ctx: VaultContext,
     now: Date = new Date(),
 ): Promise<number> {
     if (ctx.keepLogs) return 0
+    if (ctx.root) {
+        try {
+            await pruneRuns(ctx.root, ACTIVITY_RETENTION_DAYS)
+        } catch (err) {
+            console.error(`[activity] failed to prune runs for ${ctx.root}:`, err)
+        }
+    }
     return pruneActivityLogs(ctx.logsDir, ACTIVITY_RETENTION_DAYS, now)
 }
 
@@ -191,4 +211,77 @@ export async function pruneActivityLogs(
         }
     }
     return removed
+}
+
+/** The runs the activity log opens (`started`) and later closes (`finished`). */
+const RUN_KINDS = new Set(['cron', 'page', 'button'])
+
+/**
+ * Close the runs the previous daemon died in. A run's `started` with no `finished` after it is one
+ * whose process ended mid-run; it is given one closing row (`finished`, `killed`) carrying its `run`
+ * and the `files` count read from the run's record on disk (none when there is no record or it
+ * changed nothing), so its changes can still be opened and put back. The record itself is left as
+ * it is: a run the daemon died in has no `endedAt`.
+ *
+ * Only a `started` stamped before `before` (the moment this daemon booted) is closed, so a run
+ * started since is never touched, and a second call finds every row already closed and adds none.
+ * A `started` is closed by a `finished` of the same run, or, for a row with no `run`, by a later
+ * `finished` of the same kind and name. Returns how many rows were added. Never throws.
+ */
+export async function closeInterruptedRuns(
+    ctx: VaultContext,
+    before: number = Date.now(),
+): Promise<number> {
+    try {
+        let names: string[]
+        try {
+            names = (await readdir(ctx.logsDir)).filter(n => FILE_RE.test(n)).sort()
+        } catch {
+            return 0
+        }
+        const events: ActivityEvent[] = []
+        for (const name of names) {
+            try {
+                events.push(
+                    ...parseActivityLines(await readFile(join(ctx.logsDir, name), 'utf-8')),
+                )
+            } catch {
+                // an unreadable day file costs its own rows only
+            }
+        }
+        const closedRuns = new Set<string>()
+        const lastFinish = new Map<string, number>()
+        for (const e of events) {
+            if (!RUN_KINDS.has(e.kind) || e.event !== 'finished') continue
+            if (e.run) closedRuns.add(e.run)
+            const t = Date.parse(e.ts)
+            const key = `${e.kind}\0${e.name}`
+            if (!(t < (lastFinish.get(key) ?? -Infinity))) lastFinish.set(key, t)
+        }
+        let added = 0
+        for (const e of events) {
+            if (!RUN_KINDS.has(e.kind) || e.event !== 'started') continue
+            const t = Date.parse(e.ts)
+            if (!(t < before)) continue
+            if (e.run ? closedRuns.has(e.run) : (lastFinish.get(`${e.kind}\0${e.name}`) ?? -Infinity) >= t)
+                continue
+            let files = 0
+            if (e.run) files = (await readRun(ctx.daemonDir, e.run).catch(() => null))?.files.length ?? 0
+            await logActivity(ctx, {
+                kind: e.kind,
+                name: e.name,
+                event: 'finished',
+                outcome: 'killed',
+                detail: 'the daemon stopped before this run finished',
+                ...(e.run ? { run: e.run } : {}),
+                ...(files > 0 ? { files } : {}),
+            })
+            if (e.run) closedRuns.add(e.run)
+            added++
+        }
+        return added
+    } catch (err) {
+        console.error('[activity] failed to close interrupted runs:', err)
+        return 0
+    }
 }

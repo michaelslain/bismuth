@@ -52,7 +52,10 @@ import {
     serverVersion,
     type StartDeps,
 } from '../serverVersion'
-import { sampleDaemonSnapshot, sampleActivity } from './_daemonFixtures'
+import { sampleDaemonSnapshot, sampleActivity, sampleRuns, SAMPLE_LEFT, SAMPLE_REDO_LEFT } from './_daemonFixtures'
+import { CRON_TEMPLATES, cronFileText, type CronTemplate } from '../../../core/src/cronTemplates'
+import type { DaemonSnapshot } from '../../../core/src/daemonGraph'
+import type { RunView } from '../../../core/src/daemonRuns/types'
 import { EXAMPLE_THEMES_FEED } from './_themeFixtures'
 import { SAVED_ERRORS } from '../feedback/_feedbackFixtures'
 import type { FeedbackError, FeedbackPayload } from '../../../core/src/feedbackContract'
@@ -135,6 +138,8 @@ export interface FakeTransportSeed {
     daemonSnapshot?: unknown
     /** GET /daemon/logs — the daemon page's activity log. */
     daemonLogs?: unknown
+    /** GET /daemon/run — a run's changes by id; the undo/redo routes flip `undoneAt` on them. */
+    daemonRuns?: Record<string, RunView>
     /** GET /graph — Backlinks and anything deriving from the vault graph. */
     graph?: unknown
     /** GET /update/status — the update banner. */
@@ -264,6 +269,14 @@ function resolveTaskFilePath(ref: string, paths: Iterable<string>): string {
     return `${withoutExt}.md`
 }
 
+/** Puts the daemon page's live state (crons, runs) back to its seed, optionally posing a different
+ *  snapshot. A story that changes it calls this first, so it starts the same however many stories
+ *  ran before it in one session. */
+export function resetFakeDaemon(snapshot?: unknown): void {
+    lastDaemonReset(snapshot)
+}
+let lastDaemonReset: (snapshot?: unknown) => void = () => {}
+
 function splitPath(pathAndQuery: string): {
     pathname: string
     params: URLSearchParams
@@ -378,6 +391,34 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         visibility: resolveVisibility(s.ownVisibility, chatDefault),
     })
     const files = new Map<string, string>(Object.entries(seed.files ?? {}))
+    // The daemon page's live state: adding a template appends a cron, deleting one removes it, and
+    // a put back flips its run, so a story's buttons really change what the page shows.
+    let snapState: DaemonSnapshot | undefined
+    const liveSnapshot = (): DaemonSnapshot =>
+        (snapState ??= structuredClone(
+            (seed.daemonSnapshot ?? sampleDaemonSnapshot()) as DaemonSnapshot,
+        ))
+    const putTemplateCron = (t: CronTemplate): void => {
+        const snap = liveSnapshot()
+        if (snap.crons.some(c => c.file === t.id)) return
+        snap.crons.push({
+            name: t.name,
+            file: t.id,
+            schedule: t.frontmatter.schedule ?? '',
+            on: t.frontmatter.on === 'file-change' ? 'file-change' : 'schedule',
+            watch: t.frontmatter.watch ?? null,
+            enabled: true,
+            lastFired: null,
+            running: false,
+            startedAt: null,
+        })
+    }
+    const seedRuns = () => new Map<string, RunView>(Object.entries(structuredClone(seed.daemonRuns ?? sampleRuns())))
+    let runs = seedRuns()
+    lastDaemonReset = (snapshot?: unknown) => {
+        snapState = snapshot ? structuredClone(snapshot as DaemonSnapshot) : undefined
+        runs = seedRuns()
+    }
     const transcribed = new Set<string>()
     const binaries = new Map<string, Uint8Array>(
         Object.entries(seed.binaries ?? {}),
@@ -527,6 +568,15 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             }
             return new Response('ok')
         }
+        if (pathname === '/daemon/cron/delete') {
+            const { name } = body as { name: string }
+            const snap = liveSnapshot()
+            const i = snap.crons.findIndex(c => c.name === name)
+            if (i < 0) return new Response('no such cron', { status: 404 })
+            const [gone] = snap.crons.splice(i, 1)
+            files.delete(`.daemon/crons/${gone!.file}.md`)
+            return new Response('ok')
+        }
         if (pathname === '/rows') {
             const { spec } = body as { spec: SourceSpec }
             return new Response(JSON.stringify(resolveRows(spec)), {
@@ -670,8 +720,13 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             if (pathname === '/daemon/pages')
                 return (seed.daemonPages ?? []) as unknown as T
             if (pathname === '/daemon/snapshot')
-                return (seed.daemonSnapshot ??
-                    sampleDaemonSnapshot()) as unknown as T
+                return structuredClone(liveSnapshot()) as unknown as T
+            if (pathname === '/daemon/run') {
+                const run = runs.get(params.get('id') ?? '')
+                // The real transport throws the server's text for a 404.
+                if (!run) throw new Error('no such run')
+                return structuredClone(run) as unknown as T
+            }
             if (pathname === '/daemon/logs')
                 return (seed.daemonLogs ?? sampleActivity()) as unknown as T
             if (pathname === '/themes') return EXAMPLE_THEMES_FEED as unknown as T
@@ -753,6 +808,9 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 const isNew = !files.has(p)
                 files.set(p, contents)
                 if (isNew) noteCreated(p, contents)
+                // A removed template's undo writes its cron file back.
+                const t = CRON_TEMPLATES.find(x => p === `.daemon/crons/${x.id}.md`)
+                if (t) putTemplateCron(t)
                 return new Response('ok')
             }
             return new Response('ok')
@@ -774,6 +832,43 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                     m.state = 'on'
                 } else m.state = 'off'
                 return { ...m } as unknown as T
+            }
+            if (pathname === '/daemon/run/undo' || pathname === '/daemon/run/redo') {
+                const { id } = body as { id: string }
+                const run = runs.get(id)
+                if (!run) throw new Error('no such run')
+                const undo = pathname.endsWith('/undo')
+                if (!run.endedAt) throw new Error('this run is still going')
+                // The server's texts and rules: a redo that left files keeps the run put back, marked
+                // `partial` so it can be put back again, and a put back that left every file did nothing.
+                if (undo && run.undoneAt && !run.partial) throw new Error('this run is already put back')
+                if (!undo && !run.undoneAt) throw new Error('nothing to redo: this run is not put back')
+                const left = (undo ? SAMPLE_LEFT : SAMPLE_REDO_LEFT)[id as keyof typeof SAMPLE_LEFT] ?? []
+                const paths = run.files.map(f => f.path)
+                run.partial = undefined
+                run.left = undefined
+                if (undo) {
+                    if (left.length < paths.length) {
+                        run.undoneAt = new Date().toISOString()
+                        if (left.length > 0) run.left = [...left]
+                    }
+                } else if (left.length > 0) {
+                    run.partial = true
+                    run.left = [...left]
+                } else run.undoneAt = undefined
+                return {
+                    changed: paths.filter(p => !left.some(l => l.path === p)),
+                    already: [],
+                    left,
+                } as unknown as T
+            }
+            if (pathname === '/daemon/cron/template') {
+                const { id } = body as { id: string }
+                const t = CRON_TEMPLATES.find(x => x.id === id)
+                if (!t) throw new Error(`no cron template named ${id}`)
+                files.set(`.daemon/crons/${t.id}.md`, cronFileText(t))
+                putTemplateCron(t)
+                return { file: t.id, name: t.name } as unknown as T
             }
             if (pathname === '/transcribe') {
                 const { file, engine, onlyMissing } = body as { file: string; engine?: string; onlyMissing?: boolean }

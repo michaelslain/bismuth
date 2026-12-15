@@ -1,0 +1,47 @@
+/* app/src/ui/DiffView.module.css — DiffView.tsx is the ONLY importer.
+   A mono console: `no  mark  text` per line. The number column is one width for the whole view
+   (--diff-num-w, set from the largest number); the text wraps. Washes mix the status tokens, so
+   they follow the theme. A `...` or the truncation line is a muted full-width line. */
+.diff {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    user-select: text;
+}
+.line {
+    display: grid;
+    grid-template-columns: var(--diff-num-w, 2ch) 1ch 1fr;
+    column-gap: var(--sp-3);
+    padding-inline: var(--sp-2);
+    color: var(--text-muted);
+}
+.line[data-diff='add'] {
+    background: color-mix(in srgb, var(--success) 12%, transparent);
+    color: var(--fg);
+}
+.line[data-diff='del'] {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--fg);
+}
+.no {
+    text-align: right;
+    user-select: none;
+}
+.mark {
+    user-select: none;
+}
+.line[data-diff='add'] .mark {
+    color: var(--success);
+}
+.line[data-diff='del'] .mark {
+    color: var(--danger);
+}
+.text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.gap {
+    padding-inline: var(--sp-2);
+    user-select: none;
+}

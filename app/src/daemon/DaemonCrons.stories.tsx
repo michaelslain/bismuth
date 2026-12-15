@@ -604,3 +604,36 @@ export const StaleRunningOffline: Story = {
         await expect(status.textContent).not.toBe('never')
     },
 }
+
+const onBrowseTemplates = fn()
+
+/** The line under the rows that opens the templates page; pressing it does not open the section. */
+export const BrowseTemplates: Story = {
+    render: () => (
+        <div style={{ width: '360px' }}>
+            <DaemonCrons {...baseProps} crons={SNAPSHOT.crons} {...{ onOpenSection, onBrowseTemplates }} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        onOpenSection.mockClear()
+        onBrowseTemplates.mockClear()
+        await userEvent.click(canvas.getByRole('button', { name: 'browse templates' }))
+        await expect(onBrowseTemplates).toHaveBeenCalledTimes(1)
+        await expect(onOpenSection).not.toHaveBeenCalled()
+    },
+}
+
+/** No crons yet: the line is still there, under the empty text. */
+export const BrowseTemplatesEmpty: Story = {
+    render: () => (
+        <div style={{ width: '360px' }}>
+            <DaemonCrons {...baseProps} crons={[]} {...{ onOpenSection, onBrowseTemplates }} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText('no crons yet // ask the daemon')).toBeInTheDocument()
+        await expect(canvas.getByRole('button', { name: 'browse templates' })).toBeInTheDocument()
+    },
+}

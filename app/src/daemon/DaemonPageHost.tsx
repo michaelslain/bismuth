@@ -45,7 +45,7 @@ import { createChatDropTarget } from '../chat/createChatDropTarget'
 import DropCue from '../ui/DropCue'
 import styles from './DaemonPageHost.module.css'
 import { pushUndoToast } from '../undoToast'
-import { pushFailureToast } from '../ui/toastStore'
+import { pushFailureToast, pushToast } from '../ui/toastStore'
 import { copyText } from '../ui/copyText'
 import DaemonChat from './DaemonChat'
 import DaemonOverview, {
@@ -57,6 +57,8 @@ import DaemonInbox from './DaemonInbox'
 import DaemonCrons from './DaemonCrons'
 import DaemonProcesses from './DaemonProcesses'
 import DaemonLog from './DaemonLog'
+import { createDaemonRunStore } from './daemonRunStore'
+import { openTemplates } from '../templates/templatesTab'
 import {
     dueSorted,
     failedSorted,
@@ -106,6 +108,15 @@ function DaemonPageHost(props: DaemonPageHostProps) {
     const session = () => chatSession(DAEMON_CHAT_ID)
     const conversing = () => (session()?.transcript.length ?? 0) > 0
 
+    // One run source for the box's log and the opened log, so a put back shows in both. A live
+    // run's view reloads with the log poll.
+    const runs = createDaemonRunStore({
+        api,
+        toastUndo: pushUndoToast,
+        toast: msg => void pushToast(msg),
+        toastFail: pushFailureToast,
+    })
+
     // Best-effort: a failed poll keeps the last good data on screen rather than blanking it.
     const fetchSnapshot = async () => {
         await refreshDaemonSnapshot()
@@ -123,6 +134,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                 reuseEqual(prev, full ? ev.slice(0, LOG_LIMIT) : ev),
             )
             if (full) setFullEvents(prev => reuseEqual(prev ?? [], ev))
+            runs.refreshLive()
         } catch {
             /* keep the previous log */
         }
@@ -286,6 +298,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
             pushFailureToast((e as Error).message || "couldn't delete the service", e)
         }
     }
+    const onBrowseTemplates = () => openTemplates('crons', props.onOpen)
     const onEditIdentity = () => props.onOpen('.daemon/identity.md')
 
     // What DaemonOverview needs to size each section's dynamic row limit — attention floors it
@@ -310,6 +323,8 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                 attention: snap.crons.filter(c =>
                     cronNeedsAttention(c, snap.daemon.running),
                 ).length,
+                // the `[browse templates]` line
+                extraLines: 1,
             },
             services: {
                 total: snap.processes.length,
@@ -368,6 +383,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                         onRun={name => void onRunCron(name)}
                         onToggle={(name, on) => void onToggleCron(name, on)}
                         onDelete={onDeleteCron}
+                        onBrowseTemplates={onBrowseTemplates}
                     />
                 </DaemonTakeover>
             </Match>
@@ -392,6 +408,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                     <DaemonLog
                         variant="full"
                         events={fullEvents() ?? events()}
+                        runs={runs}
                         onOpen={props.onOpen}
                         onCopyPath={path => void onCopyLogPath(path)}
                         onDelete={onDeleteLogEntry}
@@ -440,6 +457,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                                     void onToggleCron(name, on)
                                 }
                                 onDelete={onDeleteCron}
+                                onBrowseTemplates={onBrowseTemplates}
                                 onOpenSection={() => setOpened('crons')}
                             />
                         )}
@@ -459,6 +477,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
                         log={limit => (
                             <DaemonLog
                                 events={events()}
+                                runs={runs}
                                 limit={limit()}
                                 onOpenSection={() => setOpened('log')}
                                 onOpen={props.onOpen}

@@ -45,6 +45,7 @@
 // only — server mode gets its error signal from the awaited HTTP response, not an exit code), and the
 // sqlite-cold-start serialization note (run mode's `ensureOpenInfo`/first-turn spawns stay
 // sequential — irrelevant once a server is already up and warm).
+import { endChatToolWrites } from '../../chat/chatToolWrites'
 import type {
     ChatAgentOption,
     ChatFrame,
@@ -3036,6 +3037,7 @@ export function closeChat(chatId: string): void {
     const s = sessions.get(chatId)
     if (!s) return
     sessions.delete(chatId)
+    endChatToolWrites(s)
     if (s.closeTimer) clearTimeout(s.closeTimer)
     s.followUpOff?.()
     s.followUpOff = null

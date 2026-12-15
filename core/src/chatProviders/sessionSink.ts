@@ -11,6 +11,7 @@
 // parameterized over the session object via structural typing, so each provider keeps its own
 // registry + provider-specific teardown (closeChat) at the call site.
 import type { ChatFrame, ChatImage, ChatSink } from '../chat'
+import { noteChatToolWrite } from '../chat/chatToolWrites'
 
 /** Cap on frames buffered while detached — enough for any realistic turn's tail. A runaway turn
  *  during a long outage evicts its OLDEST buffered frame first (FIFO) rather than growing
@@ -56,6 +57,8 @@ export type LiveTranscript = {
  *  pushed, so a long outage keeps the most recent tail (where result/done/permission live) instead
  *  of a stale head. */
 export function emit(session: SessionSink, frame: ChatFrame): void {
+    // a chat's write while a daemon run records is the user's, not the run's (chat/chatToolWrites.ts)
+    noteChatToolWrite(session, (session as { cwd?: string }).cwd, frame)
     if (isTranscriptFrame(frame)) recordFrame(session, frame)
     if (HEADER_TYPES.includes(frame.type)) {
         if (!session.header) session.header = new Map()

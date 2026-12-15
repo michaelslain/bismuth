@@ -27,6 +27,8 @@ export const DAEMON_CHAT_ID = 'daemon'
 // The feedback page — feedback for Bismuth's developer, written or drawn out by an interview
 // (app/src/feedback/). One tab, like DAEMON_TAB; its interview chat is retained by App while open.
 export const FEEDBACK_TAB = '::feedback'
+// The templates page: ready-made things to add, one tab per kind (app/src/templates/). One tab.
+export const TEMPLATES_TAB = '::templates'
 // RETIRED: the old ANNOTATE surface's content id, ANNOTATE_PREFIX + "<file path>". Nothing creates
 // one any more (images/PDFs are drawn on in place in their preview), but a tab persisted before
 // that change can still carry it, so PaneContent routes it to the file's preview and the label
@@ -103,6 +105,7 @@ export function contentLabel(content: string, terminalIndex?: number): string {
     if (content === DAEMON_TAB) return 'Daemon'
     if (content === FEEDBACK_TAB) return 'Feedback'
     if (content === MODS_TAB) return 'mods'
+    if (content === TEMPLATES_TAB) return 'templates'
     if (content.startsWith(MOD_PAGE_PREFIX))
         return modPageLabelProvider?.(content) ?? content.slice(MOD_PAGE_PREFIX.length).split(':').pop() ?? content
     if (content === EMPTY_PANE) return '' // blank header — an empty pane reads as truly empty
@@ -126,6 +129,7 @@ export function contentIcon(content: string): string | undefined {
     if (content === DAEMON_TAB) return 'Bot'
     if (content === FEEDBACK_TAB) return 'Megaphone'
     if (content === MODS_TAB) return 'Wrench'
+    if (content === TEMPLATES_TAB) return 'Layers'
     if (content.startsWith(MOD_PAGE_PREFIX))
         return modPageIconProvider?.(content) ?? 'Wrench'
     if (content.startsWith(EXPORT_PREFIX)) return 'Download'

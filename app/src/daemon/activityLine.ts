@@ -1,7 +1,7 @@
 // app/src/daemon/activityLine.ts
 // Pure formatter turning one raw ActivityEvent (core/src/daemonActivity.ts — cron/process/daemon
 // lifecycle events from the daemon's activity log) into the strings + a tone DaemonLogRow.tsx renders
-// per row, the note saying why among them. No Solid imports — see activityLine.test.ts. Vocabulary this maps (docs/api/
+// per row, the note saying why among them (a page or button run says where it came from). No Solid imports — see activityLine.test.ts. Vocabulary this maps (docs/api/
 // http-reference.md `GET /daemon/logs`): cron started/finished/skipped, process
 // started/exited/restarting/reaped, daemon brain-started, doctor repair success/failed.
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
@@ -57,10 +57,14 @@ function stripSkipped(detail: string): string {
     return detail.replace(/^skipped:\s*/i, '')
 }
 
-/** The note column: an environment cause first, then the detail, then the report line when it
- *  says something the detail did not. */
+/** What a run that is not a cron says it is: the inbox page that began it, or a button press. */
+const RUN_SOURCE_NOTE: Record<string, string> = { page: 'inbox page', button: 'button' }
+
+/** The note column: where a page or button run came from, an environment cause, then the detail,
+ *  then the report line when it says something the detail did not. */
 function noteOf(e: ActivityEvent): string | null {
     const parts: string[] = []
+    if (RUN_SOURCE_NOTE[e.kind]) parts.push(RUN_SOURCE_NOTE[e.kind])
     // Only `environment` adds anything: a `job` failure is the run's own (its detail says what),
     // and a `timeout` detail already reads "aborted after Ns".
     if (e.cause === 'environment') parts.push(e.cause)

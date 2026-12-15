@@ -31,7 +31,7 @@ A button with none of the three actions, or with more than one, is invalid.
 
 ## The three actions
 
-A `prompt` button starts a fresh background session on the daemon, the way an approved [inbox page](../daemon/pages.md) does. The session gets the button's prompt followed by where it was pressed: the note's path, or a line saying it came from a chat. The result returns as the button's status.
+A `prompt` button starts a fresh background session on the daemon, the way an approved [inbox page](../daemon/pages.md) does. The session gets the button's prompt followed by where it was pressed: the note's path, or a line saying it came from a chat. The result returns as the button's status. The files the job changed are listed in the daemon's log, where they can be [put back](../daemon/run-changes.md).
 
 A `send` button sends its text as your next message. In a chat reply the text goes into that same conversation, and it queues like a follow-up while a reply is still streaming. In a note it opens the quick-ask popover at the button's line and sends the text as the first message.
 

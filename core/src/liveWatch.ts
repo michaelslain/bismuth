@@ -42,7 +42,8 @@ export type LiveWatchOptions = {
 
 const PROBE_PREFIX = '.bismuth-watch-probe-'
 
-const isProbe = (rel: string) =>
+/** Is `rel` (any path) one of the probe files a live watch makes in a vault while it starts up? */
+export const isProbe = (rel: string) =>
     rel.slice(rel.lastIndexOf('/') + 1).startsWith(PROBE_PREFIX)
 
 // Creating or deleting a probe moves its directory's mtime. Watchers nest (the daemon's memory dir

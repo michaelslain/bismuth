@@ -12,6 +12,9 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import DaemonPageHost from './DaemonPageHost'
 import { settings, setSettings } from '../settings'
 import { refreshDaemonPages } from './daemonInboxApi'
+import { resetFakeDaemon } from '../ui/_fakeTransport'
+import { sampleDaemonSnapshot } from '../ui/_daemonFixtures'
+import { ToastHost, toasts, dismissToast } from '../ui/ToastHost'
 
 const meta = {
     title: 'Daemon/DaemonPageHost',
@@ -223,5 +226,108 @@ export const EscCloses: Story = {
                 canvasElement.querySelector('[data-testid="daemon-takeover"]'),
             ).toBeNull(),
         )
+    },
+}
+
+/** The awake host on a fresh fake daemon (crons and runs back at their seed), with the toast stack
+ *  mounted so the story shows what the user would see. `crons: []` poses a daemon with none. */
+function freshRender(opts: { noCrons?: boolean; width?: string } = {}) {
+    return () => {
+        resetFakeDaemon(
+            opts.noCrons ? sampleDaemonSnapshot({ crons: [] }) : undefined,
+        )
+        toasts().forEach(t => dismissToast(t.id))
+        const previous = settings.daemon.enabled
+        setSettings('daemon', 'enabled', true)
+        onCleanup(() => setSettings('daemon', 'enabled', previous))
+        void refreshDaemonPages()
+        return (
+            <div style={{ width: opts.width ?? '100%', height: '100vh' }}>
+                <DaemonPageHost
+                    onOpen={noop}
+                    noteNames={noNames}
+                    memoryNames={noNames}
+                    tagNames={noNames}
+                />
+                <ToastHost />
+            </div>
+        )
+    }
+}
+
+const toastTexts = () => toasts().map(t => t.message)
+const pressToastUndo = () => toasts().at(-1)!.action!.onClick()
+const byText = (root: HTMLElement, sel: string, text: string) =>
+    [...root.querySelectorAll<HTMLElement>(sel)].find(e =>
+        (e.textContent ?? '').includes(text),
+    )
+/** Opens a log row: the press lands on its line button, not the row. */
+const lineOf = (row: HTMLElement) =>
+    row.querySelector<HTMLElement>('button[aria-expanded]')!
+const press = (root: HTMLElement, name: RegExp) =>
+    within(root).getByRole('button', { name })
+
+/** A run's changes in the opened log: put back, redo, and the toast's undo (a redo) all go through
+ *  the real host, store and fake routes; the box's own log then shows the same state. */
+export const PutBackAndRedo: Story = {
+    render: freshRender(),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(await canvas.findByLabelText('open log'))
+        const takeover = () =>
+            canvasElement.querySelector<HTMLElement>('[data-testid="daemon-takeover"]')!
+        await waitFor(() => expect(byText(takeover(), '[data-testid="daemon-log-row"]', '4 files')).toBeTruthy(), { timeout: 5000 })
+        await userEvent.click(lineOf(byText(takeover(), '[data-testid="daemon-log-row"]', '4 files')!))
+        const block = () => takeover().querySelector<HTMLElement>('[data-testid="run-changes"]')!
+        await waitFor(() => expect(block()).not.toBeNull(), { timeout: 5000 })
+        await expect(block().textContent).toContain('4 files changed')
+        await userEvent.click(press(block(), /put back/))
+        await waitFor(() => expect(block().textContent).toContain('changes put back'))
+        await expect(toastTexts()).toContain('put back 4 files')
+        // the toast's undo is a redo
+        pressToastUndo()
+        await waitFor(() => expect(block().textContent).toContain('4 files changed'))
+        await expect(block().textContent).not.toContain('changes put back')
+        await userEvent.click(press(block(), /put back/))
+        await waitFor(() => expect(block().textContent).toContain('changes put back'))
+        await userEvent.click(press(block(), /redo/))
+        await waitFor(() => expect(block().textContent).not.toContain('changes put back'))
+        await expect(toastTexts()).toContain('brought back 4 files')
+        await userEvent.click(press(block(), /put back/))
+        await waitFor(() => expect(block().textContent).toContain('changes put back'))
+        // the box's log reads the same state
+        await userEvent.click(
+            canvasElement.querySelector<HTMLElement>('[data-testid="daemon-takeover-close"]')!,
+        )
+        await waitFor(() => expect(canvasElement.querySelector('[data-testid="daemon-takeover"]')).toBeNull())
+        const overview = () => canvasElement.querySelector<HTMLElement>('[data-testid="daemon-page-overview"]')!
+        await waitFor(() => expect(byText(overview(), '[data-testid="daemon-log-row"]', '4 files')).toBeTruthy())
+        await userEvent.click(lineOf(byText(overview(), '[data-testid="daemon-log-row"]', '4 files')!))
+        await waitFor(() =>
+            expect(overview().querySelector('[data-testid="run-changes"]')?.textContent).toContain('changes put back'),
+        )
+    },
+}
+
+/** A run with files the put back leaves alone: the toast counts them and the block names them. */
+export const PutBackLeavesFiles: Story = {
+    render: freshRender(),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(await canvas.findByLabelText('open log'))
+        const takeover = () =>
+            canvasElement.querySelector<HTMLElement>('[data-testid="daemon-takeover"]')!
+        const rowsWith = () =>
+            [...takeover().querySelectorAll<HTMLElement>('[data-testid="daemon-log-row"]')].filter(e =>
+                (e.textContent ?? '').includes('morning-brief') && (e.textContent ?? '').includes('4 files'),
+            )
+        await waitFor(() => expect(rowsWith().length).toBe(1), { timeout: 5000 })
+        await userEvent.click(lineOf(rowsWith()[0]))
+        const block = () => takeover().querySelector<HTMLElement>('[data-testid="run-changes"]')!
+        await waitFor(() => expect(block()).not.toBeNull(), { timeout: 5000 })
+        await userEvent.click(press(block(), /put back/))
+        await waitFor(() => expect(block().textContent).toContain('changes put back'))
+        await expect(toastTexts()).toContain('put back 2 of 4 files')
+        await expect(block().textContent).toContain('left as it is // you edited the same lines since')
     },
 }

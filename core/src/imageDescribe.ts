@@ -7,6 +7,7 @@
 // never reach Claude.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { beginUserWrite } from './daemonRuns/userWrites'
 import { AppError } from './error'
 import { FRONTMATTER_REGEX, mutateFrontmatter, parseFrontmatterData } from './frontmatter'
 import { companionPathFor, extOfPath, isImagePath } from './fileKinds'
@@ -213,11 +214,16 @@ async function describeWith(
     })
     const marks = imageDescribeDeps.marks
     marks?.mark([companion])
+    // In the server this is the app's own write, never a daemon run's. In the CLI (no marks) the
+    // caller may be that run, and the description is then its change.
+    const endWrite = marks ? beginUserWrite(vault, [companion]) : undefined
     try {
         await writeNote(vault, companion, next)
     } catch (e) {
         marks?.unmark([companion])
         throw e
+    } finally {
+        endWrite?.()
     }
     marks?.rearm([companion])
     await imageDescribeDeps.written?.([companion])

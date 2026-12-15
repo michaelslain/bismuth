@@ -4,6 +4,8 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect, fn, userEvent, within } from 'storybook/test'
 import DaemonLog from './DaemonLog'
+import Text from '../ui/Text'
+import { fixtureRunSource, runEvent } from './_runFixtures'
 import { sampleActivity } from '../ui/_daemonFixtures'
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
 
@@ -306,5 +308,78 @@ export const DoctorRepairs: Story = {
         await expect(
             canvas.getByText(/^legacy\.claude-bot-service \/\/ unload/),
         ).toBeInTheDocument()
+    },
+}
+
+const changesEvents = (): ActivityEvent[] => [
+    runEvent('four', 2, { detail: 'rewrote the weekly note and its index' }),
+    { ...runEvent('live', 1), event: 'started', outcome: undefined, durationMs: undefined, files: undefined, name: 'inbox-sweep' },
+    runEvent('one', 20, { name: 'dream' }),
+    runEvent('none', 35, { name: 'vault-review' }),
+    runEvent('left', 50, { name: 'answer-emails' }),
+    { ts: new Date(NOW - 70 * MIN).toISOString(), kind: 'cron', name: 'old-job', event: 'finished', outcome: 'success', durationMs: 900 },
+]
+
+/** The log with changes: rows of runs that changed files say `4 files`; opening one loads its run and
+ *  shows the block; a put back or redo inside it flips the block (a live fixture source) and the
+ *  host's toast text is printed under the log. Pressing anywhere in the block neither folds the row
+ *  nor opens the log section. */
+export const Changes: Story = {
+    render: () => {
+        const runs = fixtureRunSource()
+        const events = changesEvents()
+        return (
+            <div style={{ width: '420px' }}>
+                <DaemonLog
+                    events={events}
+                    runs={runs}
+                    onOpenSection={deleteOpened}
+                    onOpen={() => {}}
+                />
+                <Text as="div" size="micro" tone="faint" data-testid="toast">
+                    {runs.message() ? `toast // ${runs.message()}` : ''}
+                </Text>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        deleteOpened.mockClear()
+        const canvas = within(canvasElement)
+        await expect(canvas.getAllByText(/^\d+ files?$/)).toHaveLength(3)
+        await userEvent.click(logRows(canvasElement)[0].querySelector('button')!)
+        const changed = await canvas.findByText('4 files changed')
+        await userEvent.click(changed)
+        await userEvent.click(canvas.getAllByRole('button', { name: /put back/ })[0])
+        await expect(canvas.getByText('changes put back')).toBeInTheDocument()
+        await expect(canvas.getByTestId('toast').textContent).toBe('toast // put back 4 files')
+        await userEvent.click(canvas.getByText('changes put back'))
+        const file = canvasElement.querySelector<HTMLElement>('[data-testid="run-file"] > button')!
+        await userEvent.click(file)
+        await expect(
+            logRows(canvasElement)[0].querySelector('button')!.getAttribute('aria-expanded'),
+        ).toBe('true')
+        await expect(deleteOpened).not.toHaveBeenCalled()
+        await userEvent.click(file)
+    },
+}
+
+/** The opened section's log with a run still going: files so far and no `[ put back ]`; the older
+ *  finished rows beside it keep theirs. */
+export const ChangesLive: Story = {
+    render: () => {
+        const runs = fixtureRunSource()
+        const events = changesEvents()
+        return (
+            <div style={{ width: '480px' }}>
+                <DaemonLog variant="full" events={events} runs={runs} onOpen={() => {}} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(logRows(canvasElement)[1].querySelector('button')!)
+        await expect(await canvas.findByText('2 files changed')).toBeInTheDocument()
+        await expect(canvas.queryByRole('button', { name: /put back/ })).toBeNull()
+        await userEvent.click(logRows(canvasElement)[1].querySelector('button')!)
     },
 }

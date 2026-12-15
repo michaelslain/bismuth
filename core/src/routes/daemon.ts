@@ -9,7 +9,11 @@ import {
     deleteProcess,
     vaultDaemonDir,
     daemonIdentityName,
+    createCronFromTemplate,
 } from '../daemon'
+import { viewRun } from '../daemonRuns/view'
+import { undoRun, redoRun } from '../daemonRuns/undo'
+import { runWritePaths } from '../daemonRuns/writePaths'
 import { join } from 'node:path'
 import { daemonSnapshot } from '../daemonGraph'
 import { setDaemonIdentityName } from '../daemonIdentity'
@@ -32,6 +36,7 @@ import { pressButton, readButtonStates } from '../buttons/buttonState'
 import type { PressRequest } from '../buttons/buttonTypes'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { ownerWrite } from './ownerWrite'
 
 export default function daemonRoutes(
     ctx: RouteContext,
@@ -59,9 +64,11 @@ export default function daemonRoutes(
             if (typeof name !== 'string' || !name.trim())
                 return error('name must be a non-empty string', 400)
             return ok({
-                name: setDaemonIdentityName(
-                    join(vaultDaemonDir(cfg.vault), 'identity.md'),
-                    name,
+                name: await ownerWrite(cfg.vault, ['.daemon/identity.md'], () =>
+                    setDaemonIdentityName(
+                        join(vaultDaemonDir(cfg.vault), 'identity.md'),
+                        name,
+                    ),
                 ),
             })
         }),
@@ -143,7 +150,9 @@ export default function daemonRoutes(
                 typeof enabled !== 'boolean'
             )
                 return error('missing name/enabled', 400)
-            setCronEnabled(name, enabled, vaultDaemonDir(cfg.vault))
+            await ownerWrite(cfg.vault, ['.daemon/crons'], () =>
+                setCronEnabled(name, enabled, vaultDaemonDir(cfg.vault)),
+            )
             return ok({ ok: true })
         }),
 
@@ -165,7 +174,9 @@ export default function daemonRoutes(
                 typeof enabled !== 'boolean'
             )
                 return error('missing name/enabled', 400)
-            setProcessEnabled(name, enabled, vaultDaemonDir(cfg.vault))
+            await ownerWrite(cfg.vault, ['.daemon/processes'], () =>
+                setProcessEnabled(name, enabled, vaultDaemonDir(cfg.vault)),
+            )
             return ok({ ok: true })
         }),
 
@@ -175,7 +186,9 @@ export default function daemonRoutes(
             const { name } = (await req.json()) as { name?: string }
             if (typeof name !== 'string' || !name)
                 return error('missing name', 400)
-            deleteCron(name, vaultDaemonDir(cfg.vault))
+            await ownerWrite(cfg.vault, ['.daemon/crons'], () =>
+                deleteCron(name, vaultDaemonDir(cfg.vault)),
+            )
             return ok({ ok: true })
         }),
 
@@ -212,11 +225,34 @@ export default function daemonRoutes(
                 : error('not a log entry', 400)
         }),
 
+        // One daemon run's changes as the log shows them (RunView). Owner-only: it carries file
+        // contents as diffs. 400 without an id, 404 for an unknown one.
+        'GET /daemon/run': ownerOnly(ctx, async (_, url) => {
+            const id = url.searchParams.get('id')
+            if (!id) return error('missing id', 400)
+            const view = await viewRun(cfg.vault, id)
+            return view ? ok(view) : error('no such run', 404)
+        }),
+
+        // Add one of the built-in cron templates, switched on (createCronFromTemplate). Writes only
+        // the daemon's own crons folder, like the cron toggles above, so it rides the READ table.
+        'POST /daemon/cron/template': ownerOnly(ctx, async req => {
+            const { id } = (await req.json()) as { id?: unknown }
+            if (typeof id !== 'string' || !id) return error('missing id', 400)
+            return ok(
+                await ownerWrite(cfg.vault, ['.daemon/crons'], () =>
+                    createCronFromTemplate(id, vaultDaemonDir(cfg.vault)),
+                ),
+            )
+        }),
+
         'POST /daemon/process/delete': ownerOnly(ctx, async req => {
             const { name } = (await req.json()) as { name?: string }
             if (typeof name !== 'string' || !name)
                 return error('missing name', 400)
-            deleteProcess(name, vaultDaemonDir(cfg.vault))
+            await ownerWrite(cfg.vault, ['.daemon/processes'], () =>
+                deleteProcess(name, vaultDaemonDir(cfg.vault)),
+            )
             return ok({ ok: true })
         }),
 
@@ -349,6 +385,37 @@ export function daemonMutatingRoutes(
                 typeof b?.slug === 'string' && b.slug
                     ? `.daemon/pages/${b.slug}.md`
                     : undefined,
+        ),
+
+        // Put back (undo) or bring back (redo) a daemon run's files. Owner-only. Every path the run
+        // can write is marked self-written, invalidated once and noted as the person's own write, so
+        // a daemon run recording at the same time never counts the put back as its own change.
+        // 404 unknown run, 409 nothing to undo/redo or a live run, as undoRun/redoRun throw.
+        ...Object.fromEntries(
+            (['undo', 'redo'] as const).map(verb => [
+                `POST /daemon/run/${verb}`,
+                ownerOnly(ctx, async (req, url, c) => {
+                    let id: unknown
+                    try {
+                        id = ((await req.clone().json()) as { id?: unknown })?.id
+                    } catch {
+                        /* not JSON: the 400 below */
+                    }
+                    if (typeof id !== 'string' || !id)
+                        return error('missing id', 400)
+                    const paths = await runWritePaths(cfg.vault, id)
+                    return mutatingHandler(
+                        async () =>
+                            ok(
+                                await (verb === 'undo' ? undoRun : redoRun)(
+                                    cfg.vault,
+                                    id as string,
+                                ),
+                            ),
+                        () => paths,
+                    )(req, url, c)
+                }),
+            ]),
         ),
 
         // Claim a device as the daemon owner: write owner.json (byte-compatible

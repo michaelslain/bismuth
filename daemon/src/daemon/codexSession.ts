@@ -9,6 +9,7 @@ import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
 import type { DenyEntry } from '../../../core/src/visibility.ts'
 import type { BotResponse, SendOptions } from './session.ts'
 import { startAwakeTimeout } from './awakeTimeout.ts'
+import { codexItemTracker, type CodexItemTracker } from './runHooks.ts'
 
 /**
  * The Codex daemon backend: runs a vault's brain on OpenAI's Codex CLI, spawned DIRECTLY
@@ -236,6 +237,7 @@ async function runCodexExec(
     message: string,
     signal: AbortSignal | undefined,
     onThreadId: (id: string) => void,
+    tracker?: CodexItemTracker,
 ): Promise<CodexExecResult> {
     const proc = Bun.spawn([bin, ...args], {
         cwd,
@@ -262,17 +264,27 @@ async function runCodexExec(
         for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
             pending += decoder.decode(chunk, { stream: true })
             let nl: number
+            // Every complete line of this chunk is read before any is acted on, so a tool item
+            // whose completion is already here is known to have started late.
+            const events: unknown[] = []
             while ((nl = pending.indexOf('\n')) >= 0) {
                 const line = pending.slice(0, nl).trim()
                 pending = pending.slice(nl + 1)
                 if (!line) continue
-                let ev: unknown
                 try {
-                    ev = JSON.parse(line)
+                    events.push(JSON.parse(line))
                 } catch {
-                    continue // non-JSON noise on stdout — skip the line, never the send
+                    // non-JSON noise on stdout — skip the line, never the send
                 }
+            }
+            const completedHere = new Set<string>()
+            for (const ev of events)
+                if (isRecord(ev) && ev.type === 'item.completed' && isRecord(ev.item)) {
+                    if (typeof ev.item.id === 'string') completedHere.add(ev.item.id)
+                }
+            for (const ev of events) {
                 parsedAnyLine = true
+                if (tracker) await tracker.handle(ev, completedHere)
                 if (ev && typeof ev === 'object') {
                     const e = ev as Record<string, unknown>
                     if (
@@ -345,6 +357,8 @@ export async function sendCodexMessage(
         })
     }
 
+    const tracker = opts?.recorder ? codexItemTracker(opts.recorder) : undefined
+
     let latestThreadId = existingThreadId ?? 'unknown'
     const onThreadId = (id: string) => {
         if (id !== latestThreadId) {
@@ -371,6 +385,7 @@ export async function sendCodexMessage(
             message,
             ac?.signal,
             onThreadId,
+            tracker,
         )
 
         // Defensive fallback for the --json / --experimental-json spelling uncertainty (see file
@@ -399,6 +414,7 @@ export async function sendCodexMessage(
                 message,
                 ac?.signal,
                 onThreadId,
+                tracker,
             )
             if (retryResult.parsedAnyLine)
                 jsonFlagByRoot.set(ctx.root, retryFlag)

@@ -105,7 +105,7 @@ export function isVisibleToDaemon(v: Visibility): boolean {
     return v === 'all'
 }
 
-function isVisibleToChannel(
+export function isVisibleToChannel(
     v: Visibility,
     channel: VisibilityChannel,
 ): boolean {
@@ -218,6 +218,9 @@ async function listVisibilityFiles(
                 )
             }
             const rel = relDir ? `${relDir}/${d.name}` : d.name
+            // denied as a folder, like `.git`: an agent's own sandbox cannot list it, and that must
+            // not make the whole vault undetermined for the commands the agent runs
+            if (RUN_FOLDERS.includes(rel)) continue
             const abs = join(absDir, d.name)
             if (d.isDirectory()) {
                 const next = join(canonDir, d.name)
@@ -262,6 +265,9 @@ function stripBOM(s: string): string {
     return s.length > 0 && s.charCodeAt(0) === 0xfeff ? s.slice(1) : s
 }
 
+/** Reads up to `max` bytes from the start of one file's content. */
+type HeadReader = (max: number) => Promise<{ text: string; truncated: boolean }>
+
 /** Read up to `maxBytes` from the START of a file — a partial read, never the whole file.
  *  `truncated` is true iff the file is longer than what was read, so the caller knows whether a
  *  bigger re-read could still reveal a closing fence this slice missed. */
@@ -294,16 +300,17 @@ function unreadableVisibility(e: unknown): FileVisibility {
  *  for a `.base.jsonl` path whose line 1 cannot be read or parsed; any other file that merely
  *  starts with `{` is not a base and yields no explicit value. */
 async function readJsonlBaseVisibility(
-    absPath: string,
+    path: string,
+    readHead: HeadReader,
     headText: string,
     truncated: boolean,
 ): Promise<FileVisibility> {
-    const isBase = isBasePath(absPath)
+    const isBase = isBasePath(path)
     const closed: FileVisibility = isBase ? 'hidden' : undefined
     let text = headText.trimStart()
     if (!text.includes('\n') && truncated) {
         try {
-            const big = await readHeadBytes(absPath, MAX_FRONTMATTER_BYTES)
+            const big = await readHead(MAX_FRONTMATTER_BYTES)
             text = stripBOM(big.text).trimStart()
             if (!text.includes('\n') && big.truncated) return closed
         } catch (e) {
@@ -353,9 +360,22 @@ async function readJsonlBaseVisibility(
  * that doesn't start with `---` is rejected after one 512-byte read no matter how large it is.
  */
 async function readOwnVisibility(absPath: string): Promise<FileVisibility> {
+    return ownVisibility(absPath, max => readHeadBytes(absPath, max))
+}
+
+/** The own `visibility` of a file that is not on disk, from its name and its bytes: the same
+ *  answer `readOwnVisibility` gives for that file. */
+export function visibilityOfBytes(path: string, bytes: Uint8Array): Promise<FileVisibility> {
+    return ownVisibility(path, async max => ({
+        text: new TextDecoder().decode(bytes.subarray(0, max)),
+        truncated: bytes.length >= max,
+    }))
+}
+
+async function ownVisibility(path: string, readHead: HeadReader): Promise<FileVisibility> {
     let head: { text: string; truncated: boolean }
     try {
-        head = await readHeadBytes(absPath, HEAD_BYTES)
+        head = await readHead(HEAD_BYTES)
     } catch (e) {
         return unreadableVisibility(e)
     }
@@ -365,13 +385,13 @@ async function readOwnVisibility(absPath: string): Promise<FileVisibility> {
     // fence: leading whitespace past the 512-byte head must not read as "visible".
     if (
         lead.startsWith('{') ||
-        (isBasePath(absPath) && !lead.startsWith('---'))
+        (isBasePath(path) && !lead.startsWith('---'))
     )
-        return readJsonlBaseVisibility(absPath, text, head.truncated)
+        return readJsonlBaseVisibility(path, readHead, text, head.truncated)
     if (!FRONTMATTER_OPEN_RE.test(text)) return undefined // not frontmatter-shaped — no more I/O
     if (head.truncated && !FRONTMATTER_CLOSED_RE.test(text)) {
         try {
-            const big = await readHeadBytes(absPath, MAX_FRONTMATTER_BYTES)
+            const big = await readHead(MAX_FRONTMATTER_BYTES)
             text = stripBOM(big.text)
             // Still no closing fence within the cap: parseFrontmatter (uncapped) may well see a
             // `visibility: hidden` that this bounded read cannot, so fail closed.
@@ -429,6 +449,13 @@ function preDotStem(base: string): string {
     const start = base.startsWith('.') ? 1 : 0
     const idx = base.indexOf('.', start)
     return idx === -1 ? base : base.slice(0, idx)
+}
+
+/** Whether two vault files sit in one folder under one name before the first dot, so that one takes
+ *  the other's level (see `applyStemInheritance`). */
+export function sameStem(a: string, b: string): boolean {
+    const [x, y] = [splitRelPath(a), splitRelPath(b)]
+    return x.dir === y.dir && preDotStem(x.base) === preDotStem(y.base)
 }
 
 const VISIBILITY_RANK: Record<Visibility, number> = {
@@ -516,12 +543,19 @@ export interface DenyEntry {
     /** Further absolute paths the same file is readable at; absent when there are none. */
     aliases?: string[]
     /** `chat` for a past chat's session file (outside the vault, see memory/src/chatVisibility.ts);
-     *  absent for a vault file. */
-    kind?: 'chat'
+     *  `runs` for the folder of daemon run records; absent for a vault file. */
+    kind?: 'chat' | 'runs'
     /** On the first entry: every folder that a rule hides and that has a `.git`. Such a folder may hold no
      *  file any more, so no entry leads to it, and its history still holds what was there. */
     repos?: string[]
 }
+
+/** Where the daemon records what its runs changed (core/src/daemonRuns/store.ts), and where core notes
+ *  the app's own saves while a run records (core/src/daemonRuns/userWrites.ts). Both name hidden files. */
+const RUN_FOLDERS = ['.daemon/logs/runs', '.daemon/state']
+
+/** A note or other vault file the vault itself marks off-limits: what a count of hidden notes counts. */
+export const isNoteEntry = (e: DenyEntry): boolean => e.kind === undefined
 
 /** Every absolute spelling of one entry. */
 function absForms(e: DenyEntry): string[] {
@@ -781,7 +815,18 @@ async function walkDenyEntries(
         }
         if (entries[0]) entries[0].repos = Array.from(new Set(hiddenRepos.flatMap(r => [join(canonicalRoot, r.rel), r.canonicalAbs])))
     }
-    return entries.concat(chatEntries)
+    const runs = entries.length > 0 ? (await Promise.all(RUN_FOLDERS.map(r => runRecordsEntry(root, canonicalRoot, r)))).flat() : []
+    return [...entries, ...runs, ...chatEntries]
+}
+
+/** One entry for a folder of daemon run state (`RUN_FOLDERS`), which names hidden files and the git ids
+ *  of their old contents. Like the trash, it is restricted once a note is; nothing when it is absent. */
+async function runRecordsEntry(root: string, canonicalRoot: string, rel: string): Promise<DenyEntry[]> {
+    const abs = join(canonicalRoot, rel)
+    const real = await realpath(abs).catch(() => null)
+    if (real === null) return []
+    const aliases = [...new Set([real, join(root, rel)])].filter(a => a !== abs)
+    return [{ rel, abs, ...(aliases.length > 0 ? { aliases } : {}), kind: 'runs' }]
 }
 
 /** The deny entries for past chats hidden from `channel`. A `chatVisibility` that does not parse is
@@ -816,7 +861,11 @@ async function chatDenyEntries(
  */
 export function buildManagedSettingsDeny(entries: DenyEntry[]): string[] {
     return entries.flatMap(e =>
-        [e.rel, ...absForms(e)].flatMap(path =>
+        // a folder entry covers what is in it, too
+        (e.kind === 'runs'
+            ? [e.rel, ...absForms(e)].flatMap(p => [p, `${p}/**`])
+            : [e.rel, ...absForms(e)]
+        ).flatMap(path =>
             ([
                 'Read',
                 'Edit',
@@ -1082,7 +1131,8 @@ export function gitHistoryPaths(vaultRoot: string, entries: DenyEntry[] = []): s
 }
 
 /**
- * The sandbox deny-read list: every restricted file, PLUS the git history that holds their earlier text.
+ * The sandbox deny-read list: every restricted file, PLUS the git history that holds their earlier text
+ * and the folder of daemon run records (also when the first record is yet to be written).
  *
  * `.git` is load-bearing and easy to miss. `core/src/backup.ts` git-snapshots the vault, so a note
  * hidden today was very likely committed in plaintext yesterday — and `git show HEAD:Private/secret.md`
@@ -1103,11 +1153,11 @@ export function sandboxDenyRead(
     vaultRoot: string,
 ): string[] {
     if (entries.length === 0) return []
-    // `.git` guards earlier copies of NOTES; a vault that hides only chats leaves it readable.
-    const notes = entries.some(e => e.kind !== 'chat')
+    // Both guard earlier copies of NOTES; a vault that hides only chats leaves them readable.
+    const notes = entries.some(isNoteEntry)
     return [
         ...absDenyPaths(entries),
-        ...(notes ? gitHistoryPaths(vaultRoot, entries) : []),
+        ...(notes ? [...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.map(r => join(vaultRoot, r))] : []),
     ]
 }
 

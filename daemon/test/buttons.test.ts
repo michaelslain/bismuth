@@ -56,7 +56,12 @@ test('done: sends state.prompt in a new session and writes a 500-char note', asy
     await processButtonTriggers(ctx, { send, owner })
     const s = await settled(ctx, 'k1')
     expect(calls[0][0]).toBe(state().prompt)
-    expect(calls[0][1]).toEqual({ newSession: true, model: 'haiku', timeoutSecs: 300 })
+    expect(calls[0][1]).toEqual({
+        newSession: true,
+        model: 'haiku',
+        timeoutSecs: 300,
+        recorder: expect.anything(),
+    })
     expect(s.status).toBe('done')
     expect(s.note.length).toBe(500)
     expect(s.completedAt).toBeTruthy()

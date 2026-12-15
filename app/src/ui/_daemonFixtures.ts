@@ -6,6 +6,13 @@
 import type { DaemonPage, PageAction } from '../../../core/src/daemonPages'
 import type { DaemonSnapshot } from '../../../core/src/daemonGraph'
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
+import type { RunView } from '../../../core/src/daemonRuns/types'
+import { LEFT_ON_PUT_BACK, LEFT_ON_REDO, RUNS } from '../daemon/_runFixtures'
+
+/** What a put back leaves alone, per sample run id. */
+export const SAMPLE_LEFT = { 'run-left': LEFT_ON_PUT_BACK.left } as const
+/** What a redo leaves alone, per sample run id. */
+export const SAMPLE_REDO_LEFT = { 'run-left': LEFT_ON_REDO.left } as const
 
 const APPROVE: PageAction = {
     id: 'approve',
@@ -205,6 +212,16 @@ export function sampleDaemonSnapshot(
 const withDayFile = (events: ActivityEvent[]): ActivityEvent[] =>
     events.map(e => ({ ...e, file: `activity-${e.ts.slice(0, 10)}.jsonl` }))
 
+/** The runs the sample log's events name, by id (GET /daemon/run on the fake transport). */
+export function sampleRuns(): Record<string, RunView> {
+    return {
+        'run-mail': { ...RUNS.four, id: 'run-mail', name: 'answer-emails' },
+        'run-mail-failed': { ...RUNS.one, id: 'run-mail-failed', name: 'answer-emails' },
+        'run-brief': { ...RUNS.one, id: 'run-brief', name: 'morning-brief' },
+        'run-left': { ...RUNS.left, id: 'run-left', name: 'morning-brief' },
+    }
+}
+
 export function sampleActivity(overrides?: ActivityEvent[]): ActivityEvent[] {
     if (overrides) return overrides
     return withDayFile([
@@ -215,6 +232,8 @@ export function sampleActivity(overrides?: ActivityEvent[]): ActivityEvent[] {
             event: 'finished',
             outcome: 'failed',
             durationMs: 4200,
+            run: 'run-mail-failed',
+            files: 1,
             cause: 'job',
             detail: 'the gmail api timed out twice',
         },
@@ -269,6 +288,8 @@ export function sampleActivity(overrides?: ActivityEvent[]): ActivityEvent[] {
             event: 'finished',
             outcome: 'success',
             durationMs: 3100,
+            run: 'run-mail',
+            files: 4,
             summary: 'replied to 3 // archived 12',
         },
         {
@@ -285,6 +306,8 @@ export function sampleActivity(overrides?: ActivityEvent[]): ActivityEvent[] {
             event: 'finished',
             outcome: 'success',
             durationMs: 8700,
+            run: 'run-left',
+            files: 4,
         },
         {
             ts: iso(-8 * HOUR),

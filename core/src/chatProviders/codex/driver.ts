@@ -46,6 +46,7 @@
 // `--experimental-json`, and whichever spelling works is cached for the rest of the session. This
 // mirrors ../acp/driver.ts's `fallbackArgs` retry-once pattern for the identical kind of
 // version-uncertain flag spelling (Gemini CLI's `--experimental-acp`/`--acp`).
+import { endChatToolWrites } from '../../chat/chatToolWrites'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -866,6 +867,7 @@ export function closeChat(chatId: string): void {
     const s = sessions.get(chatId)
     if (!s) return
     sessions.delete(chatId)
+    endChatToolWrites(s)
     if (s.closeTimer) clearTimeout(s.closeTimer)
     s.queue = []
     const proc = s.proc

@@ -61,13 +61,15 @@ The left column is the daemon: a face, its name, and a chat. The right column ha
 | Box | Rows | Actions |
 |---|---|---|
 | inbox | One line per open page: status dot, title, age | Click to open the page; `[ archive ]` on hover deletes it |
-| crons | Name, schedule or watched path, last result | Click to open the definition; `[ run ]` and `[ off ]` (`[ on ]` when disabled) on hover; right-click for Run now, Enable or Disable, Delete |
+| crons | Name, schedule or watched path, last result | Click to open the definition; `[ run ]` and `[ off ]` (`[ on ]` when disabled) on hover; right-click for Run now, Enable or Disable, Delete; `[browse templates]` opens the [templates page](crons-and-processes.md#add-a-ready-made-cron) |
 | services | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]` on hover; right-click for Enable or Disable, Delete |
-| log | Recent activity events, newest first: time, name, what happened, then why (the run's trigger and model, a failure's reason, a skip's reason, the run's report line). The doctor's repairs appear as `doctor` rows | Hover a row for its `[x]`, which deletes the entry at once with an undo toast. Click a row to unfold its detail; from there `[ open ]`, `[ copy path ]` and `[ delete ]` on the log file |
+| log | Recent activity events, newest first: time, name, what happened, then why (the run's trigger and model, a failure's reason, a skip's reason, the run's report line), and how many files a finished run changed. The doctor's repairs appear as `doctor` rows | Hover a row for its `[x]`, which deletes the entry at once with an undo toast. Click a row to unfold its detail; from there `[ open ]`, `[ copy path ]` and `[ delete ]` on the log file |
 
 A log row unfolds to show the event's time to the second, its kind, exact duration and cause, the log file it lives in (`.daemon/logs/activity-YYYY-MM-DD.jsonl`), and any detail text the daemon wrote, such as a failed run's error. Three actions act on that log file: `[ open ]` opens it in the editor, `[ copy path ]` copies its absolute path to paste into a chat or terminal, and `[ delete ]` removes this one entry from it at once, with an undo toast that writes it back. The cron or service and the other entries stay.
 
-Click a box heading to open that section across the whole page; Esc or **close** returns. Rows that need you (a due or failed page, a failed cron) sort first, and a box too short for its rows ends with a `+N more` line that opens the section. A trailing `N resolved` line opens resolved inbox pages, and disabled crons sort last, collapsed behind a `show N disabled` line that expands them in place. The page has no create control: ask the daemon in its chat for a cron or a service, and approve the command it runs.
+A finished cron, inbox page or button run also unfolds to the files it changed, each with a diff, and a `[put back]` button that undoes them all: [See and undo what a daemon run changed](run-changes.md).
+
+Click a box heading to open that section across the whole page; Esc or **close** returns. Rows that need you (a due or failed page, a failed cron) sort first, and a box too short for its rows ends with a `+N more` line that opens the section. A trailing `N resolved` line opens resolved inbox pages, and disabled crons sort last, collapsed behind a `show N disabled` line that expands them in place. To add a cron, pick one on the templates page, or ask the daemon in its chat for a cron or a service and approve the command it runs.
 
 The status at the top right is one of:
 

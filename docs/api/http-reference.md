@@ -494,6 +494,10 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 | `POST /daemon/update` | none | `{ok, binPath, error?}`, the same action as setup. | open; none |
 | `POST /daemon/owner` | `{deviceId}` | The new owner `{ownerDeviceId, ownerLabel, updatedAt}`. `400` for an unknown device. | open; writes `owner.json` outside the vault and publishes an event with a non-vault sentinel path |
 | `POST /daemon/cron/toggle` | `{name, enabled}` | `{ok: true}` | owner only; none |
+| `POST /daemon/cron/template` | `{id}` | `{file, name}` of the added cron, switched on. `400` without an id, `404` for an unknown template, `409` when the cron exists. | owner only; writes the cron file under `.daemon/crons/` |
+| `GET /daemon/run` | `?id=<run>` | `RunView`: the files one daemon run changed with diffs, and what changed beside it. `400` without an id, `404` for an unknown run. | owner only; none |
+| `POST /daemon/run/undo` | `{id}` | `UndoResult` `{changed, already, left}`. `404` for an unknown run, `409` when nothing is left to put back or the run is live. | owner only; puts the run's files back, notes every path as the person's own write, invalidates them |
+| `POST /daemon/run/redo` | `{id}` | `UndoResult`. Same errors as undo. | owner only; brings a put back run's changes back, same marks |
 | `POST /daemon/cron/run` | `{name}` | `{ok: true}` | owner only; none |
 | `POST /daemon/cron/delete` | `{name}` | `{ok: true}` | owner only; none |
 | `POST /daemon/process/toggle` | `{name, enabled}` | `{ok: true}` | owner only; none |

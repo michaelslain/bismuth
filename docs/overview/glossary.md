@@ -148,7 +148,7 @@ Code keeps its own identifiers; the table maps each term to the name it has in s
 |---|---|
 | layout | the `view:` key; `ViewType` and `VIEW_TYPE_VALUES` (`core/src/bases/types.ts`); `BASE_VIEW_KINDS` (`app/src/baseViews.ts`) |
 | view, collection | a base with a `source`, or none and stored rows (`core/src/bases/source.ts`) |
-| page | a sentinel content id such as `::graph`, `::term:`, `::chat:`, `::daemon`, `::mods`, `::mod:`, `::export:`, `::feedback` (`app/src/tabIds.ts`) |
+| page | a sentinel content id such as `::graph`, `::term:`, `::chat:`, `::daemon`, `::templates`, `::mods`, `::mod:`, `::export:`, `::feedback` (`app/src/tabIds.ts`) |
 | toolbar of a pane | `ViewBar` (`app/src/ui/ViewBar.tsx`), or `PaneHeader` when the view draws none; a view returns `ViewBarSlots` |
 | toolbar of the sidebar, mini graph, tab rail | `IconBar` with its `band` look; every toolbar renders through `ui/Band` |
 | sidebar, tab rail | `Sidebar`, `TabRail` in `app/src/shell/`; settings `layout.sidebarSide`, `layout.tabRailSide` |

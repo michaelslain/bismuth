@@ -71,3 +71,10 @@
 .cronsList[data-variant='full'] {
     max-width: var(--daemon-list-max);
 }
+/* One row of the list's own pitch (DaemonMoreLine's), inset to the rows' left edge. */
+.browse {
+    display: flex;
+    align-items: center;
+    height: calc(var(--row-h) + 2 * var(--sp-1));
+    padding-inline: var(--sp-4);
+}

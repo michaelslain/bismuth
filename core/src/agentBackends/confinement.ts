@@ -258,6 +258,8 @@ export async function resolveConfinement(
                     `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
             }
         if (plan.entries.length === 0) return { kind: 'open' }
+        // the folder of daemon run records is no file the user hid
+        const hiddenCount = plan.entries.filter(e => e.kind !== 'runs').length
         const backend = BACKENDS[backendId]
         const gate = backend.capabilities.visibilityGate.chat
         // The rule files under `.daemon` are held by name, which needs the folder to exist.
@@ -279,7 +281,7 @@ export async function resolveConfinement(
             const profilePath = await materializeSandboxProfile(cwd, denyPaths, env, backendId)
             if (!profilePath) return refuse('the hidden files could not be listed')
             const result = await check(profilePath, a => wrapArgv(a, profilePath), tried, cwd)
-            if (result === 'slow') return refuse(tooSlow(plan.entries.length))
+            if (result === 'slow') return refuse(tooSlow(hiddenCount))
             if (result !== 'held') return refuse('the OS read-deny sandbox did not hold when it was tested')
             return { kind: 'wrapped', key: profileKey(profilePath), profilePath }
         }
@@ -300,7 +302,7 @@ export async function resolveConfinement(
                 bin, 'sandbox', '--permission-profile', 'bismuth', ...args, '--cd', cwd, '--', ...a,
             ]
             const result = await check(`${key}:${binaryStamp(bin)}`, wrap, tried, cwd)
-            if (result === 'slow') return refuse(tooSlow(plan.entries.length))
+            if (result === 'slow') return refuse(tooSlow(hiddenCount))
             if (result === 'failed' && denyPaths.length > CODEX_MANY)
                 return refuse(`Codex's own sandbox doesn't start with this many rules (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
             if (result !== 'held')
@@ -313,7 +315,7 @@ export async function resolveConfinement(
         }
         return {
             kind: 'refused',
-            message: visibilityRefusalMessage(backend.label, plan.entries.length),
+            message: visibilityRefusalMessage(backend.label, hiddenCount),
         }
     } catch (e) {
         return {

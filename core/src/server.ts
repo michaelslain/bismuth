@@ -66,6 +66,7 @@ import { default as voiceRoutes } from './routes/voice'
 import { createInvalidation } from './server/invalidation'
 import { createDenyEntries } from './server/denyMemo'
 import { createMutatingHandler } from './server/mutatingHandler'
+import { beginUserWrite } from './daemonRuns/userWrites'
 import clipRoutes from './routes/clip'
 import { startWatchers } from './server/watchers'
 import { startGcalTicker } from './server/gcalTicker'
@@ -455,6 +456,9 @@ export function createServer(cfg: CoreConfig) {
         rearmSelfWritten,
         unmarkSelfWritten,
         invalidate,
+        // What a person saves from the app is never a daemon run's change (daemonRuns/recorder.ts).
+        userWrite: (req, paths) =>
+            requestChannel(req) === 'owner' ? beginUserWrite(cfg.vault, paths) : undefined,
     })
 
     // Retained so stop() can close them: like gcalTicker below, a watcher outlives the server that made it.

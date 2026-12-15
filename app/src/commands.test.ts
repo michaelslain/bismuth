@@ -20,6 +20,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         newWindow: () => void calls.push('new-window'),
         exportActive: () => calls.push('export'),
         openMods: () => calls.push('mods'),
+        openTemplates: () => calls.push('templates'),
         runModCommand: id => calls.push(`mod:${id}`),
         openSearch: () => {},
         newSpreadsheet: () => {},

@@ -52,7 +52,8 @@ export async function deleteEntrySynced(
     const p = normalise(path)
     const trashPath = trashPathFor(p)
     const pairs = movedSyncPairs(vault, p, trashPath, opts)
-    if (pairs.length === 0) return deleteEntry(vault, p, trashPath)
+    // nothing is re-keyed to the name yet, so a clash may take the next one
+    if (pairs.length === 0) return deleteEntry(vault, p)
     return withSyncLock(async () => {
         const r = rekeyPairsUnlocked(vault, pairs, opts)
         try {

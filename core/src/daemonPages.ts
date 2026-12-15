@@ -25,6 +25,7 @@ import {
 import { stringify as yamlStringify } from 'yaml'
 import { writeFileAtomicSync } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
+import { beginUserWrite } from './daemonRuns/userWrites'
 import { writeTrigger } from './writeTrigger'
 import { AppError } from './error'
 
@@ -232,12 +233,15 @@ export function listDaemonPages(
             const anchor = state?.completedAt ?? state?.pressedAt
             const anchorMs = anchor ? Date.parse(anchor) : NaN
             if (!Number.isNaN(anchorMs) && now - anchorMs > retentionMs) {
+                // housekeeping, never the change of a daemon run that is recording
+                const endWrite = beginUserWrite(vault, [`.daemon/pages/${file}`])
                 try {
                     unlinkSync(join(dir, file))
                 } catch {
                     /* best-effort */
                 }
                 deletePageState(vault, slug)
+                endWrite?.()
                 continue // GC'd — excluded from the result, not just hidden
             }
         }
@@ -480,10 +484,14 @@ export function archivePage(vault: string, path: string): void {
     const slug = slugOf(path)
     if (readPageState(vault, slug)?.status === 'working')
         throw new AppError('EBUSY', `page is being worked on: ${path}`, 409)
+    // Only the app archives: a daemon run that is recording must not bring the page back.
+    const endWrite = beginUserWrite(vault, [path])
     try {
         unlinkSync(join(vault, path))
     } catch {
         throw new AppError('ENOENT', `page not found: ${path}`, 404)
+    } finally {
+        endWrite?.()
     }
     try {
         unlinkSync(stateFile(vault, slug))

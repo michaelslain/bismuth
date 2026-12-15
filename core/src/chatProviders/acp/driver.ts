@@ -37,6 +37,7 @@
 //      so a well-behaved agent falls back to its own tools instead of calling them.
 //   4. The subprocess is killed on closeChat/abort-timeout/an unexpected exit, and on process
 //      "exit" (shutdownAll below) — never left running past its chat.
+import { endChatToolWrites } from '../../chat/chatToolWrites'
 import { chatInstructions } from '../../chatInstructions'
 import { claudeRetryEnv } from '../claudeBudget'
 import { sizeGooseChat } from './gooseSizing'
@@ -1570,6 +1571,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         const s = sessions.get(chatId)
         if (!s) return
         sessions.delete(chatId)
+        endChatToolWrites(s)
         s.settleReady(false)
         if (s.silence) clearTimeout(s.silence)
         if (s.closeTimer) clearTimeout(s.closeTimer)

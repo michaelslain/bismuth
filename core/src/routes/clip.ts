@@ -1,5 +1,6 @@
 import { error, ok, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { beginLongUserWrite } from '../daemonRuns/userWrites'
 
 /** Saving a web page from the app: the same download, checks and note as `bismuth clip <url>`. */
 export default function clipRoutes(ctx: RouteContext): Record<string, Handler> {
@@ -12,7 +13,10 @@ export default function clipRoutes(ctx: RouteContext): Record<string, Handler> {
             if (typeof url !== 'string' || !url.trim()) return error('url is required', 400)
             // Loaded here, not at the top: the page converter is heavy and most sessions never need it.
             const { saveClip } = await import('../webClip/saveClip')
-            const saved = await saveClip(ctx.cfg.vault, { url })
+            // The note's name is not known yet, so the save is noted as anything: a daemon run
+            // recording meanwhile does not take the clip as its own change (daemonRuns/userWrites.ts).
+            const endWrite = beginLongUserWrite(ctx.cfg.vault, [])
+            const saved = await saveClip(ctx.cfg.vault, { url }).finally(endWrite)
             // The watcher will notice the new file too; these drop its echo, so one save is one refresh.
             ctx.markSelfWritten([saved.path])
             ctx.rearmSelfWritten([saved.path])

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { captureToMemory } from '../src/chat'
+import { recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
 import { sweepTempDirs, tempDir } from './tempDirs'
 
 afterAll(sweepTempDirs)
@@ -79,4 +80,25 @@ describe('chat capture gates on chat visibility', () => {
     test('an unreadable chatVisibility fails closed', async () => {
         expect(await finishChat(`${save}chatVisibility: bogus\n`)).toEqual([])
     })
+})
+
+test('the note is not the work of a daemon run that is recording at the time', async () => {
+    const root = tempDir('chat-capture-')
+    const memoryDir = join(root, '.daemon', 'memory')
+    mkdirSync(memoryDir, { recursive: true })
+    writeFileSync(join(root, '.settings'), 'daemon:\n  saveSessions: true\n')
+    recordingStarted(root, 'r1')
+    try {
+        const before = Date.now() - 1
+        await captureToMemory(
+            { cwd: root, memoryDir, sessionId: 'abcdef123456', turnCount: 1, captured: false },
+            (async () => messages) as never,
+        )
+        expect(readdirSync(memoryDir).filter(f => f.startsWith('auto-'))).toHaveLength(1)
+        expect(userWritesBetween(root, before, Date.now()).has('.daemon/memory')).toBe(true)
+        const later = Date.now() + 1000
+        expect(userWritesBetween(root, later, later).size).toBe(0) // and the note is over
+    } finally {
+        recordingEnded(root, 'r1')
+    }
 })

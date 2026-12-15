@@ -4,6 +4,7 @@
 // are PER-VAULT (under <vault>/.daemon), so `daemon graph`, `daemon cron toggle/run`, and
 // `daemon process toggle` REQUIRE a vault (--vault / BISMUTH_VAULT) and operate on that vault's
 // .daemon dir.
+import { join } from 'node:path'
 import type { CommandMap } from '../types'
 import { bool, fail, flag, out, outFailing, positionals, requireVault } from '../args'
 import {
@@ -19,7 +20,15 @@ import {
     deleteCron,
     createProcess,
     deleteProcess,
+    createCronFromTemplate,
 } from '../../../core/src/daemon'
+import { CRON_TEMPLATES } from '../../../core/src/cronTemplates'
+import { viewRecord } from '../../../core/src/daemonRuns/view'
+import { undoRun, redoRun } from '../../../core/src/daemonRuns/undo'
+import { readRun } from '../../../core/src/daemonRuns/store'
+import { hiddenRunPaths, historyClosed, ownerOnlyRunPath } from '../../../core/src/daemonRuns/hiddenFiles'
+import type { RunFileView, RunRecord } from '../../../core/src/daemonRuns/types'
+import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { daemonGraph } from '../../../core/src/daemonGraph'
 import { readActivity } from '../../../core/src/daemonActivity'
 import { markErroredChat, readErroredChats } from '../../../core/src/erroredChats'
@@ -146,7 +155,7 @@ export const commands: CommandMap = {
     'daemon logs': {
         summary:
             "Print this vault's daemon activity log (cron outcomes, process lifecycle, brain starts), newest first",
-        usage: '--vault <dir> [--limit n] [--kind cron|process|daemon|session|doctor] [--name <name>] [--since <iso>] [--pretty]',
+        usage: '--vault <dir> [--limit n] [--kind cron|process|daemon|session|doctor|page|button] [--name <name>] [--since <iso>] [--pretty]',
         args: {
             flags: {
                 limit: 'value',
@@ -168,6 +177,98 @@ export const commands: CommandMap = {
                 }),
                 args,
             )
+        },
+    },
+    'daemon changes': {
+        summary:
+            "Print what one daemon run changed in this vault (files, diffs, what changed beside it) as JSON; <run> is the `run` id on its log events",
+        usage: '<run> --vault <dir> [--pretty]',
+        args: { positionals: ['run'], flags: { vault: 'value', pretty: 'bool' } },
+        run: async args => {
+            const [id] = positionals(args)
+            if (id === undefined) fail('usage: daemon changes <run> --vault <dir>')
+            const vault = requireVault(args)
+            const channel = agentChannel()
+            const entries = await agentDenyEntries(vault)
+            const closed = channel && (await historyClosed(vault, entries, channel))
+            // read once: what is shown is filtered by the very record it was made from
+            const record = await readRun(join(vault, '.daemon'), id)
+            if (!record)
+                fail(
+                    closed === 'hides-notes'
+                        ? `no run ${id} (this vault hides notes, so a sandboxed shell cannot read its run records; the bismuth_cli tool can)`
+                        : `no run ${id}`,
+                )
+            const view = await viewRecord(vault, record)
+            if (!channel) {
+                out(view, args)
+                return
+            }
+            // An agent never sees a file the vault hides from it, deleted ones and the files that
+            // changed beside the run included. With the history closed it gets names and counts only:
+            // a record can give any old text any name.
+            const hidden = await hiddenRunPaths(vault, entries, channel, record)
+            const named = <T extends { path: string }>(l: T[]) => l.filter(f => !hidden.has(f.path))
+            const bare = closed !== null || hidden.size > 0
+            const shown = (l: RunFileView[]) => named(l).map(f => (bare ? { ...f, hunks: [] } : f))
+            out(
+                {
+                    ...view,
+                    files: shown(view.files),
+                    others: shown(view.others),
+                    ...(view.left ? { left: named(view.left) } : {}),
+                },
+                args,
+            )
+        },
+    },
+    'daemon undo': {
+        summary:
+            'Put back the files one daemon run changed (with --redo: bring its changes back); lists any file it left alone and exits 1 then',
+        usage: '<run> --vault <dir> [--redo] [--pretty]',
+        args: {
+            positionals: ['run'],
+            flags: { redo: 'bool', vault: 'value', pretty: 'bool' },
+        },
+        run: async args => {
+            const [id] = positionals(args, ['redo', 'pretty'])
+            if (id === undefined) fail('usage: daemon undo <run> --vault <dir> [--redo]')
+            const vault = requireVault(args)
+            const redo = bool(args, 'redo')
+            const channel = agentChannel()
+            let check: ((r: RunRecord | null) => Promise<void>) | undefined
+            if (channel) {
+                const entries = await agentDenyEntries(vault)
+                const closed = await historyClosed(vault, entries, channel)
+                // The record decides which old text is written where, and an agent can write a
+                // record. It throws rather than exits: undoRun holds the run's lock around it.
+                check = async r => {
+                    // a run that touched, or changed beside it, a file the vault hides: only a count
+                    const hidden = r ? (await hiddenRunPaths(vault, entries, channel, r)).size : 0
+                    if (closed === 'hides-notes')
+                        throw new Error(
+                            `this vault hides notes, so an agent cannot put a run back${hidden > 0 ? ` (this one changed ${hidden} file${hidden === 1 ? '' : 's'} hidden from you or gone since)` : ''}; ask the person to do it in the daemon log`,
+                        )
+                    if (hidden > 0)
+                        throw new Error(
+                            `this run changed ${hidden} file${hidden === 1 ? '' : 's'} the vault hides from you, so it is not put back from here`,
+                        )
+                    if (closed)
+                        throw new Error(
+                            'the git history of this vault is not its own, or it is not a vault Bismuth knows, so an agent cannot put a run back; ask the person to do it in the daemon log',
+                        )
+                    if (r && ownerOnlyRunPath(vault, r) !== undefined)
+                        throw new Error(
+                            'this run changed settings, a cron, a service or another protected file, so only the person can put it back, in the daemon log',
+                        )
+                }
+                // always refused: say so without taking the run's lock in this vault
+                if (closed) await check(await readRun(join(vault, '.daemon'), id))
+            }
+            // Saved by the person, unless an agent asks: then it is a change of the agent's own run.
+            const result = await (redo ? redoRun : undoRun)(vault, id, { asUser: !channel, check })
+            if (result.left.length > 0) outFailing(result, args)
+            else out(result, args)
         },
     },
     'daemon errored': {
@@ -277,13 +378,51 @@ export const commands: CommandMap = {
     // create/delete exist so the daemon's OWN chat can supervise its crons/services through
     // the CLI (Bash), with the user approving each tool call in chat — see
     // docs/daemon/crons-and-processes.md.
+    'daemon cron templates': {
+        summary:
+            'List the ready-made crons `daemon cron create --template <id>` adds: id, name, when it runs, what it does, what to use it for',
+        usage: '[--pretty]',
+        run: args => {
+            out(
+                CRON_TEMPLATES.map(({ id, name, when, does, uses }) => ({
+                    id,
+                    name,
+                    when,
+                    does,
+                    uses,
+                })),
+                args,
+            )
+        },
+    },
     'daemon cron create': {
         summary:
-            'Create a new cron job in this vault from a template (disabled by default) — <name> is the display name, the file is its slug',
-        usage: '<name...> --vault <dir>',
+            'Create a new cron job in this vault (disabled by default; <name> is the display name, the file is its slug), or with --template <id> add a ready-made one, switched on',
+        usage: '<name...> --vault <dir> | --template <id> --vault <dir>',
         run: args => {
             const name = positionals(args).join(' ')
-            if (!name) fail('usage: daemon cron create <name> --vault <dir>')
+            const template = flag(args, 'template')
+            if (template !== undefined) {
+                const ids = CRON_TEMPLATES.map(t => t.id).join(', ')
+                if (name)
+                    fail(
+                        `a template takes no name; use \`daemon cron create --template <id>\` (ids: ${ids})`,
+                    )
+                if (!CRON_TEMPLATES.some(t => t.id === template))
+                    fail(`no template "${template}" (ids: ${ids})`)
+                out(
+                    createCronFromTemplate(
+                        template,
+                        vaultDaemonDir(requireVault(args)),
+                    ),
+                    args,
+                )
+                return
+            }
+            if (!name)
+                fail(
+                    'usage: daemon cron create <name> --vault <dir>, or --template <id>',
+                )
             out(createCron(name, vaultDaemonDir(requireVault(args))), args)
         },
     },

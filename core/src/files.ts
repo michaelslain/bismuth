@@ -677,16 +677,88 @@ const pageStateFor = (p: string): string =>
         ? `.daemon/pages/.state/${p.slice(p.lastIndexOf('/') + 1, -3)}.json`
         : `${p}.pagestate.json`
 
+/** The last stamp handed out: two same-named files deleted in one millisecond get two names. */
+let lastTrashStamp = 0
+
 /** The same stamped `.trash/<ms>-<basename>` scheme `deleteEntry` uses, shared so an orphan
  *  companion evicted mid-carry (see `carrySidecars`) lands in the SAME trash a person already
  *  knows to look in, recoverable the same way any other deleted file is. */
 function stampedTrashPath(base: string): string {
-    return `.trash/${Date.now()}-${base}`
+    lastTrashStamp = Math.max(Date.now(), lastTrashStamp + 1)
+    return `.trash/${lastTrashStamp}-${base}`
 }
 
 /** The `.trash/` path a delete of `path` will use, so a caller can re-key state to it before the move. */
 export function trashPathFor(path: string): string {
     return stampedTrashPath(path.split('/').pop()!)
+}
+
+// `kind: 'companion'` marks the ONE pair that can hold real user content at an orphan
+// destination (see the eviction note in carrySidecars) — every other sidecar kind is either derived
+// (`.draw` ink is re-derivable data, not prose) or purely internal bookkeeping.
+export type SidecarPair = { from: string; to: string; kind: 'companion' | 'other' }
+
+const pageSlugOf = (p: string) => p.slice(p.lastIndexOf('/') + 1, -3)
+
+/** Every sidecar path a move of the FILE `from` to `to` (a trash path for a delete) carries along,
+ *  whether or not it exists. Vault-relative. */
+export function sidecarPairs(from: string, to: string): SidecarPair[] {
+    const isPageMove = PAGE_MD_RE.test(from) || PAGE_MD_RE.test(to)
+    return [
+        // A .draw's own sidecar would be `x.draw.draw` — never a thing; skip the probe.
+        ...(from.endsWith('.draw')
+            ? []
+            : [
+                  {
+                      from: `${from}.draw`,
+                      to: `${to}.draw`,
+                      kind: 'other' as const,
+                  },
+              ]),
+        // A companionable binary (image/PDF) also carries its tag companion note —
+        // `x.png` → `x.png.md` — so tags survive the same move/trash/restore.
+        ...(isCompanionable(from)
+            ? [
+                  {
+                      from: companionPathFor(from),
+                      to: companionPathFor(to),
+                      kind: 'companion' as const,
+                  },
+              ]
+            : []),
+        // A save of a PDF's pages cut short is finished from its record, wherever the PDF is by then.
+        ...(isPdfPath(from) ? [{ from: pagesSaveFor(from), to: pagesSaveFor(to), kind: 'other' as const }] : []),
+        ...(isPageMove
+            ? [
+                  {
+                      from: pageStateFor(from),
+                      to: pageStateFor(to),
+                      kind: 'other' as const,
+                  },
+              ]
+            : []),
+        // A rename WITHIN pages/ carries a pending trigger to the new slug (the queued action
+        // survives — a trigger left on the old slug would fire against a missing page).
+        ...(PAGE_MD_RE.test(from) && PAGE_MD_RE.test(to)
+            ? [
+                  {
+                      from: `.daemon/pages/.triggers/${pageSlugOf(from)}`,
+                      to: `.daemon/pages/.triggers/${pageSlugOf(to)}`,
+                      kind: 'other' as const,
+                  },
+              ]
+            : []),
+    ]
+}
+
+function sameFile(a: string, b: string): boolean {
+    try {
+        const x = statSync(a)
+        const y = statSync(b)
+        return x.dev === y.dev && x.ino === y.ino
+    } catch {
+        return false
+    }
 }
 
 function carrySidecars(
@@ -695,64 +767,12 @@ function carrySidecars(
     to: string,
     wasDir: boolean,
 ): void {
-    const pageSlug = (p: string) => p.slice(p.lastIndexOf('/') + 1, -3)
-    const isPageMove = !wasDir && (PAGE_MD_RE.test(from) || PAGE_MD_RE.test(to))
-    // `kind: 'companion'` marks the ONE pair that can hold real user content at an orphan
-    // destination (see the eviction note below) — every other sidecar kind is either derived
-    // (`.draw` ink is re-derivable data, not prose) or purely internal bookkeeping.
-    type Pair = { from: string; to: string; kind: 'companion' | 'other' }
-    const pairs: Pair[] = wasDir
-        ? []
-        : [
-              // A .draw's own sidecar would be `x.draw.draw` — never a thing; skip the probe.
-              ...(from.endsWith('.draw')
-                  ? []
-                  : [
-                        {
-                            from: `${from}.draw`,
-                            to: `${to}.draw`,
-                            kind: 'other' as const,
-                        },
-                    ]),
-              // A companionable binary (image/PDF) also carries its tag companion note —
-              // `x.png` → `x.png.md` — so tags survive the same move/trash/restore.
-              ...(isCompanionable(from)
-                  ? [
-                        {
-                            from: companionPathFor(from),
-                            to: companionPathFor(to),
-                            kind: 'companion' as const,
-                        },
-                    ]
-                  : []),
-              // A save of a PDF's pages cut short is finished from its record, wherever the PDF is by then.
-              ...(isPdfPath(from) ? [{ from: pagesSaveFor(from), to: pagesSaveFor(to), kind: 'other' as const }] : []),
-              ...(isPageMove
-                  ? [
-                        {
-                            from: pageStateFor(from),
-                            to: pageStateFor(to),
-                            kind: 'other' as const,
-                        },
-                    ]
-                  : []),
-              // A rename WITHIN pages/ carries a pending trigger to the new slug (the queued action
-              // survives — a trigger left on the old slug would fire against a missing page).
-              ...(!wasDir && PAGE_MD_RE.test(from) && PAGE_MD_RE.test(to)
-                  ? [
-                        {
-                            from: `.daemon/pages/.triggers/${pageSlug(from)}`,
-                            to: `.daemon/pages/.triggers/${pageSlug(to)}`,
-                            kind: 'other' as const,
-                        },
-                    ]
-                  : []),
-          ]
+    const pairs = wasDir ? [] : sidecarPairs(from, to)
     // A page LEAVING `.daemon/pages/` (trash or move-out) can't be triggered anymore — drop any
     // pending trigger for its slug so the daemon never fires an action for a page that's gone.
     if (!wasDir && PAGE_MD_RE.test(from) && !PAGE_MD_RE.test(to)) {
         try {
-            rmSync(join(root, `.daemon/pages/.triggers/${pageSlug(from)}`), {
+            rmSync(join(root, `.daemon/pages/.triggers/${pageSlugOf(from)}`), {
                 force: true,
             })
         } catch {
@@ -764,7 +784,10 @@ function carrySidecars(
             const fAbs = join(root, f)
             if (!existsSync(fAbs)) continue
             const tAbs = join(root, t)
-            if (existsSync(tAbs)) {
+            // On a case-insensitive disk a case-only rename makes `P.pdf.draw` and `p.pdf.draw` one
+            // file: the "orphan at the destination" below would be the source itself. Same file
+            // (dev+ino) means rename, never evict.
+            if (existsSync(tAbs) && !sameFile(fAbs, tAbs)) {
                 if (kind === 'companion') {
                     // A companion note is a REAL, visible note the plan's orphan rule lets a
                     // person write a body into — unlike a `.draw`/page-state sidecar, it is not
@@ -800,11 +823,20 @@ function carrySidecars(
 export function deleteEntry(
     root: string,
     path: string,
-    trashPath: string = trashPathFor(path),
+    asked?: string,
 ): { trashPath: string } {
     const fromAbs = resolveInVault(root, path)
     if (!existsSync(fromAbs))
         throw createError('ENOENT', `does not exist: ${path}`, 404)
+    let trashPath = asked ?? trashPathFor(path)
+    // Another process can trash a file of the same name in the same millisecond. A rename would
+    // replace it for good, so take the next name; a name the caller has already re-keyed state to
+    // cannot change, so that delete is refused instead.
+    while (existsSync(join(root, trashPath))) {
+        if (asked !== undefined)
+            throw createError('EEXIST', `already in the trash: ${trashPath}`, 409)
+        trashPath = trashPathFor(path)
+    }
     const trashAbs = join(root, trashPath)
     mkdirSync(dirname(trashAbs), { recursive: true })
     renameWithRetrySync(fromAbs, trashAbs)

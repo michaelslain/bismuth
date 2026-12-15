@@ -1,4 +1,12 @@
-import { existsSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs'
+import {
+    existsSync,
+    writeFileSync,
+    mkdirSync,
+    readFileSync,
+    copyFileSync,
+    statSync,
+    utimesSync,
+} from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -34,7 +42,7 @@ export const GIT_LOCATION_VARS = [
 ] as const
 
 /** The environment every git call in this module runs under: the caller's, minus the vars above. */
-function gitEnv(): Record<string, string | undefined> {
+export function gitEnv(): Record<string, string | undefined> {
     const out: Record<string, string | undefined> = { ...process.env }
     for (const k of GIT_LOCATION_VARS) delete out[k]
     return out
@@ -539,45 +547,220 @@ export async function commitTimeIso(
     return r.exitCode === 0 && iso ? iso : null
 }
 
+type GitRun = { code: number; out: string; err: string; timedOut: boolean }
+
+/** One git call in `dir`; never throws. Past `timeoutMs` git is killed along with everything it
+ *  started: a stuck filter outlives git itself and would hold the output open. */
+async function runGit(
+    dir: string,
+    args: string[],
+    env: Record<string, string | undefined>,
+    timeoutMs?: number,
+): Promise<GitRun> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+        const proc = Bun.spawn(['git', '-C', dir, ...args], {
+            env: env as Record<string, string>,
+            stdin: 'ignore',
+            stdout: 'pipe',
+            stderr: 'pipe',
+            detached: timeoutMs !== undefined, // a process group of its own, so it can be killed whole
+        })
+        const done = Promise.all([
+            new Response(proc.stdout).text(),
+            new Response(proc.stderr).text(),
+            proc.exited,
+        ]).then(([out, err, code]) => ({ code, out, err, timedOut: false }))
+        if (timeoutMs === undefined) return await done
+        const late = new Promise<GitRun>(res => {
+            timer = setTimeout(() => {
+                try {
+                    process.kill(-proc.pid, 'SIGKILL')
+                } catch {
+                    proc.kill('SIGKILL')
+                }
+                res({ code: -1, out: '', err: '', timedOut: true })
+            }, timeoutMs)
+        })
+        return await Promise.race([done, late])
+    } catch {
+        return { code: 127, out: '', err: '', timedOut: false } // no git to run
+    } finally {
+        clearTimeout(timer)
+    }
+}
+
+export type TreeSnapshot = {
+    /** The tree sha. */
+    tree: string
+    /** git's own words on each path it could not take (an unreadable file, a nested repo with no
+     *  commit). Everything else is in the tree. Empty when nothing was left out. */
+    skipped: string[]
+}
+
+export type TreeSnapshots = {
+    /** The working tree now, or null when it could not be taken. Never throws. */
+    take(): Promise<TreeSnapshot | null>
+    /** Drop the throwaway index. */
+    close(): Promise<void>
+}
+
 /**
- * A commit whose tree is the current working tree (tracked + untracked, ignore rules respected).
- * Built through a THROWAWAY index file (GIT_INDEX_FILE), so the real index, HEAD, branches and
- * `git status` are untouched; the commit is an unreferenced object. Null when `dir` is not a repo
- * or has no HEAD.
+ * Tree snapshots of `dir`'s working tree (tracked + untracked, ignore rules respected), built
+ * through one THROWAWAY index file (GIT_INDEX_FILE): the real index, HEAD, branches and
+ * `git status` are untouched, and the trees are unreferenced objects. The index starts as a copy of
+ * the real one (git's stat cache, so a big vault costs a stat per file, not a hash), or from
+ * `read-tree HEAD` when that copy is unusable, and is kept between `take`s, so a file that no
+ * backup holds yet is hashed once. `close` it when done.
+ *
+ * - `timeoutMs`: the most any one git call may last; past it the snapshot fails.
+ * - `verbatim`: the machine's line-ending settings change nothing in what is stored, and a file whose
+ *   required filter (git-lfs) cannot run is stored as it is on disk instead of failing the snapshot.
+ */
+export function openTreeSnapshots(
+    dir: string,
+    opts: { timeoutMs?: number; verbatim?: boolean } = {},
+): TreeSnapshots {
+    // safecrlf would refuse a file outright, and a file system monitor is one more thing to wait for
+    const config = opts.verbatim
+        ? ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.fsmonitor=false']
+        : []
+    /** Set once a required filter failed: its files are stored as they are on disk. */
+    let optionalFilters: string[] = []
+    let tmp: string | null = null
+    let timedOut = false
+
+    const git = async (args: string[], index?: string): Promise<GitRun> => {
+        const env = index === undefined ? gitEnv() : { ...gitEnv(), GIT_INDEX_FILE: index }
+        const r = await runGit(dir, [...config, ...optionalFilters, ...args], env, opts.timeoutMs)
+        timedOut ||= r.timedOut
+        return r
+    }
+
+    /** Put a copy of the real index at `target`. The copy keeps the original's mtime: git treats an
+     *  entry as "racily clean" when it is not older than the index file, and a fresh mtime would
+     *  hide a same-tick edit. False when there is no usable index to copy. */
+    const seed = async (target: string): Promise<boolean> => {
+        const out = (await git(['rev-parse', '--git-path', 'index'])).out.trim()
+        if (!out) return false
+        try {
+            const real = resolve(dir, out)
+            const st = statSync(real)
+            copyFileSync(real, target)
+            utimesSync(target, st.atime, st.mtime)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /** Stage everything into `index`. With `--ignore-errors` a path git cannot read is left out
+     *  (exit 1) and the rest goes in; anything above 1 is fatal. Null when it failed. */
+    const addAll = async (index: string): Promise<string[] | null> => {
+        const add = () => git(['add', '-A', '--ignore-errors', '--', '.'], index)
+        let r = await add()
+        if (r.code > 1 && opts.verbatim && optionalFilters.length === 0) {
+            // A filter marked required (git-lfs, where the daemon has no git-lfs on its PATH) that
+            // cannot run stops the whole add.
+            const names = await git(['config', '--name-only', '--get-regexp', '^filter\\..*\\.required$'])
+            optionalFilters = [...new Set(names.out.split('\n').filter(Boolean))].flatMap(n => [
+                '-c',
+                `${n}=false`,
+            ])
+            if (optionalFilters.length > 0) r = await add()
+        }
+        if (r.code === 0) return []
+        if (r.code !== 1) return null
+        const said = r.err.split('\n').filter(l => l.trim() !== '' && !/^(hint|warning):/.test(l))
+        return said.length > 0 ? said : ['git add left something out']
+    }
+
+    const drop = async (): Promise<void> => {
+        const gone = tmp
+        tmp = null
+        if (gone) await rm(gone, { recursive: true, force: true }).catch(() => {})
+    }
+
+    const treeOf = async (index: string): Promise<TreeSnapshot | null> => {
+        const skipped = await addAll(index)
+        if (!skipped) return null
+        const r = await git(['write-tree'], index)
+        const tree = r.out.trim()
+        return r.code === 0 && tree ? { tree, skipped } : null
+    }
+
+    const build = async (): Promise<TreeSnapshot | null> => {
+        if (tmp) {
+            const again = await treeOf(join(tmp, 'index'))
+            if (again || timedOut) return again
+            await drop() // an index that stopped working (its objects were pruned): start over
+        }
+        const head = await git(['rev-parse', '--verify', '--quiet', 'HEAD'])
+        if (head.code !== 0 || head.out.trim() === '') return null
+        tmp = await mkdtemp(join(tmpdir(), 'bismuth-snap-'))
+        const index = join(tmp, 'index')
+        if (await seed(index)) {
+            const first = await treeOf(index)
+            if (first || timedOut) return first
+            await rm(index, { force: true })
+        }
+        if (timedOut || (await git(['read-tree', 'HEAD'], index)).code !== 0) return null
+        return treeOf(index)
+    }
+
+    return {
+        async take() {
+            timedOut = false
+            let taken: TreeSnapshot | null = null
+            try {
+                taken = await build()
+            } catch {
+                /* no room for the throwaway index: a failed snapshot like any other */
+            }
+            if (!taken) await drop() // a killed git leaves its lock beside the index
+            return taken
+        },
+        close: drop,
+    }
+}
+
+/**
+ * The tree sha of the current working tree (see {@link openTreeSnapshots}), whole or not at all: null
+ * when `dir` is not a repo, has no HEAD, or holds a path git cannot take. A checkpoint built from a
+ * tree with a file missing would report that file as deleted.
+ */
+export async function snapshotTree(dir: string): Promise<string | null> {
+    const snaps = openTreeSnapshots(dir)
+    try {
+        const snap = await snaps.take()
+        return snap && snap.skipped.length === 0 ? snap.tree : null
+    } finally {
+        await snaps.close()
+    }
+}
+
+/**
+ * A commit whose tree is the current working tree (see {@link snapshotTree}); the commit is an
+ * unreferenced object whose parent is HEAD. Null when `dir` is not a repo or has no HEAD.
  */
 export async function snapshotWorkingTree(dir: string): Promise<string | null> {
-    if (!(await isGitRepo(dir))) return null
+    const tree = await snapshotTree(dir)
+    if (!tree) return null
     const head = await headSha(dir)
     if (!head) return null
-    const tmp = await mkdtemp(join(tmpdir(), 'bismuth-snap-'))
-    try {
-        const env = {
-            ...gitEnv(),
-            GIT_INDEX_FILE: join(tmp, 'index'),
-            GIT_AUTHOR_NAME: 'bismuth',
-            GIT_AUTHOR_EMAIL: 'bismuth@local',
-            GIT_COMMITTER_NAME: 'bismuth',
-            GIT_COMMITTER_EMAIL: 'bismuth@local',
-        }
-        if ((await $`git -C ${dir} read-tree HEAD`.env(env).nothrow().quiet()).exitCode)
-            return null
-        if ((await $`git -C ${dir} add -A -- .`.env(env).nothrow().quiet()).exitCode)
-            return null
-        const tree = (
-            await $`git -C ${dir} write-tree`.env(env).nothrow().quiet()
-        ).stdout
-            .toString()
-            .trim()
-        if (!tree) return null
-        const c = await $`git -C ${dir} commit-tree ${tree} -p ${head} -m ${'bismuth snapshot'}`
-            .env(env)
-            .nothrow()
-            .quiet()
-        const sha = c.stdout.toString().trim()
-        return c.exitCode === 0 && sha ? sha : null
-    } finally {
-        await rm(tmp, { recursive: true, force: true })
+    const env = {
+        ...gitEnv(),
+        GIT_AUTHOR_NAME: 'bismuth',
+        GIT_AUTHOR_EMAIL: 'bismuth@local',
+        GIT_COMMITTER_NAME: 'bismuth',
+        GIT_COMMITTER_EMAIL: 'bismuth@local',
     }
+    const c = await $`git -C ${dir} commit-tree ${tree} -p ${head} -m ${'bismuth snapshot'}`
+        .env(env)
+        .nothrow()
+        .quiet()
+    const sha = c.stdout.toString().trim()
+    return c.exitCode === 0 && sha ? sha : null
 }
 
 /**

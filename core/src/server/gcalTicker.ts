@@ -4,6 +4,7 @@ import type { AppConfig } from '../settings'
 import { status as gcalStatus, sync as gcalSync } from '../gcal'
 import { listGcalSyncTargets } from '../gcal/discover'
 import { gcalAutoSyncEnabled } from '../gcal/manifest'
+import { beginLongUserWrite } from '../daemonRuns/userWrites'
 import { gcalConnectionArgs, legacyGcalConfig } from '../routes/gcal'
 import type { CoreConfig } from '../server'
 
@@ -64,6 +65,9 @@ export function startGcalTicker(
               void (async () => {
                   const targets = await listGcalSyncTargets(cfg.vault, legacy)
                   for (const t of targets) {
+                      // What Google sends is never a daemon run's change: putting it back would
+                      // remove the row, and the next sync would then delete the event at Google.
+                      const endWrite = beginLongUserWrite(cfg.vault, [t.basePath])
                       await gcalSync(
                           cfg.vault,
                           t.basePath,
@@ -75,7 +79,7 @@ export function startGcalTicker(
                           console.error(
                               `[gcal] auto-sync failed for ${t.basePath}: ${(e as Error).message}`,
                           ),
-                      )
+                      ).finally(endWrite)
                   }
               })()
                   // The per-base sync above is already error-tolerant; the vault SCAN that produces the

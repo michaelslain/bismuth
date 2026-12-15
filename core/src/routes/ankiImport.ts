@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path'
 import { AppError } from '../error'
 import { ok, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { beginLongUserWrite } from '../daemonRuns/userWrites'
 
 /** The app's side of the Anki import. Owner only: it reads a file outside the vault by path. An
  *  agent runs `bismuth import anki`, which checks what is hidden from it. */
@@ -21,6 +22,8 @@ export default function ankiImportRoutes(ctx: RouteContext): Record<string, Hand
             const { runAnkiImport } = await import('../ankiImportRunner')
             let written: string[] = []
             let result
+            // a daemon run recording meanwhile must not take the imported notes as its own change
+            const endWrite = body.dryRun === true ? () => {} : beginLongUserWrite(ctx.cfg.vault, [])
             try {
                 result = await runAnkiImport(
                     { file, vault: ctx.cfg.vault, into: body.into, dryRun: body.dryRun },
@@ -31,6 +34,8 @@ export default function ankiImportRoutes(ctx: RouteContext): Record<string, Hand
                 // a worker that died mid-write left files behind; show them
                 if (written.length) await ctx.invalidate(...written)
                 throw e instanceof AppError ? e : new AppError('EINVAL', (e as Error).message, 400)
+            } finally {
+                endWrite()
             }
             ctx.rearmSelfWritten(written)
             if (written.length) await ctx.invalidate(...written)

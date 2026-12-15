@@ -46,6 +46,7 @@ import {
 } from '@bismuth/memory'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { ownerWrite } from './ownerWrite'
 
 /** The address two spellings of one server share: `host:port` with `localhost` read as loopback. */
 function sameServer(url: string): string {
@@ -61,6 +62,10 @@ function sameServer(url: string): string {
 function isV2Client(c: unknown): c is OpencodeV2Client {
     return (c as { version?: unknown } | null)?.version === 2
 }
+
+/** What a chat visibility change and a chat delete write: the settings file, and the auto notes they
+ *  remove from memory. */
+const CHAT_VISIBILITY_WRITES = ['.settings', '.daemon/memory']
 
 export default function agentsRoutes(
     ctx: RouteContext,
@@ -244,20 +249,19 @@ export default function agentsRoutes(
             if (body.default !== undefined) {
                 if (!isChatVisibility(body.default))
                     return error('invalid visibility', 400)
-                persisted = await setChatVisibility(
-                    cfg.vault,
-                    { default: true },
-                    body.default,
+                const level = body.default
+                persisted = await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
+                    setChatVisibility(cfg.vault, { default: true }, level),
                 )
             } else {
                 if (typeof body.sessionId !== 'string' || !body.sessionId)
                     return error('missing sessionId', 400)
                 if (body.level !== null && !isChatVisibility(body.level))
                     return error('invalid visibility', 400)
-                persisted = await setChatVisibility(
-                    cfg.vault,
-                    { sessionId: body.sessionId },
-                    body.level,
+                const sessionId = body.sessionId
+                const level = body.level
+                persisted = await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
+                    setChatVisibility(cfg.vault, { sessionId }, level),
                 )
             }
             if (!persisted)
@@ -279,9 +283,9 @@ export default function agentsRoutes(
             if (Array.isArray(body.sessionIds)) {
                 if (!body.sessionIds.every(id => typeof id === 'string' && id))
                     return error('invalid sessionIds', 400)
-                const ids = await removeChats(
-                    cfg.vault,
-                    body.sessionIds as string[],
+                const sessionIds = body.sessionIds as string[]
+                const ids = await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
+                    removeChats(cfg.vault, sessionIds),
                 )
                 return ok({ deleted: ids.length, sessionIds: ids })
             }
@@ -293,9 +297,9 @@ export default function agentsRoutes(
                 body.scope !== 'all'
             )
                 return error('missing sessionIds or a valid scope', 400)
-            const ids = await removeChatsInScope(
-                cfg.vault,
-                parseChatScope(body.scope),
+            const scope = parseChatScope(body.scope)
+            const ids = await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
+                removeChatsInScope(cfg.vault, scope),
             )
             return ok({ deleted: ids.length, sessionIds: ids })
         }),

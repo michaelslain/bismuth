@@ -116,7 +116,8 @@ It restricts:
 - the daemon's crons, its memory recall and its tool calls;
 - the in-app chat's tool calls and the editor-context text added to each message;
 - a `bismuth` command or HTTP request made by one of those sessions, which sees the vault minus the hidden notes;
-- the vault's git history, which holds earlier plaintext copies, because the agent's sandbox cannot read the git folder of the vault, of a repository around it, or of a repository inside it that holds a hidden file or sits in a hidden folder.
+- the vault's git history, which holds earlier plaintext copies, because the agent's sandbox cannot read the git folder of the vault, of a repository around it, or of a repository inside it that holds a hidden file or sits in a hidden folder;
+- what the daemon's runs changed: their records are denied like a hidden note, and `bismuth daemon changes` gives an agent [names and counts only](#agents-and-what-a-daemon-run-changed).
 
 It does not restrict:
 
@@ -208,9 +209,9 @@ The gate classifies every command by name into four tiers, and a command nobody 
 
 | Tier | Commands | Agent behaviour |
 |---|---|---|
-| Always safe | `backends` `doctor` `docs` `install` `uninstall` `app` `daemon` `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body. |
+| Always safe | `backends` `doctor` `docs` `install` `uninstall` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body. |
 | Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `ocr` `highlights` `pdf` `book` `transcribe` `button` | Runs unless an argument names a restricted path. |
-| Filtered | `tree` `templates` `graph` `search` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `checkpoint diff` `prop check` | Runs with hidden notes left out; an explicit restricted path is still refused. |
+| Filtered | `tree` `templates` `graph` `search` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
 | Refused when the vault restricts anything | `api` `serve` `export` `chat` `history` (only when a note or folder is restricted; see below) `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar`, and anything unclassified | Refused. |
 
 Why each refused command stays refused:
@@ -264,6 +265,23 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
 - `.trash` follows the vault. When anything is restricted for a channel, everything under `.trash/` is too, because a trashed copy sits outside its original folder rule. A vault that restricts nothing keeps zero restricted entries, so a full trash never causes a refusal.
 - Channel precedence. With both variables set, the stricter wins: `chat` only if both say `chat`, otherwise `daemon`. A garbled value counts as `daemon`. An empty `BISMUTH_AGENT_CHANNEL` counts as unset, so a stray `export BISMUTH_AGENT_CHANNEL=` does not lock you out.
 
+### Agents and what a daemon run changed
+
+`bismuth daemon changes <run>` and `bismuth daemon undo <run>` read old file contents out of the vault's git, so an agent gets less from them than you do.
+Your own shell and the daemon log keep both in full.
+
+| Vault | `daemon changes` for an agent | `daemon undo`, with or without `--redo`, for an agent |
+|---|---|---|
+| Hides a note or folder from the agent's channel | Names and line counts of the visible files, with empty `hunks` | Refused |
+| Hides nothing from it | Names, counts and diffs | Runs, unless the run changed a protected file |
+
+- The rule follows the vault, not the run. A run's record is a plain file an agent can write, and it can give any old text any name, so a list of hidden paths cannot filter the text.
+- A hidden file's name is always left out, including a file the run deleted. In a vault that hides notes, `daemon changes` leaves out every file that is not on disk under its recorded name, so an agent there also gets no names of visible files that are deleted or have another name since the run. `daemon undo` answers for such a run with a count.
+- Protected files are `.settings`, `settings.yaml`, `.daemon/processes`, `.daemon/crons`, `.mods` and every other dot-file or file in a dot-folder, except notes in `.daemon/memory` and `.daemon/pages`. Only you can put back a run that changed one.
+- A vault whose `.git`, or whose memory folder's `.git`, is missing, a symlink or a file pointing elsewhere, or that is not a vault Bismuth knows, counts as one that hides notes for both commands. Bismuth knows the vaults listed in `vaults.json` in its daemon folder.
+- While the vault holds a hidden note, the records in `.daemon/logs/runs` and the notes of the app's own saves in `.daemon/state` are denied to agents, through a link too. A sandboxed shell then answers `no run <id>` to `daemon changes`; the `bismuth_cli` tool answers.
+- `checkpoint diff`, `checkpoint advance` and `checkpoint ref` refuse a name of the form `run-<run id>`, which holds a run's old contents.
+
 ### Accepted existence signals
 
 An agent can still tell whether a path it already guessed exists.
@@ -283,6 +301,8 @@ What it returns depends on who asks, so the command is never an enumeration orac
 - You, from your own shell: `{ "channel": "daemon", "determined": true, "count": 12, "entries": ["Private/secret.md", ...] }` with the full path list.
 - Any AI session (`chat` or `daemon` channel, or a CLI started by the MCP server): `{ "channel": "daemon", "determined": true, "count": 12 }`. The `entries` key is absent. It gives a count and never a path.
 - When the walk fails: `{ "channel": "daemon", "determined": false, "reason": "..." }`. The reason names why the walk failed, never a path, so it is shown in full to everyone.
+
+The count and the list leave out the folder of run records, which is denied beside the notes.
 
 `settings` is in the always-safe tier, so the gate lets this command through even in a heavily restricted vault; the count-only branch is what protects an agent caller.
 `settings status-bar`, `settings set` and `settings unset` are the exceptions: an agent is refused on them in a restricted vault.
@@ -341,7 +361,7 @@ Memory capture checks the level before writing: `captureToMemory` in `core/src/c
 ### The discovery walk
 
 `listVisibilityFiles` visits every regular file under the vault, any extension, in every directory including dot-directories.
-It skips only `.git` (denied as its own subtree) and `.settings`.
+It skips only `.git`, `.daemon/logs/runs` and `.daemon/state` (each denied as its own subtree) and `.settings`.
 Symlinked directories are followed, with the chain of canonical directory paths catching cycles and `MAX_WALK_ENTRIES` (200,000) bounding fan-out; a vault that hits the bound is undetermined, not empty.
 A directory that cannot be read is undetermined too, except one that disappeared mid-walk.
 
@@ -378,6 +398,8 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   What it names is denied only when it is a git folder. One that also holds other things, such as a bare repository with the vault inside it, has only its history denied, so the vault itself stays readable.
   A repository nested inside the vault is denied when it holds a hidden file or sits in a folder a rule hides, and any other keeps its git. The object stores a repository borrows from (`objects/info/alternates`) are followed from one to the next, as far as git follows them.
   A vault in a repository therefore has no working git for an agent, and a home folder that is itself a repository is held the same way.
+  `.daemon/logs/runs` and `.daemon/state` are too, because run records name hidden files and the git ids of their old contents, and `.daemon/state` notes the paths the app saves while a run records: `buildDenyPaths` adds each as a `DenyEntry` with `kind: 'runs'` once a note is restricted.
+  `historyClosed`, `hiddenRunPaths` and `ownerOnlyRunPath` in `core/src/daemonRuns/hiddenFiles.ts` hold the rules of `daemon changes` and `daemon undo`.
   History is not rewritten, because it is the owner's backup.
 - Case, Unicode and `..` spellings.
   `isDeniedPath` compares paths after resolving `.` and `..`, collapsing slashes, normalising Unicode to NFC and case-folding.
@@ -476,4 +498,4 @@ Memory frontmatter is parsed by hand; a duplicate `visibility` key resolves to t
 Recall injects no past chats in a vault that restricts any note or folder, because a transcript may quote a restricted note; per-chat levels alone do not stop it.
 Recall drops a note hidden a moment ago at once: the server clears its cached deny plans whenever the file watcher reports a change.
 
-Source: `core/src/visibility.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
