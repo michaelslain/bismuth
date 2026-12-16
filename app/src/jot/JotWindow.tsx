@@ -2,6 +2,11 @@
 // The root of the small window the menu bar icon and the jot shortcut open (`/?panel=jot`, built by
 // app/src-tauri/src/menu_bar.rs). The shell hides and shows the one window; the page stays loaded,
 // so whatever it shows is fetched again each time the window takes focus.
+// Every root index.tsx mounts imports the global layer (tokens, element reset, @font-face) itself
+// (rootsImportGlobalCss.test.ts), and this window never loads App: without it every --sp-*/--row-h
+// and font is undefined, so the panel renders unpadded in the browser's default serif and measures
+// too short for its window.
+import '../global.css'
 import { onCleanup, onMount, type Component } from 'solid-js'
 import { api } from '../api'
 import { useSettingsCssVars } from '../app/useSettingsCssVars'
