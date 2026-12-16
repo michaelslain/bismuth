@@ -124,7 +124,7 @@ Inline math renders in LaTeX's inline style, as the reader shows it: limits sit 
 
 An inline formula stays typeset in its sentence while you edit it: its LaTeX opens in a small box under it. A `$$` block shows its LaTeX in place, with the typeset result under it. Either way the result follows every key. When the LaTeX cannot be read, the last good result stays dimmed, and after a short pause a line says why, such as `no command \foo`.
 
-- **Start inline math** with `$`, which adds its closing `$`, and then a letter or a `\`, which opens the box. A number after the `$` stays text, so `$5` and `$5k` are prices; `$2x` is math.
+- **Start inline math** with `$`, which adds its closing `$`, and then a letter or a `\`, which opens the box. A digit, a space, `.` or `,` right after a fresh `$` starts a price instead: the added `$` goes, so typing `$5 for lunch` stays text. Math that starts with a number, such as `$2x$`, is closed with a `$` typed by hand.
 - **Open a formula** by clicking it, by pressing `Left` or `Right` onto it, or with `Backspace` right after it or `Delete` right before it.
 - **Finish** with `Enter`, `Escape` (the rebindable confirm and dismiss keys) or `$`, by walking the caret out of either end of the box, or by clicking elsewhere. The caret goes back to the sentence beside the formula. An emptied formula is removed.
 - **Start a block** with `$$` on its own line and `Enter`, which adds the closing `$$`.

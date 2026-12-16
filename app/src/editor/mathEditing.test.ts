@@ -6,7 +6,7 @@ import katex from 'katex'
 import { findInlineMath } from './inlineMath'
 import { mathField, scanMultilineInlineMath } from './mathBlock'
 import { mathAt, mathInside } from './mathAt'
-import { autoCloseBrackets } from './autoCloseBrackets'
+import { autoCloseBrackets, typePrice } from './autoCloseBrackets'
 import { fieldStops } from './mathFields'
 import { MATH_COMMANDS, splitInsert } from './mathCommands'
 import { matchMathCommand } from './mathComplete'
@@ -190,6 +190,47 @@ describe('brackets', () => {
         expect(type('a ‸', '(')).toBe('a (‸)')
         expect(type('a ‸', '$')).toBe('a $‸$')
         expect(type('a ‸$x$', '(')).toBe('a (‸$x$')
+    })
+})
+
+describe('a price typed after $ stays text', () => {
+    /** Types `keys` one by one as the editor would: `$` through bracket pairing, a price
+     *  character through typePrice, anything else as plain input. */
+    const typeAll = (marked: string, keys: string) => {
+        let { state } = at(marked)
+        for (const ch of keys) {
+            const spec = ch === '$' ? insertBracket(state, ch) : typePrice(state, ch)
+            state = spec
+                ? 'state' in spec ? spec.state : state.update(spec).state
+                : state.update(state.replaceSelection(ch)).state
+        }
+        const head = state.selection.main.head
+        return { doc: state.doc.toString(), marked: `${state.sliceDoc(0, head)}‸${state.sliceDoc(head)}` }
+    }
+    test('the paired $ goes when a price starts', () => {
+        expect(typeAll('it costs ‸', '$5 for lunch').marked).toBe('it costs $5 for lunch‸')
+        expect(typeAll('‸', '$5 and $10 total').marked).toBe('$5 and $10 total‸')
+        expect(typeAll('a ‸', '$.50').marked).toBe('a $.50‸')
+        expect(typeAll('a ‸', '$ 5').marked).toBe('a $ 5‸')
+    })
+    test('no math in typed prices, wherever the caret stops', () => {
+        for (const text of ['it costs $5 for lunch', '$5 and $10 total', 'paid $12.50, then $3'])
+            for (let n = 1; n <= text.length; n++) {
+                const { doc } = typeAll('‸', text.slice(0, n))
+                expect(findInlineMath(doc)).toEqual([])
+                expect(findInlineMath(doc, doc.length)).toEqual([])
+            }
+    })
+    test('math still pairs and still closes', () => {
+        expect(typeAll('a ‸', '$x').marked).toBe('a $x‸$')
+        expect(typeAll('a ‸', '$$').marked).toBe('a $$‸')
+        expect(findInlineMath(typeAll('a ‸', '$2x$').doc).map(s => s.inner)).toEqual(['2x'])
+    })
+    test('only a fresh, empty pair loses its $', () => {
+        expect(typePrice(at('a $x‸$').state, '5')).toBeNull()
+        expect(typePrice(at('a \\$‸$').state, '5')).toBeNull()
+        expect(typePrice(at('a $$‸$$').state, '5')).toBeNull()
+        expect(typePrice(at('a $‸$').state, 'x')).toBeNull()
     })
 })
 

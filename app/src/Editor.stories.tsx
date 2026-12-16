@@ -1983,11 +1983,14 @@ const LITERAL_SYMBOLS_TEXT = [
     'Numbers stay text: issue #42 closed in #2026.',
     '',
     'Escapes: a literal \\$x\\$ and a literal \\#hashtag.',
+    '',
+    'Typed price: ',
 ].join('\n')
 
 /** A dollar or hash that is not math or a tag stays plain text in the editor: `$5 and $10` and
  *  `$5-$10` never typeset, `#42` never tints, and a `\$` / `\#` escape hides its backslash off
- *  the caret. Exactly one math widget (line 1) and one tag (line 1) render. */
+ *  the caret. Exactly one math widget (line 1) and one tag (line 1) render. The last line is for
+ *  typing a price: `$5 for lunch` typed there stays text. */
 export const LiteralSymbols: Story = {
     render: () => {
         setTransport(
@@ -2031,6 +2034,33 @@ export const LiteralSymbols: Story = {
         expect(lines.find(l => l.startsWith('Escapes'))).toBe(
             'Escapes: a literal $x$ and a literal #hashtag.',
         )
+
+        // Typing a price: the `$` pairs itself for math, and the digit after it drops the pair,
+        // so the words after the price never become a formula.
+        const view = EditorView.findFromDOM(
+            canvasElement.querySelector<HTMLElement>('.cm-editor')!,
+        )!
+        view.focus()
+        const type = (ch: string) => {
+            const { head } = view.state.selection.main
+            const plain = () => view.state.update(view.state.replaceSelection(ch))
+            const done = view.state
+                .facet(EditorView.inputHandler)
+                .some(h => h(view, head, head, ch, plain))
+            if (!done)
+                view.dispatch(view.state.replaceSelection(ch), { userEvent: 'input.type' })
+        }
+        view.dispatch({ selection: { anchor: view.state.doc.length } })
+        for (const ch of '$5 for lunch') type(ch)
+        expect(view.state.doc.line(view.state.doc.lines).text).toBe(
+            'Typed price: $5 for lunch',
+        )
+        await new Promise(r => requestAnimationFrame(() => r(null)))
+        expect(canvasElement.querySelectorAll('.cm-math').length).toBe(1)
+        // The note keeps what it opened with, for whoever tries the story next.
+        view.dispatch({
+            changes: { from: view.state.doc.length - '$5 for lunch'.length, to: view.state.doc.length },
+        })
     },
 }
 
