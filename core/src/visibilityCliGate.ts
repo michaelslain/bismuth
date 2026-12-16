@@ -236,6 +236,8 @@ const PATH_SCOPED_COMMANDS = new Set([
     'mkdir',
     'prop',
     'render',
+    // `plot check` reads one note's ```vega-lite fences and prints only why each cannot be drawn.
+    'plot',
     // `ocr` reads one PDF and writes its text layer in place.
     'ocr',
     // `highlights` reads one PDF's or image's `.draw` sidecar and prints its highlighted text.

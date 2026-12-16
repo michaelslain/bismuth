@@ -9,13 +9,26 @@ import {
 import { listWindows, resolveTarget, sendCommand } from '../uiControl'
 import { isUiControlAllowed } from '../commands'
 import { getFileAccess } from '../fileAccess'
-import { resolveOpenTarget } from '../openTarget'
+import { OPEN_USAGE, resolveOpenTarget } from '../openTarget'
+import { readDeniedIn } from '../readDenied'
+import { fileOfContent, redactReply, redactWindows, type HiddenContent } from '../uiControlRedact'
 import { ok, error, type Handler, type RouteContext } from './context'
 
 export default function relayRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { requestChannel, cfg } = ctx
+    const { requestChannel, denyEntriesForRequest, cfg } = ctx
+
+    /** What the request may not see of the app's panes: nothing for the owner, the channel's hidden
+     *  files for a chat's shell (uiControlRedact.ts). */
+    async function hiddenFor(req: Request): Promise<HiddenContent | undefined> {
+        if (requestChannel(req) === 'owner') return undefined
+        const denied = await denyEntriesForRequest(req)
+        return content => {
+            const file = fileOfContent(content)
+            return file !== undefined && readDeniedIn(cfg.vault, denied, file)
+        }
+    }
     return {
         // Relay ingest endpoints — posted to by the relay plugin's hooks (loaded
         // per-session via `claude --plugin-dir <relay>` only inside app terminals). They
@@ -95,8 +108,9 @@ export default function relayRoutes(
         // invalidation path, so there's nothing for the command route to invalidate.
 
         // Every connected window (id, distinct label, active tab, tab count). Empty [] when none are open.
-        'GET /ui/windows': async (_, __) => {
-            return ok(listWindows())
+        'GET /ui/windows': async req => {
+            const windows = listWindows()
+            return ok(requestChannel(req) === 'owner' ? windows : redactWindows(windows))
         },
 
         // Relay one command to a window and return its {ok, result|error}. `windowId` picks a specific
@@ -122,6 +136,12 @@ export default function relayRoutes(
                         403,
                     )
             }
+            const hidden = await hiddenFor(req)
+            if (hidden && action === 'path-moved') {
+                const { from, to } = (args ?? {}) as { from?: unknown; to?: unknown }
+                if ([from, to].some(p => typeof p !== 'string' || hidden(p)))
+                    return error('path-moved needs two visible paths', 400)
+            }
             let sendArgs = args
             if (action === 'open-tab' || action === 'split-pane') {
                 const content = (args as { content?: unknown } | undefined)
@@ -139,18 +159,25 @@ export default function relayRoutes(
                 // caller reads as success; a resolvable one is rewritten vault-relative.
                 if (typeof content !== 'string' || !content)
                     return error(`${action} requires args.content`, 400)
+                // A page showing one file (export options) opens only for a file the caller sees.
+                const shown = content.startsWith('::') ? fileOfContent(content) : undefined
+                if (shown !== undefined && hidden?.(shown))
+                    return error(`no file "${shown}" in the vault; ${OPEN_USAGE}`, 404)
                 const fa = await getFileAccess()
                 const resolved = await resolveOpenTarget(
                     cfg.vault,
                     content,
-                    async rel => (await fa.statNote(cfg.vault, rel)) != null,
+                    // A file hidden from the caller answers as a missing one.
+                    async rel =>
+                        !hidden?.(rel) && (await fa.statNote(cfg.vault, rel)) != null,
                 )
                 if (!resolved.ok) return error(resolved.error, 404)
                 sendArgs = { ...(args as object), content: resolved.content }
             }
             const target = resolveTarget(windowId)
             if (!target.ok) return error(target.error, target.status)
-            return ok(await sendCommand(target.id, action, sendArgs))
+            const reply = await sendCommand(target.id, action, sendArgs)
+            return ok(hidden ? redactReply(action, reply, hidden) : reply)
         },
     }
 }

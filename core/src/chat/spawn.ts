@@ -19,6 +19,7 @@ import {
     hidesAnything,
 } from '../visibility'
 import { agentShellEnv } from '../agentEnvFile'
+import { agentAppAccess, type AgentAppAccess } from '../agentAppAccess'
 import {
     claudeLeanOptions,
     claudeOutputEnv,
@@ -66,6 +67,7 @@ import {
 export function buildChatSandboxOption(
     denyEntries: DenyEntry[],
     cwd: string,
+    appAccess?: AgentAppAccess,
 ): Record<string, unknown> | undefined {
     if (!hidesAnything(denyEntries)) return undefined
     return {
@@ -73,6 +75,8 @@ export function buildChatSandboxOption(
         failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
         allowUnsandboxedCommands: false,
         filesystem: { denyRead: buildSandboxDenyPaths(denyEntries, cwd) },
+        // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
+        ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),
     }
 }
 
@@ -170,6 +174,10 @@ export function spawnChatQuery(
     // (core/src/visibilityCliGate.ts gateCliArgs, every --vault/--dir/env/cwd root checked), so
     // blocking it closed nothing and left a chat with no way into Bismuth.
     const disallowedTools = hidesAnything(denyEntries) ? ['Grep', 'Glob'] : []
+    // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
+    const appAccess = hidesAnything(denyEntries)
+        ? agentAppAccess(findVaultRoot(session.cwd) ?? undefined)
+        : undefined
 
     // How much this chat opens with: the loaded window of a local model picks the profile (full or
     // lean), so a small window's first request fits (claudeBudget.ts). Cloud and unknown windows are full.
@@ -216,6 +224,9 @@ export function spawnChatQuery(
                         findVaultRoot(session.cwd) ?? undefined,
                     ),
                     BISMUTH_AGENT_CHANNEL: 'chat',
+                    // A sandboxed shell cannot read the run registry: hand it the app's address and
+                    // its agent app key instead (agentAppAccess.ts).
+                    ...(appAccess ? appAccess.env : {}),
                 },
                 includePartialMessages: true,
                 // The lean profile (small window): the vault's own CLAUDE.md and skills, Bismuth's MCP
@@ -312,6 +323,7 @@ export function spawnChatQuery(
                           sandbox: buildChatSandboxOption(
                               denyEntries,
                               session.cwd,
+                              appAccess,
                           ),
                       }
                     : {}),

@@ -10,7 +10,7 @@
 // only (server.ts), so the callers it sees are processes on this machine; the threat model is
 // "Bismuth's own agent process reads more than its tool gate allows" — see the module doc in
 // visibility.ts for the full scope.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { removeEnvVar, spawnWithCurrentEnv } from './processEnv'
@@ -28,6 +28,26 @@ export function tokenMatches(presented: string | null, token: string): boolean {
     if (!token || presented === null) return false
     const digest = (s: string) => createHash('sha256').update(s).digest()
     return timingSafeEqual(digest(presented), digest(token))
+}
+
+/** The only routes the {@link agentAppKey} opens, as `<METHOD> <path>`: the app's windows and PDF
+ *  rendering (server/access.ts). */
+export const AGENT_ROUTES: ReadonlySet<string> = new Set(['GET /ui/windows', 'POST /ui/command', 'POST /render/pdf'])
+
+/** True when the agent app key opens `method` `path` (a query string is ignored). */
+export function agentRoute(method: string, path: string): boolean {
+    const pathname = '/' + path.replace(/^\/+/, '').split(/[?#]/)[0]
+    return AGENT_ROUTES.has(`${method.toUpperCase()} ${pathname}`)
+}
+
+/** The header an agent's shell presents its {@link agentAppKey} in. */
+export const AGENT_KEY_HEADER = 'x-bismuth-agent-key'
+
+/** The key a chat's sandboxed shell is handed so `bismuth app …` reaches the app: derived from the
+ *  owner token, so it dies with this boot, and accepted only on the few routes server/access.ts
+ *  lists for it, always as the `chat` channel. It never opens anything the owner token alone does. */
+export function agentAppKey(token: string): string {
+    return token ? createHmac('sha256', token).update('agent-app').digest('hex') : ''
 }
 
 /** Reads the owner token the process was started with and removes it, and the frontend's copy

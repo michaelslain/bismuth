@@ -231,6 +231,20 @@ export function deleteRunRecord(vault: string): void {
 // the seconds, so a capped drain made each of ~165 successive CLI calls pay the full multi-second
 // stall instead of one call paying it once. unlinkSync is the cheap part; let it finish.
 
+/** True when the registry folder exists but this process may not list it (EPERM or EACCES): the OS
+ *  sandbox a restricted vault's agent shell runs in denies the whole folder, because each record
+ *  carries an owner token (visibility.ts's `buildSandboxDenyPaths`). {@link readRunRecords} still
+ *  returns `[]` there, so a caller that must tell "denied" from "no core running" asks this. */
+export function runRegistryBlocked(): boolean {
+    try {
+        readdirSync(runRegistryDir())
+        return false
+    } catch (e) {
+        const code = (e as { code?: string })?.code
+        return code === 'EPERM' || code === 'EACCES'
+    }
+}
+
 /** All current, LIVE records. A record whose pid is dead is filtered out AND unlinked from disk;
  *  everything else is returned as-is (including temp-path vaults — a live core is a live core).
  *  Tolerant: a missing dir or a malformed file is skipped, never thrown. */

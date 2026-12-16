@@ -47,8 +47,10 @@ One gate decides every HTTP request and every WebSocket upgrade, and it refuses 
 |---|---|---|
 | The token | The `X-Bismuth-Token` header | Every route and upgrade |
 | A signature | The `sig` query parameter | `GET /asset`, `GET /epub/resource`, `GET /events`, and the `/terminal`, `/chat` and `/ui` upgrades |
+| The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command` and `POST /render/pdf`, answered on the chat channel |
 
 A signature is the hex HMAC-SHA256 of the request's path and query, keyed by the token, so it opens exactly one address. It exists for what a browser requests without headers: an image, a PDF, an event stream and a WebSocket.
+The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows and render PDFs and nothing else; on any other route it is `401`.
 
 Two requests need no credential: `OPTIONS`, and `GET /gcal/callback`, where Google redirects the browser.
 
@@ -689,6 +691,7 @@ The relay routes keep an in-memory registry of agent sessions in the app's termi
 | `GET /relay/snapshot` | none | `{sessions, subagents}` | redacted on a lowered channel; none |
 | `GET /ui/windows` | none | `[{id, label, activeTabId, tabCount}]`, `[]` when none. | open; none |
 | `POST /ui/command` | `{windowId?, action, args?}` | The window's reply `{ok, result?, error?}`. | open; none |
+| `POST /render/pdf` | `{html, assets?}`, `assets` mapping a path relative to the page to its bytes in base64 | `{pdf}`, the PDF in base64. `411` without a `Content-Length`; `413` over 64 MB; `504` when the page does not load in 30 seconds. | open; none |
 
 The relay plugin's hooks post to the four ingest routes; they are best-effort and their errors are ignored.
 `backend` is the id of the reporting agent CLI and defaults to `claude`; `agentType` defaults to `agent`.
@@ -700,6 +703,9 @@ Without `windowId`, the single open window is used: none open is `404 no Bismuth
 A window that never answers resolves `{ok: false}` after about 8 seconds.
 Two guards run first: `run-command` with an id outside the app-control allow-list is `403`, and `open-tab` with `::chat:` content is `403`.
 A missing `action` is `400 missing action`.
+On the chat key, `GET /ui/windows` labels each window by its id, `list-tabs` leaves out every pane showing a file hidden from the chat, a reply naming a hidden file is `{ok: false, error: "no such pane is open"}`, `open-tab` or `split-pane` of a hidden file is the same `404` as a missing file, and `path-moved` naming one is `400`.
+
+`POST /render/pdf` prints `html` in headless Chrome for `bismuth render pdf` from a sandboxed shell. The page loads only the `assets` it was sent and public `https` addresses, which the app fetches itself.
 
 ## Install, doctor and update
 

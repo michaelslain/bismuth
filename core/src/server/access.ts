@@ -1,18 +1,21 @@
 // core/src/server/access.ts
 // The one gate in front of every HTTP request and websocket upgrade. It is default-deny: a request
-// is served only when it carries a valid credential, both derived from this boot's owner token
+// is served only when it carries a valid credential, each derived from this boot's owner token
 // (ownerToken.ts):
 //
 //   1. the `X-Bismuth-Token` header, for everything that can send headers;
 //   2. a `sig` query param (urlSignature.ts), for the requests a browser makes without headers:
 //      GET /asset, GET /epub/resource, GET /events and the /terminal, /chat and /ui upgrades. The
-//      signature covers one address, so a page that reads its own URL opens nothing else.
+//      signature covers one address, so a page that reads its own URL opens nothing else;
+//   3. the agent app key (`X-Bismuth-Agent-Key`, ownerToken.ts's `agentAppKey`), handed to a chat's
+//      sandboxed shell, which cannot read the owner token. It is served only on AGENT_ROUTES, and
+//      the request is the `chat` channel whatever it asks for.
 //
 // `OPTIONS` preflight and `GET /gcal/callback` (Google redirects the browser there; it carries its
 // own state) need no credential. A request whose `Origin` is outside the allow-list, or whose `Host`
 // is not a loopback name, is refused 403 with or without a credential.
 import { createHmac } from 'node:crypto'
-import { tokenMatches } from '../ownerToken'
+import { AGENT_KEY_HEADER, AGENT_ROUTES, agentAppKey, tokenMatches } from '../ownerToken'
 import { error, withCors } from '../routes/context'
 import { SIGNATURE_PARAM, signaturePayload } from '../urlSignature'
 
@@ -40,14 +43,20 @@ export function allowedOrigin(origin: string | null): boolean {
 }
 
 /** Which credential a request carries, or undefined. A signature counts only on a GET of one of
- *  the six header-less requests, for that exact url. */
+ *  the six header-less requests, for that exact url; the agent app key only on AGENT_ROUTES. */
 export function credentialOf(
     req: Request,
     url: URL,
     token: string,
-): 'token' | 'signature' | undefined {
+): 'token' | 'signature' | 'agent' | undefined {
     if (!token) return undefined
     if (tokenMatches(req.headers.get('x-bismuth-token'), token)) return 'token'
+    const agentKey = req.headers.get(AGENT_KEY_HEADER)
+    if (agentKey !== null)
+        return AGENT_ROUTES.has(`${req.method} ${url.pathname}`) &&
+            tokenMatches(agentKey, agentAppKey(token))
+            ? 'agent'
+            : undefined
     if (req.method !== 'GET' || !SIGNED_PATHS.has(url.pathname)) return undefined
     const sig = url.searchParams.get(SIGNATURE_PARAM)
     if (!sig) return undefined

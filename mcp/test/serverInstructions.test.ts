@@ -36,9 +36,18 @@ import { server } from '../src/server'
 // the app closes their tabs, which the docs say come back.
 // Raised 600 → 630 for the mod pointer: a mod is code, and an agent asked for a toolbar control or a
 // page the app lacks wrote it as a theme or a button, or edited the app, instead of a `.mods/` folder.
+// Raised 630 → 650 for the sandboxed-shell clause: in a vault that hides notes, chats ran
+// `bismuth app open` in their own shell, failed against :4321, and only then retried via bismuth_cli.
+// Raised 650 → 665 for `plot check` and `render pdf`: chats wrote vega-lite specs the note could not
+// draw and found out only when the user opened it, and a chat building a cheat sheet ran Chrome, which
+// cannot start in a sandboxed shell.
 test('SERVER_INSTRUCTIONS stays terse', () => {
     const words = SERVER_INSTRUCTIONS.trim().split(/\s+/).length
-    expect(words).toBeLessThan(630)
+    expect(words).toBeLessThan(665)
+})
+
+test("SERVER_INSTRUCTIONS sends the daemon's app commands through bismuth_cli in a vault that hides notes", () => {
+    expect(SERVER_INSTRUCTIONS).toContain("In a vault that hides notes the daemon's shell cannot reach the app: call bismuth_cli")
 })
 
 test('SERVER_INSTRUCTIONS sends "when is it" questions to the calendar, with a way to find it', () => {

@@ -60,6 +60,7 @@ These commands call a running core server (the app, or `bismuth serve`) and fail
 | `chat list`, `chat read`, `chat search` | Read chat history through owner-only routes. |
 | `gcal status`, `gcal connect`, `gcal sync`, `gcal disconnect` | The OAuth and sync lifecycle lives in the server. `gcal targets` and `gcal health` are headless. |
 | `relay list` | The relay registry is in-memory in the server process. |
+| `render pdf` | Only in a chat's sandboxed shell, where Chrome cannot start: the app renders the page. Anywhere else it renders on its own. |
 | `update status`, `update apply`, `update cancel` | Self-update runs in the server. |
 
 The server address resolves in this order:
@@ -409,6 +410,7 @@ Turns a note, base, sheet or drawing into a file, and reads a PDF's highlights b
 |---|---|---|---|
 | `export` | `<file> [--format md\|html\|png\|pdf\|csv] [--out FILE] [--mode data\|visual] [--cal-start YYYY-MM-DD] [--cal-span month\|week\|3day\|day] [--no-frontmatter] [--markdown-syntax] [--theme dark\|light] [--vault <dir>]` | Exports a file and prints `wrote <path>`. | no |
 | `render` | `<file.draw> [--pdf] [--out FILE] [--theme dark\|light]` | Renders a drawing to PNG, or PDF with `--pdf`. | no |
+| `render pdf` | `<page.html> [--out FILE]` | Prints an HTML page to PDF in headless Chrome, the way `chrome --print-to-pdf` would, and prints `{ok, path, bytes, files}`. `--out` defaults to the page's name with `.pdf`. | in a sandboxed shell |
 | `highlights` | `<file.pdf\|file.epub> [--json] [--vault <dir>]` | Prints the text highlighted in a PDF or image, page by page, or the `==marks==` of an epub's transcript, chapter by chapter. Takes the file or its `.draw` sidecar. | no |
 | `highlights migrate` | `<file.pdf> \| --all [--vault <dir>]` | Moves a PDF's sidecar highlights into the PDF. `--all` does every vault PDF whose sidecar has highlights. | no |
 
@@ -434,7 +436,9 @@ p. 1
 - Metropolitan Statistical Areas (MSAs)
 ```
 
-`export` is refused for an agent in a restricted vault. `render`, `highlights` and `highlights migrate` are path-scoped.
+`render pdf` is for a page a script or an agent built, such as a cheat sheet. The page prints at the size its own `@page` rule asks for, with its backgrounds. It loads the files beside it that it names by relative address (stylesheets, the files they import, images, fonts, scripts), and stylesheets, scripts or fonts from public `https` addresses, such as KaTeX from a CDN. It loads nothing else: no `file:` or plain `http` address, nothing on this machine or the local network, no file outside the page's folder, and no frames, workers, sockets or WebRTC. The app renders one page at a time. Its scripts run, and may read the page's own files but nothing on the web. `files` counts the files it brought along. In a chat's sandboxed shell, where Chrome cannot start, the running app renders the page from the files the shell read.
+
+`export` is refused for an agent in a restricted vault. `render`, `render pdf`, `highlights` and `highlights migrate` are path-scoped; for an agent, `render pdf` takes only a page inside the vault, and leaves out any file beside it that the vault hides from the agent or that leads outside every vault.
 
 ## feedback
 
@@ -688,6 +692,21 @@ Rewrites a PDF's pages. Headless. `pdf pages` is in [Rewrite a PDF's pages](../v
 
 Through the MCP tool `bismuth_cli`, `pdf pages` and `pdf merge` may run 30 minutes; every other command it runs is stopped after 2 minutes. `pdf pages` and `pdf merge` are path-scoped; for an agent, a hidden PDF, companion, sidecar or `@` file reads as missing.
 
+## plot
+
+Checks the plots in a note before anyone opens it.
+
+| Command | Arguments and flags | What it does | Server |
+|---|---|---|---|
+| `plot check` | `<note.md \| spec.json \| ->` | Draws every ` ```vega-lite ` block of a note off screen, as the app would, and prints `{ok, path, plots, problems: [{line, error}]}`. `line` is the spec's first line, and `error` is the line the note would show in place of the plot. Any file that is not markdown is read as one spec, and `-` reads one from stdin. A block left open runs to the end of the note. Exits `1` when any plot cannot be drawn. | no |
+
+```text
+$ bismuth plot check notes/rates.md
+{"ok":false,"path":"notes/rates.md","plots":2,"problems":[{"line":14,"error":"Unrecognized function: nope"}]}
+```
+
+`plot check` is path-scoped for an agent.
+
 ## page
 
 Manages the daemon inbox, the pages under `<vault>/.daemon/pages`. All four commands work on files. Page format and states are in [daemon pages](../daemon/pages.md).
@@ -919,4 +938,4 @@ The run registry is `core/src/runRegistry.ts`; a core that exits removes only a 
 `cli/src/ocr.ts` builds the engine argv for `ocr`; Marker and engine lookup, shared with `transcribe`, are in `core/src/marker.ts`.
 `cli/src/semantic.ts` serves the meaning commands: `search` posts to `/search/hybrid` on the vault's running server and falls back to `core/src/hybridSearch.ts` in process, and `map --around` posts to `/search/semantic` and falls back to `core/src/vaultEmbed.ts`.
 
-Source: `cli/src/index.ts`, `cli/src/registry.ts`, `cli/src/args.ts`, `cli/src/baseResolve.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/ocr.ts`, `core/src/marker.ts`, `core/src/findVaultRoot.ts`, `core/src/runRegistry.ts`, `core/src/imageDescribe.ts`, `cli/src/commands/*.ts`, `memory/src/sessionHistory.ts`, `core/src/visibilityCliGate.ts`
+Source: `cli/src/index.ts`, `cli/src/registry.ts`, `cli/src/args.ts`, `cli/src/baseResolve.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/ocr.ts`, `cli/src/renderAssets.ts`, `cli/src/plotFences.ts`, `core/src/render/renderPdf.ts`, `app/src/editor/vegaDraw.ts`, `core/src/marker.ts`, `core/src/findVaultRoot.ts`, `core/src/runRegistry.ts`, `core/src/imageDescribe.ts`, `cli/src/commands/*.ts`, `memory/src/sessionHistory.ts`, `core/src/visibilityCliGate.ts`

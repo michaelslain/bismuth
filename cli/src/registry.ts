@@ -48,6 +48,8 @@ import * as comment from './commands/comment'
 import * as mod from './commands/mod'
 import * as clip from './commands/clip'
 import * as links from './commands/links'
+import * as render from './commands/render'
+import * as plot from './commands/plot'
 
 /** Merge order is load-bearing: a later group's key overwrites an earlier one. */
 const GROUPS: { commands: CommandMap }[] = [
@@ -96,6 +98,8 @@ const GROUPS: { commands: CommandMap }[] = [
     mod,
     clip,
     links,
+    render,
+    plot,
 ]
 
 export const registry: CommandMap = Object.assign(

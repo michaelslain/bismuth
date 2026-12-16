@@ -22,6 +22,7 @@ import type { Row } from './bases/types'
 import { prewarmPool, setPoolMemoryDir } from './terminal'
 import { opencodeClient } from './chatProviders/opencode/opencode'
 import { writeRunRecord } from './runRegistry'
+import { registerAgentAppAccess, unregisterAgentAppAccess } from './agentAppAccess'
 import { pruneTmpFiles } from './tmpFiles'
 import { mintOwnerToken, resolveRequestChannel, type RequestChannel } from './ownerToken'
 import { credentialOf, refuseAccess } from './server/access'
@@ -58,6 +59,7 @@ import { default as gcalRoutes, gcalMutatingRoutes } from './routes/gcal'
 import { jotMutatingRoutes } from './routes/jot'
 import { default as graphRoutes } from './routes/graph'
 import { default as relayRoutes } from './routes/relay'
+import { default as renderRoutes } from './routes/render'
 import { default as settingsRoutes, settingsMutatingRoutes } from './routes/settings'
 import { default as modsRoutes, modsMutatingRoutes } from './routes/mods'
 import { default as systemRoutes } from './routes/system'
@@ -439,11 +441,10 @@ export function createServer(cfg: CoreConfig) {
         cfg.ownerToken || process.env.BISMUTH_OWNER_TOKEN || mintOwnerToken()
 
     function requestChannel(req: Request): RequestChannel {
-        return resolveRequestChannel(
-            req.headers,
-            ownerToken,
-            credentialOf(req, new URL(req.url), ownerToken) === 'signature',
-        )
+        const credential = credentialOf(req, new URL(req.url), ownerToken)
+        // The agent app key is a chat's shell: always the chat channel, never raised (access.ts).
+        if (credential === 'agent') return 'chat'
+        return resolveRequestChannel(req.headers, ownerToken, credential === 'signature')
     }
 
     const denyEntriesForRequest = createDenyEntries({
@@ -519,6 +520,7 @@ export function createServer(cfg: CoreConfig) {
         ...memoryRoutes(ctx),
         ...modsRoutes(ctx),
         ...relayRoutes(ctx),
+        ...renderRoutes(ctx),
         ...settingsRoutes(ctx),
         ...systemRoutes(ctx),
         ...tasksRoutes(ctx),
@@ -707,6 +709,7 @@ export function createServer(cfg: CoreConfig) {
             pid: process.pid,
             token: ownerToken,
         })
+        registerAgentAppAccess(cfg.vault, server.port, ownerToken)
     }
 
     // Sweep last session's leftovers out of the chat scratch dir (~/.bismuth/tmp — files staged
@@ -740,6 +743,7 @@ export function createServer(cfg: CoreConfig) {
         graphCache.invalidate()
         clearInterval(gcalTicker)
         for (const w of watchers.splice(0)) w.close()
+        if (typeof server.port === 'number') unregisterAgentAppAccess(cfg.vault, server.port)
         return stopHttp(closeActiveConnections)
     }
     server.stop = shutdown

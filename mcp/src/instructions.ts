@@ -10,7 +10,8 @@
 export const SERVER_INSTRUCTIONS =
     'Bismuth is driven by its `bismuth` CLI, which owns every feature. With a shell, run ' +
     '`bismuth <command>` (also at $BISMUTH_CLI); without one, call bismuth_cli with the same ' +
-    'arguments. Inside a vault no --vault is needed. `bismuth --help` lists commands, `bismuth ' +
+    'arguments. In a vault that hides notes the daemon\'s shell cannot reach the app: call ' +
+    'bismuth_cli for `app` commands. Inside a vault no --vault is needed. `bismuth --help` lists commands, `bismuth ' +
     '<group> --help` one group or command, `bismuth docs search <words>` and `bismuth docs read <page>` the ' +
     'docs. Never run anything inside Bismuth.app: that binary is the app and opens a second window. ' +
     'EVERY time you create, edit or debug a Bismuth base (a `.base.jsonl` file, a `type: base` note, or a ```query ' +
@@ -31,7 +32,8 @@ export const SERVER_INSTRUCTIONS =
     'Making a mod (a command, toolbar control, page, sidebar widget or note hook the ' +
     'app does not have): first read guides/mods.md, then check it with bismuth mod check <id>. ' +
     'Adding a button: first read editor/buttons.md. ' +
-    'Graphing data: a ```vega-lite block draws in notes and chat (editor/markdown.md). ' +
+    'Graphing data: a ```vega-lite block draws in notes and chat (editor/markdown.md); `bismuth plot ' +
+    'check <note>` finds broken ones. HTML to PDF: `bismuth render pdf <page.html>`, never Chrome directly. ' +
     'Asked about a past conversation ("yesterday", "last time", "what we talked about"): run ' +
     '`bismuth history [words] --on <date>` first; memory holds distilled facts, not what was ' +
     'said, and session logs are not in the vault or .daemon/logs. ' +

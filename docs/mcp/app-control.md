@@ -10,6 +10,10 @@ bismuth app open ::daemon
 
 The `app` commands need a running app. When none answers they fail with `could not reach a running Bismuth app at <url> — open the app, or pass --api <url>`.
 
+## App control from an agent in a vault that hides notes
+
+In a vault that restricts anything, a chat's own shell runs in an OS sandbox that denies the folder where each running app records its port and owner token. Bismuth gives that shell a key of its own instead, which the app takes for its window routes and for `bismuth render pdf` and refuses everywhere else, so `bismuth app …` works from the shell as it does anywhere. The app treats the key as the chat: `app windows` and `app tabs` leave out every pane showing a file hidden from the chat (a tab named after one takes the name of a pane it still shows), and `app open` or `app split` of a hidden file fails as if the file did not exist. A command that can do its work without the app, such as `bismuth search`, does it in the shell as it would with no app running; any other command that talks to the running app fails from that shell with `this sandboxed shell can only drive the app's windows (bismuth app …) and render PDFs; call the bismuth_cli MCP tool with the same arguments`. The daemon's shell gets no key and sends `app` commands through `bismuth_cli`. [Visibility](../vault/visibility.md#agents-and-the-bismuth-cli-filtered-not-refused) owns what the sandbox hides.
+
 ## Commands
 
 | Command | Effect |
@@ -147,6 +151,8 @@ Each open window holds a control WebSocket to core at `/ui?w=<windowId>` (`app/s
 | `GET /ui/windows` | none | `[{id, label, activeTabId, tabCount}]`, or `[]` |
 | `POST /ui/command` | `{windowId?, action, args?}` | `{ok, result?, error?}` |
 
+A request carries the owner token, or the chat key in `x-bismuth-agent-key`, an HMAC of the owner token the app derives once and hands to a chat's sandboxed shell as `BISMUTH_AGENT_KEY` beside `BISMUTH_API` (`core/src/agentAppAccess.ts`). The shell's sandbox lets it reach only the app's own port, through the sandbox's proxy (`cli/src/sandboxRequest.ts`). The key opens `GET /ui/windows`, `POST /ui/command` and `POST /render/pdf` (`core/src/server/access.ts`), and the app answers it as the chat channel: `core/src/uiControlRedact.ts` drops hidden panes from window and tab lists and from any reply naming a hidden file, and `core/src/routes/relay.ts` answers an open or split of a hidden file with the same 404 as a missing one.
+
 | Action | `args` |
 |---|---|
 | `list-tabs` | none. Replies `{tabs: [{tabId, label, active, leaves: [{leafId, content, label, icon?, active, preview?}]}], activeTabId}`; `preview` is `{page, pageCount, zoom, mode}` on a pane showing a PDF or image |
@@ -182,4 +188,4 @@ bismuth app zoom              # read the state, change nothing
 
 `zoom` of 1 is fit width, the readout's 100%. A request past the surface's own minimum or maximum stops there without an error, and the reply carries the zoom it reached. `mode` is `scroll`, `flip`, `text` or `side by side`. A pane in `text` mode has no page zoom: a motion flag there fails with `text mode has no page zoom`, and no flag still reads the state. A pane that shows anything else fails with `pane <id> is not a pdf or image preview`. `app tabs` carries the same `page`, `pageCount`, `zoom` and `mode` as `preview` on each pane that shows a PDF or image.
 
-Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `app/src/preview/previewPanes.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`, `cli/src/tellAppMoved.ts`, `app/src/app/externalMove.ts`
+Source: `core/src/uiControl.ts`, `core/src/openTarget.ts`, `core/src/routes/relay.ts`, `core/src/uiControlRedact.ts`, `core/src/agentAppAccess.ts`, `core/src/server/access.ts`, `core/src/runRegistry.ts`, `core/src/findVaultRoot.ts`, `core/src/commands.ts`, `core/src/daemonPages.ts`, `app/src/uiControlClient.ts`, `app/src/panes.ts`, `app/src/paneScroll.ts`, `app/src/preview/previewPanes.ts`, `cli/src/commands/{app,page}.ts`, `cli/src/http.ts`, `cli/src/sandboxRequest.ts`, `cli/src/tellAppMoved.ts`, `app/src/app/externalMove.ts`

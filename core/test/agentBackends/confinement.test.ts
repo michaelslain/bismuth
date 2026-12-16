@@ -510,11 +510,12 @@ describe('resolveConfinement', () => {
             const env = { BISMUTH_VAULT: vault, BISMUTH_AGENT_CHANNEL: 'chat', BISMUTH_API: '', CLAUDE_RELAY_URL: '' }
             const bismuth = (args: string) => sh(wrap, vault, `'${process.execPath}' '${cli}' ${args}`, env)
             expect(bismuth('read ok.md')).toEqual({ code: 0, out: 'visible text\n' })
-            // A command that needs the app says only that there is none.
+            // A command that needs the app says the sandbox keeps it out and names the way that works.
             const app = bismuth('app tabs')
             expect(app.code).not.toBe(0)
             expect(app.out.trim().split('\n')).toHaveLength(1)
-            expect(app.out).toContain('could not reach')
+            expect(app.out).toContain('this shell is sandboxed because the vault hides notes')
+            expect(app.out).toContain('bismuth_cli')
         } finally {
             if (prev === undefined) delete process.env.BISMUTH_RUN_DIR
             else process.env.BISMUTH_RUN_DIR = prev

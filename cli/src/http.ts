@@ -3,7 +3,9 @@
 // headlessly; these hit live routes and therefore need one small fetch wrapper. Kept
 // dependency-light so any server-talking group can import a stable contract.
 import { fail, flag, optionalVault } from './args'
-import { resolveRunRegistryBase, tokenForPort } from '../../core/src/runRegistry'
+import { resolveRunRegistryBase, runRegistryBlocked, tokenForPort } from '../../core/src/runRegistry'
+import { AGENT_KEY_HEADER, agentRoute } from '../../core/src/ownerToken'
+import { proxiedFetch, sandboxProxy } from './sandboxRequest'
 
 /** Builds the "could not reach" message for a failed connection to `base`. Lets each
  *  caller keep its own wording (e.g. "server" vs "Bismuth app") while sharing `call`. */
@@ -17,8 +19,17 @@ export const needsServer =
     base =>
         `could not reach a running Bismuth server at ${base} — ${what} (\`bismuth serve\`, or the app) — pass --api <url> or start one`
 
+/** What a shell the sandbox keeps from the run registry is told: it cannot learn the app's port or
+ *  its owner token, so no request it makes can succeed, while the bismuth_cli MCP tool runs outside
+ *  the sandbox and can. */
+export const SANDBOXED_SHELL_MESSAGE =
+    'this shell is sandboxed because the vault hides notes, so it cannot reach the running app; call the bismuth_cli MCP tool with the same arguments'
+
 /** Resolve the running core's base URL: --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → run-registry
- *  (~/.bismuth/run, matched by --vault/BISMUTH_VAULT, else the single running core) → :4321. */
+ *  (~/.bismuth/run, matched by --vault/BISMUTH_VAULT, else the single running core) → :4321.
+ *  A registry the sandbox denies fails here with {@link SANDBOXED_SHELL_MESSAGE} instead of
+ *  guessing :4321: the packaged app picks a random port, and the core refuses a request that
+ *  carries no owner token. */
 export function resolveCore(args: string[]): string {
     const explicit =
         flag(args, 'api') ??
@@ -28,6 +39,7 @@ export function resolveCore(args: string[]): string {
     const vault = optionalVault(args)
     const fromRegistry = resolveRunRegistryBase(vault)
     if (fromRegistry) return fromRegistry
+    if (runRegistryBlocked()) return fail(SANDBOXED_SHELL_MESSAGE)
     return 'http://localhost:4321'
 }
 
@@ -75,6 +87,51 @@ function ownerTokenFor(base: string): string | undefined {
     }
 }
 
+/** What a chat's sandboxed shell is told when it asks the app for more than the agent app key opens. */
+const AGENT_REFUSED_MESSAGE =
+    'this sandboxed shell can only drive the app\'s windows (`bismuth app …`) and render PDFs; call the bismuth_cli MCP tool with the same arguments'
+
+/** The credential header for a request to `base`: the owner token when the run registry has one,
+ *  else the agent app key a chat's sandboxed shell was handed (`BISMUTH_AGENT_KEY`, chat/spawn.ts),
+ *  for a loopback core only. */
+function credentialHeaders(base: string): { headers: Record<string, string>; agent: boolean } {
+    const token = ownerTokenFor(base)
+    if (token) return { headers: { 'x-bismuth-token': token }, agent: false }
+    const key = process.env.BISMUTH_AGENT_KEY
+    if (!key || !isLoopback(base)) return { headers: {}, agent: false }
+    return { headers: { [AGENT_KEY_HEADER]: key }, agent: true }
+}
+
+/** True when a request to `base` would carry the agent app key: no owner token is readable here,
+ *  and a chat's sandboxed shell was handed the key. Such a shell cannot start Chrome either. */
+export function usesAgentKey(base: string): boolean {
+    return credentialHeaders(base).agent
+}
+
+function isLoopback(base: string): boolean {
+    try {
+        return LOOPBACK_HOSTS.has(new URL(base).hostname)
+    } catch {
+        return false
+    }
+}
+
+/** fetch, or the sandbox's proxy for a request carrying the agent app key (sandboxRequest.ts). */
+function send(
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: string; timeoutMs?: number },
+    agent: boolean,
+): Promise<Response> {
+    const proxy = agent ? sandboxProxy() : undefined
+    if (proxy) return proxiedFetch(proxy, url, init)
+    return fetch(url, {
+        method: init.method,
+        headers: Object.keys(init.headers).length > 0 ? init.headers : undefined,
+        body: init.body,
+        signal: init.timeoutMs !== undefined ? AbortSignal.timeout(init.timeoutMs) : undefined,
+    })
+}
+
 const REFUSED_MESSAGE =
     'the running Bismuth refused the request because the CLI could not find its token — restart Bismuth, or run this command as the same user that started it'
 
@@ -96,8 +153,9 @@ function errorMessageOf(text: string): string {
  *  `errLabel(base)` if given, else the generic "start one with `bismuth serve`" message.
  *
  *  Attaches `X-Bismuth-Token` (core/src/ownerToken.ts) whenever `base` names a local core
- *  this machine's run registry has a token for (see {@link ownerTokenFor}): core answers every
- *  request without that token with a 401, and the CLI turns a 401 into {@link REFUSED_MESSAGE}.
+ *  this machine's run registry has a token for (see {@link ownerTokenFor}), else a chat shell's
+ *  agent app key (see {@link credentialHeaders}): core answers a request without a credential with
+ *  a 401, and the CLI turns a 401 into {@link REFUSED_MESSAGE}.
  *  The token is a per-call, best-effort identity attach; it is never fabricated.
  */
 export async function call(
@@ -108,17 +166,17 @@ export async function call(
     errLabel?: UnreachableLabel,
 ): Promise<unknown> {
     const url = `${base}${path.startsWith('/') ? '' : '/'}${path}`
-    const headers: Record<string, string> = {}
+    const { headers, agent } = credentialHeaders(base)
+    // The key opens a few routes only; asking for another would just be refused.
+    if (agent && !agentRoute(method, path)) return fail(AGENT_REFUSED_MESSAGE)
     if (body !== undefined) headers['content-type'] = 'application/json'
-    const token = ownerTokenFor(base)
-    if (token) headers['x-bismuth-token'] = token
     let res: Response
     try {
-        res = await fetch(url, {
-            method,
-            headers: Object.keys(headers).length > 0 ? headers : undefined,
-            body: body !== undefined ? JSON.stringify(body) : undefined,
-        })
+        res = await send(
+            url,
+            { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined },
+            agent,
+        )
     } catch {
         return fail(
             errLabel
@@ -127,7 +185,7 @@ export async function call(
         )
     }
     const text = await res.text()
-    if (res.status === 401) fail(REFUSED_MESSAGE)
+    if (res.status === 401) fail(agent ? AGENT_REFUSED_MESSAGE : REFUSED_MESSAGE)
     if (!res.ok)
         fail(`${method} ${path} → ${res.status}: ${errorMessageOf(text)}`)
     try {
@@ -158,18 +216,24 @@ export async function tryCall(
     body?: unknown,
     timeoutMs = 5000,
 ): Promise<TryCallResult> {
-    const headers: Record<string, string> = {}
+    const { headers, agent } = credentialHeaders(base)
+    // A route the key does not open answers as no core at all, so the caller falls back to doing
+    // the work in-process, as it does in a shell with no key (semantic.ts, docs search).
+    if (agent && !agentRoute(method, path)) return { unreachable: true }
     if (body !== undefined) headers['content-type'] = 'application/json'
-    const token = ownerTokenFor(base)
-    if (token) headers['x-bismuth-token'] = token
     try {
-        const res = await fetch(`${base}${path.startsWith('/') ? '' : '/'}${path}`, {
-            method,
-            headers: Object.keys(headers).length > 0 ? headers : undefined,
-            body: body !== undefined ? JSON.stringify(body) : undefined,
-            signal: AbortSignal.timeout(timeoutMs),
-        })
-        if (res.status === 401) return { error: 401, message: REFUSED_MESSAGE }
+        const res = await send(
+            `${base}${path.startsWith('/') ? '' : '/'}${path}`,
+            {
+                method,
+                headers,
+                body: body !== undefined ? JSON.stringify(body) : undefined,
+                timeoutMs,
+            },
+            agent,
+        )
+        if (res.status === 401)
+            return { error: 401, message: agent ? AGENT_REFUSED_MESSAGE : REFUSED_MESSAGE }
         if (!res.ok) return { error: res.status, message: errorMessageOf(await res.text().catch(() => '')) }
         return { value: await res.json() }
     } catch (e) {
