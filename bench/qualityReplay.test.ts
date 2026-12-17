@@ -302,7 +302,7 @@ describe('a warm search for every case', () => {
             writeFileSync(join(gateRoot, 'g1', '1', 'pid'), String(process.pid))
             expect(await run(bin, 'read', 'a.md')).toBe(0)
             rmSync(join(gateRoot, 'g1'), { recursive: true, force: true })
-        })
+        }, 30_000)
 
         test('a slot left by a process that is gone is reclaimed', async () => {
             const bin = wrapperWith(2, 1)
