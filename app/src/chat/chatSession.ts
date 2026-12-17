@@ -87,6 +87,8 @@ import { chatColor, setChatColor, resolveChatColorArg } from './chatColors'
 import { moveConversationPrefs } from './chatHandoff'
 import {
     leadingSlashCommand,
+    slashImageRefusal,
+    startsWithSlashCommand,
     parseChatSlashCommand,
     CLIENT_SLASH_COMMANDS,
     withClientSlashCommands,
@@ -1290,7 +1292,7 @@ export function createChatSession(
         const atts = attachments()
         if ((!text && atts.length === 0) || setupError() || gateRefusal())
             return
-        if (text.startsWith('/')) {
+        if (startsWithSlashCommand(text)) {
             const cmd = parseChatSlashCommand(text)
             if (cmd) {
                 if (applyLocalCommand(cmd)) {
@@ -1300,12 +1302,9 @@ export function createChatSession(
                 return
             }
         }
-        // A slash command can't carry images: attachments force the array-of-blocks shape, and the CLI
-        // only expands a leading "/command" in a plain string turn.
-        if (text.startsWith('/') && atts.length > 0) {
-            setTurnError(
-                "Slash commands can't include image attachments — remove the image or the command.",
-            )
+        const slashRefusal = slashImageRefusal(text, atts.length)
+        if (slashRefusal) {
+            setTurnError(slashRefusal)
             return
         }
         if (attachmentsTooLarge(atts)) {
@@ -1318,7 +1317,7 @@ export function createChatSession(
         sending = true
         void (async () => {
             try {
-                const cs = text.startsWith('/') ? [] : await loadCommentSources()
+                const cs = startsWithSlashCommand(text) ? [] : await loadCommentSources()
                 pendingComments = cs
                 try {
                     if (deliver(text, atts)) {
@@ -1354,7 +1353,7 @@ export function createChatSession(
         hasTurn = true
         rememberSession()
         // Editor context rides the WIRE only; skipped for slash commands (a preamble breaks them).
-        const preamble = text.startsWith('/')
+        const preamble = startsWithSlashCommand(text)
             ? ''
             : buildEditorContext(
                   hiddenPaths(),

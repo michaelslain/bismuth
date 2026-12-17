@@ -592,6 +592,45 @@ export const DropFiles: Story = {
     },
 }
 
+/** A message of pasted file paths, one per line, with a picture attached, ready to send: press
+ *  Enter in the message box. A path that starts the message is prose, not a slash command, so it
+ *  sends with the picture instead of being refused. */
+export const PathsWithImage: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketChat chatId="story-chat-paths" frames={SESSION_OPEN} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await findText(canvasElement, 'anything about your vault')
+        const c = document.createElement('canvas')
+        c.width = c.height = 64
+        const g = c.getContext('2d')!
+        const grad = g.createLinearGradient(0, 0, 64, 64)
+        grad.addColorStop(0, '#4b7bec')
+        grad.addColorStop(1, '#f7b731')
+        g.fillStyle = grad
+        g.fillRect(0, 0, 64, 64)
+        const blob = await new Promise<Blob>(r => c.toBlob(b => r(b!), 'image/png'))
+        const session = chatSession('story-chat-paths')!
+        await session.addImageFiles([new File([blob], 'score.png', { type: 'image/png' })])
+        session.setDraft(
+            [
+                '/Users/sam/Downloads/Statement_122026_8020.pdf',
+                '/Users/sam/Downloads/2026-12-15_transaction_download.csv',
+                '/Users/sam/Downloads/Capital One 3.pdf',
+                'also attached a new credit score.',
+            ].join('\n'),
+        )
+        await waitFor(() => {
+            if (!canvasElement.querySelector('img[alt="score.png"]'))
+                throw new Error('attachment not shown')
+            if (!canvasElement.querySelector('.cm-content')?.textContent?.includes('Statement_122026'))
+                throw new Error('draft not shown')
+        })
+    },
+}
+
 /** A markdown table AND an Obsidian-style callout inside an assistant message. `ChatTextBubble`
  *  renders assistant prose through the SAME `renderNoteBody` pipeline notes use, onto
  *  `.chat-bubble` — so a `| … |` pipe table renders as a real `<table>`, and TABLES ARE PROSE

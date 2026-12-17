@@ -102,8 +102,24 @@ export function matchSlashCommands(
 /** The command name a sent draft leads with (`/bust deep x` → `bust`), or null for prose. Used to
  *  count a command's use when the message is sent. Pure. */
 export function leadingSlashCommand(text: string): string | null {
-    const m = /^\s*\/(\S+)/.exec(text)
+    const m = /^\s*\/([^\s/]+)(?=\s|$)/.exec(text)
     return m ? m[1] : null
+}
+
+/** Whether a draft leads with a `/command`. A path (`/Users/m/a.pdf`) has a second `/` in its first
+ *  word, so it is prose, not a command. Pure. */
+export function startsWithSlashCommand(text: string): boolean {
+    return leadingSlashCommand(text) !== null
+}
+
+/** Why a draft with images cannot be sent, or null when it can: the CLI only expands a leading
+ *  `/command` in a plain string turn, and images force the array-of-blocks shape. Pure. */
+export function slashImageRefusal(
+    text: string,
+    imageCount: number,
+): string | null {
+    if (imageCount === 0 || !startsWithSlashCommand(text)) return null
+    return "Slash commands can't include image attachments — remove the image or the command."
 }
 
 /** The `/command` token the caret sits in, or null: a `/` at the start of the draft or after

@@ -9,6 +9,8 @@ import {
     slashTokenAt,
     leadingSlashCommand,
     splitLeadingSkill,
+    startsWithSlashCommand,
+    slashImageRefusal,
 } from './chatSlashCommands'
 
 describe('parseChatSlashCommand', () => {
@@ -257,6 +259,47 @@ describe('leadingSlashCommand', () => {
     it('is null for prose and a mid-message slash', () => {
         expect(leadingSlashCommand('run /bust')).toBeNull()
         expect(leadingSlashCommand('')).toBeNull()
+    })
+    it('is null for a message that starts with a file path', () => {
+        expect(leadingSlashCommand('/Users/test/vault/notes/a.pdf')).toBeNull()
+        expect(leadingSlashCommand('/tmp/x.csv look at this')).toBeNull()
+        expect(leadingSlashCommand('/bust/')).toBeNull()
+        expect(leadingSlashCommand('/')).toBeNull()
+    })
+})
+
+// A message of pasted file paths, one per line, sent with an image (T182).
+const PATH_MESSAGE = `also attached a new credit score.
+
+/Users/test/Downloads/Statement_122026_8020.pdf
+/Users/test/Downloads/2026-12-15_transaction_download.csv
+/Users/test/Downloads/Capital One 3.pdf`
+
+describe('startsWithSlashCommand', () => {
+    it('is true for a command, alone or with arguments', () => {
+        expect(startsWithSlashCommand('/compact')).toBe(true)
+        expect(startsWithSlashCommand('  /bust deep fix it')).toBe(true)
+        expect(startsWithSlashCommand('/superpowers:brainstorming\nidea')).toBe(true)
+    })
+    it('is false for a path, however the message goes on', () => {
+        expect(startsWithSlashCommand(PATH_MESSAGE.split('\n\n')[1])).toBe(false)
+        expect(startsWithSlashCommand('/Users/test/Downloads/Capital One 1.pdf')).toBe(false)
+        expect(startsWithSlashCommand('~/notes/a.md')).toBe(false)
+    })
+})
+
+describe('slashImageRefusal', () => {
+    it('lets paths go with an image', () => {
+        expect(slashImageRefusal(PATH_MESSAGE, 1)).toBeNull()
+        expect(slashImageRefusal(PATH_MESSAGE.split('\n\n')[1], 1)).toBeNull()
+    })
+    it('refuses a command with an image', () => {
+        expect(slashImageRefusal('/compact', 1)).toContain(
+            "Slash commands can't include image attachments",
+        )
+    })
+    it('lets a command go without images', () => {
+        expect(slashImageRefusal('/compact', 0)).toBeNull()
     })
 })
 
