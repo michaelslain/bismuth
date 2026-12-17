@@ -124,6 +124,7 @@ import { recordError } from './recordError'
 import { settings, setSettings } from './settings'
 import { matchesKeybinding } from './keybindings'
 import styles from './PreviewView.module.css'
+import { prefersReducedMotion } from './smoothScroll'
 
 const HEADER_ICON: Record<PreviewKind, string> = {
     image: 'Image',
@@ -247,7 +248,7 @@ export function PreviewView(props: {
         if (kind() === 'pdf' && was && !now) setBookStart({ leaf: currentPage(), frac: viewerFrac() })
         if (kind() === 'pdf' && !was && now && bookAt) {
             const at = bookAt
-            requestAnimationFrame(() => pdfController?.scrollToPage(at.leaf, at.frac))
+            requestAnimationFrame(() => pdfController?.scrollToPage(at.leaf, at.frac, true))
         }
         setReadView(v)
         setReadFlow(f)
@@ -904,6 +905,7 @@ export function PreviewView(props: {
                 ?.scrollIntoView({
                     block: 'center',
                     inline: 'nearest',
+                    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
                 }),
         )
     })

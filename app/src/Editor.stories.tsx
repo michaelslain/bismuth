@@ -38,6 +38,8 @@ import { addDaysISO, binKey, todayISO } from '../../core/src/dates'
 import { syntheticBaseFile } from '../../core/src/bases/types'
 import { createSignal, onCleanup, onMount, Show } from 'solid-js'
 import { ContextMenu } from './ui/ContextMenu'
+import TextButton from './ui/TextButton'
+import { isGliding } from './smoothScroll'
 import {
     registerContextMenuEvents,
     type EditorMenuState,
@@ -4281,5 +4283,101 @@ export const TablesFootnotesAndCode: Story = {
         // Back to a caret on the heading: the table is drawn again, ready to try by hand.
         view.dispatch({ selection: { anchor: 0 } })
         await waitFor(() => expect(canvasElement.querySelector('table')).not.toBeNull())
+    },
+}
+
+const GLIDE_HEADINGS = ['Morning', 'Reading', 'Lab notes', 'Errands', 'Evening', 'Ideas']
+const GLIDE_PARAGRAPH =
+    'A long stretch of prose so there is plenty to scroll through. Each paragraph is a few lines, ' +
+    'with a [[Another Note]] link now and then and a #demo tag, the way a real day note reads. '
+// No `# A long note` line: the editor already draws the file name as the note's title.
+const GLIDE_TEXT = [
+    ...GLIDE_HEADINGS.flatMap(h => [
+        `## ${h}`,
+        '',
+        ...Array.from({ length: 6 }, () => [GLIDE_PARAGRAPH.repeat(3), '']).flat(),
+        '- [ ] something to do',
+        '- [x] something done',
+        '',
+    ]),
+].join('\n')
+
+/** Smooth scrolling in a long note: a mouse-wheel notch glides instead of jumping 120px, and the
+ *  buttons jump to a heading the way a `[[note#heading]]` link does, gliding there. A trackpad
+ *  keeps the system's own scrolling. */
+export const SmoothScroll: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'A long note.md': GLIDE_TEXT } }))
+        const reveal = (heading: string) =>
+            window.dispatchEvent(
+                new CustomEvent('bismuth-reveal-heading', {
+                    detail: { path: 'A long note.md', heading },
+                }),
+            )
+        return (
+            <div style={{ height: STORY_H, width: '100%', display: 'flex', 'flex-direction': 'column' }}>
+                <div style={{ display: 'flex', gap: '8px', padding: '8px', 'flex-wrap': 'wrap' }}>
+                    {GLIDE_HEADINGS.map(h => (
+                        <TextButton data-testid={`go-${h}`} onClick={() => reveal(h)}>
+                            {h.toLowerCase()}
+                        </TextButton>
+                    ))}
+                </div>
+                <div style={{ flex: '1', 'min-height': '0' }}>
+                    <Editor
+                        path="A long note.md"
+                        initialText={GLIDE_TEXT}
+                        onSaved={noop}
+                        noteNames={() => NOTE_NAMES}
+                        memoryNames={() => MEMORY_NAMES}
+                        tagNames={() => TAG_NAMES}
+                    />
+                </div>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const scroller = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('.cm-scroller')
+            if (!el || el.scrollHeight <= el.clientHeight) throw new Error('not scrollable yet')
+            return el
+        })
+        const frame = () => new Promise(r => requestAnimationFrame(() => r(null)))
+        const content = scroller.querySelector('.cm-content') as HTMLElement
+
+        // One wheel notch (three lines): it moves, but not all at once.
+        const from = scroller.scrollTop
+        content.dispatchEvent(
+            new WheelEvent('wheel', { deltaY: 3, deltaMode: 1, bubbles: true, cancelable: true }),
+        )
+        await frame()
+        await frame()
+        const mid = scroller.scrollTop - from
+        await expect(mid).toBeGreaterThan(0)
+        await expect(mid).toBeLessThan(120)
+        await waitFor(() => expect(scroller.scrollTop - from).toBeCloseTo(120, 0))
+
+        // A jump to a heading glides there and lands with the heading at the top.
+        ;(canvasElement.querySelector('[data-testid="go-Evening"]') as HTMLElement).click()
+        await frame()
+        await frame()
+        const line = () =>
+            [...scroller.querySelectorAll<HTMLElement>('.cm-line')].find(
+                // The caret lands on the heading, so its `## ` shows.
+                l => l.textContent?.replace(/^#+\s*/, '') === 'Evening',
+            )
+        await waitFor(
+            () => {
+                const l = line()
+                if (!l) throw new Error('heading not drawn yet')
+                const top = l.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+                expect(Math.abs(top)).toBeLessThan(80)
+            },
+            { timeout: 3000 },
+        )
+        // Back to the top for the person trying it, once the glide has settled (a write during a
+        // glide only moves it along).
+        await waitFor(() => expect(isGliding(scroller)).toBe(false), { timeout: 3000 })
+        scroller.scrollTop = 0
     },
 }

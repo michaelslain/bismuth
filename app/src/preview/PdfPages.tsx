@@ -76,6 +76,7 @@ import {
 import PdfPageCanvas from './PdfPageCanvas'
 import ScratchPaper from './ScratchPaper'
 import styles from './PdfPages.module.css'
+import { glideTo, stopGlide } from '../smoothScroll'
 
 const GAP = 16 // px between stacked pages
 const OVERSCAN = 1 // pages rendered beyond the viewport on each side
@@ -641,12 +642,27 @@ function PdfPages(props: PdfPagesProps) {
     const applyJump = (
         index: number,
         yFraction: number | undefined,
-        opts?: { exact?: boolean; xFraction?: number },
+        opts?: { exact?: boolean; xFraction?: number; glide?: boolean },
     ) => {
         if (!scrollRef) return
         const top = opts?.exact
             ? scrollTopForPosition(layout().boxes, index, yFraction ?? 0, pad())
             : scrollTopForPage(layout().boxes, index, yFraction, pad())
+        // Going to a page the reader picked glides there (smoothScroll.ts); the scroll events
+        // along the way keep the visible range and the page readout following it.
+        if (opts?.glide) {
+            const el = scrollRef
+            glideTo(el, { top }, {
+                onDone: () => {
+                    if (scrollRef !== el) return
+                    setScrollTop(el.scrollTop)
+                    captureAnchor()
+                    report()
+                },
+            })
+            return
+        }
+        stopGlide(scrollRef)
         scrollRef.scrollTop = top
         // Mirror the (browser-clamped) offset now rather than waiting for the async scroll event,
         // so the visible range and current page follow the jump immediately.
@@ -660,12 +676,12 @@ function PdfPages(props: PdfPagesProps) {
         report()
     }
     const controller: PdfPagesController = {
-        scrollToPage: (index, yFraction) => {
+        scrollToPage: (index, yFraction, instant) => {
             if (status() !== 'ready' || containerW() <= 0) {
                 setPendingJump({ index, yFraction })
                 return
             }
-            applyJump(index, yFraction)
+            applyJump(index, yFraction, { glide: !instant })
         },
         zoomAt: (apply, x, y) => {
             const el = scrollRef

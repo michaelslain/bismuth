@@ -73,6 +73,7 @@ import Readout from '../ui/Readout'
 import Field from '../ui/Field'
 import TextInput from '../ui/TextInput'
 import styles from './EmbeddedGraph.module.css'
+import { handleWheel } from '../smoothScroll'
 
 type Tool = 'select' | 'connect' | 'erase'
 
@@ -163,9 +164,12 @@ export function EmbeddedGraph(props: {
         // The renderer preventDefaults wheel (zoom). Fine for a full-pane graph, but an
         // INLINE block must not hijack note scrolling — so plain scroll passes through
         // (stopPropagation in the capture phase keeps it from the renderer's viewport
-        // listener) and only Mod+scroll (or a trackpad pinch, which sets ctrlKey) zooms.
+        // listener) and only Mod+scroll (or a trackpad pinch, which sets ctrlKey) zooms. The
+        // window never sees the wheel then, so a mouse-wheel notch is glided here (smoothScroll.ts).
         const wheelGate = (e: WheelEvent) => {
-            if (!(e.ctrlKey || e.metaKey)) e.stopPropagation()
+            if (e.ctrlKey || e.metaKey) return
+            e.stopPropagation()
+            handleWheel(e)
         }
         host.addEventListener('wheel', wheelGate, { capture: true })
         onCleanup(() =>

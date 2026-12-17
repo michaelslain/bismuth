@@ -80,8 +80,12 @@ if (!firstRun) {
 
 import { installExternalLinkGuard } from './externalLinks'
 import { openExternalUrl } from './appWindow'
+import { installSmoothWheel } from './smoothScroll'
 
 installExternalLinkGuard(url => void openExternalUrl(url))
+
+// A mouse-wheel notch glides in every scroller instead of jumping (smoothScroll.ts).
+installSmoothWheel()
 
 render(() => <Root />, document.getElementById('root') as HTMLElement)
 

@@ -342,7 +342,7 @@ const RULE: TokenDef[] = [
 
 const motion = grp('motion')
 const MOTION: TokenDef[] = [
-    motion('motion-scale', 'number', '1', 'Multiplies every CSS transition and animation duration; 0 turns CSS motion off. Not scaled: cursor-blink, cursor-glide and the graph renderer\'s own morph timings.'),
+    motion('motion-scale', 'number', '1', 'Multiplies every CSS transition and animation duration and the length of a smooth scroll\'s glide; 0 turns CSS motion off and makes smooth scrolls jump. Not scaled: cursor-blink, cursor-glide and the graph renderer\'s own morph timings.'),
     motion('dur-fast', 'duration', 'calc(80ms * var(--motion-scale))', 'Fast transitions: hover, press, a popover, menu, dialog or tooltip closing.'),
     motion('dur', 'duration', 'calc(120ms * var(--motion-scale))', 'Standard transitions: a popover, menu, dialog, the command palette or a tooltip opening.'),
     motion('dur-grow', 'duration', 'calc(140ms * var(--motion-scale))', 'A surface growing into another: a daemon-page box opening to fill the page.'),

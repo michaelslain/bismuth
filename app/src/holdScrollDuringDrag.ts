@@ -1,3 +1,5 @@
+import { isGliding } from './smoothScroll'
+
 /** The nearest ancestor of `el` that actually scrolls vertically, or null. Computed style, not a
  *  class name — the scroller belongs to whichever shell hosts the tree. */
 export function scrollParent(el: HTMLElement | undefined): HTMLElement | null {
@@ -27,7 +29,9 @@ export default function holdScrollDuringDrag(scroller: HTMLElement): void {
         requestAnimationFrame(() => (top = scroller.scrollTop))
     }
     const onScroll = () => {
-        if (scroller.scrollTop !== top && !wheeling) scroller.scrollTop = top
+        // A gliding wheel notch (smoothScroll.ts) moves on for a few frames after its event.
+        if (isGliding(scroller)) top = scroller.scrollTop
+        else if (scroller.scrollTop !== top && !wheeling) scroller.scrollTop = top
     }
     let wheeling = false
     let wheelTimer: ReturnType<typeof setTimeout> | undefined

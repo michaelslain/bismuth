@@ -162,6 +162,7 @@ import { cursor } from './editor/cursorTheme'
 import { dictationSpot } from './editor/dictationSpot'
 import { stopOnDismiss } from './voice/dictationKeys'
 import { recordError } from './recordError'
+import { glideScroll, instantScroll } from './editor/glideScroll'
 
 // ExternalReload + externalReconcileSpec live in editor/reconcileDispatch.ts (shared,
 // unit-tested): the annotation lets the autosave listener skip disk-pulled reloads, and
@@ -730,8 +731,15 @@ async function runDropActions(
  *  `[[File#Heading]]` link), placing the caret at its line start; a `^id` anchor selects that
  *  block instead. Reuses the same dispatch +
  *  EditorView.scrollIntoView primitive the find bar (findPanel.revealFrom) uses. Returns false
- *  when no heading matches, so the caller can fall through to the normal scroll-restore. */
-function revealHeading(view: EditorView, heading: string): boolean {
+ *  when no heading matches, so the caller can fall through to the normal scroll-restore. The
+ *  scroll glides (editor/glideScroll.ts) unless `instant`: a note opening at a heading lands
+ *  there at once. */
+function revealHeading(
+    view: EditorView,
+    heading: string,
+    instant = false,
+): boolean {
+    const now = instant ? [instantScroll.of(null)] : []
     // A line anchor (`[[Note#L12-L18]]`, lineAnchor.ts) selects those lines instead.
     const lines = parseLineAnchor(heading)
     if (lines) {
@@ -740,7 +748,7 @@ function revealHeading(view: EditorView, heading: string): boolean {
         const from = view.state.doc.line(r.from).from
         view.dispatch({
             selection: { anchor: from, head: view.state.doc.line(r.to).to },
-            effects: EditorView.scrollIntoView(from, { y: 'center' }),
+            effects: [EditorView.scrollIntoView(from, { y: 'center' }), ...now],
         })
         return true
     }
@@ -751,7 +759,7 @@ function revealHeading(view: EditorView, heading: string): boolean {
         const from = view.state.doc.line(r.from + 1).from
         view.dispatch({
             selection: { anchor: from, head: view.state.doc.line(r.to).to },
-            effects: EditorView.scrollIntoView(from, { y: 'center' }),
+            effects: [EditorView.scrollIntoView(from, { y: 'center' }), ...now],
         })
         return true
     }
@@ -763,7 +771,10 @@ function revealHeading(view: EditorView, heading: string): boolean {
     const pos = view.state.doc.line(idx + 1).from
     view.dispatch({
         selection: { anchor: pos },
-        effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 8 }),
+        effects: [
+            EditorView.scrollIntoView(pos, { y: 'start', yMargin: 8 }),
+            ...now,
+        ],
     })
     return true
 }
@@ -1689,6 +1700,8 @@ export function Editor(props: {
             drawSpaceCompartment.of(untrack(drawMode) ? drawScrollSpace : []),
             history(),
             cursor,
+            // Going to a heading, a find match or a page glides there (smoothScroll.ts).
+            glideScroll,
             // Indent unit is set per-buffer below (4 spaces for markdown notes, 2 for YAML
             // config) — not here in the shared base. Markdown wants a 4-space Tab so a single
             // indent clears any list marker (`1. ` is 3 cols wide) and nests uniformly; YAML
@@ -2149,7 +2162,7 @@ export function Editor(props: {
         let revealed = false
         if (anchor && view) {
             const v = view
-            revealed = revealHeading(v, anchor)
+            revealed = revealHeading(v, anchor, true)
             if (revealed) {
                 // Re-assert across the next several frames: CM's async line-height measure (block widgets,
                 // wrapping) can scroll back to the top after the initial reveal — the same race the
@@ -2157,7 +2170,7 @@ export function Editor(props: {
                 let frames = 0
                 const repin = () => {
                     if (view !== v || frames++ >= 6) return
-                    revealHeading(v, anchor)
+                    revealHeading(v, anchor, true)
                     requestAnimationFrame(repin)
                 }
                 requestAnimationFrame(repin)
@@ -2346,10 +2359,13 @@ export function Editor(props: {
         )
         if (anchor)
             view.dispatch({
-                effects: EditorView.scrollIntoView(anchor.pos, {
-                    y: 'start',
-                    yMargin: anchor.yMargin,
-                }),
+                effects: [
+                    EditorView.scrollIntoView(anchor.pos, {
+                        y: 'start',
+                        yMargin: anchor.yMargin,
+                    }),
+                    instantScroll.of(null),
+                ],
             })
         else if (!shown && !queryScrollPinActive)
             view.scrollDOM.scrollTop = scrollTop

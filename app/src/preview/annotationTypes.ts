@@ -57,8 +57,8 @@ export type OutlineNode = {
 
 export type PdfPagesController = {
     /** Scroll so page `index` sits at the top of the viewport; `yFraction` (0..1) offsets into
-     *  the page. */
-    scrollToPage: (index: number, yFraction?: number) => void
+     *  the page. It glides there, or jumps at once with `instant` (putting a saved place back). */
+    scrollToPage: (index: number, yFraction?: number, instant?: boolean) => void
     /** Run `apply` (which changes the zoom) and keep whatever sat under client point (`x`, `y`)
      *  under it — the pinch / ctrl+wheel anchor. Without a point (a button glide) the viewport's
      *  centre is kept instead, or the top for a reader already at the very top. */

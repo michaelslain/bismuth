@@ -116,6 +116,7 @@ import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
 import styles from './InkOverlay.module.css'
 import { clamp01 } from '../math'
+import { handleWheelFor } from '../smoothScroll'
 
 // Tool state is module-level so the pen/color/size choice follows the user across notes for
 // the session (same defaults as DrawingPage's DEFAULT_TOOLS).
@@ -1036,10 +1037,12 @@ export function InkOverlay(props: {
         paintLive()
     }
     // The canvas sits over the scroller, so wheel events would otherwise dead-end in draw mode —
-    // forward them so the note still scrolls under the pen.
+    // forward them so the note still scrolls under the pen. A mouse-wheel notch glides, as it
+    // does everywhere else (smoothScroll.ts).
     const onWheel = (e: WheelEvent) => {
         const scroller = props.view()?.scrollDOM
         if (!scroller) return
+        if (handleWheelFor(scroller, e)) return
         scroller.scrollTop += e.deltaY
         scroller.scrollLeft += e.deltaX
         e.preventDefault()

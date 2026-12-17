@@ -7,6 +7,7 @@ import type { BookLeaf } from '../../../core/src/bases/bookPages'
 import type { Face } from './bookFaces'
 import Text from '../ui/Text'
 import styles from './BookScroll.module.css'
+import { glideTo } from '../smoothScroll'
 
 export type BookScrollProps = {
     leaves: BookLeaf[]
@@ -50,9 +51,14 @@ const BookScroll: Component<BookScrollProps> = props => {
             props.onPage(p)
         }
     }
-    const scrollTo = (i: number) => {
+    /** Show page `i`: at once on opening, gliding when the reader picks another page. */
+    const scrollTo = (i: number, glide = false) => {
         const el = pageEls[i]
-        if (el) root.scrollTop = el.offsetTop - root.offsetTop
+        if (el) {
+            const top = el.offsetTop - root.offsetTop
+            if (glide) glideTo(root, { top })
+            else root.scrollTop = top
+        }
         reported = i
     }
 
@@ -77,7 +83,7 @@ const BookScroll: Component<BookScrollProps> = props => {
         onCleanup(() => io.disconnect())
         requestAnimationFrame(() => scrollTo(props.target))
     })
-    createEffect(on(() => props.target, t => t !== reported && scrollTo(t), { defer: true }))
+    createEffect(on(() => props.target, t => t !== reported && scrollTo(t, true), { defer: true }))
 
     const Page: Component<{ leaf: BookLeaf; index: number }> = p => {
         const [face, setFace] = createSignal<Face>()

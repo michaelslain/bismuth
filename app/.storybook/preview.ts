@@ -110,6 +110,12 @@ import.meta.hot?.dispose(() => {
     tooltipRoot.remove()
 })
 
+// The app glides every mouse-wheel notch through one window listener (index.tsx); every story
+// gets the same, so a scrolling surface feels here as it does in the app.
+import { installSmoothWheel } from '../src/smoothScroll'
+const uninstallSmoothWheel = installSmoothWheel()
+import.meta.hot?.dispose(uninstallSmoothWheel)
+
 const preview: Preview = {
     // ── Theme axis ────────────────────────────────────────────────────────────────────────────
     // The catalog used to project ONE theme (the schema default, `ink`) at module scope, so all 465
