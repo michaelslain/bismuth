@@ -56,6 +56,18 @@ class MathWidget extends WidgetType {
     }
 }
 
+/** Whether a selection shows the source of the formula at `from`–`to` in an editor with the LaTeX
+ *  box: a range that takes in any of it, or a caret strictly inside it. A caret on its edge does not. */
+export function selectionRevealsMath(
+    ranges: readonly { from: number; to: number; empty: boolean }[],
+    from: number,
+    to: number,
+): boolean {
+    return ranges.some(r =>
+        r.empty ? r.from > from && r.from < to : r.from < to && r.to > from,
+    )
+}
+
 /** Math on one line: `$$…$$` (block) before `$…$` (inline). Each token renders as a widget UNLESS
  *  the caret/selection touches it (per-token, not line-wide) — then that one token shows its raw
  *  source with the LaTeX syntax-highlighted. Returns the spans it claimed (including the
@@ -81,16 +93,14 @@ export function pushMath(
     const open = openMath(view.state)
     const isOpen = (s: number, e: number) => !!open && s < open.to && e > open.from
     if (open) mathSpans.push({ from: open.from, to: open.to })
-    // With the box, the source shows in the sentence only while a selection ends inside it: a price
-    // still being typed, or a match the find panel selected. An editor without it, or one that
-    // cannot be edited, shows the source on any touch.
+    // With the box, a caret beside or on a formula keeps it typeset (the box opens instead); the
+    // source shows in the sentence while a selection takes in any of it, or a caret sits inside it:
+    // a price still being typed, a match the find panel selected. An editor without the box, or one
+    // that cannot be edited, shows the source on any touch.
     const boxed = view.state.field(openMathField, false) !== undefined && !view.state.readOnly
     const reveals = (s: number, e: number) =>
         boxed
-            ? view.hasFocus &&
-              view.state.selection.ranges.some(
-                  r => (r.from > s && r.from < e) || (r.to > s && r.to < e),
-              )
+            ? view.hasFocus && selectionRevealsMath(view.state.selection.ranges, s, e)
             : revealsRange(s, e)
     {
         // block math: $$...$$  (single-line, non-empty inner)

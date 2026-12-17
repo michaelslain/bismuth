@@ -131,6 +131,7 @@ An inline formula stays typeset in its sentence while you edit it: its LaTeX ope
 - **Insert a command** by typing `\` and the start of its name; see [complete LaTeX commands](autocomplete.md#complete-latex-commands).
 - **Move between the parts** with `Tab` and `Shift+Tab`: from one `{…}` or matrix cell to the next, then out of the formula. In a `$$` block `Tab` stays on the caret's line and indents from either end of it. In the chat composer `Shift+Tab` switches agents instead. Both keys are [rebindable](../settings/keybindings.md).
 - **Fix one symbol** by clicking it in an inline formula, before or after its box is open: the caret lands on that symbol in the LaTeX.
+- **See a formula's LaTeX in the sentence** by selecting across any part of it, with the mouse or `Shift` and the arrow keys: the selected formula shows its source in place, and sets again once the selection clears. A caret beside a formula keeps it typeset.
 
 `(`, `[` and `{` close themselves inside math. Table cells, the chat composer and a transcript's text work the same way.
 

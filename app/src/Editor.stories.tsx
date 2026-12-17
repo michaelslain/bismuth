@@ -3052,6 +3052,82 @@ export const MathEditing: Story = {
     },
 }
 
+const MATH_SELECTION_TEXT = [
+    'The cubic piece $S_j(x) = a_j + b_j(x - x_j) + c_j(x - x_j)^2$ holds for $x \\in [x_j, x_{j+1}]$.',
+    '',
+    'Its second derivative $S_j\'\'(x) = 2c_j$ is continuous at every knot.',
+    '',
+    '$$ \\int_a^b S(x)\\,dx = \\sum_j \\int_{x_j}^{x_{j+1}} S_j(x)\\,dx $$',
+    '',
+    'Select across any formula, with the mouse or Shift and the arrow keys, to see its LaTeX.',
+].join('\n')
+
+/** Selecting math shows its LaTeX. A selection that takes in any part of an inline or one-line
+ *  display formula shows that formula's source in place; a caret beside it keeps it typeset, and
+ *  the source sets back once the selection clears. Rests with the first sentence selected. */
+export const MathSelection: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Spline notes.md': MATH_SELECTION_TEXT } }))
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Spline notes.md"
+                    initialText={MATH_SELECTION_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            if (canvasElement.querySelectorAll('.cm-math .katex').length < 4)
+                throw new Error('math not rendered yet')
+            return true
+        })
+        const view = EditorView.findFromDOM(
+            canvasElement.querySelector<HTMLElement>('.cm-editor')!,
+        )!
+        view.focus()
+        const doc = view.state.doc.toString()
+        const typeset = () => canvasElement.querySelectorAll('.cm-math').length
+        const shown = (tex: string) =>
+            [...canvasElement.querySelectorAll('.cm-line')].some(l =>
+                (l.textContent ?? '').includes(tex),
+            )
+        const cubic = doc.indexOf('$S_j(x)')
+        const cubicEnd = doc.indexOf('$', cubic + 1) + 1
+        const display = doc.indexOf('$$ ')
+        const derivative = doc.indexOf('Its second')
+
+        // A caret beside a formula keeps every formula typeset.
+        view.dispatch({ selection: { anchor: cubic } })
+        await waitFor(() => expect(typeset()).toBe(4))
+
+        // A selection across a whole formula shows its source, and only that formula's.
+        view.dispatch({ selection: { anchor: cubic - 4, head: cubicEnd + 2 } })
+        await waitFor(() => expect(shown('S_j(x) = a_j')).toBe(true))
+        await expect(typeset()).toBe(3)
+
+        // A selection reaching into a formula from either side shows it too.
+        view.dispatch({ selection: { anchor: derivative, head: derivative + 25 } })
+        await waitFor(() => expect(shown("S_j''(x) = 2c_j")).toBe(true))
+        view.dispatch({ selection: { anchor: display + 10, head: display - 1 } })
+        await waitFor(() => expect(shown('\\int_a^b')).toBe(true))
+
+        // Clearing the selection sets it back.
+        view.dispatch({ selection: { anchor: 0 } })
+        await waitFor(() => expect(typeset()).toBe(4))
+
+        // Rest with the first sentence selected, both of its formulas showing their LaTeX.
+        const line = view.state.doc.lineAt(cubic)
+        view.dispatch({ selection: { anchor: line.from, head: line.to } })
+        await waitFor(() => expect(typeset()).toBe(2))
+    },
+}
+
 const FRONTMATTER_LINK_TEXT = [
     '---',
     'reference: [source](https://example.com/src), [cleaned up version](https://example.com/clean)',
