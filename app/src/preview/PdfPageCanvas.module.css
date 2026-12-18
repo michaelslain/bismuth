@@ -51,6 +51,10 @@
     line-height: 1;
     opacity: 1;
     text-align: initial;
+    /* A stacking context of its own. Every span is a layer (its transform), and a dense page has
+       thousands; without this, WebKit walks all of them for overlap on every frame anywhere in
+       the app, and three panes beside a dense PDF dropped frames while idle. */
+    isolation: isolate;
 }
 .pdf-text-layer :global(span),
 .pdf-text-layer :global(br) {

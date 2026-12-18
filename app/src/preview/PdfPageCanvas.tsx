@@ -126,12 +126,21 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
         try {
             textRef.replaceChildren()
             const textViewport = page.getViewport({ scale: cssScale })
+            // Built in a detached div and moved in whole. pdf.js measures every span with a canvas
+            // that sits in the document, and WebKit restyles and recomposites the whole document
+            // before each measure when a span was just added to it: a dense page took minutes of
+            // a full core in the app. Off the document, nothing is dirty when it measures.
+            const scratch = document.createElement('div')
             const layer = new mod.TextLayer({
                 textContentSource: page.streamTextContent(),
-                container: textRef,
+                container: scratch,
                 viewport: textViewport,
             })
             textLayer = layer
+            await layer.render()
+            // a newer build or unmount took over while this one rendered
+            if (textLayer !== layer) return
+            textRef.style.cssText = scratch.style.cssText
             // pdf.js's own layer sizes itself via CSS custom properties (`--total-scale-factor`
             // + a `round()` expression tied to viewer-only vars we don't set up here); override
             // with the page's real CSS box directly so glyph positioning still tracks it.
@@ -139,7 +148,7 @@ function PdfPageCanvas(props: PdfPageCanvasProps) {
             textRef.style.setProperty('--scale-factor', String(cssScale))
             textRef.style.width = `${w}px`
             textRef.style.height = `${h}px`
-            await layer.render()
+            textRef.replaceChildren(...scratch.childNodes)
         } catch (e) {
             // selection is a nice-to-have; the rendered page stands on its own without it
             if (!cancelled(e)) recordError(`preview: pdf page ${props.index + 1} text layer`, e)
