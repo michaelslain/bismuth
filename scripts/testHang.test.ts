@@ -310,3 +310,23 @@ test('a run past its deadline is stopped with its children, saved, failed and un
     expect(existsSync(lock)).toBe(false)
     expect(readFileSync(historyPath(lock), 'utf8')).toContain('"label":"probe"')
 }, 60_000)
+
+test('a run removes the temp folder its phases wrote into, even what a phase left behind', async () => {
+    const dir = tempDir()
+    const script = join(dir, 'leave.ts')
+    const seen = join(dir, 'seen.txt')
+    writeFileSync(
+        script,
+        `import { mkdtempSync, writeFileSync } from 'node:fs'
+         import { tmpdir } from 'node:os'
+         import { join } from 'node:path'
+         const left = mkdtempSync(join(tmpdir(), 'left-'))
+         writeFileSync(join(left, 'note.md'), 'left behind')
+         writeFileSync(${JSON.stringify(seen)}, process.env.TMPDIR + '\\n' + left)`,
+    )
+    const ok = await runScript(script, join(dir, 'test.lock'), [], 60_000)
+    expect(ok).toBe(true)
+    const [runTmp, left] = readFileSync(seen, 'utf8').split('\n')
+    expect(left!.startsWith(runTmp!)).toBe(true)
+    expect(existsSync(runTmp!)).toBe(false)
+}, 60_000)

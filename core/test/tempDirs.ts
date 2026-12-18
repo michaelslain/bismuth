@@ -26,6 +26,38 @@ export function tempDir(prefix: string): string {
     return dir
 }
 
+/** The run's own folder and TMPDIR as it was before it, kept apart from TEMP_DIRS: several test
+ *  files call `afterAll(sweepTempDirs)` themselves, which under plain `bun test` runs when that file
+ *  ends, and the files after it still need the folder. Only the preload removes it (sweepRunTmpdir). */
+let RUN_TMPDIR: { dir: string; original: string | undefined } | undefined
+
+/** Point TMPDIR at one fresh folder for this run, so every temp dir made by a test, a child process
+ *  or a shell lands inside it and goes with sweepRunTmpdir (core/test/setup.ts). Under the gate's
+ *  runner, TMPDIR already is the runner's own folder (BISMUTH_RUN_TMPDIR), removed when the run
+ *  ends: nesting another folder inside it would push unix socket paths past their 104-character
+ *  limit, so the run uses the runner's folder as it is. */
+export function useRunTmpdir(): string {
+    if (RUN_TMPDIR) return RUN_TMPDIR.dir
+    const current = process.env.TMPDIR
+    if (current && process.env.BISMUTH_RUN_TMPDIR === current) return current
+    const dir = mkdtempSync(join(tmpdir(), 'bt-'))
+    RUN_TMPDIR = { dir, original: current }
+    process.env.TMPDIR = dir
+    return dir
+}
+
+/** Remove the run's folder and put TMPDIR back, so a late mkdtemp after the run (a debounced job)
+ *  lands in the machine's temp folder rather than throwing ENOENT against a deleted one. Called
+ *  only by the preload, at the end of the run. Never throws. */
+export function sweepRunTmpdir(): void {
+    if (!RUN_TMPDIR) return
+    const { dir, original } = RUN_TMPDIR
+    RUN_TMPDIR = undefined
+    if (original === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = original
+    sweepList([dir])
+}
+
 /** Remove every tracked dir. Idempotent — entries are dropped as they are removed, so running it
  *  from both the afterAll and the exit backstop costs nothing. Never throws: a cleanup failure must
  *  not turn a green suite red, since a leaked tmpdir is a nuisance and a false failure is worse. */

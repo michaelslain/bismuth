@@ -3,12 +3,21 @@
 // durable cache location (~/.bismuth/layout-cache). Must run before layout-cache.ts is imported — a
 // preload does, which is why this lives here rather than in an individual test file (imports hoist).
 import { afterAll } from 'bun:test'
-import { sweepTempDirs, registerTempDir } from './tempDirs'
+import { sweepTempDirs, registerTempDir, useRunTmpdir, sweepRunTmpdir } from './tempDirs'
 import { spawnWithCurrentEnv } from '../src/processEnv'
 import { usePlainStdio } from './stdioStreams'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+
+// Every temp dir this run makes goes inside one folder of its own, removed by the sweep below
+// (sweepRunTmpdir, which only this preload calls). A
+// test's raw mkdtempSync, a spawned CLI's, a shell's `mktemp -d` and Chrome's profile all follow
+// $TMPDIR (os.tmpdir() reads it on every call, and spawnWithCurrentEnv hands it to children), so
+// none of them can leave a dir in the machine's $TMPDIR; a crashed run leaves at most this one.
+// Assigned first, so every dir below lands inside it. The name is short because a unix socket's
+// path may hold only 104 characters. Guarded by core/test/testTmpdir.test.ts.
+useRunTmpdir()
 
 // Registered with the sweep as well: layout-cache.ts creates this dir lazily on first write, so it
 // is not allocated through tempDir() and would otherwise be the one dir left behind every run.
@@ -57,5 +66,9 @@ registerTempDir(RUN_DIR)
 // Sweep every tracked throwaway dir at the end of the RUN. This lives in the preload on purpose:
 // hooks registered here apply to all test files, whereas a hook in helpers.ts would register only
 // for the first file that imported it. See core/test/tempDirs.ts for the measurements behind this.
-afterAll(sweepTempDirs)
-process.on('exit', sweepTempDirs)
+const sweepAll = () => {
+    sweepTempDirs()
+    sweepRunTmpdir()
+}
+afterAll(sweepAll)
+process.on('exit', sweepAll)

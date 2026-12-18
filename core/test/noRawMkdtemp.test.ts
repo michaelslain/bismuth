@@ -7,7 +7,7 @@ import { join } from 'node:path'
 // relay, memory and mcp carry their own copy of the helper (they do not import core's test helpers).
 const ROOT = join(import.meta.dir, '..', '..')
 const WORKSPACES: { dir: string; allowed: string[]; globs: string[] }[] = [
-    { dir: 'core', allowed: ['test/tempDirs.ts', 'test/tempDirs.test.ts', 'test/noRawMkdtemp.test.ts'], globs: ['test/**/*.ts', 'src/**/*.test.ts'] },
+    { dir: 'core', allowed: ['test/tempDirs.ts', 'test/tempDirs.test.ts', 'test/noRawMkdtemp.test.ts', 'test/testTmpdir.test.ts'], globs: ['test/**/*.ts', 'src/**/*.test.ts'] },
     { dir: 'relay', allowed: ['test/tempDirs.ts'], globs: ['test/**/*.ts', 'src/**/*.test.ts'] }, // src globs guard future colocated tests
     { dir: 'memory', allowed: ['test/tempDirs.ts'], globs: ['test/**/*.ts', 'src/**/*.test.ts'] },
     { dir: 'mcp', allowed: ['test/tempDirs.ts'], globs: ['test/**/*.ts', 'src/**/*.test.ts'] },

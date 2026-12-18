@@ -24,8 +24,8 @@
 //
 //   bun run scripts/fastTests.ts            # the whole fast suite
 //   bun run scripts/fastTests.ts core/ cli/ # only these workspace directories
-import { cpus, totalmem } from 'node:os'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpus, tmpdir, totalmem } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
     awakeDeadline,
@@ -361,6 +361,17 @@ export async function runPhases(
     opts.onLock?.()
     const hangMs = opts.hangMs ?? hangLimit()
     const deadline = awakeDeadline(hangMs)
+    // One temp folder for the whole run, handed to every phase as TMPDIR and removed at the end. The
+    // preload removes what each test file makes, but a worker killed as hung, or a write after its
+    // sweep, would leave its folder behind; this catches those (core/test/testTmpdir.test.ts).
+    const runTmp = mkdtempSync(join(tmpdir(), 'bp-'))
+    const removeRunTmp = () => {
+        try {
+            rmSync(runTmp, { recursive: true, force: true })
+        } catch {
+            /* a child still writing; a leftover folder must not fail a green run */
+        }
+    }
     // A gate ended by a signal takes its running phase with it: nothing else would stop it.
     let running: number | undefined
     const killRunning = () => {
@@ -371,6 +382,7 @@ export async function runPhases(
         letGo()
         if (holds.length) appendHistory(lock, runRecord(holds))
         holds.length = 0
+        removeRunTmp()
         process.exit(130)
     }
     // Before the lock's own handlers, so the next run starts only once these tests are gone.
@@ -394,6 +406,8 @@ export async function runPhases(
                 env.BISMUTH_TEST_LOCK_HELD = process.env.BISMUTH_TEST_LOCK_HELD
             if (opts.slow) delete env.BISMUTH_FAST_TESTS
             else env.BISMUTH_FAST_TESTS = '1'
+            env.TMPDIR = runTmp
+            env.BISMUTH_RUN_TMPDIR = runTmp
             const proc = Bun.spawn(['bun', ...p.args], {
                 stdin: 'ignore',
                 stdout: opts.quiet ? 'pipe' : 'inherit',
@@ -459,6 +473,7 @@ export async function runPhases(
         deadline.stop()
         letGo()
         if (holds.length) appendHistory(lock, runRecord(holds))
+        removeRunTmp()
     }
 }
 
