@@ -3,7 +3,7 @@
 // suggestions, bracket pairs and Tab stops a formula has in a `$$` block.
 import { autocompletion, acceptCompletion, completionStatus, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state'
+import { Annotation, EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, keymap, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { autoCloseBrackets } from './autoCloseBrackets'
 import { completionTheme } from './completionDisplay'
@@ -13,11 +13,13 @@ import { wholeDocIsMath } from './mathAt'
 import { mathCommandSource } from './mathComplete'
 import { nextMathField, previousMathField } from './mathFields'
 import { buildSettingsKeymap } from './settingsKeymap'
-import { isConfirmKey } from '../ui/widgetKeys'
+import { isConfirmBackKey, isConfirmKey } from '../ui/widgetKeys'
 
 export type LatexInputOptions = {
     parent: HTMLElement
     tex: string
+    /** A display formula, which may run over several lines. */
+    multiline?: boolean
     onChange: (tex: string) => void
     /** The caret walked out of the LaTeX, or the writer said it is done. */
     onLeave: (side: 'before' | 'after') => void
@@ -25,9 +27,12 @@ export type LatexInputOptions = {
     onBlur: () => void
 }
 
-/** A formula holds no bare `$`, and pasted LaTeX often brings its own. */
-export const withoutDollars = (text: string) =>
-    text.replace(/(\\.)|\$/gs, (_, escaped?: string) => escaped ?? '').replace(/\s*\n\s*/g, ' ')
+/** A formula holds no bare `$`, and pasted LaTeX often brings its own. An inline formula is one
+ *  line; a display formula keeps the lines it was pasted with. */
+export const withoutDollars = (text: string, multiline = false) => {
+    const bare = text.replace(/(\\.)|\$/gs, (_, escaped?: string) => escaped ?? '')
+    return multiline ? bare.replace(/^\s*\n|\n\s*$/g, '') : bare.replace(/\s*\n\s*/g, ' ')
+}
 
 const colors = ViewPlugin.fromClass(
     class {
@@ -61,6 +66,14 @@ const theme = EditorView.theme({
     },
 })
 
+/** Marks the line the shifted confirm key adds to a display formula. */
+const addLine = Annotation.define<true>()
+
+/** A display formula takes a line only from the shifted confirm key, a paste or undo: never from
+ *  Enter or another key CodeMirror binds to a new line. */
+const mayAddLine = (tr: Transaction) =>
+    !!tr.annotation(addLine) || tr.isUserEvent('input.paste') || tr.isUserEvent('undo') || tr.isUserEvent('redo')
+
 const suggesting = (view: EditorView) => completionStatus(view.state) === 'active'
 
 export function createLatexInput(opts: LatexInputOptions): EditorView {
@@ -89,10 +102,13 @@ export function createLatexInput(opts: LatexInputOptions): EditorView {
                 tooltips({ position: 'fixed' }),
                 EditorView.lineWrapping,
                 EditorView.contentAttributes.of({ 'aria-label': 'LaTeX' }),
-                EditorView.clipboardInputFilter.of(withoutDollars),
-                // A `$…$` span can already run over lines; typing never adds one.
+                EditorView.clipboardInputFilter.of(text => withoutDollars(text, opts.multiline)),
+                // A `$…$` span can already run over lines; typing never adds one. A display
+                // formula takes a new line on the shifted confirm key.
                 EditorState.transactionFilter.of(tr =>
-                    tr.newDoc.lines > tr.startState.doc.lines ? [] : tr,
+                    tr.newDoc.lines > tr.startState.doc.lines && !(opts.multiline && mayAddLine(tr))
+                        ? []
+                        : tr,
                 ),
                 EditorView.inputHandler.of((view, from, _to, text) => {
                     if (text !== '$') return false
@@ -123,7 +139,17 @@ export function createLatexInput(opts: LatexInputOptions): EditorView {
                 Prec.highest(
                     EditorView.domEventHandlers({
                         keydown: (e, v) => {
-                            if (suggesting(v) || !isConfirmKey(e)) return false
+                            if (suggesting(v)) return false
+                            if (opts.multiline && isConfirmBackKey(e)) {
+                                e.preventDefault()
+                                v.dispatch(v.state.replaceSelection('\n'), {
+                                    annotations: addLine.of(true),
+                                    userEvent: 'input.type',
+                                    scrollIntoView: true,
+                                })
+                                return true
+                            }
+                            if (!isConfirmKey(e)) return false
                             e.preventDefault()
                             return leave('after')
                         },

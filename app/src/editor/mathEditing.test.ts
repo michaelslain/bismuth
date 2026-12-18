@@ -14,7 +14,15 @@ import { offsetOfGlyph, sourceGlyphs } from './mathClick'
 import { closeMathBlock } from './mathBlockTyping'
 import { mathErrorText } from './mathError'
 import { mathBeside, startsMath } from './mathEntry'
-import { openMath, openMathField, openTex, setOpenMath } from './openMath'
+import {
+    closeOpenMathSpec,
+    openMath,
+    openMathField,
+    openTex,
+    setOpenMath,
+    takesLines,
+    writeOpenMathSpec,
+} from './openMath'
 import { withoutDollars } from './latexInput'
 
 /** A document with its caret written as `‸`. */
@@ -139,6 +147,79 @@ describe('the open formula', () => {
         }).state
         expect(state.field(mathField).decos.size).toBe(0)
     })
+})
+
+describe('a display formula over several lines', () => {
+    const opened = (doc: string) => {
+        const from = doc.indexOf('$$')
+        const to = doc.lastIndexOf('$$') + 2
+        return EditorState.create({ doc, extensions: [openMathField, mathField] }).update({
+            effects: setOpenMath.of({ id: 1, from, to, delim: 2, at: 0 }),
+        }).state
+    }
+    const write = (state: EditorState, tex: string) =>
+        state.update(writeOpenMathSpec(state, 1, tex)!).state
+    const close = (state: EditorState, side: 'before' | 'after' = 'after') =>
+        state.update(closeOpenMathSpec(state, 1, side)!).state
+
+    test('a second line makes it a block on lines of its own', () => {
+        let state = write(opened('$$a = b$$'), 'a &= b \\\\\n  &= c')
+        expect(state.doc.toString()).toBe('$$\na &= b \\\\\n  &= c\n$$')
+        expect(openTex(state, openMath(state)!)).toBe('a &= b \\\\\n  &= c')
+        state = close(state)
+        expect(state.doc.toString()).toBe('$$\na &= b \\\\\n  &= c\n$$\n')
+        expect(state.field(mathField).blocks).toHaveLength(1)
+    })
+    test('prose beside it moves off its lines', () => {
+        const state = write(opened('so $$x$$ then'), 'x\ny')
+        expect(state.doc.toString()).toBe('so \n$$\nx\ny\n$$\n then')
+        expect(openTex(state, openMath(state)!)).toBe('x\ny')
+    })
+    test('stays a block when it is back to one line', () => {
+        let state = write(write(opened('$$x$$'), 'x\n'), 'x')
+        expect(state.doc.toString()).toBe('$$\nx\n$$')
+        state = close(state)
+        expect(state.doc.toString()).toBe('$$\nx\n$$\n')
+    })
+    test('blank end lines go on closing, and an emptied block is removed', () => {
+        expect(close(write(opened('$$x$$'), 'x\n\n')).doc.toString()).toBe('$$\nx\n$$\n')
+        expect(close(write(write(opened('$$x$$'), 'x\ny'), '')).doc.toString()).toBe('')
+    })
+    test('closing puts the caret beside the block, off its fences, so it shows typeset', () => {
+        const done = close(write(opened('a\n$$x$$\nb'), 'x\ny'))
+        expect(done.doc.toString()).toBe('a\n$$\nx\ny\n$$\nb')
+        expect(done.selection.main.head).toBe(done.doc.toString().indexOf('b'))
+        expect(done.field(mathField).decos.size).toBeGreaterThan(0)
+        const before = close(write(opened('a\n$$x$$\nb'), 'x\ny'), 'before')
+        expect(before.selection.main.head).toBe(1)
+    })
+    test('emptying a block split out of a sentence joins the sentence again', () => {
+        const state = close(write(write(opened('so $$x$$ then'), 'x\ny'), ''))
+        expect(state.doc.toString()).toBe('so  then')
+    })
+    test('a formula in a list, quote or table keeps to one line', () => {
+        for (const doc of ['> $$x$$', '- see $$x$$ here', '1. $$x$$', '    $$x$$', '| $$x$$ |']) {
+            const state = opened(doc)
+            expect(takesLines(state, openMath(state)!)).toBe(false)
+        }
+        expect(takesLines(opened('so $$x$$ then'), openMath(opened('so $$x$$ then'))!)).toBe(true)
+        const state = write(opened('> $$x$$'), 'x\ny')
+        expect(state.doc.toString()).toBe('> $$x\ny$$')
+    })
+    test('the open block is drawn once, by the box', () => {
+        const state = write(opened('$$x$$'), 'x\ny')
+        expect(state.field(mathField).decos.size).toBe(0)
+    })
+    test('inline math stays on one line', () => {
+        const state = EditorState.create({ doc: 'a $x$ b', extensions: [openMathField] }).update({
+            effects: setOpenMath.of({ id: 1, from: 2, to: 5, delim: 1, at: 0 }),
+        }).state
+        expect(write(state, 'x y').doc.toString()).toBe('a $x y$ b')
+    })
+})
+
+test('pasted LaTeX keeps its lines in a display formula', () => {
+    expect(withoutDollars('$$\na \\\\\nb\n$$', true)).toBe('a \\\\\nb')
 })
 
 test('pasted LaTeX loses its dollars, not an escaped one', () => {

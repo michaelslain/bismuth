@@ -436,6 +436,15 @@ function build(state: EditorState): {
                     const cursorInside = touches(blockFrom, blockTo)
                     claimed.push({ from: blockFrom, to: blockTo })
 
+                    // A display formula open in the LaTeX box that took a second line: the box's
+                    // result draws it until the box closes.
+                    const boxed = !!open && blockFrom < open.to && blockTo > open.from
+
+                    if (boxed) {
+                        i = j + 1
+                        found = true
+                        break
+                    }
                     if (!cursorInside) {
                         const d = Decoration.replace({
                             widget: new MathBlockWidget(expr),
@@ -613,7 +622,8 @@ export function mathBlock(): Extension {
     return [mathField, mathTheme, mathBlockClick]
 }
 
-/** A click on a rendered `$$` block opens it with the caret at the end of its first LaTeX line,
+/** A click on a rendered `$$` block the LaTeX box does not take (mathEntry.ts) opens its source
+ *  with the caret at the end of its first LaTeX line,
  *  ready to type, rather than wherever CodeMirror maps a point on a block widget (one of its two
  *  edges, which lands on a `$$` fence). */
 const mathBlockClick = EditorView.domEventHandlers({

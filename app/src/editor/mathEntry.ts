@@ -1,6 +1,7 @@
 // app/src/editor/mathEntry.ts
-// The ways into an inline formula: a click on it, an arrow key or Backspace beside it, or typing
-// after a fresh `$`. Each opens the LaTeX box (openMath.ts). A `$$` block is edited in place instead.
+// The ways into a formula: a click on it, an arrow key or Backspace beside it, or typing after a
+// fresh `$`. Each opens the LaTeX box (openMath.ts). A `$$` block opens it only from a click on its
+// result; the caret walking onto it edits its source in place.
 import { Prec, type EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { mathAt, mathInside, type MathAt } from './mathAt'
@@ -9,8 +10,8 @@ import { setOpenMath } from './openMath'
 
 let lastId = 0
 
-function open(view: EditorView, math: MathAt, at: number, typed?: string): boolean {
-    if (view.state.readOnly || math.block) return false
+function open(view: EditorView, math: MathAt, at: number, typed?: string, block = false): boolean {
+    if (view.state.readOnly || (math.block && !(block && math.display))) return false
     const delim = math.display ? 2 : 1
     // An empty `$$` pair reads as a display block's fence, so it holds a space until the box types.
     const pad = math.innerFrom === math.innerTo ? 1 : 0
@@ -63,13 +64,16 @@ export const mathEntry: Extension = Prec.highest([
         mousedown(event, view) {
             if (event.button !== 0 || event.detail > 1) return false
             if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false
-            const dom = (event.target as Element | null)?.closest?.('[data-math-inline]')
-            if (!dom || !view.contentDOM.contains(dom)) return false
-            const math = mathAt(view.state, view.posAtDOM(dom) + 1)
+            const target = event.target as Element | null
+            const dom = target?.closest?.('[data-math-inline]')
+            const block = !dom ? target?.closest?.('[data-math-block]') : null
+            const hit = dom ?? block
+            if (!hit || !view.contentDOM.contains(hit)) return false
+            const math = mathAt(view.state, view.posAtDOM(hit) + (block ? 0 : 1))
             if (!math) return false
             const tex = view.state.sliceDoc(math.innerFrom, math.innerTo)
-            const at = offsetAt(dom, tex, event.clientX, event.clientY) ?? tex.length
-            if (!open(view, math, at)) return false
+            const at = offsetAt(hit, tex, event.clientX, event.clientY) ?? tex.length
+            if (!open(view, math, at, undefined, !!block)) return false
             event.preventDefault()
             return true
         },

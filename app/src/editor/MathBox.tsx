@@ -15,6 +15,8 @@ export type MathBoxProps = {
     anchor: () => HTMLElement | undefined
     /** The formula's LaTeX, without its `$`. */
     tex: string
+    /** A display formula: the box takes several lines. */
+    multiline?: boolean
     /** Where the caret goes, as an offset in the LaTeX. A new value moves it. */
     at: number
     /** A character to type on opening. */
@@ -38,6 +40,7 @@ const MathBox: Component<MathBoxProps> = props => {
         input = createLatexInput({
             parent: host,
             tex: props.tex,
+            multiline: props.multiline,
             onChange: tex => props.onChange(tex),
             onLeave: side => props.onLeave(side),
             onBlur: () => props.onBlur(),
@@ -54,7 +57,7 @@ const MathBox: Component<MathBoxProps> = props => {
         const tex = props.tex
         setError('')
         const timer = setTimeout(() => {
-            const out = tex.trim() ? tryRenderMath(tex, false) : null
+            const out = tex.trim() ? tryRenderMath(tex, !!props.multiline) : null
             if (out && 'error' in out) setError(mathErrorText(out.error))
         }, MATH_ERROR_DELAY_MS)
         onCleanup(() => clearTimeout(timer))

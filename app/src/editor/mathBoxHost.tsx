@@ -7,7 +7,15 @@ import { render } from 'solid-js/web'
 import MathBox from './MathBox'
 import { offsetAt } from './mathClick'
 import { mathEntry } from './mathEntry'
-import { closeOpenMath, openMath, openMathField, openTex, writeOpenMath, type OpenMath } from './openMath'
+import {
+    closeOpenMath,
+    openMath,
+    openMathField,
+    openTex,
+    takesLines,
+    writeOpenMath,
+    type OpenMath,
+} from './openMath'
 
 const [NONE, SAME] = [() => {}, { equals: false as const }]
 
@@ -55,6 +63,7 @@ class MathBoxHost {
                 <MathBox
                     anchor={this.anchor}
                     tex={tex()}
+                    multiline={takesLines(view.state, open)}
                     at={at()}
                     typed={open.typed}
                     onChange={next => writeOpenMath(view, open.id, next)}
@@ -107,6 +116,17 @@ const theme = EditorView.theme({
         '-webkit-box-decoration-break': 'clone',
     },
     '.cm-math-open, .cm-math-open > *': { display: 'inline' },
+    // An open display formula sits where it does closed: a full-width box at the left, with the same
+    // margin, `inline-block` for the reason `.cm-math-display` gives (no empty row above it).
+    '.cm-math-open.cm-math-open-display': {
+        display: 'inline-block',
+        'vertical-align': 'top',
+        width: '100%',
+        'box-sizing': 'border-box',
+        padding: '0.15em 0',
+    },
+    '.cm-math-open .katex-display': { 'text-align': 'left', margin: '0.25em 0' },
+    '.cm-math-open .katex-display > .katex': { 'text-align': 'left' },
     // The box says why; the sentence only dims.
     '.cm-math-open .cm-math-result-note': { display: 'none' },
     '.cm-math-open[data-empty]::before': { content: '"…"', color: 'var(--text-muted)' },

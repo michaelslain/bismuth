@@ -687,7 +687,7 @@ const MATH_TEXT = [
  *  running prose, and a `$$` display block. Three things are checked. Heading math takes the
  *  heading's size and weight (it sat at one fixed body size, regular weight). Every prose row stays
  *  at the pitch however tall its math (display-style limits and fractions stretched their rows).
- *  A click on the rendered block opens its source with the caret in it (it never opened). */
+ *  A click on the rendered block opens its LaTeX in the box, the formula still typeset. */
 export const MathInNotes: Story = {
     render: () => {
         setTransport(fakeTransport({ files: { 'Math.md': MATH_TEXT } }))
@@ -739,7 +739,7 @@ export const MathInNotes: Story = {
                 .map(l => l.getBoundingClientRect().height)
                 .filter(h => Math.abs(h - pitch) > 0.5),
         ).toEqual([])
-        // The block: a click opens its source, caret on its LaTeX line.
+        // The block: a click opens its LaTeX in the box, with the formula still typeset.
         const block = canvasElement.querySelector('[data-math-block]')!
         const r = block.getBoundingClientRect()
         const at = {
@@ -750,16 +750,26 @@ export const MathInNotes: Story = {
         }
         block.dispatchEvent(new MouseEvent('mousedown', at))
         block.dispatchEvent(new MouseEvent('mouseup', at))
+        const doc = canvasElement.ownerDocument
         await waitFor(() => {
-            if (canvasElement.querySelector('[data-math-block]'))
-                throw new Error('block still rendered')
+            if (!doc.querySelector('[data-math-box] .cm-editor')) throw new Error('box not open')
             return true
         })
+        const box = EditorView.findFromDOM(
+            doc.querySelector<HTMLElement>('[data-math-box] .cm-editor')!,
+        )!
+        await expect(box.state.doc.toString()).toContain('\\sum')
+        await expect(box.state.doc.toString()).not.toContain('$$')
         const view = EditorView.findFromDOM(
             canvasElement.querySelector('.cm-editor') as HTMLElement,
         )!
-        const head = view.state.selection.main.head
-        await expect(view.state.doc.lineAt(head).text).toContain('\\sum')
+        box.contentDOM.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        )
+        await waitFor(() => {
+            if (doc.querySelector('[data-math-box]')) throw new Error('box still open')
+            return true
+        })
         // Leave the story at rest: caret on the empty last line, block rendered again, no focus.
         view.dispatch({ selection: { anchor: view.state.doc.length } })
         view.contentDOM.blur()
@@ -3127,6 +3137,99 @@ export const MathSelection: Story = {
         const line = view.state.doc.lineAt(cubic)
         view.dispatch({ selection: { anchor: line.from, head: line.to } })
         await waitFor(() => expect(typeset()).toBe(2))
+    },
+}
+
+const MATH_LINES_TEXT = [
+    'The heat equation on a rod of length $L$, with its ends held at zero:',
+    '',
+    '$$ u_t = \\alpha\\, u_{xx} $$',
+    '',
+    'Separating variables gives one ODE in time and one in space.',
+].join('\n')
+
+/** A display formula takes several lines. Click the `$$` formula: its LaTeX box adds a line on
+ *  Shift+Enter, and Enter still finishes. Once it has two lines it is saved as a `$$` block on lines
+ *  of its own. Rests with the box open on a two-line formula, the caret on its second line. */
+export const MathLines: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Heat equation.md': MATH_LINES_TEXT } }))
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Heat equation.md"
+                    initialText={MATH_LINES_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            if (!canvasElement.querySelector('.cm-math-display .katex'))
+                throw new Error('math not rendered yet')
+            return true
+        })
+        const view = EditorView.findFromDOM(
+            canvasElement.querySelector<HTMLElement>('.cm-editor')!,
+        )!
+        view.focus()
+        const doc = canvasElement.ownerDocument
+        const box = () => {
+            const el = doc.querySelector<HTMLElement>('[data-math-box] .cm-editor')
+            return el && EditorView.findFromDOM(el)
+        }
+        const press = (target: EditorView, key: string, shiftKey = false) =>
+            target.contentDOM.dispatchEvent(
+                new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+            )
+        const insert = (target: EditorView, text: string) =>
+            target.dispatch(target.state.replaceSelection(text), { userEvent: 'input.type' })
+
+        // Step onto the formula: its box opens.
+        view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('$$') } })
+        press(view, 'ArrowRight')
+        await waitFor(() => expect(box()?.hasFocus).toBe(true))
+        let input = box()!
+        input.dispatch({ selection: { anchor: input.state.doc.length } })
+
+        // Shift+Enter adds a line; the formula becomes a block on lines of its own.
+        insert(input, '\\\\')
+        press(input, 'Enter', true)
+        insert(input, 'u(0, t) = u(L, t) = 0')
+        await expect(input.state.doc.lines).toBe(2)
+        await waitFor(() =>
+            expect(view.state.doc.toString()).toContain(
+                '$$\n u_t = \\alpha\\, u_{xx} \\\\\nu(0, t) = u(L, t) = 0\n$$',
+            ),
+        )
+
+        // Enter still finishes, and the block stays a block.
+        press(input, 'Enter')
+        await waitFor(() => expect(box()).toBeNull())
+        await waitFor(() =>
+            expect(canvasElement.querySelector('.cm-math-block .katex')).not.toBeNull(),
+        )
+
+        // Rest with a two-line formula open in its box.
+        view.dispatch({ selection: { anchor: 0 } })
+        await waitFor(() => expect(canvasElement.querySelector('[data-math-block]')).not.toBeNull())
+        const block = view.state.doc.toString().indexOf('$$')
+        view.dispatch({
+            changes: { from: block, to: view.state.doc.toString().lastIndexOf('$$') + 2, insert: '$$ u_t = \\alpha\\, u_{xx} $$' },
+        })
+        view.dispatch({ selection: { anchor: block } })
+        press(view, 'ArrowRight')
+        await waitFor(() => expect(box()?.hasFocus).toBe(true))
+        input = box()!
+        input.dispatch({ selection: { anchor: input.state.doc.length } })
+        insert(input, ' \\\\')
+        press(input, 'Enter', true)
+        insert(input, 'u(0, t) = u(L, t) = 0')
+        await waitFor(() => expect(input.state.doc.lines).toBe(2))
     },
 }
 
