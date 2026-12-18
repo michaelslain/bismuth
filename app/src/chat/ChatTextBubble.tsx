@@ -26,6 +26,8 @@ export type ChatTextBubbleProps = {
     onSend?: (text: string) => void
     /** Slash command names drawn as skills where the prose names them, as the composer draws them. */
     skills?: readonly string[]
+    /** Slash command names that name no real command, drawn in the danger voice. */
+    unknownSkills?: readonly string[]
     /** The face those skills are drawn in (editor/skillMarks.ts); the prose's own by default. */
     skillFace?: 'prose' | 'ui'
     class?: string
@@ -59,6 +61,7 @@ const ChatTextBubble: Component<ChatTextBubbleProps> = props => {
                         memoryNames={names.memoryNames}
                         buttons={buttons()}
                         skills={props.skills}
+                        unknownSkills={props.unknownSkills}
                         skillFace={props.skillFace}
                         lazy
                     />

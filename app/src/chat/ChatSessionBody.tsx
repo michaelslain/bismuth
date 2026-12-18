@@ -25,6 +25,7 @@
 import { createSignal, Show, type Component, type JSX } from 'solid-js'
 import type { ChatSession } from './chatSession'
 import ChatTranscript from './ChatTranscript'
+import { slashCommandState } from './chatSlashCommands'
 import ChatComposerBar from './ChatComposerBar'
 import ChatAgentPeek from './ChatAgentPeek'
 import ChatControls from './ChatControls'
@@ -94,6 +95,9 @@ const ChatSessionBody: Component<ChatSessionBodyProps> = props => {
             subscribeAppend={s.onAppend}
             noteNames={props.noteNames}
             memoryNames={props.memoryNames}
+            slashCommandState={name =>
+                slashCommandState(name, s.manifest()?.slashCommands)
+            }
         />
     )
 

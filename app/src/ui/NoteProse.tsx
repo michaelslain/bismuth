@@ -34,7 +34,12 @@ import { fitContentTheme, noteProseTheme } from '../editor/noteProseTheme'
 import { noteNamesFacet } from '../editor/tableState'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
-import { skillMarks, type SkillFace } from '../editor/skillMarks'
+import {
+    setSkillNames,
+    setUnknownSkillNames,
+    skillMarks,
+    type SkillFace,
+} from '../editor/skillMarks'
 import styles from './NoteProse.module.css'
 
 export type NoteProseProps = {
@@ -57,6 +62,9 @@ export type NoteProseProps = {
     lazy?: boolean
     /** Slash command names drawn as skills where the text names them (editor/skillMarks.ts). */
     skills?: readonly string[]
+    /** Slash command names that name no real command, drawn in the danger voice where the text
+     *  names them. Both lists follow their props after mount. */
+    unknownSkills?: readonly string[]
     /** The face those skills are drawn in; the text's own by default. */
     skillFace?: SkillFace
     class?: string
@@ -118,8 +126,12 @@ const NoteProse: Component<NoteProseProps> = props => {
                         taskFold(),
                         foldBlocks(() => props.foldKey, 'markdown'),
                         noteLinkClicks({ noteNames, memoryNames }),
-                        ...(props.skills?.length
-                            ? skillMarks(props.skills, props.skillFace)
+                        ...(props.skills || props.unknownSkills
+                            ? skillMarks(
+                                  props.skills,
+                                  props.skillFace,
+                                  props.unknownSkills,
+                              )
                             : []),
                     ],
                 }),
@@ -156,6 +168,19 @@ const NoteProse: Component<NoteProseProps> = props => {
             changes: next.startsWith(cur)
                 ? { from: cur.length, insert: next.slice(cur.length) }
                 : { from: 0, to: cur.length, insert: next },
+        })
+    })
+
+    // A command's verdict can land after the view mounts (the session's command list arrives
+    // later than a reloaded transcript), so the marked names follow the props.
+    createEffect(() => {
+        const known = props.skills ?? []
+        const unknown = props.unknownSkills ?? []
+        view()?.dispatch({
+            effects: [
+                setSkillNames.of(known),
+                setUnknownSkillNames.of(unknown),
+            ],
         })
     })
 

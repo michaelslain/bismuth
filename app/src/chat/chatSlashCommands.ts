@@ -150,6 +150,31 @@ export function slashArgHint(
     return hintFor(m[1]) || undefined
 }
 
+/** The commands a Claude backend adds to every list it reports, before it knows any of its own
+ *  (core/src/chat/translate.ts's LOCAL_SLASH_COMMANDS; chatSlashCommands.test.ts pins the two). */
+export const BACKEND_LOCAL_SLASH_COMMANDS: readonly string[] = ['mcp']
+
+/** Whether a sent command names a real one. */
+export type SlashCommandState = 'known' | 'unknown'
+
+/** Whether `name` (a sent message's leading command, from `splitLeadingSkill`) is a real command:
+ *  `known` when the backend's reported `commands` or the app's own client commands list it (case
+ *  ignored), `unknown` when the backend has reported its commands and none is it, and null while it
+ *  cannot be told: no list yet, or one holding only what is added before the backend reports (a
+ *  backend that reports none). A null reads as before, never as a mistake. Pure. */
+export function slashCommandState(
+    name: string,
+    commands: readonly string[] | undefined,
+): SlashCommandState | null {
+    const lower = name.toLowerCase()
+    const all = withClientSlashCommands([...(commands ?? [])])
+    if (all.some(c => c.toLowerCase() === lower)) return 'known'
+    const reported = (commands ?? []).some(
+        c => !BACKEND_LOCAL_SLASH_COMMANDS.includes(c),
+    )
+    return reported ? 'unknown' : null
+}
+
 /** A sent message split into the skill it leads with and the text after it, for the user turn's
  *  bubble (`/bust fix the menu` → `{ skill: 'bust', rest: 'fix the menu' }`), or a null skill when it
  *  leads with no command. A name holding another `/` is a path someone pasted (`/Users/me/x`), not a

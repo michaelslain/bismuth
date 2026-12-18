@@ -48,6 +48,7 @@ import {
     type ChatScrollSpot,
 } from './chatScrollMemory'
 import { easeFromCss, glideMs, glideTop } from './chatJump'
+import type { SlashCommandState } from './chatSlashCommands'
 import styles from './ChatTranscript.module.css'
 
 /** Input that means the person is scrolling the transcript themselves. */
@@ -96,6 +97,9 @@ export type ChatTranscriptProps = {
     /** Vault notes and memory notes that links inside messages resolve against, as in a note. */
     noteNames?: () => NoteCandidate[]
     memoryNames?: () => MemoryCandidate[]
+    /** Whether a user turn's leading command names a real one (chatSlashCommands.ts's
+     *  `slashCommandState`); an unknown one is drawn in the danger voice. */
+    slashCommandState?: (name: string) => SlashCommandState | null
     class?: string
 }
 
@@ -424,6 +428,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                                     item={item as UserItem}
                                     onCancelQueued={props.onCancelQueued}
                                     onBubbleContextMenu={onBubbleContextMenu}
+                                    commandState={props.slashCommandState}
                                 />
                             )
                         }}

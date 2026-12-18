@@ -1,7 +1,8 @@
 // app/src/chat/ChatUserTurn.tsx — ChatUserTurn.module.css is the ONLY importer.
 // One user turn: the "you" label (+ a queued note, and a cancel while held), the prose bubble, and any
 // sent images. A leading slash command is drawn inline in the interface font (editor/skillMarks.ts),
-// and a just-sent one sends its wave (ChatSkillEmanate). Extracted verbatim in markup/behaviour from ChatView.tsx's transcript list render
+// and a just-sent one sends its wave (ChatSkillEmanate). One naming no real command is drawn in the
+// danger voice and sends none; a pasted path is never a command (chatSlashCommands.ts). Extracted verbatim in markup/behaviour from ChatView.tsx's transcript list render
 // (the fallback branch of its role Show chain).
 import {
     createSignal,
@@ -21,7 +22,10 @@ import CloseButton from '../ui/CloseButton'
 import Collapsible from '../ui/Collapsible'
 import { chatTurnPreview } from './chatTurnPreview'
 import ChatSkillEmanate from './ChatSkillEmanate'
-import { splitLeadingSkill } from './chatSlashCommands'
+import {
+    splitLeadingSkill,
+    type SlashCommandState,
+} from './chatSlashCommands'
 
 // A turn sent this recently, when it mounts, is the one the person just submitted: its skill ripples.
 // Anything older is history being shown again (a reload, a tab switch) and stays still.
@@ -32,12 +36,21 @@ export type ChatUserTurnProps = {
     onCancelQueued: (queueId: string) => void
     /** Right-click a prose bubble → Reply/Copy — the transcript owns the actual menu. */
     onBubbleContextMenu: (e: MouseEvent, text: string) => void
+    /** Whether a command names a real one (chatSlashCommands.ts's `slashCommandState`); null or
+     *  absent while that cannot be told, which draws it as a skill. */
+    commandState?: (name: string) => SlashCommandState | null
     class?: string
 }
 
 const ChatUserTurn: Component<ChatUserTurnProps> = props => {
     const [open, setOpen] = createSignal(true)
     const skill = () => splitLeadingSkill(props.item.text).skill
+    const unknown = () => {
+        const name = skill()
+        return !!name && props.commandState?.(name) === 'unknown'
+    }
+    const knownSkills = () => (skill() && !unknown() ? [skill()!] : [])
+    const unknownSkills = () => (unknown() ? [skill()!] : [])
     const emanate =
         !!props.item.sentAt && Date.now() - props.item.sentAt < FRESH_MS
     // The command the message just sent leads with, once its prose view has drawn it: the wave's
@@ -45,7 +58,7 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
     let root!: HTMLDivElement
     const [waveFrom, setWaveFrom] = createSignal<HTMLElement>()
     onMount(() => {
-        if (!emanate || !skill()) return
+        if (!emanate || !skill() || unknown()) return
         const find = () => root.querySelector<HTMLElement>('[data-skill]')
         const found = find()
         if (found) return setWaveFrom(found)
@@ -93,7 +106,8 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
             <Collapsible open={open()} gutter>
                 <ChatTextBubble
                     text={props.item.text}
-                    skills={skill() ? [skill()!] : undefined}
+                    skills={knownSkills()}
+                    unknownSkills={unknownSkills()}
                     skillFace="ui"
                     role="user"
                     muted={!!props.item.queued}

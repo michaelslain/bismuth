@@ -366,6 +366,67 @@ export const SlashCommandReply: Story = {
     },
 }
 
+/** Three sent messages: a real command, a mistyped one and a pasted path. The real `/compact` is
+ *  drawn as a skill, the mistyped `/copact` names no command this session reported and turns red,
+ *  and the path stays plain prose. Type another message in the box to try more. */
+export const UnknownSlashCommand: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketChat
+                chatId="story-chat-unknown-command"
+                frames={[
+                    ...SESSION_OPEN,
+                    { type: 'user-message', text: '/compact' },
+                    {
+                        type: 'assistant-text',
+                        text: 'Compacted the conversation: 41.2k tokens down to 6.8k.',
+                    },
+                    { type: 'result', isError: false, numTurns: 1, costUsd: null },
+                    { type: 'done' },
+                    { type: 'user-message', text: '/copact' },
+                    { type: 'assistant-text', text: 'Unknown skill: copact' },
+                    { type: 'result', isError: false, numTurns: 1, costUsd: null },
+                    { type: 'done' },
+                    {
+                        type: 'user-message',
+                        text: '/Users/sam/Downloads/Statement_122026_8020.pdf can you total the december charges?',
+                    },
+                    {
+                        type: 'assistant-text',
+                        text: 'December comes to $1,284.17 across 23 charges.',
+                    },
+                    { type: 'result', isError: false, numTurns: 1, costUsd: null },
+                    { type: 'done' },
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await findText(canvasElement, 'across 23 charges')
+        const color = (el: Element) => getComputedStyle(el).color
+        const probe = document.createElement('span')
+        canvasElement.append(probe)
+        probe.style.color = 'var(--danger)'
+        const danger = color(probe)
+        probe.style.color = 'var(--accent)'
+        const accent = color(probe)
+        probe.remove()
+        await waitFor(() => {
+            const known = canvasElement.querySelector('[data-skill]')
+            const unknown = canvasElement.querySelector('[data-skill-unknown]')
+            if (known?.textContent !== '/compact')
+                throw new Error('/compact not drawn as a skill')
+            if (unknown?.textContent !== '/copact')
+                throw new Error('/copact not drawn as unknown')
+            expect(color(known)).toBe(accent)
+            expect(color(unknown)).toBe(danger)
+        })
+        expect(
+            canvasElement.querySelectorAll('[data-skill], [data-skill-unknown]'),
+        ).toHaveLength(2)
+    },
+}
+
 /** A reply whose text block ends in a code block, then a second text block with nothing visible
  *  between them (an empty thinking block streams no delta), then tool calls. The second block's
  *  `start` keeps it its own bubble, so the fence closes and the sentence reads as prose. */

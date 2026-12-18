@@ -1,5 +1,6 @@
 // app/src/chatSlashCommands.test.ts
-import { describe, it, expect } from 'bun:test'
+import { describe, it, test, expect } from 'bun:test'
+import { LOCAL_SLASH_COMMANDS } from '../../../core/src/chat/translate'
 import {
     parseChatSlashCommand,
     CLIENT_SLASH_COMMANDS,
@@ -9,6 +10,8 @@ import {
     slashTokenAt,
     leadingSlashCommand,
     splitLeadingSkill,
+    slashCommandState,
+    BACKEND_LOCAL_SLASH_COMMANDS,
     startsWithSlashCommand,
     slashImageRefusal,
 } from './chatSlashCommands'
@@ -321,5 +324,43 @@ describe('splitLeadingSkill', () => {
     it('leaves prose, a mid-message command and a pasted path alone', () => {
         for (const text of ['run /bust', '/Users/me/notes.md', 'plain', '/ x'])
             expect(splitLeadingSkill(text)).toEqual({ skill: null, rest: text })
+    })
+})
+
+describe('slashCommandState', () => {
+    const reported = ['compact', 'context', 'superpowers:brainstorming', 'mcp']
+
+    test('a command the backend reported is known, case ignored', () => {
+        expect(slashCommandState('compact', reported)).toBe('known')
+        expect(slashCommandState('Compact', reported)).toBe('known')
+        expect(slashCommandState('superpowers:brainstorming', reported)).toBe('known')
+    })
+
+    test("the app's own commands are known before any list arrives", () => {
+        expect(slashCommandState('rename', undefined)).toBe('known')
+        expect(slashCommandState('clear', [])).toBe('known')
+    })
+
+    test('a mistyped command is unknown once the backend has reported its commands', () => {
+        expect(slashCommandState('copact', reported)).toBe('unknown')
+    })
+
+    test('nothing is called unknown before the backend reports its own commands', () => {
+        expect(slashCommandState('copact', undefined)).toBeNull()
+        expect(slashCommandState('copact', [])).toBeNull()
+        expect(slashCommandState('copact', ['mcp'])).toBeNull()
+    })
+
+    test('a pasted path never reaches it: splitLeadingSkill keeps it prose', () => {
+        for (const text of [
+            '/Users/m/Downloads/report.pdf',
+            '/tmp/x and more',
+            '/copact/',
+        ])
+            expect(splitLeadingSkill(text).skill).toBeNull()
+    })
+
+    test("the backend's own additions match core's", () => {
+        expect([...BACKEND_LOCAL_SLASH_COMMANDS]).toEqual([...LOCAL_SLASH_COMMANDS])
     })
 })
