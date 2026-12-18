@@ -41,8 +41,8 @@
 // "centered"` canvas has no intrinsic height, so it would collapse to zero. Uses
 // `parameters: { layout: "fullscreen" }` + a `height: 100vh` wrapper instead.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, waitFor } from 'storybook/test'
-import { onMount } from 'solid-js'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { createSignal, onMount } from 'solid-js'
 import { AppFrame } from './AppFrame'
 import { TopStrip } from './TopStrip'
 import { Sidebar } from './Sidebar'
@@ -56,6 +56,9 @@ import EdgeHandle from './EdgeHandle'
 import { GraphView } from '../GraphView'
 import { sampleGraphData } from '../ui/_graphFixtures'
 import Text from '../ui/Text'
+import type { Tab } from '../panes'
+import { CHAT_PREFIX } from '../tabIds'
+import { chatPaneName, statusLocationText } from './statusLocation'
 
 type FrameProps = Parameters<typeof AppFrame>[0]
 
@@ -426,5 +429,89 @@ export const NoStatusBar: Story = {
     render: () => frame({ sidebarHidden: false, switcherActive: false, hasRail: true, railPinned: false, statusBarVisible: false }),
     play: async ({ canvasElement }) => {
         expect(canvasElement.textContent).not.toContain(STATUS_LOCATION)
+    },
+}
+
+const CHAT = `${CHAT_PREFIX}finances`
+const CHAT_TITLE =
+    'lets manage my finances into one spreadsheet please. what information are u missing (probably my recent statements?)'
+const VAULT = '/Users/m/Documents/library of alexandria'
+
+/** A chat renamed from its tab: double-click the chat's tab, type a name, press Enter, and the
+ *  status line reads the new name at once. The tab, the rename and the status line's text go
+ *  through the same `chatPaneName` / `statusLocationText` App uses; only the tab list is local. */
+const ChatRenameFrame = () => {
+    const [tabs, setTabs] = createSignal<Tab[]>([
+        { id: 't1', focusId: 'l1', root: { kind: 'leaf', id: 'l1', content: CHAT } as Tab['root'] },
+    ])
+    const [renaming, setRenaming] = createSignal(false)
+    const noRename = () => undefined
+    const label = (c: string) => chatPaneName(c, noRename, tabs()) ?? CHAT_TITLE
+    const commit = (value: string) => {
+        setTabs(ts => ts.map(t => ({ ...t, name: value.trim() || undefined })))
+        setRenaming(false)
+    }
+    return frame({
+        railPinned: true,
+        main: (
+            <EditorPane banner={<></>} switcher={<></>} bodyRef={noop}>
+                <div style={{ padding: '24px 32px' }}>
+                    <Text register="prose">{`${CHAT_TITLE} i also have some receipts in my downloads.`}</Text>
+                </div>
+            </EditorPane>
+        ),
+        rail: (
+            <TabRail
+                side="right"
+                pinned={true}
+                actions={<CommandButton icon="Plus" label="New tab" onClick={noop} />}
+                edge={<EdgeHandle panel="tab rail" edge="right" open={true} onActivate={noop} />}
+            >
+                <TabRailRow
+                    label={label(CHAT)}
+                    icon="MessageSquare"
+                    active={true}
+                    pinned={false}
+                    dragging={false}
+                    renaming={renaming()}
+                    onActivate={noop}
+                    onPointerDown={noop}
+                    onAuxClick={noop}
+                    onDblClick={() => setRenaming(true)}
+                    onContextMenu={noop}
+                    onClose={noop}
+                    onUnpin={noop}
+                    onCommitRename={commit}
+                    onCancelRename={() => setRenaming(false)}
+                />
+            </TabRail>
+        ),
+        statusBar: (
+            <StatusBar
+                location={statusLocationText(CHAT, VAULT, label)}
+                connected={true}
+                daemon="idle"
+                inboxCount={0}
+                onCopyLocation={noop}
+                onOpenInbox={noop}
+            />
+        ),
+    })
+}
+
+/** Double-click the chat's tab on the right, type a new name and press Enter: the status line at the
+ *  bottom follows at once. Clearing the name brings the chat's first message back. */
+export const ChatRenamed: Story = {
+    render: () => <ChatRenameFrame />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const shell = canvasElement.querySelector('[data-app-shell]') as HTMLElement
+        const status = () => shell.lastElementChild?.textContent ?? ''
+        await waitFor(() => expect(status()).toContain(`${VAULT} // lets manage my finances`))
+        await userEvent.dblClick(canvas.getByText(CHAT_TITLE))
+        const input = await waitFor(() => canvasElement.querySelector('input') as HTMLInputElement)
+        await userEvent.clear(input)
+        await userEvent.type(input, 'budget 2027{Enter}')
+        await waitFor(() => expect(status()).toContain(`${VAULT} // budget 2027`))
     },
 }

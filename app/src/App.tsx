@@ -138,6 +138,7 @@ import { tabRailVisible } from './tabRailVisibility'
 import { routeTab } from './tabRouter'
 import { isPlainTab, tabStopsIn } from './ui/focusStops'
 import { chatName } from './chat/chatNames'
+import { chatPaneName, statusLocationText } from './shell/statusLocation'
 import {
     isClosedEntry,
     pushClosed,
@@ -2984,12 +2985,7 @@ export default function App() {
      *  user-set Tab.name of a tab the chat fills on its own. A tab name never reaches a chat that
      *  shares its tab with other panes: it names the whole tab, not this chat. */
     function tabNameForContent(content: string): string | undefined {
-        const named = chatName(content.slice(CHAT_PREFIX.length))
-        if (named) return named
-        const solo = tabs().find(
-            t => t.root.kind === 'leaf' && t.root.content === content,
-        )
-        return solo?.name
+        return chatPaneName(content, chatName, tabs())
     }
 
     /** One configurable toolbar button (shared by the sidebar header bar + the tab bar).
@@ -3146,15 +3142,17 @@ export default function App() {
     // focus at all has no file path to show, so it falls back to `vaultPath // label`, the same
     // friendly label the tab bar uses via `contentLabel`. `vaultPath` can be empty for a moment
     // before GET /config resolves (see above) — both branches degrade to just the relative half.
-    const statusLocation = createMemo<string>(() => {
-        const c = focusedContent()
-        const vp = vaultPath().replace(/\/+$/, '')
-        if (c && !isSentinel(c)) return vp ? `${vp}/${c}` : c
-        const label = c
-            ? contentLabel(c, terminalContentIndex().get(c))
-            : 'no file'
-        return vp ? `${vp} // ${label}` : label
-    })
+    // A chat reads the same name as its pane's header, so a rename (from the tab or `/rename`)
+    // shows here at once.
+    const statusLocation = createMemo<string>(() =>
+        statusLocationText(
+            focusedContent(),
+            vaultPath(),
+            c =>
+                tabNameForContent(c) ??
+                contentLabel(c, terminalContentIndex().get(c)),
+        ),
+    )
 
     /** Click-to-copy off the status bar's location readout (issue #10, mirrors issue #7's old
      *  `.status-vault` behavior) — the chat transcript's copy action: confirm via toast, and
