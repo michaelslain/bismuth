@@ -148,7 +148,7 @@ These routes live in `core/src/routes/vault.ts`.
 
 | Route | Purpose |
 |---|---|
-| `GET /asset?path=<target>` | Stream the file with a content type from its extension and `Cache-Control: private, max-age=60`. A miss is a 404 `asset not found` with `no-store`. |
+| `GET /asset?path=<target>` | Stream the file with a content type from its extension and `Cache-Control: private, max-age=60` (`private, no-cache` for a PDF). A `Range` request gets `206` with `no-store`, so a browser never keeps one piece of a file to answer another. A miss is a 404 `asset not found` with `no-store`. |
 | `POST /asset?path=<dest>` | Upload raw bytes to a vault-relative destination. Returns `{ path }`, the path actually written. |
 | `POST /asset/fetch` | Owner only. Body `{ url, path }`. Downloads a remote image into the vault. |
 | `POST /convert/heic` | Converts HEIC or HEIF bytes to JPEG and writes nothing. |

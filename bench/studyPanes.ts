@@ -169,9 +169,7 @@ try {
     })
     await page('Page.addScriptToEvaluateOnNewDocument', { source: instrument })
     await page('Runtime.enable')
-    // Chrome's HTTP cache can answer a pdf.js range read with the whole file (200) while pdf.js's
-    // opening full read is still filling the entry, and pdf.js then fails with "Bad end offset".
-    // The bench measures rendering, so it reads past the cache.
+    // The bench measures rendering, so every run reads past the HTTP cache and starts equally cold.
     await page('Network.enable', {})
     await page('Network.setCacheDisabled', { cacheDisabled: true })
 

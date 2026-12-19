@@ -393,18 +393,24 @@ export default function vaultRoutes(
             // A validator from size + mtime: any rewrite of the file changes it. A PDF is revalidated
             // on every use (`no-cache`) instead of trusted for a minute, so a remount or reconnect
             // costs a 304, not the whole file, and an edited PDF is never served stale.
-            const etag = `W/"${file.size.toString(16)}-${Math.floor(file.lastModified).toString(16)}"`
+            // A ranged request (pdf.js reads a PDF in 256 KB pieces) is never stored and never
+            // answered 304: WebKit's cache keys an entry by URL alone, so it would keep one piece and,
+            // after a 304, hand it back for a different range, and pdf.js fails with "Bad end offset".
+            // The `r2-` prefix retires validators stored before ranged answers became `no-store`, so a
+            // piece a cache kept under the old ETag never matches again.
+            const etag = `W/"r2-${file.size.toString(16)}-${Math.floor(file.lastModified).toString(16)}"`
             const isPdf = /\.pdf$/i.test(abs)
+            const ranged = req.headers.has('range')
             const headers: Record<string, string> = {
                 'Content-Type': file.type || 'application/octet-stream',
-                'Cache-Control': isPdf ? 'private, no-cache' : 'private, max-age=60',
+                'Cache-Control': ranged ? 'no-store' : isPdf ? 'private, no-cache' : 'private, max-age=60',
                 // pdf.js range-loads only a file that advertises it.
                 'Accept-Ranges': 'bytes',
                 ETag: etag,
                 'Last-Modified': new Date(file.lastModified).toUTCString(),
             }
             const inm = req.headers.get('if-none-match')
-            if (inm && inm.split(',').some(t => t.trim() === etag || t.trim() === '*')) {
+            if (!ranged && inm && inm.split(',').some(t => t.trim() === etag || t.trim() === '*')) {
                 return new Response(null, { status: 304, headers })
             }
             // SECURITY — a `.html` asset embedded via `![[viz.html]]` is served as text/html and framed
