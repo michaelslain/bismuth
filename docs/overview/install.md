@@ -16,6 +16,19 @@ Every release is on [github.com/michaelslain/bismuth/releases](https://github.co
 
 The builds carry no Apple or Microsoft signature, so macOS and Windows warn the first time you open one. The release's `SHA256SUMS` file lists the checksum of every download.
 
+### Install on macOS with Homebrew
+
+On a Mac with [Homebrew](https://brew.sh), trust Bismuth's tap, then install the newest release for your Mac's chip:
+
+```bash
+brew trust michaelslain/tap
+brew install --cask michaelslain/tap/bismuth
+```
+
+Homebrew refuses a cask from any tap outside its own until you trust that tap, which is what the first line does.
+
+The cask downloads the same dmg as the table above and puts **Bismuth** in Applications. Bismuth updates itself from there, so `brew upgrade` leaves it alone. The first open still needs the steps in the next section, since Homebrew cannot clear the warning for an app that is not notarized. `brew uninstall --cask bismuth` removes the app and stops the background daemon. To remove everything else too, run `bismuth uninstall` first, which takes out the command-line tool and the agent registrations, then `brew uninstall --zap --cask bismuth`, which also deletes the app's settings and caches; neither touches a vault.
+
 ### Open Bismuth the first time on macOS
 
 1. Open the dmg and drag **Bismuth** to **Applications**. Run it from Applications, not from the dmg: a copy running from the dmg cannot update itself.

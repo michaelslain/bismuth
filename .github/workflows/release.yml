@@ -344,10 +344,14 @@ jobs:
           | Linux | \`Bismuth_${version}_linux_x64.AppImage\` (run \`chmod +x\` on it first) or \`Bismuth_${version}_linux_x64.deb\` |
           | Windows | \`Bismuth_${version}_windows_x64_setup.exe\` |
 
+          On a Mac with Homebrew: \`brew trust michaelslain/tap\`, then \`brew install --cask michaelslain/tap/bismuth\`.
+
           First open on macOS: drag Bismuth to Applications and open it once, then go to System Settings > Privacy & Security and click Open Anyway. Or run \`xattr -dr com.apple.quarantine /Applications/Bismuth.app\`.
 
           First open on Windows: SmartScreen shows "Windows protected your PC". Choose More info, then Run anyway.
 
           \`SHA256SUMS\` lists the checksum of every file. The \`.sig\` files and \`latest.json\` are what the in-app updater reads.
           EOF
+          # version-less copies of the dmgs for the Homebrew cask (assets.ts, latestDmgName)
+          for arch in arm64 intel; do cp "release/Bismuth_${version}_macos_${arch}.dmg" "release/Bismuth_macos_${arch}.dmg"; done
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Bismuth $version" --notes-file notes.md release/*

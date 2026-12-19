@@ -45,6 +45,11 @@ export const PLATFORMS: Platform[] = [
     },
 ]
 
+/** Each Mac dmg is uploaded a second time under this version-less name, so
+ *  `releases/latest/download/<name>` always serves the newest one; the Homebrew cask
+ *  (`Casks/bismuth.rb` in michaelslain/homebrew-tap) downloads it. */
+export const latestDmgName = (arch: 'arm64' | 'intel'): string => `Bismuth_macos_${arch}.dmg`
+
 export const CHECKSUMS_NAME = 'SHA256SUMS'
 export const MANIFEST_NAME = 'latest.json'
 

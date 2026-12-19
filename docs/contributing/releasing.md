@@ -18,6 +18,10 @@ git tag v0.2.0 && git push origin v0.2.0     # the push starts the release workf
 
 Publishing makes the release the newest one, which is what installed copies check. A draft is invisible to them, and so is a prerelease: the manifest address serves only the newest published, non-prerelease release.
 
+## The Homebrew cask
+
+The Homebrew cask is `Casks/bismuth.rb` in the [michaelslain/homebrew-tap](https://github.com/michaelslain/homebrew-tap) repository, and it needs no change for a release. It downloads `releases/latest/download/Bismuth_macos_<arm64|intel>.dmg`: the `release` job uploads each Mac dmg a second time under that version-less name, so publishing a release is what moves `brew install` to it. A draft or a prerelease is not `latest`, so the cask keeps serving the newest published release.
+
 ## Try the workflow without releasing
 
 Pushing a branch named `build-test/<anything>`, or running the workflow by hand from the Actions tab, runs the same builds, smoke tests, signing and update tests and uploads everything as workflow artifacts. It creates no release and needs no tag. A manual run on a branch whose version has no matching tag is the way to check a change to the build.
@@ -31,7 +35,7 @@ Pushing a branch named `build-test/<anything>`, or running the workflow by hand 
 | `update-test` | the same four systems | Installs the built app, offers it a signed higher version and waits for the install to hold it |
 | `release` | Linux, tags only | Creates the draft release with every signed file and notes that carry the first-open steps |
 
-A release has these files, with `<v>` the version: `Bismuth_<v>_macos_arm64.dmg`, `Bismuth_<v>_macos_intel.dmg`, `Bismuth_<v>_linux_x64.AppImage`, `Bismuth_<v>_linux_x64.deb`, `Bismuth_<v>_windows_x64_setup.exe`, the update file of each system with a `.sig` beside it (`.app.tar.gz` for each Mac, the AppImage, the setup exe), `SHA256SUMS` and `latest.json`.
+A release has these files, with `<v>` the version: `Bismuth_<v>_macos_arm64.dmg`, `Bismuth_<v>_macos_intel.dmg`, `Bismuth_<v>_linux_x64.AppImage`, `Bismuth_<v>_linux_x64.deb`, `Bismuth_<v>_windows_x64_setup.exe`, the update file of each system with a `.sig` beside it (`.app.tar.gz` for each Mac, the AppImage, the setup exe), `SHA256SUMS`, `latest.json`, and a copy of each Mac dmg named without the version (`Bismuth_macos_arm64.dmg`, `Bismuth_macos_intel.dmg`) for the Homebrew cask.
 
 ## Secrets
 
@@ -92,4 +96,4 @@ On Linux the build sets `NO_STRIP` and a `PATCHELF` wrapper (`scripts/release/pa
 
 `scripts/release/workflow.test.ts` pins the workflow's rules: actions pinned by commit, values reaching scripts only through `env:`, and the update key and the Mac certificate named only in the jobs that need them.
 
-Source: `.github/workflows/release.yml`, `scripts/release/version.ts`, `scripts/release/assets.ts`, `scripts/release/collect.ts`, `scripts/release/manifest.ts`, `scripts/release/smoke.ts`, `scripts/release/updateSmoke.ts`, `scripts/release/repairAppImage.ts`, `scripts/release/patchelfGuard.sh`, `scripts/release/workflow.test.ts`, `app/scripts/build-bismuth-tools.ts`, `core/src/releaseUpdate.ts`
+Source: `.github/workflows/release.yml`, `scripts/release/cask.test.ts`, `scripts/release/version.ts`, `scripts/release/assets.ts`, `scripts/release/collect.ts`, `scripts/release/manifest.ts`, `scripts/release/smoke.ts`, `scripts/release/updateSmoke.ts`, `scripts/release/repairAppImage.ts`, `scripts/release/patchelfGuard.sh`, `scripts/release/workflow.test.ts`, `app/scripts/build-bismuth-tools.ts`, `core/src/releaseUpdate.ts`

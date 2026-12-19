@@ -221,7 +221,7 @@ They override framework habits, and most violations compile, render and pass tes
 | where to add an endpoint, setting, command, keybinding, layout, token, page | `docs/contributing/codebase-map.md` ("Where do I add things?") |
 | tests and gates | `docs/contributing/testing.md` |
 | Storybook and `bench/` visual checks | `docs/contributing/visual-checks.md` |
-| releasing: a `v<version>` tag, the release workflow, its four secrets, the downloadable builds and their updates | `docs/contributing/releasing.md` |
+| releasing: a `v<version>` tag, the release workflow, its four secrets, the downloadable builds and their updates, the Homebrew cask | `docs/contributing/releasing.md` |
 | HTTP routes | `docs/api/http-reference.md` |
 | CLI commands | `docs/cli/reference.md` (MCP↔CLI parity, `bismuth_cli`: `docs/mcp/overview.md`) |
 | file watch, caches, SSE | `docs/overview/data-flow.md` |
