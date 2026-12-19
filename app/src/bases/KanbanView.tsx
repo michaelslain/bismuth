@@ -7,6 +7,7 @@ import {
     Show,
     onCleanup,
     onMount,
+    on,
 } from 'solid-js'
 import type {
     ViewResult,
@@ -48,7 +49,19 @@ import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import Callout from '../ui/Callout'
 import QueryEmpty from './QueryEmpty'
 import { linksEmptyText } from './linkFixActions'
+import { columnLabel } from './columnLabel'
 import InlineCode from '../ui/InlineCode'
+import { settings } from '../settings'
+import { matchesKeybinding } from '../keybindings'
+import type { KeybindingId } from '../../../core/src/keybindings'
+import {
+    focusTarget,
+    kanbanKeyAction,
+    moveTarget,
+    moveToColumn,
+    type KanbanLane,
+    type KanbanMove,
+} from './kanbanMove'
 import styles from './KanbanView.module.css'
 
 // The active theme's graph-node ramp (`accentPalette` → --graph-0..4), a designed set of
@@ -446,6 +459,95 @@ export function KanbanView(props: {
         })
     })
 
+    // ── Moving a card without dragging ────────────────────────────────────────────────────────
+    // The card dialog's column picker and the keyboard both commit through the SAME `dropCard` a
+    // drag uses, so a keyed move writes exactly what dropping there would (kanbanMove.ts).
+    const lanes = (): KanbanLane[] =>
+        columnKeys().map(key => ({ key, ids: visibleIds(groupByKey(key)) }))
+    /** Focus card `id`'s face once the optimistic move has re-rendered it (it remounts in a new
+     *  column, so the old element's focus is gone). */
+    function focusCard(id: string): void {
+        requestAnimationFrame(() =>
+            rootEl
+                ?.querySelector<HTMLElement>(
+                    `[data-path="${CSS.escape(id)}"] [data-kbface]`,
+                )
+                ?.focus(),
+        )
+    }
+    /** Whether a move may change a card's column: the column value has to be writable, the same
+     *  gate the add-card composer uses. A move within one column only needs a writable board. */
+    function canMove(mv: KanbanMove): boolean {
+        if (!editable() || isTasks()) return false
+        return mv.from === mv.targetKey || canAdd()
+    }
+    function commitMove(id: string, mv: KanbanMove | null): void {
+        if (!mv || !canMove(mv)) return
+        void actions.dropCard({ id, ...mv })
+        focusCard(id)
+    }
+    /** A keydown on a focused card face: the move keys move it, plain arrows move focus.
+     *  Returns whether the key was used, so the card claims it. */
+    function onCardKey(id: string, e: KeyboardEvent): boolean {
+        const act = kanbanKeyAction(e, k =>
+            matchesKeybinding(e, settings.keybindings[k as KeybindingId]),
+        )
+        if (!act) return false
+        if (act.kind === 'focus') {
+            const next = focusTarget(lanes(), id, act.dir)
+            if (next) focusCard(next)
+            return true
+        }
+        commitMove(id, moveTarget(lanes(), id, act.dir))
+        return true
+    }
+    /** The column picker the card dialog shows: the grouping property's name and every column.
+     *  Absent when a column move cannot be written, or when the card already lists the grouping
+     *  property as one of its own fields (that field moves it). */
+    const columnPicker = createMemo(() => {
+        const gb = groupBy()
+        if (!gb || !canAdd() || isTasks()) return undefined
+        const bare = (id: string) => (id.startsWith('note.') ? id.slice(5) : id)
+        if (metaCols().some(c => bare(c) === bare(gb.property))) return undefined
+        return {
+            label: columnLabel(gb.property, props.config),
+            columns: columnKeys(),
+        }
+    })
+    /** The dialog's column pick. When the dialog also wrote the card, the move waits for those
+     *  writes and the refetch after them, then moves the card under its new path: moving at once
+     *  would write the card's old note back over them, or address a renamed note's old path. */
+    async function moveCardTo(
+        id: string,
+        key: string,
+        landed?: Promise<string | undefined>,
+    ): Promise<void> {
+        if (landed) {
+            const renamed = await landed
+            await nextResult(1500)
+            id = renamed ?? id
+        }
+        commitMove(id, moveToColumn(lanes(), id, key))
+    }
+    // Settles on the board's next result, or after `ms` when no refetch comes.
+    const resultWaiters: Array<() => void> = []
+    createEffect(
+        on(
+            () => props.result,
+            () => resultWaiters.splice(0).forEach(done => done()),
+            { defer: true },
+        ),
+    )
+    function nextResult(ms: number): Promise<void> {
+        return new Promise(done => {
+            const timer = setTimeout(done, ms)
+            resultWaiters.push(() => {
+                clearTimeout(timer)
+                done()
+            })
+        })
+    }
+
     // Every OTHER row's raw value for `id`, across the whole board — feeds the meta chip
     // editor's "select from known values" fallback (propertyEdit.ts). Computed on demand (a
     // click, not every render) so it's cheap even though it's an O(rows) scan.
@@ -737,12 +839,17 @@ export function KanbanView(props: {
                                     }
                                     onRenameCard={actions.renameCard}
                                     onSetMeta={(row, id, v) =>
-                                        void actions.setMetaProperty(row, id, v)
+                                        actions.setMetaProperty(row, id, v)
                                     }
                                     onDeleteCard={row =>
                                         void actions.deleteCard(row)
                                     }
                                     siblingValues={siblingValuesFor}
+                                    columnPicker={columnPicker()}
+                                    onMoveCard={(id, key, landed) =>
+                                        void moveCardTo(id, key, landed)
+                                    }
+                                    onCardKey={onCardKey}
                                     onToggle={props.onToggle}
                                     onSetStatus={props.onSetStatus}
                                     canAdd={canAdd()}

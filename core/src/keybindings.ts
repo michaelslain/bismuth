@@ -346,6 +346,30 @@ export const KEYBINDING_CATALOG = [
         doc: 'Turn back to the previous spread of a book base.',
     },
     {
+        id: 'kanban-move-left',
+        label: 'Move kanban card left',
+        default: 'Alt+ArrowLeft',
+        doc: 'Move the focused kanban card to the column on its left, at the same height.',
+    },
+    {
+        id: 'kanban-move-right',
+        label: 'Move kanban card right',
+        default: 'Alt+ArrowRight',
+        doc: 'Move the focused kanban card to the column on its right, at the same height.',
+    },
+    {
+        id: 'kanban-move-up',
+        label: 'Move kanban card up',
+        default: 'Alt+ArrowUp',
+        doc: 'Move the focused kanban card one place up in its column.',
+    },
+    {
+        id: 'kanban-move-down',
+        label: 'Move kanban card down',
+        default: 'Alt+ArrowDown',
+        doc: 'Move the focused kanban card one place down in its column.',
+    },
+    {
         id: 'graph-reset-view',
         label: 'Reset graph view',
         default: 'Escape',

@@ -28,6 +28,7 @@ import TextButton from '../ui/TextButton'
 import IconTextButton from '../ui/IconTextButton'
 import EmptyState from '../ui/EmptyState'
 import TextInput from '../ui/TextInput'
+import Select from '../ui/Select'
 import FormModal from '../ui/FormModal'
 import ModalHeader from '../ui/ModalHeader'
 import ModalBody from '../ui/ModalBody'
@@ -89,6 +90,18 @@ export function CardEditModal(props: {
      *  no note file behind it (`canWriteStoredRow`). When given, the footer's trailing group
      *  gains `[open note]` before `[done]`. */
     onOpenNote?: () => void
+    /** The board column this card sits in, as a picker: a kanban grouped by a writable property
+     *  passes it so a card changes column without a drag. The pick moves the card when the modal
+     *  closes (the card remounts in its new column, so moving mid-edit would tear the modal down). */
+    column?: {
+        /** The grouping property's label, e.g. "status". */
+        label: string
+        /** The card's current column key; '' is the board's "(empty)" column. */
+        current: string
+        /** Every column key, in board order. */
+        columns: string[]
+        onMove: (key: string) => void
+    }
 }) {
     let titleRef: HTMLInputElement | undefined
     const fieldRefs = new Map<string, HTMLElement>()
@@ -123,11 +136,23 @@ export function CardEditModal(props: {
     }
     /** Flush any drafts that commit lazily (title + markdown fields) before the modal tears down.
      *  The type-aware PropertyValueEditor controls commit on their own blur, so they need no flush. */
+    // The column picked in the dialog, applied on close (see the `column` prop).
+    const [columnPick, setColumnPick] = createSignal(
+        untrack(() => props.column?.current ?? ''),
+    )
     const close = (): void => {
         commitTitle()
         for (const id of Object.keys(mdDrafts)) commitMarkdown(id)
+        const col = props.column
+        const pick = columnPick()
         props.onClose()
+        if (col && pick !== col.current) col.onMove(pick)
     }
+    const columnOptions = () =>
+        (props.column?.columns ?? []).map(key => ({
+            value: key,
+            label: key === '' ? '(empty)' : key,
+        }))
 
     // The declared columns to render, minus the title (which has its own dedicated field above).
     const cols = createMemo(() =>
@@ -363,6 +388,19 @@ export function CardEditModal(props: {
                         </SettingsField>
                     </Show>
 
+                    <Show when={props.column}>
+                        {col => (
+                            <SettingsField label={col().label}>
+                                <Select
+                                    value={columnPick()}
+                                    options={columnOptions()}
+                                    placeholder="(empty)"
+                                    onChange={setColumnPick}
+                                />
+                            </SettingsField>
+                        )}
+                    </Show>
+
                     <For each={cols()}>
                         {id => (
                             <div ref={el => fieldRefs.set(id, el)}>
@@ -375,7 +413,7 @@ export function CardEditModal(props: {
                         )}
                     </For>
 
-                    <Show when={cols().length === 0}>
+                    <Show when={cols().length === 0 && !props.column}>
                         <EmptyState>
                             {props.emptyHint ??
                                 'this board declares no editable properties.'}

@@ -3253,6 +3253,34 @@
     "max": null,
     "required": false
   },
+  "keybindings.kanban-move-down": {
+    "type": "keybind",
+    "default": "Alt+ArrowDown",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "keybindings.kanban-move-left": {
+    "type": "keybind",
+    "default": "Alt+ArrowLeft",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "keybindings.kanban-move-right": {
+    "type": "keybind",
+    "default": "Alt+ArrowRight",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "keybindings.kanban-move-up": {
+    "type": "keybind",
+    "default": "Alt+ArrowUp",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "keybindings.math-next-field": {
     "type": "keybind",
     "default": "Tab",

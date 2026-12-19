@@ -50,9 +50,20 @@ export type KanbanColumnProps = KanbanColumnHeaderProps & {
     onFileDragLeave: (e: DragEvent, id: string) => void
     onFileDrop: (e: DragEvent, row: Row) => void
     onRenameCard: (row: Row, title: string) => Promise<string | undefined>
-    onSetMeta: (row: Row, id: string, value: unknown) => void
+    onSetMeta: (row: Row, id: string, value: unknown) => Promise<void> | void
     onDeleteCard: (row: Row) => void
     siblingValues: (id: string) => unknown[]
+    /** The card dialog's column picker (the grouping property's name + every column), or
+     *  undefined when a card cannot change column from its dialog. */
+    columnPicker?: { label: string; columns: string[] }
+    /** Move a card to the bottom of column `key` (the dialog's column picker). */
+    onMoveCard?: (
+        id: string,
+        key: string,
+        landed?: Promise<string | undefined>,
+    ) => void
+    /** A keydown on a focused card face; returns whether the board used it. */
+    onCardKey?: (id: string, e: KeyboardEvent) => boolean
     onToggle?: (row: Row, e: Event) => void
     onSetStatus?: (row: Row, e: MouseEvent) => void
     /** The add-card composer is offered (editable + a writable groupBy). */
@@ -159,6 +170,23 @@ const KanbanColumn: Component<KanbanColumnProps> = props => (
                                                     }
                                                     siblingValues={
                                                         props.siblingValues
+                                                    }
+                                                    move={
+                                                        props.columnPicker && {
+                                                            ...props.columnPicker,
+                                                            current:
+                                                                props.columnKey,
+                                                        }
+                                                    }
+                                                    onMove={(key, landed) =>
+                                                        props.onMoveCard?.(
+                                                            id,
+                                                            key,
+                                                            landed,
+                                                        )
+                                                    }
+                                                    onBoardKey={e =>
+                                                        props.onCardKey?.(id, e) ?? false
                                                     }
                                                 />
                                             }

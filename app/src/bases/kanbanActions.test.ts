@@ -282,6 +282,44 @@ test('dropCard within the same column writes no status, only orders', async () =
     expect(writes[0]).toEqual({ path: 'board/a.md', key: 'order', value: 1 })
 })
 
+test('dropCard on stored rows writes the column status onto every card it writes', async () => {
+    // A card moved into Doing a moment ago still holds status Todo in the server rows until the
+    // refetch lands; a second move in Doing must not write that stale status back.
+    const calls: Call[] = []
+    install(calls)
+    const stored = (name: string, index: number, status: string): Row => ({
+        file: placeholderFile('board', 'board.base.jsonl'),
+        index,
+        note: { title: name, status },
+        formula: {},
+    })
+    const moved = stored('a', 0, 'Todo')
+    const b = stored('b', 1, 'Doing')
+    const groups: ResultGroup[] = [
+        { key: 'Todo', rows: [] },
+        { key: 'Doing', rows: [moved, b] },
+    ]
+    const h = harness({ groups })
+    await h.actions.dropCard({
+        id: 'board.base.jsonl#1',
+        insertAt: 0,
+        targetKey: 'Doing',
+        from: 'Doing',
+    })
+    expect(calls).toEqual([
+        {
+            path: '/rows/update',
+            body: {
+                file: 'board.base.jsonl',
+                updates: [
+                    { index: 1, note: { title: 'b', status: 'Doing', order: 0 } },
+                    { index: 0, note: { title: 'a', status: 'Doing', order: 1 } },
+                ],
+            },
+        },
+    ])
+})
+
 test('addCard writes a note file under the board folder with the column status and a trailing order, and shows it at once', async () => {
     const calls: Call[] = []
     install(calls)

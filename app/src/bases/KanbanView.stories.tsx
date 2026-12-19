@@ -3,7 +3,7 @@
 // with a `groupBy`, rendered by the real KanbanView component. `onChange` is a required prop
 // (fired after a write); a no-op here since nothing in these stories persists.
 //
-// Board rendering + column colour/palette only — column add/rename/delete/reorder lives in
+// Board rendering, column colour/palette and moving a card without a drag — column add/rename/delete/reorder lives in
 // KanbanColumns.stories.tsx, own-rows/row-write behaviour in KanbanStoredRows.stories.tsx.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { onCleanup } from 'solid-js'
@@ -490,5 +490,230 @@ export const RoadmapBoard: Story = {
             expect(canvasElement.querySelectorAll('.cm-editor').length).toBeGreaterThan(0),
         )
         expect(canvasElement.querySelector('input[type="checkbox"]')).toBeNull()
+    },
+}
+
+/** A board of notes grouped by status, over a stateful fake store, so a move writes the card's
+ *  status and order and the board refetches, as in the app. */
+const MOVE_PATH = 'stories/kanban-move.md'
+const MOVE_BODY = [
+    '---',
+    'type: base',
+    'source: notes',
+    'view: kanban',
+    'groupBy: status',
+    'order: [priority, tags]',
+    'columns: [Todo, Doing, Blocked, Done]',
+    '---',
+    '',
+].join('\n')
+const tryBoard = () => {
+    setTransport(
+        fakeTransport({
+            rows: JSON.parse(JSON.stringify(SAMPLE_ROWS)),
+            versioned: true,
+            files: { [MOVE_PATH]: MOVE_BODY },
+        }),
+    )
+    onCleanup(disarmFakeServerVersion)
+    return (
+        <div
+            style={{
+                height: '520px',
+                display: 'flex',
+                'flex-direction': 'column',
+            }}
+        >
+            <BaseView path={MOVE_PATH} body={MOVE_BODY} />
+        </div>
+    )
+}
+
+/** The face of the card titled `title`, wherever it sits. */
+const faceOf = (root: HTMLElement, title: string) =>
+    waitFor(() => {
+        const face = within(root)
+            .getByText(title)
+            .closest<HTMLElement>('[data-kbface]')
+        expect(face).not.toBeNull()
+        return face!
+    })
+/** The column key a card's face sits in. */
+const columnOf = (face: HTMLElement) =>
+    face.closest<HTMLElement>('[data-kbcol]')?.dataset.kbcol
+/** A card face's title: its first edit target. */
+const faceTitle = (el: Element | null) =>
+    el?.querySelector('[data-edit-target]')?.textContent?.trim()
+const titlesIn = (root: HTMLElement, col: string) =>
+    [
+        ...root.querySelectorAll<HTMLElement>(
+            `[data-kbcol="${col}"] [data-kbface]`,
+        ),
+    ].map(faceTitle)
+
+/** A card changes column from its edit modal: right-click it, pick a column in the **status**
+ *  field under the title, press **done**. The modal no longer says the board declares no editable
+ *  properties: the board's own column is the card's first field. Ends with the modal open again
+ *  on the moved card, to try another pick. */
+export const MoveFromCardDialog: Story = {
+    render: tryBoard,
+    play: async ({ canvasElement }) => {
+        const body = within(document.body)
+        let face = await faceOf(canvasElement, 'Draft the roadmap')
+        expect(columnOf(face)).toBe('Todo')
+        const openDialog = (el: HTMLElement) =>
+            el.dispatchEvent(
+                new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+            )
+        openDialog(face)
+        const field = await body.findByText('status')
+        const trigger = await waitFor(() => {
+            const el = document.querySelector<HTMLElement>(
+                '[role="dialog"] [data-select-trigger]',
+            )
+            expect(el).not.toBeNull()
+            return el!
+        })
+        expect(field).toBeTruthy()
+        expect(trigger.textContent).toContain('Todo')
+        expect(document.body.textContent).not.toContain(
+            'declares no editable properties',
+        )
+        await userEvent.click(trigger)
+        // The popover's row, not the column header or the trigger's own label.
+        const option = await waitFor(() => {
+            const el = body
+                .getAllByText('Blocked')
+                .find(
+                    e =>
+                        !e.closest('[data-kbcol]') &&
+                        !e.closest('[data-select-trigger]'),
+                )
+            expect(el).toBeDefined()
+            return el!
+        })
+        await userEvent.click(option)
+        expect(trigger.textContent).toContain('Blocked')
+        // Nothing moves until the modal closes.
+        expect(columnOf(face)).toBe('Todo')
+        await userEvent.click(body.getByText('done'))
+        await waitFor(() =>
+            expect(titlesIn(canvasElement, 'Blocked')).toContain(
+                'Draft the roadmap',
+            ),
+        )
+        face = await faceOf(canvasElement, 'Draft the roadmap')
+        await waitFor(() => expect(document.activeElement).toBe(face))
+        openDialog(face)
+        await waitFor(() =>
+            expect(
+                document.querySelector('[role="dialog"] [data-select-trigger]')
+                    ?.textContent,
+            ).toContain('Blocked'),
+        )
+    },
+}
+
+/** Picking a card's column and then renaming it in one dialog keeps both: the move waits for
+ *  the rename to land, then moves the card under its new name. Ends with "Draft the plan" in
+ *  **Done**. */
+export const RenameAndMoveFromCardDialog: Story = {
+    render: tryBoard,
+    play: async ({ canvasElement }) => {
+        const body = within(document.body)
+        const face = await faceOf(canvasElement, 'Draft the roadmap')
+        face.dispatchEvent(
+            new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+        )
+        const input = await waitFor(() => {
+            const el = document.querySelector<HTMLInputElement>(
+                '[role="dialog"] input',
+            )
+            expect(el).not.toBeNull()
+            return el!
+        })
+        const trigger = document.querySelector<HTMLElement>(
+            '[role="dialog"] [data-select-trigger]',
+        )!
+        await userEvent.click(trigger)
+        const option = await waitFor(() => {
+            const el = body
+                .getAllByText('Done')
+                .find(
+                    e =>
+                        !e.closest('[data-kbcol]') &&
+                        !e.closest('[data-select-trigger]'),
+                )
+            expect(el).toBeDefined()
+            return el!
+        })
+        await userEvent.click(option)
+        await userEvent.clear(input)
+        await userEvent.type(input, 'Draft the plan')
+        await userEvent.click(body.getByText('done'))
+        await waitFor(
+            () => {
+                expect(titlesIn(canvasElement, 'Done')).toContain(
+                    'Draft the plan',
+                )
+                expect(titlesIn(canvasElement, 'Todo')).not.toContain(
+                    'Draft the plan',
+                )
+            },
+            { timeout: 4000 },
+        )
+        const all = ['Todo', 'Doing', 'Blocked', 'Done'].flatMap(c =>
+            titlesIn(canvasElement, c),
+        )
+        expect(all).not.toContain('Draft the roadmap')
+    },
+}
+
+/** A focused card moves with the keyboard: Alt+Right / Alt+Left to the next column, Alt+Up /
+ *  Alt+Down within its column, and the plain arrows move the focus between cards. Ends with
+ *  "Draft the roadmap" focused in **Doing**, ready for more keys. */
+export const MoveWithKeyboard: Story = {
+    render: tryBoard,
+    play: async ({ canvasElement }) => {
+        const title = 'Draft the roadmap'
+        const face = await faceOf(canvasElement, title)
+        expect(columnOf(face)).toBe('Todo')
+        const row = titlesIn(canvasElement, 'Todo').indexOf(title)
+        const doingBefore = titlesIn(canvasElement, 'Doing').length
+        face.focus()
+
+        await userEvent.keyboard('{Alt>}{ArrowRight}{/Alt}')
+        const moved = await waitFor(() => {
+            const f = within(canvasElement)
+                .getByText(title)
+                .closest<HTMLElement>('[data-kbface]')!
+            expect(columnOf(f)).toBe('Doing')
+            return f
+        })
+        await waitFor(() => expect(document.activeElement).toBe(moved))
+        // Same height in the target column, clamped to its length.
+        const at = titlesIn(canvasElement, 'Doing').indexOf(title)
+        expect(at).toBe(Math.min(row, doingBefore))
+
+        // A plain arrow moves the focus, not the card.
+        const below = titlesIn(canvasElement, 'Doing')[at + 1]
+        await userEvent.keyboard('{ArrowDown}')
+        await waitFor(() =>
+            expect(faceTitle(document.activeElement)).toBe(below),
+        )
+        expect(titlesIn(canvasElement, 'Doing').indexOf(title)).toBe(at)
+
+        // Alt+Up on the card below swaps it above ours.
+        await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+        await waitFor(() =>
+            expect(titlesIn(canvasElement, 'Doing')[at]).toBe(below),
+        )
+        await waitFor(() =>
+            expect(faceTitle(document.activeElement)).toBe(below),
+        )
+        await userEvent.keyboard('{ArrowDown}')
+        await waitFor(() =>
+            expect(faceTitle(document.activeElement)).toBe(title),
+        )
     },
 }

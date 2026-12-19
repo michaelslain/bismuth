@@ -92,7 +92,7 @@ Every edit below needs a saved base file. A kanban inside an embedded ` ```query
 
 | Action | How | What is written |
 |---|---|---|
-| Move a card | Drag it to another column or position | The card's `groupBy` property set to the column's value, plus an `order` number on every card in the target column |
+| Move a card | Drag it to another column or position, pick a column in its edit modal, or press a move key on it (see below) | The card's `groupBy` property set to the column's value, plus an `order` number on every card in the target column |
 | Reorder columns | Drag a column header | The full column list to `columns` |
 | Recolour a column | Click the header dot | `groupColors` |
 | Rename a column | Hover the column, click **Rename column** | `columns`, any `groupColors` entry, a declared select option, and every card's `groupBy` value |
@@ -100,6 +100,19 @@ Every edit below needs a saved base file. A kanban inside an embedded ` ```query
 | Add a column | Click **Add a column** after the last column | The new value appended to `columns` |
 | Add a card | Click **Add a card** under a column, type a title, press Enter | A new note (see below) |
 | Edit a card | Click the card | Through the edit modal (see below) |
+
+### Move a card with the keyboard
+
+A card holds the keyboard focus once its edit modal closes, and these keys act on it:
+
+| Key | Does |
+|---|---|
+| Alt+Left, Alt+Right | Moves the card to the neighbouring column, at the same height (or the bottom when that column is shorter) |
+| Alt+Up, Alt+Down | Moves the card one place up or down in its column |
+| Arrow keys | Move the focus to the card above, below, or at the same height in the next column that has cards |
+| Enter, Space | Opens the card's edit modal |
+
+The card keeps the focus after a move, so the keys repeat. A move across columns works only when `groupBy` names a writable property; a board of tasks and an embedded ` ```query ` board ignore the move keys. Every move key is a keybinding (`kanban-move-left`, `kanban-move-right`, `kanban-move-up`, `kanban-move-down`) and can be changed in `.settings` ([Keybindings](../../settings/keybindings.md)).
 
 Deleting a column that still has cards moves them to **(empty)** and offers **Undo**, which restores the column, its colour and each card's value. A card you changed in between keeps your change.
 
@@ -121,16 +134,15 @@ The composer, **Add a column**, **Rename column** and **Delete column** appear o
 
 ## Edit a card in the modal
 
-Clicking a card opens the **edit card** modal, focused on whatever you clicked: the title, one property, or the first field. It lists the title and every property in `order`, including empty ones.
+Clicking a card opens the **edit card** modal, focused on whatever you clicked: the title, one property, or the first field. Right-clicking a card, or pressing Enter on a focused card, opens it on the first field. It lists the title and every property in `order`, including empty ones.
 
 - **title**: renames the note, in the same folder. A clash gets a ` 2` suffix.
+- The field under the title, named after the `groupBy` property (**status** on a board grouped by status), picks the card's column. Closing the modal moves the card to the bottom of that column. It appears when `groupBy` names a writable property that `order` does not list; when `order` lists it, that property's own field moves the card.
 - A `markdown` property opens a rich text editor that saves on blur and when the modal closes.
 - A boolean saves the moment you toggle it.
 - Every other type (text, number, date, select, multiselect, tags) saves on blur. Clearing a value removes the key from the note.
 - A `file.`, `formula.` or `this.` property is shown read-only.
 - **delete** moves the note to the trash with an **Undo** toast. **open note** opens it in a tab. **done** closes the modal.
-
-Right-clicking a card does nothing; there is no card menu.
 
 ## Drop an image onto a card
 
@@ -188,6 +200,6 @@ Writes live in `kanbanActions.ts` (`createKanbanActions`). A note-board drop sen
 
 The board is optimistic: `pending`, `pendingAdds`, `pendingColOrder` and `pendingRemovedCols` hold moves, adds and column changes until the SSE-driven refetch matches them. Cards and columns render keyed by row id and column key, so a reorder moves DOM (FLIP-animated by `kanbanFlip.ts` and the `kanbanDrag.ts` pointer engine) instead of remounting it.
 
-Card faces are `KanbanCard` (`metaColumns`, `metaSource`, `metaVisible` in `kanbanMeta.ts`). A `markdown` value renders through `PropertyDisplay` with a `foldKey`, which hands it to `ui/NoteProse`, the read-only note view chat messages use. The card fold is `ui/FoldButton` with `ownsPointer`, so the card's tap-to-edit and drag never see its press, and the card skips a tap whose mousedown a prose child already claimed (a link, a list fold). `cardFold.ts` keeps the folded cards in `localStorage`, keyed by file path, plus the title for a row stored in a base file; the modal is `CardEditModal`, with types from `propertyEditKind` (`propertyEdit.ts`). Column colour is `autoGroupColor`/`claimedSlots` in `groupHue.ts` over `STATUS_COLOR`. Image drops use `cardImageDrop.ts` for intake (Tauri's `bismuth-native-drag` event or HTML5 files, arbitrated by `claimNativeDrop`) and `kanbanImageDrop.ts` for the embed. Task cards are `TaskRow` with `variant="card"`.
+Card faces are `KanbanCard` (`metaColumns`, `metaSource`, `metaVisible` in `kanbanMeta.ts`). A `markdown` value renders through `PropertyDisplay` with a `foldKey`, which hands it to `ui/NoteProse`, the read-only note view chat messages use. The card fold is `ui/FoldButton` with `ownsPointer`, so the card's tap-to-edit and drag never see its press, and the card skips a tap whose mousedown a prose child already claimed (a link, a list fold). `cardFold.ts` keeps the folded cards in `localStorage`, keyed by file path, plus the title for a row stored in a base file; the modal is `CardEditModal`, with types from `propertyEditKind` (`propertyEdit.ts`). Column colour is `autoGroupColor`/`claimedSlots` in `groupHue.ts` over `STATUS_COLOR`. Image drops use `cardImageDrop.ts` for intake (Tauri's `bismuth-native-drag` event or HTML5 files, arbitrated by `claimNativeDrop`) and `kanbanImageDrop.ts` for the embed. Task cards are `TaskRow` with `variant="card"`. Moving without a drag (`kanbanMove.ts`) works out the target column and slot from the board's visible columns and commits through the same `dropCard` a drag does; the move keys are `KEYBINDING_CATALOG` entries matched with `matchesKeybinding`.
 
-Source: `app/src/bases/KanbanView.tsx`, `app/src/bases/kanbanActions.ts`, `app/src/bases/kanbanMeta.ts`, `app/src/bases/KanbanCard.tsx`, `app/src/bases/cardFold.ts`, `app/src/ui/NoteProse.tsx`, `app/src/ui/FoldButton.tsx`, `app/src/bases/KanbanColumnHeader.tsx`, `app/src/ui/GroupHeader.tsx`, `app/src/bases/CardEditModal.tsx`, `app/src/bases/groupHue.ts`, `app/src/bases/kanbanImageDrop.ts`, `core/src/bases/parse.ts`, `core/src/bases/query.ts`
+Source: `app/src/bases/KanbanView.tsx`, `app/src/bases/kanbanActions.ts`, `app/src/bases/kanbanMeta.ts`, `app/src/bases/KanbanCard.tsx`, `app/src/bases/kanbanMove.ts`, `app/src/bases/cardFold.ts`, `app/src/ui/NoteProse.tsx`, `app/src/ui/FoldButton.tsx`, `app/src/bases/KanbanColumnHeader.tsx`, `app/src/ui/GroupHeader.tsx`, `app/src/bases/CardEditModal.tsx`, `app/src/bases/groupHue.ts`, `app/src/bases/kanbanImageDrop.ts`, `core/src/bases/parse.ts`, `core/src/bases/query.ts`

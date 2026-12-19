@@ -191,6 +191,17 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 | `book-next-page` | `ArrowRight` | Turn book page forward |
 | `book-prev-page` | `ArrowLeft` | Turn book page back |
 
+### Kanban
+
+A focused kanban card takes these; plain arrow keys move the focus between cards.
+
+| id | default | action |
+|---|---|---|
+| `kanban-move-left` | `Alt+ArrowLeft` | Move kanban card left |
+| `kanban-move-right` | `Alt+ArrowRight` | Move kanban card right |
+| `kanban-move-up` | `Alt+ArrowUp` | Move kanban card up |
+| `kanban-move-down` | `Alt+ArrowDown` | Move kanban card down |
+
 ### Graph
 
 | id | default | action |

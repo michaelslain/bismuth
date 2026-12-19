@@ -213,19 +213,27 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
             // own add lands; only rows the server already knows about get written.
             const items = newList
                 .filter(r => !isStoredPlaceholder(r))
-                .map((r, k) => ({
-                    path: r.file.path,
-                    index: r.index!,
-                    note: {
-                        ...storedNote(r),
-                        ...(statusKey !== null &&
-                        r === dragged &&
-                        from !== targetKey
-                            ? { [statusKey]: targetKey }
-                            : {}),
-                        [ORDER_KEY]: k,
-                    },
-                }))
+                .map((r, k) => {
+                    // Every card written here belongs to the target column, so each gets its
+                    // status: a card moved a moment ago still holds its old one until the
+                    // refetch lands, and writing that stale note back would move it back.
+                    const stored = storedNote(r)
+                    const moved =
+                        statusKey !== null &&
+                        ((r === dragged && from !== targetKey) ||
+                            String(stored[statusKey] ?? '') !== targetKey)
+                    return {
+                        path: r.file.path,
+                        index: r.index!,
+                        note: {
+                            ...stored,
+                            ...(moved && statusKey !== null
+                                ? { [statusKey]: targetKey }
+                                : {}),
+                            [ORDER_KEY]: k,
+                        },
+                    }
+                })
             for (const [path, group] of groupUpdatesByPath(items))
                 await api.rowUpdateMany(
                     path,

@@ -61,5 +61,8 @@
   overflow: visible;
 }
 .typed.draggable:hover { background: var(--hover-bg); }
+/* A kanban card holding keyboard focus (its arrow keys move focus and the card) shows the hover
+   wash, the one sign of which card the keys act on: the face itself draws no ring. */
+.typed.draggable:has(:focus-visible) { background: var(--hover-bg); }
 /* The ghost floats over other cards, so it needs the pane ground back under its text. */
 .typed[data-kbghost] { background: var(--editor, var(--bg)); }

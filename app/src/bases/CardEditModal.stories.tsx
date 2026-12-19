@@ -48,6 +48,7 @@ const Live = (p: {
     heading?: string
     emptyHint?: string
     hasFileIdentity?: boolean
+    column?: { label: string; current: string; columns: string[] }
 }) => {
     const start = p.row ?? SAMPLE_ROWS[1]
     const [row, setRow] = createSignal<Row>(start)
@@ -73,6 +74,12 @@ const Live = (p: {
                 }}
                 onDelete={() => push('delete')}
                 onClose={() => push('close')}
+                column={
+                    p.column && {
+                        ...p.column,
+                        onMove: key => push(`move ${key}`),
+                    }
+                }
             />
         </>
     )
@@ -619,5 +626,47 @@ export const StatusChevronAligned: Story = {
         expect(Math.abs(statusLeadLeft - priorityTextLeft)).toBeLessThanOrEqual(1)
         // The text itself sits right of the dot, never left of it.
         expect(statusTextLeft).toBeGreaterThan(statusLeadLeft)
+    },
+}
+
+/** A kanban card on a board grouped by status, whose `order:` does not list status: the modal's
+ *  first field under the title picks the card's column. The pick moves the card only when the
+ *  modal closes (after the title and description drafts are saved), and the board's empty-state
+ *  line is gone. */
+export const WithColumn: Story = {
+    render: () => (
+        <Live
+            metaCols={['priority', 'tags']}
+            column={{
+                label: 'status',
+                current: 'Doing',
+                columns: ['Todo', 'Doing', 'Blocked', 'Done', ''],
+            }}
+        />
+    ),
+    play: async () => {
+        const t = await waitFor(() => {
+            const el = trigger()
+            expect(el).not.toBeNull()
+            return el
+        })
+        expect(t.textContent).toContain('Doing')
+        expect(document.body.textContent).not.toContain('this board declares')
+        await userEvent.click(t)
+        const option = await waitFor(() => {
+            const el = [...document.querySelectorAll<HTMLElement>('*')].find(
+                e =>
+                    e.childElementCount === 0 &&
+                    e.textContent === 'Blocked' &&
+                    !e.closest('[data-select-trigger]'),
+            )
+            expect(el).toBeDefined()
+            return el!
+        })
+        await userEvent.click(option)
+        expect(trigger().textContent).toContain('Blocked')
+        expect(logText()).not.toContain('move')
+        await userEvent.click(footerButton('done')!)
+        expect(logText()).toBe('close | move Blocked')
     },
 }
