@@ -55,6 +55,20 @@ describe('showUpdateFailureWith', () => {
     })
 })
 
+test('the relaunch notice reads as a countdown in the toast and the banner', () => {
+    const p = { phase: 'downloading' as const, relaunchIn: 7 }
+    expect(updatePhaseText('downloading', p)).toBe('Relaunching in 7s')
+    expect(updateReadoutText('downloading', p)).toBe('Relaunching in 7s')
+    expect(updateReadoutText('downloading', p, true)).toBe('Cancelling…')
+    expect(updateReadoutText('building', { phase: 'building', relaunchIn: 1 })).toBe('Relaunching in 1s')
+})
+
+test('a notice waiting for busy work says so', () => {
+    const p = { phase: 'downloading' as const, waitingForIdle: true }
+    expect(updatePhaseText('downloading', p)).toBe('Update ready, relaunching once agents and chats finish')
+    expect(updateReadoutText('downloading', p)).toBe('Waiting for agents')
+})
+
 test('updatePhaseText names each phase', () => {
     expect(updatePhaseText('pulling')).toBe('Pulling update…')
     expect(updatePhaseText('building')).toBe('Building update… (a few min)')

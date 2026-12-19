@@ -33,6 +33,9 @@ export function updatePhaseText(
     const kept = progress?.backupBranch
         ? ` (old commits on ${progress.backupBranch})`
         : ''
+    if (progress?.relaunchIn) return `Relaunching in ${progress.relaunchIn}s${kept}`
+    if (progress?.waitingForIdle)
+        return `Update ready, relaunching once agents and chats finish${kept}`
     return p === 'pulling'
         ? 'Pulling update…'
         : p === 'building'
@@ -58,6 +61,8 @@ export function updateReadoutText(
     cancelling = false,
 ): string {
     if (cancelling) return 'Cancelling…'
+    if (progress?.relaunchIn) return `Relaunching in ${progress.relaunchIn}s`
+    if (progress?.waitingForIdle) return 'Waiting for agents'
     switch (p) {
         case 'pulling':
             return 'Pulling…'

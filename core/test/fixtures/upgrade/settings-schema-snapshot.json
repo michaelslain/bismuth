@@ -3939,7 +3939,7 @@
   },
   "update.autoUpdate": {
     "type": "boolean",
-    "default": false,
+    "default": true,
     "min": null,
     "max": null,
     "required": false

@@ -7,7 +7,8 @@
 // in dev, so this is a no-op there.
 import { createSignal } from 'solid-js'
 import { api } from './api'
-import { settings } from './settings'
+import { AUTO_UPDATE_NOTICE_SECONDS } from '../../core/src/autoUpdateSetting'
+import { anyChatBusy } from './chat/chatActivity'
 import { sleep } from './debounce'
 import { showUpdateFailureWith } from './updateFailure'
 export { updatePhaseText, updateHeadline } from './updateFailure'
@@ -51,18 +52,27 @@ export function applyUpdateAndRelaunch(opts: StartOptions = {}) {
 export const cancelUpdate = shared.cancel
 export const showUpdateToast = shared.showToast
 
-// Opt-in (settings.update.autoUpdate): when an update is available, apply it in the
-// background and relaunch when the rebuild is ready — no banner click. A no-op in dev
-// (the backend reports available:false), and only runs once per session.
+// Auto-update: when an update is available and the backend says this copy updates by itself
+// (`auto`: update.autoUpdate, or left out, on for a downloaded copy and off for a build from
+// source), apply it in the background, with a few seconds of cancellable notice in the banner
+// before the relaunch — no click. It waits while an agent session is open in an app terminal or a chat is
+// answering. A no-op in dev (the backend reports available:false), and only
+// runs once per session.
 let autoStarted = false
 async function maybeAutoUpdate(): Promise<void> {
     if (autoStarted) return
     if (!updateStatus()?.available) return
     // A copy that cannot replace itself (a .deb, a read-only folder) offers `download` instead.
     if (updateStatus()?.release?.manual) return
-    if (!settings.update?.autoUpdate) return
+    if (!updateStatus()?.auto) return
+    // The relaunch ends app terminals and cuts a chat reply short: wait while an agent session is open in a
+    // terminal or a chat is answering, and try again at the next check.
+    if (updateStatus()?.busy || anyChatBusy()) return
     autoStarted = true
-    const r = await applyUpdateAndRelaunch({ quiet: true })
+    const r = await applyUpdateAndRelaunch({
+        quiet: true,
+        notice: AUTO_UPDATE_NOTICE_SECONDS,
+    })
     // A diverged clone needs the owner's click (its toast asks once), and a cancel is the owner
     // saying no: neither retries this session. Anything else lets a later check retry.
     if (r.result === 'error' && !r.diverged) autoStarted = false

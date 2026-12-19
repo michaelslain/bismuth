@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test'
 import {
+    anyChatBusy,
     chatBusy,
     chatComposing,
     publishChatBusy,
@@ -21,4 +22,13 @@ test('publish and clear', () => {
     clearChatActivity('a')
     expect(chatBusy('a')).toBe(false)
     expect(chatComposing('a')).toBe(false)
+})
+
+test('any chat busy while one streams', () => {
+    publishChatBusy('x', false)
+    expect(anyChatBusy()).toBe(false)
+    publishChatBusy('y', true)
+    expect(anyChatBusy()).toBe(true)
+    clearChatActivity('y')
+    expect(anyChatBusy()).toBe(false)
 })

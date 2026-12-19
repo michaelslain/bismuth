@@ -30,7 +30,7 @@ What to do: whatever you were doing may not have finished; check it and retry. R
 
 ## Updates
 
-The banner at the top of the window and the toasts below carry the update wording; [self-update](self-update.md) explains what each step does. The banner reads `Bismuth <version> is available` for a downloaded copy and `Bismuth update available — <n> commits behind` for a build from source, then **update** (**download** for a copy that cannot update itself) and a dismiss **x**. While an update runs, its readout reads `Downloading… <n>%` (the percent once the size is known), `Installing…`, `Pulling…`, `Building… (a few min)`, `Cancelling…` or `Relaunching…`, and **cancel** replaces **update**.
+The banner at the top of the window and the toasts below carry the update wording; [self-update](self-update.md) explains what each step does. The banner reads `Bismuth <version> is available` for a downloaded copy and `Bismuth update available — <n> commits behind` for a build from source, then **update** (**download** for a copy that cannot update itself) and a dismiss **x**. While an update runs, its readout reads `Downloading… <n>%` (the percent once the size is known), `Installing…`, `Pulling…`, `Building… (a few min)`, `Cancelling…`, `Relaunching in <n>s` (an automatic update's countdown), `Waiting for agents` or `Relaunching…`, and **cancel** replaces **update**.
 
 | Message | Meaning and action |
 |---|---|
@@ -41,6 +41,8 @@ The banner at the top of the window and the toasts below carry the update wordin
 | `Updating Bismuth (<n> commits behind)…` | A build from source is updating. |
 | `Pulling update…`, `Building update… (a few min)` | A build from source is pulling and rebuilding. |
 | `Downloading update… <n>%`, `Installing update…` | A downloaded copy is fetching, checking and installing the release; the percent appears once the size is known. |
+| `Waiting for agents` | An automatic update is ready and waits for an agent session open in an app terminal, or a chat reply, to finish before its countdown. **cancel** keeps the version you have. |
+| `Relaunching in <n>s` | An automatic update is ready and the app quits to reopen itself when the count ends. **cancel** keeps the version you have. |
 | `Relaunching…` | The update is ready and the app is quitting to reopen itself. |
 | `Cancelling update…`, `Update cancelled` | A cancel was asked for, then took effect. |
 | `Couldn't cancel the update: <reason>` | The cancel request failed; the update carries on. |

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
+import { endSession, registerSession, resetRelay } from '../src/relay'
 
 const TOKEN = 'owner-token-for-update-apply-test'
 const KEYS = [
@@ -85,6 +86,42 @@ test('cancel with nothing running answers with the current phase', async () => {
         expect(body.phase).not.toBe('cancelled')
         expect(body.cancelling).toBeUndefined()
     } finally {
+        server.stop(true)
+    }
+})
+
+test('status says whether this copy updates by itself: the written setting, else off for a non-release build', async () => {
+    const statusOf = async (files: Record<string, string>) => {
+        const server = createServer({ vault: makeVault({ 'a.md': '# a\n', ...files }), port: 0 })
+        try {
+            const r = await ownerFetch(`http://localhost:${server.port}/update/status`)
+            expect(r.status).toBe(200)
+            return (await r.json()) as { auto?: boolean; release?: unknown }
+        } finally {
+            server.stop(true)
+        }
+    }
+    const plain = await statusOf({})
+    expect(plain.release).toBeUndefined()
+    expect(plain.auto).toBe(false)
+    expect((await statusOf({ '.settings': 'update:\n  autoUpdate: true\n' })).auto).toBe(true)
+})
+
+test('status says an agent runs in an app terminal, so an automatic update waits for it', async () => {
+    resetRelay()
+    const server = createServer({ vault: makeVault({ 'a.md': '# a\n' }), port: 0 })
+    const busy = async () => {
+        const r = await ownerFetch(`http://localhost:${server.port}/update/status`)
+        return ((await r.json()) as { busy?: boolean }).busy
+    }
+    try {
+        expect(await busy()).toBe(false)
+        registerSession({ sessionId: 's1', terminalId: 't1', cwd: '/tmp' })
+        expect(await busy()).toBe(true)
+        endSession('s1')
+        expect(await busy()).toBe(false)
+    } finally {
+        resetRelay()
         server.stop(true)
     }
 })

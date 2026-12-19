@@ -169,7 +169,7 @@ export interface Settings {
         note: string // the note a quick jot is filed in: a name, a wikilink or a path
     }
     update: {
-        autoUpdate: boolean // auto-apply Bismuth app updates on launch (auto-relaunch when ready)
+        autoUpdate: boolean // apply updates by itself; the effective value is the backend's (GET /update/status `auto`)
     }
     chat: {
         provider: string // default provider for NEW chats: "claude" | "opencode"

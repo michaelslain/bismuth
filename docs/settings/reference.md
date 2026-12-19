@@ -383,7 +383,7 @@ jot:
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `autoUpdate` | boolean | `false` | Apply app updates in the background on launch and relaunch when ready. Off means manual, from the update banner. |
+| `autoUpdate` | boolean | on for a downloaded copy, off for a build from source | Apply an available update by itself, then relaunch after a 10-second countdown in the update banner, which has a **cancel**. Off means updating from the banner. |
 
 ---
 

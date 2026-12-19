@@ -31,6 +31,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeLookupPath } from './claudeWhich'
 import { killProcessTree } from './shell'
+import { WAITING_FOR_IDLE, relaunchNotice } from './updateNotice'
 import {
     CANT_UPDATE,
     checkRelease,
@@ -57,6 +58,13 @@ export interface UpdateStatus {
     reason?: string
     /** Present exactly when the build is a release build. */
     release?: ReleaseStatus
+    /** Whether this copy applies the update by itself (autoUpdateSetting.ts). Set by
+     *  GET /update/status, which reads the vault's settings; absent from the CLI's direct reads. */
+    auto?: boolean
+    /** Whether a relaunch now would cut work short: an agent session open in an app terminal or a
+     *  chat reply streaming (updateBusy.ts). An automatic update waits for it. Set by
+     *  GET /update/status. */
+    busy?: boolean
 }
 
 /** A release build's version against the newest published one. `manual`: this copy cannot replace
@@ -91,12 +99,20 @@ export interface UpdateProgress {
     cancelling?: boolean
     /** Whole 0–100, only while downloading and the size is known. */
     percent?: number
+    /** Seconds left of the notice before the app quits to relaunch (an automatic update's). The
+     *  phase is still the one a cancel can stop: `downloading` or `building`. */
+    relaunchIn?: number
+    /** Set while that notice waits for an agent in an app terminal or a chat reply to finish
+     *  (updateBusy.ts); the countdown starts over once it has. */
+    waitingForIdle?: boolean
 }
 
 export interface UpdateOptions {
     /** Diverged clone: save HEAD on a backup branch and `git reset --hard origin/main` instead of
      *  stopping. Only the owner's explicit action passes it. */
     resetToUpstream?: boolean
+    /** Seconds of notice, with a cancel, before the app quits to relaunch (updateNotice.ts). */
+    notice?: number
     /** A source build: install the newest published release in its place, so the app updates from
      *  GitHub Releases from then on. Only the owner's explicit action passes it. */
     toRelease?: boolean
@@ -411,7 +427,7 @@ export async function startUpdate(
         }
         return startSwitchToRelease(deps)
     }
-    if (releaseOrigin) return startReleaseUpdate(releaseOrigin, deps)
+    if (releaseOrigin) return startReleaseUpdate(releaseOrigin, deps, opts.notice)
     const origin = readBuildOrigin()
     const appPath = process.env.BISMUTH_APP_PATH
     if (!origin?.repoRoot || !appPath) {
@@ -461,6 +477,7 @@ export async function startUpdate(
 async function startReleaseUpdate(
     origin: ReleaseOrigin,
     deps: { release?: ReleaseDeps; spawnRelauncher?: RelauncherFn },
+    notice?: number,
 ): Promise<UpdateProgress> {
     const rd: ReleaseDeps = { relaunchMac: deps.spawnRelauncher ?? spawnRelauncher, ...deps.release }
     if (manualReason(rd)) {
@@ -489,7 +506,13 @@ async function startReleaseUpdate(
     }
     state = { phase: 'downloading', message: 'downloading update…' }
     const run = runReleaseInstall(
-        { version: status.release.latest, entry, signal: abort.signal, report: p => (state = p) },
+        {
+            version: status.release.latest,
+            entry,
+            signal: abort.signal,
+            report: p => (state = p),
+            ...(notice ? { notice } : {}),
+        },
         rd,
     )
     active = { abort, settled: run }
@@ -630,6 +653,8 @@ interface PipelineDeps {
     now?: () => Date
     /** Aborted by cancelUpdate: kills the running install/build and stops before the next step. */
     signal?: AbortSignal
+    /** The relaunch notice's one-second wait (updateNotice.ts). */
+    wait?: (ms: number) => Promise<void>
 }
 
 /** `git rev-list --count <range>`, or null when git cannot answer. */
@@ -788,6 +813,29 @@ export async function runPipeline(
                 log: tail(`${build.stderr}\n${build.stdout}`),
             }
             return
+        }
+        if (deps.notice) {
+            const done = await relaunchNotice(
+                deps.notice,
+                signal,
+                left => {
+                    state = left
+                        ? {
+                              phase: 'building',
+                              message: `relaunching in ${left}s…`,
+                              relaunchIn: left,
+                              ...kept,
+                          }
+                        : {
+                              phase: 'building',
+                              message: WAITING_FOR_IDLE,
+                              waitingForIdle: true,
+                              ...kept,
+                          }
+                },
+                deps.wait,
+            )
+            if (!done && stopped()) return
         }
         relaunch(
             join(repoRoot, 'app', 'src-tauri', 'target', 'release', 'bundle', 'macos', 'Bismuth.app'),

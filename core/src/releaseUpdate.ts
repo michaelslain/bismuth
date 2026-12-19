@@ -12,6 +12,7 @@ import { open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { signedFileName, verifyMinisign } from './minisign'
+import { WAITING_FOR_IDLE, relaunchNotice } from './updateNotice'
 import type { ReleaseStatus, UpdateProgress, UpdateStatus } from './selfUpdate'
 
 export const RELEASE_PAGE = 'https://github.com/michaelslain/bismuth/releases/latest'
@@ -61,6 +62,8 @@ export interface ReleaseDeps {
     maxBytes?: number
     /** Seconds the Linux helper watches the new AppImage before it keeps it. */
     settleSeconds?: number
+    /** The relaunch notice's one-second wait (updateNotice.ts). */
+    wait?: (ms: number) => Promise<void>
 }
 
 /** One bash word: single-quoted, so `$`, backticks and quotes in a path stay text. */
@@ -543,6 +546,8 @@ export interface ReleaseRun {
     signal?: AbortSignal
     /** Sets the shared update state. */
     report: (p: UpdateProgress) => void
+    /** Seconds of notice, still cancellable, between the verified download and the install. */
+    notice?: number
 }
 
 /**
@@ -574,6 +579,21 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             throw new Failed('the update is not the file it announced')
         if (run.version === TEST_VERSION && !env.BISMUTH_UPDATE_MANIFEST_URL) throw new Failed('the update is a test build')
         if (signal?.aborted) throw new Stop()
+        if (
+            run.notice &&
+            !(await relaunchNotice(
+                run.notice,
+                signal,
+                left =>
+                    report(
+                        left
+                            ? { phase: 'downloading', message: `relaunching in ${left}s…`, relaunchIn: left }
+                            : { phase: 'downloading', message: WAITING_FOR_IDLE, waitingForIdle: true },
+                    ),
+                deps.wait,
+            ))
+        )
+            throw new Stop()
         report({ phase: 'installing', message: 'installing update…' })
 
         const appPid = env.BISMUTH_APP_PID ?? ''

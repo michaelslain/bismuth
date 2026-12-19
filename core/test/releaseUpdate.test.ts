@@ -425,6 +425,44 @@ test('a cancel after the signature passed but before installing still cancels', 
     expect(readdirSync(dir).sort()).toEqual(['Bismuth.AppImage', 'tmp'])
 })
 
+test('a notice counts down, still cancellable, between the verified download and the install', async () => {
+    const dir = tempDir('rel-notice-')
+    const bytes = Buffer.from('#!/bin/sh\necho new\n')
+    const r = linuxRun(dir, bytes, signLinux(key, bytes), { wait: async () => {} })
+    await runReleaseInstall(
+        { version: '0.2.0', entry: { signature: signLinux(key, bytes), url: `${GH}a` }, report: r.c.report, notice: 3 },
+        r.deps,
+    )
+    const countdown = r.c.seen.filter(p => p.relaunchIn !== undefined)
+    expect(countdown.map(p => [p.phase, p.relaunchIn, p.message])).toEqual([
+        ['downloading', 3, 'relaunching in 3s…'],
+        ['downloading', 2, 'relaunching in 2s…'],
+        ['downloading', 1, 'relaunching in 1s…'],
+    ])
+    expect(r.c.seen.slice(-2).map(p => p.phase)).toEqual(['installing', 'ready'])
+    expect(r.spawned).toHaveLength(1)
+})
+
+test('a cancel during the notice installs nothing and starts no helper', async () => {
+    const dir = tempDir('rel-notice-cancel-')
+    const bytes = Buffer.from('payload')
+    const abort = new AbortController()
+    const r = linuxRun(dir, bytes, signLinux(key, bytes), {
+        wait: async () => {
+            abort.abort()
+        },
+    })
+    await runReleaseInstall(
+        { version: '0.2.0', entry: { signature: signLinux(key, bytes), url: `${GH}a` }, signal: abort.signal, report: r.c.report, notice: 10 },
+        r.deps,
+    )
+    expect(r.c.seen.filter(p => p.relaunchIn !== undefined).map(p => p.relaunchIn)).toEqual([10])
+    expect(r.c.last()).toEqual({ phase: 'cancelled', message: 'update cancelled' })
+    expect(r.c.seen.some(p => p.phase === 'installing')).toBe(false)
+    expect(r.spawned).toEqual([])
+    expect(readdirSync(dir).sort()).toEqual(['Bismuth.AppImage', 'tmp'])
+})
+
 test('windows: a hidden helper waits for the app and core, then runs the setup passively', async () => {
     const dir = tempDir('rel-win-')
     const bytes = Buffer.from('MZ setup')

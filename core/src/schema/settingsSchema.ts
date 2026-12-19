@@ -783,8 +783,8 @@ export const SETTINGS_SCHEMA: Schema = {
     update: object({
         autoUpdate: {
             type: 'boolean',
-            default: false,
-            doc: 'Auto-apply Bismuth app updates on launch in the background, then relaunch when the rebuild is ready (off = manual via the update banner).',
+            default: true,
+            doc: 'Apply an available Bismuth update by itself, then relaunch after a few seconds of notice in the update banner, which has a cancel (off = update from the banner). Left out, a downloaded copy updates by itself and a build from source does not; set it to decide either way.',
         },
     }),
     chat: object({

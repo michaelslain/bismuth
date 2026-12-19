@@ -11,7 +11,7 @@ The first line is a downloaded copy, the second a build from source. Everything 
 
 ## Update the app
 
-The app checks for updates at launch and every 5 minutes after that. To update:
+The app checks for updates at launch and every 5 minutes after that. A downloaded copy installs an update by itself, as [Automatic updates](#automatic-updates) says. To update by hand:
 
 1. Click **update** in the banner at the top of the window, or run **Update Bismuth…** from the command palette.
 2. Wait while the banner reads **Downloading… 42%** and then **Installing…** (a downloaded copy; the percent appears once the size is known), or **Pulling…** and then **Building… (a few min)** (a build from source, where the app stays usable throughout the several-minute build).
@@ -36,7 +36,7 @@ A downloaded copy cancels only while it downloads: nothing has been installed, a
 
 A build from source cancels while it installs dependencies or builds: that stops at once. A `git pull` or reset in progress is allowed to finish first, because a pull cut off halfway leaves the clone with uncommitted changes and every later update refuses a dirty clone. The installed app is untouched. The clone may already hold the pulled commits, so the next update skips straight to the build. An update that has reached **Relaunching…** has already started its helper and cannot be cancelled.
 
-Cancelling an automatic update stops automatic updating for the rest of the session. From the CLI, `bismuth update cancel` does the same and prints the final progress.
+Cancelling an automatic update, its relaunch countdown included, stops automatic updating for the rest of the session. From the CLI, `bismuth update cancel` does the same and prints the final progress.
 
 ## Update a downloaded copy
 
@@ -65,20 +65,30 @@ Some copies cannot swap themselves. The banner keeps its message, and **update**
 | Run from the mounted dmg, or from the randomised folder macOS gives a quarantined app | The app's folder is read-only or temporary | Drag Bismuth to `/Applications` and open it from there |
 | Any copy whose folder you cannot write, such as another user's install or an AppImage in a root-owned folder | Nothing can be replaced there | Move it to a folder you own, or install the new version by hand |
 
-## Turn on automatic updates
+## Automatic updates
 
-Set `update.autoUpdate` to `true` in the vault's `.settings`, and the app applies a pending update in the background and relaunches without a click. It is off by default.
+A downloaded copy installs an update by itself. It downloads and checks the update in the background, then the banner and the progress toast count down before the app quits to relaunch:
+
+```text
+Bismuth 0.2.0 is available                           Relaunching in 7s  [ cancel ]
+```
+
+Click **cancel** during the countdown to stay on the version you have; the update waits for the next launch, or for **update** in the banner. A build from source does not update by itself unless you turn it on, because its update pulls and rebuilds your clone.
+
+`update.autoUpdate` in the vault's `.settings` decides for either kind of copy. Set it to `false` to update only from the banner, or to `true` to have a build from source update by itself:
 
 ```yaml
 update:
-  autoUpdate: true
+  autoUpdate: false
 ```
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `update.autoUpdate` | boolean | `false` | Apply an available update at launch and relaunch when it is ready |
+| `update.autoUpdate` | boolean | on for a downloaded copy, off for a build from source | Apply an available update by itself, then relaunch after a 10-second countdown that **cancel** stops |
 
-Automatic updating runs at most once per session. An automatic update shows the same banner progress and cancellable toast as a clicked one, but an ordinary failure leaves no toast. If an attempt ends in an error, a later check tries again, except for a diverged clone, which waits for your click on the reset toast, and a cancelled update, which waits for the next launch. A relaunch still quits your app, so leave this off if you want to choose when that happens.
+An automatic update waits while an agent session is open in an app terminal or a chat is answering, because the relaunch closes app terminals and cuts a reply short. It does not start while either is busy, and once started, its countdown holds at `Waiting for agents` and starts over when both are idle. Quit the agent or click **cancel**; **update** in the banner applies an update at once.
+
+Automatic updating runs at most once per session. An automatic update shows the same banner progress and cancellable toast as a clicked one, but an ordinary failure leaves no toast. If an attempt ends in an error, a later check tries again, except for a diverged clone, which waits for your click on the reset toast, and a cancelled update, which waits for the next launch. A copy that cannot replace itself never updates by itself.
 
 ## Update a clone that has diverged from origin/main
 
@@ -269,6 +279,14 @@ A release build skips these git steps: `releaseStatus()` returns `behind: 0`, `a
 
 The pipeline passes the signal to `runProc()`, which kills the running `bun install` or `tauri build` on abort. Each step runs in its own process group and the whole group is killed, on a cancel or a time limit, because `bun run tauri build` runs the real build as a child that would otherwise keep running and hold the output pipes open. The git runner gets no signal, so a pull, branch or reset runs to completion. After every step the pipeline checks the signal before it reads the exit code, because a killed process exits non-zero and that exit is the cancel, not a failure. A stopped run ends in `{ phase: 'cancelled', message: 'update cancelled' }`, keeping `backupBranch` when a reset already ran, and the build log ends with a `cancelled` entry. A cancel during `startUpdate()`'s own status check ends the same way without starting the pipeline. A release run passes the signal to its download, which throws on abort and ends in `cancelled`; once the phase is `installing` or `ready`, `cancelUpdate()` returns the state unchanged.
 
+### Relaunch notice
+
+`POST /update/apply` takes `notice`, whole seconds of countdown capped at 60 by `noticeSeconds()`. `relaunchNotice()` in `core/src/updateNotice.ts` counts it down one second at a time at the last step a cancel can still stop, before the helper starts: a release run after the download passes its checks, with the phase still `downloading`, and the source pipeline after the build, with the phase still `building`. Each second sets `relaunchIn` on the progress, which `updatePhaseText()` and `updateReadoutText()` turn into `Relaunching in <n>s`. An abort during the countdown ends the run in `cancelled` with no helper started. The countdown cannot come after the helper starts, because the helper swaps the app after 120 seconds whether or not the app has quit.
+
+### Waiting for idle work
+
+`updateBusy()` in `core/src/updateBusy.ts` is true while the relay registry (`core/src/relay.ts`) holds an agent session open in an app terminal or a chat session in `core/src/chat/registry.ts` has a turn in flight. `GET /update/status` returns it as `busy`. `maybeAutoUpdate()` starts nothing while `busy` is set or `anyChatBusy()` (`app/src/chat/chatActivity.ts`) finds a chat in this window streaming a reply. `relaunchNotice()` asks `updateBusy()` before each second of the countdown: while it holds, the progress carries `waitingForIdle` (`Waiting for agents` in the banner) and the count starts over once the work is done.
+
 ### Relauncher
 
 `spawnRelauncher()` writes a one-shot bash script from `macHelperScript()` to the temp directory and starts it with `nohup`, so it reparents to launchd and outlives the sidecar. Source and release builds share it. The script waits up to 120 seconds for `BISMUTH_APP_PID` to exit, copies the new `.app` with `/usr/bin/ditto` to a `.new-<n>` copy beside the installed app, moves the installed app to a `.bak-<n>` copy, renames the new copy into place and deletes the backup. A failed copy leaves the installed app alone, and a failed rename restores the backup; both then run `open` on the old app. On success it runs `open` on the app. It deletes itself and its cleanup directory on exit, and its output goes to `bismuth-update.log`.
@@ -281,7 +299,7 @@ The pipeline passes the signal to `runProc()`, which kills the running `bun inst
 
 The run ends in one outcome and shows its toast once: `Update cancelled`, `Bismuth is already up to date`, or the failure from `showUpdateFailureWith()` in `app/src/updateFailure.ts`. A `quiet` start (automatic updating) skips the up-to-date toast and every failure toast except a diverged clone's, and a loud start joining it makes it loud. The diverged failure's **reset** action starts the shared run with `{reset: true}`.
 
-`maybeAutoUpdate()` runs after each successful check when `settings.update.autoUpdate` is true and an update is available, guarded by a once-per-session flag that resets after an ordinary error or an up-to-date result; a diverged clone or a cancel keeps the flag set. `app/src/UpdateBanner.tsx` renders from `updateRun`: it stays visible while a run is in flight, shows the phase readout, and swaps **update** and its dismiss for **cancel**. A release status with `release.manual` swaps **update** for **download**, which calls `openExternalUrl()` on `release.page`; `maybeAutoUpdate()` returns early for such a copy. The palette commands `update-app` and `cancel-update` call the same functions; `update-app` asks for a fresh status and, for a release build, lets `releaseCommandPlan()` choose between starting the update and saying why not.
+`GET /update/status` adds `auto`, from `autoUpdateOn()` in `core/src/autoUpdateSetting.ts`: the `update.autoUpdate` value written in the vault's `.settings` when it is a boolean, otherwise whether the copy is a release build. `maybeAutoUpdate()` runs after each successful check when `auto` is true, an update is available and `busy` is not set, starts the run with `notice: AUTO_UPDATE_NOTICE_SECONDS` (10), guarded by a once-per-session flag that resets after an ordinary error or an up-to-date result; a diverged clone or a cancel keeps the flag set. `app/src/UpdateBanner.tsx` renders from `updateRun`: it stays visible while a run is in flight, shows the phase readout, and swaps **update** and its dismiss for **cancel**. A release status with `release.manual` swaps **update** for **download**, which calls `openExternalUrl()` on `release.page`; `maybeAutoUpdate()` returns early for such a copy. The palette commands `update-app` and `cancel-update` call the same functions; `update-app` asks for a fresh status and, for a release build, lets `releaseCommandPlan()` choose between starting the update and saying why not.
 
 ### Tauri shell
 
@@ -291,4 +309,4 @@ When the bundled app spawns its sidecar, `app/src-tauri/src/lib.rs` sets the var
 
 On every boot the sidecar calls `installDaemonFromBundle()` in `core/src/daemonInstall.ts` without awaiting it. With no `BISMUTH_DAEMON_BUNDLE` it does nothing. Otherwise it compares the bundled binary's `size:mtime` with the marker `~/.bismuth/.daemon-installed`; on a match it only re-ensures the service, and on a mismatch, or when `~/.bismuth/bin/bismuth-daemon` is not the expected placement, it places the binary there (a symlink into the bundle for a macOS app in `/Applications` or `~/Applications`, otherwise a copy) through a temp name and an atomic rename (a direct copy fails with `ETXTBSY` while the old service runs) rewrites the marker, and deletes `daemon.bin-sig` so `--ensure-installed` restarts the daemon onto it. `runSetup()` runs `<bin> --ensure-installed` as an asynchronous child (30 s limit, so core keeps serving and answers SIGTERM while it runs), which registers launchd `com.bismuth.daemon` or systemd `bismuth-daemon`. It never throws, so a failed daemon install cannot block the app. `POST /daemon/update` calls the same `runSetup()`.
 
-Source: `core/src/selfUpdate.ts`, `core/src/releaseUpdate.ts`, `core/src/minisign.ts`, `core/src/appBuild.ts`, `core/src/claudeWhich.ts`, `core/src/daemonInstall.ts`, `core/src/server.ts`, `core/src/doctor/routes.ts`, `core/src/schema/settingsSchema.ts`, `app/src/updateCheck.ts`, `app/src/updateRun.ts`, `app/src/updateFailure.ts`, `app/src/UpdateBanner.tsx`, `core/src/routes/system.ts`, `cli/src/commands/update.ts`, `app/src/App.tsx`, `app/src/api.ts`, `app/src-tauri/src/lib.rs`, `app/scripts/build-bismuth-tools.ts`
+Source: `core/src/selfUpdate.ts`, `core/src/releaseUpdate.ts`, `core/src/updateNotice.ts`, `core/src/autoUpdateSetting.ts`, `core/src/updateBusy.ts`, `core/src/minisign.ts`, `core/src/appBuild.ts`, `core/src/claudeWhich.ts`, `core/src/daemonInstall.ts`, `core/src/server.ts`, `core/src/doctor/routes.ts`, `core/src/schema/settingsSchema.ts`, `app/src/updateCheck.ts`, `app/src/updateRun.ts`, `app/src/updateFailure.ts`, `app/src/UpdateBanner.tsx`, `app/src/chat/chatActivity.ts`, `core/src/routes/system.ts`, `cli/src/commands/update.ts`, `app/src/App.tsx`, `app/src/api.ts`, `app/src-tauri/src/lib.rs`, `app/scripts/build-bismuth-tools.ts`

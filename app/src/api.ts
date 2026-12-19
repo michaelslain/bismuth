@@ -1080,10 +1080,11 @@ export const api = {
         getJson<UpdateStatus>(opts.fresh ? '/update/status?fresh=1' : '/update/status'),
     // `reset` (a diverged clone only): save HEAD on a backup branch and reset to origin/main first.
     // `toRelease` (a source build only): install the newest release in its place.
-    applyUpdate: (opts: { reset?: boolean; toRelease?: boolean } = {}) =>
+    applyUpdate: (opts: { reset?: boolean; toRelease?: boolean; notice?: number } = {}) =>
         postJson<UpdateProgress>('/update/apply', {
             ...(opts.reset ? { reset: true } : {}),
             ...(opts.toRelease ? { toRelease: true } : {}),
+            ...(opts.notice ? { notice: opts.notice } : {}),
         }),
     updateProgress: () => getJson<UpdateProgress>('/update/progress'),
     cancelUpdate: () => postJson<UpdateProgress>('/update/cancel', {}),

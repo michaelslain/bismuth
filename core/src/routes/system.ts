@@ -12,6 +12,9 @@ import { feedbackErrors, parseAppErrorReport, recordAppError } from '../appError
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 import { ownerWrite } from './ownerWrite'
+import { autoUpdateOn, noticeSeconds } from '../autoUpdateSetting'
+import { readSettings } from '../settings'
+import { updateBusy } from '../updateBusy'
 
 const enc = new TextEncoder()
 
@@ -106,7 +109,13 @@ export default function systemRoutes(
         // `?fresh=1` skips a release build's 30-minute manifest cache.
         'GET /update/status': async req => {
             const fresh = new URL(req.url).searchParams.get('fresh') === '1'
-            return ok(await getUpdateStatus({ fresh }))
+            const status = await getUpdateStatus({ fresh })
+            const stored = await readSettings(cfg.vault).catch(() => null)
+            return ok({
+                ...status,
+                auto: autoUpdateOn(stored?.data, !!status.release),
+                busy: updateBusy(),
+            })
         },
 
         // `{ reset: true }` moves the clone's branch (its old HEAD kept on a backup branch), and
@@ -119,7 +128,12 @@ export default function systemRoutes(
             const toRelease = obj && body.toRelease === true
             if ((reset || toRelease) && requestChannel(req) !== 'owner')
                 return error('forbidden', 403)
-            return ok(await startUpdate({ resetToUpstream: reset, toRelease }))
+            const notice = noticeSeconds(
+                body && typeof body === 'object' ? (body as { notice?: unknown }).notice : undefined,
+            )
+            return ok(
+                await startUpdate({ resetToUpstream: reset, toRelease, ...(notice ? { notice } : {}) }),
+            )
         },
 
         'GET /update/progress': async (_, __) => {

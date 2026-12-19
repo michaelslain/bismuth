@@ -247,6 +247,53 @@ test('runPipeline runs pull, install, then build, in order', async () => {
     expect(relaunched).toBe(true)
 })
 
+test('runPipeline with a notice counts down after the build, then relaunches', async () => {
+    const ok = async () => ({ code: 0, stdout: '', stderr: '' })
+    const seen: unknown[] = []
+    let relaunched = false
+    await runPipeline('/repo', '/Applications/Bismuth.app', {
+        git: ok,
+        proc: ok,
+        signingIdentity: async () => null,
+        spawnRelauncher: () => {
+            relaunched = true
+        },
+        logPath: testLogPath('notice'),
+        notice: 2,
+        wait: async () => {
+            const p = getUpdateProgress()
+            seen.push([p.phase, p.relaunchIn])
+            expect(relaunched).toBe(false)
+        },
+    })
+    expect(seen).toEqual([
+        ['building', 2],
+        ['building', 1],
+    ])
+    expect(relaunched).toBe(true)
+    expect(getUpdateProgress().phase).toBe('ready')
+})
+
+test('runPipeline: a cancel during the notice starts no relauncher', async () => {
+    const ok = async () => ({ code: 0, stdout: '', stderr: '' })
+    const abort = new AbortController()
+    let relaunched = false
+    await runPipeline('/repo', '/Applications/Bismuth.app', {
+        git: ok,
+        proc: ok,
+        signingIdentity: async () => null,
+        spawnRelauncher: () => {
+            relaunched = true
+        },
+        logPath: testLogPath('notice-cancel'),
+        notice: 10,
+        signal: abort.signal,
+        wait: async () => abort.abort(),
+    })
+    expect(relaunched).toBe(false)
+    expect(getUpdateProgress().phase).toBe('cancelled')
+})
+
 test('install failure stops before the build and reports the log path', async () => {
     const git: GitRunner = async () => ({ code: 0, stdout: '', stderr: '' })
     const buildCalls: string[][] = []

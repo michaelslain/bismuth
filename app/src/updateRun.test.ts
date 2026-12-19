@@ -52,6 +52,35 @@ test('a run reports each phase in the one progress toast, then relaunches', asyn
     expect(u.run()).toBeNull()
 })
 
+test('a notice reaches apply, and a cancel during it stops the run before any relaunch', async () => {
+    const applied: unknown[] = []
+    let cancelled = false
+    const { u, calls } = harness([], {
+        apply: async opts => {
+            applied.push(opts)
+            return { phase: 'downloading' }
+        },
+        progress: async () =>
+            cancelled
+                ? { phase: 'cancelled', message: 'update cancelled' }
+                : { phase: 'downloading', message: 'relaunching in 10s…', relaunchIn: 10 },
+        cancel: async () => {
+            cancelled = true
+            calls.push('cancel')
+            return { phase: 'cancelled', message: 'update cancelled' }
+        },
+        firstPhase: () => 'downloading',
+    })
+    const done = u.start({ quiet: true, notice: 10 })
+    expect(applied).toEqual([{ reset: undefined, notice: 10 }])
+    await tick()
+    await tick()
+    expect(messages()).toEqual([['Relaunching in 10s', 'cancel']])
+    await u.cancel()
+    expect(await done).toEqual({ result: 'cancelled' })
+    expect(calls).toEqual(['cancel', 'recheck']) // no quit: the app stays open
+})
+
 test('a second start joins the run in flight instead of starting another', async () => {
     const { u, calls } = harness([{ phase: 'building' }, { phase: 'ready' }])
     const a = u.start({ quiet: true })

@@ -1,6 +1,6 @@
 // app/src/updateRun.ts
 // The one self-update run the whole app shares. The UpdateBanner, the "Update Bismuth" and "Cancel
-// Bismuth update" commands, opt-in auto-update and the diverged-clone reset all go through it, so
+// Bismuth update" commands, auto-update and the diverged-clone reset all go through it, so
 // they can never disagree: one poller, one progress toast (with its `cancel` action), one signal
 // the banner reads. Starting while a run is in flight joins it; a run some other caller started
 // (the CLI's `bismuth update apply`, or a run that outlived a webview reload) is adopted.
@@ -20,7 +20,11 @@ export type UpdateRunView = {
 }
 
 export type UpdateRunDeps = {
-    apply: (opts: { reset?: boolean; toRelease?: boolean }) => Promise<UpdateProgress>
+    apply: (opts: {
+        reset?: boolean
+        toRelease?: boolean
+        notice?: number
+    }) => Promise<UpdateProgress>
     progress: () => Promise<UpdateProgress>
     cancel: () => Promise<UpdateProgress>
     /** Quit the app so the detached relauncher swaps the bundle and reopens it. */
@@ -43,6 +47,8 @@ export type StartOptions = {
     quiet?: boolean
     /** A toast the caller already shows (the command's "Checking…"): it becomes the progress toast. */
     toastId?: number
+    /** Seconds of notice, with a cancel, before the app quits to relaunch (auto-update's). */
+    notice?: number
 }
 
 export type UpdateRun = {
@@ -185,6 +191,7 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
             const started = await deps.apply({
                 reset: opts.reset,
                 ...(opts.toRelease ? { toRelease: true } : {}),
+                ...(opts.notice ? { notice: opts.notice } : {}),
             })
             if (started.phase === 'error')
                 return { result: 'error', message: started.message }
