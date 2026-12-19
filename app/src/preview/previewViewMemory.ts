@@ -56,7 +56,8 @@ let writeTimer: ReturnType<typeof setTimeout> | undefined
 const isNum = (v: unknown): v is number =>
     typeof v === 'number' && Number.isFinite(v)
 
-function isPosition(v: unknown): v is PdfPosition {
+/** A well-formed stored PDF position. */
+export function isPdfPosition(v: unknown): v is PdfPosition {
     const p = v as PdfPosition
     return !!p && isNum(p.index) && isNum(p.yFraction) && isNum(p.xFraction)
 }
@@ -73,7 +74,7 @@ function parseEntry(raw: unknown): [string, PreviewViewState] | undefined {
     if (!s || !isNum(s.zoom) || typeof s.panelOpen !== 'boolean')
         return undefined
     const state: PreviewViewState = { zoom: s.zoom, panelOpen: s.panelOpen }
-    if (isPosition(s.position)) state.position = s.position
+    if (isPdfPosition(s.position)) state.position = s.position
     if (isImageView(s.image)) state.image = s.image
     if (s.readMode === 'pages' || s.readMode === 'text' || s.readMode === 'side') state.readMode = s.readMode
     if (s.flow === 'scroll' || s.flow === 'flip') state.flow = s.flow

@@ -17,6 +17,7 @@ import {
     Show,
     type Component,
     type JSX,
+    untrack,
 } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import Caret from '../ui/Caret'
@@ -41,12 +42,17 @@ import { avatarIndex } from './chatAvatar'
 import type { AssistantItem, TurnItem, UserItem } from './chatTranscriptLogic'
 import {
     BOTTOM_SLACK,
+    fromReplaySpot,
+    isChatScrollSpot,
     loadChatScroll,
     saveChatScroll,
     spotAt,
+    toReplaySpot,
     topFor,
     type ChatScrollSpot,
 } from './chatScrollMemory'
+import { loadPaneScroll, savePaneScroll } from '../paneScrollMemory'
+import { usePaneChrome } from '../ui/paneChrome'
 import { easeFromCss, glideMs, glideTop } from './chatJump'
 import type { SlashCommandState } from './chatSlashCommands'
 import styles from './ChatTranscript.module.css'
@@ -90,7 +96,9 @@ export type ChatTranscriptProps = {
     /** Selection-reply button + bubble context menu "Reply". */
     onReply: (text: string) => void
     /** Subscribe to appends (pass session.onAppend). Follow-bottom + the jump to the latest live here. */
-    subscribeAppend?: (listener: (force: boolean) => void) => () => void
+    subscribeAppend?: (
+        listener: (force: boolean, history: boolean) => void,
+    ) => () => void
     /** 'pane' (default): the list's own inline padding. 'flush': none, so the turn column's left
      *  edge is the host's — the daemon page aligns transcript, composer and controls on one edge. */
     inset?: 'pane' | 'flush'
@@ -118,6 +126,17 @@ function selectionWithin(container: HTMLElement | null): string {
 }
 
 const ChatTranscript: Component<ChatTranscriptProps> = props => {
+    // The pane this transcript sits in, whose scroll spot is kept per pane (paneScrollMemory.ts).
+    // Read untracked, and never once the pane tree has disposed it: the id resolves through the
+    // tree's split accessors, which throw on a read after a closed split tore them down.
+    const paneLeaf = usePaneChrome()?.leafId
+    const paneLeafId = (): string | undefined => {
+        try {
+            return untrack(() => paneLeaf?.())
+        } catch {
+            return undefined
+        }
+    }
     let list!: HTMLDivElement
 
     // `children()` resolves the `empty` JSX prop ONCE and memoizes it — reading `props.empty`
@@ -203,6 +222,8 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         if (force) {
             endRestore()
             setFollowing(true)
+            // The person chose the bottom: a later resume must not send them back up.
+            restoredSpot = undefined
         }
         if (!following()) return
         if (smooth) return glideToBottom()
@@ -226,6 +247,18 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     // it runs, the saved spot is re-applied every frame and scroll events do not overwrite it.
     let restoring = false
     let endRestore = () => {}
+    // Ends the hold without saving where the list sits at that moment.
+    let dropRestore = () => {}
+    // The spot this mount put back, counted in replayed rows (`toReplaySpot`), kept until the
+    // person scrolls away from it. A resumed session (after a restart) sends its whole transcript
+    // a moment later, and that rebuild returns here instead of jumping to the bottom.
+    let restoredSpot: ChatScrollSpot | undefined
+    // One cleanup for every hold: a hold started by a later history frame adds none of its own.
+    // Unmounting only tears down; it never saves the spot. A cleanup runs while the pane's props
+    // already describe whatever replaced this chat (a closed tab's pane now reads the new active
+    // tab, a split with no content), so reading `props.chatId` here threw mid-update and froze
+    // the tab switch with the chat left on screen. The spot is unchanged while restoring anyway.
+    onCleanup(() => dropRestore())
 
     /** Hold `spot` while the transcript settles: a remount shows every message as plain text and
      *  swaps in its note view as it nears the viewport (NoteProse `lazy`), and CodeMirror measures
@@ -253,11 +286,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         for (const ev of INPUT_EVENTS)
             list.addEventListener(ev, stop, { passive: true })
         endRestore = stop
-        // Unmounting only tears down; it never saves the spot. A cleanup runs while the pane's props
-        // already describe whatever replaced this chat (a closed tab's pane now reads the new active
-        // tab, a split with no content), so reading `props.chatId` here threw mid-update and froze
-        // the tab switch with the chat left on screen. The spot is unchanged while restoring anyway.
-        onCleanup(teardown)
+        dropRestore = teardown
         const tick = (now: number) => {
             if (!restoring) return
             if (list.clientHeight > 0) {
@@ -276,11 +305,46 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     }
 
     onMount(() => {
-        const saved = props.chatId ? loadChatScroll(props.chatId) : undefined
+        // This pane's own spot (kept per pane, across a restart) first, then the chat's last spot.
+        const leaf = paneLeafId()
+        const own =
+            leaf && props.chatId
+                ? loadPaneScroll(leaf, 'chat', props.chatId)
+                : undefined
+        const saved = isChatScrollSpot(own)
+            ? fromReplaySpot(own, props.items)
+            : props.chatId
+              ? loadChatScroll(props.chatId)
+              : undefined
         const spot = saved ?? { bottom: true as const }
         setFollowing(spot.bottom || spot.row >= props.items.length)
         holdSpot(spot)
-        const unsub = props.subscribeAppend?.(force => scrollToBottom(force))
+        if (!spot.bottom) {
+            // A pane spot is already replay-counted, and the transcript may still be empty (a
+            // resumed session before its history lands), which would clamp it to row 0.
+            restoredSpot = isChatScrollSpot(own)
+                ? own
+                : toReplaySpot(spot, props.items)
+            const forget = () => {
+                restoredSpot = undefined
+                for (const ev of INPUT_EVENTS) list.removeEventListener(ev, forget)
+            }
+            for (const ev of INPUT_EVENTS)
+                list.addEventListener(ev, forget, { passive: true })
+            onCleanup(forget)
+        }
+        const unsub = props.subscribeAppend?.((force, history) => {
+            const kept = restoredSpot
+            if (history && kept && !kept.bottom) {
+                // The rebuilt rows render at the top for a moment: no spot is saved from that.
+                dropRestore()
+                const back = fromReplaySpot(kept, props.items)
+                setFollowing(!back.bottom && back.row >= props.items.length)
+                holdSpot(back)
+                return
+            }
+            scrollToBottom(force)
+        })
         if (unsub) onCleanup(unsub)
     })
 
@@ -314,8 +378,21 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
             list.scrollHeight - list.scrollTop - list.clientHeight <
                 BOTTOM_SLACK,
         )
-        if (props.chatId)
-            saveChatScroll(props.chatId, spotAt(rowTops(), list))
+        // An empty transcript (a resumed session before its history lands) has no spot to keep.
+        if (props.chatId && props.items.length) {
+            const spot = spotAt(rowTops(), list)
+            saveChatScroll(props.chatId, spot)
+            const replay = toReplaySpot(spot, props.items)
+            // Moved away from the spot this mount put back, by any means: a later resume keeps
+            // the reader where they are now.
+            if (
+                restoredSpot &&
+                (replay.bottom || restoredSpot.bottom || replay.row !== restoredSpot.row)
+            )
+                restoredSpot = undefined
+            const leaf = paneLeafId()
+            if (leaf) savePaneScroll(leaf, 'chat', props.chatId, replay)
+        }
         // The floating selection-reply button is anchored to a viewport position that scrolling
         // invalidates — drop it (a fresh selection re-shows it).
         if (selReply()) setSelReply(null)

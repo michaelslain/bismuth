@@ -32,6 +32,9 @@ export type PaneChrome = {
     claim: (id: symbol) => () => void
     /** The claimant that owns the chrome, or undefined when none has claimed. */
     owner: Accessor<symbol | undefined>
+    /** The pane's leaf id, which views use to remember their own scroll spot per pane
+     *  (paneScrollMemory.ts). Absent outside a real pane (a story, a header-only chrome). */
+    leafId?: Accessor<string>
 }
 
 export const PaneChromeContext = createContext<PaneChrome>()
@@ -44,6 +47,7 @@ export function createPaneChrome(opts: {
     focused: Accessor<boolean>
     close: () => void
     startDrag: (e: PointerEvent) => void
+    leafId?: Accessor<string>
 }): PaneChrome {
     const [claimants, setClaimants] = createSignal<symbol[]>([])
     return {
@@ -51,6 +55,7 @@ export function createPaneChrome(opts: {
         focused: opts.focused,
         close: opts.close,
         startDrag: opts.startDrag,
+        leafId: opts.leafId,
         claim: id => {
             setClaimants(c => [...c, id])
             return () => setClaimants(c => c.filter(x => x !== id))

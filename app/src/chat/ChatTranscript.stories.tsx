@@ -684,7 +684,7 @@ const LongStream: Component<{ turns: number }> = props => {
     const [items, setItems] = createStore<TurnItem[]>(
         buildTranscript(longFrames(props.turns)),
     )
-    const listeners = new Set<(force: boolean) => void>()
+    const listeners = new Set<(force: boolean, history: boolean) => void>()
     ;(
         window as unknown as { __chatStream?: (text: string) => void }
     ).__chatStream = text => {
@@ -700,7 +700,7 @@ const LongStream: Component<{ turns: number }> = props => {
             )(raw)
             return items as TurnItem[]
         })
-        if (touched) for (const l of listeners) l(false)
+        if (touched) for (const l of listeners) l(false, false)
     }
     return (
         <div style={{ width: '760px', height: '720px', display: 'flex' }}>

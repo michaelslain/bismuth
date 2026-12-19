@@ -20,6 +20,7 @@ import {
     cacheScope,
     summarizeSync,
 } from './api'
+import { persistPaneScrollFor, remapPaneScroll } from './paneScrollMemory'
 import {
     readArray,
     readCache,
@@ -406,6 +407,9 @@ export default function App() {
     // A reload, a quit, a crash and a computer restart all come back to the same layout: the persist
     // effect below writes it on every change, so the last write is the layout the window closed on.
     const restored = deserializeTabs(readRaw(TABS_STORAGE_KEY), () => true)
+    // Each pane's scroll spot is stored under its leaf id, and this load minted new ids: move the
+    // stored spots onto them before any pane mounts and reads its own (paneScrollMemory.ts).
+    persistPaneScrollFor(cacheScope(), restored.ids)
     // The home tab (`homeContent(settings.homePage)`, the graph by default) is a real tab: there's no
     // separate floating "default view", so when nothing is restored we open with it. The no-empty-state effect keeps this
     // invariant (a graph tab always exists) at runtime.
@@ -1804,12 +1808,14 @@ export default function App() {
         }
         const last = entry?.tab
         if (last) {
-            const { tabs: revived } = deserializeTabs(
+            const { tabs: revived, ids: revivedIds } = deserializeTabs(
                 serializeTabs([last], last.id),
                 () => true,
             )
             const tab = revived[0]
             if (!tab) return
+            // Its panes reopen where they were scrolled, under their fresh ids.
+            remapPaneScroll(revivedIds)
             // Panes closed out of this tab before it closed now point at its fresh ids.
             setClosedStack(remapClosed(closedStack, last, tab))
             // Back at its old place in the rail; insertTabAt keeps pins first.
@@ -1854,11 +1860,13 @@ export default function App() {
         if (open?.has(resolveWindowId())) adoptClosedWindows(open, worthReopening)
         const blob = popClosedSession(worthReopening)
         if (!blob) return
-        const { tabs: revived, activeTabId: revivedActive } = deserializeTabs(
-            blob,
-            () => true,
-        )
+        const {
+            tabs: revived,
+            activeTabId: revivedActive,
+            ids: revivedIds,
+        } = deserializeTabs(blob, () => true)
         if (!revived.length) return
+        remapPaneScroll(revivedIds)
         setTabs(ts => sortPinned([...ts, ...revived]))
         setActiveTabId(revivedActive ?? revived[revived.length - 1].id)
         for (const t of revived)

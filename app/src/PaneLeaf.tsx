@@ -115,6 +115,7 @@ export function PaneLeaf(props: PaneTreeProps & { node: Leaf }) {
         focused: () => props.node.id === props.focusId,
         close: () => props.onClose(props.node.id),
         startDrag: e => props.onStartPaneDrag(e, props.node.id, label()),
+        leafId: () => props.node.id,
     })
 
     return (

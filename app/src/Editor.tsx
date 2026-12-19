@@ -12,7 +12,7 @@ import {
 } from 'solid-js'
 import { emitNoteEvent } from './mods/noteEvents'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
-import { EditorState, Compartment, type Line } from '@codemirror/state'
+import { EditorState, Compartment, Text, type Line } from '@codemirror/state'
 import {
     defaultKeymap,
     history,
@@ -120,6 +120,14 @@ import {
     loadScroll,
     loadScrollSnapshot,
 } from './scrollMemory'
+import { loadPaneScroll, savePaneScroll } from './paneScrollMemory'
+import { usePaneChrome } from './ui/paneChrome'
+import {
+    anchorSpot,
+    isNoteScrollSpot,
+    snapshotOfSpot,
+    spotOfSnapshot,
+} from './editor/scrollSpot'
 import { noteTitleWidget } from './editor/noteTitleWidget'
 import {
     insertEmbedsInTableCell,
@@ -828,6 +836,9 @@ export function Editor(props: {
 }) {
     let host!: HTMLDivElement
     let wrapper!: HTMLDivElement
+    // The pane this editor sits in: its scroll spot is remembered per pane and across restarts
+    // (paneScrollMemory.ts). Undefined outside a pane (a story, the inbox page).
+    const paneLeafId = usePaneChrome()?.leafId
     let view: EditorView | undefined
     let saveTimer: ReturnType<typeof setTimeout> | undefined
     // Debounce timer for the "sink a checked task below a newly-typed open one" reorder (B12).
@@ -1454,6 +1465,14 @@ export function Editor(props: {
         const owner = getOwner()
         const path = currentPath()
         activePath = path
+        // This run's pane, read once and untracked: the leaf id resolves through the pane tree's
+        // split accessors, so a tracked read would rebuild the view on every divider drag, and a
+        // read from the cleanup below can throw once a closed split has disposed them. A pane
+        // reused for another tab's note re-runs this effect (the path changes), so the cleanup
+        // saves under the pane this run showed, never the next one.
+        const runLeaf = untrack(() => paneLeafId?.())
+        // Saves this pane's spot after a text change; the built view sets it (see `saveSpotSoon`).
+        let onSpotDocChanged: (() => void) | undefined
         // The editor settings the view is built from, read here and never past an `await` below:
         // Solid tracks reads only until the effect's first `await`, and an editor mounted without
         // `initialText` awaits the file's text. A leaf read after that point would not rebuild the
@@ -1482,8 +1501,12 @@ export function Editor(props: {
                 // recreated CM view; a raw pixel offset lands at the bottom on a fresh view whose off-screen
                 // line heights aren't measured yet) AND a raw pixel offset (the fallback restore below —
                 // loadScroll(path) — for a buffer that has no snapshot yet).
-                saveScrollSnapshot(path, view.scrollSnapshot())
+                const snap = view.scrollSnapshot()
+                saveScrollSnapshot(path, snap)
                 saveScroll(path, view.scrollDOM.scrollTop)
+                const spot = spotOfSnapshot(snap)
+                if (runLeaf && spot)
+                    savePaneScroll(runLeaf, 'note', path, anchorSpot(spot, view.state.doc))
             }
             // Carry this buffer's LIVE document to whatever the effect builds next. Read before
             // the destroy, tagged with `path` so another note's text can never seed this one.
@@ -1584,6 +1607,11 @@ export function Editor(props: {
 
         // Autosave: skip disk-pulled reloads so we don't loop against externally
         // rewritten files (e.g. DAEMON.md).
+        // Every text change (an external reload included) re-saves this pane's scroll spot, set
+        // once the view exists (below).
+        const paneSpotOnEdit = EditorView.updateListener.of(u => {
+            if (u.docChanged) onSpotDocChanged?.()
+        })
         const autosave = EditorView.updateListener.of(u => {
             if (!u.docChanged) return
             if (u.transactions.some(tr => tr.annotation(ExternalReload))) return
@@ -1756,6 +1784,7 @@ export function Editor(props: {
             // redoes it, restyling the table DOM in place. No-op in buffers without tables.
             tableMergeUndo,
             autosave,
+            paneSpotOnEdit,
             undoRedoScrollGuard,
             // Right-click a spelling / grammar / property mark → the shared app menu.
             editorContextMenu(),
@@ -1936,7 +1965,16 @@ export function Editor(props: {
         //     scrollHeight and lands at the BOTTOM (the bug this fixes). Take-and-clear the anchor here
         //     (one-shot) so an unrelated later rebuild — e.g. flipping an editor setting — can't re-fire it.
         const anchor = takePendingAnchor(path)
-        const snapEffect = anchor ? undefined : loadScrollSnapshot(path)
+        // This pane's own spot (kept across a restart) first, then the note's last spot in any pane.
+        const paneSpot = (() => {
+            const s = runLeaf ? loadPaneScroll(runLeaf, 'note', path) : undefined
+            return isNoteScrollSpot(s) ? s : undefined
+        })()
+        const snapEffect = anchor
+            ? undefined
+            : paneSpot
+              ? snapshotOfSpot(paneSpot, Text.of(text.split(/\r\n?|\n/)))
+              : loadScrollSnapshot(path)
         // A brand-new note created from a template (settings.templates.newNote) records where its
         // {{cursor}} token landed; seed the initial selection there so the caret starts in the right
         // spot instead of at doc start. One-shot + clamped to the (possibly since-edited) doc length.
@@ -2146,6 +2184,31 @@ export function Editor(props: {
         setCmView(view) // the ink overlay (Solid-side) reacts to view rebuilds through this
         // #46 blur release (defined above the constructor); dies with the view's DOM on rebuild.
         view.dom.addEventListener('focusout', releaseCellReload)
+        // Remember this pane's spot as the reader scrolls and whenever the text changes, not only on
+        // teardown: a quit or a crash never tears the view down, and the spot must be stored by
+        // then; an edit above the spot moves the text under it. One frame per burst.
+        const scrolledView = view
+        const scrolledPath = path
+        let spotFrame = 0
+        const saveSpotSoon = () => {
+            if (spotFrame) return
+            spotFrame = requestAnimationFrame(() => {
+                spotFrame = 0
+                if (view !== scrolledView) return
+                const spot = spotOfSnapshot(scrolledView.scrollSnapshot())
+                if (runLeaf && spot)
+                    savePaneScroll(
+                        runLeaf,
+                        'note',
+                        scrolledPath,
+                        anchorSpot(spot, scrolledView.state.doc),
+                    )
+            })
+        }
+        onSpotDocChanged = saveSpotSoon
+        scrolledView.scrollDOM.addEventListener('scroll', saveSpotSoon, {
+            passive: true,
+        })
         // Wire the rebindable keymap to THIS view — see the `owner` comment above for why
         // runWithOwner (rather than a bare call) is needed here.
         const builtView = view

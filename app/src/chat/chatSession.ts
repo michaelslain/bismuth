@@ -314,7 +314,7 @@ export type ChatSession = {
     startNewChat: () => void
     quoteReply: (text: string) => void
     history: ChatHistoryState
-    onAppend: (listener: (force: boolean) => void) => () => void
+    onAppend: (listener: (force: boolean, history: boolean) => void) => () => void
     onFocusRequest: (listener: () => void) => () => void
     dispose: () => void
 }
@@ -517,11 +517,15 @@ export function createChatSession(
     })
 
     // ── onAppend: the one scroll seam ─────────────────────────────────────────────────────────
-    const appendListeners = new Set<(force: boolean) => void>()
-    const emitAppend = (force = false) => {
-        for (const listener of [...appendListeners]) listener(force)
+    const appendListeners = new Set<(force: boolean, history: boolean) => void>()
+    // `history`: the append is the server's whole transcript on a resume, not new text; a reader
+    // the transcript put back up in the chat stays there.
+    const emitAppend = (force = false, history = false) => {
+        for (const listener of [...appendListeners]) listener(force, history)
     }
-    const onAppend = (listener: (force: boolean) => void) => {
+    const onAppend = (
+        listener: (force: boolean, history: boolean) => void,
+    ) => {
         appendListeners.add(listener)
         return () => void appendListeners.delete(listener)
     }
@@ -878,7 +882,7 @@ export function createChatSession(
                 undelivered = []
                 setRetryNote(null)
                 setStreaming(frame.turnActive)
-                emitAppend(true)
+                emitAppend(true, true)
                 break
             }
             case 'error':

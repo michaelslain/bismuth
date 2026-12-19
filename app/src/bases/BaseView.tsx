@@ -10,7 +10,7 @@ import {
     Switch,
     Match,
 } from 'solid-js'
-import { api, apiBase } from '../api'
+import { api, cacheScope } from '../api'
 import { isProblemRow } from './taskWrite'
 import { loadPreviewView, persistPreviewViewFor, savePreviewView } from '../preview/previewViewMemory'
 import { serverVersion, lastChange } from '../serverVersion'
@@ -140,7 +140,7 @@ const CHART_VIEW_TYPES = new Set(['bar', 'line', 'stat', 'heatmap'])
 /** The page a book base was left on, remembered across restarts with the other reading positions. */
 function bookStartOf(basePath: string | undefined) {
     if (!basePath) return undefined
-    persistPreviewViewFor(apiBase())
+    persistPreviewViewFor(cacheScope())
     return loadPreviewView(basePath)?.bookAt
 }
 

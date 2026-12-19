@@ -18,6 +18,48 @@ export const BOTTOM_SLACK = 40
 
 const spots = new Map<string, ChatScrollSpot>()
 
+/** A well-formed chat scroll spot (a stored one is checked before it is used). */
+export function isChatScrollSpot(v: unknown): v is ChatScrollSpot {
+    const s = v as ChatScrollSpot
+    if (!s || typeof s !== 'object') return false
+    if (s.bottom === true) return true
+    return (
+        s.bottom === false &&
+        Number.isInteger(s.row) &&
+        s.row >= 0 &&
+        Number.isFinite(s.offset)
+    )
+}
+
+/** A spot whose row counts only the rows a resumed session replays (user and assistant turns).
+ *  Client-only notices (`role: 'system'`, from a slash command run here) are not in the transcript
+ *  a session rebuilds after a restart, so a stored row counts past them. */
+export function toReplaySpot(
+    spot: ChatScrollSpot,
+    items: readonly { role: string }[],
+): ChatScrollSpot {
+    if (spot.bottom) return spot
+    let row = 0
+    for (let i = 0; i < spot.row && i < items.length; i++)
+        if (items[i].role !== 'system') row++
+    return { bottom: false, row, offset: spot.offset }
+}
+
+/** The row in `items` a replay-counted spot (`toReplaySpot`) points at. */
+export function fromReplaySpot(
+    spot: ChatScrollSpot,
+    items: readonly { role: string }[],
+): ChatScrollSpot {
+    if (spot.bottom) return spot
+    let seen = 0
+    for (let i = 0; i < items.length; i++) {
+        if (items[i].role === 'system') continue
+        if (seen === spot.row) return { bottom: false, row: i, offset: spot.offset }
+        seen++
+    }
+    return { bottom: false, row: items.length, offset: spot.offset }
+}
+
 export function saveChatScroll(chatId: string, spot: ChatScrollSpot): void {
     spots.set(chatId, spot)
 }

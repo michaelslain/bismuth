@@ -1,6 +1,8 @@
 import { test, expect } from 'bun:test'
 import {
     clearChatScroll,
+    fromReplaySpot,
+    toReplaySpot,
     loadChatScroll,
     saveChatScroll,
     spotAt,
@@ -77,4 +79,28 @@ test('spots are kept per chat', () => {
     expect(loadChatScroll('b')).toEqual({ bottom: true })
     clearChatScroll('a')
     expect(loadChatScroll('a')).toBeUndefined()
+})
+
+test('a stored row skips client-only notices, which a resumed session does not replay', () => {
+    const live = [
+        { role: 'user' },
+        { role: 'system' },
+        { role: 'system' },
+        { role: 'assistant' },
+        { role: 'user' },
+        { role: 'assistant' },
+    ]
+    const replayed = live.filter(i => i.role !== 'system')
+    const stored = toReplaySpot({ bottom: false, row: 5, offset: 12 }, live)
+    expect(stored).toEqual({ bottom: false, row: 3, offset: 12 })
+    expect(fromReplaySpot(stored, replayed)).toEqual({ bottom: false, row: 3, offset: 12 })
+    expect(fromReplaySpot(stored, live)).toEqual({ bottom: false, row: 5, offset: 12 })
+})
+
+test('a replay row past the transcript points past its end', () => {
+    expect(fromReplaySpot({ bottom: false, row: 9, offset: 0 }, [{ role: 'user' }])).toEqual({
+        bottom: false,
+        row: 1,
+        offset: 0,
+    })
 })

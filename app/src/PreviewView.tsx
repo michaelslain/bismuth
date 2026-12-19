@@ -55,7 +55,7 @@ import {
     Switch,
     untrack,
 } from 'solid-js'
-import { api, apiBase, ownerToken } from './api'
+import { api, apiBase, cacheScope, ownerToken } from './api'
 import type { NoteCandidate } from './editor/wikilink'
 import { previewKind, type PreviewKind } from './preview/previewKind'
 import { buildAssetUrl } from './preview/assetUrl'
@@ -92,6 +92,7 @@ import type {
     CompanionStore,
     OutlineNode,
     PdfPagesController,
+    PdfPosition,
 } from './preview/annotationTypes'
 import CompanionFrontmatter from './preview/CompanionFrontmatter'
 import { imageZoomLayout } from './preview/imageZoomLayout'
@@ -101,10 +102,13 @@ import { epubPaneState, registerPreviewPane, type PreviewReadMode } from './prev
 import createPaneLeafId from './preview/createPaneLeafId'
 import { visiblePageRange, type PageBox, type PageSize } from './preview/pageLayout'
 import {
+    isPdfPosition,
     loadPreviewView,
     persistPreviewViewFor,
     savePreviewView,
 } from './preview/previewViewMemory'
+import { loadPaneScroll, savePaneScroll } from './paneScrollMemory'
+import { usePaneChrome } from './ui/paneChrome'
 import { containRect } from '../../core/src/drawing/pageInk'
 import {
     DEFAULT_MARGIN_RATIO,
@@ -198,7 +202,7 @@ export function PreviewView(props: {
     // side are the book reader over this one file, the same reader a book base uses. Remembered per file.
     // The view memory outlives a reload: production backs it with this vault's localStorage. A
     // story (`pdfLoad`/`imageSrc` set) never does, so a play() run cannot seed the next one.
-    if (!props.pdfLoad && !props.imageSrc) persistPreviewViewFor(apiBase())
+    if (!props.pdfLoad && !props.imageSrc) persistPreviewViewFor(cacheScope())
     // (First, so the state read below is the stored one.)
     // Both start from the remembered state, not a default the effect below corrects: the book reader
     // under this one is built in the same pass, and a late correction lands before the reader's own
@@ -335,6 +339,25 @@ export function PreviewView(props: {
     // under a key unique to that story. Production never sets either prop, so this is always
     // `path()` there.
     const pdfMemoryKey = () => (props.pdfViewKey ?? (props.pdfLoad ? undefined : path()))
+    // Where the PDF opens: this pane's own spot (kept per pane, across a restart) first, then the
+    // file's last position in any pane (paneScrollMemory.ts).
+    // The leaf id is read untracked (a divider drag rebuilds the pane tree's split accessors, and
+    // must not reload the PDF) and never once the tree disposed it (a read then throws).
+    const paneLeaf = usePaneChrome()?.leafId
+    const paneLeafId = (): string | undefined => {
+        try {
+            return untrack(() => paneLeaf?.())
+        } catch {
+            return undefined
+        }
+    }
+    const pdfStartPosition = (): PdfPosition | undefined => {
+        const key = pdfMemoryKey()
+        if (!key) return undefined
+        const leaf = paneLeafId()
+        const own = leaf ? loadPaneScroll(leaf, 'pdf', key) : undefined
+        return isPdfPosition(own) ? own : loadPreviewView(key)?.position
+    }
 
     // Fold-state key for the companion frontmatter strip — same leak guard as `pdfMemoryKey`
     // above, extended to the `imageSrc` seam: several stories share one literal path with
@@ -1472,14 +1495,13 @@ export function PreviewView(props: {
                             highlightsPath={path()}
                             onPageGeoms={g => (pdfGeoms = g)}
                             dark={pdfDark()}
-                            initialPosition={
-                                pdfMemoryKey()
-                                    ? loadPreviewView(pdfMemoryKey()!)?.position
-                                    : undefined
-                            }
+                            initialPosition={pdfStartPosition()}
                             onPosition={pos => {
                                 const key = pdfMemoryKey()
-                                if (key) savePreviewView(key, { position: pos })
+                                if (!key) return
+                                savePreviewView(key, { position: pos })
+                                const leaf = paneLeafId()
+                                if (leaf) savePaneScroll(leaf, 'pdf', key, pos)
                             }}
                             onLayout={onPdfLayout}
                             onVisibleRange={setPdfVisibleRange}
