@@ -178,10 +178,11 @@ const PageTurnLayer: Component<PageTurnLayerProps> = props => {
 
         const gl = canvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true })
         if (!gl) {
-            requestAnimationFrame(() => {
+            const id = requestAnimationFrame(() => {
                 setTurn('settled')
                 props.onSettled(true)
             })
+            onCleanup(() => cancelAnimationFrame(id))
             return
         }
 

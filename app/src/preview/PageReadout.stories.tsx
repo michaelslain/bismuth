@@ -2,7 +2,7 @@
 // Visual + behavioural spec for <PageReadout> — the PDF's `p. N / M` in the ViewBar's readouts
 // slot, which edits in place to go to a page. Mounted inside a real ui/ViewBar so the readout is
 // measured in the bar it ships in, not floating on a blank canvas.
-import { createSignal } from 'solid-js'
+import { createSignal, Show } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import PageReadout from './PageReadout'
@@ -177,5 +177,56 @@ export const SpreadLabel: Story = {
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
         await expect(c.getByText('pp. 2–3 / 48')).toBeInTheDocument()
+    },
+}
+
+/** The book reader's paged text shows this readout only while a page position exists (BookView's
+ *  `<Show when={pagedAt()}>{at => …}`), reading its numbers through that Show. When the position
+ *  goes away with the field open, removing the field blurs it, and the blur must not read the
+ *  vanished position: that read threw "Stale read from <Show>". The readout leaves cleanly, with
+ *  no error and no page change. */
+let setReaderAt: (v: { start: number; total: number } | null) => void = () => {}
+export const ReaderLeavesWhileEditing: Story = {
+    render: () => {
+        gone = []
+        const [at, setAt] = createSignal<{ start: number; total: number } | null>({ start: 4, total: 30 })
+        setReaderAt = setAt
+        return (
+            <div style={{ width: '520px' }}>
+                <ViewBar
+                    identity={<Crumb icon="BookOpen">reader.pdf</Crumb>}
+                    readouts={
+                        <Show when={at()}>
+                            {a => (
+                                <PageReadout
+                                    current={() => a().start}
+                                    count={() => a().total}
+                                    onGo={i => gone.push(i)}
+                                />
+                            )}
+                        </Show>
+                    }
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const errors: string[] = []
+        const onError = (e: ErrorEvent) => errors.push(e.message)
+        window.addEventListener('error', onError)
+        try {
+            await fireEvent.click(await canvas.findByRole('button', { name: /Page 5 of 30/ }))
+            const input = (await canvas.findByLabelText('Go to page (1–30)')) as HTMLInputElement
+            await waitFor(() => expect(document.activeElement).toBe(input))
+            input.value = '9'
+            setReaderAt(null)
+            await waitFor(() => expect(canvasElement.querySelector('[data-testid="page-readout"]')).toBeNull())
+            await new Promise(r => setTimeout(r, 50))
+        } finally {
+            window.removeEventListener('error', onError)
+        }
+        await expect(errors.join(' | ')).toBe('')
+        await expect(gone).toEqual([])
     },
 }

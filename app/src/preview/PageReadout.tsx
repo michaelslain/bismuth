@@ -17,7 +17,7 @@
 // button's own padding plus a 5ch input put the readout ~10px wider and the `p.` glyph ~16px left
 // the moment it was clicked.
 import { pageReadout } from '../bases/bookNav'
-import { createSignal, Show } from 'solid-js'
+import { createSignal, onCleanup, Show } from 'solid-js'
 import PlainButton from '../ui/PlainButton'
 import InlineTextInput from '../ui/InlineTextInput'
 import Label from '../ui/Label'
@@ -50,13 +50,21 @@ function PageReadout(props: PageReadoutProps) {
     // the same tick) keeps focus inside the preview instead.
     let buttonRef: HTMLButtonElement | undefined
     const refocus = () => queueMicrotask(() => buttonRef?.focus())
+    // A reader that goes away mid-edit (the file closes, the reader switches to scroll) disposes
+    // this readout first and removes the focused input after, and that removal blurs it. `current`
+    // and `count` may read a `<Show>` accessor that is gone by then ("Stale read from <Show>"),
+    // and there is no reader left to go to, so that late blur does nothing.
+    let gone = false
+    onCleanup(() => (gone = true))
     const commit = (text: string) => {
+        if (gone) return
         setEditing(false)
         const index = parsePageInput(text, props.count())
         if (index !== null) props.onGo(index)
         refocus()
     }
     const cancel = () => {
+        if (gone) return
         setEditing(false)
         refocus()
     }
