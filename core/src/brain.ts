@@ -13,6 +13,7 @@ import { resolve } from 'node:path'
 import { loadAllNotesCached } from '../../memory/src/noteCache'
 import { buildVaultMap, formatVaultMap } from './vaultMap'
 import type { VaultMap } from './vaultMap'
+import { formatUsedFiles, rankUsedFiles, USED_BUDGET_CHARS, USED_WINDOW_DAYS } from './usedFiles'
 import { buildDenyPaths } from './visibility'
 import type { DenyEntry } from './visibility'
 
@@ -40,6 +41,8 @@ export type BrainDeps = {
     formatMap: (map: VaultMap, budgetChars: number) => string
     denyFor: (vaultDir: string, channel: BrainChannel) => Promise<DenyEntry[]>
     loadNotes: (memoryDir: string) => Promise<MemoryNote[]>
+    /** The vault's most-used files, most used first (core/src/usedFiles.ts); built with the map and cached with it. */
+    usedFiles?: (vaultDir: string, opts: { channel: BrainChannel; deny: DenyEntry[] }) => Promise<string[]>
     formatProfile?: typeof formatProfile
     formatSessionStart?: typeof formatSessionStart
     now?: () => number
@@ -63,7 +66,10 @@ function formatNow(notes: MemoryNote[], maxChars: number): string | null {
     return `# Now (written ${now.frontmatter.updated})\n\n${text}`
 }
 
-type Entry = { map?: VaultMap; builtAt?: number; pending?: Promise<VaultMap | null> }
+// The most-used list builds beside the map and never holds it up: `used` fills in when it lands, and
+// `usedReady` lets a caller wait for it within its own time.
+type Built = { map: VaultMap; used: string[]; usedReady: Promise<void> }
+type Entry = { built?: Built; builtAt?: number; pending?: Promise<Built | null> }
 
 export function createBrainComposer(deps: BrainDeps) {
     const cache = new Map<string, Entry>()
@@ -73,14 +79,14 @@ export function createBrainComposer(deps: BrainDeps) {
     const keyOf = (vaultDir: string, channel: BrainChannel) => `${resolve(vaultDir)}\0${channel}`
     const generation = (vaultDir: string) => generations.get(resolve(vaultDir)) ?? 0
 
-    function mapFor(vaultDir: string, channel: BrainChannel, waitMs: number): Promise<VaultMap | null> {
+    function mapFor(vaultDir: string, channel: BrainChannel, waitMs: number): Promise<Built | null> {
         const key = keyOf(vaultDir, channel)
         let entry = cache.get(key)
-        if (entry?.map && now() - (entry.builtAt ?? 0) > MAP_MAX_AGE_MS) {
-            entry.map = undefined
+        if (entry?.built && now() - (entry.builtAt ?? 0) > MAP_MAX_AGE_MS) {
+            entry.built = undefined
             entry.builtAt = undefined
         }
-        if (entry?.map) return Promise.resolve(entry.map)
+        if (entry?.built) return Promise.resolve(entry.built)
         if (!entry) {
             entry = {}
             cache.set(key, entry)
@@ -90,19 +96,22 @@ export function createBrainComposer(deps: BrainDeps) {
             const live = entry
             live.pending = (async () => {
                 const deny = await deps.denyFor(vaultDir, channel)
+                const used = deps.usedFiles ? deps.usedFiles(vaultDir, { channel, deny }).catch(() => []) : null
                 const map = await deps.buildMap(vaultDir, { deny })
+                const built: Built = { map, used: [], usedReady: Promise.resolve() }
+                if (used) built.usedReady = used.then(u => void (built.used = u))
                 if (generation(vaultDir) === gen && cache.get(key) === live) {
-                    live.map = map
+                    live.built = built
                     live.builtAt = now()
                 }
-                return map
+                return built
             })()
                 .catch(() => null)
                 .finally(() => {
                     if (live.pending) live.pending = undefined
                 })
         }
-        const pending = entry.pending as Promise<VaultMap | null>
+        const pending = entry.pending as Promise<Built | null>
         let timer: ReturnType<typeof setTimeout> | undefined
         const timeout = new Promise<null>(r => {
             timer = setTimeout(() => r(null), waitMs)
@@ -112,7 +121,16 @@ export function createBrainComposer(deps: BrainDeps) {
 
     async function composeBrain(opts: BrainOpts): Promise<string | null> {
         const budget = opts.budgetChars ?? BRAIN_BUDGET_CHARS
-        const map = await mapFor(opts.vaultDir, opts.channel, opts.waitMs ?? DEFAULT_WAIT_MS)
+        const waitMs = opts.waitMs ?? DEFAULT_WAIT_MS
+        const started = now()
+        const built = await mapFor(opts.vaultDir, opts.channel, waitMs)
+        const map = built?.map
+        if (built && built.map.notes > 0) {
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const left = Math.max(0, waitMs - (now() - started))
+            await Promise.race([built.usedReady, new Promise<void>(r => (timer = setTimeout(r, left)))])
+            clearTimeout(timer)
+        }
 
         let notes: MemoryNote[] = []
         if (opts.memoryDir) {
@@ -130,12 +148,15 @@ export function createBrainComposer(deps: BrainDeps) {
         if (nowSection) sections.push(nowSection)
         if (map && map.notes > 0) {
             const header = `# Vault map (${map.notes} notes)\n\n`
+            // The most-used list takes its room out of the map's share, so the brain's total stays put.
+            const used = formatUsedFiles(built?.used ?? [], USED_BUDGET_CHARS)
             // formatMap opens with its own title line; the brain's header already says it.
             const text = deps
-                .formatMap(map, MAP_BUDGET_CHARS - header.length)
+                .formatMap(map, MAP_BUDGET_CHARS - header.length - (used ? used.length + 2 : 0))
                 .replace(/^\s*# [^\n]*\n/, '')
                 .trim()
-            if (text) sections.push(header + text)
+            const body = [text, used].filter(Boolean).join('\n\n')
+            if (body) sections.push(header + body)
         }
         const lead = sections.length ? `${sections.join('\n\n')}\n` : undefined
 
@@ -177,6 +198,12 @@ const shared = createBrainComposer({
     formatMap: formatVaultMap,
     denyFor: (vaultDir, channel) => buildDenyPaths(vaultDir, channel),
     loadNotes: dir => loadAllNotesCached(dir),
+    usedFiles: async (vaultDir, o) => {
+        const { gatherUseEvents } = await import('./usedFilesEvidence')
+        const at = Date.now()
+        const sources = await gatherUseEvents(vaultDir, { ...o, now: at, days: USED_WINDOW_DAYS })
+        return rankUsedFiles(sources, { now: at })
+    },
 })
 
 export const composeBrain: (opts: BrainOpts) => Promise<string | null> = shared.composeBrain

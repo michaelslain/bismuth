@@ -258,3 +258,39 @@ test('no now note, no # Now section', async () => {
     const out = (await composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'chat' }))!
     expect(out).not.toContain('# Now')
 })
+
+test('the most-used list sits under the map and takes its room from the map', async () => {
+    const budgets: number[] = []
+    const { composeBrain } = setup({
+        formatMap: (_m, b) => {
+            budgets.push(b)
+            return 'folders'
+        },
+        usedFiles: async (_v, o) => (o.channel === 'chat' ? ['a.md', 'b/c.pdf'] : []),
+    })
+    const out = await composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'chat' })
+    expect(out).toContain('folders\n\n## most used (last 30 days)\n- a.md\n- b/c.pdf')
+    expect(out!.indexOf('## most used')).toBeLessThan(out!.indexOf('[[a]]'))
+    const plain = setup({ formatMap: (_m, b) => (budgets.push(b), 'folders') })
+    await plain.composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'chat' })
+    const list = '## most used (last 30 days)\n- a.md\n- b/c.pdf'
+    expect(budgets[0]).toBe(budgets[1]! - list.length - 2)
+})
+
+test('a failing or empty most-used build leaves the map as it was', async () => {
+    const { composeBrain } = setup({ usedFiles: async () => Promise.reject(new Error('no git')) })
+    const out = await composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'daemon' })
+    expect(out).toContain('# Vault map')
+    expect(out).not.toContain('## most used')
+})
+
+test('a slow most-used build never holds up the map, and the list shows once it lands', async () => {
+    let land: (u: string[]) => void = () => {}
+    const { composeBrain } = setup({ usedFiles: () => new Promise(r => (land = r)) })
+    const first = await composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'chat', waitMs: 50 })
+    expect(first).toContain('# Vault map')
+    expect(first).not.toContain('## most used')
+    land(['a.md'])
+    const next = await composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'chat', waitMs: 50 })
+    expect(next).toContain('## most used (last 30 days)\n- a.md')
+})

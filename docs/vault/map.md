@@ -169,7 +169,7 @@ Folders sort by note count, then path. The recent list holds up to ten notes edi
 
 If the text is still too long, for example with hundreds of top-level folders, it is cut at a line boundary. Surfaces are never dropped.
 
-`bismuth map` uses a budget of 6,000 characters. The session-start block gives the map 2,200 characters, header included, out of 9,500 for the whole block.
+`bismuth map` uses a budget of 6,000 characters. The session-start block gives the map 2,200 characters, header included, out of 9,500 for the whole block. The block's list of most-used files sits under the map and takes its room out of those 2,200 ([communication](../daemon/communication.md#the-brain-block)), so the map drops detail sooner there than in `bismuth map`.
 
 ### Neighbourhood
 

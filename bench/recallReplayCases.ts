@@ -7,6 +7,7 @@ import { CRON_PREFIX, stripInjectedBlocks } from '../memory/src/transcript'
 import { timeRefs, type TimeRange } from '../memory/src/timeRefs'
 import type { SourceHit } from '../core/src/semanticSources'
 import { sourceSection } from '../core/src/sourcePack'
+import { vaultPathsIn as corePathsIn, WRITE_TOOLS } from '../core/src/toolPaths'
 
 export type ReplayCase = {
     session: string
@@ -28,9 +29,7 @@ export type ReplayCase = {
 
 export type ReplaySession = { id: string; started: string | null; cases: ReplayCase[] }
 
-const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const DOCS_READ = 'mcp__bismuth__bismuth_docs_read'
-const FILE_EXT = /\.(md|pdf|png|jpe?g|gif|webp)$/i
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i
 const PAST = /\b(yesterday|last time|last week|the other day|earlier today|we (talked|discussed|spoke)|you (said|told me|mentioned)|remember (when|what)|previous (chat|session|conversation)|in (our|the) last (chat|session|conversation))\b/i
 
@@ -50,34 +49,9 @@ export function fileKey(rel: string): string | null {
     return null
 }
 
-/** Every vault file a tool input names, vault-relative, kept only when it is in `files`. Paths are
- *  matched as quoted strings, shell-escaped tokens and bare tokens, absolute or vault-relative. */
+/** Every vault file a tool input names, vault-relative, kept only when it is in `files` (core/src/toolPaths.ts). */
 export function vaultPathsIn(input: unknown, vault: string, files: ReadonlySet<string>): string[] {
-    const strings: string[] = []
-    const walk = (v: unknown) => {
-        if (typeof v === 'string') strings.push(v)
-        else if (Array.isArray(v)) v.forEach(walk)
-        else if (v && typeof v === 'object') Object.values(v).forEach(walk)
-    }
-    walk(input)
-    const raw = new Set<string>()
-    for (const text of strings) {
-        raw.add(text)
-        for (const m of text.matchAll(/"([^"]+)"/g)) raw.add(m[1]!)
-        for (const m of text.matchAll(/'([^']+)'/g)) raw.add(m[1]!)
-        for (const m of text.matchAll(/((?:[^\s"'\\]|\\ )+)/g)) raw.add(m[1]!.replace(/\\ /g, ' '))
-    }
-    const out = new Set<string>()
-    const prefix = vault.endsWith('/') ? vault : `${vault}/`
-    for (let p of raw) {
-        p = p.replace(/\\ /g, ' ').trim()
-        if (!FILE_EXT.test(p)) continue
-        if (p.startsWith(prefix)) p = p.slice(prefix.length)
-        if (p.startsWith('./')) p = p.slice(2)
-        if (p.split('/').some(s => s.startsWith('.'))) continue
-        if (files.has(p)) out.add(p)
-    }
-    return [...out]
+    return corePathsIn(input, vault, p => files.has(p))
 }
 
 type Entry = {
