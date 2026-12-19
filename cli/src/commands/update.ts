@@ -9,13 +9,15 @@
 // the app. Anywhere else `status` reports `{available:false, reason:"not-a-source-build"}` and
 // `apply` reports `{phase:"error", message:"self-update unavailable …"}`. A release build's status
 // carries a `release` object (current, latest, page, and `manual` when the copy cannot replace
-// itself). All three are read/trigger-only: `apply` starts in the BACKGROUND and returns
+// itself). `switch` replaces a source build with the newest release (owner only, like the route's
+// `toRelease`). All are read/trigger-only: `apply` starts in the BACKGROUND and returns
 // immediately (poll `bismuth api GET /update/progress` for the phase).
 // API base resolution is `resolveCore` (http.ts, already shared by app.ts/chat.ts/gcal.ts/
 // relay.ts): --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → the run registry → localhost:4321.
 import type { CommandMap } from '../types'
-import { out } from '../args'
+import { fail, out } from '../args'
 import { call, resolveCore } from '../http'
+import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
 
 export const commands: CommandMap = {
     'update status': {
@@ -47,6 +49,28 @@ export const commands: CommandMap = {
                 ),
                 args,
             ),
+    },
+    'update switch': {
+        summary:
+            'Switch a build from source to downloaded releases: installs the newest GitHub release in its place and relaunches, once the clone shows that release holds every commit of this build; owner only; poll `bismuth api GET /update/progress` for the phase',
+        usage: '[--api <url>] [--pretty]',
+        run: async args => {
+            // The route refuses a non-owner channel, but an agent's CLI can carry the owner token
+            // (it reads ~/.bismuth/run), so the hand is checked here as well.
+            if (cliIsAgentHand())
+                fail(
+                    'update switch is owner-only: ask the person to run "Switch to release updates…" from the command palette',
+                )
+            out(
+                await call(
+                    resolveCore(args),
+                    'POST',
+                    '/update/apply',
+                    { toRelease: true },
+                ),
+                args,
+            )
+        },
     },
     'update cancel': {
         summary:

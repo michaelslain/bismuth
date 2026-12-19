@@ -1,5 +1,6 @@
 import { expect } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
 import {
@@ -563,6 +564,61 @@ test("`bismuth update cancel` POSTs /update/cancel and prints the route's JSON",
             phase: 'cancelled',
             message: 'update cancelled',
         })
+    } finally {
+        mockSrv.stop()
+    }
+})
+
+test('`bismuth update switch` POSTs /update/apply with toRelease and prints the route\'s JSON', async () => {
+    const mockSrv = mockUpdateServer({ apply: { phase: 'downloading', message: 'checking for a release…' } })
+    try {
+        const env = { ...process.env }
+        delete env.BISMUTH_AGENT_CHANNEL
+        delete env.BISMUTH_MCP_CHANNEL
+        const proc = Bun.spawn(['bun', 'run', 'cli/src/index.ts', 'update', 'switch', '--api', mockSrv.url], {
+            stdout: 'pipe',
+            stderr: 'pipe',
+            env,
+        })
+        const [outText, , code] = await Promise.all([
+            new Response(proc.stdout).text(),
+            new Response(proc.stderr).text(),
+            proc.exited,
+        ])
+        expect(code).toBe(0)
+        expect(mockSrv.calls).toEqual([{ method: 'POST', path: '/update/apply', body: { toRelease: true } }])
+        expect(JSON.parse(outText)).toEqual({ phase: 'downloading', message: 'checking for a release…' })
+    } finally {
+        mockSrv.stop()
+    }
+})
+
+test('`bismuth update switch` is refused to an agent before any request', async () => {
+    const mockSrv = mockUpdateServer({ apply: { phase: 'downloading' } })
+    try {
+        for (const extra of [{ BISMUTH_AGENT_CHANNEL: 'chat' }, { BISMUTH_MCP_CHANNEL: 'daemon' }]) {
+            // No running core's vault and no BISMUTH_VAULT, so the visibility gate cannot refuse
+            // `update` first with its own message.
+            const env: Record<string, string | undefined> = {
+                ...process.env,
+                ...extra,
+                BISMUTH_RUN_DIR: mkdtempSync(join(tmpdir(), 'bismuth-update-run-')),
+            }
+            delete env.BISMUTH_VAULT
+            const proc = Bun.spawn(['bun', 'run', 'cli/src/index.ts', 'update', 'switch', '--api', mockSrv.url], {
+                stdout: 'pipe',
+                stderr: 'pipe',
+                env,
+            })
+            const [, errText, code] = await Promise.all([
+                new Response(proc.stdout).text(),
+                new Response(proc.stderr).text(),
+                proc.exited,
+            ])
+            expect(code).not.toBe(0)
+            expect(errText).toContain('owner-only')
+        }
+        expect(mockSrv.calls).toEqual([])
     } finally {
         mockSrv.stop()
     }

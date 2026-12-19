@@ -651,3 +651,116 @@ test('cancel from installing on answers with the state unchanged and the run goe
     for (let i = 0; i < 400 && getUpdateProgress().phase === 'installing'; i++) await Bun.sleep(5)
     expect(getUpdateProgress().phase).toBe('error') // the fake tar failed; it was not cancelled
 })
+
+// ---- a source build switching to releases ----
+
+const SOURCE = { repoRoot: '/repo', sha: 'aaaa' }
+
+/** The fake clone: the tag resolves, and `holds` decides whether the built sha is its ancestor.
+ *  `squashed` makes merging the build into the tag a no-op (its content landed as a squash commit);
+ *  `fetchFails` makes the tag fetch exit non-zero. */
+function switchGit(o: { holds?: boolean; missing?: string; tag?: boolean; squashed?: boolean; fetchFails?: boolean } = {}) {
+    const calls: string[][] = []
+    const git: GitRunner = async (_repo, args) => {
+        calls.push(args)
+        if (args[0] === 'fetch') return { code: o.fetchFails ? 128 : 0, stdout: '', stderr: '' }
+        if (args[0] === 'rev-parse' && args[1]?.endsWith('^{tree}')) return { code: 0, stdout: 'tree-tag\n', stderr: '' }
+        if (args[0] === 'rev-parse')
+            return o.tag === false ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: 'bbbb\n', stderr: '' }
+        if (args[0] === 'merge-tree')
+            return { code: 0, stdout: o.squashed ? 'tree-tag\n' : 'tree-other\n', stderr: '' }
+        if (args[0] === 'merge-base') return { code: o.holds === false ? 1 : 0, stdout: '', stderr: '' }
+        if (args[0] === 'rev-list') return { code: 0, stdout: `${o.missing ?? '0'}\n`, stderr: '' }
+        return { code: 0, stdout: '', stderr: '' }
+    }
+    return { git, calls }
+}
+
+async function settle(): Promise<void> {
+    for (let i = 0; i < 400 && ['downloading', 'installing'].includes(getUpdateProgress().phase); i++)
+        await Bun.sleep(10)
+}
+
+test('a source build switches to the newest release once its tag holds the built sha', async () => {
+    const w = releaseWorld()
+    const g = switchGit()
+    await startUpdate({ toRelease: true }, { origin: null, source: SOURCE, git: g.git, release: w.rd })
+    await settle()
+    expect(getUpdateProgress().phase).toBe('ready')
+    expect(w.fetched).toEqual([LATEST, `${GH}a`])
+    expect(g.calls).toContainEqual(['fetch', '--quiet', 'origin', '+refs/tags/v0.2.0:refs/tags/v0.2.0'])
+    expect(g.calls).toContainEqual(['merge-base', '--is-ancestor', 'aaaa', 'v0.2.0'])
+    expect(readdirSync(w.dir).some(n => n.startsWith('Bismuth.AppImage.new-'))).toBe(true)
+})
+
+test('a release that lacks commits of the installed build is refused before any download', async () => {
+    const w = releaseWorld()
+    const p = await startUpdate(
+        { toRelease: true },
+        { origin: null, source: SOURCE, git: switchGit({ holds: false, missing: '3' }).git, release: w.rd },
+    )
+    expect(p).toEqual({
+        phase: 'error',
+        message: 'Bismuth 0.2.0 lacks 3 commits this build has — switch after the next release',
+    })
+    expect(w.fetched).toEqual([LATEST])
+})
+
+test('a build whose content landed as a squash commit switches though its sha is no ancestor', async () => {
+    const w = releaseWorld()
+    const g = switchGit({ holds: false, squashed: true, missing: '3' })
+    await startUpdate({ toRelease: true }, { origin: null, source: SOURCE, git: g.git, release: w.rd })
+    await settle()
+    expect(getUpdateProgress().phase).toBe('ready')
+    expect(g.calls).toContainEqual(['merge-tree', '--write-tree', 'v0.2.0', 'aaaa'])
+})
+
+test('a switch git cannot check is refused, never let through', async () => {
+    const w0 = releaseWorld()
+    const noFetch = await startUpdate(
+        { toRelease: true },
+        { origin: null, source: SOURCE, git: switchGit({ fetchFails: true }).git, release: w0.rd },
+    )
+    expect(noFetch.message).toContain("couldn't check that Bismuth 0.2.0 holds this build")
+    expect(w0.fetched).toEqual([LATEST])
+
+    const w = releaseWorld()
+    const noTag = await startUpdate(
+        { toRelease: true },
+        { origin: null, source: SOURCE, git: switchGit({ tag: false }).git, release: w.rd },
+    )
+    expect(noTag.phase).toBe('error')
+    expect(noTag.message).toContain("couldn't check that Bismuth 0.2.0 holds this build")
+    const noSha = await startUpdate(
+        { toRelease: true },
+        { origin: null, source: { repoRoot: '/repo', sha: '' }, git: switchGit().git, release: w.rd },
+    )
+    expect(noSha.message).toContain("couldn't check")
+    expect(w.fetched).toEqual([LATEST, LATEST])
+})
+
+test('a switch with no release, a release build or no source build stops with its reason', async () => {
+    const w = releaseWorld()
+    const none = await startUpdate(
+        { toRelease: true },
+        {
+            origin: null,
+            source: SOURCE,
+            git: switchGit().git,
+            release: { ...w.rd, fetch: (async () => new Response('', { status: 404 })) as unknown as typeof fetch },
+        },
+    )
+    expect(none).toEqual({ phase: 'error', message: 'no release has been published yet' })
+    expect(await startUpdate({ toRelease: true }, { origin: REL, release: w.rd })).toEqual({
+        phase: 'error',
+        message: 'this copy already updates from releases',
+    })
+    expect(await startUpdate({ toRelease: true }, { origin: null, source: null, release: w.rd })).toEqual({
+        phase: 'error',
+        message: 'self-update unavailable (not a bundled source build)',
+    })
+    expect(await startUpdate({ toRelease: true }, { origin: null, source: SOURCE, release: { ...w.rd, env: {} } })).toEqual({
+        phase: 'error',
+        message: "this copy can't update itself",
+    })
+})

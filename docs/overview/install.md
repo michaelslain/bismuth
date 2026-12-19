@@ -44,7 +44,7 @@ For the deb, run `sudo apt install ./Bismuth_<v>_linux_x64.deb`, which also inst
 
 ### Updates
 
-A downloaded copy checks GitHub Releases for a newer version and offers it in a banner. Each update is checked against Bismuth's own signing key before it is installed, and an update that fails the check is discarded. A copy that cannot replace itself, such as a deb or a copy running from a dmg, offers a **download** button for the release page instead. [Self-update](self-update.md) covers the banner. A build from source keeps updating through git, as the same page describes.
+A downloaded copy checks GitHub Releases for a newer version and offers it in a banner. Each update is checked against Bismuth's own signing key before it is installed, and an update that fails the check is discarded. A copy that cannot replace itself, such as a deb or a copy running from a dmg, offers a **download** button for the release page instead. [Self-update](self-update.md) covers the banner. A build from source keeps updating through git, as the same page describes. To move a build from source onto releases, keeping your vault and settings, run **Switch to release updates…** from the command palette ([switch to releases](self-update.md#switch-a-build-from-source-to-releases)).
 
 ## Build the app from source
 

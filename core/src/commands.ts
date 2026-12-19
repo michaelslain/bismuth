@@ -138,6 +138,7 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     },
     { id: 'update-app', label: 'Update Bismuth…', icon: 'RefreshCw' },
     { id: 'cancel-update', label: 'Cancel Bismuth update', icon: 'X' },
+    { id: 'switch-to-release', label: 'Switch to release updates…', icon: 'Download' },
     {
         id: 'gcal-connect',
         label: 'Connect Google Calendar…',
@@ -192,6 +193,7 @@ export const UI_CONTROL_BLOCKLIST: string[] = [
     'new-window',
     'open-folder',
     'update-app',
+    'switch-to-release',
     'daemon-update',
     'new-chat',
     'quick-ask',

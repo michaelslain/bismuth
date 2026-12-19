@@ -170,6 +170,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `free-agent-setup` | Set up free agent… | `Download` | yes |
 | `update-app` | Update Bismuth… | `RefreshCw` |  |
 | `cancel-update` | Cancel Bismuth update | `X` |  |
+| `switch-to-release` | Switch to release updates… | `Download` |  |
 
 ### Google Calendar
 
@@ -203,7 +204,7 @@ Notes on individual commands:
 - Pane commands run the same logic as the matching [keybindings](keybindings.md).
 - Layout commands. `move-sidebar-side`, `move-tab-rail-side` and `toggle-status-bar` flip the `layout` keys and write `.settings`; `toggle-sidebar` and `toggle-tab-rail` show or pin the panels. See [shell layout](layout.md).
   The panel edge lines run the same toggles: drag one to resize, click it to toggle.
-- `daemon-update` and `update-app`. They run the daemon and app updates by hand, for when the update banner was dismissed or missed. While an app update runs, `update-app` brings its progress toast back instead of starting another, and `cancel-update` cancels it like the banner's **cancel**.
+- `daemon-update` and `update-app`. They run the daemon and app updates by hand, for when the update banner was dismissed or missed. While an app update runs, `update-app` brings its progress toast back instead of starting another, and `cancel-update` cancels it like the banner's **cancel**. `switch-to-release` turns a build from source into a copy that updates from GitHub Releases ([self-update](../overview/self-update.md#switch-a-build-from-source-to-releases)).
 - `free-agent-setup`. It downloads opencode and defaults chats to a rotating free model, with no account. The intro's free-agent option runs the same setup.
 - `zoom-in`, `zoom-out`, `zoom-reset`. They zoom the whole window like a browser's page zoom. The level is a per-machine preference, not a `.settings` value.
 - Several commands share an icon. That is allowed; only ids are unique.
@@ -213,7 +214,7 @@ Notes on individual commands:
 `bismuth app run <id>` (and the matching MCP tool) runs a command in an open window. `bismuth app commands` lists the ids it accepts. [App control](../mcp/app-control.md) covers the routes and tools.
 
 - Dialog commands stay runnable. An agent can open the Google Calendar connect dialog to show you how. The reply says `interactive: true` with a note that a person needs to finish it, instead of implying the task is done.
-- Some commands are refused. `new-window`, `open-folder`, `update-app`, `daemon-update`, `new-chat` and `quick-ask` return `command "<id>" is not allowed via app control`.
+- Some commands are refused. `new-window`, `open-folder`, `update-app`, `switch-to-release`, `daemon-update`, `new-chat` and `quick-ask` return `command "<id>" is not allowed via app control`.
   They are heavyweight, or open a live agent session or a quick ask, and an unattended caller should not trigger them blindly. Everything else in the catalog is allowed.
 
 ## How it works

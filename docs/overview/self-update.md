@@ -92,6 +92,29 @@ Click **reset** to continue. The update saves the clone's current HEAD as a bran
 
 Nothing resets without the click. Automatic updating stops at the same toast and does not retry for the rest of the session. An agent cannot send the reset; only the app's owner can.
 
+## Switch a build from source to releases
+
+A build from source can turn into a downloaded copy, so it updates from GitHub Releases from then on instead of pulling and rebuilding the clone. Run **Switch to release updates…** from the command palette, or `bismuth update switch` in a terminal. The app downloads the newest release, checks it like any release update, and relaunches into it:
+
+```text
+Switching Bismuth to release updates…           Downloading… 42%  [ cancel ]
+```
+
+Your vault, its `.settings` and the machine folder `~/.bismuth` stay as they are, because the release is the same app in the same place. The clone stays too; nothing updates it any more, and you can delete it or keep developing in it. On macOS the release is signed differently from your own build, so macOS asks again for Files and Folders access the first time the release needs it.
+
+The switch runs only when the release already holds everything your build has, so it never moves you back. It fetches the release's `v<version>` tag into the clone and checks that the commit your build came from is part of it, or that its changes are, as with a branch that landed as one squashed commit. When it is not, the switch stops and nothing changes:
+
+| Message | Meaning | Fix |
+|---|---|---|
+| `Bismuth <version> lacks <n> commits this build has — switch after the next release` | Your build is newer than the newest release | Wait for the next release, then run the switch again |
+| `couldn't check that Bismuth <version> holds this build — the clone at <path> must be readable and reach origin` | The clone is missing or unreadable, git is offline, or the tag does not exist | Restore the clone or go online, then retry |
+| `no release has been published yet` | GitHub has no published release | Wait for one |
+| `Bismuth <version> has no download for this machine` | The newest release has no file for your OS and CPU | Keep updating from source |
+| `this copy already updates from releases` | The copy is already a downloaded copy | None |
+| `self-update unavailable (not a bundled source build)` | A dev run, or a build without origin information | Install with `bun run build:app` first |
+
+The switch is the owner's: an agent cannot start it, from the palette's app control, through the CLI or through the route. Cancel it like any update while it downloads.
+
 ## Why does the banner not appear?
 
 The banner appears only when an update is available. These states hide it, and the palette command reports them in a toast:
@@ -235,6 +258,10 @@ A release build skips these git steps: `releaseStatus()` returns `behind: 0`, `a
 | macOS | `/usr/bin/tar` unpacks into the temp folder; the result must be one `Bismuth.app` whose `build-origin.json` names the announced version and which passes `codesign --verify --deep --strict`. The same relauncher as a source build swaps it (below), with the temp folder as its cleanup directory. |
 | Linux | The file is copied beside the running AppImage as `<appimage>.new-<pid>` and made executable; `linuxHelperScript()` waits up to 120 seconds for `BISMUTH_APP_PID`, copies the old file to `<appimage>.old-<pid>`, moves the new one over it and starts it with the old AppImage's `APPDIR`, `APPIMAGE` and mount-path variables removed. A new process that dies within 5 seconds is replaced by the old file, which is started instead. |
 | Windows | The file becomes `Bismuth_setup.exe` in the temp folder; `windowsHelperScript()` is a hidden PowerShell script that waits up to 120 seconds for the app and core pids, then runs the setup with `/P /R /UPDATE` (passive, relaunch, update mode; the NSIS bundle installs per user), opens the old app again when the setup fails, and deletes the temp folder. `windowsHelperLaunch()` starts it through PowerShell's `Start-Process` so it outlives core, and `ready` is reported once the script has written its `started` file; no file within 30 seconds is the error `the installer could not be started`, with the app still open. |
+
+### Switch to releases
+
+`POST /update/apply` with `{toRelease: true}` from the owner channel calls `startUpdate({ toRelease: true })`, which hands a source origin to `startSwitchToRelease()` in `core/src/selfUpdate.ts`; a release origin ends in the error `this copy already updates from releases`. The switch treats the build as release version `0.0.0`, so `checkRelease()` (fresh, uncached) offers any published release. Before downloading, `releaseHolds()` runs these git commands in the clone at `repoRoot`, in order: `git fetch --quiet origin +refs/tags/v<version>:refs/tags/v<version>` (30 seconds; `+` replaces a local tag of that name, and a failed fetch refuses), `git rev-parse --verify --quiet v<version>^{commit}`, and `git merge-base --is-ancestor <builtSha> v<version>`. Exit 0 lets the switch go on. On exit 1, `git merge-tree --write-tree v<version> <builtSha>` lets it go on when the merge is clean and its tree is the tag's own `git rev-parse v<version>^{tree}`, which is how a squash-merged branch's build passes; a merge-tree exit other than 0 or 1 (a git older than 2.38, or unrelated histories) is the can't-check error; otherwise it counts `git rev-list --count v<version>..<builtSha>` for the message; any other failure, or a build with no `sha`, is the can't-check error. It then runs `runReleaseInstall()` with the same download, verify and swap as a release update, so the macOS relauncher replaces the source-built app at `BISMUTH_APP_PATH` with the release. The palette command `switch-to-release` starts the shared run in `app/src/updateRun.ts` with `toRelease`, whose first phase is `downloading`; it sits in `UI_CONTROL_BLOCKLIST` beside `update-app`, and `bismuth update switch` refuses an agent's hand (`cliIsAgentHand()`) before it sends anything, since an agent's CLI can carry the owner token.
 
 ### Cancel
 

@@ -58,6 +58,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         openFreeAgentSetup: () => {},
         updateApp: () => {},
         cancelAppUpdate: () => {},
+        switchToRelease: () => {},
         openEditDictionary: () => {},
         openSaveWebPage: () => {},
         archiveTasks: () => {},

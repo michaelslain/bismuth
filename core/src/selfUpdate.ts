@@ -15,6 +15,10 @@
 //     "reset to upstream" re-runs the pipeline with resetToUpstream, which saves HEAD on a
 //     backup/pre-update-<stamp> branch and resets to origin/main before installing.
 //
+// A source build can also SWITCH to releases (startUpdate({ toRelease })): the newest published
+// release is installed in its place, once the clone shows that release holds every commit of the
+// installed build, and the app updates from GitHub Releases after that.
+//
 // A RELEASE build (build-origin.json `kind: "release"`, installed from GitHub Releases) has no clone
 // to pull: getUpdateStatus / startUpdate / cancelUpdate dispatch to core/src/releaseUpdate.ts, which
 // downloads the newest release, verifies its minisign signature and swaps the app. One state and one
@@ -93,6 +97,9 @@ export interface UpdateOptions {
     /** Diverged clone: save HEAD on a backup branch and `git reset --hard origin/main` instead of
      *  stopping. Only the owner's explicit action passes it. */
     resetToUpstream?: boolean
+    /** A source build: install the newest published release in its place, so the app updates from
+     *  GitHub Releases from then on. Only the owner's explicit action passes it. */
+    toRelease?: boolean
 }
 
 /** `backup/pre-update-20261013T184405Z`: sorts by time and never collides within a second. */
@@ -376,7 +383,14 @@ const CANCELLED = 'update cancelled'
  */
 export async function startUpdate(
     opts: UpdateOptions = {},
-    deps: { release?: ReleaseDeps; origin?: ReleaseOrigin | null; spawnRelauncher?: RelauncherFn } = {},
+    deps: {
+        release?: ReleaseDeps
+        origin?: ReleaseOrigin | null
+        spawnRelauncher?: RelauncherFn
+        /** A source build's origin (tests); read from build-origin.json otherwise. */
+        source?: BuildOrigin | null
+        git?: GitRunner
+    } = {},
 ): Promise<UpdateProgress> {
     if (
         state.phase === 'pulling' ||
@@ -390,6 +404,13 @@ export async function startUpdate(
     // await gap, so two callers could otherwise both pass it).
     state = { phase: 'pulling', message: 'checking for update…' }
     const releaseOrigin = deps.origin !== undefined ? deps.origin : readReleaseOrigin()
+    if (opts.toRelease) {
+        if (releaseOrigin) {
+            state = { phase: 'error', message: 'this copy already updates from releases' }
+            return state
+        }
+        return startSwitchToRelease(deps)
+    }
     if (releaseOrigin) return startReleaseUpdate(releaseOrigin, deps)
     const origin = readBuildOrigin()
     const appPath = process.env.BISMUTH_APP_PATH
@@ -476,6 +497,105 @@ async function startReleaseUpdate(
         if (active?.abort === abort) active = null
     })
     return state
+}
+
+/** The version a source build is treated as when it switches: older than every release, so the
+ *  newest published one always counts as available. */
+const SOURCE_VERSION = '0.0.0'
+
+/**
+ * A source build's switch to releases: the newest published release is downloaded, verified and
+ * swapped in exactly as a release build's update is, and from then on the app updates from GitHub
+ * Releases. The vault, `.settings` and `~/.bismuth` stay where they are, and the app id is the same,
+ * so nothing moves. The check before anything is fetched: the release must hold every commit the
+ * installed build has (its tag `v<version>` contains the built sha), so a switch never takes the
+ * person back to older code that may not read what the newer build wrote.
+ */
+async function startSwitchToRelease(deps: {
+    release?: ReleaseDeps
+    spawnRelauncher?: RelauncherFn
+    source?: BuildOrigin | null
+    git?: GitRunner
+}): Promise<UpdateProgress> {
+    const source = deps.source !== undefined ? deps.source : readBuildOrigin()
+    const fail = (message: string): UpdateProgress => {
+        active = null
+        state = { phase: 'error', message }
+        return state
+    }
+    if (!source?.repoRoot) return fail('self-update unavailable (not a bundled source build)')
+    const rd: ReleaseDeps = { relaunchMac: deps.spawnRelauncher ?? spawnRelauncher, ...deps.release }
+    if (manualReason(rd)) return fail(CANT_UPDATE)
+    state = { phase: 'downloading', message: 'checking for a release…' }
+    const abort = new AbortController()
+    const checking = (async () => {
+        const got = await checkRelease({ kind: 'release', version: SOURCE_VERSION, sha: '' }, rd, true)
+        if (got.status.reason === 'offline' || !got.entry || !got.status.release?.latest) return { got }
+        return { got, holds: await releaseHolds(deps.git ?? realGit, source, got.status.release.latest) }
+    })()
+    active = { abort, settled: checking }
+    const { got, holds } = await checking
+    if (abort.signal.aborted) {
+        active = null
+        state = { phase: 'cancelled', message: CANCELLED }
+        return state
+    }
+    if (got.status.reason === 'offline') return fail("couldn't reach GitHub to check for updates")
+    const latest = got.status.release?.latest
+    if (!latest) return fail('no release has been published yet')
+    if (!got.entry) return fail(`Bismuth ${latest} has no download for this machine`)
+    if (holds && !holds.ok) return fail(holds.message)
+    state = { phase: 'downloading', message: 'downloading update…' }
+    const run = runReleaseInstall(
+        { version: latest, entry: got.entry, signal: abort.signal, report: p => (state = p) },
+        rd,
+    )
+    active = { abort, settled: run }
+    void run.finally(() => {
+        if (active?.abort === abort) active = null
+    })
+    return state
+}
+
+/** Whether release `version` holds every commit of the installed source build, read from the clone:
+ *  fetch the tag `v<version>`, then ask whether the built sha is its ancestor. Anything git cannot
+ *  answer is a refusal that says so, never a pass. */
+async function releaseHolds(
+    git: GitRunner,
+    source: BuildOrigin,
+    version: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+    const cantCheck = {
+        ok: false as const,
+        message: `couldn't check that Bismuth ${version} holds this build — the clone at ${source.repoRoot} must be readable and reach origin`,
+    }
+    if (!source.sha) return cantCheck
+    const tag = `v${version}`
+    // `+` overwrites a local tag of the same name, so the check reads origin's tag, never a stale
+    // or hand-made one; a fetch that fails is a refusal, not a fall-back to whatever tag is local.
+    const fetched = await git(source.repoRoot, ['fetch', '--quiet', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], 30_000)
+    if (fetched.code !== 0) return cantCheck
+    const commit = await git(source.repoRoot, ['rev-parse', '--verify', '--quiet', `${tag}^{commit}`])
+    if (commit.code !== 0) return cantCheck
+    const ancestor = await git(source.repoRoot, ['merge-base', '--is-ancestor', source.sha, tag])
+    if (ancestor.code === 0) return { ok: true }
+    if (ancestor.code !== 1) return cantCheck
+    // Not an ancestor, but branches land as squash commits: the release still holds the build when
+    // merging the build into the tag changes nothing (a clean merge whose tree is the tag's own).
+    const merged = await git(source.repoRoot, ['merge-tree', '--write-tree', tag, source.sha])
+    const tagTree = await git(source.repoRoot, ['rev-parse', `${tag}^{tree}`])
+    const mergedTree = merged.stdout.split('\n')[0]?.trim()
+    if (merged.code === 0 && tagTree.code === 0 && mergedTree && mergedTree === tagTree.stdout.trim())
+        return { ok: true }
+    // 0 and 1 (a conflict) are answers; anything else is a git without `--write-tree` (before 2.38)
+    // or unrelated histories, which says nothing about what the release holds.
+    if (merged.code !== 0 && merged.code !== 1) return cantCheck
+    const missing = await countRange(git, source.repoRoot, `${tag}..${source.sha}`)
+    if (missing === null) return cantCheck
+    return {
+        ok: false,
+        message: `Bismuth ${version} lacks ${missing} ${missing === 1 ? 'commit' : 'commits'} this build has — switch after the next release`,
+    }
 }
 
 /**

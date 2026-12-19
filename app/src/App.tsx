@@ -1356,6 +1356,15 @@ export default function App() {
         )
         void applyUpdateAndRelaunch({ toastId: id })
     }
+    // "Switch to release updates…" — a build from source installs the newest GitHub release in its
+    // place and updates from releases after that. The backend checks first (a release exists for this
+    // machine, and it holds every commit of this build) and answers a refusal as the failure toast;
+    // otherwise the shared run's toast reports the download and the relaunch.
+    const switchToRelease = () => {
+        if (updateRun()) return showUpdateToast()
+        const id = pushToast('Switching Bismuth to release updates…', undefined, 0)
+        void applyUpdateAndRelaunch({ toastId: id, toRelease: true })
+    }
     // "Cancel Bismuth update" — the same cancel as the banner's and the progress toast's.
     const cancelAppUpdate = () => {
         if (!updateRun()) pushToast('No Bismuth update is running')
@@ -1620,6 +1629,7 @@ export default function App() {
                 openFreeAgentSetup,
                 updateApp,
                 cancelAppUpdate,
+                switchToRelease,
                 openEditDictionary,
                 openSaveWebPage,
                 archiveTasks,

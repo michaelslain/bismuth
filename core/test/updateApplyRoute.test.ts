@@ -1,5 +1,5 @@
 // POST /update/apply: a plain apply stays open to every caller, `{ reset: true }` (which moves the
-// clone's branch) is owner-only.
+// clone's branch) and `{ toRelease: true }` (which replaces a source build with a release) are owner-only.
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
@@ -50,6 +50,25 @@ test('reset to upstream is owner-only; a plain apply is not gated', async () => 
         const plain = await post({}, {})
         expect(plain.status).toBe(200)
         expect((await plain.json()).message).toContain('self-update unavailable')
+    } finally {
+        server.stop(true)
+    }
+})
+
+test('switching to releases is owner-only', async () => {
+    const server = createServer({ vault: makeVault({ 'a.md': '# a\n' }), port: 0 })
+    const url = `http://localhost:${server.port}/update/apply`
+    const body = JSON.stringify({ toRelease: true })
+    try {
+        expect((await agentFetch(url, { method: 'POST', body })).status).toBe(403)
+        expect((await agentFetch(url, { method: 'POST', body }, 'daemon')).status).toBe(403)
+        // not a source build here, so the owner gets the "unavailable" error phase
+        const owner = await ownerFetch(url, { method: 'POST', body })
+        expect(owner.status).toBe(200)
+        expect(await owner.json()).toEqual({
+            phase: 'error',
+            message: 'self-update unavailable (not a bundled source build)',
+        })
     } finally {
         server.stop(true)
     }

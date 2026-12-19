@@ -61,7 +61,7 @@ These commands call a running core server (the app, or `bismuth serve`) and fail
 | `gcal status`, `gcal connect`, `gcal sync`, `gcal disconnect` | The OAuth and sync lifecycle lives in the server. `gcal targets` and `gcal health` are headless. |
 | `relay list` | The relay registry is in-memory in the server process. |
 | `render pdf` | Only in a chat's sandboxed shell, where Chrome cannot start: the app renders the page. Anywhere else it renders on its own. |
-| `update status`, `update apply`, `update cancel` | Self-update runs in the server. |
+| `update status`, `update apply`, `update cancel`, `update switch` | Self-update runs in the server. |
 
 The server address resolves in this order:
 
@@ -912,6 +912,7 @@ Checks for and applies a self-update. A build from source pulls `origin/main` an
 |---|---|---|---|
 | `update status` | `[--api <url>]` | Reports whether this build is behind `origin/main`, or for a downloaded copy whether a newer release exists (in a `release` object). Always asks fresh. | yes |
 | `update apply` | `[--api <url>]` | Updates and relaunches in the background, then returns immediately. Poll `bismuth api GET /update/progress` for progress. | yes |
+| `update switch` | `[--api <url>]` | Turns a build from source into a downloaded copy that updates from GitHub Releases, once the newest release holds this build's commit, then relaunches into it in the background. Owner only. | yes |
 | `update cancel` | `[--api <url>]` | Cancels a running update and prints the progress once it has stopped: phase `cancelled`, or `installing` or `ready` when it was too late. | yes |
 
 An agent is refused `update` in a restricted vault. The flow is described in [self-update](../overview/self-update.md).

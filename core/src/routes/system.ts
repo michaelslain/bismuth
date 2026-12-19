@@ -109,15 +109,17 @@ export default function systemRoutes(
             return ok(await getUpdateStatus({ fresh }))
         },
 
-        // `{ reset: true }` moves the clone's branch (its old HEAD kept on a backup branch), so
-        // only the owner may send it; a plain apply stays open as before.
+        // `{ reset: true }` moves the clone's branch (its old HEAD kept on a backup branch), and
+        // `{ toRelease: true }` replaces a source build with the newest release, so only the owner
+        // may send either; a plain apply stays open as before.
         'POST /update/apply': async req => {
             const body = await req.json().catch(() => ({}))
-            const reset =
-                !!body && typeof body === 'object' && body.reset === true
-            if (reset && requestChannel(req) !== 'owner')
+            const obj = !!body && typeof body === 'object'
+            const reset = obj && body.reset === true
+            const toRelease = obj && body.toRelease === true
+            if ((reset || toRelease) && requestChannel(req) !== 'owner')
                 return error('forbidden', 403)
-            return ok(await startUpdate({ resetToUpstream: reset }))
+            return ok(await startUpdate({ resetToUpstream: reset, toRelease }))
         },
 
         'GET /update/progress': async (_, __) => {

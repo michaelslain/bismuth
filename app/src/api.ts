@@ -1079,8 +1079,12 @@ export const api = {
     updateStatus: (opts: { fresh?: boolean } = {}) =>
         getJson<UpdateStatus>(opts.fresh ? '/update/status?fresh=1' : '/update/status'),
     // `reset` (a diverged clone only): save HEAD on a backup branch and reset to origin/main first.
-    applyUpdate: (opts: { reset?: boolean } = {}) =>
-        postJson<UpdateProgress>('/update/apply', opts.reset ? { reset: true } : {}),
+    // `toRelease` (a source build only): install the newest release in its place.
+    applyUpdate: (opts: { reset?: boolean; toRelease?: boolean } = {}) =>
+        postJson<UpdateProgress>('/update/apply', {
+            ...(opts.reset ? { reset: true } : {}),
+            ...(opts.toRelease ? { toRelease: true } : {}),
+        }),
     updateProgress: () => getJson<UpdateProgress>('/update/progress'),
     cancelUpdate: () => postJson<UpdateProgress>('/update/cancel', {}),
     // One-click free agent: opencode download state + start (idempotent server-side).

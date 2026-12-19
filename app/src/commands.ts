@@ -103,6 +103,7 @@ export interface CommandHandlers {
     updateApp: () => void | Promise<void>
     // Cancel the running app update (the banner's and the progress toast's `cancel`).
     cancelAppUpdate: () => void
+    switchToRelease: () => void
     // Open the modal to view/remove the user's custom spellcheck dictionary words.
     openEditDictionary: () => void
     // Permanently remove completed/cancelled tasks — from the active note, or all notes.
@@ -218,6 +219,7 @@ export function bindCommands(
         'free-agent-setup': h.openFreeAgentSetup,
         'update-app': h.updateApp,
         'cancel-update': h.cancelAppUpdate,
+        'switch-to-release': h.switchToRelease,
         'edit-dictionary': h.openEditDictionary,
         'save-web-page': h.openSaveWebPage,
         'gcal-connect': h.gcalConnect,

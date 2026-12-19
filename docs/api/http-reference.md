@@ -721,7 +721,7 @@ These routes act on the machine rather than the vault. They never invalidate vau
 | `GET /feedback/errors` | | `{errors: [{ts, kind, message, stack?, source?, where?, build?}]}` | owner only; this machine's newest saved errors, newest first, without their vault, clipped to what a report may attach |
 | `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault and this build. An invalid body is `400` |
 | `GET /update/status` | `?fresh=1` skips a downloaded copy's 30-minute release cache | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?, release?}` | open; none |
-| `POST /update/apply` | `{reset?: true}` | The initial `UpdateProgress`. | open; starts an update. `reset` is owner only |
+| `POST /update/apply` | `{reset?: true, toRelease?: true}` | The initial `UpdateProgress`. | open; starts an update. `reset` and `toRelease` are owner only |
 | `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?, percent?}` | open; none |
 | `POST /update/cancel` | none | The `UpdateProgress` once the run has stopped. | open; stops a running update |
 
@@ -738,6 +738,7 @@ It reports `available: false` with a `reason` when this is not a source build (`
 `POST /update/apply` starts the update in the background and returns at once; poll `GET /update/progress`, whose `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`. A source build pulls and rebuilds; a downloaded copy downloads, verifies and installs the release, and `percent` is a whole 0 to 100 while it downloads with a known size.
 It answers with an error phase for a dev run, a dirty working tree or a copy that cannot update itself (`this copy can't update itself`), and `idle` when already up to date.
 When the clone and `origin/main` have diverged, the run ends in an error phase carrying `diverged: {ahead, behind}`; `POST /update/apply` with `{reset: true}` then saves the clone's HEAD on a `backup/pre-update-<stamp>` branch, resets to `origin/main` and rebuilds, and `backupBranch` names that branch in later progress. `reset` from any caller but the owner is `403`.
+`POST /update/apply` with `{toRelease: true}` turns a build from source into a downloaded copy: it checks that the newest release's tag holds the build's commit, then downloads, verifies and installs that release like a release update. A copy that is already a release build, or a build newer than the release, ends in an error phase; `toRelease` from any caller but the owner is `403`.
 `POST /update/cancel` kills a running install, build or download, lets a git step finish, and answers once the run has stopped, with phase `cancelled`; `progress` reports `cancelling: true` meanwhile. With nothing running, or once the phase is `installing` or `ready`, it answers with the current state unchanged.
 See [self-update](../overview/self-update.md).
 

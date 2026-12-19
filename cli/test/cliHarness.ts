@@ -155,15 +155,17 @@ export function mockUpdateServer(
     replies: { status?: unknown; apply?: unknown; cancel?: unknown } = {},
 ): {
     url: string
-    calls: { method: string; path: string }[]
+    /** `body` only when the request carried one. */
+    calls: { method: string; path: string; body?: unknown }[]
     stop: () => void
 } {
-    const calls: { method: string; path: string }[] = []
+    const calls: { method: string; path: string; body?: unknown }[] = []
     const server = Bun.serve({
         port: 0,
-        fetch: req => {
+        fetch: async req => {
             const { pathname } = new URL(req.url)
-            calls.push({ method: req.method, path: pathname })
+            const text = await req.text()
+            calls.push({ method: req.method, path: pathname, ...(text ? { body: JSON.parse(text) } : {}) })
             if (req.method === 'GET' && pathname === '/update/status') {
                 return new Response(
                     JSON.stringify(

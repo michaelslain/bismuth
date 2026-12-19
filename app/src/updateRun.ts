@@ -20,7 +20,7 @@ export type UpdateRunView = {
 }
 
 export type UpdateRunDeps = {
-    apply: (opts: { reset?: boolean }) => Promise<UpdateProgress>
+    apply: (opts: { reset?: boolean; toRelease?: boolean }) => Promise<UpdateProgress>
     progress: () => Promise<UpdateProgress>
     cancel: () => Promise<UpdateProgress>
     /** Quit the app so the detached relauncher swaps the bundle and reopens it. */
@@ -37,6 +37,8 @@ export type UpdateRunDeps = {
 export type StartOptions = {
     /** Diverged clone: back up HEAD and reset to origin/main (the failure toast's `reset`). */
     reset?: boolean
+    /** A source build: install the newest release in its place (the switch-to-release command). */
+    toRelease?: boolean
     /** A background start (auto-update): no toast for an ordinary failure or for "up to date". */
     quiet?: boolean
     /** A toast the caller already shows (the command's "Checking…"): it becomes the progress toast. */
@@ -173,12 +175,17 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
             return current
         }
         return begin(async () => {
-            const first: UpdateProgress = { phase: deps.firstPhase?.() ?? 'pulling' }
+            const first: UpdateProgress = {
+                phase: opts.toRelease ? 'downloading' : (deps.firstPhase?.() ?? 'pulling'),
+            }
             // A release run keeps the caller's own words ("Updating Bismuth to 0.2.0…") until apply answers.
             if (first.phase === 'downloading' && opts.toastId !== undefined)
                 setRun({ phase: first.phase, progress: first, cancelling })
             else show(first)
-            const started = await deps.apply({ reset: opts.reset })
+            const started = await deps.apply({
+                reset: opts.reset,
+                ...(opts.toRelease ? { toRelease: true } : {}),
+            })
             if (started.phase === 'error')
                 return { result: 'error', message: started.message }
             show(started)
