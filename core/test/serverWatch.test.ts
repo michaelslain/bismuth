@@ -756,7 +756,7 @@ test('a note mv-d into the vault during boot (old birthtime, fresh ctime) is not
     }
 }, WATCH_TEST_TIMEOUT_MS)
 
-test('with an SSE client connected, a structural edit rebuilds the graph once for the view warm-up', async () => {
+test('with an SSE client connected, a structural edit rebuilds the graph once, plus once when its settle lands', async () => {
     const { vault, memory } = await makeSampleVault()
     await initializeSettings(vault)
     const build = spyOn(engine, 'buildGraph')
@@ -777,12 +777,14 @@ test('with an SSE client connected, a structural edit rebuilds the graph once fo
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: 'Warm.md', kind: 'file' }),
         })
+        // The new note is served at once with a rough layout; the rebuild after its pinned settle is
+        // the second build. The view warm-up adds none.
         await until(
             async () => build.mock.calls.length,
-            n => n === baseline + 1,
+            n => n === baseline + 2,
         )
         await new Promise(r => setTimeout(r, 100))
-        expect(build.mock.calls.length).toBe(baseline + 1)
+        expect(build.mock.calls.length).toBe(baseline + 2)
     } finally {
         await events.close()
         build.mockRestore()

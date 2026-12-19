@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect } from 'bun:test'
-import { attachLayout, layoutBuildCounts } from '../src/layout-cache'
+import {
+    attachLayout,
+    layoutBuildCounts,
+    renameLayoutIds,
+} from '../src/layout-cache'
 import { roughLayoutFrom } from '../src/layoutDiff'
 import type { GraphData } from '../src/graph'
 import { useSpawnBudget } from './spawnBudget'
@@ -81,12 +85,53 @@ test('a graph read while the settle runs is shown rough and starts no second set
     expect(placed(edited)).toBe(true)
     await Promise.all([a.first, b.first])
     expect(layoutBuildCounts(vault)).toEqual({ full: 1, pinned: 0, reused: 0 })
-    // Rebuilt after the settle, the edited graph is a pinned diff against the fresh seed.
+    // Rebuilt after the settle, the edited graph is a pinned diff against the fresh seed: shown rough
+    // at once, then settled behind it.
+    const c = settled()
     const out = await attachLayout(withAdded(chain(60), 'x'), vault, {
-        onSettled: b.cb,
+        onSettled: c.cb,
     })
-    expect(out.layoutPending).toBeUndefined()
+    expect(out.layoutPending).toBe(true)
+    await c.first
     expect(layoutBuildCounts(vault)).toEqual({ full: 1, pinned: 1, reused: 0 })
+    const final = await attachLayout(withAdded(chain(60), 'x'), vault, {
+        onSettled: c.cb,
+    })
+    expect(final.layoutPending).toBeUndefined()
+})
+
+test('a new note is placed at once among its links and settles behind it', async () => {
+    const vault = `vault-${randomUUID()}`
+    await attachLayout(chain(60), vault)
+    const s = settled()
+    const rough = await attachLayout(withAdded(chain(60), 'x'), vault, {
+        onSettled: s.cb,
+    })
+    expect(rough.layoutPending).toBe(true)
+    expect(placed(rough)).toBe(true)
+    // Its only link is n7, so the rough place is n7's own.
+    const at = (g: GraphData, id: string) =>
+        g.nodes.find(n => n.id === id)!.position2d
+    expect(at(rough, 'x')).toEqual(at(rough, 'n7'))
+    await s.first
+    expect(s.calls()).toBe(1)
+    const after = await attachLayout(withAdded(chain(60), 'x'), vault, {
+        onSettled: s.cb,
+    })
+    expect(after.layoutPending).toBeUndefined()
+    expect(layoutBuildCounts(vault)).toEqual({ full: 1, pinned: 1, reused: 0 })
+    // Every old node kept its place: only the new one moved.
+    for (const n of rough.nodes)
+        if (n.id !== 'x') expect(at(after, n.id)).toEqual(n.position2d)
+})
+
+test('a removal needs no settle and is never rough', async () => {
+    const vault = `vault-${randomUUID()}`
+    await attachLayout(withAdded(chain(60), 'x'), vault)
+    const s = settled()
+    const out = await attachLayout(chain(60), vault, { onSettled: s.cb })
+    expect(out.layoutPending).toBeUndefined()
+    expect(s.calls()).toBe(0)
 })
 
 test('a cached graph is never rough', async () => {
@@ -126,4 +171,34 @@ test('roughLayoutFrom keeps placed nodes and puts a new one among its neighbours
     expect(out.pos3d.c).toEqual([1, 2, 3])
     expect(out.pos2d.c).toEqual([2, 3, 0])
     expect(out.pos3d.d).toEqual([0, 0, 0])
+})
+
+test('a note renamed while a new note settles keeps its place', async () => {
+    const vault = `vault-${randomUUID()}`
+    const settledChain = await attachLayout(chain(60), vault)
+    const s = settled()
+    await attachLayout(withAdded(chain(60), 'x'), vault, { onSettled: s.cb })
+    renameLayoutIds(vault, 'n3.md', 'm3.md')
+    const rename = (g: GraphData): GraphData => {
+        const id = (v: string) => (v === 'n3' ? 'm3' : v)
+        return {
+            nodes: g.nodes.map(n => ({ ...n, id: id(n.id), label: id(n.label) })),
+            edges: g.edges.map(e => ({ ...e, from: id(e.from), to: id(e.to) })),
+        }
+    }
+    const at = (g: GraphData, id: string) =>
+        g.nodes.find(n => n.id === id)!.position2d
+    // Only the rename: nothing to settle, even while the new note's settle runs.
+    const renamedOnly = await attachLayout(rename(chain(60)), vault, {
+        onSettled: s.cb,
+    })
+    expect(renamedOnly.layoutPending).toBeUndefined()
+    expect(at(renamedOnly, 'm3')).toEqual(at(settledChain, 'n3'))
+    // With the new note too: rough, and the renamed note is where it was.
+    const both = await attachLayout(rename(withAdded(chain(60), 'x')), vault, {
+        onSettled: s.cb,
+    })
+    expect(both.layoutPending).toBe(true)
+    expect(at(both, 'm3')).toEqual(at(settledChain, 'n3'))
+    await s.first
 })

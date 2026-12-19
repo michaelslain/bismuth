@@ -512,8 +512,8 @@ export type LayoutRequest = {
      */
     epoch?: number
     /**
-     * Asks attachLayout not to wait for a full settle (no seed, or a change too large for a pinned diff):
-     * it returns at once with a rough layout marked `layoutPending`, and calls this once the settle has
+     * Asks attachLayout not to wait for a settle (no seed, a change too large for a pinned diff, or a pinned
+     * diff that moves nodes): it returns at once with a rough layout marked `layoutPending`, and calls this once the settle has
      * finished and been cached, so the caller rebuilds and gets the settled graph. A graph read while a
      * vault's settle runs is laid out from that settle's rough layout and waits on the same settle, so a
      * burst of edits during a first settle starts no second one. Without it, attachLayout waits.
@@ -730,9 +730,10 @@ function toViewLayout(layout: Layout): ViewLayout {
     return { pos3d: layout.pos3d, pos2d }
 }
 
-// The full settle running for a vault on behalf of an `onSettled` caller: the graph it settles, the rough
-// layout shown meanwhile, and every caller to tell when it ends. One per vault, so a graph read while it
-// runs is shown rough and rebuilt from its seed as a pinned diff, instead of queueing a second settle.
+// The settle running for a vault on behalf of an `onSettled` caller (a full one, or a pinned diff that
+// moves nodes): the graph it settles, the rough layout shown meanwhile, and every caller to tell when it
+// ends. One per vault, so a graph read while it runs is shown rough and rebuilt from its seed as a pinned
+// diff, instead of queueing a second settle.
 type PendingSettle = {
     sig: string
     rough: Promise<Layout>
@@ -740,9 +741,14 @@ type PendingSettle = {
 }
 const pendingSettles = new Map<string, PendingSettle>()
 
-/** The rough layout to show now for a graph whose layout is a full settle away, or null when the normal
- *  path is quick (a cache hit, or a pinned diff against the seed). Starts the settle when none runs for
- *  the vault, and registers `onSettled` on the one that does. */
+/** The rough layout to show now for a graph whose layout needs a settle, or null when the normal path
+ *  needs no compute (a cache hit, or a diff that moves no node, such as a removal or a rename). Starts the
+ *  settle when none runs for the vault, and registers `onSettled` on the one that does.
+ *
+ *  A pinned diff is a settle too: it pins every old node but still ticks the forces of the whole graph,
+ *  which takes seconds on a vault of a few thousand notes (3.2 s for one new note among 2,800). Served
+ *  rough, a new note's node appears where its links are as soon as the graph is rebuilt, and glides to its
+ *  settled place when the settle ends. */
 function roughFor(
     graph: GraphData,
     vaultKey: string,
@@ -758,14 +764,28 @@ function roughFor(
         rememberLayout(sig, onDisk)
         return null
     }
+    // A diff that moves nothing (a removal, or a rename renameLayoutIds already carried into the seed)
+    // needs no settle, even while one runs: shown rough, a renamed note would jump to its links' mean.
+    if (seed) {
+        const plan = diffPlan(seed, graph)
+        if (plan && plan.movable.length === 0) return null
+    }
     const running = pendingSettles.get(vaultKey)
     if (running) {
         running.listeners.add(onSettled)
-        return running.sig === sig
-            ? running.rough
-            : running.rough.then(r => roughLayoutFrom(r, graph))
+        if (running.sig === sig) return running.rough
+        // The seed's positions sit under the running rough, so an id the running layout lacks (renamed
+        // since it started) keeps its seed place instead of moving to its links' mean.
+        return running.rough.then(r =>
+            roughLayoutFrom(
+                {
+                    pos3d: { ...seed?.pos3d, ...r.pos3d },
+                    pos2d: { ...seed?.pos2d, ...r.pos2d },
+                },
+                graph,
+            ),
+        )
     }
-    if (seed && diffPlan(seed, graph)) return null
     // Queued on the layout worker BEFORE the settle, which the worker runs after it: PivotMDS with no
     // force ticks, about 0.1 s for 3000 nodes, against seconds for the settle itself.
     const rough = seed
@@ -798,7 +818,7 @@ function roughFor(
         },
         err => {
             end()
-            console.warn(`[layout] full settle failed: ${String(err)}`)
+            console.warn(`[layout] settle failed: ${String(err)}`)
         },
     )
     return rough
@@ -826,7 +846,11 @@ export async function attachLayout(
     const rough = opts?.onSettled
         ? roughFor(graph, vaultKey, seed, epoch, opts.onSettled)
         : null
-    if (rough) return withPositions(graph, await rough, undefined, true)
+    if (rough) {
+        const shown = withPositions(graph, await rough, undefined, true)
+        attachedEpoch.set(shown, epoch)
+        return shown
+    }
     const { layout, cancellable } = await layoutFor(graph, vaultKey, seed, {
         signal,
     })
