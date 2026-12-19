@@ -51,13 +51,14 @@ An agent runs `bismuth search <query>` and `bismuth map --around <note>` in its 
 
 ## What happens when meaning search is unavailable?
 
-When the meaning side cannot answer, `bismuth search` prints the keyword hits in the same shape, writes `meaning search unavailable (<reason>): keyword results only` on stderr and exits `0`. The reason is one of the answers below; `map --around` ignores an unavailable answer. A running core that answers with an error is different: the CLI prints the error and exits `1`.
+When the meaning side cannot answer, `bismuth search` prints the keyword hits in the same shape, writes `meaning search unavailable (<reason>): keyword results only` on stderr, followed for `sandboxed` by the way round the sandbox, and exits `0`. The reason is one of the answers below; `map --around` ignores an unavailable answer. A running core that answers with an error is different: the CLI prints the error and exits `1`.
 
 | Answer | Meaning | What to do |
 |---|---|---|
 | `off` | `embeddings.enabled` is not `true` in the vault `.settings`. | Set the key to `true`. |
 | `no-worker` | The build that answered cannot run the model. The compiled `bismuth` binary is one. | Open the vault in the Bismuth app, which runs the model, then retry. |
 | `warming` | The model is still loading, nothing is embedded yet, the note has no vector yet, the running server did not answer in time, or a CLI run with no server did not finish embedding the vault within its wait. | Retry in a moment; a CLI run keeps the notes it embedded, so the next one starts where it stopped. |
+| `sandboxed` | The shell is a chat's sandboxed shell, whose key reaches only the app's window commands, and the build cannot run the model itself. The compiled `bismuth` binary is one. | Run the same search through the `bismuth_cli` MCP tool, which runs outside the sandbox and returns blended results. |
 | `failed` | The embedding model raised an error. The message carries it. | Read the message; retry once the cause is fixed. |
 
 A wrong value does not raise an error: a missing, corrupt or non-boolean `embeddings.enabled` reads as `false`, so the answer is `off`.

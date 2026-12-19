@@ -27,7 +27,7 @@ Then `bismuth docs read daemon/setup.md --section "Approve or dismiss an inbox p
 |---|---|---|---|
 | `bismuth_cli` | always | `args: string[]` | stdout, stderr and exit code of the `bismuth` CLI |
 | `remember` | daemon on | `name`, `content`, `type?`, `tags?`, `folder?`, `description?` | `{ok, name}` |
-| `recall` | daemon on | `query`, `folder?` | `{ok, count, notes, more}` |
+| `recall` | daemon on | `query`, `folder?` | `{ok, count, notes, more, matched?, hint?}` |
 | `forget` | daemon on | `name` | `{ok, name}` |
 
 The tool list stays this short on purpose, because every session pays for the schemas it lists. Every CLI command reaches agents through `bismuth_cli` with no tool added for it. Outside a daemon-enabled vault the server lists `bismuth_cli` and nothing else.

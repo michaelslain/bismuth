@@ -3,7 +3,7 @@
 // build can run the embedding worker, the query runs in-process.
 import { resolve } from 'node:path'
 import { fail, flag, optionalVault } from './args'
-import { tryCall } from './http'
+import { tryCall, usesAgentKey } from './http'
 import { readRunRecords, resolveRunRegistryBase } from '../../core/src/runRegistry'
 import { workerAvailable } from '../../core/src/memoryEmbed'
 import { readEmbeddingsEnabledSync } from '../../core/src/embeddingsSetting'
@@ -160,6 +160,15 @@ export async function semanticQuery(
     return !Array.isArray(r) ? r : withoutChats(filterByPath(r, deny, h => h.path), deny)
 }
 
+/** The stderr line `bismuth search` prints when the meaning side did not answer. A sandboxed chat
+ *  shell is told the way round it: the bismuth_cli MCP tool runs outside the sandbox. */
+export function keywordOnlyLine(reason: string): string {
+    const line = `meaning search unavailable (${reason}): keyword results only`
+    return reason === 'sandboxed'
+        ? `${line}. This chat's sandboxed shell cannot reach the app's meaning search; run the same search through the bismuth_cli MCP tool for blended results`
+        : line
+}
+
 const isHybrid = (v: unknown): v is HybridResult =>
     !!v && Array.isArray((v as { hits?: unknown }).hits) && typeof (v as { mode?: unknown }).mode === 'string'
 
@@ -176,11 +185,18 @@ export async function hybridQuery(
     deny: DenyEntry[],
     limit: number,
     timeoutMs?: number,
+    deps: SemanticDeps = {},
 ): Promise<HybridResult> {
     const channel = agentChannel() === 'daemon' ? 'daemon' : 'chat'
     const keywordOnly = (reason: string) => hybridSearch(vault, query, { limit, deny, channel, keywordOnly: reason })
     const base = coreFor(args, vault)
-    if (base) {
+    // A chat's sandboxed shell holds only the agent app key, which does not open the search routes.
+    // A build that runs the model answers in-process; the compiled CLI cannot, so say why rather
+    // than blame a missing worker.
+    const sandboxed = !!base && usesAgentKey(base)
+    if (sandboxed && readEmbeddingsEnabledSync(vault) && !(deps.workerAvailable ?? workerAvailable)())
+        return keywordOnly('sandboxed')
+    if (base && !sandboxed) {
         // The CLI's owner token proves "owner", so an agent names its channel and the route applies
         // that deny list to both lists before fusion.
         const agent = agentChannel()

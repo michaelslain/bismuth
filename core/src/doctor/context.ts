@@ -7,6 +7,7 @@ import { whichBinary } from '../claudeWhich'
 import { registeredVaultRoots, vaultDaemonDir } from '../daemon'
 import { appendActivity } from '../daemonActivity'
 import { defaultExec } from '../serviceUnit'
+import { runRegistryBlocked } from '../runRegistry'
 import { gitBackup } from './gitBackup'
 import type { DoctorContext } from './types'
 
@@ -32,6 +33,7 @@ export function defaultContext(opts: { vault?: string } = {}): DoctorContext {
         vault: opts.vault,
         installSrc: process.env.BISMUTH_INSTALL_SRC,
         daemonBundle: process.env.BISMUTH_DAEMON_BUNDLE,
+        sandboxed: runRegistryBlocked(),
         now: Date.now(),
         exec: defaultExec,
         which: whichBinary,

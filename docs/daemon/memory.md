@@ -109,6 +109,8 @@ A `recall` query is a list of space-separated filters, all lowercased. A note mu
 | `before:2026-04-08` | Notes updated before that date |
 | `keyword:x`, or a bare word | Text anywhere in the body, type, tags, dates or name. Several keywords must all appear |
 
+When several keywords match no note together, recall runs the query again matching any one of them, skipping words shorter than three letters and common words such as `the` or `how`; the other filters still apply. A result found that way carries `"matched": "any word"`. A query that still matches nothing returns `count: 0` with a `hint` naming `bismuth search`, which searches the vault's notes rather than the memory graph.
+
 An unknown prefix such as `owner:alice` is treated as a keyword. An empty query returns every visible note, which is slow on a large graph; give it a filter. This query filters exactly. The ranked search that picks notes to inject into a prompt is a different path; see [communication](communication.md#what-gets-injected).
 
 ## Keep a note away from agents

@@ -10,7 +10,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { daemonSection, launchdLastExit } from '../../src/doctor/sections/daemon'
+import { daemonSection, launchdLastExit, sandboxedSetupError } from '../../src/doctor/sections/daemon'
 import { BISMUTH_DAEMON_UNIT, serviceUnitPath } from '../../src/serviceUnit'
 import { fakeCtx } from './fakeCtx'
 
@@ -280,6 +280,71 @@ describe('daemon section', () => {
         put(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), '4242')
         put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
         expect(await daemonSection.check(ctx)).toEqual([])
+    })
+})
+
+describe('daemon service seen from a sandboxed shell', () => {
+    const refused = (ps: string) =>
+        fakeCtx({
+            exec: async argv =>
+                argv[0] === 'launchctl'
+                    ? { code: 1, stdout: '', stderr: 'Operation not permitted' }
+                    : argv[0] === 'ps'
+                      ? { code: 0, stdout: ps, stderr: '' }
+                      : { code: 0, stdout: '', stderr: '' },
+            pidAlive: () => true,
+        })
+
+    test('launchctl refused while the daemon process lives reports nothing', async () => {
+        const ctx = { ...refused('/Users/x/.bismuth/bin/bismuth-daemon\n'), sandboxed: true }
+        put(join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        put(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), '4242')
+        put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
+        expect(await daemonSection.check(ctx)).toEqual([])
+    })
+
+    test('outside a sandbox, launchd saying it has no job is believed though a daemon lives', async () => {
+        const ctx = fakeCtx({
+            exec: async argv =>
+                argv[0] === 'launchctl'
+                    ? { code: 113, stdout: '', stderr: 'Could not find service "com.bismuth.daemon" in domain for port' }
+                    : argv[0] === 'ps'
+                      ? { code: 0, stdout: '/Users/x/.bismuth/bin/bismuth-daemon\n', stderr: '' }
+                      : { code: 0, stdout: '', stderr: '' },
+            pidAlive: () => true,
+        })
+        put(join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        put(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), '4242')
+        put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
+        expect((await daemonSection.check(ctx)).map(f => f.id)).toEqual(['daemon.not-loaded'])
+        expect(await daemonSection.check({ ...ctx, sandboxed: true })).toEqual([])
+    })
+
+    test('a stale pid reused by another program still reports not-loaded', async () => {
+        const ctx = refused('/usr/bin/vim\n')
+        put(join(ctx.bismuthHome, 'bin', 'bismuth-daemon'))
+        put(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), '4242')
+        put(serviceUnitPath('darwin', ctx.home, BISMUTH_DAEMON_UNIT)!, '<plist/>')
+        expect((await daemonSection.check(ctx)).map(f => f.id)).toEqual(['daemon.not-loaded'])
+    })
+})
+
+describe('sandboxedSetupError', () => {
+    test('an EPERM from the setup run becomes one line naming the ways round it', () => {
+        const line = sandboxedSetupError('error: EPERM: operation not permitted, open \'/Users/x/Library/LaunchAgents/com.bismuth.daemon.plist\'\n    code: "EPERM"\n      at reloadDaemon', true)
+        expect(line).toStartWith("error: EPERM: operation not permitted, open '/Users/x/Library/LaunchAgents/com.bismuth.daemon.plist'. ")
+        expect(line).toContain('sandboxed')
+        expect(line).toContain('bismuth_cli MCP tool')
+        expect(line).toContain('quit and reopen Bismuth')
+        expect(line).not.toContain('reloadDaemon')
+    })
+
+    test('any other failure is left as it was', () => {
+        expect(sandboxedSetupError('daemon binary not installed (no bundle staged)', true)).toBeNull()
+    })
+
+    test('an EPERM outside a sandbox is left as it was', () => {
+        expect(sandboxedSetupError('launchctl kickstart failed: 1: Operation not permitted', false)).toBeNull()
     })
 })
 

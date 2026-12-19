@@ -4,6 +4,7 @@ import {
     isMemoryNoteVisibleToDaemon,
 } from './graph'
 import type { MemoryNote } from './graph'
+import { tokenize } from './rank'
 
 export interface ParsedQuery {
     tags: string[]
@@ -167,4 +168,28 @@ export async function query(
     folder?: string,
 ): Promise<MemoryNote[]> {
     return executeQuery(parseQuery(queryString), dir, folder)
+}
+
+/**
+ * `query`, then, when its bare words all had to match and nothing did, the same filters with any one
+ * of its content words matching (stop words and words under three letters left out). A question
+ * asked in a sentence ("budget money spending income") rarely has every word in one note, and
+ * recall has no meaning channel to rescue it. `keep` drops notes the caller may not see before
+ * either step counts them. `anyWord` says the fallback answered.
+ */
+export async function queryAnyWordFallback(
+    queryString: string,
+    dir: string = getMemoryDir(),
+    folder?: string,
+    keep: (note: MemoryNote) => boolean = () => true,
+): Promise<{ notes: MemoryNote[]; anyWord: boolean }> {
+    const parsed = parseQuery(queryString)
+    const notes = (await executeQuery(parsed, dir, folder)).filter(keep)
+    if (notes.length > 0 || parsed.keywords.length < 2) return { notes, anyWord: false }
+    // `tokenize` strips the punctuation a sentence leaves on its words ("rent?", "what's") and drops
+    // stop words.
+    const words = [...new Set(parsed.keywords.flatMap(tokenize))].filter(w => w.length >= 3)
+    if (words.length === 0) return { notes, anyWord: false }
+    const loose = (await executeQuery({ ...parsed, keywords: words, keywordMode: 'or' }, dir, folder)).filter(keep)
+    return { notes: loose, anyWord: loose.length > 0 }
 }

@@ -145,14 +145,11 @@ export const commands: CommandMap = {
             const query = positionals(args).join(' ')
             if (!query) fail('usage: bismuth memory recall <query…> [--folder <f>]')
             const { dir, denied } = await resolveMemory(args)
-            const result = await recall({ query, folder: flag(args, 'folder') }, dir)
             const visible = (name: string) => {
                 const ref = parseNoteRef(name)
                 return !denied(ref.name, ref.folder)
             }
-            const notes = result.notes.filter(n => visible(n.name))
-            const more = result.more.filter(p => visible(p.name))
-            out({ ...result, count: notes.length + more.length, notes, more }, args)
+            out(await recall({ query, folder: flag(args, 'folder') }, dir, visible), args)
         },
     },
     'memory forget': {

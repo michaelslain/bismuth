@@ -4,7 +4,7 @@
 // app's file watcher picks up the writes live.
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
-import { hybridQuery, type SearchHit } from '../semantic'
+import { hybridQuery, keywordOnlyLine, type SearchHit } from '../semantic'
 import { searchVault, type SearchOpts } from '../../../core/src/search'
 import { replaceInVault } from '../../../core/src/replace'
 import { readNote } from '../../../core/src/files'
@@ -114,8 +114,7 @@ export const commands: CommandMap = {
                 const limit = Number(flag(args, 'limit') ?? 10)
                 if (!Number.isInteger(limit) || limit < 1) fail('--limit must be a positive whole number')
                 const r = await hybridQuery(args, vault, query, entries, limit)
-                if (r.mode === 'keyword' && r.reason)
-                    console.error(`meaning search unavailable (${r.reason}): keyword results only`)
+                if (r.mode === 'keyword' && r.reason) console.error(keywordOnlyLine(r.reason))
                 if (bool(args, 'json')) return out(r.hits, args)
                 for (const h of r.hits) console.log(`${semanticLabel(h)}  ${h.score.toFixed(3)}  ${h.excerpt}`)
                 return

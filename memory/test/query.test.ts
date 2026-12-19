@@ -3,7 +3,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { randomBytes } from 'crypto'
 import { writeNote, type NoteFrontmatter } from '../src/graph.ts'
-import { parseQuery, executeQuery, query } from '../src/query.ts'
+import { parseQuery, executeQuery, query, queryAnyWordFallback } from '../src/query.ts'
 
 function makeTempDir(): string {
     return join(
@@ -608,5 +608,40 @@ describe('query — folder filter', () => {
         const results = await query('voting', tempDir)
         expect(results).toHaveLength(1)
         expect(results[0]!.name).toBe('moltbook/voting')
+    })
+})
+
+describe('queryAnyWordFallback', () => {
+    let dir: string
+    const fm = (tags: string[] = []): NoteFrontmatter => ({ type: 'fact', tags, created: '2026-04-01', updated: '2026-04-08' })
+    beforeEach(async () => {
+        dir = makeTempDir()
+        await Bun.spawn(['mkdir', '-p', dir]).exited
+        await writeNote('Budget', fm(['money']), 'Monthly budget and savings.', dir)
+        await writeNote('Garden', fm(['home']), 'Tomatoes and basil.', dir)
+    })
+    afterEach(async () => {
+        await Bun.spawn(['rm', '-rf', dir]).exited
+    })
+
+    test('falls back to any content word when the strict match is empty', async () => {
+        const r = await queryAnyWordFallback('budget spending income', dir)
+        expect(r.anyWord).toBe(true)
+        expect(r.notes.map(n => n.name)).toEqual(['Budget'])
+    })
+
+    test('keeps the tag, type and date filters in the fallback', async () => {
+        const r = await queryAnyWordFallback('tag:home budget basil', dir)
+        expect(r.notes.map(n => n.name)).toEqual(['Garden'])
+    })
+
+    test('a word keeps no punctuation from the sentence it came in', async () => {
+        const r = await queryAnyWordFallback("what's my savings?", dir)
+        expect(r.notes.map(n => n.name)).toEqual(['Budget'])
+    })
+
+    test('a single word never falls back', async () => {
+        const r = await queryAnyWordFallback('spending', dir)
+        expect(r).toEqual({ notes: [], anyWord: false })
     })
 })

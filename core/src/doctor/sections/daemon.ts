@@ -17,6 +17,7 @@ import {
 import { join } from 'node:path'
 import { installDaemonFromBundle, runSetup } from '../../daemonInstall'
 import { isOldHomeBismuthPath } from '../../ownership'
+import { runRegistryBlocked } from '../../runRegistry'
 import {
     appServiceHelper,
     BISMUTH_DAEMON_UNIT,
@@ -186,12 +187,15 @@ function unitFindings(ctx: DoctorContext): Finding[] {
                 description:
                     'rewrite the daemon service for this home (daemon --ensure-installed)',
                 apply: async () => {
+                    let error: string
                     try {
                         const r = await runSetup()
-                        return r.ok ? [] : [r.error ?? 'daemon setup failed']
+                        if (r.ok) return []
+                        error = r.error ?? 'daemon setup failed'
                     } catch (e) {
-                        return [`daemon setup failed: ${msg(e)}`]
+                        error = `daemon setup failed: ${msg(e)}`
                     }
+                    return [sandboxedSetupError(error, runRegistryBlocked()) ?? error]
                 },
             },
         },
@@ -204,12 +208,15 @@ const setupRepair: Repair = {
     risk: 'safe',
     description: 'register the daemon service again and start it (daemon setup)',
     apply: async () => {
+        let error: string
         try {
             const r = await runSetup()
-            return r.ok ? [] : [r.error ?? 'daemon setup failed']
+            if (r.ok) return []
+            error = r.error ?? 'daemon setup failed'
         } catch (e) {
-            return [`daemon setup failed: ${msg(e)}`]
+            error = `daemon setup failed: ${msg(e)}`
         }
+        return [sandboxedSetupError(error, runRegistryBlocked()) ?? error]
     },
 }
 
@@ -218,6 +225,39 @@ export function launchdLastExit(print: string): string | null {
     // `last exit code = 78: EX_CONFIG`, or `(never exited)` for a job that has not run
     const code = /^\s*last exit code = (-?\d+)/m.exec(print)?.[1]
     return code && code !== '0' ? code : null
+}
+
+/** The pid the daemon wrote at start, or NaN when there is none. */
+function daemonPid(ctx: DoctorContext): number {
+    try {
+        return Number(readFileSync(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), 'utf8').trim())
+    } catch {
+        return NaN
+    }
+}
+
+/** True when `pid` is alive and, where `ps` can say, is the daemon binary rather than a process that
+ *  reused a stale pid. */
+async function daemonRunning(ctx: DoctorContext, pid: number): Promise<boolean> {
+    if (!(pid > 0) || !ctx.pidAlive(pid)) return false
+    const ps = await ctx.exec(['ps', '-p', String(pid), '-o', 'comm='])
+    // A shell that may not run `ps` keeps the live pid: telling a reused pid apart needs `ps`, and
+    // reporting a running daemon as down is the error this check exists to stop.
+    return ps.code !== 0 || /bismuth-daemon/.test(ps.stdout)
+}
+
+/** The repair's text when a chat's sandboxed shell was refused the launch agent write or launchctl
+ *  (EPERM): the error's first line, then the ways round the sandbox. Null for any other failure, and
+ *  for an EPERM outside a sandbox, whose cause is elsewhere. PURE. */
+export function sandboxedSetupError(error: string, sandboxed: boolean): string | null {
+    if (!sandboxed || !/\bEPERM\b|operation not permitted/i.test(error)) return null
+    const first = error.trim().split('\n')[0]!.trim()
+    return `${first}. A chat's shell is sandboxed and cannot register the daemon: run \`bismuth doctor --fix\` through the bismuth_cli MCP tool, which runs outside the sandbox, or quit and reopen Bismuth, which registers the daemon again`
+}
+
+/** launchctl itself answered that it holds no such job (exit 113), as opposed to being refused. */
+function launchdHasNoJob(print: { code: number; stdout: string; stderr: string }): boolean {
+    return print.code === 113 || /could not find service/i.test(`${print.stdout}\n${print.stderr}`)
 }
 
 /**
@@ -243,6 +283,12 @@ async function serviceFindings(ctx: DoctorContext): Promise<Finding[]> {
     const target = `gui/${process.getuid?.() ?? 0}/${label}`
     const print = await ctx.exec(['launchctl', 'print', target])
     const how = written ? `${unit} exists` : 'Bismuth.app registered it in Login Items'
+    const pid = daemonPid(ctx)
+    // A sandboxed shell (a chat's) cannot ask launchd anything, so `print` fails while the daemon
+    // runs: there a live daemon process outranks launchd's silence. Outside a sandbox, launchd
+    // saying it holds no job is believed even with a daemon alive (one started by hand).
+    const launchdSure = !ctx.sandboxed && launchdHasNoJob(print)
+    if (print.code !== 0 && !launchdSure && (await daemonRunning(ctx, pid))) return []
     if (print.code !== 0)
         return [
             {
@@ -254,12 +300,6 @@ async function serviceFindings(ctx: DoctorContext): Promise<Finding[]> {
             },
         ]
     const exit = launchdLastExit(print.stdout)
-    let pid = NaN
-    try {
-        pid = Number(readFileSync(join(ctx.bismuthHome, 'daemon', 'daemon.pid'), 'utf8').trim())
-    } catch {
-        /* no pid file: not running */
-    }
     if (!exit || (pid > 0 && ctx.pidAlive(pid))) return []
     return [
         {

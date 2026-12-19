@@ -10,7 +10,7 @@ import {
     writeNote,
     deleteNote,
     readNote,
-    query,
+    queryAnyWordFallback,
     parseQuery,
     orderMatches,
     budgetNotes,
@@ -149,22 +149,34 @@ export async function remember(
     return { ok: true, name: folder ? `${folder}/${args.name}` : args.name }
 }
 
+/** What an empty recall says: memory holds distilled facts, so a note in the vault is found by search. */
+export const RECALL_EMPTY_HINT =
+    'recall searches the memory graph only; to find notes in the vault, run `bismuth search "<words>"` (keyword and meaning ranking)'
+
 export async function recall(
     args: { query: string; folder?: string },
     dir: string,
+    /** Drops notes the caller may not see (by folder-prefixed name) before anything is counted. */
+    visible: (name: string) => boolean = () => true,
 ): Promise<{
     ok: true
     count: number
+    /** Present when no note held every word and these hold at least one of them. */
+    matched?: 'any word'
+    /** Present when nothing matched: recall reads memory only, not the vault's notes. */
+    hint?: string
     notes: MemoryNote[]
     more: { name: string; type: string; description: string; path: string }[]
 }> {
-    const results = await query(args.query, dir, args.folder || undefined)
+    const { notes: results, anyWord } = await queryAnyWordFallback(args.query, dir, args.folder || undefined, n => visible(n.name))
     // Best matches whole, the rest as pointers, so a broad query fits one tool result.
     const ordered = orderMatches(results, parseQuery(args.query).keywords)
     const { notes, more } = budgetNotes(ordered)
     return {
         ok: true,
         count: results.length,
+        ...(anyWord ? { matched: 'any word' as const } : {}),
+        ...(results.length === 0 ? { hint: RECALL_EMPTY_HINT } : {}),
         notes,
         more: more.map(p => {
             const ref = parseNoteRef(p.name)

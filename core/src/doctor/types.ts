@@ -38,6 +38,8 @@ export interface DoctorContext {
     vault?: string
     installSrc?: string // BISMUTH_INSTALL_SRC
     daemonBundle?: string // BISMUTH_DAEMON_BUNDLE
+    /** A chat's sandboxed shell: the OS refuses it the run registry (runRegistryBlocked). */
+    sandboxed?: boolean
     now: number // Date.now() at start
     exec: Exec
     which(bin: string): string | null

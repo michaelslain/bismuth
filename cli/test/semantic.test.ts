@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registry } from '../src/registry'
-import { hybridQuery, semanticQuery } from '../src/semantic'
+import { hybridQuery, keywordOnlyLine, semanticQuery } from '../src/semantic'
 import { semanticLabel } from '../src/commands/search'
 import { tryCall } from '../src/http'
 import type { DenyEntry } from '../../core/src/visibility'
@@ -216,6 +216,58 @@ describe('hybridQuery with a core that is too slow', () => {
             rmSync(vault, { recursive: true, force: true })
         }
     }, T)
+})
+
+describe('hybridQuery in a chat\'s sandboxed shell', () => {
+    test('holding only the agent app key in a build without the model: keyword list with reason sandboxed, no request sent', async () => {
+        const vault = mkdtempSync(join(tmpdir(), 'sandboxed-'))
+        writeFileSync(join(vault, 'Budget.md'), 'monthly budget\n')
+        writeFileSync(join(vault, '.settings'), 'embeddings:\n  enabled: true\n')
+        let requests = 0
+        const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => (requests++, Response.json({ hits: [], mode: 'hybrid' })) })
+        const saved = process.env.BISMUTH_AGENT_KEY
+        process.env.BISMUTH_AGENT_KEY = 'agent-key'
+        try {
+            const r = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
+            expect(r.mode).toBe('keyword')
+            expect(r.reason).toBe('sandboxed')
+            rmSync(join(vault, '.settings'))
+            const off = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
+            expect(off.reason).toBe('off')
+            expect(r.hits.map(h => h.path)).toContain('Budget.md')
+            expect(requests).toBe(0)
+        } finally {
+            if (saved === undefined) delete process.env.BISMUTH_AGENT_KEY
+            else process.env.BISMUTH_AGENT_KEY = saved
+            stub.stop(true)
+            rmSync(vault, { recursive: true, force: true })
+        }
+    }, T)
+
+    test('a build that runs the model answers in-process instead of calling the app', async () => {
+        const vault = mkdtempSync(join(tmpdir(), 'sandboxed-'))
+        writeFileSync(join(vault, 'Budget.md'), 'monthly budget\n')
+        let requests = 0
+        const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => (requests++, Response.json({ hits: [], mode: 'hybrid' })) })
+        const saved = process.env.BISMUTH_AGENT_KEY
+        process.env.BISMUTH_AGENT_KEY = 'agent-key'
+        try {
+            const r = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => true })
+            expect(r.reason).not.toBe('sandboxed')
+            expect(r.hits.map(h => h.path)).toContain('Budget.md')
+            expect(requests).toBe(0)
+        } finally {
+            if (saved === undefined) delete process.env.BISMUTH_AGENT_KEY
+            else process.env.BISMUTH_AGENT_KEY = saved
+            stub.stop(true)
+            rmSync(vault, { recursive: true, force: true })
+        }
+    }, T)
+
+    test('the stderr line names the bismuth_cli MCP tool only for a sandboxed shell', () => {
+        expect(keywordOnlyLine('sandboxed')).toContain('bismuth_cli MCP tool')
+        expect(keywordOnlyLine('off')).toBe('meaning search unavailable (off): keyword results only')
+    })
 })
 
 describe('docs search over a running core', () => {

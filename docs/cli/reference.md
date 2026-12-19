@@ -640,7 +640,7 @@ Saves, searches and removes notes in the vault's memory graph (the 3rd brain). T
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `memory remember` | `--name <n> --content <md> [--type <t>] [--tags a,b] [--folder <f>] [--description <text>] [--memory <dir>] [--vault <dir>]` | Saves a note. Overwrites any note with the same name. | no |
-| `memory recall` | `<query…> [--folder <f>] [--memory <dir>] [--vault <dir>]` | Searches the graph. Queries accept `tag:`, `type:`, `keyword:`, `link:`, `after:` and `before:` filters. Prints the best matches whole and the rest under `more` as pointers. | no |
+| `memory recall` | `<query…> [--folder <f>] [--memory <dir>] [--vault <dir>]` | Searches the graph. Queries accept `tag:`, `type:`, `keyword:`, `link:`, `after:` and `before:` filters. Prints the best matches whole and the rest under `more` as pointers. When no note holds every word, returns notes holding any of them, marked `matched: any word`; an empty result carries a `hint` naming `bismuth search`. | no |
 | `memory forget` | `<name> [--memory <dir>] [--vault <dir>]` | Removes a note. The name may be folder-prefixed. | no |
 
 The memory directory is `--memory`, else `BISMUTH_MEMORY_DIR` (set inside the app's terminal tabs), else `<vault>/.daemon/memory`. That last fallback applies only when the vault has the daemon enabled; otherwise the command fails with the same message the MCP server gives.

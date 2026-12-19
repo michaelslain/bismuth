@@ -320,3 +320,55 @@ describe('remember description', () => {
         expect(readFileSync(join(memDir, 'cli1.md'), 'utf8')).toContain('description: from the cli')
     })
 })
+
+describe('recall with a sentence for a query', () => {
+    let memDir: string
+    beforeEach(async () => {
+        memDir = join(tempDir('mem-anyword-'), 'memory')
+        mkdirSync(memDir, { recursive: true })
+        await remember({ name: 'budget', content: 'Monthly budget: rent, groceries, savings.' }, memDir)
+        await remember({ name: 'income', content: 'Income comes from the campus job.' }, memDir)
+        await remember({ name: 'garden', content: 'Tomatoes need water daily.' }, memDir)
+    })
+
+    test('no note holds every word: notes holding any of them come back, marked', async () => {
+        const got = await recall({ query: 'budget money spending finances income' }, memDir)
+        expect(got.matched).toBe('any word')
+        expect(got.notes.map(n => n.name).sort()).toEqual(['budget', 'income'])
+        expect(got.hint).toBeUndefined()
+    })
+
+    test('every word in one note: the strict match answers, unmarked', async () => {
+        const got = await recall({ query: 'budget rent' }, memDir)
+        expect(got.matched).toBeUndefined()
+        expect(got.notes.map(n => n.name)).toEqual(['budget'])
+    })
+
+    test('nothing at all: an empty result names bismuth search for the vault', async () => {
+        const got = await recall({ query: 'astronomy telescope' }, memDir)
+        expect(got.count).toBe(0)
+        expect(got.matched).toBeUndefined()
+        expect(got.hint).toContain('bismuth search')
+    })
+
+    test('notes the caller may not see are dropped before anything is counted', async () => {
+        const hidden = (name: string) => name !== 'budget' && name !== 'income'
+        const got = await recall({ query: 'budget money spending finances income' }, memDir, hidden)
+        expect(got.count).toBe(0)
+        expect(got.matched).toBeUndefined()
+        expect(got.hint).toContain('bismuth search')
+    })
+
+    test('a strict match the caller may not see still lets the any-word fallback run', async () => {
+        await remember({ name: 'rent-history', content: 'Rent rose this year.' }, memDir)
+        expect((await recall({ query: 'budget rent' }, memDir)).notes.map(n => n.name)).toEqual(['budget'])
+        const got = await recall({ query: 'budget rent' }, memDir, name => name !== 'budget')
+        expect(got.matched).toBe('any word')
+        expect(got.notes.map(n => n.name)).toEqual(['rent-history'])
+    })
+
+    test('stop words alone do not widen a query', async () => {
+        const got = await recall({ query: 'what is the' }, memDir)
+        expect(got.count).toBe(0)
+    })
+})
