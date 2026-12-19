@@ -39,8 +39,16 @@ export function SearchResultRows(props: {
     onOpen: (path: string) => void
     selected?: number
     onRowPointerMove?: (index: number, e: MouseEvent) => void
+    /** Fetches the rest of a note's snippets. Given, a note whose count runs past its snippets
+     *  ends in a `+N more` line that calls it; left out, the count alone says there are more. */
+    onMore?: (result: SearchResult) => void
+    /** The most snippets `onMore` can bring: a note already showing that many keeps its
+     *  `+N more` line as a plain count, since another fetch would return the same lines. */
+    moreLimit?: number
     class?: string
 }) {
+    const atMoreLimit = (r: SearchResult) =>
+        r.snippets.length >= (props.moreLimit ?? Infinity)
     return (
         <For each={props.results}>
             {(r, i) => {
@@ -114,6 +122,37 @@ export function SearchResultRows(props: {
                                 </PlainButton>
                             )}
                         </For>
+                        {/* The rest of the count, as one more line in the snippet column: the
+                line-number slot stays empty, the words sit on the snippet text's edge. */}
+                        <Show
+                            when={
+                                props.onMore && r.matchCount > r.snippets.length
+                            }
+                        >
+                            <PlainButton
+                                class={styles['sresult-snip']}
+                                data-testid="search-result-more"
+                                // aria-disabled, not disabled: a disabled button would let the
+                                // mousedown through and take focus from the switcher's input.
+                                aria-disabled={atMoreLimit(r)}
+                                // The switcher stays open after this click, so its query input
+                                // keeps focus and the arrow keys still move through the rows.
+                                onMouseDown={e => e.preventDefault()}
+                                onClick={e => {
+                                    e.stopPropagation()
+                                    if (!atMoreLimit(r)) props.onMore?.(r)
+                                }}
+                            >
+                                <Text
+                                    as="span"
+                                    inherit
+                                    class={styles['sresult-line']}
+                                />
+                                <Text as="span" inherit>
+                                    {`+${r.matchCount - r.snippets.length} more`}
+                                </Text>
+                            </PlainButton>
+                        </Show>
                     </div>
                 )
             }}

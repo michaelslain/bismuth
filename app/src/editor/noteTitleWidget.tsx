@@ -10,10 +10,13 @@
 // The path is baked into the widget at construction. The editor view is fully
 // rebuilt whenever the note path changes (the createEffect in Editor.tsx keyed on
 // currentPath), so a stale path can never persist in the widget.
-import { Decoration, EditorView, type DecorationSet } from '@codemirror/view'
-import { StateField, type Extension } from '@codemirror/state'
+import { EditorView, ViewPlugin } from '@codemirror/view'
+import { type Extension } from '@codemirror/state'
 import { SolidWidget, mountSolid } from './solidWidget'
 import { NoteTitle } from '../NoteTitle'
+import { deriveTitle } from '../noteTitleOps'
+import { createEffect, createRoot, on } from 'solid-js'
+import { noteTitleField, titleChanged } from './noteTitleField'
 
 /** Options a caller can pin onto the title widget. `title` is an accessor so a value that
  *  settles AFTER construction (a daemon page's subject arrives from a poll) still reaches the
@@ -80,26 +83,35 @@ class NoteTitleWidget extends SolidWidget {
 }
 
 /**
- * Extension that renders the editable note title as a block widget at doc start.
- * `side: -1` keeps it before the first line; the single decoration at position 0
- * is mapped through edits (position 0 is always valid) so it survives typing and
- * external-reload reconciles.
+ * Extension that renders the editable note title as a block widget at doc start. A note whose
+ * body already opens with `# <its title>` shows that heading alone (noteTitleField.ts).
  */
 export function noteTitleWidget(
     path: string,
     opts: NoteTitleOptions = {},
 ): Extension {
-    const build = (): DecorationSet =>
-        Decoration.set(
-            Decoration.widget({
-                widget: new NoteTitleWidget(path, opts),
-                block: true,
-                side: -1,
-            }).range(0),
-        )
-    return StateField.define<DecorationSet>({
-        create: build,
-        update: (deco, tr) => (tr.docChanged ? deco.map(tr.changes) : deco),
-        provide: f => EditorView.decorations.from(f),
+    const title = () => {
+        const override = opts.title?.()
+        return override?.trim() ? override : deriveTitle(path)
+    }
+    // A title that settles after mount reaches the field through `titleChanged`; dispatched in a
+    // microtask because the accessor can change while CodeMirror is mid-update.
+    const watchTitle = ViewPlugin.define(view => {
+        const dispose = createRoot(dispose => {
+            createEffect(
+                on(title, () =>
+                    queueMicrotask(() =>
+                        view.dispatch({ effects: titleChanged.of(null) }),
+                    ),
+                    { defer: true },
+                ),
+            )
+            return dispose
+        })
+        return { destroy: dispose }
     })
+    return [
+        noteTitleField(title, () => new NoteTitleWidget(path, opts)),
+        watchTitle,
+    ]
 }

@@ -57,6 +57,8 @@ import {
     planSwitcherEnter,
     contentRenderLimit,
     CONTENT_PAGE,
+    MORE_SNIPPETS,
+    withMoreSnippets,
     type ContentHits,
 } from './switcherModel'
 import type { SearchResult } from '../searchOpts'
@@ -127,6 +129,25 @@ export function SwitcherBar(props: Props) {
             })
     }
     onCleanup(() => clearTimeout(contentTimer))
+
+    // A note's `+N more` line: the same search with room for every snippet, swapped into that
+    // note's row in place (withMoreSnippets drops it if the query has moved on).
+    const loadMoreSnippets = (r: SearchResult) => {
+        const q = contentHits()?.query
+        if (q === undefined) return
+        api.search(
+            q,
+            { caseSensitive: false, wholeWord: false, regex: false },
+            Math.min(r.matchCount, MORE_SNIPPETS),
+            r.path,
+        )
+            .then(fuller =>
+                setContentHits(h => withMoreSnippets(h, q, fuller, r.path)),
+            )
+            .catch(() => {
+                /* best-effort, like the search itself: the three lines stay */
+            })
+    }
 
     // Every deduped content match for the current query, uncapped — the count for the section
     // header and the full set `onResultsChange` reports so the backdrop graph lights up every
@@ -418,6 +439,8 @@ export function SwitcherBar(props: Props) {
                             <SearchResultRows
                                 results={contentRows()}
                                 onOpen={openPath}
+                                onMore={loadMoreSnippets}
+                                moreLimit={MORE_SNIPPETS}
                                 selected={selected() - fileRows().length}
                                 onRowPointerMove={(i, e) =>
                                     onRowPointerMove(fileRows().length + i, e)

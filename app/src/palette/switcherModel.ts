@@ -17,6 +17,31 @@ export interface ContentHits {
     results: SearchResult[]
 }
 
+/** Most snippets the `+N more` line fetches for one note: enough for any note a person reads
+ *  through in the switcher, without letting one huge file flood the list. */
+export const MORE_SNIPPETS = 200
+
+/** The stored hits with one note's snippets swapped for a fuller set (the `+N more` line), or
+ *  the stored hits unchanged when they ran for another query or the fuller set lacks the note. */
+export function withMoreSnippets(
+    stored: ContentHits | null,
+    query: string,
+    fuller: readonly SearchResult[],
+    path: string,
+): ContentHits | null {
+    if (!stored || stored.query !== query) return stored
+    const hit = fuller.find(r => r.path === path)
+    if (!hit) return stored
+    return {
+        query,
+        results: stored.results.map(r =>
+            r.path === path
+                ? { ...r, matchCount: hit.matchCount, snippets: hit.snippets }
+                : r,
+        ),
+    }
+}
+
 /**
  * The content-match rows to render under the file-name matches.
  *

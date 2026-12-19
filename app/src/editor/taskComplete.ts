@@ -199,9 +199,6 @@ const RECUR_RULES = [
 
 const DATE_OFFSETS: Array<{ label: string; days: number }> = [
     { label: 'today', days: 0 },
-    // "yesterday" sits right after "today" so opts[0] stays 'today' (asserted in tests);
-    // negative offsets resolve via addDaysISO just like the positive ones (relativeDateOptions).
-    { label: 'yesterday', days: -1 },
     { label: 'tomorrow', days: 1 },
     { label: 'in 2 days', days: 2 },
     { label: 'in 3 days', days: 3 },
@@ -221,25 +218,36 @@ export function weekdayOptions(
     })
 }
 
-/** Relative-date choices resolved to ISO against `today` (pure; `today` injectable for tests).
+/** Relative-date choices resolved to ISO against `today` (pure; `today` injectable for tests),
+ *  in date order starting with today: a relative label comes before the weekday that names the
+ *  same date ("in 2 days" before "saturday"), and "yesterday" goes last, the one look back.
  *  Includes the named weekdays so a due date can be set by day-of-week ("friday"). */
 export function relativeDateOptions(
     today: string = todayISO(),
 ): Array<{ label: string; date: string }> {
-    return [
+    const forward = [
         ...DATE_OFFSETS.map(o => ({
             label: o.label,
             date: o.days === 0 ? today : addDaysISO(today, o.days),
         })),
         ...weekdayOptions(today),
     ]
+    // Array.prototype.sort is stable, so equal dates keep relative labels first.
+    forward.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    return [...forward, { label: 'yesterday', date: addDaysISO(today, -1) }]
 }
 
-/** TASK_FIELDS whose any keyword starts with `query` (case-insensitive). Empty query → all. */
+/** TASK_FIELDS whose any keyword starts with `query` (case-insensitive). Empty query → all.
+ *  A field with a keyword equal to the query comes first, so `high` puts "high priority" above
+ *  "highest priority" and Enter writes what was typed. */
 export function matchTaskFields(query: string): TaskField[] {
     const q = query.toLowerCase()
     if (!q) return TASK_FIELDS
-    return TASK_FIELDS.filter(f => f.keywords.some(k => k.startsWith(q)))
+    const matched = TASK_FIELDS.filter(f =>
+        f.keywords.some(k => k.startsWith(q)),
+    )
+    const exact = (f: TaskField) => f.keywords.includes(q)
+    return [...matched.filter(exact), ...matched.filter(f => !exact(f))]
 }
 
 export function taskSource(): CompletionSource {
@@ -275,12 +283,15 @@ export function taskSource(): CompletionSource {
             // none of the relative-date labels, and the popup shows nothing and closes
             // itself. Adding `filter: false` for consistency with the keyword branches would
             // silently resurrect the swallowed-prose bug this fix round closed.
-            const options: Completion[] = relativeDateOptions().map(d => {
+            // Filtering ranks equal scores by label, which listed an empty query alphabetically
+            // ("friday" first, today at the bottom). A falling boost keeps the date order.
+            const options: Completion[] = relativeDateOptions().map((d, i) => {
                 const insert = `${d.date}]`
                 return {
                     label: d.label,
                     detail: d.date,
                     type: 'enum',
+                    boost: -i,
                     apply: makeApply(insert, insert.length, false),
                 }
             })
@@ -308,7 +319,9 @@ export function taskSource(): CompletionSource {
                 type: 'enum',
                 apply: makeApply(f.insert, f.insert.length, f.follow != null),
             }))
-            return { from, options, filter: false, validFor: /^[\p{L}]*$/u }
+            // No `validFor`: CodeMirror would reuse the result built at `[hi` for `[high`,
+            // and the exact-keyword-first order from matchTaskFields would never run.
+            return { from, options, filter: false }
         }
         // No field starts with the trailing word (e.g. "book"). On an explicit invoke,
         // offer the whole menu inserted at the caret rather than replacing the word — with a

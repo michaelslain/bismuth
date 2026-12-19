@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, test } from 'bun:test'
 import {
     visibleContent,
     planSwitcherEnter,
     contentRenderLimit,
     CONTENT_PAGE,
+    withMoreSnippets,
     type ContentHits,
     type SwitcherEnterState,
 } from './switcherModel'
@@ -200,4 +201,30 @@ describe('planSwitcherEnter — the unified Enter matrix', () => {
             ).toBe('none')
         })
     })
+})
+
+// ── withMoreSnippets ────────────────────────────────────────────────────────
+const snip = (line: number) => ({ line, before: '', match: 'due 2026', after: '' })
+
+test('withMoreSnippets swaps in the fuller set for that note only', () => {
+    const stored = {
+        query: 'due 2026',
+        results: [
+            { path: 'a.md', matchCount: 4, snippets: [snip(1), snip(2), snip(3)] },
+            { path: 'b.md', matchCount: 5, snippets: [snip(1), snip(2), snip(3)] },
+        ],
+    }
+    const fuller = [
+        { path: 'b.md', matchCount: 5, snippets: [1, 2, 3, 4, 5].map(snip) },
+        { path: 'a.md', matchCount: 4, snippets: [1, 2, 3, 4].map(snip) },
+    ]
+    const next = withMoreSnippets(stored, 'due 2026', fuller, 'a.md')
+    expect(next?.results[0]?.snippets.map(s => s.line)).toEqual([1, 2, 3, 4])
+    expect(next?.results[1]?.snippets).toHaveLength(3)
+})
+
+test('withMoreSnippets leaves hits from another query alone', () => {
+    const stored = { query: 'due', results: [] }
+    expect(withMoreSnippets(stored, 'due 2026', [], 'a.md')).toBe(stored)
+    expect(withMoreSnippets(null, 'due', [], 'a.md')).toBeNull()
 })

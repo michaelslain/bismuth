@@ -52,7 +52,7 @@ const TREE: TreeEntry[] = [
  *  reject with, or omitted to keep the fake's default throw (best-effort content search still
  *  degrades fine; an omitted `searchPrompt` only matters for stories that trigger it). */
 function withSearch(opts: {
-    search?: SearchResult[]
+    search?: SearchResult[] | ((body: { snippetLimit?: number }) => SearchResult[])
     searchPrompt?: SearchResult[] | Error | 'pending'
 }): Transport {
     const base = fakeTransport({ tree: TREE })
@@ -60,7 +60,11 @@ function withSearch(opts: {
         ...base,
         postJson: async <T,>(path: string, body: unknown): Promise<T> => {
             if (path === '/search' && opts.search)
-                return opts.search as unknown as T
+                return (
+                    typeof opts.search === 'function'
+                        ? opts.search(body as { snippetLimit?: number })
+                        : opts.search
+                ) as unknown as T
             if (path === '/search-prompt') {
                 if (opts.searchPrompt === 'pending')
                     return new Promise<T>(() => {}) // never resolves — the loading phase
@@ -153,6 +157,62 @@ export const ContentMatches: Story = {
         )
         // The section header sits BETWEEN two listboxes, never inside one.
         assertListboxStructure(canvasElement)
+    },
+}
+
+/** A note with four matching lines: the switcher asks for three snippets per note, so the row
+ *  counts 4, shows three lines and ends in `+1 more`; clicking it fetches the rest in place. The
+ *  fake honours the request's snippet limit the way POST /search does. */
+const DUE_LINES = [
+    { line: 6, before: '- [ ] send the rent check [', after: '-01-02]' },
+    { line: 7, before: '- [ ] renew the lease [', after: '-01-15] [high]' },
+    { line: 9, before: '- [ ] file the quarterly taxes [', after: '-01-15]' },
+    { line: 12, before: '- [ ] book the dentist [', after: '-02-03]' },
+]
+const renderMoreMatches = () => {
+        setTransport(
+            withSearch({
+                search: body => [
+                    {
+                        path: 'Housing.md',
+                        matchCount: DUE_LINES.length,
+                        snippets: DUE_LINES.slice(0, body.snippetLimit ?? 20).map(
+                            l => ({ ...l, match: 'due 2026' }),
+                        ),
+                    },
+                ],
+            }),
+        )
+        return <SwitcherBar onClose={noop} openFile={noop} />
+}
+const showMoreLine = async (canvasElement: HTMLElement) => {
+    await typeQuery(canvasElement, 'due 2026')
+    const more = await waitFor(
+        () => within(canvasElement).getByTestId('search-result-more'),
+        { timeout: 2000 },
+    )
+    expect(more.textContent).toBe('+1 more')
+    return more
+}
+export const MoreMatchesInANote: Story = {
+    render: renderMoreMatches,
+    play: async ({ canvasElement }) => {
+        await showMoreLine(canvasElement)
+    },
+}
+
+/** The same note after its `+1 more` line is clicked: all four lines, and no more line. */
+export const MoreMatchesExpanded: Story = {
+    render: renderMoreMatches,
+    play: async ({ canvasElement }) => {
+        await userEvent.click(await showMoreLine(canvasElement))
+        await waitFor(() => {
+            const group = within(canvasElement).getByTestId('search-result')
+            expect(group.textContent).toContain('book the dentist')
+            expect(
+                within(canvasElement).queryByTestId('search-result-more'),
+            ).toBeNull()
+        })
     },
 }
 

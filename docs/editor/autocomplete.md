@@ -159,7 +159,9 @@ On a checkbox line (`- [ ] ...`), typing the start of a field name of two or mor
 | `created` | `[created ` | A date |
 | `cancelled`, `canceled` | `[cancelled ` | A date |
 
-Inside an open date field (`[due `, `[scheduled `, `[start `, `[done `, `[created `, `[cancelled `) the popup offers these values, each showing its resolved date beside it. Picking one inserts the ISO date and the closing bracket, as in `[due 2026-09-14]`.
+A field whose keyword you typed in full comes first, so `[high` offers `[high]` before `[highest]`.
+
+Inside an open date field (`[due `, `[scheduled `, `[start `, `[done `, `[created `, `[cancelled `) the popup offers these values, each showing its resolved date beside it. Picking one inserts the ISO date and the closing bracket, as in `[due 2026-09-14]`. The values are listed by date, starting with today, so a weekday sits beside the offset that lands on the same day; `yesterday` comes last.
 
 | Label | Resolves to |
 |---|---|

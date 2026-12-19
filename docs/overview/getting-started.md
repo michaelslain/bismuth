@@ -71,7 +71,7 @@ You should see the note open as a tab. Press `Z` while hovering a node to focus 
 The switcher is Bismuth's one search surface: file names, note contents, and a way to ask an AI.
 
 1. Press `Mod+O`. The graph expands to fill the window and a search panel opens on the left.
-2. Type `read`. Matching file names appear first, then notes whose text matches.
+2. Type `read`. Matching file names appear first, then notes whose text matches, each with its first few matching lines. A note with more matches ends in a `+N more` line; click it to show them in place.
 3. Press the Down arrow to highlight a row and press Enter.
 
 You should land in the chosen note. Notes that match your query light up in the graph behind the panel. Press Escape to leave without choosing. With a query that matches nothing, Enter asks Bismuth AI about your notes; `Mod+Enter` does that from anywhere ([connect an agent](../chat/connect-an-agent.md)).

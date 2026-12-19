@@ -295,6 +295,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'POST /search':
                 return searchVault(vault, b.query as string, b.opts, {
                     snippetLimit: b.snippetLimit,
+                    path: b.path,
                 })
 
             // ---- content-only writes ----

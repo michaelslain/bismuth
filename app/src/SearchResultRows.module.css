@@ -68,6 +68,8 @@
   color: var(--text-muted);
   text-align: left;
 }
+/* A `+N more` line at the fetch limit is a plain count, not a control. */
+.sresult-snip[aria-disabled='true'] { cursor: default; }
 /* A line number is a locator the user reads to find the match — --text-muted, not --faint. */
 .sresult-line {
   flex: none;

@@ -677,12 +677,18 @@ export const api = {
     backup: () => post('/backup', {}).then(() => {}),
     // `snippetLimit` caps snippets PER NOTE (the switcher sends 3); results themselves are
     // uncapped — every matching note comes back. Omitted when undefined so the server's own
-    // default (SearchVaultOptions) applies.
-    search: (query: string, opts: SearchOpts, snippetLimit?: number) =>
+    // default (SearchVaultOptions) applies. `path` matches that one note only.
+    search: (
+        query: string,
+        opts: SearchOpts,
+        snippetLimit?: number,
+        path?: string,
+    ) =>
         postJson<SearchResult[]>('/search', {
             query,
             opts,
             ...(snippetLimit !== undefined ? { snippetLimit } : {}),
+            ...(path !== undefined ? { path } : {}),
         }),
     // AI prompt-search fallback (one-shot Haiku re-rank of keyword candidates). Enter-gated in the
     // UI; 400 when Claude Code isn't installed, 500 on a model failure — both surfaced inline by

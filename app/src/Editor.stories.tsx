@@ -196,6 +196,36 @@ export const NewNote: Story = {
     ),
 }
 
+/** A note whose first line is `# <its file name>`: the heading is the title, so the file-name
+ *  title above it steps aside and the name shows once. Change the heading's words and the
+ *  file-name title comes back above it. */
+const GROCERIES_TEXT = '# Groceries\n\n- [ ] milk\n- [ ] eggs [due 2026-12-20]\n- [ ] coffee\n'
+export const TitleMatchesFirstHeading: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Groceries.md': GROCERIES_TEXT } }))
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Groceries.md"
+                    initialText={GROCERIES_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelector('.cm-content')?.textContent).toContain(
+                'Groceries',
+            ),
+        )
+        expect(canvasElement.querySelector('.bismuth-note-title')).toBeNull()
+    },
+}
+
 const MEMORY_REF_TEXT =
     'Standup notes follow ~daily-standup, filed under #demo. Takes ~5 min, ~~not hourly~~.\n\nAs decided in '
 

@@ -185,3 +185,45 @@ export const Empty: Story = {
         </div>
     ),
 }
+
+/** A note whose count runs past its snippets ends in a `+N more` line; clicking it here swaps in
+ *  the rest, as the switcher does after fetching them. */
+export const MoreLine: Story = {
+    render: () => {
+        const all = [
+            [6, 'pay the rent'],
+            [7, 'renew the lease'],
+            [9, 'file the quarterly taxes'],
+            [12, 'book the dentist'],
+        ].map(([line, task]) => ({
+            line: line as number,
+            before: `- [ ] ${task} [`,
+            match: 'due 2026',
+            after: '-01-15]',
+        }))
+        const [shown, setShown] = createSignal(3)
+        return (
+            <div style={{ width: '420px' }}>
+                <SearchResultRows
+                    results={[
+                        {
+                            path: 'Housing.md',
+                            matchCount: all.length,
+                            snippets: all.slice(0, shown()),
+                        },
+                    ]}
+                    onOpen={() => {}}
+                    onMore={() => setShown(all.length)}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const more = within(canvasElement).getByTestId('search-result-more')
+        await expect(more.textContent).toBe('+1 more')
+        more.click()
+        await expect(
+            within(canvasElement).queryByTestId('search-result-more'),
+        ).toBeNull()
+    },
+}

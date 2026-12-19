@@ -250,7 +250,7 @@ If the extension in `path` disagrees with the content type, the extension is cor
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `POST /search` | `{query, opts: {caseSensitive, wholeWord, regex}, snippetLimit?}` | `[{path, matchCount, snippets}]`, every matching note. `400` on an invalid regex. | filtered; none |
+| `POST /search` | `{query, opts: {caseSensitive, wholeWord, regex}, snippetLimit?, path?}` | `[{path, matchCount, snippets}]`, every matching note, or only `path` when given. `400` on an invalid regex. | filtered; none |
 | `POST /search-prompt` | `{query}`, a natural-language question | The `/search` shape plus a `reason` per hit. | filtered; none |
 | `POST /find-ai` | `{path, query, text, ask?}`; `text` is the note's text as the editor holds it, `ask: true` asks `query` as a question | `{matches: [{from, to, text}], backend, answer?}`, ranges into `text`; `answer` only with `ask`. `400` on a missing field, `403` when the caller cannot read `path` or it is hidden from ai, `413` on a text over the limit; a refusal's text calls a `.md` path a note and any other path a file (`this file is hidden from ai`), `503` when the backend is not installed. | path-gated; none |
 | `POST /search/semantic` | `{query?, around?, k?, chats?}`; `query` is a text, `around` a note path | `{hits: [{path, score, excerpt}]}` or `{unavailable, message}`, always `200`. `400` when neither `query` nor `around` is a string. | filtered; none |

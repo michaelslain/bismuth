@@ -651,7 +651,7 @@ export default function vaultRoutes(
         // Vault full-text search (Omnisearch-style ranking). Read-only despite POST
         // (the body carries the query + toggles), so it lives in routes, not mutatingRoutes.
         'POST /search': async (req, __) => {
-            const { query, opts, snippetLimit } = (await req.json()) as {
+            const { query, opts, snippetLimit, path } = (await req.json()) as {
                 query: string
                 opts: {
                     caseSensitive: boolean
@@ -659,10 +659,12 @@ export default function vaultRoutes(
                     regex: boolean
                 }
                 snippetLimit?: number
+                path?: string
             }
             try {
                 const results = await searchVault(cfg.vault, query, opts, {
                     snippetLimit,
+                    path,
                 })
                 const denyEntries = await denyEntriesForRequest(req)
                 return Response.json(

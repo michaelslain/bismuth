@@ -189,11 +189,27 @@ test('`due` matches the due-date field', () => {
     expect(matchTaskFields('due').map(f => f.label)).toEqual(['due date'])
 })
 
-test('`high` matches both high and highest priority', () => {
+test('`high` matches both priorities, the exact one first', () => {
     expect(matchTaskFields('high').map(f => f.label)).toEqual([
-        'highest priority',
         'high priority',
+        'highest priority',
     ])
+})
+
+test('`highest` and `low` put their own field first', () => {
+    expect(matchTaskFields('highest').map(f => f.label)).toEqual([
+        'highest priority',
+    ])
+    expect(matchTaskFields('low').map(f => f.label)).toEqual([
+        'low priority',
+        'lowest priority',
+    ])
+})
+
+test('a hand-typed `[high` offers high priority first', () => {
+    const doc = '- [ ] pay rent [high'
+    const res = complete(doc, doc.length)
+    expect(res?.options[0]?.label).toBe('high priority')
 })
 
 test('`pri` surfaces all five priorities', () => {
@@ -312,4 +328,39 @@ test('accepting a recurrence inside an open bracket field closes the bracket', (
     const rule = res.options.find(o => o.label === 'every week')!
     const tr = applyAndCapture(rule, res.from)
     expect(tr.changes.insert).toBe('every week]')
+})
+
+// ── due-date order ──────────────────────────────────────────────────────────
+test('date options run in date order from today, yesterday last', () => {
+    // 2026-06-07 is a Sunday.
+    const opts = relativeDateOptions('2026-06-07')
+    expect(opts.map(o => o.label)).toEqual([
+        'today',
+        'tomorrow',
+        'monday',
+        'in 2 days',
+        'tuesday',
+        'in 3 days',
+        'wednesday',
+        'thursday',
+        'friday',
+        'saturday',
+        'in a week',
+        'sunday',
+        'in two weeks',
+        'yesterday',
+    ])
+    const dates = opts.slice(0, -1).map(o => o.date)
+    expect(dates).toEqual([...dates].sort())
+})
+
+test('the due-date list keeps date order through CodeMirror ranking', () => {
+    const doc = '- [ ] pay rent [due '
+    const res = complete(doc, doc.length)
+    const boosts = res?.options.map(o => o.boost ?? 0) ?? []
+    expect(res?.options[0]?.label).toBe('today')
+    expect(res?.options[1]?.label).toBe('tomorrow')
+    // Strictly falling, so equal match scores never fall back to label order.
+    for (let i = 1; i < boosts.length; i++)
+        expect(boosts[i]).toBeLessThan(boosts[i - 1])
 })

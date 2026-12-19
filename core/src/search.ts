@@ -19,6 +19,9 @@ export interface SearchVaultOptions {
     /** Max snippets returned PER note. `matchCount` is unaffected — it is always the
      *  true total occurrence count, never `snippets.length`. Default 20. */
     snippetLimit?: number
+    /** Only this vault-relative note is matched, so a caller asking one note for more snippets
+     *  does not pay for building every other note's. */
+    path?: string
 }
 
 const DEFAULT_SNIPPET_LIMIT = 20
@@ -384,10 +387,13 @@ export async function searchVault(
     const snippetLimit =
         Number.isInteger(s) && s! >= 0 ? s! : DEFAULT_SNIPPET_LIMIT
     const { mini, bodies, lowerBodies, paths } = await getSearchIndex(root)
+    const only = extra?.path
+    const inScope = (p: string) => only === undefined || p === only
 
     if (opts.regex) {
         const results: SearchResult[] = []
         for (const p of paths) {
+            if (!inScope(p)) continue
             const snippets = findMatches(bodies.get(p) ?? '', query, opts)
             if (snippets.length === 0) continue
             results.push({
@@ -422,7 +428,7 @@ export async function searchVault(
     const miniHits = mini.search(query)
     for (const hit of miniHits) {
         const p = hit.id as string
-        if (seen.has(p)) continue
+        if (seen.has(p) || !inScope(p)) continue
         const r = literalSnippets(p)
         if (r.total === 0) continue
         seen.add(p)
@@ -432,7 +438,7 @@ export async function searchVault(
     // Tier 2: literal hits MiniSearch missed (typically mid-word), sorted by match count desc.
     const tier2: { path: string; total: number; snippets: MatchSnippet[] }[] = []
     for (const p of paths) {
-        if (seen.has(p)) continue
+        if (seen.has(p) || !inScope(p)) continue
         const r = literalSnippets(p)
         if (r.total === 0) continue
         seen.add(p)
@@ -463,7 +469,7 @@ export async function searchVault(
             t.startsWith(q) || osaDistance(q, t) <= allowed(q.length)
         for (const hit of typoHits) {
             const p = hit.id as string
-            if (seen.has(p)) continue
+            if (seen.has(p) || !inScope(p)) continue
             const filteredTerms = hit.terms.filter(t =>
                 qTerms.some(q => isTypoOf(q, t)),
             )
