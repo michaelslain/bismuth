@@ -89,7 +89,7 @@ function ownerTokenFor(base: string): string | undefined {
 
 /** What a chat's sandboxed shell is told when it asks the app for more than the agent app key opens. */
 const AGENT_REFUSED_MESSAGE =
-    'this sandboxed shell can only drive the app\'s windows (`bismuth app …`) and render PDFs; call the bismuth_cli MCP tool with the same arguments'
+    'this sandboxed shell can only drive the app\'s windows (`bismuth app …`), render PDFs and run `bismuth search`; call the bismuth_cli MCP tool with the same arguments'
 
 /** The credential header for a request to `base`: the owner token when the run registry has one,
  *  else the agent app key a chat's sandboxed shell was handed (`BISMUTH_AGENT_KEY`, chat/spawn.ts),

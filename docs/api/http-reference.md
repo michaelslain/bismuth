@@ -50,7 +50,7 @@ One gate decides every HTTP request and every WebSocket upgrade, and it refuses 
 | The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command` and `POST /render/pdf`, answered on the chat channel |
 
 A signature is the hex HMAC-SHA256 of the request's path and query, keyed by the token, so it opens exactly one address. It exists for what a browser requests without headers: an image, a PDF, an event stream and a WebSocket.
-The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows and render PDFs and nothing else; on any other route it is `401`.
+The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows, render PDFs and run `POST /search/hybrid` (as the chat, with its deny list) and nothing else; on any other route it is `401`.
 
 Two requests need no credential: `OPTIONS`, and `GET /gcal/callback`, where Google redirects the browser.
 
@@ -254,7 +254,7 @@ If the extension in `path` disagrees with the content type, the extension is cor
 | `POST /search-prompt` | `{query}`, a natural-language question | The `/search` shape plus a `reason` per hit. | filtered; none |
 | `POST /find-ai` | `{path, query, text, ask?}`; `text` is the note's text as the editor holds it, `ask: true` asks `query` as a question | `{matches: [{from, to, text}], backend, answer?}`, ranges into `text`; `answer` only with `ask`. `400` on a missing field, `403` when the caller cannot read `path` or it is hidden from ai, `413` on a text over the limit; a refusal's text calls a `.md` path a note and any other path a file (`this file is hidden from ai`), `503` when the backend is not installed. | path-gated; none |
 | `POST /search/semantic` | `{query?, around?, k?, chats?}`; `query` is a text, `around` a note path | `{hits: [{path, score, excerpt}]}` or `{unavailable, message}`, always `200`. `400` when neither `query` nor `around` is a string. | filtered; none |
-| `POST /search/hybrid` | `{query, limit?, channel?, rerank?, agent?}` | `{hits: [{path, kind, score, excerpt}], mode, reason?}`. `400` when `query` is missing or blank. | filtered; none |
+| `POST /search/hybrid` | `{query, limit?, channel?, rerank?, agent?, vault?}` | `{hits: [{path, kind, score, excerpt}], mode, reason?}`. `400` when `query` is missing or blank; `409` when `vault` names a folder other than the one this app serves. | filtered; none |
 | `POST /docs/search` | `{query, limit?}` | `{hits: [{path, heading, snippet, score}], mode, reason?}`. `400` when `query` is missing or blank. | open; none |
 
 `snippetLimit` caps the snippets per note (default 20) and does not change `matchCount`.
@@ -273,13 +273,13 @@ The route reads `embeddings.enabled` from the vault's `.settings` on every call.
 
 Notes on the deny list are dropped before `k` is applied, so a hidden best match never takes a slot. An `around` note the deny list hides, or one that does not exist, returns `{hits: []}`. [Semantic search](../vault/semantic-search.md) covers what the feature does for a user.
 
-`POST /search/hybrid` is the route behind `bismuth search`. It blends the keyword ranking of the vault's notes with the meaning ranking of its notes, PDF pages, images and past chats into one list, and answers `200` in every case. `limit` is the number of hits (default `10`; a value that is not a positive number falls back to it). `score` runs from 0 to 1 and the best hit is `1`. A hit carries `kind` (`note`, `pdf`, `image` or `chat`), an `excerpt` of at most 300 characters, and `page` for a PDF page; a chat hit has `path` `chat <session-id>` and also `session` and `date`.
+`POST /search/hybrid` is the route behind `bismuth search`. It blends the keyword ranking of the vault's notes with the meaning ranking of its notes, PDF pages, images and past chats into one list, and answers `200` for any query it serves, with keyword hits alone when the meaning side is missing. `limit` is the number of hits (default `10`; a value that is not a positive number falls back to it). `score` runs from 0 to 1 and the best hit is `1`. A hit carries `kind` (`note`, `pdf`, `image` or `chat`), an `excerpt` of at most 300 characters, and `page` for a PDF page; a chat hit has `path` `chat <session-id>` and also `session` and `date`.
 
 `mode` is `hybrid` when both rankings were fused and `keyword` when only the keyword ranking answered. A `keyword` answer carries a `reason`: `off` (`embeddings.enabled` is not `true`), `blend model missing`, or one of the `unavailable` values in the table above. `rerank: false` skips the reordering of the top hits by the reranking model; any other value follows the fitted blend, so the field cannot turn reranking on. Denied files are dropped before the two rankings are fused and before `limit` is applied. A vault that restricts any note or folder for the caller returns no chat hits. [Semantic search](../vault/semantic-search.md) explains the blend.
 
 Two optional body fields apply only to an `owner` request, which sees everything by default. `channel` (`daemon` or anything else, read as `chat`) picks whose chat view the hits follow. `agent` (`chat` or `daemon`) picks whose deny list is applied before fusion, so a caller acting for an agent gets that agent's view. On any other channel both fields are ignored and the request's own channel decides.
 
-With `$TOKEN` set as in the opening example, this call asks as the chat channel:
+`vault`, an absolute folder path, is sent by a chat's sandboxed shell, which cannot tell which vault the app serves: a different folder answers `409`, and the shell searches without the app.
 
 With `$TOKEN` set as in the opening example, this call asks as the chat channel:
 

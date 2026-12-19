@@ -161,13 +161,17 @@ export async function semanticQuery(
 }
 
 /** The stderr line `bismuth search` prints when the meaning side did not answer. A sandboxed chat
- *  shell is told the way round it: the bismuth_cli MCP tool runs outside the sandbox. */
+ *  shell the app did not answer is told the way round it: the bismuth_cli MCP tool runs outside the
+ *  sandbox. */
 export function keywordOnlyLine(reason: string): string {
     const line = `meaning search unavailable (${reason}): keyword results only`
     return reason === 'sandboxed'
-        ? `${line}. This chat's sandboxed shell cannot reach the app's meaning search; run the same search through the bismuth_cli MCP tool for blended results`
+        ? `${line}. This chat's sandboxed shell could not reach the app's meaning search; run the same search through the bismuth_cli MCP tool for blended results`
         : line
 }
+
+/** The statuses a sandboxed shell's search reads as "the app did not answer it". */
+const SANDBOX_NOT_ANSWERED: ReadonlySet<number> = new Set([401, 403, 409, 502, 503, 504])
 
 const isHybrid = (v: unknown): v is HybridResult =>
     !!v && Array.isArray((v as { hits?: unknown }).hits) && typeof (v as { mode?: unknown }).mode === 'string'
@@ -190,28 +194,36 @@ export async function hybridQuery(
     const channel = agentChannel() === 'daemon' ? 'daemon' : 'chat'
     const keywordOnly = (reason: string) => hybridSearch(vault, query, { limit, deny, channel, keywordOnly: reason })
     const base = coreFor(args, vault)
-    // A chat's sandboxed shell holds only the agent app key, which does not open the search routes.
-    // A build that runs the model answers in-process; the compiled CLI cannot, so say why rather
-    // than blame a missing worker.
+    // A chat's sandboxed shell holds only the agent app key, which opens this route as the chat
+    // channel: the app applies the chat's deny list itself, so the shell names no channel.
     const sandboxed = !!base && usesAgentKey(base)
-    if (sandboxed && readEmbeddingsEnabledSync(vault) && !(deps.workerAvailable ?? workerAvailable)())
-        return keywordOnly('sandboxed')
-    if (base && !sandboxed) {
+    if (base) {
         // The CLI's owner token proves "owner", so an agent names its channel and the route applies
         // that deny list to both lists before fusion.
-        const agent = agentChannel()
+        const agent = sandboxed ? undefined : agentChannel()
         const r = await tryCall(
             base,
             'POST',
             '/search/hybrid',
-            { query, limit, ...(agent ? { agent } : {}), ...(channel === 'daemon' ? { channel } : {}) },
+            // The shell cannot tell which vault the app serves; the app refuses another one.
+            sandboxed
+                ? { query, limit, vault: resolve(optionalVault(args) ?? vault) }
+                : { query, limit, ...(agent ? { agent } : {}), ...(channel === 'daemon' ? { channel } : {}) },
             timeoutMs ?? DEFAULT_WAIT_MS + 5000,
         )
         if ('timeout' in r) return keywordOnly('warming')
-        if ('error' in r) return fail(`POST /search/hybrid → ${r.error}: ${r.message || 'the running server failed the request'}`)
+        // A sandboxed shell's request is refused by an app from before the key opened this route (401),
+        // by an app serving another vault (409), or by the sandbox's proxy (403, 502-504): search as if
+        // no app answered. Any other error is the app's own, and fails as it does outside the sandbox.
+        if ('error' in r && !(sandboxed && SANDBOX_NOT_ANSWERED.has(r.error)))
+            return fail(`POST /search/hybrid → ${r.error}: ${r.message || 'the running server failed the request'}`)
         if ('value' in r && isHybrid(r.value)) {
             return { ...r.value, hits: filterByPath(r.value.hits, deny, h => h.path) }
         }
     }
+    // The app did not answer a sandboxed shell, and the compiled CLI cannot run the model: say why
+    // rather than blame a missing worker.
+    if (sandboxed && readEmbeddingsEnabledSync(vault) && !(deps.workerAvailable ?? workerAvailable)())
+        return keywordOnly('sandboxed')
     return hybridSearch(vault, query, { limit, deny, channel, build: true, waitMs: timeoutMs ?? DEFAULT_WAIT_MS })
 }

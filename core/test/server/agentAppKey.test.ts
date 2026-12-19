@@ -1,6 +1,6 @@
 // The agent app key (ownerToken.ts's agentAppKey): what a chat's sandboxed shell presents. It opens
-// the app-control routes, as the chat channel, and nothing else; a hidden file stays out of what the
-// app's windows report to it and cannot be opened through it.
+// the app-control routes and blended search, as the chat channel, and nothing else; a hidden file stays
+// out of what the app's windows and search report to it and cannot be opened through it.
 import { test, expect, afterAll, beforeAll } from 'bun:test'
 import { createServer } from '../../src/server'
 import { AGENT_KEY_HEADER, agentAppKey } from '../../src/ownerToken'
@@ -84,6 +84,28 @@ test('the key opens the app-control routes, and only those', async () => {
     expect((await agent('GET', '/ui/windows', undefined, 'wrong')).status).toBe(401)
     // The owner token, sent as the agent key, opens nothing either.
     expect((await agent('GET', '/vault-data', undefined, ownerTokenForPort(server.port!))).status).toBe(401)
+})
+
+test('blended search through the key leaves out a hidden note, whatever channel the body names', async () => {
+    for (const body of [{ query: 'Secret' }, { query: 'Secret', agent: 'daemon', channel: 'daemon' }]) {
+        const res = await agent('POST', '/search/hybrid', body)
+        expect(res.status).toBe(200)
+        expect(JSON.stringify(await res.json())).not.toContain('secret.md')
+    }
+    const open = (await (await agent('POST', '/search/hybrid', { query: 'Open' })).json()) as {
+        hits: { path: string }[]
+    }
+    expect(open.hits.map(h => h.path)).toContain('open.md')
+    expect((await agent('POST', '/search/hybrid', { query: 'Open', vault: `${vault}/` })).status).toBe(200)
+    expect((await agent('POST', '/search/hybrid', { query: 'Open', vault: '/some/other/vault' })).status).toBe(409)
+    const owner = (await (
+        await ownerFetch(`${base}/search/hybrid`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ query: 'Secret' }),
+        })
+    ).json()) as { hits: { path: string }[] }
+    expect(owner.hits.map(h => h.path)).toContain('secret.md')
 })
 
 test('a window seen through the key is labelled by its id alone', async () => {

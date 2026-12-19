@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { renameLayoutIds } from '../layout-cache'
 import {
     listTemplates,
@@ -74,6 +74,15 @@ import {
     type Handler,
     type RouteContext,
 } from './context'
+
+/** One spelling per folder, so a vault named through a link or with a trailing slash still matches. */
+function realPathOf(path: string): string {
+    try {
+        return realpathSync(path)
+    } catch {
+        return resolve(path)
+    }
+}
 
 /** Cap on a single uploaded attachment (POST /asset). Bounds memory + disk per request. */
 const MAX_ASSET_BYTES = 100 * 1024 * 1024 // 100 MB
@@ -671,6 +680,7 @@ export default function vaultRoutes(
                 vault: cfg.vault,
                 deny: await denyEntriesForRequest(req),
                 channel: requestChannel(req),
+                sameVault: v => realPathOf(v) === realPathOf(cfg.vault),
             }),
 
         // Keyword + meaning search over Bismuth's own docs for `bismuth docs search` (core/src/docsHybrid.ts).

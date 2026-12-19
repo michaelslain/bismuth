@@ -30,9 +30,15 @@ export function tokenMatches(presented: string | null, token: string): boolean {
     return timingSafeEqual(digest(presented), digest(token))
 }
 
-/** The only routes the {@link agentAppKey} opens, as `<METHOD> <path>`: the app's windows and PDF
- *  rendering (server/access.ts). */
-export const AGENT_ROUTES: ReadonlySet<string> = new Set(['GET /ui/windows', 'POST /ui/command', 'POST /render/pdf'])
+/** The only routes the {@link agentAppKey} opens, as `<METHOD> <path>`: the app's windows, PDF
+ *  rendering and `bismuth search`'s blended search, which applies the chat channel's deny list
+ *  (server/access.ts). */
+export const AGENT_ROUTES: ReadonlySet<string> = new Set([
+    'GET /ui/windows',
+    'POST /ui/command',
+    'POST /render/pdf',
+    'POST /search/hybrid',
+])
 
 /** True when the agent app key opens `method` `path` (a query string is ignored). */
 export function agentRoute(method: string, path: string): boolean {

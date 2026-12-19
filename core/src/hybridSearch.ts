@@ -212,7 +212,7 @@ export async function hybridSearch(vault: string, query: string, opts: HybridOpt
 
 export async function hybridSearchRoute(
     req: Request,
-    ctx: { vault: string; deny: DenyEntry[]; channel: RequestChannel },
+    ctx: { vault: string; deny: DenyEntry[]; channel: RequestChannel; sameVault?: (vault: string) => boolean },
 ): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as {
         query?: unknown
@@ -220,9 +220,14 @@ export async function hybridSearchRoute(
         channel?: unknown
         rerank?: unknown
         agent?: unknown
+        vault?: unknown
     }
     if (typeof body.query !== 'string' || !body.query.trim())
         return new Response('query is required', { status: 400 })
+    // A caller that names its vault (a chat's sandboxed shell, which cannot tell which vault this app
+    // serves) is refused for another one, so it never prints this vault's hits as that one's.
+    if (typeof body.vault === 'string' && ctx.sameVault && !ctx.sameVault(body.vault))
+        return new Response('this app serves another vault', { status: 409 })
     const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.floor(body.limit) : 10
     // The request proves its channel; only the owner may name the one whose chats it wants.
     const channel = ctx.channel === 'owner' ? (body.channel === 'daemon' ? 'daemon' : 'chat') : ctx.channel

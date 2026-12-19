@@ -219,23 +219,28 @@ describe('hybridQuery with a core that is too slow', () => {
 })
 
 describe('hybridQuery in a chat\'s sandboxed shell', () => {
-    test('holding only the agent app key in a build without the model: keyword list with reason sandboxed, no request sent', async () => {
+    test('holding only the agent app key: the app answers with blended results, asked with no channel', async () => {
         const vault = mkdtempSync(join(tmpdir(), 'sandboxed-'))
-        writeFileSync(join(vault, 'Budget.md'), 'monthly budget\n')
         writeFileSync(join(vault, '.settings'), 'embeddings:\n  enabled: true\n')
-        let requests = 0
-        const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => (requests++, Response.json({ hits: [], mode: 'hybrid' })) })
+        const seen: { key: string | null; body: unknown }[] = []
+        const stub = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: async req => {
+                seen.push({ key: req.headers.get('x-bismuth-agent-key'), body: await req.json() })
+                return Response.json({ hits: [{ path: 'Budget.md', kind: 'note', score: 1, excerpt: 'monthly budget' }], mode: 'hybrid' })
+            },
+        })
         const saved = process.env.BISMUTH_AGENT_KEY
         process.env.BISMUTH_AGENT_KEY = 'agent-key'
         try {
             const r = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
-            expect(r.mode).toBe('keyword')
-            expect(r.reason).toBe('sandboxed')
-            rmSync(join(vault, '.settings'))
-            const off = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
-            expect(off.reason).toBe('off')
-            expect(r.hits.map(h => h.path)).toContain('Budget.md')
-            expect(requests).toBe(0)
+            expect(r.mode).toBe('hybrid')
+            expect(r.hits.map(h => h.path)).toEqual(['Budget.md'])
+            expect(seen).toEqual([{ key: 'agent-key', body: { query: 'budget', limit: 5, vault } }])
+            // The vault named on the command line is the one the app is asked about.
+            await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`, '--vault', '/other/vault'], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
+            expect((seen[1]!.body as { vault: string }).vault).toBe('/other/vault')
         } finally {
             if (saved === undefined) delete process.env.BISMUTH_AGENT_KEY
             else process.env.BISMUTH_AGENT_KEY = saved
@@ -244,18 +249,43 @@ describe('hybridQuery in a chat\'s sandboxed shell', () => {
         }
     }, T)
 
-    test('a build that runs the model answers in-process instead of calling the app', async () => {
+    test('an app that refuses the key, in a build without the model: keyword list with reason sandboxed', async () => {
         const vault = mkdtempSync(join(tmpdir(), 'sandboxed-'))
         writeFileSync(join(vault, 'Budget.md'), 'monthly budget\n')
-        let requests = 0
-        const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => (requests++, Response.json({ hits: [], mode: 'hybrid' })) })
+        writeFileSync(join(vault, '.settings'), 'embeddings:\n  enabled: true\n')
+        // An older app (401), one serving another vault (409), the sandbox's proxy (502).
+        let status = 401
+        const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('', { status }) })
+        const saved = process.env.BISMUTH_AGENT_KEY
+        process.env.BISMUTH_AGENT_KEY = 'agent-key'
+        try {
+            for (status of [401, 409, 502]) {
+                const r = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
+                expect(r.mode).toBe('keyword')
+                expect(r.reason).toBe('sandboxed')
+                expect(r.hits.map(h => h.path)).toContain('Budget.md')
+            }
+            rmSync(join(vault, '.settings'))
+            const off = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => false })
+            expect(off.reason).toBe('off')
+        } finally {
+            if (saved === undefined) delete process.env.BISMUTH_AGENT_KEY
+            else process.env.BISMUTH_AGENT_KEY = saved
+            stub.stop(true)
+            rmSync(vault, { recursive: true, force: true })
+        }
+    }, T)
+
+    test('an app that refuses the key, in a build that runs the model: answered in-process', async () => {
+        const vault = mkdtempSync(join(tmpdir(), 'sandboxed-'))
+        writeFileSync(join(vault, 'Budget.md'), 'monthly budget\n')
+        const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('', { status: 401 }) })
         const saved = process.env.BISMUTH_AGENT_KEY
         process.env.BISMUTH_AGENT_KEY = 'agent-key'
         try {
             const r = await hybridQuery(['--api', `http://127.0.0.1:${stub.port}`], vault, 'budget', [], 5, undefined, { workerAvailable: () => true })
             expect(r.reason).not.toBe('sandboxed')
             expect(r.hits.map(h => h.path)).toContain('Budget.md')
-            expect(requests).toBe(0)
         } finally {
             if (saved === undefined) delete process.env.BISMUTH_AGENT_KEY
             else process.env.BISMUTH_AGENT_KEY = saved

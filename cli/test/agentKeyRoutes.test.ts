@@ -28,8 +28,9 @@ afterAll(() => {
 
 test('a route the key does not open is never asked, and reads as no core', async () => {
     expect(usesAgentKey(base)).toBe(true)
-    expect(await tryCall(base, 'POST', '/search/hybrid', { query: 'x' })).toEqual({ unreachable: true })
+    expect(await tryCall(base, 'POST', '/search/semantic', { query: 'x' })).toEqual({ unreachable: true })
     expect(await tryCall(base, 'POST', '/docs/search?x=1', { query: 'x' })).toEqual({ unreachable: true })
     expect(await tryCall(base, 'GET', '/ui/windows')).toEqual({ value: [] })
-    expect(paths).toEqual(['/ui/windows'])
+    expect(await tryCall(base, 'POST', '/search/hybrid', { query: 'x' })).toEqual({ value: [] })
+    expect(paths).toEqual(['/ui/windows', '/search/hybrid'])
 })
