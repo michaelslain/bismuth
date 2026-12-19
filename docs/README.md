@@ -168,6 +168,7 @@ Agents read these before acting; the MCP server's instructions name each one.
 - [Data flow](overview/data-flow.md) — file watch to caches to SSE to the frontend
 - [Testing](contributing/testing.md) — the test runner, the commit and push gates, guard tests
 - [Visual checks](contributing/visual-checks.md) — Storybook and the `bench/` tools that verify the UI
+- [Daily dogfood run](contributing/dogfood.md) — a headless Claude works in the app on a made-up vault each day and files the UX problems it hits
 - [Releasing](contributing/releasing.md) — cut a release with a version tag, what the release workflow builds, signs and tests, and the secrets it reads
 - [Chat providers](chat/providers.md) — the provider seam behind every chat backend
 - [Mobile (iPad and iOS)](mobile/overview.md) — the in-process backend and its two seams

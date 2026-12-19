@@ -222,6 +222,7 @@ They override framework habits, and most violations compile, render and pass tes
 | tests and gates | `docs/contributing/testing.md` |
 | Storybook and `bench/` visual checks | `docs/contributing/visual-checks.md` |
 | releasing: a `v<version>` tag, the release workflow, its four secrets, the downloadable builds and their updates, the Homebrew cask | `docs/contributing/releasing.md` |
+| the daily dogfood run (a headless Claude using the app on a made-up vault, `bench/dogfood/`, its finds list) | `docs/contributing/dogfood.md` |
 | HTTP routes | `docs/api/http-reference.md` |
 | CLI commands | `docs/cli/reference.md` (MCP↔CLI parity, `bismuth_cli`: `docs/mcp/overview.md`) |
 | file watch, caches, SSE | `docs/overview/data-flow.md` |
