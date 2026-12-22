@@ -265,4 +265,4 @@ what the thing is and an example first, user-facing sections, then `## How it wo
 source files, then one `Source:` line. Write present tense about what IS: the docs gate
 (`scripts/check-docs.ts`) fails on history narration ("no longer", "was removed", "legacy", issue
 numbers, commit hashes) outside `docs/overview/migrating.md`, on broken links and on broken
-`#anchor` links. Resync docs with code using `/update-docs`.
+`#anchor` links. A ticket updates the docs its change makes wrong; `/clean` resyncs the whole tree.
