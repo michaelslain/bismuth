@@ -740,6 +740,18 @@ the last row adds `bottom`, a header types `bottom` as `=` and the first body ro
 - **Do** type structure (`|--`, `[####....]`, `- | / \ +`) rather than drawing it.
 - **Do** give every component a colocated `.module.css` imported only by that component, and a sibling story.
 - **Do** use the `//` separator in chrome, not `·`.
+- **Do** aim for a technical print: one ink on paper or one phosphor colour on black, hairlines,
+  mono, the look of a network map, a blueprint or a xeroxed datasheet.
+- **Do** build a menu, dropdown, autocomplete or popover list as a grid of equal cells: every row is
+  one `--row-h`, the highlight fills the whole cell edge to edge, the box adds no inset, and a
+  divider lies on the cell line. The space around the letters is one number on all four sides,
+  measured from cap top and baseline: `--popover-gap`. Measure it from rendered pixels.
+- **Do** let every row of a list be deleted from the row: an `[x]` shows on hover and on the
+  keyboard-selected row (`ui/RowActions`), floating over the row's end in full `--fg` ink without
+  reserving a column. Delete is immediate, with an undo toast. A right-click or header menu can add
+  actions and is never the only way to delete.
+- **Do** search the stylesheets for a declaration before treating it as a one-off to tidy away: two
+  call sites make it an idiom.
 - **Do** move with `--dur-fast` (80ms) / `--dur` (120ms) on `--ease` — the one exception is `--ease-spring` at `--dur-pop` (260ms), an overshooting entrance reserved for a control that springs out under the pointer (the panel edge chevron, `shell/EdgeHandle`), never an exit; a sent skill's wave (`ChatSkillWave`) crosses the chat page once on `--dur-emanate` (450ms); the only loops are the 1.1s
   caret blink, the 8s wordmark sheen, and the first-run intro's glyph-hero ambient loops (intro only, 12fps, paused when hidden or inactive, off under reduced motion).
 - **Do** let a floating surface open and close through its primitive. `Popover`, `Modal` (and the palette on it), `AnchoredPopover` and `TooltipHost` fade in on `--dur` and out on `--dur-fast`, both on `--ease`, and CodeMirror's completion list and hover cards fade in the same way. A fade only, never a scale or slide: menus, anchored panels and dialogs measure their own box in the frame they open. The fade out plays on an inert copy in a shadow root (`ui/leaveGhost.ts`) after the real element has left, so focus, Escape, outside clicks and DOM queries behave as without motion. A wrapper that animates itself in script sets `data-motion-surface="own"` so the Popover inside it does not fade twice (`quickAsk/QuickAsk.tsx`). Reduced motion or `--motion-scale: 0` turns it all off.
@@ -747,6 +759,7 @@ the last row adds `bottom`, a header types `bottom` as `=` and the first body ro
 ### Don't:
 - **Don't** write a hex, `rgb()` or named colour in a component stylesheet.
 - **Don't** round a corner, blur anything, or add a soft shadow.
+- **Don't** add a glow, a gradient or anything glossy to a surface.
 - **Don't** show a state with opacity. Hover, selected, done, muted and unavailable are ink (`--fg`, `--text-muted`, `--faint`) plus whatever non-colour cue is already there (strikethrough, weight, an underline). There is exactly one named exception: `--state-disabled-op` dims the sidebar toolbar while the switcher is active (`app/src/shell/AppFrame.module.css`), a whole non-interactive region rather than a control's text, which is not the case the 3:1 floor measured.
 - **Don't** use a ramp hue decoratively, or a semantic hue to mean a category.
 - **Don't** use `--faint` for content a user must read.

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// design-system skill scripts v5 (2026-10-06) — copied into repos by install-gate; compare this line to detect a stale copy
+// design-system skill scripts — copied into repos by sync-check.mjs --write, which also finds a stale copy
 // A short-output gate for CI / a repo's own test suite: run the design-system audit and fail
 // if anything not already accepted into a baseline is found.
 //
-// Self-contained against checks.mjs ONLY (no audit.mjs / manifest.mjs) — install-gate copies
-// just this file plus checks.mjs into the target repo, so it must not reach outside that pair.
+// Self-contained against checks.mjs and lib/ ONLY (no audit.mjs / manifest.mjs): setup copies
+// just this file, checks.mjs and lib/ into the target repo, so it must not reach outside them.
 //
-// Usage: node run-gate.mjs --root <dir> [--baseline <file>] [--init | --prune]
+// Usage: node run-gate.mjs --root <dir> [--baseline <file>] [--init | --prune | --catalogue]
 //   --root <dir>       repo root to audit (required)
 //   --baseline <file>  JSON { accepted: [{ check, path, count }] } — the ratchet. An entry accepts
 //                       up to `count` findings of one check in one file (never a line number);
@@ -18,13 +18,23 @@
 //   --prune            rewrite the baseline with entries shrunk to what exists now. It can only
 //                       lower or remove entries — never add or raise one. A count-less (pre-v5)
 //                       entry is pinned to today's count.
+//   --catalogue        write design/catalogue.md (every component of the manifest's primitives.dir,
+//                       one line each) and exit
 //
-// Exit codes: 0 clean, 1 findings remain or the baseline is stale, 2 usage/setup error
+// Besides the checks it fails on two kinds of drift:
+//   - design/catalogue.md is missing or differs from what the source gives now (fix: --catalogue);
+//   - this installed copy differs from the design-system skill's scripts on this machine, when the
+//     skill is installed (fix: the skill's sync-check.mjs --write). A machine without the skill,
+//     such as CI, skips that.
+//
+// Exit codes: 0 clean, 1 findings remain, the baseline is stale or something drifted, 2 usage/setup error
 // (e.g. no DESIGN.md governance block)
 
-import { readFileSync, existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
-import { join, extname, relative, resolve, dirname } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { readFileSync, existsSync, readdirSync, realpathSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, extname, relative, resolve, dirname, basename } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { catalogue, CATALOGUE_PATH } from './lib/catalogue.mjs'
 import { parseGovernance, withDefaults, runChecks, BASELINE_PATH, applyBaseline, buildBaseline, shrinkBaseline } from './checks.mjs'
 
 const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.claude'])
@@ -45,6 +55,7 @@ export function parseArgs(argv) {
         else if (a === '--baseline') args.baseline = argv[++i]
         else if (a === '--init') args.init = true
         else if (a === '--prune') args.prune = true
+        else if (a === '--catalogue') args.catalogue = true
         else if (a === '--help' || a === '-h') args.help = true
         else throw new Error(`unknown argument: ${a}`)
     }
@@ -110,6 +121,32 @@ function collectFiles(root, sourceRoots) {
     return files
 }
 
+/** Why design/catalogue.md is not what the source gives now, or null. */
+export function catalogueDrift(root, dir) {
+    if (!dir) return null
+    const now = catalogue(root, dir)
+    if (now === null) return null
+    const path = join(root, CATALOGUE_PATH)
+    if (!existsSync(path)) return `${CATALOGUE_PATH} is missing`
+    return readFileSync(path, 'utf8') === now ? null : `${CATALOGUE_PATH} is stale: a component was added, removed or its first comment line changed`
+}
+
+/** Files of this installed copy that differ from the skill's on this machine; none when the skill is
+ *  not installed here, or when this IS the skill's copy. */
+export function skillDrift(here = dirname(fileURLToPath(import.meta.url)), self = basename(fileURLToPath(import.meta.url))) {
+    const skill = process.env.DESIGN_SYSTEM_SKILL ?? join(homedir(), '.claude', 'skills', 'design-system', 'scripts')
+    if (!existsSync(join(skill, 'run-gate.mjs')) || resolve(skill) === resolve(here)) return { skill, files: [] }
+    const pairs = [['checks.mjs', 'checks.mjs'], ['run-gate.mjs', self], ...readdirSync(join(skill, 'lib')).map(f => [`lib/${f}`, `lib/${f}`])]
+    const files = pairs.filter(([from, to]) => !existsSync(join(here, to)) || !readFileSync(join(skill, from)).equals(readFileSync(join(here, to)))).map(p => p[1])
+    return { skill, files }
+}
+
+/** This script as a command would name it: relative inside the repo, absolute outside it. */
+function selfPath(root) {
+    const rel = relative(root, fileURLToPath(import.meta.url))
+    return rel.startsWith('..') ? fileURLToPath(import.meta.url) : rel
+}
+
 function main() {
     const args = parseArgs(process.argv.slice(2))
     if (args.help) { printHelp(); process.exit(0) }
@@ -130,6 +167,17 @@ function main() {
     }
     const manifest = withDefaults(gov)
 
+    if (args.catalogue) {
+        const text = catalogue(args.root, manifest.primitives.dir)
+        if (text === null) {
+            console.error(`run-gate: no components under ${manifest.primitives.dir || '(no primitives.dir in the manifest)'}`)
+            process.exit(2)
+        }
+        mkdirSync(dirname(join(args.root, CATALOGUE_PATH)), { recursive: true })
+        writeFileSync(join(args.root, CATALOGUE_PATH), text)
+        console.log(`design-system gate: wrote ${CATALOGUE_PATH}`)
+        process.exit(0)
+    }
     if (args.init && args.prune) {
         console.error('run-gate: --init and --prune are exclusive')
         process.exit(2)
@@ -169,7 +217,15 @@ function main() {
     for (const f of warnings.slice(0, 50)) console.log(`warning ${f.check} ${f.path}:${f.line} ${f.message}`)
     for (const l of legacy) console.log(`note: baseline entry ${l.check} ${l.path} has no count (accepts any number) — run with --prune to pin it at ${l.found}`)
 
-    if (remaining.length === 0 && stale.length === 0) {
+    const drift = []
+    const cat = catalogueDrift(args.root, manifest.primitives.dir)
+    if (cat) drift.push(`${cat}. Write it and commit it: node ${selfPath(args.root)} --root . --catalogue`)
+    const copy = skillDrift()
+    if (copy.files.length)
+        drift.push(`this copy of the gate differs from the design-system skill's (${copy.files.join(', ')}). The skill is the source: node ${join(copy.skill, 'sync-check.mjs')} --root . --write, then commit the copy`)
+    for (const d of drift) console.log(`design-system gate: ${d}`)
+
+    if (remaining.length === 0 && stale.length === 0 && drift.length === 0) {
         console.log('design-system gate: clean')
         process.exit(0)
     }
@@ -191,4 +247,5 @@ function main() {
     process.exit(1)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()
+// realpath: a path through a symlink (macOS /var, a linked checkout) would otherwise run nothing and exit 0
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main()

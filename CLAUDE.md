@@ -120,6 +120,8 @@ They override framework habits, and most violations compile, render and pass tes
   cannot hold it, into the bar's `[≡]` panel: opt in with `data-bar-drop` + `data-bar-menu-label`;
   words shorten with `<BarLabel long short drop>` (`ui/barDropLevels.test.ts`).
 - **Pure logic lives in plain `.ts` modules** with no framework imports.
+- **Design from `design/catalogue.md`**, the committed list of every `ui/` component. The gate
+  fails when it is stale: `node scripts/designSystem/gate.mjs --root . --catalogue` rewrites it.
 - **Every component added or changed gets a story.** The design-system gate checks components,
   stories and tokens against `DESIGN.md`; exceptions are a `design-system-ignore <check-id>: <reason>`
   comment.

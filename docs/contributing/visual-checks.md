@@ -235,6 +235,10 @@ The commit gate runs both whenever a staged path touches `app/src/`, `DESIGN.md`
 
 The `shape:` rules state what a surface must look like, which no token or structure check can see. Each names the files it covers (`files`, `exclude`), a `pattern` that breaks it and a `reason`. `typedGridBox` flags a CSS `border` or `outline` in a kanban stylesheet, where The Typed Grid Rule draws edges as glyphs; `typedKanbanCard` flags a kanban `<CardFrame>` opened without `typed`; `bracketCheckbox` flags a Lucide square icon name in app source, where a task status is a bracket glyph.
 
+`design/catalogue.md` lists every component in `app/src/ui` with the first line of its own comment.
+The gate writes it (`node scripts/designSystem/gate.mjs --root . --catalogue`) and fails when it is missing or differs from what it would write, so a component added, removed or re-described is committed with a fresh catalogue.
+Design work starts from this file.
+
 Accepted debt lives in `design/baseline.json` as `{ "accepted": [{ "check", "path", "count" }] }`.
 The count caps how many findings of one check one file may carry, never a line number.
 The baseline only ratchets down: findings beyond a count fail, and an entry that accepts more than now exists is stale and also fails.

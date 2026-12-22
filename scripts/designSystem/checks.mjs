@@ -1,4 +1,4 @@
-// design-system skill scripts v6 (2026-11-13) — copied into repos by install-gate; compare this line to detect a stale copy
+// design-system skill scripts — copied into repos by sync-check.mjs --write, which also finds a stale copy
 // Pure logic for the design-system skill. No filesystem access — every input arrives as a
 // string or an array of { path, content }. This file is copied into user repos alongside its
 // lib/ siblings, so it (and they) must stay dependency-free (plain Node ESM, node:path/posix
@@ -8,9 +8,8 @@ import { basename, extname } from 'node:path/posix'
 import { parseYamlGovernanceBlock } from './lib/yamlSubset.mjs'
 import { NAMED_COLORS } from './lib/namedColors.mjs'
 
-// Where a repo keeps its design files, relative to the repo root. DESIGN.md stays at the root
-// because impeccable reads it only there (plus .agents/context/ and docs/); the tooling state
-// the gate owns goes in design/, out of the root.
+// Where a repo keeps its design files, relative to the repo root. DESIGN.md stays at the root,
+// where a person and a builder look first; the tooling state the gate owns goes in design/.
 export const BASELINE_PATH = 'design/baseline.json'
 
 // `governance:` block of DESIGN.md's frontmatter → the parsed object, or null if there is no
@@ -630,10 +629,8 @@ function scanCssLiterals(checkName, g, files, isStyleScanTarget, isTokenFile, pr
 // another component's classes without importing anything is invisible to it — and if those classes
 // live in a file listed under `global:`, they are invisible to every other check too.
 //
-// Measured on Bismuth 2026-09-20, with the audit reporting ZERO findings: 69 of 190 component
-// stylesheets used `:global()`, including `.btn--icon` 24x, `.btn--text` 19x and `.btn` 15x — one
-// primitive's own classes restyled from 58 places outside it. Every one is the same defect the
-// importer check exists to catch: a component nobody extracted, or a prop nobody added.
+// A repo can report zero findings while a third of its stylesheets restyle one primitive's classes
+// through `:global()`. Every one is the same defect the importer check exists to catch: a component nobody extracted, or a prop nobody added.
 //
 // Exempt: a class whose DOM is built outside the bundler (a plain-DOM library, a runtime-emitted
 // HTML string), declared via `externalClasses` or covered by the built-in library list — there a

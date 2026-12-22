@@ -5,8 +5,6 @@ target/
 .superpowers/
 superpowers/
 .worktrees/
-# Impeccable: local agent state — none of it belongs in the repo, config.json included.
-.impeccable/
 .claude/
 .DS_Store
 *.log
