@@ -11,6 +11,7 @@ import {
     isChatSurface,
     CHAT_PREFIX,
     GRAPH_TAB,
+    setHomeProvider,
     isUnnamedNote,
     MODS_TAB,
     TEMPLATES_TAB,
@@ -154,4 +155,14 @@ describe('mod tabs', () => {
         setModPageIconProvider(() => undefined)
         expect(contentLabel(id)).toBe('main')
     })
+})
+
+test('the graph tab reads "New tab" only while the graph is what a new tab opens', () => {
+    expect(contentLabel(GRAPH_TAB)).toBe('New tab')
+    setHomeProvider(() => 'Home.md')
+    try {
+        expect(contentLabel(GRAPH_TAB)).toBe('Graph')
+    } finally {
+        setHomeProvider(null)
+    }
 })

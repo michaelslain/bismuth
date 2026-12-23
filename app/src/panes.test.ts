@@ -853,7 +853,7 @@ test('tabBarIcon: a named note with no frontmatter icon falls back to a generic 
 })
 
 // --- tool surfaces (new chat, terminal, settings, graph…) open through decideOpen too ---
-import { EMPTY_PANE, SETTINGS_FILE, INBOX_TAB } from './tabIds'
+import { EMPTY_PANE, SETTINGS_FILE, INBOX_TAB, FEEDBACK_TAB } from './tabIds'
 
 test('decideOpen: every tool surface opens a new tab from a split, leaving both panes alone', () => {
     const root = makeLeaf('a.md')
@@ -897,4 +897,28 @@ test('fillLeaf returns null once the tab or the pane is gone', () => {
     const t = makeTab('a.md')
     expect(fillLeaf([t], 'gone', t.root.id, 'x.md')).toBeNull()
     expect(fillLeaf([t], t.id, 'gone', 'x.md')).toBeNull()
+})
+
+test('a chosen home page is the New tab, and the graph is then an ordinary page', () => {
+    const [home, graph] = tabsFrom(['Home.md', GRAPH_TAB])
+    expect(isNewTab(home, 'Home.md')).toBe(true)
+    expect(isNewTab(graph, 'Home.md')).toBe(false)
+    expect(findNewTab([graph, home], 'Home.md')).toBe(home)
+    expect(decideOpen([home], home, 'b.md', 'Home.md')).toEqual({
+        kind: 'replace',
+        tabId: home.id,
+        leafId: (home.root as Leaf).id,
+    })
+    expect(decideOpen([graph], graph, 'b.md', 'Home.md')).toEqual({ kind: 'new' })
+})
+
+test('a home page holding a live chat is never replaced by what opens from it', () => {
+    const [feedback] = tabsFrom([FEEDBACK_TAB])
+    expect(isNewTab(feedback, FEEDBACK_TAB)).toBe(false)
+    expect(decideOpen([feedback], feedback, 'b.md', FEEDBACK_TAB)).toEqual({ kind: 'new' })
+})
+
+test('hasRestorableContent: a window of only the home page is not worth reopening', () => {
+    expect(hasRestorableContent([makeTab('Home.md')], 'Home.md')).toBe(false)
+    expect(hasRestorableContent([makeTab('a.md')], 'Home.md')).toBe(true)
 })

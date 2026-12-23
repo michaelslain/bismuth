@@ -30,6 +30,8 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'history-back', label: 'Back', icon: 'ArrowLeft' },
     { id: 'history-forward', label: 'Forward', icon: 'ArrowRight' },
     { id: 'open-graph', label: 'Open graph view', icon: 'Share2' },
+    { id: 'set-home-page', label: 'Use as new tab page', icon: 'SquarePlus' },
+    { id: 'reset-home-page', label: 'Reset new tab page', icon: 'RotateCcw' },
     { id: 'open-mods', label: 'Open mods', icon: 'Wrench' },
     { id: 'open-templates', label: 'Open templates', icon: 'Layers' },
     { id: 'open-inbox', label: 'Open inbox', icon: 'Inbox' },

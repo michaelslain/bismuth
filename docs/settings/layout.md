@@ -30,7 +30,7 @@ The two side keys are independent. When both name the same edge, the sidebar is 
 
 - An id the schema does not know is rejected by lint and dropped when read. A repeated id keeps its first occurrence. A value that is not a list gives the default order.
 - An empty list `[]` gives an empty sidebar column, which can still be toggled and resized. It is not an error.
-- Leaving `graph` out removes the docked mini graph. While a note is open, the graph then waits out of sight instead of floating over nothing. The full graph tab, the home graph shown when no tab is open and the Cmd+O switcher backdrop are unaffected.
+- Leaving `graph` out removes the docked mini graph. While a note is open, the graph then waits out of sight instead of floating over nothing. The full graph tab, the graph opened as the [home page](status-bar.md#home-page) and the Cmd+O switcher backdrop are unaffected.
 
 ## Widths and the top strip
 

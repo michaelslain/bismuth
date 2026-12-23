@@ -39,6 +39,7 @@ import {
     pruneClosedEntry,
     pruneHistory,
     remapClosedEntry,
+    remapContent,
     remapHistory,
     remapTree,
     showsPath,
@@ -155,6 +156,7 @@ import {
     contentLabel,
     contentIcon,
     isSentinel,
+    setHomeProvider,
 } from './tabIds'
 import { tabRailVisible } from './tabRailVisibility'
 import { routeTab } from './tabRouter'
@@ -171,7 +173,7 @@ import {
 } from './closedStack'
 import { isExportable } from './export/formats'
 import { createBootGate } from './bootGate'
-import { homeContent, retargetSeed } from './homePage'
+import { fileIsGone, homeContent, homeSetting, retargetSeed } from './homePage'
 import { createStatusBarFeed } from './shell/statusBarFeed'
 import { dictationLine, dictationPhase } from './voice/dictation'
 import { handleDictationKey } from './voice/dictationKeys'
@@ -236,6 +238,7 @@ import {
     isNewTab,
     findNewTab,
     hasRestorableContent,
+    holdsLiveChat,
     tabNotePath,
     tabBarLabel,
     tabBarIcon,
@@ -423,13 +426,33 @@ export default function App() {
     // Each pane's scroll spot is stored under its leaf id, and this load minted new ids: move the
     // stored spots onto them before any pane mounts and reads its own (paneScrollMemory.ts).
     persistPaneScrollFor(cacheScope(), restored.ids)
-    // The home tab (`homeContent(settings.homePage)`, the graph by default) is a real tab: there's no
+    // What a new tab, a first launch and closing the last tab open: the `homePage` setting, the graph
+    // by default. A home file that is gone reads as the graph, not as a blank note under its name.
+    // Deleted paths are held until the next tree lands, since the cached one still lists them.
+    const [deletedPaths, setDeletedPaths] = createSignal<string[]>([])
+    const [treeLanded, setTreeLanded] = createSignal(vaultTree().length > 0)
+    createEffect(
+        on(
+            vaultTree,
+            () => {
+                setTreeLanded(true)
+                setDeletedPaths([])
+            },
+            { defer: true },
+        ),
+    )
+    const homeFileMissing = (path: string): boolean =>
+        fileIsGone(path, treeLanded() ? vaultTree().map(e => e.path) : null, deletedPaths())
+    const home = createMemo(() => homeContent(settings.homePage, homeFileMissing))
+    setHomeProvider(home)
+    onCleanup(() => setHomeProvider(null))
+    // The home tab (`home()`) is a real tab: there's no
     // separate floating "default view", so when nothing is restored we open with it. The no-empty-state effect keeps this
     // invariant (a graph tab always exists) at runtime.
     const initialTabs =
         restored.tabs.length > 0
             ? restored.tabs
-            : [makeTab(homeContent(settings.homePage))]
+            : [makeTab(home())]
     const [tabs, setTabs] = createSignal<Tab[]>(initialTabs)
     const [activeTabId, setActiveTabId] = createSignal<string | null>(
         restored.activeTabId ?? initialTabs[0]?.id ?? null,
@@ -439,28 +462,27 @@ export default function App() {
     // while it is still exactly as seeded (the user has not navigated it).
     if (restored.tabs.length === 0) {
         const seedId = initialTabs[0].id
-        const seedContent = homeContent(settings.homePage)
+        let seedContent = home()
+        const retarget = (want: string) => {
+            setTabs(ts =>
+                ts.map(t => {
+                    if (t.id !== seedId || t.root.kind !== 'leaf') return t
+                    const next = retargetSeed(t.root.content, seedContent, want)
+                    return next === undefined
+                        ? t
+                        : { ...t, root: { ...t.root, content: next } }
+                }),
+            )
+            seedContent = want
+        }
+        createEffect(
+            on(settingsHydrated, hydrated => hydrated && retarget(home()), { defer: true }),
+        )
+        // The first tree can show that the home file is gone, after the settings already named it.
         createEffect(
             on(
-                settingsHydrated,
-                hydrated => {
-                    if (!hydrated) return
-                    const want = homeContent(settings.homePage)
-                    setTabs(ts =>
-                        ts.map(t => {
-                            if (t.id !== seedId || t.root.kind !== 'leaf')
-                                return t
-                            const next = retargetSeed(
-                                t.root.content,
-                                seedContent,
-                                want,
-                            )
-                            return next === undefined
-                                ? t
-                                : { ...t, root: { ...t.root, content: next } }
-                        }),
-                    )
-                },
+                treeLanded,
+                landed => landed && home() === GRAPH_TAB && retarget(GRAPH_TAB),
                 { defer: true },
             ),
         )
@@ -996,8 +1018,13 @@ export default function App() {
     // decideOpen's decision — i.e. the default outcome of opening a note (see openFile).
     // The "replace" branch: the active tab is a "New tab" (panes.ts isNewTab), so `content` loads
     // into its one pane instead of opening beside it. Recorded as a navigation of that pane, so
-    // Back returns to the graph.
+    // Back returns to the home page.
     const openInPlace = (tabId: string, leafId: string, content: string) => {
+        // A restored or first-launch tab has no history yet: record what it shows, so Back returns there.
+        const shown = tabs()
+            .flatMap(t => leaves(t.root))
+            .find(l => l.id === leafId)?.content
+        if (shown !== undefined && !histories.has(leafId)) recordNav(leafId, shown)
         updateTab(tabId, t => ({
             ...t,
             root: setContent(t.root, leafId, content),
@@ -1036,7 +1063,7 @@ export default function App() {
     }
     const openFile = (path: string) => {
         const target = resolveCompanionTarget(path)
-        const decision = decideOpen(tabs(), activeTab(), target)
+        const decision = decideOpen(tabs(), activeTab(), target, home())
         switch (decision.kind) {
             case 'noop':
                 return
@@ -1060,19 +1087,32 @@ export default function App() {
     // place, otherwise a new tab, so a tool never replaces a pane of a split either.
     const openTool = openFile
     // New Tab (Cmd+T): a window holds at most one "New tab" (panes.ts isNewTab), so when one is
-    // open, Cmd+T focuses it; otherwise a fresh home tab (settings.homePage, else the graph).
+    // open, Cmd+T focuses it; otherwise a fresh home tab. A home that is not the graph opens like
+    // any file or page, so one already open in a pinned tab or a split is focused, never doubled.
     const newTab = () => {
+        const content = home()
+        if (content !== GRAPH_TAB) {
+            openFile(content)
+            return
+        }
         const existing = findNewTab(tabs())
         if (existing) {
             setActiveTabId(existing.id)
             return
         }
-        const content = homeContent(settings.homePage)
-        const tab = makeTab(content)
-        setTabs(ts => [...ts, tab])
-        setActiveTabId(tab.id)
-        recordNav(tab.root.id, content)
+        openInFreshTab(content)
     }
+    const setHome = (content: string | null) => {
+        const setting = content === null ? null : homeSetting(content)
+        if (setting === null) {
+            pushToast("This pane can't be the new tab page")
+            return
+        }
+        setSettings('homePage', setting)
+        pushToast(`New tabs open ${setting === '' ? 'the graph' : contentLabel(content!)}`)
+    }
+    const setHomePage = () => setHome(focusedContent())
+    const resetHomePage = () => setHome(GRAPH_TAB)
     const openSettings = () => openTool(SETTINGS_FILE)
     const openTerminal = () => openTool(TERMINAL_PREFIX + crypto.randomUUID())
     // An empty pane's picked action (EmptyPane) fills THAT pane, never the focused one or a new
@@ -1516,7 +1556,7 @@ export default function App() {
     // (no reconnect).
     const openChatInTab = (chatId: string) => {
         const active = activeTab()
-        if (active && isNewTab(active)) {
+        if (active && isNewTab(active, home())) {
             openInPlace(active.id, active.root.id, CHAT_PREFIX + chatId)
             return
         }
@@ -1528,9 +1568,9 @@ export default function App() {
         recordNav(tab.root.id, CHAT_PREFIX + chatId)
     }
     // No empty state: if every tab ever closes (via any path — close, drag-detach, prune), reopen
-    // the graph home tab. The close handler already swaps atomically; this is the catch-all.
+    // the home tab. The close handler already swaps atomically; this is the catch-all.
     createEffect(() => {
-        if (tabs().length === 0) openGraph()
+        if (tabs().length === 0) openFile(home())
     })
     const openDailyNote = async (id: string) => {
         try {
@@ -1618,6 +1658,8 @@ export default function App() {
                 moveTabRailSide,
                 toggleStatusBar,
                 togglePdfDarkMode,
+                setHomePage,
+                resetHomePage,
                 openFolder,
                 newWindow,
                 exportActive,
@@ -1785,14 +1827,20 @@ export default function App() {
             const i = ts.findIndex(t => t.id === id)
             if (i === -1) return ts
             const next = ts.filter(t => t.id !== id)
-            // Never fall back to an empty state: closing the last tab reopens the home tab (`homeContent(settings.homePage)`, the graph by default) in its
+            // Never fall back to an empty state: closing the last tab reopens the home tab in its
             // place (atomic, so there's no flash of the old main-pane default view).
             if (next.length === 0) {
-                const content = homeContent(settings.homePage)
-                const home = makeTab(content)
-                recordNav(home.root.id, content)
-                setActiveTabId(home.id)
-                return [home]
+                const content = home()
+                // A home page with a live chat is left closed for one pass, so its conversation ends;
+                // the no-tabs effect then opens a fresh one.
+                if (holdsLiveChat(content)) {
+                    setActiveTabId(null)
+                    return []
+                }
+                const tab = makeTab(content)
+                recordNav(tab.root.id, content)
+                setActiveTabId(tab.id)
+                return [tab]
             }
             if (activeTabId() === id)
                 setActiveTabId(next[Math.min(i, next.length - 1)]?.id ?? null)
@@ -1854,7 +1902,7 @@ export default function App() {
         void reopenClosedWindow()
     }
     const worthReopening = (blob: string) =>
-        hasRestorableContent(deserializeTabs(blob, () => true).tabs)
+        hasRestorableContent(deserializeTabs(blob, () => true).tabs, home())
     const reopenClosedWindow = async () => {
         // Which windows are still open, from core's control-channel registry. Only trusted when it
         // lists this window too; otherwise a live window could lose its layout, so skip adopting.
@@ -1939,7 +1987,7 @@ export default function App() {
                         error: 'opening chat tabs via app control is disabled',
                     }
                 const target = resolveCompanionTarget(id)
-                const d = decideControlOpen(tabs(), activeTab(), target, leafId)
+                const d = decideControlOpen(tabs(), activeTab(), target, leafId, home())
                 if (d.kind === 'error') return { ok: false, error: d.error }
                 if (d.kind === 'fill') {
                     if (!fillPane(d.tabId, d.leafId, target))
@@ -2507,6 +2555,7 @@ export default function App() {
     // collapsing splits; remove a tab if its tree empties. Back/Forward and reopen forget it too,
     // the layouts of closed windows included.
     const closeDeleted = (path: string) => {
+        setDeletedPaths(ps => [...ps, path])
         deleteFromStoredLayouts(vaultPath(), resolveWindowId(), path)
         for (const [leafId, h] of histories) {
             const next = pruneHistory(h, path)
@@ -2538,6 +2587,17 @@ export default function App() {
         for (const [leafId, h] of histories)
             histories.set(leafId, remapHistory(h, from, to))
         editClosed(e => remapClosedEntry(e, from, to))
+        // The home page follows a rename; a page word (`daemon`) never reads as a folder of that name.
+        const homeNow = homeContent(settings.homePage)
+        const movedHome = remapContent(homeNow, from, to)
+        if (movedHome !== homeNow) {
+            setSettings('homePage', movedHome)
+            // Saved at once: moving a folder also writes `.settings`, and the reload that follows would
+            // put the old path back before the store's own debounced save.
+            api.setSetting(['homePage'], movedHome).catch(e =>
+                pushFailureToast(`Could not save the new tab page: ${(e as Error).message}`, e),
+            )
+        }
         setTabs(ts => ts.map(t => ({ ...t, root: remapTree(t.root, from, to) })))
     }
 
@@ -3040,9 +3100,24 @@ export default function App() {
         )
     }
 
-    // File-level actions shared by the sidebar row's menu and a file tab's menu (via FileTree).
+    // Picks what a new tab opens; on the page already picked, puts the graph back. Nothing for the
+    // graph while it is the home, or for a page that cannot be one.
+    function homeMenuItem(content: string): MenuItem[] {
+        const isHome = home() === content
+        if (homeSetting(content) === null || (isHome && content === GRAPH_TAB)) return []
+        return [
+            {
+                label: isHome ? 'Reset new tab page' : 'Use as new tab page',
+                icon: isHome ? 'RotateCcw' : 'SquarePlus',
+                onSelect: () => setHome(isHome ? GRAPH_TAB : content),
+            },
+        ]
+    }
+
+    // Actions on what a tab shows, a file or a page; a file's sidebar row lists the same ones (via
+    // FileTree).
     function fileMenuActions(path: string): MenuItem[] {
-        return isExportable(path)
+        const exportItem: MenuItem[] = isExportable(path)
             ? [
                   {
                       label: 'Export…',
@@ -3051,6 +3126,7 @@ export default function App() {
                   },
               ]
             : []
+        return [...homeMenuItem(path), ...exportItem]
     }
 
     // Shared tab context menu (right-click) — used by both the horizontal strip and the

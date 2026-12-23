@@ -83,6 +83,8 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `history-back` | Back | `ArrowLeft` |  |
 | `history-forward` | Forward | `ArrowRight` |  |
 | `open-graph` | Open graph view | `Share2` |  |
+| `set-home-page` | Use as new tab page | `SquarePlus` |  |
+| `reset-home-page` | Reset new tab page | `RotateCcw` |  |
 | `open-mods` | Open mods | `Wrench` |  |
 | `open-templates` | Open templates | `Layers` |  |
 | `open-inbox` | Open inbox | `Inbox` |  |
@@ -191,7 +193,8 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 
 Notes on individual commands:
 
-- `new-tab` and `open-graph`. `new-tab` always opens a fresh home tab, which is the knowledge graph. `open-graph` focuses an existing graph tab and opens one only if none is open.
+- `new-tab` and `open-graph`. `new-tab` opens the home tab: the knowledge graph, or what [`homePage`](status-bar.md#home-page) names. `open-graph` focuses an existing graph tab and opens one only if none is open.
+- `set-home-page` and `reset-home-page`. The first makes the focused pane's file or page what `new-tab` opens; the second brings the graph back.
 - `open-inbox`, `open-crons`, `open-services`, `open-daemon-log` and `edit-daemon-identity`. Each opens one of the daemon's pages, or the note with its name and personality. The [daemon overview](../daemon/overview.md#the-inbox-crons-services-and-log-pages) covers the inbox, crons, services and log pages.
 - `new-base`. As a plain command it creates a `type: base` note. As the create menu's **New base** submenu it offers one entry per layout.
 - `archive-tasks` and `archive-all-tasks`. They permanently remove completed and cancelled tasks, from the active note or from every note.

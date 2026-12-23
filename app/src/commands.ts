@@ -78,6 +78,10 @@ export interface CommandHandlers {
     togglePdfDarkMode: () => void
     // Tab lifecycle + per-pane navigation history.
     newTab: () => void
+    /** Make the focused pane's file or page what a new tab opens (`homePage`). */
+    setHomePage: () => void
+    /** Clear `homePage`: a new tab opens the graph. */
+    resetHomePage: () => void
     closeActiveTab: () => void
     reopenClosedTab: () => void
     historyBack: () => void
@@ -164,9 +168,11 @@ export function bindCommands(
     // Value type allows `undefined` so a catalog id with no entry below is skipped defensively by
     // the loop's `if (!action) continue` (e.g. a new COMMAND_CATALOG id landing before its binding).
     const actions: Record<string, ((e?: MouseEvent) => unknown) | undefined> = {
-        // "New tab" always spawns a fresh graph home tab; "Open graph view" focuses an
-        // existing graph tab if one is open (else opens one).
+        // "New tab" opens the home page (`homePage`, the graph by default); "Open graph view"
+        // focuses an existing graph tab if one is open (else opens one).
         'new-tab': h.newTab,
+        'set-home-page': h.setHomePage,
+        'reset-home-page': h.resetHomePage,
         'close-tab': h.closeActiveTab,
         'reopen-tab': h.reopenClosedTab,
         'history-back': h.historyBack,

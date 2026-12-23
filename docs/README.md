@@ -97,7 +97,7 @@ bun run build:app
 
 **Other surfaces**
 
-- [Knowledge graph](graph/overview.md) — the home tab: modes, 2D and 3D, zoom, and how layout works
+- [Knowledge graph](graph/overview.md) — the default home tab: modes, 2D and 3D, zoom, and how layout works
 - [Drawing](drawing/overview.md) — `.draw` sketches, annotating images and PDFs, and the file format
 - [Sheets](sheets/overview.md) — `.sheet` spreadsheets inside the vault
 - [Export](export/overview.md) — notes, bases, sheets and drawings to markdown, HTML, PNG or PDF

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'bun:test'
 import { rangeLabel, docInfo, dailyNoteIdsFromDoc } from './settingsComplete'
 import type { SchemaEntry } from '../../../core/src/schema/types'
+import { HOME_PAGES } from '../../../core/src/homePages'
 
 describe('rangeLabel', () => {
     it('renders a numeric min–max range', () => {
@@ -444,5 +445,14 @@ describe('appearance.tokens completion', () => {
         expect(l('ease')).toEqual(
             expect.arrayContaining(['ease', 'linear', 'ease-in-out']),
         )
+    })
+})
+
+describe('homePage completion', () => {
+    it('offers pages by name before files', () => {
+        const labels = complete('homePage: ')?.options.map(o => o.label) ?? []
+        expect(labels.slice(0, HOME_PAGES.length)).toEqual([...HOME_PAGES])
+        expect(labels.length).toBeGreaterThan(HOME_PAGES.length)
+        expect(complete('homePage: inb')?.options[0]?.label).toBe('inbox')
     })
 })

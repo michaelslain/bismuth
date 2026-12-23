@@ -81,6 +81,12 @@ export function serializeSettingsFromText(
             continue
         }
         const stored = data[section]
+        // A top-level scalar (homePage) is a whole value, not a section of keys.
+        if (typeof out[section] !== 'object') {
+            if (typeof stored === typeof out[section])
+                (out as Record<string, unknown>)[section] = stored
+            continue
+        }
         if (!stored || typeof stored !== 'object') continue
         const target = out[section]
         // Each top-level section is an object-typed SchemaEntry; its leaf fields live

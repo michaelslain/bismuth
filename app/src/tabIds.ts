@@ -87,6 +87,13 @@ export function setModPageIconProvider(fn: (content: string) => string | undefin
     modPageIconProvider = fn
 }
 
+// The graph tab reads "New tab" only while the graph is what a new tab opens. App injects the
+// `homePage` setting's content (same seam as the chat label); unset, the graph is the home.
+let homeProvider: (() => string) | null = null
+export function setHomeProvider(fn: (() => string) | null): void {
+    homeProvider = fn
+}
+
 // Bare note name from a vault path ("a/b/c.md" -> "c"). Config buffers (.yaml/.yml) and
 // app docs (.draw/.sheet) drop their extension too, so a tab reads as a name, not a file.
 function noteName(path: string): string {
@@ -100,7 +107,8 @@ function noteName(path: string): string {
 // `terminalIndex` lets the caller pass the 1-based position among open terminal tabs
 // (terminals don't have intrinsic names), so the label can be "Terminal N".
 export function contentLabel(content: string, terminalIndex?: number): string {
-    if (content === GRAPH_TAB) return 'New tab' // the graph IS the home/new tab; label reads as such (icon stays Share2)
+    // The graph as the home reads as the new tab it is (icon stays Share2).
+    if (content === GRAPH_TAB) return (homeProvider?.() ?? GRAPH_TAB) === GRAPH_TAB ? 'New tab' : 'Graph'
     if (content === INBOX_TAB) return 'inbox'
     if (content === CRONS_TAB) return 'crons'
     if (content === SERVICES_TAB) return 'services'

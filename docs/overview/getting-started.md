@@ -58,7 +58,7 @@ Both spellings produce the same tag. Tags become nodes in the graph, and propert
 
 ## Step 5: Open the knowledge graph
 
-The knowledge graph is the home tab: it is the first tab on a fresh start, and Bismuth reopens one if you close every tab.
+The knowledge graph is the home tab: it is the first tab on a fresh start, and Bismuth reopens one if you close every tab. You can choose another [home page](../settings/status-bar.md#home-page).
 
 1. Press `Mod+P`, type `Open graph view`, press Enter. (Your first tab already is the graph; this command is the way back to it later.)
 2. Find the `Reading list` and `Ideas` nodes with a line between them, plus a tag node for `books`.
@@ -85,13 +85,13 @@ Every open item lives in a tab, and each tab holds one or more panes. A pane sho
 3. Open different notes in the two panes. Move between them with `Mod+Alt+Left` and `Mod+Alt+Right`.
 4. Press `Mod+W` to close the focused pane. Closing the last pane closes the tab. `Mod+Shift+T` reopens whatever closed last: a pane goes back into its split on the same side and at the same size, and a tab comes back with its whole layout at its old place in the tab rail.
 
-Tabs and their splits come back when the app restarts, after a quit, a crash or a computer restart, and `Mod+Shift+T` still reopens what closed last before it. Each pane comes back where it was scrolled: a note at the same line, a PDF at the same spot and a chat at the same message, even when two panes in one tab show the same file. Once nothing in the window is left to reopen, `Mod+Shift+T` brings back the tabs of the second window you closed most recently. Windows holding only the graph and empty panes are skipped.
+Tabs and their splits come back when the app restarts, after a quit, a crash or a computer restart, and `Mod+Shift+T` still reopens what closed last before it. Each pane comes back where it was scrolled: a note at the same line, a PDF at the same spot and a chat at the same message, even when two panes in one tab show the same file. Once nothing in the window is left to reopen, `Mod+Shift+T` brings back the tabs of the second window you closed most recently. Windows holding only the graph, the home page and empty panes are skipped.
 
 Opening anything from a split tab never replaces one of its panes. A note, a new chat, a terminal, the graph, the daemon's inbox or the settings file opens in a tab of its own, and one already open in a pane or tab is focused there instead.
 
 An empty pane is the other way in. A fresh split shows three icon buttons, open file, chat and terminal (hover one for its name): each fills that pane, and open file opens the search with the picked file landing in the pane. Escape leaves the pane empty.
 
-A new tab is the one exception. While the focused tab is a new tab (one pane showing the graph, labelled `New tab`, and not pinned), whatever you open from it takes that tab over instead of opening beside it, and `Mod+[` (Back) returns to the graph. Something already open elsewhere is still focused there.
+A new tab is the one exception. While the focused tab is a new tab (one unpinned pane showing the [home page](../settings/status-bar.md#home-page), which is the graph, labelled `New tab`, unless you chose another), whatever you open from it takes that tab over instead of opening beside it, and `Mod+[` (Back) returns to the home page. Something already open elsewhere is still focused there.
 
 Drag a sidebar row onto a note to insert a link to it, or onto a pane's edge to split ([draggables](draggables.md) lists every drop). `Alt+S` toggles the sidebar and `Alt+Shift+S` toggles the tab rail. Every shortcut is rebindable; the full list is in [keybindings](../settings/keybindings.md).
 

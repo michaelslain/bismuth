@@ -3,6 +3,7 @@
 // holds one content id (a note path or a ::sentinel), a Split divides space between
 // two children. No DOM, no Solid — fully unit-testable.
 import {
+    FEEDBACK_TAB,
     EMPTY_PANE,
     GRAPH_TAB,
     TERMINAL_PREFIX,
@@ -64,16 +65,26 @@ export type OpenDecision =
     | { kind: 'replace'; tabId: string; leafId: string }
     | { kind: 'new' }
 
-// A "New tab": an unpinned tab that is a single pane showing the graph, the tab whose label
-// reads "New tab" (tabIds contentLabel). A split, or a pinned graph tab, is a layout the user
-// built, so it never counts.
-export function isNewTab(tab: Tab): boolean {
-    return !tab.pinned && tab.root.kind === 'leaf' && tab.root.content === GRAPH_TAB
+// A "New tab": an unpinned tab that is a single pane showing `home`, the page a new tab opens
+// (homePage.ts homeContent; the graph by default). A split, or a pinned home tab, is a layout the
+// user built, so it never counts. Neither does a page holding a live chat: replacing it ends the chat.
+export function isNewTab(tab: Tab, home: string = GRAPH_TAB): boolean {
+    return (
+        !tab.pinned &&
+        tab.root.kind === 'leaf' &&
+        tab.root.content === home &&
+        !holdsLiveChat(home)
+    )
+}
+
+/** Pages whose docked conversation ends when their last pane goes. */
+export function holdsLiveChat(content: string): boolean {
+    return content === FEEDBACK_TAB
 }
 
 // The one "New tab" a window holds, if any: Mod+T focuses it rather than adding a second.
-export function findNewTab(tabs: Tab[]): Tab | undefined {
-    return tabs.find(isNewTab)
+export function findNewTab(tabs: Tab[], home: string = GRAPH_TAB): Tab | undefined {
+    return tabs.find(t => isNewTab(t, home))
 }
 
 // Where an app-control open (`bismuth app open`) lands. `leafId` names a pane (any tab): the
@@ -91,6 +102,7 @@ export function decideControlOpen(
     activeTab: Tab | null,
     content: string,
     leafId?: string,
+    home: string = GRAPH_TAB,
 ): ControlOpenDecision {
     if (leafId) {
         const tab = tabs.find(t => leaves(t.root).some(l => l.id === leafId))
@@ -104,13 +116,14 @@ export function decideControlOpen(
         if (focused?.content === EMPTY_PANE)
             return { kind: 'fill', tabId: activeTab.id, leafId: focused.id }
     }
-    return decideOpen(tabs, activeTab, content)
+    return decideOpen(tabs, activeTab, content, home)
 }
 
 export function decideOpen(
     tabs: Tab[],
     activeTab: Tab | null,
     content: string,
+    home: string = GRAPH_TAB,
 ): OpenDecision {
     if (activeTab) {
         const focused = leaves(activeTab.root).find(
@@ -122,7 +135,7 @@ export function decideOpen(
         const existing = findLeafByContent(t.root, content)
         if (existing) return { kind: 'focus', tabId: t.id, leafId: existing.id }
     }
-    if (activeTab && isNewTab(activeTab))
+    if (activeTab && isNewTab(activeTab, home))
         return { kind: 'replace', tabId: activeTab.id, leafId: activeTab.root.id }
     return { kind: 'new' }
 }
@@ -144,12 +157,12 @@ export function setTabPinned(
     return changed ? sortPinned(next) : tabs
 }
 
-// A closed window "worth reopening": some pane shows something other than the graph home or an
-// empty pane. A window of only graph tabs and empty panes holds nothing a person would want back,
+// A closed window "worth reopening": some pane shows something other than the graph, the home page or
+// an empty pane. A window of only those holds nothing a person would want back,
 // so Reopen closed tab skips it rather than bringing back a blank layout.
-export function hasRestorableContent(tabs: Tab[]): boolean {
+export function hasRestorableContent(tabs: Tab[], home: string = GRAPH_TAB): boolean {
     return tabs.some(t =>
-        leaves(t.root).some(l => l.content !== GRAPH_TAB && l.content !== EMPTY_PANE),
+        leaves(t.root).some(l => ![GRAPH_TAB, EMPTY_PANE, home].includes(l.content)),
     )
 }
 

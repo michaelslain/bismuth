@@ -22,7 +22,7 @@ import { setTransport } from './api'
 import { fakeTransport } from './ui/_fakeTransport'
 import { SAMPLE_ROWS } from './ui/_baseFixtures'
 import { recheckUpdate } from './updateCheck'
-import { DEFAULTS, setSettings, type AppSettings } from './settings'
+import { DEFAULTS, setSettings, settings, type AppSettings } from './settings'
 
 const meta = {
     title: 'App/App',
@@ -55,17 +55,25 @@ function seedVault(
         /** A `layout:` arrangement for this story; absent = the schema defaults. The store is
          *  module-level and shared by every story in the browser, so it is always reset. */
         layout?: Partial<AppSettings['layout']>
+        /** The `homePage` setting for this story; absent = the graph. */
+        homePage?: string
+        /** Notes beside the sample ones, path to text. */
+        notes?: Record<string, string>
     } = {},
 ): void {
     localStorage.clear()
+    setSettings('homePage', opts.homePage ?? '')
     setSettings('layout', { ...DEFAULTS.layout, ...opts.layout })
     const names = SAMPLE_ROWS.map(r => r.file.name)
-    const files = Object.fromEntries(
-        names.map(name => [
-            `${name}.md`,
-            `# ${name}\n\nNotes for **${name}**.\n`,
-        ]),
-    )
+    const files: Record<string, string> = {
+        ...Object.fromEntries(
+            names.map(name => [
+                `${name}.md`,
+                `# ${name}\n\nNotes for **${name}**.\n`,
+            ]),
+        ),
+        ...opts.notes,
+    }
     setTransport(
         fakeTransport({
             files,
@@ -770,5 +778,84 @@ export const GraphNotDocked: Story = {
             expect(cs.visibility).toBe('hidden')
             expect(cs.pointerEvents).toBe('none')
         })
+    },
+}
+
+const START_NOTE = `Today is for the roadmap. Everything else can wait until it is out.
+
+## Open now
+- [[Draft the roadmap]]
+- [[Ship storybook coverage]]
+
+## This week
+- [ ] send the draft round
+- [ ] book the room for Friday
+`
+
+/** Choosing what a new tab opens (`homePage`). Right-click a tab or a file row and pick **Use as new
+ *  tab page**: Mod+T, and closing the last tab, open it from then on. The same menu on the chosen
+ *  page puts the graph back. The play picks `Start.md`, opens a new tab on it, opens a note from it
+ *  (which takes its place, as from the graph), and leaves the app on the chosen page to try. */
+export const ChooseTheNewTabPage: Story = {
+    render: () => {
+        seedVault({ notes: { 'Start.md': START_NOTE } })
+        return (
+            <Frame>
+                <App />
+            </Frame>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const chips = () => canvasElement.querySelectorAll<HTMLElement>('[data-tab-chip]')
+        const contents = () =>
+            Array.from(canvasElement.querySelectorAll('[data-pane-leaf]')).map(el =>
+                el.getAttribute('data-pane-content'),
+            )
+        const open = (path: string) =>
+            window.dispatchEvent(new CustomEvent('bismuth-open', { detail: path }))
+        const newTab = () =>
+            window.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 't',
+                    code: 'KeyT',
+                    metaKey: true,
+                    bubbles: true,
+                    cancelable: true,
+                }),
+            )
+        const pick = async (label: string) => {
+            const active = Array.from(chips()).at(-1)!
+            fireEvent.contextMenu(active, { clientX: 700, clientY: 200 })
+            await userEvent.click(await screen.findByText(label))
+        }
+        const note = 'Draft the roadmap.md'
+
+        await waitFor(() => expect(contents()).toEqual(['::graph']))
+        await waitFor(() => {
+            expect(within(canvasElement).getByText('Start')).toBeInTheDocument()
+        })
+        open('Start.md')
+        await waitFor(() => expect(contents()).toEqual(['Start.md']))
+        await pick('Use as new tab page')
+        await waitFor(() => expect(settings.homePage).toBe('Start.md'))
+
+        // A note opened from the chosen page takes its place, and Mod+T brings the page back beside it.
+        open(note)
+        await waitFor(() => expect(contents()).toEqual([note]))
+        expect(chips().length).toBe(1)
+        newTab()
+        await waitFor(() => expect(contents()).toEqual(['Start.md']))
+        expect(chips().length).toBe(2)
+        newTab()
+        expect(chips().length).toBe(2)
+
+        // Cleared, a new tab is the graph again; picked once more, the story ends on the page.
+        await pick('Reset new tab page')
+        await waitFor(() => expect(settings.homePage).toBe(''))
+        newTab()
+        await waitFor(() => expect(contents()).toEqual(['::graph']))
+        open('Start.md')
+        await waitFor(() => expect(contents()).toEqual(['Start.md']))
+        setSettings('homePage', 'Start.md')
     },
 }

@@ -74,7 +74,7 @@ The sidebar lists only the file types in the table above, so a code or unsupport
 
 Right-click a row, or use the **+** button at the top of the sidebar, to create a note, folder, base, sheet or drawing. A new entry gets a placeholder name such as `Untitled.md` and opens straight into rename.
 
-Right-clicking a tab that shows a file opens the same menu as that file's sidebar row, including **Export…**, followed by the tab's own actions: **Rename tab…**, **Pin tab** and **Reset name**.
+Right-clicking a tab that shows a file opens the same menu as that file's sidebar row, including **Export…** and **Use as new tab page** ([Home page](../settings/status-bar.md#home-page)), followed by the tab's own actions: **Rename tab…**, **Pin tab** and **Reset name**.
 
 | Action | How |
 |---|---|

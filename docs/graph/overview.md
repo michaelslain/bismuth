@@ -1,6 +1,6 @@
 # Knowledge graph
 
-The knowledge graph is a page (no file sits behind it) and Bismuth's home tab: every note, tag and (when the daemon is on) memory in your vault drawn as one map, laid out so linked things sit together. This page is for anyone who wants to read or drive that map, and for engineers who change how it is built, laid out or drawn.
+The knowledge graph is a page (no file sits behind it) and, unless you choose another [home page](../settings/status-bar.md#home-page), Bismuth's home tab: every note, tag and (when the daemon is on) memory in your vault drawn as one map, laid out so linked things sit together. This page is for anyone who wants to read or drive that map, and for engineers who change how it is built, laid out or drawn.
 
 In the app, a node is a character on a grid, not a dot: `@` for a hub, `o` for a linked note and `.` for a leaf. The same graph is available as JSON from the shell, here for a vault with `Index.md` and `reading/My Note.md`:
 

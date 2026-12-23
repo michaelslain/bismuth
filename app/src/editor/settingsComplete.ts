@@ -478,7 +478,7 @@ export function rankPaths(candidates: VaultPath[], query: string): VaultPath[] {
 function pathCompletions(
     ctx: CompletionContext,
     rawValue: string,
-    type: { kind: 'path'; only?: 'dir' | 'file'; scope?: 'templates' | 'fs' },
+    type: Extract<PropertyType, { kind: 'path' }>,
     getTemplatePaths: () => string[],
     getVaultPaths: () => VaultPath[],
 ): CompletionResult | null {
@@ -494,12 +494,18 @@ function pathCompletions(
             : getVaultPaths().filter(e => !type.only || e.kind === type.only)
 
     const ranked = rankPaths(candidates, q)
-    if (!ranked.length) return null
-    const options: IconedCompletion[] = ranked.slice(0, 50).map(e => ({
-        label: e.path,
-        type: 'path',
-        iconName: e.kind === 'dir' ? 'Folder' : 'File',
-    }))
+    const pages: IconedCompletion[] = (type.pages ?? [])
+        .filter(p => p.startsWith(q.toLowerCase()))
+        .map(label => ({ label, type: 'enum', detail: 'page', iconName: 'AppWindow' }))
+    if (!ranked.length && !pages.length) return null
+    const options: IconedCompletion[] = [
+        ...pages,
+        ...ranked.slice(0, 50).map(e => ({
+            label: e.path,
+            type: 'path',
+            iconName: e.kind === 'dir' ? 'Folder' : 'File',
+        })),
+    ]
     return { from, to: ctx.pos, options, filter: false }
 }
 

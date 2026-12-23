@@ -1456,3 +1456,15 @@ test('every .settings writer waits for the hold on the file', async () => {
     expect(after).toContain('Private: hidden')
     expect(after).not.toContain('theme:')
 })
+
+test('serializeSettingsForFrontend passes a top-level scalar through, and drops one of the wrong type', async () => {
+    const vault = tempDir('settings-home-')
+    const home = async (text: string) => {
+        writeFileSync(join(vault, SETTINGS_FILE), text)
+        return (await serializeSettingsForFrontend(vault)).homePage
+    }
+    expect(await home('homePage: Notes/My home.md\n')).toBe('Notes/My home.md')
+    expect(await home('homePage: 3\n')).toBe('')
+    expect(await home('homePage:\n')).toBe('')
+    expect(await home('editor:\n  lineHeight: 2\n')).toBe('')
+})

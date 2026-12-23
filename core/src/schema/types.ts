@@ -18,8 +18,9 @@ export type PropertyType =
     // `scope` selects the completion root: omitted = the vault tree; "templates" = the
     // configured templates folder (files only); "fs" = the real filesystem (absolute or
     // "~"-relative), for paths OUTSIDE the vault.
+    // `pages`: words the key takes instead of a path (homePage's `inbox`), offered first.
     // Validated leniently (any string) — the value may name a path that doesn't exist yet.
-    | { kind: 'path'; only?: 'dir' | 'file'; scope?: 'templates' | 'fs' }
+    | { kind: 'path'; only?: 'dir' | 'file'; scope?: 'templates' | 'fs'; pages?: readonly string[] }
     | {
           kind: 'enum'
           values: string[]

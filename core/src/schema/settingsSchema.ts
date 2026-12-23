@@ -6,6 +6,7 @@
 // object the frontend store seeds from synchronously (no white-screen on boot).
 import type { Schema, SchemaEntry, PropertyType } from './types'
 import { COMMAND_IDS } from '../commands'
+import { HOME_PAGES } from '../homePages'
 import { KEYBINDING_CATALOG } from '../keybindings'
 import { SIDEBAR_SECTIONS } from '../shellLayout'
 import {
@@ -1172,9 +1173,9 @@ export const SETTINGS_SCHEMA: Schema = {
         doc: 'The bottom status bar, in order. Each item is a built-in readout, a {token} template, a query count, or a shell command. See docs/settings/status-bar.md.',
     },
     homePage: {
-        type: { kind: 'path', only: 'file' },
+        type: { kind: 'path', only: 'file', pages: HOME_PAGES },
         default: '',
-        doc: 'What a new tab (Cmd+T), first launch and closing the last tab open. Empty = the knowledge graph. Point it at a note to make your own home page.',
+        doc: 'What a new tab (Cmd+T), first launch and closing the last tab open: a file, or a page by name (graph, inbox, crons, services, daemon-log, templates, mods, feedback). Empty = the knowledge graph.',
     },
     // Daily-note types. Each registers a `daily-note:<id>` command (see core/commands)
     // that you reference from `toolbar` to get a button. Pressing it opens today's note

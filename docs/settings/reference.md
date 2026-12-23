@@ -745,9 +745,7 @@ The bottom status bar, in order. Each item is a built-in readout, a `{token}` te
 
 ## `homePage`
 
-The note a new tab, first launch and closing the last tab should open. Empty (the default) means the knowledge graph. Type: file path. Default: `""`.
-
-The key is accepted and linted, but the app never receives it, so a new tab always opens the knowledge graph. See [Home page](status-bar.md#home-page).
+What a new tab, first launch and closing the last tab open. Empty (the default) means the knowledge graph. Type: file path, or one of `graph`, `inbox`, `crons`, `services`, `daemon-log`, `templates`, `mods`, `feedback`. Default: `""`. See [Home page](status-bar.md#home-page).
 
 ---
 

@@ -220,7 +220,7 @@ A focused kanban card takes these; plain arrow keys move the focus between cards
 
 Notes on individual actions:
 
-- `new-tab` opens the home tab, which is the knowledge graph; [`homePage`](status-bar.md#home-page) does not change that.
+- `new-tab` opens the home tab: the knowledge graph, or what [`homePage`](status-bar.md#home-page) names.
 - `open-completion` defaults to a second combo because `Ctrl+Space` is reserved by the macOS input-source switcher whenever more than one input source is enabled.
 - `accept-completion` is rebindable; Enter also accepts a suggestion, and that Enter binding is fixed.
 - `indent` runs only while no autocomplete popup is open to accept the suggestion instead, because both default to Tab.

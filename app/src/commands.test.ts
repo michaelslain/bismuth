@@ -49,6 +49,8 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         moveTabRailSide: () => {},
         toggleStatusBar: () => {},
         togglePdfDarkMode: () => {},
+        setHomePage: () => {},
+        resetHomePage: () => {},
         newTab: () => {},
         closeActiveTab: () => {},
         reopenClosedTab: () => {},

@@ -1,7 +1,7 @@
 # Status bar and home page
 
 The bottom bar of the window is configured by the `statusBar:` list in `.settings`: built-in readouts, text with live vault counts, query counts, and approved shell commands.
-The `homePage:` key names the note a new tab should open; the app does not apply it, so a new tab always opens the knowledge graph (see [Home page](#home-page)).
+The `homePage:` key names the file or page a new tab opens, the knowledge graph by default (see [Home page](#home-page)).
 
 ```yaml
 statusBar:
@@ -170,13 +170,29 @@ In a vault that marks any note `hidden` or `chat-only`, AI sessions are refused 
 
 ## Home page
 
-`homePage:` names the note a new tab should open: Cmd+T, first launch, and closing the last tab. Empty, the default, means the knowledge graph.
+`homePage:` names what a new tab opens: Cmd+T, first launch, and closing the last tab. Empty, the default, means the knowledge graph.
 
-The app never receives the key. `GET /settings` skips every top-level value that is not a map, so a stored `homePage` string never reaches the app, and a new tab always opens the knowledge graph. The key is still accepted, linted, and written by `bismuth settings set`:
+To choose it, right-click a tab, or a file in the sidebar, and pick **Use as new tab page**. The same menu on the chosen page offers **Reset new tab page**, which brings the graph back. The command palette has both commands, acting on the focused pane.
+
+The key takes a vault-relative file path of any type the app opens, or a page by name:
+
+| value | a new tab opens |
+|---|---|
+| `""` or `graph` | the knowledge graph |
+| `inbox`, `crons`, `services` or `daemon-log` | that [daemon page](../daemon/overview.md#the-inbox-crons-services-and-log-pages) |
+| `templates` | the templates page |
+| `mods` | the mods page |
+| `feedback` | the feedback page |
+| `::mod:<mod>:<page>` | a mod's own page |
+| `Notes/Home.md` | that file |
 
 ```bash
 bismuth settings set homePage Home.md --vault <vault>
 ```
+
+- A chat, a terminal or an export screen cannot be the home page; the setting then means the graph.
+- The home page is the "New tab": opening something from it takes its place, and Back returns to it. The feedback page holds a live chat, so there it opens in a tab of its own. A pinned tab or a split showing it stays put, and Cmd+T focuses it.
+- Renaming or moving the file in the app updates the setting. A new tab opens the graph while the named file is missing.
 
 A home note holds live content in ` ```query ` blocks like any note (syntax: [query block](../bases/query-block.md)):
 
@@ -217,6 +233,6 @@ See the [HTTP reference](../api/http-reference.md#post-status-bartrust). The in-
 
 `GET /settings` reports `statusBar` overlaid per index onto the default list, so `settings get --key statusBar` can show a different list from the one the bar renders; the bar re-reads the raw file through `normalizeStatusBar`.
 
-`homeContent` in `app/src/homePage.ts` turns `settings.homePage` into the new-tab content. The stored value never reaches the app, so `settings.homePage` is always empty and `homeContent` returns the graph.
+`homeContent` in `app/src/homePage.ts` turns `settings.homePage` into the new-tab content, and `homeSetting` turns a pane's content back into the value to store. The page names are `HOME_PAGES` in `core/src/homePages.ts`. `isNewTab` in `app/src/panes.ts` decides which open tab counts as the New tab.
 
-Source: `core/src/schema/settingsSchema.ts`, `core/src/settingsSerialize.ts`, `core/src/statusBarItems.ts`, `core/src/statusBarEval.ts`, `core/src/statusBarRun.ts`, `core/src/shell.ts`, `core/src/statusBarTrust.ts`, `core/src/routes/settings.ts`, `core/src/routes/ownerOnly.ts`, `core/src/localBackend.ts`, `app/src/shell/statusBarFeed.ts`, `app/src/App.tsx`, `app/src/homePage.ts`, `cli/src/commands/api.ts`, `cli/src/commands/settings.ts`
+Source: `core/src/schema/settingsSchema.ts`, `core/src/settingsSerialize.ts`, `core/src/homePages.ts`, `core/src/statusBarItems.ts`, `core/src/statusBarEval.ts`, `core/src/statusBarRun.ts`, `core/src/shell.ts`, `core/src/statusBarTrust.ts`, `core/src/routes/settings.ts`, `core/src/routes/ownerOnly.ts`, `core/src/localBackend.ts`, `app/src/shell/statusBarFeed.ts`, `app/src/App.tsx`, `app/src/homePage.ts`, `app/src/panes.ts`, `cli/src/commands/api.ts`, `cli/src/commands/settings.ts`
