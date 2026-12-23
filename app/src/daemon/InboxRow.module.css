@@ -1,5 +1,5 @@
 /* app/src/daemon/InboxRow.module.css — InboxRow.tsx is the ONLY importer.
-   One line: dot + title + time. The row is a three-column grid (dot, text, time) and the
+   Dot + title + time, and under the title of a waiting page the first line of what it says. The row is a three-column grid (dot, text, time) and the
    open-button and archive action both sit on it through subgrid, so archive overlays exactly
    the age column with no magic indent. */
 .inbox-row {
@@ -8,6 +8,13 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: var(--sp-3);
     padding: var(--sp-1) var(--sp-4);
+}
+/* A two-line row needs air around it, or the excerpt reads as the next row's title. */
+.inbox-row--waiting {
+    padding-block: var(--sp-3);
+}
+.inbox-row--waiting .inbox-row-actions {
+    top: var(--sp-3);
 }
 /* No hover/focus fill — the row is a button, and buttons never paint a background (user
    request, 2026-09-23). Hover reveals [ archive ] instead. */
@@ -22,6 +29,12 @@
        1.7 line-height. The Texts inside pass size="inherit" so this is what they read. */
     font-size: var(--fs-ui);
     line-height: var(--row-h, 18px);
+}
+.inbox-row-excerpt {
+    grid-column: 2 / 3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 /* Same size as a cron or service name: the panel heading leads, the rows follow. */
 .inbox-row-title {
@@ -41,7 +54,9 @@
     position: absolute;
     top: var(--sp-1);
     right: var(--sp-4);
+    height: var(--row-h, 18px);
     display: flex;
+    align-items: center;
     justify-content: flex-end;
     padding-left: var(--sp-4);
     opacity: 0;

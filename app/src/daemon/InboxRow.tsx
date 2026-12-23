@@ -1,12 +1,13 @@
 // app/src/daemon/InboxRow.tsx
-// One inbox row, one line: status dot + title + time. Clicking the row opens the page; the
+// One inbox row: status dot + title + time, and for a page waiting on the user a second line with the
+// first line of what it says. Clicking the row opens the page; the
 // only action is `[archive]`, overlaid over the age on hover/focus-within — every other action
 // (submit/dismiss/approve/retry) now lives at the bottom of the opened page itself.
 // Extracted from the deleted app/src/InboxView.tsx's PageRow — DaemonInbox.tsx is the ONLY
 // importer.
-import { createSignal, Show } from 'solid-js'
+import { createMemo, createSignal, Show } from 'solid-js'
 import type { DaemonPage } from '../../../core/src/daemonPages'
-import { STATUS_COLOR, STATUS_WORD } from './daemonInboxLogic'
+import { isDue, pageExcerpt, STATUS_COLOR, STATUS_WORD } from './daemonInboxLogic'
 import { api } from '../api'
 import { pushFailureToast } from '../ui/ToastHost'
 import { relTimeISO } from '../relTime'
@@ -30,6 +31,7 @@ function InboxRow(props: InboxRowProps) {
     // A resolved row reads quieter than an open one: same weight, muted ink.
     const settled = () =>
         props.page.status === 'done' || props.page.status === 'dismissed'
+    const excerpt = createMemo(() => (isDue(props.page, now()) ? pageExcerpt(props.page) : ''))
     const time = () => relTimeISO(props.page.createdAt, now())
 
     // The dot is colour only, so the button carries the words a screen reader needs, in the
@@ -40,6 +42,7 @@ function InboxRow(props: InboxRowProps) {
             STATUS_WORD[props.page.status],
             props.page.source && `from ${props.page.source}`,
             time(),
+            excerpt(),
             failed() && (props.page.daemonNote || 'The daemon could not finish.'),
         ]
             .filter(Boolean)
@@ -60,7 +63,10 @@ function InboxRow(props: InboxRowProps) {
     }
 
     return (
-        <div class={`${styles['inbox-row']} ${props.class ?? ''}`} data-testid="inbox-row">
+        <div
+            class={`${styles['inbox-row']} ${excerpt() ? styles['inbox-row--waiting'] : ''} ${props.class ?? ''}`}
+            data-testid="inbox-row"
+        >
             {/* A real button element around only the non-interactive part. ARIA's button role is
                 Children Presentational — wrapping archive too would hide it from assistive tech,
                 so it stays a sibling instead. */}
@@ -86,6 +92,17 @@ function InboxRow(props: InboxRowProps) {
                 >
                     {time()}
                 </Text>
+                <Show when={excerpt()}>
+                    <Text
+                        as="span"
+                        register="prose"
+                        size="ui"
+                        tone="muted"
+                        class={styles['inbox-row-excerpt']}
+                    >
+                        {excerpt()}
+                    </Text>
+                </Show>
             </PlainButton>
             <Show when={props.page.status !== 'working'}>
                 <div class={styles['inbox-row-actions']}>

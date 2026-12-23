@@ -6,7 +6,12 @@ import {
     resolvedSorted,
     failedSorted,
     workingSorted,
+    forgetLeft,
     needsYouCount,
+    pageArrivals,
+    pageExcerpt,
+    pageKey,
+    pagesNotClosed,
 } from './daemonInboxLogic'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 
@@ -133,4 +138,57 @@ test('needsYouCount: due and failed pages, not scheduled, running or settled one
         page({ slug: 'done', status: 'done' }),
     ]
     expect(needsYouCount(pages, NOW)).toBe(2)
+})
+
+test('pageExcerpt: the first line of the body, in plain words', () => {
+    const of = (body: string) => pageExcerpt({ title: 'Reply drafts', body })
+    expect(of('\n\n**Jane** asked about the [budget](https://x.y).\n\nMore.')).toBe('Jane asked about the budget.')
+    expect(of('# Reply drafts\n\nThree are ready.')).toBe('Three are ready.')
+    expect(of('- first item\n- second item')).toBe('first item')
+    expect(of('')).toBe('')
+    expect(pageExcerpt({ title: 'x' } as DaemonPage)).toBe('')
+})
+
+test('pageArrivals: the first look calls nothing new and remembers what is due', () => {
+    expect(pageArrivals([page({ slug: 'old' })], null, null)).toEqual({ fresh: [], seen: ['.daemon/pages/old.md'] })
+})
+
+test('pageArrivals: pages not due at the last look are new, newest first', () => {
+    const old = page({ slug: 'old' })
+    const a = page({ slug: 'a', createdAt: '2026-07-06T09:00:00.000Z' })
+    const b = page({ slug: 'b', createdAt: '2026-07-05T09:00:00.000Z', deliverAt: '2026-07-06T11:00:00.000Z' })
+    const { fresh, seen } = pageArrivals([old, a, b], [old.path], [old.path])
+    expect(fresh.map(p => p.slug)).toEqual(['b', 'a'])
+    expect(pageArrivals([old, a, b], seen, seen).fresh).toEqual([])
+})
+
+test('pageArrivals: a page that left the list and came back is new again', () => {
+    const p = page({ slug: 'asked' })
+    const gone = pageArrivals([], [p.path], [p.path])
+    expect(pageArrivals([p], gone.seen, []).fresh).toEqual([p])
+})
+
+test('a page closed in the sidebar stays off it until it stops being due', () => {
+    const [a, b] = [page({ slug: 'a' }), page({ slug: 'b' })]
+    expect(pagesNotClosed([a, b], [a.path])).toEqual([b])
+    expect(forgetLeft([a.path], [a, b], [a.path, b.path])).toEqual([a.path])
+    // answered, then handed back with a question: it shows again
+    expect(pagesNotClosed([a, b], forgetLeft([a.path], [b], [a.path, b.path]))).toEqual([a, b])
+    // closing it there answers nothing
+    expect(needsYouCount([a, b], NOW)).toBe(2)
+})
+
+test('a window that has not seen a page yet leaves it on the shared record', () => {
+    const [old, fresh] = [page({ slug: 'old' }), page({ slug: 'new' })]
+    const record = [old.path, fresh.path]
+    expect(pageArrivals([old], record, [old.path]).seen).toEqual(record)
+    // the first look of a window prunes what is gone
+    expect(pageArrivals([old], record, null).seen).toEqual([old.path])
+})
+
+test('a page handed back with a question is new even when nobody saw it leave', () => {
+    const p = page({ slug: 'a' })
+    const asked = { ...p, thread: [{ from: 'you' as const, text: 'why?', at: p.createdAt, via: 'email' as const }] }
+    expect(pagesNotClosed([asked], [pageKey(p)])).toEqual([asked])
+    expect(pageArrivals([asked], [pageKey(p)], [pageKey(p)]).fresh).toEqual([asked])
 })

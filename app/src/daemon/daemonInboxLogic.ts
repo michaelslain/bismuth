@@ -3,6 +3,7 @@
 // reactive store (daemonInbox.ts) so it's unit-testable headlessly — matches the
 // bases/flashcardsQueue.ts split (pure queue logic vs. the Solid-facing FlashcardsView).
 import type { DaemonPage, PageStatus } from '../../../core/src/daemonPages'
+import { plainText, proseBlocks } from '../bases/bookProse'
 
 /** Status → the colour an inbox row's <StatusDot> renders in (InboxRow.tsx) — a pure
  *  presentation lookup, not tied to Solid, so it lives beside the sort/group helpers. Semantic
@@ -90,4 +91,50 @@ export function needsYouCount(pages: DaemonPage[], now: number): number {
 /** "Recently resolved": settled pages (done/dismissed), most-recently-settled first. */
 export function resolvedSorted(pages: DaemonPage[]): DaemonPage[] {
     return pages.filter(p => SETTLED.has(p.status)).sort(newestSettledFirst)
+}
+
+/** What a waiting page's row says under its title: the first line of the body in plain words. A
+ *  heading that only repeats the title is passed over. */
+export function pageExcerpt(page: Pick<DaemonPage, 'title' | 'body'>): string {
+    const lines = plainText(proseBlocks(page.body ?? '')).text.split('\n').map(l => l.trim())
+    return lines.find(l => l && l !== page.title.trim()) ?? ''
+}
+
+/** What a list of remembered pages holds for one: its path and how far its conversation has come, so a
+ *  page the daemon hands back with a question counts as new even if nobody saw it leave. */
+export function pageKey(page: DaemonPage): string {
+    const said = page.thread?.length ?? 0
+    return said ? `${page.path}#${said}` : page.path
+}
+
+/** `list` without the pages that stopped being due. `before` is what this window saw due last time
+ *  (null = its first look): a page it never saw is another window's news, not one that left. */
+export function forgetLeft(
+    list: readonly string[],
+    due: DaemonPage[],
+    before: readonly string[] | null,
+): string[] {
+    const now = new Set(due.map(pageKey))
+    return list.filter(key => now.has(key) || (before !== null && !before.includes(key)))
+}
+
+/** Which due pages have just arrived, newest first, and what to remember for the next look. `seen` is
+ *  the record every window of the vault shares; null means nobody has looked yet, so nothing counts as
+ *  new. A page the daemon hands back with a question has a new key, so it arrives again. */
+export function pageArrivals(
+    due: DaemonPage[],
+    seen: readonly string[] | null,
+    before: readonly string[] | null,
+): { fresh: DaemonPage[]; seen: string[] } {
+    const known = new Set(seen ?? due.map(pageKey))
+    const at = (p: DaemonPage) => Date.parse(p.deliverAt ?? p.createdAt) || 0
+    return {
+        fresh: due.filter(p => !known.has(pageKey(p))).sort((a, b) => at(b) - at(a)),
+        seen: [...new Set([...forgetLeft(seen ?? [], due, before), ...due.map(pageKey)])],
+    }
+}
+
+/** The due pages the sidebar still lists: all but the ones closed there. */
+export function pagesNotClosed(due: DaemonPage[], closed: readonly string[]): DaemonPage[] {
+    return due.filter(p => !closed.includes(pageKey(p)))
 }

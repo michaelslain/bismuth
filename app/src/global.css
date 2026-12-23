@@ -113,8 +113,6 @@
   --danger: #C87F72;
   --success: #A3BE8C;
   --warning: #CBB27E;
-  --warning-soft: color-mix(in srgb, #CBB27E 7%, transparent);
-  --warning-edge: color-mix(in srgb, #CBB27E 45%, transparent);
   /* --shadow-menu/-popup/-card/-modal (the four blurred elevation shadows) were DELETED
      2026-08-27 (visual-unification audit §9.3, wave 1) — no blur survives the redesign. Every
      former consumer now reads --lift instead (see the Elevation block below). */

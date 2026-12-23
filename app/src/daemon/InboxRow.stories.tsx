@@ -1,5 +1,5 @@
 // app/src/daemon/InboxRow.stories.tsx
-// Visual spec for <InboxRow> — one inbox row, one line: status dot + title + time. Covers every
+// Visual spec for <InboxRow> — one inbox row: status dot + title + time, plus the page's first line while it waits. Covers every
 // PageStatus the fixture set carries (sampleDaemonPages(), ui/_daemonFixtures.ts) plus the
 // keyboard path: a real <button> (PlainButton) wraps only the dot + main text, since a button
 // can never contain another button and archive renders a real one; KeyboardOpen proves Enter on
@@ -28,7 +28,7 @@ function Frame(props: { children: JSX.Element }) {
     return <div style={{ width: '360px' }}>{props.children}</div>
 }
 
-/** Due — one line, no source/snippet text, `[archive]` hidden at rest and revealed on hover or
+/** Due — the page's first line under the title, no source text, `[archive]` hidden at rest and revealed on hover or
  *  focus-within. */
 export const Pending: Story = {
     render: () => (
@@ -39,6 +39,7 @@ export const Pending: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await expect(canvas.getByText(pending.title)).toBeInTheDocument()
+        await expect(canvas.getByText(pending.body)).toBeInTheDocument()
         await expect(canvas.queryByText(pending.source!)).toBeNull()
         const archiveBtn = canvas.getByRole('button', { name: 'archive' })
         await expect(archiveBtn).toBeInTheDocument()
@@ -77,6 +78,7 @@ export const Done: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await expect(canvas.getByText(done.title)).toBeInTheDocument()
+        await expect(canvas.queryByText(done.body)).toBeNull()
         await expect(canvas.getByRole('button', { name: 'archive' })).toBeInTheDocument()
     },
 }

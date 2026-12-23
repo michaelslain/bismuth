@@ -1,0 +1,103 @@
+/* app/src/daemon/WaitingPages.module.css — WaitingPages.tsx is the ONLY importer.
+   One grid for every row, so titles and ages line up, inset to the sidebar's 12px left axis. */
+.waiting {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--sp-3);
+    flex-shrink: 0;
+    padding: var(--sp-4) var(--sp-5) 0;
+}
+.row {
+    position: relative;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    height: var(--row-h);
+}
+.open {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    text-align: start;
+}
+/* In the age's place, so it takes no room at rest. */
+.close {
+    position: absolute;
+    inset: 0 0 0 auto;
+    display: flex;
+    align-items: center;
+}
+/* The sidebar's own border, beside the rows. */
+.border {
+    position: absolute;
+    top: var(--sp-4);
+    bottom: calc(2 * var(--sp-4) + 1px);
+    right: 0.5px;
+    width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.border[data-side='right'] {
+    right: auto;
+    left: -0.5px;
+}
+/* Fixed with no offsets: it stays where the border centres it, and the sidebar does not clip the half
+   that reaches past its edge. The ground breaks the border's line behind it,
+   and it sits over a tab rail on the same side and the resize strip above that (shell/AppFrame.module.css). */
+.grip {
+    position: fixed;
+    z-index: calc(var(--z-shell) + 2);
+    background: var(--rail);
+}
+/* What it closes, before it is pressed. */
+.waiting:has(.grip:hover) .title {
+    color: var(--text-muted);
+}
+/* Both ways to close show only under the pointer or focus. */
+.close,
+.grip {
+    opacity: 0;
+    pointer-events: none;
+}
+.row:hover .close,
+.row:focus-within .close,
+.waiting:hover .grip,
+.waiting:focus-within .grip {
+    opacity: 1;
+    pointer-events: auto;
+}
+.row:hover .age,
+.row:focus-within .age {
+    visibility: hidden;
+}
+@media (hover: none) {
+    .close,
+    .grip {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .age {
+        visibility: hidden;
+    }
+}
+.title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.age {
+    text-align: end;
+    white-space: nowrap;
+}
+/* Starts on the titles' column. */
+.more {
+    grid-column: 2 / -1;
+    height: var(--row-h);
+}
+.rule {
+    grid-column: 1 / -1;
+    margin: var(--sp-4) 0;
+}

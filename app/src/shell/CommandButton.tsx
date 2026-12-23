@@ -1,6 +1,6 @@
 import { Show } from 'solid-js'
 import IconButton from '../ui/IconButton'
-import Badge from '../ui/Badge'
+import WaitingCount from './WaitingCount'
 import type { KeybindingId } from '../../../core/src/keybindings'
 import styles from './CommandButton.module.css'
 
@@ -43,7 +43,7 @@ export function CommandButton(props: {
     label: string
     iconSize?: number
     disabled?: boolean
-    /** Rendered only when greater than 0. */
+    /** How many things wait behind the button, drawn as `WaitingCount`. Only when greater than 0. */
     badge?: number
     onClick?: (e: MouseEvent) => void
     /** undefined = a plain action (bare glyph); true/false = a toggle or an open-menu trigger,
@@ -70,7 +70,7 @@ export function CommandButton(props: {
                 onClick={props.onClick}
             />
             <Show when={(props.badge ?? 0) > 0}>
-                <Badge variant="solid">{props.badge}</Badge>
+                <WaitingCount count={props.badge!} />
             </Show>
         </div>
     )

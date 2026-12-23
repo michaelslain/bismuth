@@ -67,12 +67,12 @@ Each list the daemon keeps is a page of its own, so it can sit in its own tab or
 
 | Page id | Command | Rows | Actions |
 |---|---|---|---|
-| `::inbox` | **Open inbox** (`open-inbox`) | One line per page: status dot, title, age | Click to open the page; `[ archive ]` on hover deletes it |
+| `::inbox` | **Open inbox** (`open-inbox`) | Status dot, title and age, and the first line of the text while a page waits for you | Click to open the page; `[ archive ]` on hover deletes it |
 | `::crons` | **Open crons** (`open-crons`) | Name, schedule or watched path, last result | Click to open the definition; `[ run ]`, `[ off ]` or `[ on ]`; right-click; `[browse templates]` |
 | `::services` | **Open services** (`open-services`) | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]`; right-click |
 | `::daemon-log` | **Open daemon log** (`open-daemon-log`) | Up to 500 activity events under day labels, newest first | `[x]` on hover; click a row to unfold it |
 
-The inbox also opens from the inbox button in the sidebar toolbar, the status bar's `inbox:` readout, the **Review** action on a "pages ready for review" toast and **Review N pages** under the menu bar icon.
+The inbox also opens from the inbox button in the sidebar toolbar, the status bar's `inbox:` readout, the line under the [waiting pages in the sidebar](pages.md#how-you-are-told-a-page-exists) and **Review N pages** under the menu bar icon.
 Its bar counts the pages that need you. Open pages come first (due, failed, working, then scheduled), and resolved pages follow under `resolved`. With nothing open it reads `nothing needs you`.
 
 The crons page lists enabled crons with the ones that need you, such as a failed one, first. A schedule reads in words with its day and time (`sundays at 18:00`, `weekdays at 17:00`), and disabled crons sit behind `show N disabled`.

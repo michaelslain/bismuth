@@ -45,7 +45,7 @@ Use `command` or `commands`, not both. If both are present and `commands` is non
 - An empty `commands` list falls back to `command`.
 - A button without an `icon` disappears. An item missing a non-empty `icon`, or missing both `command` and `commands`, is dropped when settings load, with no error. An explicit empty list `[]` is honoured and gives an empty bar.
 - The button icon is yours. It replaces the command's default icon on that button.
-- `open-inbox` hides while the daemon is off. It also carries a badge with the due count.
+- `open-inbox` hides while the daemon is off. It shows how many pages wait, as the status bar does, whenever the sidebar does not [list every waiting page](../daemon/pages.md#how-you-are-told-a-page-exists).
 - A `mod:<mod>:<command>` id names a command of a [mod](../guides/mods.md) that is on; it does nothing while the mod is off. `open-mods` (`Open mods`) opens the mods page.
 - An unknown id fails lint. Lint accepts any catalog id and any `daily-note:`- or `mod:`-prefixed value, and reports others with the nearest matches. Whether a `daily-note:<id>` exists is only known when the app runs.
 

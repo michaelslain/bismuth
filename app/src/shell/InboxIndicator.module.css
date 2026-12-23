@@ -2,20 +2,6 @@
    HASHED at build time: they are reachable only through the imported `styles` object, never as a
    string literal, and nothing outside InboxIndicator.tsx may target them.
 
-   `.status-inbox-dot` is NOT global.css's `ui/ui.css` section's `.status-dot` despite the
-   near-identical name and shape.
-   That one is written by ui/StatusDot.tsx as a plain global and is sized 6px for table/kanban
-   rows; this one is 5px because it sits in an 18px --fs-micro bar where 6px reads as a bullet
-   rather than a signal. Sharing the global would couple this bar's density to every Bases view's,
-   which is exactly the coupling StatusBar.module.css's own header note warns about.
-
-   BOTH STATES ARE STORY-COVERED, which matters because `bench/cssBaseline.ts` only records what a
-   story actually mounts: `Default`/`DaemonWorking` render the resting `.status-inbox`, and
-   `InboxPending`/`InboxSingle`/`InboxMany` are the only stories that render
-   `.status-inbox--pending` and `.status-inbox-dot` at all. Delete those and these three rules have
-   zero coverage and could be dropped with a green gate — the same trap StatusBar's `.status-conn`
-   documents.
-
    `:hover`/`:focus-visible` are OUTSIDE the computed-style baseline's reach (it records resting
    state, and `userEvent.hover` never moves the real pointer), so they are guarded only by
    `bench/moduleClassCheck.ts` at the level of "the hashed name still reaches the emitted JS". */
@@ -38,17 +24,3 @@
 .status-inbox:hover { color: var(--fg); }
 /* No focus cue at all — nothing in the app draws focus (DESIGN.md), mouse or keyboard. This rule
    used to recolour the readout to --fg on :focus-visible, which IS a cue; it is gone. */
-
-/* The alert state. Only the TEXT is promoted to --fg; the gold stays concentrated in the dot, so
-   the signal is a discrete mark rather than a tinted word — a word in --gold would compete with
-   `.status-conn`'s warning plate, which is the one message in this bar allowed to be loud. */
-.status-inbox--pending { color: var(--fg); }
-
-/* --gold is the daemon inbox's `pending` colour (daemonInboxLogic.ts STATUS_COLOR), reused so this
-   dot and the inbox's own row dots are the same signal. Colour is not the only carrier: the dot's
-   PRESENCE (absent at zero) and the count itself both change, so this satisfies WCAG 1.4.1 rather
-   than leaning on hue the way the pre-2026-08-29 connection warning did. */
-.status-inbox-dot {
-  display: inline-block; width: 5px; height: 5px; border-radius: var(--r-dot);
-  flex: 0 0 auto; background: var(--gold);
-}

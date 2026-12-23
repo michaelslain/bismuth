@@ -44,6 +44,8 @@ export function Sidebar(props: {
     graphSlotRef: (el: HTMLDivElement) => void
     toolbar: JSX.Element
     tree: JSX.Element
+    /** Drawn right above the file tree, outside its scroller, so it stays in view: the waiting inbox pages. */
+    waiting?: JSX.Element
     /** Opens a vault path from a mod widget's HTML. App passes its tab opener; absent: no-op. */
     onOpenFile?: (path: string) => void
     /** Which window edge the column sits against. Default 'left'. */
@@ -81,6 +83,7 @@ export function Sidebar(props: {
                             {/* NO "VAULT" EYEBROW. The file tree is self-evidently the vault; a label
                                 above it named the obvious and cost a full 36px band. Removed 2026-08-28
                                 at the user's request. The graph section lost its "GRAPH" eyebrow too. */}
+                            {props.waiting}
                             <div class={styles['sidebar-files']}>{props.tree}</div>
                             {/* Mod widgets sit directly after the file tree; nothing when none. */}
                             <Show when={modContributions().widgets.length > 0}>

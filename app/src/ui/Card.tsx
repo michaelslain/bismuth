@@ -17,8 +17,6 @@ export type CardProps = {
      *  accent LEFT edge (--accent-edge, same treatment as Callout/Frontmatter) for a suggested
      *  item inside a list, e.g. VaultIntro's power-up rows. */
     variant?: CardVariant
-    /** The surface is waiting on the user — orthogonal to `variant` (`--warning-edge` border + a `--warning-soft` tint layered over the fill). */
-    attention?: boolean
     class?: string
     children?: JSX.Element
 } & Omit<JSX.HTMLAttributes<HTMLDivElement>, 'class' | 'children'>
@@ -28,7 +26,6 @@ function cardClass(props: CardProps): string {
         styles.card,
         props.variant === 'proposal' ? styles['card--proposal'] : '',
         props.variant === 'quiet' ? styles['card--quiet'] : '',
-        props.attention ? styles['card--attention'] : '',
         props.class,
     ]
         .filter(Boolean)
@@ -36,7 +33,7 @@ function cardClass(props: CardProps): string {
 }
 
 function Card(props: CardProps) {
-    const [local, rest] = splitProps(props, ['variant', 'attention', 'class', 'children'])
+    const [local, rest] = splitProps(props, ['variant', 'class', 'children'])
     return (
         <div {...rest} class={cardClass(local)}>
             {local.children}

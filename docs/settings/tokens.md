@@ -182,8 +182,6 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `danger` | color | `#C87F72` | Destructive actions and errors. |
 | `success` | color | `#A3BE8C` | Success and done. |
 | `warning` | color | `#CBB27E` | Caution. |
-| `warning-soft` | color | `color-mix(in srgb, #CBB27E 7%, transparent)` | Faint caution tint behind a box that needs attention. |
-| `warning-edge` | color | `color-mix(in srgb, #CBB27E 45%, transparent)` | Caution tint for the outline of a box that needs attention. |
 
 ### state
 

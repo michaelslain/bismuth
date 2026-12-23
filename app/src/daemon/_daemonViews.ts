@@ -231,5 +231,32 @@ const enter = (el: Element) =>
     }
 }
 
+// ── two windows share the record of what has arrived: this one looks second ──
+{
+    const { useInboxArrivals } = await import('../app/useInboxArrivals')
+    const { readVaultList, writeVaultList } = await import('../app/vaultList')
+    const { setSettings } = await import('../settings')
+    setSettings('daemon', { enabled: true, openNewPages: true })
+    pages = [page('old')]
+    await poll()
+    const opened: string[] = []
+    const m = mount(() => {
+        useInboxArrivals({ vaultPath: () => '/v', openPage: p => opened.push(p) })
+        return null
+    })
+    await settle()
+    const first = [...opened]
+    // the other window opened `new` and recorded it
+    writeVaultList('inbox.seen', '/v', [page('old').path, page('new').path])
+    pages = [page('old'), page('new')]
+    skew += MINUTE
+    await poll()
+    const second = [...opened]
+    pages = [page('old'), page('new'), page('mine')]
+    await poll()
+    out.arrivals = { first, second, third: opened, kept: readVaultList('inbox.seen', '/v')!.length }
+    m.done()
+}
+
 console.log(`RESULT ${JSON.stringify(out)}`)
 process.exit(0)

@@ -1,7 +1,6 @@
-import { Show } from 'solid-js'
 import PlainButton from '../ui/PlainButton'
-import Text from '../ui/Text'
 import { plural } from '../plural'
+import WaitingCount from './WaitingCount'
 import styles from './InboxIndicator.module.css'
 
 // The status bar's daemon-inbox NOTIFICATION indicator.
@@ -20,10 +19,7 @@ import styles from './InboxIndicator.module.css'
 // weight) and the alert state lights up: a --gold dot plus the count promoted to --fg. Same shape
 // either way, so nothing in the bar reflows as pages arrive and settle.
 //
-// --gold is the daemon inbox's own "pending / awaiting review" colour — daemonInboxLogic.ts's
-// STATUS_COLOR maps `pending` to `var(--gold)` and InboxView paints its row dots from it. Reusing
-// it here means the dot in the status bar and the dots in the inbox it opens are the same signal,
-// not two independent colour choices that can drift.
+// The dot and the number are `WaitingCount`, the same mark the toolbar's inbox button carries.
 //
 // VISIBILITY IS THE CALLER'S CALL: StatusBar renders this only while the daemon is on, since the
 // whole inbox surface is gated behind `settings.daemon.enabled` (see CLAUDE.md, "Daemon
@@ -44,9 +40,7 @@ import styles from './InboxIndicator.module.css'
 //
 // Classes are reached through the imported `styles` object — bracket access, not
 // `styles.statusInbox`, since Vite only exposes camelCase aliases under css.modules.
-// localsConvention, which app/vite.config.ts does not set. The conditional class rides
-// `classList={{ [styles[...]]: … }}` for the same reason: a bare "status-inbox--pending" literal
-// would hash to nothing and silently never match.
+// localsConvention, which app/vite.config.ts does not set.
 export function InboxIndicator(props: { count: number; onOpen: () => void }) {
     const pending = () => props.count > 0
     // Spelled out for the accessible name because "inbox: 3" read aloud is a label and a number
@@ -59,15 +53,11 @@ export function InboxIndicator(props: { count: number; onOpen: () => void }) {
     return (
         <PlainButton
             class={styles['status-inbox']}
-            classList={{ [styles['status-inbox--pending']]: pending() }}
             aria-label={label()}
             title={label()}
             onClick={props.onOpen}
         >
-            <Show when={pending()}>
-                <Text as="span" inherit class={styles['status-inbox-dot']} />
-            </Show>
-            inbox: {props.count}
+            <WaitingCount count={props.count} label="inbox" />
         </PlainButton>
     )
 }

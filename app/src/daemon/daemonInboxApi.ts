@@ -5,11 +5,10 @@
 // refreshDaemonPages() on a timer (30s, tightened to ~5s while anyWorking()) plus once on
 // lastChange() and cold launch. All the actual sorting/grouping logic is pure and lives in
 // daemonInboxLogic.ts so it's unit-testable without Solid.
-import { createSignal, createMemo } from 'solid-js'
+import { batch, createSignal, createMemo } from 'solid-js'
 import { api } from '../api'
 import type { DaemonPage } from '../../../core/src/daemonPages'
-import { isDue, dueSorted } from './daemonInboxLogic'
-import { pushToast } from '../ui/ToastHost'
+import { dueSorted } from './daemonInboxLogic'
 import { reuseEqual } from './snapshotEquality'
 import { now, tickClock } from './clock'
 
@@ -36,42 +35,22 @@ export const anyWorking = createMemo<boolean>(() =>
     pages().some(p => p.status === 'working'),
 )
 
-// Previous refresh's due-id set, so we only toast pages that just BECAME due (not ones that
-// were already sitting there due on the last poll).
-let lastDueIds = new Set<string>()
-
-/**
- * Re-fetch GET /daemon/pages and toast any page that newly became due since the previous
- * refresh (diffed by path). Best-effort: a failed fetch leaves the previous snapshot in place
- * rather than clearing the inbox. `onReview`, when given, becomes the toast's action (open the
- * inbox tab) — batched to one toast per refresh even when several pages became due at once.
- */
-export async function refreshDaemonPages(onReview?: () => void): Promise<void> {
+/** Re-fetch GET /daemon/pages. Best-effort: a failed fetch leaves the previous snapshot in place
+ *  rather than clearing the inbox. Telling the user about a new page is `app/useInboxArrivals.ts`. */
+export async function refreshDaemonPages(): Promise<void> {
     let next: DaemonPage[]
     try {
         next = await api.daemonPages()
     } catch {
-        return
-    } finally {
         // Time passes on a failed poll too: a page can become due or stuck.
         tickClock()
+        return
     }
-    // An unchanged payload keeps the same array (and row objects): no signal write, no re-run.
-    setPages(prev => reuseEqual(prev, next))
-    setLoaded(true)
-
-    const at = Date.now()
-    const nowDue = next.filter(p => isDue(p, at))
-    const nowDueIds = new Set(nowDue.map(p => p.path))
-    const newlyDue = nowDue.filter(p => !lastDueIds.has(p.path))
-    lastDueIds = nowDueIds
-    if (newlyDue.length === 0) return
-
-    const message =
-        newlyDue.length === 1
-            ? `${newlyDue[0].title || 'A page'} ready for review`
-            : `${newlyDue.length} pages ready for review`
-    pushToast(message, {
-        action: onReview ? { label: 'Review', onClick: onReview } : undefined,
+    // One update, so nothing sees the new time with the old pages. An unchanged payload keeps the same
+    // array (and row objects): no signal write, no re-run.
+    batch(() => {
+        setPages(prev => reuseEqual(prev, next))
+        setLoaded(true)
+        tickClock()
     })
 }

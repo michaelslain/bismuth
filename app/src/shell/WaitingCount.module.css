@@ -1,0 +1,12 @@
+/* One line high, so it centres on an icon and on the status bar's other readouts alike. */
+.count.count {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    line-height: 1;
+}
+/* The face draws its figures above the middle of the line; this puts them level with the dot. */
+.words {
+    position: relative;
+    top: 1px;
+}

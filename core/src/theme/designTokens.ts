@@ -175,8 +175,6 @@ const SEMANTIC: TokenDef[] = [
     semantic('danger', 'color', '#C87F72', 'Destructive actions and errors.', { field: 'danger' }),
     semantic('success', 'color', '#A3BE8C', 'Success and done.', { field: 'success' }),
     semantic('warning', 'color', '#CBB27E', 'Caution.', { field: 'warning' }),
-    semantic('warning-soft', 'color', 'color-mix(in srgb, #CBB27E 7%, transparent)', 'Faint caution tint behind a box that needs attention.'),
-    semantic('warning-edge', 'color', 'color-mix(in srgb, #CBB27E 45%, transparent)', 'Caution tint for the outline of a box that needs attention.'),
 ]
 
 const state = grp('state')

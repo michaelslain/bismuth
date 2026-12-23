@@ -6,5 +6,5 @@
 }
 .resolved-label {
     display: block;
-    padding-left: var(--sp-4);
+    padding: var(--sp-5) var(--sp-4) var(--sp-2);
 }

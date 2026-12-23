@@ -194,7 +194,7 @@ test('embeddings section is exactly { enabled, describeImages }, booleans that d
     expect(embeddings.enabled.doc).toContain('keyword-only')
 })
 
-test('daemon section is exactly { backend, email, enabled, inboxRetentionDays, inheritUserMcp, keepLogs, notifications, recall, saveSessions }', () => {
+test('daemon section is exactly { backend, email, enabled, inboxRetentionDays, inheritUserMcp, keepLogs, notifications, openNewPages, recall, saveSessions }', () => {
     const daemon = objectFields(SETTINGS_SCHEMA.daemon)
     expect(Object.keys(daemon).sort()).toEqual([
         'backend',
@@ -204,6 +204,7 @@ test('daemon section is exactly { backend, email, enabled, inboxRetentionDays, i
         'inheritUserMcp',
         'keepLogs',
         'notifications',
+        'openNewPages',
         'recall',
         'saveSessions',
     ])

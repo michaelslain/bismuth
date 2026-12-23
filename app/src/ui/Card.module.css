@@ -26,11 +26,3 @@
     background: var(--card-bg, var(--editor));
     border: var(--rule-soft);
 }
-
-/* `attention` — orthogonal to variant: this surface is waiting on the user. The tint is a
-   background-IMAGE so it layers over whichever fill the variant chose. Declared last so its
-   border-color wins over a variant's border. */
-.card--attention {
-    border-color: var(--warning-edge);
-    background-image: linear-gradient(var(--warning-soft), var(--warning-soft));
-}

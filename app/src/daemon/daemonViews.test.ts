@@ -44,6 +44,12 @@ describe('the clock moves with each poll', () => {
     })
 })
 
+describe('open new pages right away', () => {
+    test('nothing old opens, a page another window opened does not open here, a new one does', () => {
+        expect(got.arrivals).toEqual({ first: [], second: [], third: ['.daemon/pages/mine.md'], kept: 3 })
+    })
+})
+
 describe('inbox page', () => {
     test('a reply that fails stays in the field, through a changed page, until it is sent', () => {
         expect(got.reply).toEqual({ refused: 'send all three', redrafted: 'send all three', sent: '' })

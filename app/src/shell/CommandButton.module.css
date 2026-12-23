@@ -5,7 +5,7 @@
    ONE RULE, NOT OWNING THE ICON BOX. `.toolbar-btn-wrap` lays the badge out AFTER its button,
    inline (see that rule's comment for why this is no longer an absolute overlay). There was a second,
    `.toolbar-badge {}`, that sat empty "as a reachable hook"; it is gone, and the badge takes no class
-   from this file (`ui/Badge` owns its own look, the wrap's `gap` its placement). Every button's
+   from this file (`WaitingCount` owns its own look, the wrap's `gap` its placement). Every button's
    actual toolzone box — size, glyph, brackets, hover/selected/disabled colour — comes from
    `ui/IconBar` (context) down through `IconButton`, not from anything in this file: this component
    never renders `.btn--icon` itself, that class lands on the `<IconButton>` it wraps.
@@ -20,8 +20,8 @@
    button, never stacked on top of it, so it can never cover a bracket glyph — its own or a
    neighbour's — regardless of `iconSize` (11–20) or digit count. */
 .toolbar-btn-wrap { display: inline-flex; align-items: center; gap: var(--sp-1); }
-/* The badge's appearance (font-size/weight/line-height/color/background/border-radius/padding) is
-   ui/Badge.tsx's (`<Badge variant="solid">`); its placement is this wrapper's `gap`.
+/* The badge is `WaitingCount`, the mark the status bar's inbox readout draws; its placement is this
+   wrapper's `gap`.
 
    WHY NOT AN ABSOLUTE OVERLAY (Acceptance 6, two failed rounds). Round 1 anchored the badge's
    LEFT edge just inside the wrap's right edge (`left: calc(100% - …)`); the badge's own width
@@ -32,8 +32,7 @@
    could never reach a bracket at any icon size — passed in isolation but clips in the real
    sidebar: the toolbar row is the FIRST child of `.sidebar`, which is `overflow: hidden` with no
    padding-top, and `ui/IconBar`'s `.band` only centers ~9px of headroom above an 18px box —
-   less than a solid Badge's own painted height (~14.5px: `--fs-micro` line-height-1 plus two
-   `--sp-1` padding edges). Anything anchored to hang above the box gets silently trimmed by the
+   less than a count needs. Anything anchored to hang above the box gets silently trimmed by the
    sidebar's own edge before it ever reaches a bracket.
 
    So the badge is laid out IN FLOW instead (`.toolbar-btn-wrap`'s `gap: var(--sp-1)`), reading as

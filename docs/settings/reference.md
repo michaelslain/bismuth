@@ -293,6 +293,7 @@ When `enabled` is off the daemon is dormant: its state stays on disk and the `.d
 | `inboxRetentionDays` | number | `7` | 1 to 90 | Days a resolved inbox page (sent, discarded or failed) stays listed. |
 | `keepLogs` | boolean | `false` | | Keep every daemon log: the activity log is never pruned, and each Claude daemon session's transcript is copied into `.daemon/logs/sessions/`. See [keep every log](../daemon/storage.md#keep-every-log-with-daemonkeeplogs). |
 | `notifications` | boolean | `false` | | A desktop notification per new inbox page and per `notify: true` cron run. On macOS it shows Bismuth's name and icon. |
+| `openNewPages` | boolean | `false` | | Open a new inbox page in the app as soon as it arrives. See [open new pages right away](../daemon/pages.md#open-new-pages-right-away). |
 | `saveSessions` | boolean | `false` | | Save each finished agent session from a Bismuth terminal, and each in-app chat, as a memory note. Needs `daemon.enabled`. |
 | `backend` | enum | `claude` | `claude`, `codex` | Agent CLI that runs the daemon's brain. |
 | `inheritUserMcp` | boolean | `false` | | Let daemon sessions use the MCP servers and plugins of your own `claude` CLI. |

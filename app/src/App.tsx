@@ -304,6 +304,9 @@ import { reportTaskMigration } from './app/reportTaskMigration'
 import { registerContextMenuEvents } from './app/registerContextMenuEvents'
 import { useWarmLazyChunks } from './app/useWarmLazyChunks'
 import { useDaemonInboxPoll } from './app/useDaemonInboxPoll'
+import WaitingPages from './daemon/WaitingPages'
+import { useSidebarPages } from './app/useSidebarPages'
+import { useInboxArrivals } from './app/useInboxArrivals'
 import { useDoctorToast } from './app/useDoctorToast'
 import { useSettingsCssVars } from './app/useSettingsCssVars'
 import { useMenuBar } from './menuBar/useMenuBar'
@@ -1476,7 +1479,7 @@ export default function App() {
     }
     // Open the Knowledge Graph as its own tab (focuses the existing graph tab if already open).
     const openGraph = () => openTool(GRAPH_TAB)
-    // The inbox toast's "Review", the status-bar inbox readout and `open-inbox` all land here.
+    // The status-bar inbox readout and `open-inbox` all land here.
     const openInbox = () => openTool(INBOX_TAB)
     const openCrons = () => openTool(CRONS_TAB)
     const openServices = () => openTool(SERVICES_TAB)
@@ -1508,7 +1511,7 @@ export default function App() {
     }
     // Deduped (inflight.ts): mount, the SSE-triggered refresh and the poll interval below can all
     // want a /daemon/pages round trip within the same tick at boot — share one in-flight request.
-    const refreshInbox = dedupeInflight(() => refreshDaemonPages(openInbox))
+    const refreshInbox = dedupeInflight(refreshDaemonPages)
     // Open a fresh chat session in its own tab (a new uuid each time, so every
     // invocation is a distinct conversation rather than re-focusing an old one).
     const newChat = () => openTool(CHAT_PREFIX + crypto.randomUUID())
@@ -2640,6 +2643,8 @@ export default function App() {
     })
 
     useDaemonInboxPoll({ refreshInbox })
+    useInboxArrivals({ vaultPath, openPage: openFile })
+    const sidebarPages = useSidebarPages(vaultPath)
     useMenuBar({ openPage: openTool, newChat })
     onMount(() =>
         registerFileEvents({
@@ -3051,6 +3056,12 @@ export default function App() {
      *  The RENDERING half of this lives in shell/CommandButton.tsx, which knows nothing about
      *  commands, the daemon, or the inbox — this wrapper does all the resolution and hands it
      *  plain props. */
+    // The sidebar names the waiting inbox pages, so the inbox button counts them only while some are
+    // not on it: closed there, or no room for the list.
+    const waitingListed = () =>
+        sidebarVisible() &&
+        sidebarSections().includes('files') &&
+        sidebarPages.pages().length === dueCount()
     // The toolbar controls the `on` mods declare for one bar, drawn after the user's own buttons.
     const modToolbar = (bar: 'sidebar' | 'tab-rail') =>
         modContributions().toolbar.filter(t => t.bar === bar)
@@ -3091,7 +3102,7 @@ export default function App() {
                             on={c().isOn?.()}
                             keybinding={keybindingForCommand(c().id)}
                             badge={
-                                c().id === 'open-inbox' ? dueCount() : undefined
+                                c().id === 'open-inbox' && !waitingListed() ? dueCount() : undefined
                             }
                         />
                     )}
@@ -3305,6 +3316,18 @@ export default function App() {
                                 {t => <ToolbarButton btn={t} />}
                             </For>
                         </>
+                    }
+                    waiting={
+                        <Show when={settings.daemon.enabled}>
+                            <WaitingPages
+                                pages={sidebarPages.pages()}
+                                onClose={sidebarPages.close}
+                                side={sidebarSide()}
+                                folded={!sidebarVisible()}
+                                onOpen={openFile}
+                                onOpenInbox={openInbox}
+                            />
+                        </Show>
                     }
                     tree={
                         <FileTree

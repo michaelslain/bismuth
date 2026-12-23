@@ -79,7 +79,7 @@ While `daemon.enabled` is on, the app reads the inbox at launch, every 30 second
 
 ## How you are told a page exists
 
-- In the app. A toast reads "N pages ready for review" (or the page's title when there is one) with a **Review** action that opens the [inbox](overview.md#the-inbox-crons-services-and-log-pages), and a badge on the inbox toolbar button counts due pages. The inbox never opens by itself at launch.
+- In the app. Due pages are listed at the top of the sidebar, above your files, newest first: each one's title and age, and a click opens it. Three show, and a line under them opens the inbox for the rest. A page stays there until you answer or archive it, or close it: **[x]** on a page takes that one off the sidebar and the **x** on the sidebar's border, beside the list while you point at it, takes every one. A closed page still waits in the inbox and still counts. The status bar shows how many wait, and so does the inbox toolbar button whenever the sidebar does not list them all. The [inbox](overview.md#the-inbox-crons-services-and-log-pages) shows each one with the first line of what it says. Nothing opens by itself unless you [ask for it](#open-new-pages-right-away).
 - From the OS, once you turn desktop notifications on. Every new page gets one notification titled `<daemon name>: <page title>` with the text `New in your inbox`, however it was filed: by a cron, by `bismuth page create`, by an email reply, or by an agent writing the file. The daemon posts it within a few seconds of the file appearing, with the app open or closed. A page whose `source` is `cron:<file>` for a cron with `notify: true` gets no per-page notification, since that cron sends its own.
 
 - By email, when the vault has `daemon.email.enabled` on. You answer by replying in your own words; see [inbox by email](email.md).
@@ -98,7 +98,18 @@ daemon:
   notifications: true
 ```
 
-The daemon reads the key each time it would post, so the change applies to the next page. On covers both the per-page notification and the per-run one from a cron with `notify: true`; with the key absent or `false`, the daemon posts neither. The in-app toast and the inbox badge appear either way. Set the key back to `false` to turn them off.
+The daemon reads the key each time it would post, so the change applies to the next page. On covers both the per-page notification and the per-run one from a cron with `notify: true`; with the key absent or `false`, the daemon posts neither. The inbox in the app shows the page either way. Set the key back to `false` to turn them off.
+
+### Open new pages right away
+
+Set `daemon.openNewPages` in the vault's `.settings` to have a new page open in its own tab as soon as it arrives:
+
+```yaml
+daemon:
+  openNewPages: true
+```
+
+Off is the default. Each page opens itself once, in one window, so restarting the app or turning the setting on opens nothing you had already been shown. A page filed while the app was closed opens the next time you start it. When several arrive together, or while you are busy, only the newest opens. While you are typing, drawing or dragging, the page waits until you pause for two seconds. A page the daemon hands back with a question counts as new and opens again.
 
 ## Approve, dismiss or retry
 
@@ -170,6 +181,8 @@ The helper exits `0` once posted, `2` when the user denied Bismuth, and `1` on a
 4. A question is appended to the thread and the page returns to `pending`. A press writes the rewritten draft first with `replaceBody`, which keeps the frontmatter byte for byte, sets the page to `pending` and calls `resolvePage`, so it then runs the press protocol.
 
 ### Where the inbox shows
+
+`useInboxArrivals` (`app/src/app/useInboxArrivals.ts`) opens new pages. It compares the due pages with the ones that were due at the last look, kept per vault in localStorage, shared by the vault's windows and kept whether the setting is on or off. `useSidebarPages` (`app/src/app/useSidebarPages.ts`) keeps the pages closed in the sidebar the same way, and `WaitingPages` (`app/src/daemon/WaitingPages.tsx`) draws the list.
 
 A `type: daemon-page` note opens in `InboxPageView` (`app/src/InboxPageView.tsx`), one scrolling column holding `InboxMessageHeader` (the subject and its time), the standard editor with `fitContent`, `hideTitle` and `readOnly` so it grows to its text and scrolls with the replies (a read-only `fitContent` editor also hides an empty last line, `hideTrailingBlankLineTheme` in `noteProseTheme.ts`, so what follows the draft sits the same gap below its last line of text whether or not the file ends in a newline), `InboxThread` (each message under its `InboxMessageHead`, whose mark is the `SpeakerMark` that comments use), and `InboxActionBar` (the buttons, then `InboxReplyField`, built on `ui/MessageBox` like the chat's composer). The inbox list on `::inbox` is `DaemonInbox` (in `DaemonInboxPage`), a flat list of due pages, then failed, then scheduled, with resolved pages under `resolved`. The sidebar toolbar button `open-inbox` is hidden while the daemon is off.
 

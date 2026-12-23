@@ -13,7 +13,7 @@ bismuth docs search "inbox page approve" --limit 1 --pretty
   {
     "path": "daemon/setup.md#approve-or-dismiss-an-inbox-page",
     "heading": "Approve or dismiss an inbox page",
-    "snippet": "The daemon files an inbox page when something needs you. A toast reads \"N pages ready for review\", and the inbox lists each page. …",
+    "snippet": "The daemon files an inbox page when something needs you. It shows at the top of the sidebar, and the inbox lists each page. …",
     "score": 35
   }
 ]

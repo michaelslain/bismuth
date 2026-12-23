@@ -91,7 +91,7 @@ Edit the note: set `schedule: 0 8 * * 1-5`, replace the comment with your prompt
 
 ## Approve or dismiss an inbox page
 
-The daemon files an inbox page when something needs you. A toast reads "N pages ready for review", and the [inbox](overview.md#the-inbox-crons-services-and-log-pages) lists each page.
+The daemon files an inbox page when something needs you. It shows at the top of the sidebar, and the [inbox](overview.md#the-inbox-crons-services-and-log-pages) lists each page.
 
 1. Run **Open inbox** and click the page.
 2. Read the page. Its body is the draft the daemon acts on; to change it, say what to change at the reply prompt under it, and the daemon rewrites it.
@@ -132,6 +132,7 @@ These `.settings` keys control the daemon. Every key is per vault; [the settings
 | `daemon.backend` | `claude` or `codex` | `claude` | Which agent CLI runs the daemon's sessions. |
 | `daemon.inboxRetentionDays` | number, 1 to 90 | `7` | Days a resolved inbox page stays listed. |
 | `daemon.notifications` | boolean | `false` | A desktop notification per new inbox page and per `notify: true` cron run. See [turn desktop notifications on](pages.md#turn-desktop-notifications-on). |
+| `daemon.openNewPages` | boolean | `false` | [A new inbox page opens itself](pages.md#open-new-pages-right-away) as soon as it arrives. |
 | `daemon.inheritUserMcp` | boolean | `false` | Lets daemon sessions use your own `claude` MCP servers and plugins. |
 | `daemon.recall.enabled` | boolean | `false` | Automatic memory injection into agent sessions. |
 | `daemon.recall.midTurn` | boolean | `false` | Also recall after each batch of tool calls. |

@@ -445,6 +445,9 @@ const RETIRED_KEYS: readonly (readonly string[])[] = [
     ['editor', 'defaultMode'],
     ['appearance', 'editorFont'],
     ['appearance', 'paletteInputFontSize'],
+    // The tint and edge of a boxed surface waiting on the user; no surface draws that box.
+    ['appearance', 'tokens', 'warning-soft'],
+    ['appearance', 'tokens', 'warning-edge'],
     // `daemon.home` and `daemon.autoUpdate` left the schema in 4270a076 (the daemon's machine home is
     // fixed at ~/.bismuth/daemon, and updates moved to `update.autoUpdate`) but were never listed
     // here, so they survived in every old `.settings` as unknown keys. NOT `update.autoUpdate`,

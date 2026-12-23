@@ -623,7 +623,12 @@ export const SETTINGS_SCHEMA: Schema = {
         notifications: {
             type: 'boolean',
             default: false,
-            doc: "Show a desktop notification when the daemon files an inbox page, and for crons marked `notify: true`. On macOS it shows Bismuth's name and icon once the installed app has launched; allow Bismuth in System Settings → Notifications. Off is the default: the daemon posts no desktop notifications for this vault; the inbox and its in-app toast are unchanged.",
+            doc: "Show a desktop notification when the daemon files an inbox page, and for crons marked `notify: true`. On macOS it shows Bismuth's name and icon once the installed app has launched; allow Bismuth in System Settings → Notifications. Off is the default: the daemon posts no desktop notifications for this vault; the inbox in the app is unchanged.",
+        },
+        openNewPages: {
+            type: 'boolean',
+            default: false,
+            doc: 'Open a new inbox page in the app as soon as it arrives. Each page opens itself once, in its own tab, and only the newest when several arrive together; while you are typing or drawing it waits for you to pause. Off is the default: a new page waits in the inbox until you open it.',
         },
         saveSessions: {
             type: 'boolean',
