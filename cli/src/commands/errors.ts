@@ -4,14 +4,20 @@
 // running app is needed.
 import { resolve } from 'node:path'
 import type { CommandMap } from '../types'
-import { bool, flag, optionalVault, out, positive } from '../args'
+import { bool, fail, flag, optionalVault, out, positive } from '../args'
 import { clearAppErrors, readAppErrors } from '../../../core/src/appErrors'
+import { errorLogClosed, errorsForAgent } from '../../../core/src/appErrorsForAgent'
+import { agentChannel } from '../../../core/src/visibilityFilter'
 
 function vaultFilter(args: string[]): string | undefined {
     if (bool(args, 'all')) return undefined
     const v = optionalVault(args)
     return v ? resolve(v) : undefined
 }
+
+const CLOSED =
+    'the error log is closed to this shell in a vault that hides notes' +
+    (process.env.BISMUTH_MCP_CHANNEL ? '; ask the user to run `bismuth errors`' : ': run the same command through the `bismuth_cli` tool')
 
 export const commands: CommandMap = {
     errors: {
@@ -27,16 +33,16 @@ export const commands: CommandMap = {
                 pretty: 'bool',
             },
         },
-        run: args => {
+        run: async args => {
+            if (errorLogClosed()) fail(CLOSED)
             const limit = positive(args, 'limit')
-            out(
-                readAppErrors({
-                    since: flag(args, 'since'),
-                    vault: vaultFilter(args),
-                    limit,
-                }),
-                args,
-            )
+            const entries = readAppErrors({
+                since: flag(args, 'since'),
+                vault: vaultFilter(args),
+                limit,
+            })
+            const channel = agentChannel()
+            out(channel ? await errorsForAgent(entries, channel) : entries, args)
         },
     },
     'errors clear': {
@@ -44,6 +50,7 @@ export const commands: CommandMap = {
         usage: '[--pretty]',
         args: { flags: { pretty: 'bool' } },
         run: args => {
+            if (errorLogClosed()) fail(CLOSED)
             out({ cleared: clearAppErrors() }, args)
         },
     },

@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { encodeProjectDir } from '../../memory/src'
+import { confineArgv, resolveConfinement } from '../../core/src/agentBackends/confinement'
 import { materializeSandboxProfile, SANDBOX_EXEC_PATH } from '../../core/src/agentBackends/sandboxWrapper'
 import { bismuthHome, vaultCacheKey } from '../../core/src/bismuthHome'
 import { gcalDir } from '../../core/src/gcal/manifest'
@@ -34,6 +35,7 @@ function fillStores(vault: string): string[] {
         put(join(process.env.BISMUTH_LAYOUT_CACHE_DIR!, 'sealed.json'), TOKENS.secret),
         put(join(gcalDir(), 'sync.json'), JSON.stringify({ bases: {}, note: TOKENS.secret })),
         put(bismuthHome('doctor-backups', 'a.tar.gz'), TOKENS.secret),
+        put(bismuthHome('logs', 'app-errors.jsonl'), `${JSON.stringify({ ts: '2026-12-01T00:00:00Z', kind: 'server', message: TOKENS.secret })}\n`),
         put(join(process.env.BISMUTH_RUN_DIR!, 'sealed.json'), JSON.stringify({ port: 1, vault, pid: 1, token: TOKENS.secret })),
     ]
 }
@@ -74,12 +76,13 @@ describe('inside the sandbox of an agent shell', () => {
         expect(search.stdout).toContain('open.md')
         const map = await cli('map')
         expect(map.code, map.stderr).toBe(0)
-        for (const args of [['find', 'open.md', 'x'], ['ask', 'what is open']]) {
-            const r = await cli(...args)
-            expect(r.code).not.toBe(0)
-            expect(r.stderr).toContain('Refused:')
-        }
+        // a literal hit needs no ai turn, which this shell cannot start
+        expect((await cli('find', 'open.md', TOKENS.open)).code).toBe(0)
         for (const [args, why] of [
+            [['find', 'open.md', 'no such words'], 'bismuth_cli'],
+            [['ask', 'what is open'], 'bismuth_cli'],
+            [['errors'], 'bismuth_cli'],
+            [['errors', 'clear'], 'bismuth_cli'],
             [['summary', 'show', 'open.md'], 'bismuth_cli'],
             [['summary', 'show', 'Private/secret.md'], 'Refused:'],
             [['history'], 'bismuth_cli'],
@@ -93,5 +96,43 @@ describe('inside the sandbox of an agent shell', () => {
             expect(r.stderr, args.join(' ')).toContain(why)
         }
         expect(existsSync(join(vault, 'Cal.md'))).toBe(true)
+    }, 120_000)
+
+    onMac('a wholly hidden folder that is shut as one leaves the read commands working', async () => {
+        const { vault } = makeLeakVault()
+        put(join(vault, 'Vault Hidden', 'deep', 'more.md'), TOKENS.folder)
+        const c = await resolveConfinement('opencode', realpathSync(vault), 'opencode')
+        expect(c.kind).toBe('wrapped')
+        const run = async (env: Record<string, string>, ...args: string[]) => {
+            const proc = Bun.spawn(confineArgv([process.execPath, 'run', CLI, ...args], c), {
+                cwd: vault,
+                env: { ...process.env, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: undefined, BISMUTH_VAULT: vault, ...env },
+                stdout: 'pipe',
+                stderr: 'pipe',
+            })
+            const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+            return { code, stdout, stderr, said: stdout + stderr }
+        }
+        // the folder really cannot be listed here
+        const ls = Bun.spawnSync(confineArgv(['/bin/ls', join(vault, 'Vault Hidden')], c))
+        expect(ls.exitCode).not.toBe(0)
+
+        const shell = { BISMUTH_AGENT_CHANNEL: 'chat' }
+        const bridge = { BISMUTH_MCP_CHANNEL: 'chat' }
+        for (const env of [shell, bridge])
+            for (const args of [
+                ['read', 'open.md'], ['search', TOKENS.open], ['tree'], ['rows'], ['task', 'list'], ['map'], ['graph'],
+                ['base', 'render', 'All Notes.md'], ['card', 'all'], ['prop', 'check'], ['settings', 'deny-list'],
+            ]) {
+                const r = await run(env, ...args)
+                expect(r.code, `${args.join(' ')}: ${r.stderr}`).toBe(0)
+                expect(r.said, args.join(' ')).not.toMatch(/SECRETTOKEN|FOLDERTOKEN/)
+                if (args[0] !== 'settings') expect(r.said, args.join(' ')).not.toContain('Vault Hidden')
+            }
+        for (const args of [['read', 'Vault Hidden/inner.md'], ['write', 'Vault Hidden/new.md', '--content', 'x'], ['move', 'Vault Hidden', 'Open']]) {
+            const r = await run(bridge, ...args)
+            expect(r.code, args.join(' ')).not.toBe(0)
+            expect(r.stderr, args.join(' ')).toContain('Refused:')
+        }
     }, 120_000)
 })

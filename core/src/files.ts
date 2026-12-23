@@ -136,8 +136,15 @@ async function scanVault(
         }))
             out.push(toPosix(rel))
     } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || existsSync(root))
-            throw e
+        const code = (e as NodeJS.ErrnoException).code
+        // An agent's own sandbox shuts a wholly hidden folder, and the glob ends at the first folder it cannot
+        // list. The command gate has settled by then that every shut folder is a hidden one.
+        const agent = !!(process.env.BISMUTH_AGENT_CHANNEL || process.env.BISMUTH_MCP_CHANNEL)
+        if (agent && code === 'EPERM') {
+            const glob = new Bun.Glob(pattern)
+            return (await walkDir(root, (d, rel) => d.isFile() && glob.match(rel))).map(f => f.rel)
+        }
+        if (code !== 'ENOENT' || existsSync(root)) throw e
     }
     return out
 }

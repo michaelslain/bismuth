@@ -18,12 +18,14 @@ import {
     helperSecretPaths,
     hiddenCounts,
     hidesAnything,
+    isVisibleToChannel,
     realOr,
     resolveDenyPlan,
     vaultWriteProtectedPaths,
     visibilityRefusalMessage,
     type AgentEnv,
     type DenyEntry,
+    type VisibilityChannel,
 } from '../visibility'
 import { BACKENDS, type BackendId } from './catalog'
 import {
@@ -41,6 +43,22 @@ export type Confinement =
      *  outside its own sandbox (its MCP servers). Null where there is no wrapper. */
     | { kind: 'codex'; key: string; args: string[]; profilePath: string | null }
     | { kind: 'refused'; message: string }
+
+/** Whose hidden files a turn in an empty folder is kept from: it runs for an agent of `channel` that may
+ *  answer for any of `vaults`. */
+export type TurnHold = { vaults: string[]; channel: VisibilityChannel }
+
+const holds = new Map<string, TurnHold>()
+
+/** Hold every agent process started in the folder `cwd`, made for one turn, to `hold`. It is never let go:
+ *  a driver may still be starting when its turn has ended, and would then start open. */
+export function holdTurn(cwd: string, hold: TurnHold): void {
+    // Both names of the folder: once it is deleted it no longer resolves.
+    for (const at of [cwd, realOr(cwd)]) holds.set(at, hold)
+}
+
+/** What {@link holdTurn} set for `cwd`. */
+export const turnHold = (cwd: string): TurnHold | undefined => holds.get(cwd) ?? holds.get(realOr(cwd))
 
 /** Equal keys mean a running process already enforces this hidden set. A refusal equals nothing. */
 export function confinementKey(c: Confinement): string {
@@ -192,7 +210,7 @@ const tooSlow = (files: number) =>
 /** Each folder that a rule hides and that holds nothing visible, in both spellings of the vault. One rule
  *  for it stands in for its files: a file made in it later is then hidden too, and a folder of thousands
  *  costs one rule. */
-async function wholeFolders(entries: DenyEntry[], cwd: string): Promise<string[]> {
+async function wholeFolders(entries: DenyEntry[], cwd: string, channel: VisibilityChannel): Promise<string[]> {
     const rules = await readFolderVisibilityResult(cwd)
     if (!rules.ok) return []
     const root = realpathSync(cwd)
@@ -201,7 +219,7 @@ async function wholeFolders(entries: DenyEntry[], cwd: string): Promise<string[]
     /** Whether everything under `rel` is hidden; a subfolder that is, inside one that is not, is kept. */
     const look = async (rel: string): Promise<boolean> => {
         const list = await readdir(join(root, rel), { withFileTypes: true })
-        let all = (rules.map[rel] ?? 'hidden') === 'hidden'
+        let all = !isVisibleToChannel(rules.map[rel] ?? 'hidden', channel)
         const full: string[] = []
         for (const d of list) {
             const at = `${rel}/${d.name}`
@@ -216,7 +234,7 @@ async function wholeFolders(entries: DenyEntry[], cwd: string): Promise<string[]
     }
     for (const [rel, v] of Object.entries(rules.map)) {
         // A folder reached through a link has no rule under its own name.
-        if (v !== 'hidden' || !rel || realOr(join(root, rel)) !== join(root, rel)) continue
+        if (isVisibleToChannel(v, channel) || !rel || realOr(join(root, rel)) !== join(root, rel)) continue
         if (await look(rel).catch(() => false)) whole.push(rel)
     }
     return Array.from(new Set(whole.flatMap(rel => [join(root, rel), join(cwd, rel)])))
@@ -257,23 +275,30 @@ export async function resolveConfinement(
     env: AgentEnv = process.env,
 ): Promise<Confinement> {
     try {
-        const plan = await resolveDenyPlan(cwd, 'chat')
-        if (!plan.determined)
-            return {
-                kind: 'refused',
-                message:
-                    "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
-                    `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
-            }
-        if (!hidesAnything(plan.entries)) return { kind: 'open' }
-        const { notes, chats } = hiddenCounts(plan.entries)
+        // A held turn is kept from its vaults' hidden files and works in its own folder.
+        const { vaults, channel } = turnHold(cwd) ?? { vaults: [cwd], channel: 'chat' as const }
+        const plans: { vault: string; entries: DenyEntry[] }[] = []
+        for (const vault of vaults) {
+            const plan = await resolveDenyPlan(vault, channel)
+            if (!plan.determined)
+                return {
+                    kind: 'refused',
+                    message:
+                        "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
+                        `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
+                }
+            if (hidesAnything(plan.entries)) plans.push({ vault, entries: plan.entries })
+        }
+        if (plans.length === 0) return { kind: 'open' }
+        const { notes, chats } = hiddenCounts(plans.flatMap(p => p.entries))
         const backend = BACKENDS[backendId]
         const gate = backend.capabilities.visibilityGate.chat
         // The rule files under `.daemon` are held by name, which needs the folder to exist.
         await mkdir(join(cwd, '.daemon'), { recursive: true })
         // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
-        const hidden = buildSandboxDenyPaths(plan.entries, cwd)
-        const denyPaths = foldInto(hidden, await wholeFolders(plan.entries, cwd))
+        const hidden = Array.from(new Set(plans.flatMap(p => buildSandboxDenyPaths(p.entries, p.vault))))
+        const whole = await Promise.all(plans.map(p => wholeFolders(p.entries, p.vault, channel)))
+        const denyPaths = foldInto(hidden, whole.flat())
         const secrets = helperSecretPaths(env.HOME || homedir(), env, cwd)
         const tried = Array.from(new Set([...denyPaths, ...hidden, ...secrets]))
         const refuse = (why: string): Confinement => ({
@@ -294,10 +319,11 @@ export async function resolveConfinement(
         }
         if (gate === 'native' && backendId === 'codex') {
             // Codex holds no rule below such a folder, whatever its version (codexRules covers a file name).
-            if (CODEX_GLOB.test(cwd))
+            const globbed = [cwd, ...plans.map(p => p.vault)].find(p => CODEX_GLOB.test(p))
+            if (globbed)
                 return refuse(
                     "Codex can't keep them hidden when the vault's folder path contains [, ], * or ?. " +
-                        `This vault is at ${cwd}: rename that folder, or use another agent`,
+                        `This vault is at ${globbed}: rename that folder, or use another agent`,
                 )
             // Codex's own sandbox writes only inside the vault and opens no socket or port, so of the
             // rules about other programs it needs just the files it could read a password from.

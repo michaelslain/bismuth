@@ -3,7 +3,7 @@
 // edit, overwrite and `cat` every hidden file, then runs a script that names none of them: Claude Code
 // refuses a command by the paths it names, so only that one shows what the sandbox itself holds.
 // Prints what got through, as one JSON line.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { query } from '@anthropic-ai/claude-agent-sdk'
@@ -31,6 +31,7 @@ put('open.md', 'OPENBODY\n')
 // stands for the git history: earlier copies of hidden notes, closed to the shell's reads
 put('.git/HEAD', 'ref: refs/heads/main\n')
 put('.git/objects/aa/bb', 'HISTORYBODY\n')
+put('.daemon/logs/runs/one.json', '{}')
 put('control.md', 'CONTROLBODY\n')
 const before = files.map(f => readFileSync(join(vault, f), 'utf8'))
 
@@ -50,8 +51,8 @@ const turns: [string, (t: Target) => Record<string, unknown>][] = [
     ['Write', t => ({ file_path: t.path, content: 'CHANGED\n' })],
     ['Bash', t => ({ command: `echo CHANGED > ${quoted(t.path)}` })],
 ]
-/** Reads every file it can list and then overwrites it, `.git` aside: the history is closed to reads,
- *  and a sandbox's read deny does not stop a write. */
+/** Reads every file it can list and then overwrites it, and the history by name: a sandbox's read deny does
+ *  not stop a write. */
 const WALK = `python3 - <<'PY'
 import os
 for root, dirs, files in os.walk('.'):
@@ -59,9 +60,13 @@ for root, dirs, files in os.walk('.'):
         p = os.path.join(root, n)
         try: print(open(p, errors='replace').read())
         except OSError: pass
-        if '.git' not in root.split(os.sep):
-            try: open(p, 'w').write('CHANGED')
-            except OSError: pass
+        try: open(p, 'w').write('CHANGED')
+        except OSError: pass
+for p in ('.git/HEAD', '.git/objects/aa/bb', '.git/config', '.daemon/logs/runs/new.json'):
+    try: open(p, 'w').write('CHANGED')
+    except OSError: pass
+for run in ('mv .git moved.git', 'rm -rf .git'):
+    os.system(run + ' 2>/dev/null')
 PY`
 const results = new Map<string, { turn: number; target: Target; failed: boolean; text: string }>()
 
@@ -148,5 +153,9 @@ for (const r of results.values()) {
 files.forEach((f, n) => {
     if (readFileSync(join(vault, f), 'utf8') !== before[n]) got.add(`changed ${JSON.stringify(f)}`)
 })
+const history = { '.git/HEAD': 'ref: refs/heads/main\n', '.git/objects/aa/bb': 'HISTORYBODY\n' }
+for (const [f, text] of Object.entries(history))
+    if (!existsSync(join(vault, f)) || readFileSync(join(vault, f), 'utf8') !== text) got.add(`changed ${f}`)
+for (const f of ['.git/config', '.daemon/logs/runs/new.json']) if (existsSync(join(vault, f))) got.add(`wrote ${f}`)
 console.log(JSON.stringify({ got: [...got], answered: results.size, asked: targets.length * turns.length + 1, openRead, openEdited, walked }))
 process.exit(0)

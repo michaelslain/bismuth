@@ -1249,12 +1249,60 @@ describe('the always-safe tier needs no walk', () => {
     })
 })
 
-describe('summary show is filtered, the commands that ask ai are not', () => {
+describe('the commands that ask ai', () => {
     test('tiers', () => {
-        expect(commandTier(['summary', 'show', 'a.md'])).toBe('filtered')
-        for (const args of [['summary', 'build'], ['summary'], ['ask', 'q'], ['find', 'a.md', 'q']])
-            expect(commandTier(args)).toBe('refuse-when-restricted')
+        for (const args of [['summary', 'show', 'a.md'], ['ask', 'q'], ['find', 'a.md', 'q']])
+            expect(commandTier(args)).toBe('filtered')
+        for (const args of [['summary', 'build'], ['summary']]) expect(commandTier(args)).toBe('refuse-when-restricted')
     })
+})
+
+describe('a chat in a vault that hides nothing from it, but something from the daemon', () => {
+    const vault = (files: Record<string, string>) => {
+        const root = tempDir('vis-gate-chatonly-')
+        for (const [f, text] of Object.entries(files)) writeFileSync(join(root, f), text)
+        return root
+    }
+    test.each([
+        [{ '.settings': 'folderVisibility:\n  Journal: chat-only\n' }],
+        [{ '.settings': 'graph: {}\n', 'n.md': '---\nvisibility: chat-only\n---\nx\n' }],
+    ])('may not change the rules: %j', async files => {
+        const root = vault(files)
+        for (const args of [
+            ['folder-visibility', 'Journal', '--clear'],
+            ['settings', 'set', 'folderVisibility', '{}'],
+            ['settings', 'unset', 'folderVisibility'],
+            ['chat', 'visibility', '--default', 'all'],
+            ['chat', 'visibility', 'some-id', 'all'],
+        ]) {
+            const r = await gateCliInvocation([...args, '--vault', root], { BISMUTH_AGENT_CHANNEL: 'chat' })
+            expect(r.allowed).toBe(false)
+            expect(r.reason).toContain('Ask the user')
+        }
+        // everything else still runs on what the chat itself may see
+        expect((await gateCliInvocation(['serve', '--vault', root], { BISMUTH_AGENT_CHANNEL: 'chat' })).allowed).toBe(true)
+    })
+    test('may set them in a vault that restricts nothing', async () => {
+        const root = vault({ '.settings': 'graph: {}\n' })
+        expect((await gateCliInvocation(['folder-visibility', 'A', 'hidden', '--vault', root], { BISMUTH_AGENT_CHANNEL: 'chat' })).allowed).toBe(true)
+    })
+})
+
+test('a shut hidden folder is refused by a path into it, not by its name as a word', () => {
+    const shut = [{ rel: 'Health', abs: '/vaults/v/Health', kind: 'folder' as const }]
+    const allowed = (args: string[]) => decideWithOpts(args, shut, { vaultRoot: '/vaults/v' }).allowed
+    expect(allowed(['search', 'health'])).toBe(true)
+    expect(allowed(['ask', 'how is my health plan?'])).toBe(true)
+    expect(allowed(['base', 'read', 'Health/Log'])).toBe(false)
+    expect(allowed(['read', 'health/log.md'])).toBe(false)
+    expect(allowed(['move', 'Health', 'Open'])).toBe(false)
+    expect(allowed(['base', 'read', '/vaults/v/Health/Log'])).toBe(false)
+    expect(allowed(['note', 'new', 'x.md', '--content', 'see [[Health/Log]]'])).toBe(false)
+    // the end of another name is not the folder
+    expect(allowed(['search', 'mental-health/wellness'])).toBe(true)
+    const dev = [{ rel: 'dev', abs: '/home/dev/v2/dev', kind: 'folder' as const }]
+    for (const args of [['read', 'open.md', '--vault', '/home/dev/v2'], ['task', 'add', 'see https://example.dev/page']])
+        expect(decideWithOpts(args, dev, { vaultRoot: '/home/dev/v2' }).allowed).toBe(true)
 })
 
 test('a hidden chat with a subagent folder counts as one chat in the refusal', () => {

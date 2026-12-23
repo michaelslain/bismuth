@@ -189,6 +189,8 @@ export interface WalkLimits {
 interface WalkedFile {
     rel: string
     canonicalAbs: string
+    /** A hidden folder that could not be listed, in place of its files. */
+    closed?: true
 }
 
 /**
@@ -219,7 +221,9 @@ interface WalkedFile {
  * {@link VisibilityUndeterminedError} instead. The one exception is a subtree that has ENOENT'd
  * out from under us mid-walk — it existed when its parent was listed and does not now, so there is
  * nothing behind it to miss. (ENOENT on the ROOT is not that case: the vault we were asked about is
- * not there, which is a question we cannot answer rather than an answer of "nothing".)
+ * not there, which is a question we cannot answer rather than an answer of "nothing".) The other is a
+ * folder that the sandbox of this very process shuts and `hiddenFolder` says a rule hides: whatever it
+ * holds is hidden, so the folder stands for its files.
  */
 async function listVisibilityFiles(
     root: string,
@@ -227,6 +231,7 @@ async function listVisibilityFiles(
     maxEntries: number = MAX_WALK_ENTRIES,
     /** Filled with each folder that has a `.git`. */
     repos: WalkedFile[] = [],
+    hiddenFolder: (rel: string) => boolean = () => false,
 ): Promise<WalkedFile[]> {
     const out: WalkedFile[] = []
     let budget = maxEntries
@@ -248,6 +253,12 @@ async function listVisibilityFiles(
                 (e as NodeJS.ErrnoException)?.code === 'ENOENT'
             )
                 return
+            // EPERM is the sandbox's answer. EACCES is a `chmod`, which an agent can do to hide from the checks
+            // what a folder holds, and outside a sandbox no folder is shut to begin with.
+            if (relDir !== '' && (e as NodeJS.ErrnoException)?.code === 'EPERM' && inAgentSandbox() && hiddenFolder(relDir)) {
+                out.push({ rel: relDir, canonicalAbs: canonDir, closed: true })
+                return
+            }
             throw new VisibilityUndeterminedError(
                 `cannot list ${relDir === '' ? 'the vault root' : relDir}: ${e instanceof Error ? e.message : String(e)}`,
             )
@@ -521,6 +532,7 @@ interface ResolvedFile {
     /** True iff `visibility` came from this file's OWN frontmatter. Stem inheritance never
      *  overrides an explicit value, in either direction (see applyStemInheritance). */
     explicit: boolean
+    closed?: true
 }
 
 /**
@@ -587,8 +599,9 @@ export interface DenyEntry {
     /** Further absolute paths the same file is readable at; absent when there are none. */
     aliases?: string[]
     /** `chat` for a past chat's session file (outside the vault, see memory/src/chatVisibility.ts);
-     *  `runs` for the folder of daemon run records; absent for a vault file. */
-    kind?: 'chat' | 'runs'
+     *  `runs` for the folder of daemon run records; `folder` for a hidden folder this process may not list
+     *  (an agent's own sandbox keeps it shut), which stands for all it holds; absent for a vault file. */
+    kind?: 'chat' | 'runs' | 'folder'
     /** On the first entry: every folder that a rule hides and that has a `.git`. Such a folder may hold no
      *  file any more, so no entry leads to it, and its history still holds what was there. */
     repos?: string[]
@@ -614,8 +627,9 @@ export function hidesAnything(entries: DenyEntry[]): boolean {
  *  the app's own saves while a run records (core/src/daemonRuns/userWrites.ts). Both name hidden files. */
 const RUN_FOLDERS = ['.daemon/logs/runs', '.daemon/state']
 
-/** A note or other vault file the vault itself marks off-limits: what a count of hidden notes counts. */
-export const isNoteEntry = (e: DenyEntry): boolean => e.kind === undefined
+/** A note or other vault file the vault itself marks off-limits, or a closed folder of them: what a count
+ *  of hidden notes counts. */
+export const isNoteEntry = (e: DenyEntry): boolean => e.kind === undefined || e.kind === 'folder'
 
 /** What a deny list hides, for a message: notes, and past chats by session file (a chat's subagent
  *  folder is an entry of its own). */
@@ -798,29 +812,31 @@ async function walkDenyEntries(
         )
     })
     const repos: WalkedFile[] = []
+    const cascadeCache = new Map<string, Visibility>()
+    const fold = nameFoldFor(canonicalRoot)
+    const inMemory = (rel: string) => rel === '.daemon/memory' || rel.startsWith('.daemon/memory/')
     const walked = await listVisibilityFiles(
         root,
         canonicalRoot,
         opts.maxEntries,
         repos,
+        rel => !inMemory(rel) && !isVisibleToChannel(cascadeForDir(rel, folderVisibility, cascadeCache, fold), channel),
     )
-    const cascadeCache = new Map<string, Visibility>()
-    const fold = nameFoldFor(canonicalRoot)
 
     const resolved = await mapWithConcurrency(
         walked,
         READ_CONCURRENCY,
         async (file): Promise<ResolvedFile> => {
-            const { rel, canonicalAbs } = file
+            const { rel, canonicalAbs, closed } = file
             const { dir, base } = splitRelPath(rel)
+            // `explicit`: a neighbour's rule never reaches it by its name, nor its own a neighbour.
+            if (closed) return { rel, abs: join(canonicalRoot, rel), canonicalAbs, dir, stem: rel, visibility: 'hidden', explicit: true, closed }
             // Memory notes (.daemon/memory/**) are gated by their OWN frontmatter only, NEVER folder
             // cascade — this keeps the native-tool deny list in agreement with the `recall` MCP tool /
             // searchMemory, which filter memory notes by frontmatter visibility and know nothing of the
             // folder-visibility map (documented in docs/vault/visibility.md). Applying the cascade here
             // would deny reading a memory .md that recall would still surface — a badge/enforcement split.
-            const memoryNote =
-                rel === '.daemon/memory' || rel.startsWith('.daemon/memory/')
-            const cascade = memoryNote
+            const cascade = inMemory(rel)
                 ? 'all'
                 : cascadeForDir(dir, folderVisibility, cascadeCache, fold)
             const own = await readOwnVisibility(join(root, rel))
@@ -888,9 +904,12 @@ async function walkDenyEntries(
                 const aliases = [
                     ...new Set([f.canonicalAbs, join(root, f.rel)]),
                 ].filter(a => a !== f.abs)
-                return aliases.length === 0
-                    ? { rel: f.rel, abs: f.abs }
-                    : { rel: f.rel, abs: f.abs, aliases }
+                return {
+                    rel: f.rel,
+                    abs: f.abs,
+                    ...(aliases.length > 0 && { aliases }),
+                    ...(f.closed && { kind: 'folder' as const }),
+                }
             })
     )
     const unseen = unseenFolders(root, canonicalRoot, folderVisibility, channel, resolved, hiddenRepos, fold)
@@ -928,14 +947,14 @@ function unseenFolders(
     canonicalRoot: string,
     rules: Record<string, Visibility>,
     channel: VisibilityChannel,
-    walked: { rel: string }[],
+    walked: { rel: string; closed?: true }[],
     repos: WalkedFile[],
     fold: NameFold,
 ): UnseenFolder[] {
     const held = new Set<string>(repos.map(r => fold(r.rel)))
     const filled = new Set<string>()
     for (const f of walked)
-        for (let at = splitRelPath(f.rel).dir; at !== '' && !filled.has(fold(at)); at = splitRelPath(at).dir) filled.add(fold(at))
+        for (let at = f.closed ? f.rel : splitRelPath(f.rel).dir; at !== '' && !filled.has(fold(at)); at = splitRelPath(at).dir) filled.add(fold(at))
     const out: UnseenFolder[] = []
     for (const [rel, v] of Object.entries(rules)) {
         if (!rel || rel.split('/').includes('..') || isVisibleToChannel(v, channel)) continue
@@ -999,7 +1018,7 @@ export function buildManagedSettingsDeny(entries: DenyEntry[]): string[] {
     return entries.flatMap(e => {
         const paths = [e.rel, ...absForms(e)].flatMap(rulePaths)
         // a folder entry covers what is in it, too
-        return (e.kind === 'runs' ? paths.flatMap(p => [p, `${p}/**`]) : paths).flatMap(toolRules)
+        return (e.kind === 'runs' || e.kind === 'folder' ? paths.flatMap(p => [p, `${p}/**`]) : paths).flatMap(toolRules)
     })
 }
 
@@ -1321,6 +1340,24 @@ export function sandboxDenyRead(
 }
 
 /**
+ * What an agent's own shell may not write either: the git history and the run records, which only
+ * {@link sandboxDenyRead} names. A sandbox that refuses a read does not refuse a write, and a script could
+ * overwrite the history it cannot see. The hidden files themselves need no rule here: Claude Code takes the
+ * `Edit` rules of {@link buildAgentDeny} for its sandbox's writes too.
+ *
+ * On Linux the sandbox stands a file in for a missing path, so there only what exists is named.
+ */
+export function sandboxDenyWrite(
+    entries: DenyEntry[],
+    vaultRoot: string,
+    platform: NodeJS.Platform = process.platform,
+): string[] {
+    if (unseenForms(entries).length === 0 && !entries.some(isNoteEntry)) return []
+    const paths = [...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.flatMap(r => bothSpellings(join(vaultRoot, r)))]
+    return Array.from(new Set(platform === 'darwin' ? paths : paths.filter(p => existsSync(p))))
+}
+
+/**
  * THE deny-read list every agent spawn uses: {@link sandboxDenyRead} plus {@link machineDenyPaths}.
  * First among those is the folder of the owner-token run records (`ownerToken.ts`'s
  * {@link ownerTokenDenyPath}), this vault's and every other open one's.
@@ -1355,8 +1392,9 @@ export function buildSandboxDenyPaths(
  * hidden since. It lies outside every vault, so the walk finds none of it. In order: the run records,
  * the note summaries, the PDF page texts, the meaning-search vectors of notes, chats and memory (keyed
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
- * name tags), the calendar sync state (event titles and descriptions) and the doctor's backups of the
- * files it rewrites. The app reads them; no command in the sandboxed shell needs one.
+ * name tags), the calendar sync state (event titles and descriptions), the doctor's backups of the
+ * files it rewrites and the error log (an error can quote the line it failed on). The app reads them; no
+ * command in the sandboxed shell needs one.
  */
 export function machineDenyPaths(): string[] {
     return [
@@ -1368,6 +1406,7 @@ export function machineDenyPaths(): string[] {
             process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache'),
             process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'),
             bismuthHome('doctor-backups'),
+            bismuthHome('logs', 'app-errors.jsonl'),
         ].flatMap(p => bothSpellings(p)),
     ]
 }
@@ -1382,6 +1421,12 @@ export function closedToThisShell(path: string): boolean {
         const code = (e as NodeJS.ErrnoException).code
         return code === 'EPERM' || code === 'EACCES'
     }
+}
+
+/** Whether this process runs inside the sandbox an agent is started in. Claude Code marks its own; in
+ *  Bismuth's ({@link buildSandboxDenyPaths}) the folder of the run records is shut. */
+export function inAgentSandbox(env: AgentEnv = process.env): boolean {
+    return !!env.SANDBOX_RUNTIME || machineDenyPaths().some(closedToThisShell)
 }
 
 /** Vault paths an AI session may never name, even in a vault that restricts nothing: the rule files

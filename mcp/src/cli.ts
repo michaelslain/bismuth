@@ -15,12 +15,15 @@ const DEFAULT_TIMEOUT_MS = 120_000
 /** OCR and PDF conversion run Marker's models over every page: minutes on a long file. */
 export const LONG_TIMEOUT_MS = 30 * 60_000
 const LONG_COMMANDS = new Set(['ocr', 'pdf', 'transcribe'])
+/** One ai turn, which ends itself after 5 minutes at the latest (`askVault`, `findAi`). */
+export const AI_TURN_TIMEOUT_MS = 6 * 60_000
+const AI_TURN_COMMANDS = new Set(['ask', 'find'])
 
 /** PURE: how long a `bismuth_cli` call with these args may run before it is killed. */
 export function cliTimeoutMs(args: string[]): number {
-    return LONG_COMMANDS.has((args[0] ?? '').toLowerCase())
-        ? LONG_TIMEOUT_MS
-        : DEFAULT_TIMEOUT_MS
+    const command = (args[0] ?? '').toLowerCase()
+    if (LONG_COMMANDS.has(command)) return LONG_TIMEOUT_MS
+    return AI_TURN_COMMANDS.has(command) ? AI_TURN_TIMEOUT_MS : DEFAULT_TIMEOUT_MS
 }
 
 /**

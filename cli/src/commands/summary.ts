@@ -2,6 +2,7 @@
 // `bismuth ask` (an answer across digests and notes that walks those layers, core/src/askVault.ts).
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
+import { agentTurnHold } from '../agentTurn'
 import { hybridQuery } from '../semantic'
 import { readNote } from '../../../core/src/files'
 import { chatProviderOf } from '../../../core/src/chatProviderSetting'
@@ -9,6 +10,7 @@ import { buildDenyPaths, closedToThisShell, isDeniedPath } from '../../../core/s
 import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { buildSummaries, hasSummaries, loadSummaries, summariesFile, summaryPaths } from '../../../core/src/noteSummaries'
 import { askVault, gatherAskDocs } from '../../../core/src/askVault'
+import { readDeniedIn } from '../../../core/src/readDenied'
 import { memoryDirFor } from '../../../mcp/src/memory'
 import { resolveTier } from '../../../daemon/src/daemon/tier'
 
@@ -104,10 +106,11 @@ export const commands: CommandMap = {
             const [question] = positionals(args, [...BOOLEAN_FLAGS, 'json'])
             if (!question) fail('usage: bismuth ask <question> [--limit n] [--json]')
             const limit = positive(args, 'limit') ?? 10
+            const hold = agentTurnHold('ask', args)
             const deny = await agentDenyEntries(vault)
             // the same gate as find --ask: a note hidden from ai never reaches a backend
             const aiDeny = await buildDenyPaths(vault, 'chat')
-            const allowed = (p: string) => !isDeniedPath(deny, p) && !isDeniedPath(aiDeny, p)
+            const allowed = (p: string) => !readDeniedIn(vault, deny, p) && !readDeniedIn(vault, aiDeny, p)
             const hits = await hybridQuery(args, vault, question, deny, limit)
             const docs = await gatherAskDocs({
                 vault,
@@ -116,10 +119,11 @@ export const commands: CommandMap = {
                 memoryDir: memoryDirFor(vault),
                 hits: hits.hits.filter(h => h.kind !== 'chat').map(h => h.path),
                 allowed,
+                currentSummariesOnly: hold !== undefined,
             })
 
             const model = flag(args, 'model')
-            const r = await askVault({ question, docs, chatProvider: await chatProviderOf(vault), ...(model ? { model } : {}) })
+            const r = await askVault({ question, docs, chatProvider: await chatProviderOf(vault), hold, ...(model ? { model } : {}) })
             if (bool(args, 'json')) return out({ ...r, summariesBuilt: hasSummaries(vault) }, args)
             console.log(r.answer)
             if (r.sources.length) {

@@ -56,7 +56,7 @@ const MAX_WHERE = 200
 export const MAX_BYTES = 512 * 1024
 export const KEEP_ENTRIES = 500
 
-function appErrorsPath(): string {
+export function appErrorsPath(): string {
     return bismuthHome('logs', 'app-errors.jsonl')
 }
 

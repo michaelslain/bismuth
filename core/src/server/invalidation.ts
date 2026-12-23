@@ -27,6 +27,8 @@ import {
     flushDelayMs,
 } from '../changeClassifier'
 import { loadAppConfig, type AppConfig } from '../settings'
+import { readVaultSettingsDoc } from '@bismuth/memory'
+import { invalidateChatVisibility } from '../chat'
 import { syncOpenAtLogin } from '../openAtLogin'
 import { invalidateSearchIndex, updateSearchIndex } from '../search'
 import { invalidateBrain } from '../brain'
@@ -117,6 +119,22 @@ export function createInvalidation(deps: InvalidationDeps) {
             foldersSeeded = true
         })
         .catch(() => otherFiles.seed([], bootStartedMs))
+
+    // The visibility rules in `.settings`, as last read. A chat's rules are fixed when it starts, so an edit
+    // of them that no route made (by hand, or a `bismuth move` that took a folder's rule along) has to
+    // flag the open chats here. A file that does not parse says nothing about the rules and changes nothing.
+    const readRules = async (): Promise<string | null> => {
+        const doc = (await readVaultSettingsDoc(cfg.vault, { strict: true })) as Record<string, unknown> | null
+        return JSON.stringify([doc?.folderVisibility ?? null, doc?.chatVisibility ?? null])
+    }
+    let rules = readRules().catch(() => null)
+    const followRules = () =>
+        (rules = rules.then(async before => {
+            const now = await readRules().catch(() => null)
+            if (now === null || now === before) return before
+            invalidateChatVisibility()
+            return now
+        }))
 
     /** Whether `paths` moved a folder in or out: every index is keyed by file, so what it holds
      *  under that folder is then unknown. */
@@ -238,6 +256,7 @@ export function createInvalidation(deps: InvalidationDeps) {
             // settings.yaml (now under .settings/) is dot-hidden, so it must be matched
             // BEFORE the isWatchIgnored drop below.
             if (isSettingsPath(p)) {
+                await followRules()
                 // settings.yaml drives the property registry + appearance — both graph
                 // and tree consumers should refetch; /schema reads it fresh on demand.
                 // Also refresh the backend runtime config (debounce, heartbeat, …).
@@ -336,6 +355,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         // The write that triggered this may land inside the parse cache's racy window or keep its
         // mtime and size, so drop the changed notes before anything below reads them.
         forgetParsedNotes(cfg.vault, paths.length ? paths : undefined)
+        if (paths.length === 0) await followRules()
         const dirty =
             paths.length === 0
                 ? { graph: true, tree: true }
@@ -383,6 +403,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                     else if (vaultPaths.length)
                         forgetParsedNotes(cfg.vault, vaultPaths)
                     if (unknown) {
+                        await followRules()
                         dirty = { graph: true, tree: true }
                     } else if (vaultPaths.length) {
                         dirty = await classifyVault(vaultPaths)

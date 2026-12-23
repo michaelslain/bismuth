@@ -72,7 +72,7 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | `read`, `write`, `move`, `delete` of a hidden path | Yes | `visibilityLeak.test.ts`, `visibilityLeakBypass.test.ts` |
 | A second root (`--dir`) cannot swap the checked vault | Yes | `visibilityLeakBypass.test.ts` |
 | A vault addressed by a subfolder | Yes | `visibilityLeakBypass.test.ts` |
-| Rewriting the rules (`folder-visibility`, settings writes) | Yes | `visibilityLeakBypass.test.ts` |
+| Rewriting the rules (`folder-visibility`, settings writes), a `chat-only` rule from a chat included | Yes | `visibilityLeakBypass.test.ts`, `core/test/visibilityCliGate.test.ts` |
 | Folder tokens, respelled paths, doubled slashes, `--memory` used as a decoy | Yes | `visibilityLeakBypass.test.ts` |
 | An extensionless path given to `base create` or `calendar create` is refused when its `.md` twin is hidden | Yes | `visibilityLeakBypass.test.ts` |
 | An extensionless path whose `.base.jsonl` twin is hidden | No | The gate checks the twin; no spawned-CLI test covers it |
@@ -91,7 +91,11 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | An empty `BISMUTH_AGENT_CHANNEL` is the owner, not an agent | Yes | `core/test/visibilityCliGate.test.ts` |
 | A command name with no tier refuses in a restricted vault | Yes | `core/test/visibilityCliGate.test.ts` |
 | `app` replies name no hidden file, and are refused when the rules or the app's vault cannot be read | Yes | `visibilityLeakApp.test.ts` |
-| `summary show` gives only notes the session may read; `ask`, `find` and `summary build` are refused | Yes | `visibilityLeakSummary.test.ts` |
+| `summary show` and `find` give only notes the session may read; `summary build` is refused | Yes | `visibilityLeakSummary.test.ts` |
+| The AI turn of `ask` and `find` is sent no hidden note, has no tools and opens no file its text names | Yes, on Claude Code, against the real `claude` and a local stand-in for the model | `heldTurn.test.ts` (needs `claude`; skipped by the fast gate) |
+| The same turn on a backend held by the macOS sandbox cannot open a hidden file of any vault it answers for | Yes, for the sandbox it gets; no live turn | `core/test/agentHiddenNotes.test.ts` |
+| Commands that list notes work in a sandbox that shuts a whole hidden folder, in the shell and through `bismuth_cli` | Yes, on macOS | `visibilitySandboxCaches.test.ts` |
+| `errors` withholds the text of an error from a vault that hides notes | Yes | `core/test/agentHiddenNotes.test.ts` |
 | Which past chats hold something hidden | Yes | `core/test/hiddenInChats.test.ts` |
 
 ## The local HTTP API
@@ -132,9 +136,9 @@ Claude Code is the only backend whose daemon enforcement is verified. Its chat e
 | The deny list carries the vault's `.git` and the owner-token file | Yes | `core/test/visibility.test.ts`, `core/test/ownerToken.test.ts` |
 | A direct `canUseTool` check denies a restricted path in any case spelling | Yes | `core/test/visibility.test.ts` (`isDeniedPath`) |
 | The chat and daemon disable Grep and Glob, and only those, in a restricted vault | Daemon only | `daemon/test/session.test.ts` asserts the daemon's list and that an unrestricted vault disables nothing; the chat's list is wired in `core/src/chat/spawn.ts` and no test asserts it |
-| A visibility change respawns the chat with a fresh deny list | No | Wired through `invalidateChatVisibility` and `respawnSession`; no test asserts it |
+| A visibility change respawns the chat, a change of the rules in `.settings` included | Yes, with a stand-in for the SDK | `core/test/chatProviders/claudeRespawn.test.ts`, `core/test/agentHiddenNotes.test.ts` |
 | The OS sandbox blocks a Bash `cat`, `python3 -c` or `bismuth read` of a hidden file | Yes for a `python3` script that names no file, live; `bismuth read` observed by hand | `daemon/test/claudeRules.test.ts`; an `EPERM` from the kernel in a live probe |
-| A path that only `sandbox.filesystem.denyRead` names, `.git` among them, cannot be written by a script | No | A live probe overwrote a file in `.git` that it could not read |
+| A script cannot write, add to, move or delete the vault's `.git`, or write a run record | Yes, on macOS, against the real `claude` with the daemon's options | `daemon/test/claudeRules.test.ts` |
 | `sandbox.failIfUnavailable: true` refuses a session whose sandbox cannot start | No | The condition could not be forced; the claim rests on the SDK's documented default for `Options.sandbox` and on the option-shape tests |
 | `allowUnsandboxedCommands: false` ignores a model's `dangerouslyDisableSandbox` request | No | No live run has shown a model attempting it; the claim rests on the SDK field's documented semantics and the option-shape tests |
 

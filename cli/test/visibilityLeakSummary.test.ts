@@ -1,5 +1,6 @@
 // `bismuth summary show` prints a stored summary and quotes of one note, so an agent gets it only for a
-// note its channel may read. `find`, `ask` and `summary build` hand text to an ai turn and stay refused.
+// note its channel may read. `summary build` hands text to an ai turn and stays refused; the turns of `find`
+// and `ask` are held to what the agent may read (heldTurn.test.ts).
 import { describe, expect } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -111,12 +112,24 @@ describe('summary show for an agent', () => {
 })
 
 describe('commands that hand text to an ai turn', () => {
-    for (const args of [['find', 'open.md', 'OPENTOKEN'], ['ask', 'what is open'], ['summary', 'build']])
-        test(`${args.join(' ')} stays refused to an agent in a vault that hides notes`, async () => {
+    test('summary build stays refused to an agent in a vault that hides notes', async () => {
+        makeLeakVault()
+        const r = await runCli(['summary', 'build'], { channel: 'daemon', via: 'mcp' })
+        expect(r.code).not.toBe(0)
+        expect(r.stderr).toContain('Refused:')
+    })
+
+    for (const who of AGENTS)
+        test(`${who.channel} via ${who.via ?? 'cli'}: find reads a visible note and not a hidden one`, async () => {
             makeLeakVault()
-            const r = await runCli(args, { channel: 'daemon', via: 'mcp' })
-            expect(r.code).not.toBe(0)
-            expect(r.stderr).toContain('Refused:')
+            const r = await runCli(['find', 'open.md', TOKENS.open, '--json'], who)
+            expect(r.code, r.stderr).toBe(0)
+            expect(r.stdout).toContain(TOKENS.open)
+            for (const path of ['Private/secret.md', 'Vault Hidden/inner.md']) {
+                const hidden = await runCli(['find', path, 'TOKEN'], who)
+                expect(hidden.code).not.toBe(0)
+                expect(all(hidden)).not.toMatch(/SECRETTOKEN|FOLDERTOKEN/)
+            }
         })
 })
 

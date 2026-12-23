@@ -12,10 +12,12 @@ import {
 import { claudeSdkSpawnOption, claudeSpawnEnv } from '../claudeWhich'
 import { recallServiceFor, recallWithin } from '../memoryRecall'
 import { can } from '../agentBackends/catalog'
+import { turnHold } from '../agentBackends/confinement'
 import { withoutCloudEnv } from '../agentBackends/localModel'
 import {
     buildAgentDeny,
     buildSandboxDenyPaths,
+    sandboxDenyWrite,
     sandboxFailIfUnavailable,
     isDeniedPath,
     type DenyEntry,
@@ -79,6 +81,7 @@ export function buildChatSandboxOption(
         allowUnsandboxedCommands: false,
         filesystem: {
             denyRead: buildSandboxDenyPaths(denyEntries, cwd),
+            denyWrite: sandboxDenyWrite(denyEntries, cwd),
             // Writes default to cwd + temp; ~/Downloads is where the app's own export lands, and an
             // unrestricted vault's chat (no sandbox) can write there. Never wider: a write to
             // ~/Library or a shell rc file would run code outside the sandbox.
@@ -88,6 +91,18 @@ export function buildChatSandboxOption(
         ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),
     }
 }
+
+/**
+ * What a turn held to a vault's hidden files (confinement.ts's `holdTurn`) runs with. It answers from its
+ * text alone: no built-in tool, no MCP server, and no attachments, since Claude Code itself reads the file
+ * an `@path` in the text names. With no shell to confine it needs no sandbox.
+ */
+export const HELD_TURN_OPTIONS = {
+    tools: [] as string[],
+    mcpServers: {},
+    strictMcpConfig: true,
+}
+export const HELD_TURN_ENV = { CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' }
 
 /**
  * Build query() for a session from a fresh deny list and assign `session.q`. Extracted so a
@@ -184,7 +199,8 @@ export function spawnChatQuery(
     // blocking it closed nothing and left a chat with no way into Bismuth.
     const disallowedTools = hidesAnything(denyEntries) ? ['Grep', 'Glob'] : []
     // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
-    const appAccess = hidesAnything(denyEntries)
+    const held = turnHold(session.cwd) !== undefined
+    const appAccess = hidesAnything(denyEntries) && !held
         ? agentAppAccess(findVaultRoot(session.cwd) ?? undefined)
         : undefined
 
@@ -236,6 +252,7 @@ export function spawnChatQuery(
                     // A sandboxed shell cannot read the run registry: hand it the app's address and
                     // its agent app key instead (agentAppAccess.ts).
                     ...(appAccess ? appAccess.env : {}),
+                    ...(held ? HELD_TURN_ENV : {}),
                 },
                 includePartialMessages: true,
                 // The lean profile (small window): the vault's own CLAUDE.md and skills, Bismuth's MCP
@@ -288,7 +305,7 @@ export function spawnChatQuery(
                 // which is how a message sent mid-turn learns it was delivered (see drain).
                 extraArgs: {
                     'replay-user-messages': null,
-                    ...(can('claude', 'computerUse') ? { chrome: null } : {}),
+                    ...(can('claude', 'computerUse') && !held ? { chrome: null } : {}),
                 },
                 // Use Claude Code's own preset system prompt — this is a VISUAL CLAUDE CODE, so it must
                 // behave like the TUI: the preset injects the `<env>` context + loads CLAUDE.md, skills, and
@@ -333,11 +350,15 @@ export function spawnChatQuery(
                                   deny: buildAgentDeny(denyEntries),
                               },
                           },
-                          sandbox: buildChatSandboxOption(
-                              denyEntries,
-                              session.cwd,
-                              appAccess,
-                          ),
+                          ...(held
+                              ? {}
+                              : {
+                                    sandbox: buildChatSandboxOption(
+                                        denyEntries,
+                                        session.cwd,
+                                        appAccess,
+                                    ),
+                                }),
                       }
                     : {}),
                 // Memory auto-recall (daemon-gated). The visual chat is an SDK session with NO relay
@@ -505,6 +526,8 @@ export function spawnChatQuery(
                       }
                     : {}),
                 disallowedTools,
+                // Last: it wins over the lean profile's own tools and servers.
+                ...(held ? HELD_TURN_OPTIONS : {}),
             },
         })
     } catch (e) {

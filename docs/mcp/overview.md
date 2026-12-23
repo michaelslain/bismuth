@@ -40,7 +40,7 @@ The tool list stays this short on purpose, because every session pays for the sc
 { "args": ["docs", "search", "inbox page", "--limit", "3"] }
 ```
 
-The server runs the CLI in its own working directory, which is the agent session's, so inside a vault no `--vault` is needed. A call times out after 2 minutes, and after 30 minutes when the first argument is `ocr`, `pdf` or `transcribe`, because reading or merging a long PDF takes minutes. A command that exits non-zero comes back as an error, including a refusal by the vault's visibility settings: `bismuth_cli` runs through the same visibility gate as `bismuth` in the session's own shell. [The CLI reference](../cli/reference.md) lists every command.
+The server runs the CLI in its own working directory, which is the agent session's, so inside a vault no `--vault` is needed. A call times out after 2 minutes, after 6 minutes when the first argument is `ask` or `find`, which wait for an AI turn, and after 30 minutes when the first argument is `ocr`, `pdf` or `transcribe`, because reading or merging a long PDF takes minutes. A command that exits non-zero comes back as an error, including a refusal by the vault's visibility settings: `bismuth_cli` runs through the same visibility gate as `bismuth` in the session's own shell. [The CLI reference](../cli/reference.md) lists every command.
 
 ## Commands agents run for common jobs
 

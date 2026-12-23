@@ -15,6 +15,7 @@ import { AppError } from './error'
 import { installedBackendIds } from './freeAgent'
 import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
 import { locateQuote } from './searchPrompt'
+import type { TurnHold } from './agentBackends/confinement'
 
 /** Most passages one search returns. */
 export const MAX_AI_MATCHES = 5
@@ -122,7 +123,15 @@ export function locatePassages(text: string, passages: string[]): FindAiMatch[] 
 }
 
 export async function findAi(
-    req: { query: string; text: string; ask?: boolean; chatProvider?: unknown; noun?: FindAiNoun },
+    req: {
+        query: string
+        text: string
+        ask?: boolean
+        chatProvider?: unknown
+        noun?: FindAiNoun
+        /** Set when an agent asks: the turn is kept from what the vault hides from it (headlessTurn.ts). */
+        hold?: TurnHold
+    },
     deps: {
         installed?: () => readonly string[]
         runTurn?: (turn: HeadlessTurn) => Promise<string>
@@ -151,6 +160,7 @@ export async function findAi(
             cwd: dir,
             text: req.ask ? buildAskPrompt(query, req.text) : buildFindPrompt(query, req.text),
             timeoutMs: FIND_TIMEOUT_MS,
+            ...(req.hold ? { hold: req.hold } : {}),
         })
         if (req.ask) {
             const { answer, passages } = parseAskReply(reply)

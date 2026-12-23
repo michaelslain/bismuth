@@ -26,6 +26,7 @@ import {
     localUnreachableMessage,
     resolveLocalSpawn,
 } from './agentBackends/localModelProbe'
+import { turnHold } from './agentBackends/confinement'
 import { retryFrameOf } from './chatProviders/claudeBudget'
 import { chatLineRefNoteFor } from './chatLineRefNote'
 import {
@@ -393,6 +394,14 @@ export async function openSession(
     )
 }
 
+/** What a session in `cwd` is kept from: this vault's hidden files, or for a turn held to other vaults
+ *  (confinement.ts's `holdTurn`) all of theirs. */
+async function sessionDenyEntries(cwd: string): Promise<DenyEntry[]> {
+    const hold = turnHold(cwd)
+    if (!hold) return buildDenyPaths(cwd, 'chat')
+    return (await Promise.all(hold.vaults.map(v => buildDenyPaths(v, hold.channel)))).flat()
+}
+
 /**
  * Build + register a chat session (the user's `claude`, machine-login auth, live partial messages),
  * wiring the canUseTool permission flow and the claude_code preset. Returns the registered session,
@@ -436,7 +445,7 @@ async function createSession(
     const generation = visibilityGeneration
     let denyEntries: DenyEntry[]
     try {
-        denyEntries = await buildDenyPaths(cwd, 'chat')
+        denyEntries = await sessionDenyEntries(cwd)
     } catch (e) {
         sink({
             type: 'error',
@@ -450,8 +459,8 @@ async function createSession(
         return null
     }
     // No OS sandbox on this platform (Windows): hidden notes could not be kept from the session's
-    // shell, so refuse the chat rather than run unprotected.
-    const noSandbox = noSandboxRefusal(denyEntries)
+    // shell, so refuse the chat rather than run unprotected. A held turn has no shell (spawn.ts).
+    const noSandbox = turnHold(cwd) ? null : noSandboxRefusal(denyEntries)
     if (noSandbox !== null) {
         sink({
             type: 'error',
@@ -609,7 +618,7 @@ async function replaceQuery(session: ChatSession): Promise<void> {
     // list that no longer describes the vault. End the session instead.
     let denyEntries: DenyEntry[]
     try {
-        denyEntries = await buildDenyPaths(session.cwd, 'chat')
+        denyEntries = await sessionDenyEntries(session.cwd)
     } catch (e) {
         if (sessions.get(session.id) !== session) return
         session.sink({

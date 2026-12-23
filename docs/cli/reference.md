@@ -108,8 +108,8 @@ Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and 
 |---|---|---|
 | Always allowed | `backends`, `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
 | Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `transcript`, `button`, `plot`, `import anki` | Refused when an argument names a restricted note or folder. |
-| Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `history`, `summary show`, `daemon changes`, `daemon undo` | Run, with restricted notes dropped before any count, group or summary. |
-| Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
+| Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `find`, `ask`, `history`, `summary show`, `daemon changes`, `daemon undo` | Run, with restricted notes dropped before any count, group or summary. |
+| Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings unset`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
 
 Three rules apply on top of the tiers:
 
@@ -402,6 +402,8 @@ Reads the log of every error the app hit: uncaught errors, errors it caught, and
 |---|---|---|---|
 | `errors` | `[--since <iso>] [--limit <n>] [--all] [--vault <dir>] [--pretty]` | Prints this vault's entries oldest first, or every vault's with `--all` or outside a vault. | no |
 | `errors clear` | `[--pretty]` | Empties the log, every vault's entries, and prints `{cleared}`. | no |
+
+An agent gets no message text for an entry of a vault that hides anything from it, and in a shell whose sandbox closes the log both commands are refused ([visibility](../vault/visibility.md)).
 
 ## export and render
 
@@ -831,7 +833,7 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 `settings deny-list` returns the full path list to the owner, and only `{channel, determined, count}` to an agent, so it cannot be used to list hidden paths.
 When the plan cannot be determined it returns `{channel, determined: false, reason}`.
 
-Writes to `.settings` can change the visibility rules themselves, so an agent is refused `settings set` and `folder-visibility` whenever the vault restricts anything. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
+Writes to `.settings` can change the visibility rules themselves, so an agent is refused `settings set`, `settings unset`, `folder-visibility` and `chat visibility` whenever the vault restricts anything for a chat or the daemon. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
 
 ## task
 

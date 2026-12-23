@@ -65,7 +65,7 @@
 //  - AGENT_PROTECTED_PATHS (`.settings`, `settings.yaml`, `.daemon/processes`) are off-limits to
 //    path-taking commands even in a vault that restricts nothing: the first is the rule file, the
 //    last is code the daemon spawns outside any sandbox. Mutating `settings`/`folder-visibility`
-//    commands refuse when anything is restricted, for the same reason.
+//    commands refuse when anything is restricted on either channel, for the same reason.
 //  - Every argv candidate is also checked with `.md` appended (`base create Private/secret` writes
 //    `Private/secret.md` after this gate saw the extensionless token), and for the path-scoped tier a
 //    FOLDER token is refused when it is an ancestor of a restricted file or itself/its parent is a
@@ -209,8 +209,8 @@ const ALWAYS_SAFE_COMMANDS = new Set([
     // `docs` reads Bismuth's own product docs (the same pages the ungated bismuth_docs_* MCP tools
     // serve), never vault content.
     'docs',
-    // `errors` reads the app's own uncaught-error log: Bismuth's error text and stacks, never a
-    // note body.
+    // `errors` reads the app's own error log. An error can quote a note, so the command withholds the
+    // text of a vault that hides anything from an agent (core/src/appErrorsForAgent.ts).
     'errors',
     'install',
     'uninstall',
@@ -297,6 +297,10 @@ const FILTERED_COMMANDS = new Set([
     // `history` leaves out every past chat whose log names or quotes a hidden note
     // (core/src/hiddenInChats.ts), and refuses when it cannot check.
     'history',
+    // `find` reads one note and `ask` gathers notes, digests and memory; each drops what is hidden from the
+    // caller or from the chat, and holds its ai turn to the caller's own rules (cli/src/agentTurn.ts).
+    'find',
+    'ask',
 ])
 
 /**
@@ -358,10 +362,6 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
  * are there although `note new x.md --template Secret` / a configured daily template pull a
  * TEMPLATE's body in by NAME, which the argv scan cannot see: those two commands refuse a hidden
  * template themselves, which is what keeps them out of this tier.
- *
- * `find` and `ask` filter what they read and are here all the same: each hands the caller's words to a
- * headless ai turn that has tools and no deny list, which through the unsandboxed MCP tool can be told
- * to read a hidden note.
  */
 export type CommandTier =
     | 'always-safe'
@@ -386,6 +386,17 @@ export function commandTier(args: string[]): CommandTier {
     if (PATH_SCOPED_COMMANDS.has(first)) return 'path-scoped'
     if (FILTERED_COMMANDS.has(first)) return 'filtered'
     return 'refuse-when-restricted'
+}
+
+/** Whether this argv rewrites the visibility rules. The gate checks these against the daemon's list, which
+ *  holds everything any channel loses: a chat that sees a `chat-only` folder may not lift that rule. */
+function editsRules(args: string[]): boolean {
+    const [group, sub] = args.map(a => a.toLowerCase())
+    return (
+        group === 'folder-visibility' ||
+        (group === 'settings' && (sub === 'set' || sub === 'unset')) ||
+        (group === 'chat' && sub === 'visibility')
+    )
 }
 
 /** Named in the refuse-tier message so an agent knows which commands that tier means. */
@@ -513,6 +524,14 @@ export function decideCliGate(
     )
         return { allowed: true }
 
+    if (editsRules(args))
+        return {
+            allowed: false,
+            reason:
+                `Refused: \`bismuth ${args[0]}\` can change what this vault hides from AI sessions, and the vault ` +
+                `restricts something. Ask the user to change it.`,
+        }
+
     if (tier === 'refuse-when-restricted') {
         const { notes, chats } = hiddenCounts(restricted)
         return {
@@ -538,19 +557,22 @@ export function decideCliGate(
             `settings. Do not try to reach it another way — tell the user it is hidden if they need to know.`,
     })
 
+    // A shut hidden folder is one entry named like a word (`Health`), and a filtered command's argv is mostly
+    // words: there only a path into it counts, which the scan below finds.
+    const named = tier === 'filtered' ? restricted.filter(e => e.kind !== 'folder') : restricted
     for (const arg of args) {
         for (const candidate of pathCandidates(arg)) {
-            const hit = findDeniedEntry(restricted, candidate)
+            const hit = findDeniedEntry(named, candidate)
             if (hit) return refusal(hit)
             // `calendar create X` / `base create X` append `.base.jsonl` (an explicit `.md` stays `.md`) and
             // `base read X` etc. resolve to `.base.jsonl` or `.md` AFTER this gate saw the token.
             if (!candidate.toLowerCase().endsWith('.md')) {
-                const twin = findDeniedEntry(restricted, `${candidate}.md`)
+                const twin = findDeniedEntry(named, `${candidate}.md`)
                 if (twin) return refusal(twin)
             }
             // The same extensionless token resolves to `<token>.base.jsonl` when that exists.
             if (!candidate.toLowerCase().endsWith('.base.jsonl')) {
-                const jsonlTwin = findDeniedEntry(restricted, `${candidate}.base.jsonl`)
+                const jsonlTwin = findDeniedEntry(named, `${candidate}.base.jsonl`)
                 if (jsonlTwin) return refusal(jsonlTwin)
             }
         }
@@ -559,8 +581,16 @@ export function decideCliGate(
     const haystack = args.map(foldForScan)
     for (const entry of restricted) {
         for (const form of [entry.rel, entry.abs]) {
-            const needle = foldForScan(form)
-            if (!needle) continue
+            const folded = foldForScan(form)
+            if (!folded) continue
+            if (entry.kind === 'folder') {
+                // `dev/` is also the end of `~/dev/` and `example.dev/`: a relative one counts where a path starts
+                const into = `${folded}/`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                const named = new RegExp(form === entry.abs ? into : `(?:^|[\\s"'\`=(\\[<,:])${into}`)
+                if (haystack.some(a => named.test(a))) return refusal(entry)
+                continue
+            }
+            const needle = folded
             if (haystack.some(a => a.includes(needle))) return refusal(entry)
         }
     }
@@ -772,9 +802,10 @@ function enclosingVault(root: string): string | undefined {
 async function resolveAndDecide(
     args: string[],
     env: Record<string, string | undefined>,
-    channel: VisibilityChannel,
+    asked: VisibilityChannel,
 ): Promise<GateDecision> {
     if (commandTier(args) === 'always-safe') return { allowed: true }
+    const channel = editsRules(args) ? 'daemon' : asked
     const roots = candidateRoots(args, env)
     if (roots.length === 0) return { allowed: true }
     try {

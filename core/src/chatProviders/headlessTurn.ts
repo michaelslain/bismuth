@@ -4,6 +4,7 @@
 // transcription) without a UI sink. Tests inject a fake ChatBackend through `deps`.
 import { randomUUID } from 'node:crypto'
 import { CHAT_BACKENDS, type ChatBackend } from './backends'
+import { holdTurn, type TurnHold } from '../agentBackends/confinement'
 import type { BackendId } from '../agentBackends/catalog'
 import type { ChatFrame, ChatImage } from '../chat'
 
@@ -16,6 +17,9 @@ export type HeadlessTurn = {
     timeoutMs?: number
     /** Aborting ends the turn at once, closes and erases its chat like a finished turn, and rejects. */
     signal?: AbortSignal
+    /** Set when the turn runs for an agent: it is then kept from the files this vault hides from that
+     *  agent, whatever its text asks for. `cwd` must be a folder made for this turn. */
+    hold?: TurnHold
 }
 
 const DEFAULT_TIMEOUT_MS = 180_000
@@ -35,6 +39,7 @@ export function runHeadlessTurn(
     const backend = (deps.backends ?? CHAT_BACKENDS)[turn.backend]
     const chatId = `headless-${randomUUID()}`
     const timeoutMs = turn.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    if (turn.hold) holdTurn(turn.cwd, turn.hold)
 
     return new Promise<string>((resolve, reject) => {
         if (turn.signal?.aborted) {

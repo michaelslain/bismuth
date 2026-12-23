@@ -4,7 +4,7 @@ import { writeFileSync, chmodSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js'
 import { handleCallTool, server, ALL_TOOL_NAMES } from '../src/server'
-import { cliTimeoutMs, LONG_TIMEOUT_MS } from '../src/cli'
+import { AI_TURN_TIMEOUT_MS, cliTimeoutMs, LONG_TIMEOUT_MS } from '../src/cli'
 
 // Reviewer's point: reverting just the one-line `bismuth_cli` wiring in
 // server.ts (while leaving cliToolResult itself intact) passed every test in
@@ -103,6 +103,9 @@ test('ocr and pdf get minutes through bismuth_cli, everything else two', () => {
     expect(cliTimeoutMs(['transcribe', 'notes/scan.pdf'])).toBe(LONG_TIMEOUT_MS)
     expect(cliTimeoutMs(['transcribe', 'setup'])).toBe(LONG_TIMEOUT_MS)
     expect(LONG_TIMEOUT_MS).toBeGreaterThan(10 * 60_000)
+    // longer than the 300 s an ask gives its own turn
+    expect(cliTimeoutMs(['ask', 'q'])).toBe(AI_TURN_TIMEOUT_MS)
+    expect(AI_TURN_TIMEOUT_MS).toBeGreaterThan(300_000)
     expect(cliTimeoutMs(['task', 'list'])).toBe(120_000)
     expect(cliTimeoutMs([])).toBe(120_000)
 })

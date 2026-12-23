@@ -18,7 +18,8 @@ import { installedBackendIds } from './freeAgent'
 import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
 import { locateQuote } from './searchPrompt'
 import { MAX_FIND_TEXT } from './findAi'
-import { lineAt, loadSummaries, replyPathKey } from './noteSummaryStore'
+import { contentHash, lineAt, loadSummaries, replyPathKey } from './noteSummaryStore'
+import type { TurnHold } from './agentBackends/confinement'
 
 /** Where a document sits in the layers: a day/week/month digest, another memory note, a vault note. */
 export type AskLayer = 'digest' | 'memory' | 'note'
@@ -171,7 +172,14 @@ export function memoryLayer(
 }
 
 export async function askVault(
-    req: { question: string; docs: AskDoc[]; chatProvider?: unknown; model?: string },
+    req: {
+        question: string
+        docs: AskDoc[]
+        chatProvider?: unknown
+        model?: string
+        /** Set when an agent asks: the turn is kept from what the vault hides from it (headlessTurn.ts). */
+        hold?: TurnHold
+    },
     deps: { installed?: () => readonly string[]; runTurn?: (turn: HeadlessTurn) => Promise<string> } = {},
 ): Promise<AskResult> {
     const question = req.question.trim()
@@ -193,6 +201,7 @@ export async function askVault(
             text: buildAskVaultPrompt(question, sent),
             timeoutMs: ASK_TIMEOUT_MS,
             ...(req.model ? { model: req.model } : {}),
+            ...(req.hold ? { hold: req.hold } : {}),
         })
         const { answer, sources } = parseAskVaultReply(reply)
         return { answer, sources: locateSources(sources, sent), backend: id, read }
@@ -213,6 +222,9 @@ export async function gatherAskDocs(o: {
     /** Vault-relative paths vault search found, best first. */
     hits: string[]
     allowed: (path: string) => boolean
+    /** Leave out a summary made from an older text of its note. That text may have been another note's,
+     *  hidden since, so an agent gets none. */
+    currentSummariesOnly?: boolean
 }): Promise<AskDoc[]> {
     const mem = await import('@bismuth/memory')
     const { readNote } = await import('./files')
@@ -226,7 +238,8 @@ export async function gatherAskDocs(o: {
         seen.add(path)
         try {
             const text = await readNote(o.vault, path)
-            const summary = summaries.get(path)?.summary
+            const stored = summaries.get(path)
+            const summary = o.currentSummariesOnly && stored?.hash !== contentHash(text) ? undefined : stored?.summary
             docs.push({ path, layer, text, ...(summary ? { summary } : {}) })
         } catch {
             // a note gone since the index saw it

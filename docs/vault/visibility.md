@@ -39,7 +39,7 @@ A note with no `visibility` key inherits from its folders. That is why an absent
 - CLI: `bismuth prop set "Private/secret.md" visibility hidden` marks a note.
   `bismuth prop set "Private/Trips.base.jsonl" visibility hidden` marks a `.base.jsonl` base by editing line 1 and leaving its rows as written.
   `bismuth folder-visibility Private hidden` marks a folder, and `bismuth folder-visibility Private --clear` removes the rule.
-  An AI session cannot run these (see [rule files](#gate-rules-for-agents)).
+  In a vault that restricts anything for a chat or the daemon, no AI session can run `folder-visibility` (see [rule files](#gate-rules-for-agents)). A session can set the level of a note it may read and write, since the level is a line of that note.
 - Settings file: edit `folderVisibility` in `.settings` directly.
 
 A folder you rename or move in the app, or with `bismuth move`, keeps its level: its rule, and the rules of the folders inside it, go to the new path. A folder moved into a stricter one takes the stricter level. When the rule cannot be written, such as when `.settings` is not valid YAML, the folder does not move and the message says why. A folder moved outside Bismuth, such as in Finder, leaves its rule on the old path, so set the level again on the new one.
@@ -48,9 +48,9 @@ A row in the sidebar shows a small badge for a restricted level, including a not
 
 The daemon builds its deny list again for every message, so it sees any edit on its next message.
 An open Claude chat builds its deny list when it starts.
-It re-reads the list on the next turn only after an edit that reaches the app's HTTP routes `POST /set-property`, `POST /delete-property` or `POST /folder-visibility`, which is what the sidebar menu calls, or a `POST /move` or `POST /restore` that carries a folder's rule.
+It re-reads the list on the next turn after you set a level in the app, and after any change of the folder or chat rules in `.settings`: a `bismuth folder-visibility` run, a `bismuth move` that carries a folder's rule, or an edit by hand that leaves the file valid YAML.
 The chat then restarts its sandbox with the new rules and resumes the same conversation.
-A hand edit of a note or of `.settings`, a `bismuth prop set` or `bismuth folder-visibility` run, and a move into or out of a restricted folder do not re-gate an open chat; start a new chat to apply them.
+A hand edit of a note's own level, a `bismuth prop set` run, and a note moved into or out of a restricted folder do not re-gate an open chat; start a new chat to apply them.
 
 ## How does inheritance work?
 
@@ -212,10 +212,10 @@ The gate classifies every command by name into four tiers, and a command nobody 
 
 | Tier | Commands | Agent behaviour |
 |---|---|---|
-| Always safe | `backends` `doctor` `errors` `docs` `install` `uninstall` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body. |
+| Always safe | `backends` `doctor` `errors` `docs` `install` `uninstall` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body; `errors` leaves out the text that could quote one. |
 | Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `plot` `ocr` `highlights` `pdf` `book` `transcribe` `transcript` `button` `import anki` | Runs unless an argument names a restricted path. |
-| Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `jot` `brain` `comment` `clip` `links` `summary show` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
-| Refused when the vault restricts anything | `api` `serve` `export` `chat` `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar` `ask` `find` `summary build`, and anything unclassified | Refused. |
+| Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `jot` `brain` `comment` `clip` `links` `find` `ask` `summary show` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
+| Refused when the vault restricts anything | `api` `serve` `export` `chat` `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar` `summary build`, and anything unclassified | Refused. |
 
 For an AI session, `app` replies leave out panes showing a hidden file, and the command is refused when the rules, or the vault the app shows, cannot be read.
 
@@ -225,12 +225,25 @@ Why each refused command stays refused:
 - `serve` starts a second core that the session could query directly.
 - `export` follows embeds and base sources, so a hidden note could be pulled in by an embed.
 - `chat` holds session transcripts, which have no single path to filter.
-- `folder-visibility`, `settings set` and `settings unset` rewrite the rules; a session that could clear a folder's `hidden` could read what it guarded.
+- `folder-visibility`, `chat visibility`, `settings set` and `settings unset` rewrite the rules; a session that could clear a folder's `hidden` could read what it guarded. They are refused when the vault restricts anything for either channel, so a chat's `bismuth` commands cannot lift a `chat-only` rule that guards a folder from the daemon. A chat in a vault that hides nothing from chats runs with no sandbox, so its own shell could still edit `.settings`.
 - `settings status-bar` runs shell output and counts notes by a filter, neither of which can be filtered.
 - `update` rebuilds the installed app with owner-level rights.
-- `find` and `ask` hand the caller's words to an AI turn that has tools and no deny list.
+- `summary build` runs an AI turn over many notes and stores what it writes.
 
 `memory` is always allowed and protects itself: `remember` and `forget` on a hidden memory note are refused for an agent, `recall` hides memory notes marked `chat-only` or `hidden` whatever the channel, and an agent's `--memory` must be exactly `<vault>/.daemon/memory`.
+
+### How do `ask` and `find` stay inside the rules?
+
+Both send note text and the agent's own words to an AI turn, and those words could tell it to open a hidden note.
+
+- What is sent leaves out every note hidden from the agent or from chats, and every stored summary older than its note.
+- The turn runs in an empty folder and is held to what the vault hides from the agent, and from the vault its session is in when it names another with `--vault`. On Claude Code it has no tools, no MCP servers and no way to open a file its text names. Any other backend runs it in the sandbox a chat on that backend gets, and a backend that cannot be held is refused.
+- A sandboxed shell cannot start another agent, so there `ask`, and `find` when no literal match exists, are refused and name the `bismuth_cli` tool. A backend whose MCP servers run inside its own sandbox, such as opencode or Goose, cannot run them that way either: `bismuth search` works there.
+
+### What does an agent read of the error log?
+
+An error can quote the line it failed on, or name the file. `bismuth errors` gives an agent the time, kind, vault, build, stack frames and backend route of every entry, and leaves out the message and the rest when the entry's vault hides anything from it, cannot be read, or is not named.
+The log file itself is closed to a sandboxed shell, where `errors` is refused and names `bismuth_cli`.
 
 ### Which past chats can an agent search?
 
@@ -379,7 +392,7 @@ isVisibleToDaemon(v) // v === 'all'
 A file's value is stored in its frontmatter (line 1 for a `.base.jsonl` base), written through the generic `POST /set-property` and `POST /delete-property` routes.
 A folder's value is stored in `.settings` under `folderVisibility`, written by `POST /folder-visibility` (`setFolderVisibility` in `core/src/settings.ts`).
 Every visibility check reads the folder and chat rules through `readVaultSettingsDoc` (`memory/src/vaultSettings.ts`): the `.settings` file, else a `.settings/settings.yaml` folder, else a vault-root `settings.yaml`, first readable wins. A vault the app has not opened since its settings moved is therefore read the same by core, the CLI and the daemon. A shape that is present but does not parse makes the vault undetermined (`readFolderVisibilityResult` in `core/src/folderVisibility.ts`).
-A write through those routes re-gates open chats through `invalidateChatVisibility()`.
+A write through those routes re-gates open chats through `invalidateChatVisibility()`, and so does a change of `folderVisibility` or `chatVisibility` that the watcher finds in `.settings` (`followRules` in `core/src/server/invalidation.ts`).
 A folder's move carries its rules in `moveEntrySynced` (`core/src/gcal/moveSynced.ts`) through `carryFolderRules` (`core/src/movedFolderRules.ts`): the rules are written under the new path before the folder moves and taken off the old path after it, so a crash between the two leaves the folder hidden. A rule already under the new path belongs to a deleted folder, and it never loosens what moves in: the stricter level stays. A rule that cannot be written stops the move with `409 RULE_NOT_MOVED`; an icon or a property set that cannot be written stays on the old path. `POST /move` and `POST /restore` refuse an agent's request for a folder that holds a rule hiding it from that channel, an empty folder included.
 `GET /tree` stamps each entry with its resolved `visibility` and its `ownVisibility`; the sidebar badge and the enforcement gate call the same resolver, so the badge cannot disagree with what is enforced.
 Memory notes under `.daemon/memory` carry their own `visibility` field (`memory/src/graph.ts`), have no folder cascade, and are gated by that field alone.
@@ -405,7 +418,7 @@ Memory capture checks the level before writing: `captureToMemory` in `core/src/c
 `listVisibilityFiles` visits every regular file under the vault, any extension, in every directory including dot-directories.
 It skips only `.git`, `.daemon/logs/runs` and `.daemon/state` (each denied as its own subtree) and `.settings`.
 Symlinked directories are followed, with the chain of canonical directory paths catching cycles and `MAX_WALK_ENTRIES` (200,000) bounding fan-out; a vault that hits the bound is undetermined, not empty.
-A directory that cannot be read is undetermined too, except one that disappeared mid-walk.
+A directory that cannot be read is undetermined too, with two exceptions: one that disappeared mid-walk, and one that a rule hides from the channel and that the sandbox the command itself runs in has shut. The command gets that folder as one `DenyEntry` with `kind: 'folder'`, which denies everything under it. The vault listings in `core/src/files.ts` step over such a folder for an agent.
 
 1. The folder cascade is resolved first with no file I/O, memoised per directory.
 2. A file's own frontmatter is read on every file, not only `.md`: a 512-byte head, re-read up to 64 KiB only when truncated without a closing fence. A file that does not start with `---` costs one small read. A fence still open at 64 KiB reads as `hidden`.
@@ -468,14 +481,17 @@ The check runs on the symlink-resolved path as well as the requested one, so a s
 
 For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQueryOptions` in `daemon/src/daemon/session.ts` configure the session with all of these together.
 
-- `managedSettings.permissions.deny`: `Read`, `Edit`, `Write`, `NotebookEdit`, `Grep` and `Glob` rules for each restricted file in both its relative and absolute form, so the file-writing tools cannot overwrite a note the model cannot read. Claude Code's Read does not consistently match a relative path against an absolute rule, so both are emitted. It reads a rule's path as a pattern, for the file tools and again for the sandbox, so a `[`, `]`, `*`, `?`, `!`, `#` or backslash in a name is written as `?`, any one character, and each path is written in both Unicode forms. A neighbour whose name differs only at such a character is denied too. Claude Code also gives the sandbox these rules, and the `Edit` ones are what stop a script writing to a hidden file. A path that only `sandbox.filesystem.denyRead` names, `.git` among them, is closed to a script's reads and not to its writes. It also gets rules written `//path`, a path from the root of the disk, for the session files of hidden chats, the `run` folder and the stores `machineDenyPaths` lists, because the Read and Grep tools are not sandboxed (`buildAgentDeny`).
+- `managedSettings.permissions.deny`: `Read`, `Edit`, `Write`, `NotebookEdit`, `Grep` and `Glob` rules for each restricted file in both its relative and absolute form, so the file-writing tools cannot overwrite a note the model cannot read. Claude Code's Read does not consistently match a relative path against an absolute rule, so both are emitted. It reads a rule's path as a pattern, for the file tools and again for the sandbox, so a `[`, `]`, `*`, `?`, `!`, `#` or backslash in a name is written as `?`, any one character, and each path is written in both Unicode forms. A neighbour whose name differs only at such a character is denied too. Claude Code also gives the sandbox these rules, and the `Edit` ones are what stop a script writing to a hidden file. It also gets rules written `//path`, a path from the root of the disk, for the session files of hidden chats, the `run` folder and the stores `machineDenyPaths` lists, because the Read and Grep tools are not sandboxed (`buildAgentDeny`).
 - `sandbox.filesystem.denyRead`: the OS-level deny for the same files, `.git` and the token files. This is what stops a Bash `cat`, `python3 -c` or `bismuth read`; `managedSettings` only covers the tool-call convention.
+- `sandbox.filesystem.denyWrite`: the git folders and the run records (`sandboxDenyWrite`). A path that only `denyRead` names is closed to a script's reads and not to its writes, so without it a script could overwrite the history it cannot see.
 - `sandbox.filesystem.allowWrite` (chat): `~/Downloads`, where an export lands by default. Files already there can be changed or deleted too. A restricted chat's shell can write to the vault, temp folders and `~/Downloads`, and nowhere else. The list never holds the home folder or `~/Library`: a file written to `~/Library/LaunchAgents` or a shell rc file runs outside the sandbox, where it could read the hidden notes.
 - `sandbox.failIfUnavailable`: `true` whenever anything is restricted, so a sandbox that cannot start refuses the session instead of running it unprotected. An unrestricted vault omits the whole sandbox block.
 - `sandbox.allowUnsandboxedCommands: false`: the model cannot switch its sandbox off with the Bash tool's `dangerouslyDisableSandbox` parameter.
 - `disallowedTools`: `Grep` and `Glob`, set only when the vault restricts at least one note. An unrestricted vault disallows nothing. `bismuth_cli` is never disallowed.
 - `canUseTool` (chat): an in-process check that denies, with no prompt and no "always allow", any tool whose `file_path`, `notebook_path` or `path` is restricted.
 - Environment: `BISMUTH_AGENT_CHANNEL` and `BISMUTH_MCP_CHANNEL` set to `chat` or `daemon`.
+
+A turn that `ask` or `find` runs for an agent is held by `holdTurn` in `core/src/agentBackends/confinement.ts`, keyed by the temporary folder made for it: `resolveConfinement` and `createSession` take the hidden set from the held vaults and channel instead of from the folder. A held Claude turn starts with `HELD_TURN_OPTIONS` and `HELD_TURN_ENV` (`core/src/chat/spawn.ts`) and no sandbox, because it has no shell.
 
 The sandbox and `managedSettings` are fixed when the session starts, so a visibility change respawns the chat's `query()` with fresh rules and resumes the same conversation (`respawnSession`). A change that lands while a session is being created respawns it before its first message.
 If the new rules cannot be determined, the session ends with a `visibility-refused` error rather than continuing on the old list.

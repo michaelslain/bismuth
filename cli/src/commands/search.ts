@@ -4,12 +4,14 @@
 // app's file watcher picks up the writes live.
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
+import { agentTurnHold } from '../agentTurn'
 import { hybridQuery, keywordOnlyLine, type SearchHit } from '../semantic'
 import { searchVault, type SearchOpts } from '../../../core/src/search'
 import { replaceInVault } from '../../../core/src/replace'
 import { readNote } from '../../../core/src/files'
 import { chatProviderOf } from '../../../core/src/chatProviderSetting'
 import { buildDenyPaths } from '../../../core/src/visibility'
+import { readDeniedIn } from '../../../core/src/readDenied'
 import { commitVault, snapshotMessage } from '../../../core/src/backup'
 import { requireInSnapshot } from '../../../core/src/snapshotGuard'
 import {
@@ -72,7 +74,7 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [path, query] = positionals(args, [...BOOLEAN_FLAGS, 'ai', 'ask', 'json'])
             if (!path || !query) fail('usage: bismuth find <path> <query> [--ai] [--ask] [--case] [--json]')
-            if (isDeniedPath(await agentDenyEntries(vault), path)) fail(`${path}: not found`)
+            if (readDeniedIn(vault, await agentDenyEntries(vault), path)) fail(`${path}: not found`)
             const text = await readNote(vault, path)
             const ask = bool(args, 'ask')
             let ai = ask || bool(args, 'ai')
@@ -80,10 +82,11 @@ export const commands: CommandMap = {
             let answer: string | undefined
             if (!matches.length) {
                 // the same gate as POST /find-ai: a note hidden from ai never reaches a backend
-                if (isDeniedPath(await buildDenyPaths(vault, 'chat'), path)) fail(`${path} is hidden from ai`)
+                if (readDeniedIn(vault, await buildDenyPaths(vault, 'chat'), path)) fail(`${path} is hidden from ai`)
+                const hold = agentTurnHold('find', args)
                 const chatProvider = await chatProviderOf(vault)
                 const { findAi, findAiNoun } = await import('../../../core/src/findAi')
-                const r = await findAi({ query, text, ask, chatProvider, noun: findAiNoun(path) })
+                const r = await findAi({ query, text, ask, chatProvider, noun: findAiNoun(path), hold })
                 matches = r.matches
                 answer = r.answer
                 ai = true

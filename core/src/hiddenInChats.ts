@@ -172,7 +172,9 @@ class Runs {
 const baseOf = (rel: string) => rel.slice(rel.lastIndexOf('/') + 1)
 const stemOf = (rel: string) => rel.replace(/(\.base\.jsonl|\.[^./]+)$/i, '')
 
-function hiddenText(e: DenyEntry): string | null {
+export function hiddenText(e: DenyEntry): string | null {
+    // stands for files this process cannot name, let alone read
+    if (e.kind === 'folder') throw new HiddenUnreadableError()
     let bytes: Buffer
     try {
         const st = statSync(e.abs)
