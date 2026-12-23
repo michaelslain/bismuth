@@ -1,6 +1,6 @@
 // app/src/chat/ChatSetupGate.tsx — ChatSetupGate.tsx is the ONLY importer of ChatSetupGate.module.css.
-// The "this chat can't run" dead end, extracted so ChatView and DaemonChat share ONE copy of the
-// install/refusal copy instead of two forks (final review: DaemonChat's copy had lost the install
+// The "this chat can't run" dead end, extracted so every chat surface shares ONE copy of the
+// install/refusal copy instead of two forks (one copy had lost the install
 // instructions and used bare `<p>`). Renders one of two ChatSetup states — a visibility refusal
 // (the backend is installed, it just can't be trusted with this vault's hidden notes), or the
 // backend-neutral three-line "<agent> isn't installed" screen when no agent can run (an `auto` chat with
@@ -37,7 +37,7 @@ import styles from './ChatSetupGate.module.css'
 
 export type ChatSetupGateProps = {
     session: ChatSession
-    /** The daemon page's centre column: render the dead end at its own content height instead of
+    /** The column layout: render the dead end at its own content height instead of
      *  filling the host (ChatSetup's own `flex: 1 1 auto` only does anything inside a flex parent
      *  that WANTS it to fill — see ChatSetupGate.module.css). */
     compact?: boolean

@@ -77,6 +77,16 @@ export function failedSorted(pages: DaemonPage[]): DaemonPage[] {
     return pages.filter(p => p.status === 'failed').sort(newestSettledFirst)
 }
 
+/** Pages the daemon is acting on now, most recently pressed first. */
+export function workingSorted(pages: DaemonPage[]): DaemonPage[] {
+    return pages.filter(p => p.status === 'working').sort(newestSettledFirst)
+}
+
+/** Pages waiting on the user: due ones, and failed ones to try again. */
+export function needsYouCount(pages: DaemonPage[], now: number): number {
+    return pages.filter(p => p.status === 'failed' || isDue(p, now)).length
+}
+
 /** "Recently resolved": settled pages (done/dismissed), most-recently-settled first. */
 export function resolvedSorted(pages: DaemonPage[]): DaemonPage[] {
     return pages.filter(p => SETTLED.has(p.status)).sort(newestSettledFirst)

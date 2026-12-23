@@ -12,8 +12,8 @@ const FENCE = [
     '```button',
     '- label: Summarize',
     '  prompt: sum it up',
-    '- label: Open daemon',
-    '  command: open-daemon',
+    '- label: Open inbox',
+    '  command: open-inbox',
     '- label: Ask',
     '  send: hello',
     '```',
@@ -68,7 +68,7 @@ test('list prints every button with type, key and idle status, and an invalid fe
     expect(r.code).toBe(0)
     const rows = JSON.parse(r.stdout)
     expect(rows.map((x: { label?: string }) => x.label)).toEqual([
-        'Summarize', 'Open daemon', 'Ask', 'summarize', undefined,
+        'Summarize', 'Open inbox', 'Ask', 'summarize', undefined,
     ])
     expect(rows[0]).toMatchObject({ fence: 0, index: 0, type: 'prompt', status: 'idle' })
     expect(rows[0].key).toMatch(/^[0-9a-f]{16}$/)
@@ -111,7 +111,7 @@ test('press refuses a missing label and names the buttons that exist', async () 
 })
 
 test('press refuses a send or command button', async () => {
-    const c = await run('button press', ['n.md', 'open daemon'])
+    const c = await run('button press', ['n.md', 'open inbox'])
     expect(c.code).toBe(1)
     expect(c.stderr).toContain('a command button runs in the app; press it there')
     const s = await run('button press', ['n.md', 'ask'])

@@ -134,7 +134,7 @@ export const DaemonIdle: Story = {
 }
 
 /** Enabled in .settings but the machine process is not running — reads "daemon: not running"
- *  in --danger, the same state the daemon page captions "asleep // daemon not running". */
+ *  in --danger. */
 export const DaemonStopped: Story = {
     render: () => <StatusBar {...base} daemon="stopped" />,
 }

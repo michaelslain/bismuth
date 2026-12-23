@@ -4,7 +4,7 @@
 // by the chat at send time (chatSession's preamble). No Solid imports; plain module state.
 //
 // Ownership rules:
-//  1. A selection INSIDE a chat surface (a chat pane, the daemon page chat, the quick-ask popover)
+//  1. A selection INSIDE a chat surface (a chat pane, the quick-ask popover)
 //     never replaces or clears the tracked one — the user selects a transcript line or clicks the
 //     composer while the thing they meant to ask about stays selected elsewhere.
 //  2. Selections in the export screen's preview, or outside any pane (file tree, switcher, app

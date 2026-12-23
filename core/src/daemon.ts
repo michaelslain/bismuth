@@ -916,7 +916,7 @@ export function runCron(name: string, home: string): void {
 }
 
 // ── Daemon supervision: create / delete ──────────────────────────────────────
-// The daemon page's "new cron"/"new service" + row-context "delete" actions. Like the
+// The crons and services pages' "new cron"/"new service" + row-context "delete" actions. Like the
 // enable/disable/run writes above, these edit the SAME shared files the daemon reads —
 // nothing here talks to a running daemon process directly.
 

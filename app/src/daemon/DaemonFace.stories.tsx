@@ -1,4 +1,4 @@
-// Visual spec for <DaemonFace> — the daemon page's living `.:[00]:.`. One story per mood, plus a
+// Visual spec for <DaemonFace> — the daemon's living `.:[00]:.`. One story per mood, plus a
 // caption, a compact header form and a narrow column. The frame model (daemonFaceModel.ts) is
 // unit-tested; these stories pin what the tests cannot: the glyphs actually render as 8 cells with
 // the brackets in place, at a size that reads as part of the hub rather than a centrepiece — and
@@ -103,13 +103,13 @@ export const Thinking: Story = mood('thinking')
 /** The daemon chat is streaming a reply: eyes alternate `0o` / `o0`. */
 export const Talking: Story = mood('talking')
 
-/** The status line the daemon page feeds it. */
+/** A status line under the face. */
 export const WithCaption: Story = {
     args: { mood: 'idle', caption: 'watching // last: dream 2h ago' },
     play: assertFace(REST_FLOOR_PX),
 }
 
-/** The daemon page's conversing state: the one-line HEADER form — a small glyph with the caption
+/** The one-line HEADER form (the menu bar panel) — a small glyph with the caption
  *  to its right, left-aligned, sized well under the resting floor. */
 export const Compact: Story = {
     args: {

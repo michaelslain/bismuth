@@ -3,7 +3,7 @@
 // jump to the latest message, the vault names a message's links resolve against, the floating
 // selection "Reply" button, and the bubble right-click menu (Reply/Copy). Renders each TurnItem via
 // ChatUserTurn/ChatAssistantTurn/ChatSystemNote, plus the transient "awaiting reply" and per-turn
-// error rows. Rendered in the chat tab and the daemon page, driven by a `ChatSession`
+// error rows. Rendered in the chat tab and the quick-ask popover, driven by a `ChatSession`
 // (subscribeAppend = session.onAppend).
 import {
     children,
@@ -97,7 +97,7 @@ export type ChatTranscriptProps = {
         listener: (force: boolean, history: boolean) => void,
     ) => () => void
     /** 'pane' (default): the list's own inline padding. 'flush': none, so the turn column's left
-     *  edge is the host's — the daemon page aligns transcript, composer and controls on one edge. */
+     *  edge is the host's — the column layout aligns transcript, composer and controls on one edge. */
     inset?: 'pane' | 'flush'
     /** Vault notes and memory notes that links inside messages resolve against, as in a note. */
     noteNames?: () => NoteCandidate[]

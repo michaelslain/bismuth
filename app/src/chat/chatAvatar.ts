@@ -28,7 +28,7 @@ export type ChatLiveness = {
     composing: boolean
 }
 
-/** The face's mood for a plain chat — the daemon page's full mood minus the daemon-only inputs
+/** The face's mood for a plain chat — the full mood minus the daemon-only inputs
  *  (crons, inbox, failures), so thinking / talking / listening / idle. */
 export function chatAvatarMood(live: ChatLiveness): DaemonMood {
     return deriveMood({

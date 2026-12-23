@@ -74,6 +74,22 @@
     .files {
         display: none;
     }
+    /* The wrapped note takes a line of its own under `who`, instead of a column a word wide. */
+    .line {
+        flex-wrap: wrap;
+        row-gap: 0;
+    }
+    .note-wrap {
+        order: 1;
+        flex-basis: 100%;
+        padding-left: calc(var(--log-time-w) + var(--sp-4));
+    }
+    .note-wrap:empty {
+        display: none;
+    }
+    .duration {
+        margin-left: auto;
+    }
 }
 .duration {
     flex-shrink: 0;

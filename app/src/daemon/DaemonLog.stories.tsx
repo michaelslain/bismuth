@@ -1,4 +1,4 @@
-// Visual spec for <DaemonLog> — the daemon page's activity log panel: one mono row per event,
+// Visual spec for <DaemonLog>, the activity log list: one mono row per event under day labels,
 // newest first, toned by activityLine.ts's ActivityTone.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
@@ -22,8 +22,7 @@ const logRows = (canvasElement: HTMLElement) =>
     canvasElement.querySelectorAll('[data-testid="daemon-log-row"]')
 
 /** 12 events spanning every kind (cron/process/daemon/session) and outcome, so every tone
- *  (fail/live/quiet/ok) and duration bucket (<1s/Ns/Nm) appears at once. No `limit`, so the
- *  section sizes to its content — the right column, not this section, owns the scroll now. */
+ *  (fail/live/quiet/ok) and duration bucket (<1s/Ns/Nm) appears at once. */
 export const Default: Story = {
     render: () => (
         <div style={{ width: '420px' }}>
@@ -35,7 +34,7 @@ export const Default: Story = {
     },
 }
 
-/** No activity yet — the section's own empty line. */
+/** No activity yet: the empty line. */
 export const Empty: Story = {
     render: () => (
         <div style={{ width: '420px' }}>
@@ -52,42 +51,8 @@ export const Empty: Story = {
 const NOW = Date.now()
 const MIN = 60 * 1000
 
-/** A row-limited list — 30 events, `limit={10}` shows the newest 10 plus `+20 more`, which
- *  opens the section (it never expands inline). */
-let opened = 0
-export const Limited: Story = {
-    render: () => {
-        const events: ActivityEvent[] = Array.from({ length: 30 }, (_, i) => ({
-            ts: new Date(NOW - i * MIN).toISOString(),
-            kind: 'cron',
-            name: `job-${i}`,
-            event: 'finished',
-            outcome: 'success',
-            durationMs: 1000,
-        }))
-        return (
-            <div style={{ width: '420px' }}>
-                <DaemonLog
-                    events={events}
-                    limit={10}
-                    onOpenSection={() => (opened += 1)}
-                />
-            </div>
-        )
-    },
-    play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        await expect(logRows(canvasElement).length).toBe(10)
-        const more = canvas.getByRole('button', { name: /\+20 more/ })
-        await expect(more).toBeInTheDocument()
-        await userEvent.click(more)
-        await expect(opened).toBe(1)
-        await expect(logRows(canvasElement).length).toBe(10)
-    },
-}
-
-/** The opened section's body: events across three days grouped under faint day labels. */
-export const Full: Story = {
+/** Events across three days, grouped under faint day labels. */
+export const DayLabels: Story = {
     render: () => {
         const at = (daysAgo: number, hour: number, i: number): ActivityEvent => {
             const d = new Date()
@@ -111,14 +76,14 @@ export const Full: Story = {
         ]
         return (
             <div style={{ width: '420px' }}>
-                <DaemonLog variant="full" events={events} />
+                <DaemonLog events={events} />
             </div>
         )
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await expect(
-            canvasElement.querySelector('[data-testid="daemon-log-full"]'),
+            canvasElement.querySelector('[data-testid="daemon-log"]'),
         ).not.toBeNull()
         await expect(canvas.getByText('today')).toBeInTheDocument()
         await expect(canvas.getByText('yesterday')).toBeInTheDocument()
@@ -165,10 +130,8 @@ export const Expanded: Story = {
     },
 }
 
-const deleteOpened = fn()
-
-/** A row's `[x]` deletes the entry at once, and the detail's `[ delete ]` does too; neither click
- *  opens the section. (The page host adds the undo toast.) */
+/** A row's `[x]` deletes the entry at once, and the detail's `[ delete ]` does too. (The page host
+ *  adds the undo toast.) */
 export const Delete: Story = {
     render: () => {
         const [events, setEvents] = createSignal(sampleActivity())
@@ -176,7 +139,6 @@ export const Delete: Story = {
             <div style={{ width: '420px' }}>
                 <DaemonLog
                     events={events()}
-                    onOpenSection={deleteOpened}
                     onOpen={() => {}}
                     onCopyPath={() => {}}
                     onDelete={async gone => {
@@ -187,7 +149,6 @@ export const Delete: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        deleteOpened.mockClear()
         const total = logRows(canvasElement).length
         const first = logRows(canvasElement)[0] as HTMLElement
         // A synthetic pointer cannot raise CSS :hover, so the hover-revealed `[x]` (pointer-events
@@ -199,12 +160,11 @@ export const Delete: Story = {
         const detail = within(next).getByTestId('daemon-log-detail')
         await userEvent.click(within(detail).getByRole('button', { name: /delete/ }))
         await expect(logRows(canvasElement).length).toBe(total - 2)
-        await expect(deleteOpened).not.toHaveBeenCalled()
     },
 }
 
 /** Why each run began and how it ended, opened: a self-reported failure with its reason and the
- *  run's report line, a timeout, a skip, a start on schedule. The opened log wraps the note, so
+ *  run's report line, a timeout, a skip, a start on schedule. The log wraps the note, so
  *  the long reason reads whole instead of clipping. */
 export const Reasons: Story = {
     render: () => {
@@ -249,7 +209,7 @@ export const Reasons: Story = {
         ]
         return (
             <div style={{ width: '420px' }}>
-                <DaemonLog variant="full" events={events} />
+                <DaemonLog events={events} />
             </div>
         )
     },
@@ -298,7 +258,7 @@ export const DoctorRepairs: Story = {
         ]
         return (
             <div style={{ width: '420px' }}>
-                <DaemonLog variant="full" events={events} />
+                <DaemonLog events={events} />
             </div>
         )
     },
@@ -322,8 +282,8 @@ const changesEvents = (): ActivityEvent[] => [
 
 /** The log with changes: rows of runs that changed files say `4 files`; opening one loads its run and
  *  shows the block; a put back or redo inside it flips the block (a live fixture source) and the
- *  host's toast text is printed under the log. Pressing anywhere in the block neither folds the row
- *  nor opens the log section. */
+ *  host's toast text is printed under the log. Pressing anywhere in the block does not fold the
+ *  row. */
 export const Changes: Story = {
     render: () => {
         const runs = fixtureRunSource()
@@ -333,7 +293,6 @@ export const Changes: Story = {
                 <DaemonLog
                     events={events}
                     runs={runs}
-                    onOpenSection={deleteOpened}
                     onOpen={() => {}}
                 />
                 <Text as="div" size="micro" tone="faint" data-testid="toast">
@@ -343,7 +302,6 @@ export const Changes: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        deleteOpened.mockClear()
         const canvas = within(canvasElement)
         await expect(canvas.getAllByText(/^\d+ files?$/)).toHaveLength(3)
         await userEvent.click(logRows(canvasElement)[0].querySelector('button')!)
@@ -358,12 +316,11 @@ export const Changes: Story = {
         await expect(
             logRows(canvasElement)[0].querySelector('button')!.getAttribute('aria-expanded'),
         ).toBe('true')
-        await expect(deleteOpened).not.toHaveBeenCalled()
         await userEvent.click(file)
     },
 }
 
-/** The opened section's log with a run still going: files so far and no `[ put back ]`; the older
+/** The log with a run still going: files so far and no `[ put back ]`; the older
  *  finished rows beside it keep theirs. */
 export const ChangesLive: Story = {
     render: () => {
@@ -371,7 +328,7 @@ export const ChangesLive: Story = {
         const events = changesEvents()
         return (
             <div style={{ width: '480px' }}>
-                <DaemonLog variant="full" events={events} runs={runs} onOpen={() => {}} />
+                <DaemonLog events={events} runs={runs} onOpen={() => {}} />
             </div>
         )
     },

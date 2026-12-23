@@ -336,9 +336,8 @@
   --motion-scale: 1;
   --dur-fast: calc(80ms * var(--motion-scale));
   --dur: calc(120ms * var(--motion-scale));
-  /* --dur-grow: a surface growing into another — a daemon-page box opening to fill the page
-     (DaemonPage.tsx reads it for its Web Animation). Longer than --dur because it moves a whole
-     panel, not a control. */
+  /* --dur-grow: a surface growing into place: a quick ask step, an attachment, a drop cue. Longer
+     than --dur because it moves a whole surface, not a control. */
   --dur-grow: calc(140ms * var(--motion-scale));
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* the browser `ease` curve many components use, named so a theme can retime it */
@@ -405,8 +404,8 @@
   --note-gutter: 40px;
   /* The reading width of a chat transcript and its composer. */
   --chat-column: 680px;
-  /* The widest an OPENED daemon section's list grows (crons, services, inbox, log), so their
-     rows end at one x and their trailing status/age/duration column sits in one place. */
+  /* The widest a daemon list grows (crons, services, inbox, log), so their rows end at one x and
+     their trailing status/age/duration column sits in one place. */
   --daemon-list-max: 100ch;
   /* The side gutter of a Bases view body — the ViewBar's own 12px (ui/Band), so a view's rows
      start where its header does. */

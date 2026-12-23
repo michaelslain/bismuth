@@ -108,7 +108,7 @@ import {
     daemonSnapshot,
     daemonSnapshotLoaded,
 } from './daemon/daemonSnapshotStore'
-import { daemonState } from './daemon/daemonPageModel'
+import { daemonState } from './daemon/daemonState'
 import { openAppWindow, openExternalUrl, pickFolder, rememberLastVault } from './appWindow'
 import { releaseCommandPlan } from './updateFailure'
 import {
@@ -141,10 +141,12 @@ import {
 import {
     TERMINAL_PREFIX,
     GRAPH_TAB,
-    DAEMON_TAB,
+    INBOX_TAB,
+    CRONS_TAB,
+    SERVICES_TAB,
+    DAEMON_LOG_TAB,
     TEMPLATES_TAB,
     isChatSurface,
-    DAEMON_CHAT_ID,
     FEEDBACK_TAB,
     EXPORT_PREFIX,
     EMPTY_PANE,
@@ -249,14 +251,6 @@ import { DragGhost } from './shell/DragGhost'
 import { createRailDragPreview } from './shell/railDragPreview'
 import { GraphFloater } from './shell/GraphFloater'
 import { PaneOverlay } from './shell/PaneOverlay'
-import {
-    daemonChatArmed,
-    disarmDaemonChat,
-    armDaemonChatForDrop,
-    resumeDaemonChat,
-    clearDaemonChatResume,
-} from './daemon/daemonChatArm'
-import { stayArmed } from './daemon/daemonChatArming'
 import {
     retainChatSessions,
     deliverChatDrop,
@@ -531,19 +525,6 @@ export default function App() {
         for (const t of tabs()) {
             for (const l of leaves(t.root)) {
                 if (l.content.startsWith(CHAT_PREFIX)) ids.add(l.content)
-                // The daemon page carries ONE persistent chat (::chat:daemon) — but only once a
-                // trusted user gesture on its composer has ARMED it (daemon/daemonChatArming.ts).
-                // Opening the page alone (a click on the inbox badge, or app control's
-                // `app open ::daemon`) must not spawn a `claude` session. Armed, it stays retained
-                // like a chat tab while any daemon leaf is open. Never while the daemon is off.
-                if (
-                    l.content === DAEMON_TAB &&
-                    stayArmed(daemonChatArmed(), {
-                        daemonOpen: true,
-                        enabled: settings.daemon.enabled,
-                    })
-                )
-                    ids.add(CHAT_PREFIX + DAEMON_CHAT_ID)
             }
         }
         // The Cmd+K popover's chat while it is open (resumed per note, see quickAskState). On
@@ -564,20 +545,6 @@ export default function App() {
     // End the feedback interview when the last feedback leaf closes, so a reopened page starts fresh.
     createEffect(() => {
         if (!feedbackLeafOpen()) endFeedbackInterview()
-    })
-
-    // Disarm the daemon chat when the last daemon leaf closes (or the daemon turns off), so a
-    // reopened page needs a fresh gesture. The armed flag is plain state, never persisted.
-    const daemonLeafOpen = createMemo(() =>
-        tabs().some(t => leaves(t.root).some(l => l.content === DAEMON_TAB)),
-    )
-    createEffect(() => {
-        const ctx = {
-            daemonOpen: daemonLeafOpen(),
-            enabled: settings.daemon.enabled,
-        }
-        if (daemonChatArmed() && !stayArmed(true, ctx)) disarmDaemonChat()
-        if (!ctx.daemonOpen) clearDaemonChatResume()
     })
 
     // Every content id open as a tab or pane, across all tabs — the "you" hub in the knowledge
@@ -1469,10 +1436,27 @@ export default function App() {
     }
     // Open the Knowledge Graph as its own tab (focuses the existing graph tab if already open).
     const openGraph = () => openTool(GRAPH_TAB)
-    // Open the daemon page as its own tab (focuses the existing one if already open) — same
-    // one-sentinel-tab idiom as openGraph/openSearch/openSettings above. The inbox lives on that
-    // page, so the inbox toast's "Review", the status-bar inbox readout and `open-inbox` land here.
-    const openDaemon = () => openTool(DAEMON_TAB)
+    // The inbox toast's "Review", the status-bar inbox readout and `open-inbox` all land here.
+    const openInbox = () => openTool(INBOX_TAB)
+    const openCrons = () => openTool(CRONS_TAB)
+    const openServices = () => openTool(SERVICES_TAB)
+    const openDaemonLog = () => openTool(DAEMON_LOG_TAB)
+    const editDaemonIdentity = async () => {
+        try {
+            // A missing note reads as empty. Only a vault whose daemon is on gets one made: its
+            // presence alone puts every chat under the daemon's name.
+            if (!(await api.read('.daemon/identity.md'))) {
+                if (!settings.daemon.enabled) {
+                    pushToast('This vault has no daemon yet. Run Set up daemon… to make one.')
+                    return
+                }
+                await api.setDaemonName((await api.daemonStatus()).name)
+            }
+            openFile('.daemon/identity.md')
+        } catch (e) {
+            pushFailureToast(`Couldn't open the daemon's identity: ${(e as Error).message}`, e)
+        }
+    }
     const openFeedback = () => openTool(FEEDBACK_TAB)
     const openMods = () => openTool(MODS_TAB)
     const openTemplates = () => openTool(TEMPLATES_TAB)
@@ -1484,7 +1468,7 @@ export default function App() {
     }
     // Deduped (inflight.ts): mount, the SSE-triggered refresh and the poll interval below can all
     // want a /daemon/pages round trip within the same tick at boot — share one in-flight request.
-    const refreshInbox = dedupeInflight(() => refreshDaemonPages(openDaemon))
+    const refreshInbox = dedupeInflight(() => refreshDaemonPages(openInbox))
     // Open a fresh chat session in its own tab (a new uuid each time, so every
     // invocation is a distinct conversation rather than re-focusing an old one).
     const newChat = () => openTool(CHAT_PREFIX + crypto.randomUUID())
@@ -1527,8 +1511,7 @@ export default function App() {
             key: focusedContent(),
         })
     }
-    // `[ open in chat ]`: a chat continues in its own tab — the quick-ask popover's (same id) and the
-    // daemon page's (a new id its live session was moved to, chatSessions.ts `moveChatSession`).
+    // `[ open in chat ]`: a chat continues in its own tab — the quick-ask popover's, under the same id.
     // The tab is added before the popover lets go of the id, so the retained set never loses it
     // (no reconnect).
     const openChatInTab = (chatId: string) => {
@@ -1607,7 +1590,11 @@ export default function App() {
                 openCreateMenu,
                 createMenuOpen: () => createMenu() !== null,
                 openGraph,
-                openDaemon,
+                openInbox,
+                openCrons,
+                openServices,
+                openDaemonLog,
+                editDaemonIdentity,
                 openFeedback,
                 openMods,
                 openTemplates,
@@ -1784,18 +1771,10 @@ export default function App() {
         closedStack = next
         writeCache(CLOSED_TABS_STORAGE_KEY, next)
     }
-    const closedWithDaemonChat = new WeakSet<Tab>()
     // Close one tab by id (its whole pane tree goes with it), recording it for reopen.
     const closeTabById = (id: string) => {
         const closing = tabs().find(t => t.id === id)
         if (closing) {
-            // Closing the tab that holds an armed daemon chat: Reopen Closed Tab brings that
-            // conversation back (daemonChatArm.ts resumeDaemonChat), not a fresh one.
-            if (
-                daemonChatArmed() &&
-                leaves(closing.root).some(l => l.content === DAEMON_TAB)
-            )
-                closedWithDaemonChat.add(closing)
             setClosedStack(pushClosed(closedStack, {
                 kind: 'tab',
                 tab: closing,
@@ -1822,7 +1801,7 @@ export default function App() {
     }
     // Reopen the most recently closed tab, revived with fresh ids (via the persistence
     // round-trip so no id collides with a live pane), and focus it.
-    const reopenClosedTab = (e?: Event) => {
+    const reopenClosedTab = () => {
         const entry = closedStack[closedStack.length - 1]
         if (entry) setClosedStack(closedStack.slice(0, -1))
         if (entry?.kind === 'pane') {
@@ -1849,8 +1828,6 @@ export default function App() {
             // Back at its old place in the rail; insertTabAt keeps pins first.
             setTabs(ts => insertTabAt(ts, tab, entry.index))
             setActiveTabId(tab.id)
-            // After setTabs, so the daemon page is already open when the resume mark lands.
-            if (closedWithDaemonChat.has(last)) resumeDaemonChat(e)
             // Carry the closed tab's navigation history across the id-reviving round-trip so Cmd+[ /
             // Cmd+] still walk it. The revive assigns fresh leaf ids, but closeTabById never deleted the
             // old leaves' history entries — so map old→new leaf (leaves() walks in the same stable order
@@ -1953,7 +1930,7 @@ export default function App() {
                 // empty one is filled (decideControlOpen).
                 if (typeof content !== 'string' || !content)
                     return { ok: false, error: 'missing content' }
-                // A retired sentinel from an old script (`app open ::inbox`) lands on its modern
+                // A retired sentinel from an old script (`app open ::search`) lands on its modern
                 // page, the same rewrite a restored layout gets (panes.ts LEGACY_CONTENT_IDS).
                 const id = legacyContentId(content)
                 if (id.startsWith(CHAT_PREFIX))
@@ -2371,12 +2348,6 @@ export default function App() {
             if (!isChatReferenceDrop(content, descriptor, zone)) return false
             const refPath = descriptorChatRefPath(descriptor)
             if (!refPath) return false
-            // The daemon page's chat exists only once armed; this pointerup-ended drop IS the gesture.
-            // Its session is created a tick later, so the mention waits in deliverChatDrop's queue.
-            if (chatId === DAEMON_CHAT_ID) {
-                if (!settings.daemon.enabled) return false
-                armDaemonChatForDrop()
-            }
             // The session inserts the [[wikilink]] AND wires the path into the chat context
             // (chatContext.addChatReference) so its content reaches the model (Row 79a).
             deliverChatDrop(chatId, {
@@ -2529,17 +2500,7 @@ export default function App() {
     // Edit every stored entry of the reopen stack; null drops one.
     const editClosed = (edit: (e: ClosedEntry) => ClosedEntry | null) =>
         setClosedStack(
-            closedStack.flatMap(e => {
-                const next = edit(e)
-                if (!next) return []
-                if (
-                    e.kind === 'tab' &&
-                    next.kind === 'tab' &&
-                    closedWithDaemonChat.has(e.tab)
-                )
-                    closedWithDaemonChat.add(next.tab)
-                return [next]
-            }),
+            closedStack.flatMap(e => edit(e) ?? []),
         )
 
     // Delete: drop every pane showing the deleted path (or a file beneath a deleted folder),
@@ -2619,7 +2580,7 @@ export default function App() {
     })
 
     useDaemonInboxPoll({ refreshInbox })
-    useMenuBar({ openDaemon })
+    useMenuBar({ openPage: openTool, newChat })
     onMount(() =>
         registerFileEvents({
             openFile,
@@ -2628,7 +2589,6 @@ export default function App() {
             tabs,
             updateTab,
             openTerminal,
-            openChatInTab,
             setSidebarVisible,
             openTemplatePicker: () => openModal('template'),
         }),
@@ -2764,7 +2724,7 @@ export default function App() {
         // Reopen the most recently closed tab (default Mod+Shift+T).
         if (matchesKeybinding(e, kb['reopen-tab'])) {
             e.preventDefault()
-            reopenClosedTab(e)
+            reopenClosedTab()
             return
         }
         // Walk the focused pane's navigation history (default Mod+[ back / Mod+] forward).
@@ -3775,7 +3735,7 @@ export default function App() {
                     })}
                     inboxCount={dueCount()}
                     onCopyLocation={copyStatusLocation}
-                    onOpenInbox={openDaemon}
+                    onOpenInbox={openInbox}
                     segments={statusFeed.segments()}
                     dictation={dictationLine(settings.keybindings['ui-dismiss'] || 'Escape')}
                     onRunCommand={id => void commands().get(id)?.action()}

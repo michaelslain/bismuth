@@ -53,7 +53,7 @@ A repair never throws. It returns warnings, and a second run finds nothing left 
 ## See what the doctor repaired
 
 Every repair the doctor applies, from the boot pass, the launch toast or `bismuth doctor --fix`,
-becomes one `doctor` event in the daemon activity log. Open the daemon page's log, or ask for it:
+becomes one `doctor` event in the daemon activity log. Run **Open daemon log**, or ask for it:
 
 ```bash
 bismuth daemon logs --vault <path> --kind doctor

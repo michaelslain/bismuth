@@ -1,13 +1,12 @@
 /* app/src/daemon/DaemonLog.module.css — DaemonLog.tsx is the ONLY importer.
-   The list's own furniture: day labels and the opened measure. Each event
-   row's look lives in DaemonLogRow.module.css. The scroll + bottom fade is DaemonSection's own
-   `fill` variant. */
-/* Day label above a day's rows in the full variant — same left edge as the rows' text. */
+   The list's own furniture: day labels and the list's measure. Each event row's look lives in
+   DaemonLogRow.module.css. */
+/* Day label above a day's rows, on the same left edge as the rows' text. */
 .log-day {
     display: block;
     padding: var(--sp-3) var(--sp-4) var(--sp-1);
 }
-/* Opened log: cap the list so time, who, what, note and duration stay together. */
-.log-full {
+/* Cap the list so time, who, what, note and duration stay together. */
+.log {
     max-width: var(--daemon-list-max);
 }

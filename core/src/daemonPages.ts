@@ -472,7 +472,7 @@ export function createDaemonPage(
  * a genuinely-sent email must never be relabeled "failed" by a late click.
  */
 /**
- * Archive a page from the daemon page's inbox: delete it outright — the page `.md` and its
+ * Archive a page from the inbox page: delete it outright — the page `.md` and its
  * sidecar — whatever state it is in (pending, failed, done, dismissed), the same removal the
  * retention GC in `listDaemonPages` performs, just now. A pending page archived this way is
  * never answered; the daemon simply stops seeing it. Refused while the daemon is mid-run on it

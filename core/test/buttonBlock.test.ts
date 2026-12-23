@@ -39,7 +39,7 @@ test('a list parses in source order with every action type', () => {
             '  send: hello',
             '- label: three',
             '  kind: danger',
-            '  command: open-daemon',
+            '  command: open-inbox',
         ].join('\n'),
     )
     expect(b.error).toBeNull()
@@ -74,7 +74,7 @@ const errorCases: [string, string, string][] = [
     ],
     [
         'timeout on command',
-        'label: a\ncommand: open-daemon\ntimeout: 5',
+        'label: a\ncommand: open-inbox\ntimeout: 5',
         'timeout only works with prompt',
     ],
     [

@@ -15,6 +15,9 @@
     grid-template-columns: auto minmax(12ch, 1fr) max-content;
     column-gap: var(--sp-3);
     row-gap: 0;
+    /* The one daemon-list measure (--daemon-list-max, the same as the crons, inbox and log lists),
+       the name track absorbing the slack so the status column ends at that measure's right edge. */
+    max-width: var(--daemon-list-max);
 }
 .list > div {
     position: relative;
@@ -51,10 +54,4 @@
     .list > div:has(:focus-visible) > :nth-child(3) {
         visibility: visible;
     }
-}
-/* Opened section: capped at the one daemon-list measure (--daemon-list-max, the same as the
-   crons, inbox and log lists), the name track absorbing the slack so the status column ends at
-   that measure's right edge like every other opened list. */
-.list[data-variant='full'] {
-    max-width: var(--daemon-list-max);
 }

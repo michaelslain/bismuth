@@ -14,7 +14,8 @@ const meta = {
         toReview: 0,
         noteName: 'Inbox',
         onFile: async () => {},
-        onOpenDaemon: noop,
+        onNewChat: noop,
+        onOpenInbox: noop,
         onClose: noop,
     },
 } satisfies Meta<typeof DaemonPanel>
@@ -34,7 +35,8 @@ export const OnADesktop: Story = {
                     noteName={api.note}
                     onFile={api.file}
                     onFiled={api.close}
-                    onOpenDaemon={() => api.say('Bismuth opens on the daemon page')}
+                    onNewChat={() => api.say('Bismuth opens a new chat')}
+                    onOpenInbox={() => api.say('Bismuth opens on the inbox')}
                     onClose={api.close}
                 />
             )}

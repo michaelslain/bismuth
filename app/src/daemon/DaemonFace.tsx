@@ -49,7 +49,7 @@ export type DaemonFaceProps = {
     mood: DaemonMood
     /** A status line centred under the face, e.g. `watching // last: dream 2h ago`. */
     caption?: JSX.Element
-    /** `hero` (default): the daemon page's resting focal point, scaled to its column. `compact`: the
+    /** `hero` (default): the resting focal point (the intro's name field), scaled to its column. `compact`: the
      *  one-line header form, glyph with the caption to its right. `avatar`: the bot's small inline
      *  face on a chat turn's label row (ChatTranscript) — fixed size, never a caption. `inline`: the
      *  avatar at UI text size, for a face inside a line of UI text (the chat's subagent rows).

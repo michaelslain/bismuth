@@ -3,7 +3,7 @@
 // browser/--chrome toggle is deleted) and the auth/history/new-chat actions — moved out of the old
 // inline ChatHeader.tsx. The header's readouts are their own component now (ChatReadouts.tsx).
 //   <ChatControls session/>   — the model/permission/actions controls as ONE quiet inline row under
-//     the composer (chat tab, daemon page, quick ask): what answers on the left as muted words
+//     the composer (chat tab, quick ask): what answers on the left as muted words
 //     (`opus 4.8 // bypass`), the commands on the right as icons, no boxes. There is no separate "quiet" prop or register on Config/
 //     Actions themselves — the daemon's borderless-at-rest look comes entirely from `.row`'s own
 //     ancestor selectors in ChatControls.module.css overriding the shared picker chrome; Config and
@@ -15,7 +15,6 @@
 import { Show, type Component } from 'solid-js'
 import styles from './ChatControls.module.css'
 import type { ChatSession } from './chatSession'
-import { canHandOff } from './chatHandoff'
 import Select from '../ui/Select'
 import IconBar from '../ui/IconBar'
 import IconButton from '../ui/IconButton'
@@ -151,26 +150,11 @@ const Config: Component<{ session: ChatControlsView }> = props => {
  *  pitch whatever is on. */
 const Actions: Component<{
     session: ChatControlsView
-    openInChat?: OpenInChat
 }> = props => {
     /** The private toggle's last toast, replaced by the next click. */
     let privateToast: number | undefined
     return (
         <IconBar label="Chat actions" class={styles.actions}>
-            {/* The daemon page's hand-off: its conversation moves to its own chat tab. Only a host
-                that passes `onOpenInChat` gets it, and only once there is a conversation to move. A
-                turn in flight moves with it and keeps streaming in the new tab. */}
-            <Show when={props.openInChat}>
-                {open => (
-                    <IconButton
-                        icon="ExternalLink"
-                        label="open in chat"
-                        bracketRoom
-                        data-testid="chat-open-in-chat"
-                        onClick={open().onClick}
-                    />
-                )}
-            </Show>
             {/* The history itself is a dialog ChatSessionBody opens over the chat
                 (ChatHistoryModal), so this is just the toggle. */}
             <Show when={providerCan(props.session.provider(), 'sessionPicker')}>
@@ -222,16 +206,10 @@ const Actions: Component<{
     )
 }
 
-/** The open-in-chat icon action's state, built from the live session. */
-type OpenInChat = { onClick: () => void }
-
 export type ChatControlsProps = {
     session: ChatSession | undefined
-    /** Moves this conversation to its own chat tab — the daemon page passes it. Shown once the
-     *  session has a conversation; omitted, the row is unchanged. */
-    onOpenInChat?: () => void
     /** The chat id the disabled fallback should seed its provider/model from — the SAME id the real
-     *  session will be created with once armed (the daemon page passes `DAEMON_CHAT_ID`). Omit when
+     *  session will be created with. Omit when
      *  no chat id exists yet (e.g. no host chat id at all); the fallback then reads the global prefs
      *  only, same as before. */
     chatId?: string
@@ -241,7 +219,7 @@ export type ChatControlsProps = {
 /** A controls-view object with no live wiring — every accessor a constant, every action a no-op —
  *  used ONLY to render ChatModelMenu/Config/Actions before a real session exists. This is what
  *  "render the real controls disabled" means: the SAME components, the SAME classes, the SAME
- *  control set as the armed row (so the row is the same height and shape at every width — there is
+ *  control set as the live row (so the row is the same height and shape at every width — there is
  *  no longer a narrow-width ladder to keep in sync; the model control alone shrinks, see
  *  ChatControls.module.css), wrapped in `.disabled` (every ink drops to `--faint` — a colour, never an opacity) plus the DOM's own `inert` attribute on
  *  `.row` (ChatControls.tsx)
@@ -250,18 +228,17 @@ export type ChatControlsProps = {
  *  SEEDED FROM THE SAME PERSISTED PREFS the real session will boot from (chatSessionPrefs.ts), not
  *  hardcoded constants — that WAS the bug (final-findings Group 2 #2): this used to hardcode
  *  `permMode: 'default'` while `createChatSession` seeds real sessions from `readLastMode`, whose
- *  own fallback is `DEFAULT_PERMISSION_MODE` ('bypassPermissions') — so arming visibly flipped the
+ *  own fallback is `DEFAULT_PERMISSION_MODE` ('bypassPermissions') — so the session's arrival visibly flipped the
  *  row from grey "Default" to amber "Bypass" the instant a session existed, exactly the on-screen
- *  change Acceptance forbids ("arming must change nothing on screen"). Built fresh on every render
+ *  change Acceptance forbids (it must change nothing on screen). Built fresh on every render
  *  of the fallback branch (not a module-level constant) so a preference changed elsewhere in the same
  *  tab is picked up immediately, matching a real session's own initial read.
  *  Mirrors `createChatSession`'s own provider/model reads EXACTLY — same functions, same order, same
  *  fallbacks — `resolveChatProvider(readProviderChoice(storage, chatId), settings.chat.provider,
  *  installedBackendIds())` (so an `auto` chat shows the agent it will actually run on, never a
- *  placeholder) then `readLastModel(storage, provider, chatId)` — so a host that passes its chat id (the daemon
- *  page's `DAEMON_CHAT_ID`) sees the SAME per-chat provider/model the armed session will adopt, not
+ *  placeholder) then `readLastModel(storage, provider, chatId)` — so a host that passes its chat id sees the SAME per-chat provider/model the live session will adopt, not
  *  just the global fallback that used to be all this read (a model once picked inside that chat used
- *  to make the row's text change the instant it armed). With no `chatId`, both reads only have a
+ *  to make the row's text change the instant a session arrived). With no `chatId`, both reads only have a
  *  GLOBAL key to check, which is the exact value a genuinely brand-new chat (no existing per-chat key
  *  yet) would also fall back to. */
 function buildDisabledSession(chatId?: string): ChatControlsView {
@@ -283,7 +260,7 @@ function buildDisabledSession(chatId?: string): ChatControlsView {
         effortOptions: () => [],
         effortValue: () => readLastEffort(storage),
         permMode: () => readLastMode(storage),
-        // The remembered agent stands in for the live list, so arming changes nothing on screen.
+        // The remembered agent stands in for the live list, so its arrival changes nothing on screen.
         agents: () => {
             const name = provider === 'opencode' ? readLastAgent(storage) : ''
             return name ? [{ value: name, label: name, description: '' }] : []
@@ -300,15 +277,10 @@ function buildDisabledSession(chatId?: string): ChatControlsView {
     }
 }
 
-/** The same controls as ONE quiet inline row for a host with no bar (the daemon page). Readouts
- *  omitted. With no session: renders the row disabled at the SAME height as the armed row at the
- *  same width, so arming the daemon chat doesn't shift the composer above it. */
+/** The same controls as ONE quiet inline row under the composer. Readouts
+ *  omitted. With no session: renders the row disabled at the SAME height as the live row at the
+ *  same width, so a session arriving doesn't shift the composer above it. */
 const ChatControls: Component<ChatControlsProps> = props => {
-    const openInChat = (s: ChatSession): OpenInChat | undefined => {
-        const onClick = props.onOpenInChat
-        if (!onClick || !canHandOff(s.transcript.length)) return undefined
-        return { onClick }
-    }
     return (
         <div
             class={`${styles.row} ${props.class ?? ''}`}
@@ -341,10 +313,7 @@ const ChatControls: Component<ChatControlsProps> = props => {
                             <ChatModelMenu session={session()} />
                             <Config session={session()} />
                         </div>
-                        <Actions
-                            session={session()}
-                            openInChat={openInChat(session())}
-                        />
+                        <Actions session={session()} />
                     </>
                 )}
             </Show>

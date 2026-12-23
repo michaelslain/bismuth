@@ -126,7 +126,7 @@ const out: Record<string, unknown> = {}
     skew = 0
     skew = new Date(realNow()).setHours(12, 0, 0, 0) - realNow()
     const events = [{ ts: iso(-MINUTE), kind: 'cron', name: 'weekly', event: 'finished', outcome: 'ok' }]
-    const m = mount(() => createComponent(DaemonLog, { variant: 'full', events: events as any }))
+    const m = mount(() => createComponent(DaemonLog, { events: events as any }))
     await settle()
     const label = () => m.el.textContent!.match(/today|yesterday/)?.[0]
     const row = () => m.el.querySelector('button')

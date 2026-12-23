@@ -1,15 +1,15 @@
 // app/src/daemon/DaemonMoreLine.tsx
-// The one trailing line a daemon-page box ends with when it holds rows back — `+7 more` under a
-// row-limited list, `2 resolved` under the inbox. Clicking it opens the section full screen; the
-// label is the caller's, this owns the row inset and the button semantics.
+// The trailing line under the crons list that stands for the disabled crons: `show 2 disabled`,
+// then `hide disabled`. The label and what a click does are the caller's; this owns the row inset
+// and the button semantics.
 import PlainButton from '../ui/PlainButton'
 import Text from '../ui/Text'
 import styles from './DaemonMoreLine.module.css'
 
 export type DaemonMoreLineProps = {
-    /** What is behind the line, e.g. `+7 more`, `2 resolved`. */
+    /** What the line says, e.g. `show 2 disabled`. */
     label: string
-    /** Opens the section this line belongs to. */
+    /** Called on a click: the crons list shows or hides its disabled rows. */
     onOpen?: () => void
     class?: string
 }

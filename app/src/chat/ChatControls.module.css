@@ -26,7 +26,7 @@
 }
 
 /* ── The quiet row: muted ui-size mono, no boxes, no fill, no caret (Acceptance). Shared by the
-   chat tab (below the composer, in place of the old header's config/actions) and the daemon page
+   chat tab (below the composer, in place of the old header's config/actions) and the quick-ask popover
    (below its composer, where a session may not exist yet — see `.disabled` below). ── */
 .row {
     display: flex;
@@ -127,7 +127,7 @@
    bright on the first click; `inert` already makes the row non-interactive, so the dimming bought
    nothing and cost legibility. Every ink in the row drops to `--faint` instead (4.5:1 on the base
    ground) — the buttons and the permission select carry their own colour, hence the explicit
-   reach below — so arming steps the row from `--faint` up to `--text-muted` and the `bypass`
+   reach below — so the session's arrival steps the row from `--faint` up to `--text-muted` and the `bypass`
    warning tint arrives with it. */
 .row.disabled,
 .row.disabled button,

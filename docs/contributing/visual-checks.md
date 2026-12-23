@@ -97,6 +97,7 @@ The wrappers you style around them are still checked.
 
 ```bash
 bun bench/invariants.ts --story ui-        # a prefix; repeat the flag or comma-join several
+bun bench/invariants.ts --ids a--b,c--d     # exactly these stories
 bun bench/invariants.ts --json             # machine-readable output
 ```
 
@@ -117,7 +118,7 @@ When `app/src/global.css`, `core/src/theme/tokens.ts` or `app/.storybook/preview
 | `ERROR` | The story never reached `play()`: a broken import, a throw on mount, or a hang past `--timeout` |
 | `UNSAFE` | `play()` ran cleanly but `document.visibilityState` was `hidden` at some point |
 
-It exits 1 on any `FAIL`, `ERROR` or `UNSAFE`. A run of only `SKIP` exits 0, because having nothing to assert is not a failure of the tool, though it may be a gap in the story. Scope it with `--story <prefix>`. It looks at no pixels: a story can pass here and still look wrong.
+It exits 1 on any `FAIL`, `ERROR` or `UNSAFE`. A run of only `SKIP` exits 0, because having nothing to assert is not a failure of the tool, though it may be a gap in the story. Scope it with `--story <prefix>`, or several separated by commas, or name exact stories with `--ids <id>,<id>`. A flag it does not know, or one missing its value, stops it with exit 2. It looks at no pixels: a story can pass here and still look wrong.
 
 Treat an `UNSAFE` result as a bug in `core/src/render/chromeSession.ts`'s focus emulation, not as a flaky story. Canvas stories that paint on `requestAnimationFrame` (`InkOverlay`, `GraphView`, `DrawingCanvas`) measure a blank surface in a hidden tab.
 
@@ -274,7 +275,7 @@ bun bench/tokenLint.ts --bless                  # overwrite the baseline with th
 
 ### `bench/cspProbe.ts`: the desktop content security policy
 
-The desktop window's policy is `app.security.csp` in `app/src-tauri/tauri.conf.json`. `bun bench/cspProbe.ts` builds `app/dist` (`--no-build` reuses it), serves it on :6337 with that policy as a `Content-Security-Policy` header, runs core on :6338 over a temporary vault and loads the app in headless Chrome. It opens a note (with a remote image, an embedded page, a video and audio), a base, a sheet, a terminal, a chat, a PDF, an image, the graph, an export and the daemon page, and prints every violation: the document's `securitypolicyviolation` events plus Chrome's "Refused to ..." log entries, which also cover workers and wasm. Any violation, or a surface that never mounts, exits 1.
+The desktop window's policy is `app.security.csp` in `app/src-tauri/tauri.conf.json`. `bun bench/cspProbe.ts` builds `app/dist` (`--no-build` reuses it), serves it on :6337 with that policy as a `Content-Security-Policy` header, runs core on :6338 over a temporary vault and loads the app in headless Chrome. It opens a note (with a remote image, an embedded page, a video and audio), a base, a sheet, a terminal, a chat, a PDF, an image, the graph, an export and the crons page, and prints every violation: the document's `securitypolicyviolation` events plus Chrome's "Refused to ..." log entries, which also cover workers and wasm. Any violation, or a surface that never mounts, exits 1.
 
 Tauri hashes each inline `<script>` of `index.html` into `script-src` at build time, and the probe applies the same rewrite. `dangerousDisableAssetCspModification: ["style-src"]` keeps Tauri from doing that to `style-src`, because a hash there switches `'unsafe-inline'` off for the `<style>` tags CodeMirror, xterm and Univer inject. `--csp "<policy>"` probes another policy without editing the config. `--detect-ai [--detect-ai-wait <ms>]` also runs the Detect AI command on a long note and fails unless it ends with an "AI-likelihood" toast.
 
@@ -332,7 +333,7 @@ These tools measure rather than judge. Each takes its own flags; read the header
 | `bench/appShots.ts` | Deterministic screenshots of the running app (not Storybook), waiting for canvas ink to settle | `bun bench/appShots.ts --base http://localhost:1422 --out shots/ [--shot <name>]` |
 | `bench/layoutquality.ts` | Graph layout quality over a real vault through the production cold path; read-only, so use a copy | `bun bench/layoutquality.ts --vault <path> [--label <name>] [--out <file>]` |
 | `bench/bench.ts` | Backend hot paths (`listTree`, search, task evaluation) over a synthetic vault, with worst event-loop stall | `bun bench/bench.ts --vault-size 2000 --label current` |
-| `bench/paneLoad.ts` | Idle cost of a PDF pane beside the daemon page against a running core and Vite: requests per minute, main-thread busy time, core CPU, PDF first paint and bytes. It prints one JSON object | `bun bench/paneLoad.ts --base <vite url> --api <core url> --pdf <vault path> [--seconds 60]` (`--base`, `--api`, `--pdf` required) |
+| `bench/paneLoad.ts` | Idle cost of a PDF pane beside the crons page against a running core and Vite: requests per minute, main-thread busy time, core CPU, PDF first paint and bytes. It prints one JSON object | `bun bench/paneLoad.ts --base <vite url> --api <core url> --pdf <vault path> [--seconds 60]` (`--base`, `--api`, `--pdf` required) |
 | `bench/manyPanes.ts` | What a tab of many panes costs against a running core and Vite: switching into and out of it, idle main-thread time, main-thread time per typed character in one note and per divider-drag move, heap and DOM size. `--layout` picks notes, chats, previews or a mix of all three; `--css` injects rules to A/B a layout change without an edit. It prints one JSON object | `bun bench/manyPanes.ts --base <vite url> --api <core url> [--layout mix\|notes\|chats\|previews] [--panes 8] [--seconds 15] [--css '<rules>'] [--profile <dir>]` (`--base`, `--api` required) |
 | `bench/studyPanes.ts` | A study setup in one tab, three panes in a row: a dense PDF, a long math note and a math-heavy chat (answered in the page, no backend). `seed` writes a vault with a made-up dense two-page PDF and the note. Each phase (load, idle, PDF scroll and zoom, note and chat scroll, typing) prints one JSON line: frame p50, p95 and max, long tasks, main-thread busy time | `bun bench/studyPanes.ts seed <vault dir> [--pdf <file>]`, then `bun bench/studyPanes.ts --base <vite url> --api <core url> [--pdf <vault path>] [--only <phases>] [--trace] [--profile <dir>] [--css '<rules>']` (`--base`, `--api` required) |
 | `bench/webkitPanes.ts` | The same three-pane study setup in WebKit, the engine of the Mac app's web view, where scroll costs differ from Chrome: a small native window kept off screen and never brought forward loads the running Vite, then scrolls the PDF, the note and the chat. Each phase prints one JSON line: frames, frame p50, p95 and max, and frames over 33 ms. `--js` runs a script in the page before the phases, and whatever its `window.__probe(t0, t1)` returns joins each phase's line | `bun bench/webkitPanes.ts --base <vite url> --api <core url> [--pdf <vault path>] [--only idle,pdf-scroll,note-scroll,chat-scroll] [--runs <n>] [--css '<rules>'] [--js <file>]` (`--base`, `--api` required; macOS with Xcode's `swiftc`) |
@@ -347,7 +348,7 @@ These tools measure rather than judge. Each takes its own flags; read the header
 Each tool launches its own browser instead of driving your tab because `GraphView` pauses its animation loop when `document.visibilityState` is `hidden`, and an automation tab that is not in the foreground reports exactly that, so the canvas samples as blank.
 The launcher passes the three `--disable-*background*` flags and calls `Emulation.setFocusEmulationEnabled` on every concurrent target, which keeps `requestAnimationFrame` running on all of them.
 
-**Pool size is derived.** `bench/poolSize.ts` returns the smaller of a CPU budget (cores minus one) and a memory budget (half of free memory at about 120 MB per target), clamped to at least 2 and at most a ceiling the caller passes: 8 for `invariants`, `playCheck` and `cssBaseline`, 12 for `storyAudit`.
+**Pool size is derived.** `bench/poolSize.ts` returns the smaller of a CPU budget (cores minus one) and a memory budget (half of free memory at about 120 MB per target), clamped to at least 2 and at most a ceiling the caller passes: 8 for `invariants`, `playCheck` and `cssBaseline`, 12 for `storyAudit`. `playCheck` and `invariants` replace a tab after 40 stories and close the old one first, so a sweep never holds more tabs than its pool size.
 `--concurrency` overrides it.
 The ceiling stays low because a CPU-starved story mounts late, and a late mount produces a mid-mount capture.
 

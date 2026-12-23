@@ -1,36 +1,27 @@
 // app/src/daemon/DaemonProcesses.tsx
-// Presentational services panel — the "services" facet's panel (UI label "services"; the type
-// underneath is still DaemonProcess/`processes/`). Same shape as DaemonCrons.tsx minus a
-// schedule column and `[ run ]` (a background service has neither a cron expression nor a
-// discrete "run it now" action), so its hover action is `[ off ]`/`[ on ]` alone — see
-// DaemonProcesses.module.css's `.list` for the narrower 4-column grid. `running` on DaemonProcess is always false (core exposes no per-process
+// The services list (UI label "services"; the type underneath is DaemonProcess/`processes/`): every
+// service, attention first. Same shape as DaemonCrons.tsx minus a schedule column and `[ run ]` (a
+// background service has neither a cron expression nor a discrete "run it now" action), so its
+// hover action is `[ off ]`/`[ on ]` alone; see DaemonProcesses.module.css's `.list` for the
+// narrower 4-column grid. `running` on DaemonProcess is always false (core exposes no per-process
 // liveness file it can trust), so "live" here means enabled AND the daemon process itself is up
-// (`daemonRunning`) — the same rule this file's own `toneFor` has always applied.
+// (`daemonRunning`), the rule `toneFor` applies.
 import { createMemo, For, Show } from 'solid-js'
 import type { DaemonProcess } from '../../../core/src/daemonGraph'
 import type { MenuItem } from '../ui/ContextMenu'
 import TextButton from '../ui/TextButton'
-import Text from '../ui/Text'
-import DaemonSection from './DaemonSection'
 import DaemonRow, { type DaemonRowTone } from './DaemonRow'
-import DaemonMoreLine from './DaemonMoreLine'
 import { processNeedsAttention, attentionFirst } from './daemonAttention'
-import type { RowLimit } from './daemonRowBudget'
 import { createRowDelete } from './createRowDelete'
+import DaemonEmptyLine from './DaemonEmptyLine'
 import styles from './DaemonProcesses.module.css'
 
 export type DaemonProcessesProps = {
-    /** 'box' (default): the capped list inside its DaemonSection box. 'full': every row, no box
-     *  of its own — the opened section's DaemonTakeover supplies the heading. */
-    variant?: 'box' | 'full'
-    /** Opens this section full screen — the box heading, its open button and its more-line call it. */
-    onOpenSection?: () => void
     processes: DaemonProcess[]
     daemonRunning: boolean
     onOpen: (file: string) => void
     onToggle: (name: string, enabled: boolean) => void
     onDelete: (name: string) => Promise<void>
-    limit?: RowLimit
     class?: string
 }
 
@@ -45,19 +36,9 @@ function statusFor(process: DaemonProcess): string {
 
 function DaemonProcesses(props: DaemonProcessesProps) {
     const row = createRowDelete(name => props.onDelete(name))
-    const full = () => props.variant === 'full'
     const sorted = createMemo(() =>
         attentionFirst(props.processes, p => processNeedsAttention(p, props.daemonRunning)),
     )
-    const limited = createMemo(
-        () => !full() && props.limit !== undefined && sorted().length > props.limit,
-    )
-    const shown = createMemo(() =>
-        full() || props.limit === undefined
-            ? sorted()
-            : sorted().slice(0, props.limit),
-    )
-
     function menuItems(process: DaemonProcess): MenuItem[] {
         const toggle: MenuItem = process.enabled
             ? {
@@ -88,12 +69,8 @@ function DaemonProcesses(props: DaemonProcessesProps) {
     }
 
     const listEl = () => (
-        <div
-            class={styles.list}
-            data-variant={props.variant}
-            data-testid={full() ? 'daemon-processes-full' : undefined}
-        >
-            <For each={shown()}>
+        <div class={styles.list} data-testid="daemon-processes">
+            <For each={sorted()}>
                 {process => (
                     <DaemonRow
                         name={process.name}
@@ -116,47 +93,19 @@ function DaemonProcesses(props: DaemonProcessesProps) {
         </div>
     )
     return (
-        <Show
-            when={!full()}
-            fallback={
-                <>
-                    <Show
-                        when={props.processes.length > 0}
-                        fallback={
-                            <Text
-                                tone="muted"
-                                data-testid="daemon-processes-full-empty"
-                            >
-                                no services yet // ask the daemon
-                            </Text>
-                        }
-                    >
-                        {listEl()}
-                    </Show>
-                    {row.menuEl()}
-                </>
-            }
-        >
-            <DaemonSection
-                title="services"
-                count={props.processes.length}
-                empty="no services yet // ask the daemon"
-                isEmpty={props.processes.length === 0}
-                onOpen={props.onOpenSection}
-                class={props.class}
+        <div class={props.class}>
+            <Show
+                when={props.processes.length > 0}
+                fallback={
+                    <DaemonEmptyLine data-testid="daemon-processes-empty">
+                        no services yet // ask the daemon
+                    </DaemonEmptyLine>
+                }
             >
-                <Show when={props.processes.length > 0}>
-                    {listEl()}
-                    <Show when={limited()}>
-                        <DaemonMoreLine
-                            label={`+${sorted().length - (props.limit as number)} more`}
-                            onOpen={props.onOpenSection}
-                        />
-                    </Show>
-                </Show>
-                {row.menuEl()}
-            </DaemonSection>
-        </Show>
+                {listEl()}
+            </Show>
+            {row.menuEl()}
+        </div>
     )
 }
 

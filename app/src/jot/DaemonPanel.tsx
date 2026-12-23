@@ -17,7 +17,9 @@ export type DaemonPanelProps = {
     loading?: boolean
     /** Inbox pages waiting for an answer. */
     toReview: number
-    onOpenDaemon: () => void
+    onNewChat: () => void
+    /** The row while pages wait: `Review 2 pages`. */
+    onOpenInbox: () => void
     onClose: () => void
     /** The box itself, for a window that takes its size. */
     ref?: (el: HTMLDivElement) => void
@@ -28,7 +30,7 @@ const DaemonPanel: Component<DaemonPanelProps> = props => {
     const rowLabel = () =>
         props.toReview > 0
             ? `Review ${props.toReview} ${props.toReview === 1 ? 'page' : 'pages'}`
-            : 'Open daemon'
+            : 'New chat'
 
     return (
         <Popover ref={el => props.ref?.(el)} tone="menu" class={`${styles.panel} ${props.class ?? ''}`}>
@@ -52,7 +54,8 @@ const DaemonPanel: Component<DaemonPanelProps> = props => {
                         class={styles.row}
                         label={rowLabel()}
                         onClick={() => {
-                            props.onOpenDaemon()
+                            if (props.toReview > 0) props.onOpenInbox()
+                            else props.onNewChat()
                             props.onClose()
                         }}
                     />

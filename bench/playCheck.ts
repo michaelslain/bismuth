@@ -93,13 +93,17 @@
 //   bun bench/playCheck.ts                                    # every story
 //   bun bench/playCheck.ts --story editor-editor               # a prefix (matches storyAudit.ts)
 //   bun bench/playCheck.ts --story editor-editor--mixed-typography --base http://localhost:6017
+//   bun bench/playCheck.ts --story chat-,quickask-             # several prefixes
+//   bun bench/playCheck.ts --ids ui-dropcue--active,ui-dropcue--inactive   # exactly these
 //   bun bench/playCheck.ts --json
 import { launchChrome } from './chromeSession'
 import { poolSize, runPool } from './poolSize'
-import { arg, BASE, has, loadStoryIndex } from './args'
+import { arg, argAll, BASE, has, loadStoryIndex, pickStories, refuseBadFlags } from './args'
 
 
-const ONLY = arg('story')
+refuseBadFlags(['story', 'ids', 'base', 'port', 'width', 'height', 'concurrency', 'recycle', 'timeout'], ['json'])
+const ONLY = argAll('story')
+const IDS = argAll('ids')
 const W = Number(arg('width', '1280'))
 const H = Number(arg('height', '900'))
 // A play() function can legitimately await real time (Editor.stories.tsx's Callout story waits
@@ -196,11 +200,11 @@ function classify(
     return 'PASS'
 }
 
-const ids = (await loadStoryIndex(BASE, ONLY)).map(e => e.id as string)
+const ids = pickStories(await loadStoryIndex(BASE), ONLY, IDS).map(e => e.id as string)
 if (!ids.length) throw new Error(`no stories matched (--story ${ONLY})`)
 
 const session = await launchChrome({ label: 'playcheck', width: W, height: H })
-const { newPage } = session
+const { newPage, closePage } = session
 
 type Page = Awaited<ReturnType<typeof newPage>>
 const preparePage = async (): Promise<Page> => {
@@ -244,6 +248,7 @@ await runPool({
     size: CONCURRENCY,
     prepare: preparePage,
     recycleEvery: RECYCLE_EVERY,
+    close: closePage,
     handle: async (p, id) => {
         try {
             results.push(await runOne(p, id))

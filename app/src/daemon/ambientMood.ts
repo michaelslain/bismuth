@@ -2,7 +2,7 @@
 import { settings } from '../settings'
 import { deriveMood, type DaemonMood } from './daemonFaceModel'
 import { anyWorking, dueCount } from './daemonInboxApi'
-import { hasRecentFailure } from './daemonPageModel'
+import { hasRecentFailure } from './daemonState'
 import { daemonSnapshot } from './daemonSnapshotStore'
 
 /** Tracks the snapshot and the inbox. The half-hour a failure counts for is measured at each read,

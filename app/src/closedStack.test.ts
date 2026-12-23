@@ -139,3 +139,11 @@ test('isClosedEntry rejects malformed stored entries', () => {
     expect(isClosedEntry({ kind: 'pane', tabId: 't', leaf: { kind: 'leaf', id: 'l', content: 'a' }, place: { siblingId: 's', dir: 'row', ratio: 0.5, side: 'c' } })).toBe(false)
     expect(isClosedEntry({ kind: 'tab', index: 1, tab: makeTab('a.md') })).toBe(true)
 })
+
+test('a closed pane stored under a page id that has since changed comes back under the new one', () => {
+    const { tab, chat } = noteAndChat()
+    const { after, entry } = closePaneEntry(tab, chat.id)
+    const pane = entry as Extract<ClosedEntry, { kind: 'pane' }>
+    const out = reopenPane([after], { ...pane, leaf: { ...pane.leaf, content: '::daemon' } })
+    expect(leaves(out.tabs[0].root).map(l => l.content)).toEqual(['a.md', '::chat:daemon'])
+})

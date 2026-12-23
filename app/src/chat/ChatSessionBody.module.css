@@ -1,6 +1,6 @@
 /* app/src/chat/ChatSessionBody.module.css — ChatSessionBody.tsx is the ONLY importer.
    ChatSessionBody renders a fragment, so every rule here describes a flex child of the HOST's column
-   (ChatView's tab host, DaemonChat's column). */
+   (ChatView's tab host, QuickAsk's column). */
 
 /* The body before the session is retained (pane variant): holds the transcript's place so the
    composer already sits at the bottom edge. */

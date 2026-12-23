@@ -56,6 +56,8 @@ import { sampleDaemonSnapshot, sampleActivity, sampleRuns, SAMPLE_LEFT, SAMPLE_R
 import { CRON_TEMPLATES, cronFileText, type CronTemplate } from '../../../core/src/cronTemplates'
 import type { DaemonSnapshot } from '../../../core/src/daemonGraph'
 import type { RunView } from '../../../core/src/daemonRuns/types'
+import type { DaemonPage } from '../../../core/src/daemonPages'
+import type { ActivityEvent } from '../../../core/src/daemonActivity'
 import { EXAMPLE_THEMES_FEED } from './_themeFixtures'
 import { SAVED_ERRORS } from '../feedback/_feedbackFixtures'
 import type { FeedbackError, FeedbackPayload } from '../../../core/src/feedbackContract'
@@ -134,9 +136,9 @@ export interface FakeTransportSeed {
     daemonStatus?: unknown
     /** GET /daemon/pages — the inbox. */
     daemonPages?: unknown
-    /** GET /daemon/snapshot — the daemon page's crons + background services + liveness. */
+    /** GET /daemon/snapshot — the daemon's crons + background services + liveness. */
     daemonSnapshot?: unknown
-    /** GET /daemon/logs — the daemon page's activity log. */
+    /** GET /daemon/logs — the log page's activity log. */
     daemonLogs?: unknown
     /** GET /daemon/run — a run's changes by id; the undo/redo routes flip `undoneAt` on them. */
     daemonRuns?: Record<string, RunView>
@@ -269,13 +271,16 @@ function resolveTaskFilePath(ref: string, paths: Iterable<string>): string {
     return `${withoutExt}.md`
 }
 
-/** Puts the daemon page's live state (crons, runs) back to its seed, optionally posing a different
- *  snapshot. A story that changes it calls this first, so it starts the same however many stories
- *  ran before it in one session. */
-export function resetFakeDaemon(snapshot?: unknown): void {
-    lastDaemonReset(snapshot)
+/** What a story can pose besides the snapshot: the inbox's pages and the activity log. */
+export type FakeDaemonPose = { pages?: DaemonPage[]; logs?: ActivityEvent[] }
+
+/** Puts the daemon pages' live state (crons, services, inbox, log, runs) back to its seed,
+ *  optionally posing a different snapshot, inbox or log. A story that changes it calls this first,
+ *  so it starts the same however many stories ran before it in one session. */
+export function resetFakeDaemon(snapshot?: unknown, pose?: FakeDaemonPose): void {
+    lastDaemonReset(snapshot, pose)
 }
-let lastDaemonReset: (snapshot?: unknown) => void = () => {}
+let lastDaemonReset: (snapshot?: unknown, pose?: FakeDaemonPose) => void = () => {}
 
 function splitPath(pathAndQuery: string): {
     pathname: string
@@ -391,8 +396,9 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         visibility: resolveVisibility(s.ownVisibility, chatDefault),
     })
     const files = new Map<string, string>(Object.entries(seed.files ?? {}))
-    // The daemon page's live state: adding a template appends a cron, deleting one removes it, and
-    // a put back flips its run, so a story's buttons really change what the page shows.
+    // The daemon pages' live state: adding a template appends a cron, run/off/delete change the
+    // cron or service, archive and log delete remove their row, and a put back flips its run, so a
+    // story's buttons really change what the page shows.
     let snapState: DaemonSnapshot | undefined
     const liveSnapshot = (): DaemonSnapshot =>
         (snapState ??= structuredClone(
@@ -415,8 +421,20 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
     }
     const seedRuns = () => new Map<string, RunView>(Object.entries(structuredClone(seed.daemonRuns ?? sampleRuns())))
     let runs = seedRuns()
-    lastDaemonReset = (snapshot?: unknown) => {
+    let pagesState: DaemonPage[] | undefined
+    const livePages = (): DaemonPage[] =>
+        (pagesState ??= structuredClone(
+            (seed.daemonPages ?? []) as DaemonPage[],
+        ))
+    let logState: ActivityEvent[] | undefined
+    const liveLog = (): ActivityEvent[] =>
+        (logState ??= structuredClone(
+            (seed.daemonLogs ?? sampleActivity()) as ActivityEvent[],
+        ))
+    lastDaemonReset = (snapshot, pose) => {
         snapState = snapshot ? structuredClone(snapshot as DaemonSnapshot) : undefined
+        pagesState = pose?.pages ? structuredClone(pose.pages) : undefined
+        logState = pose?.logs ? structuredClone(pose.logs) : undefined
         runs = seedRuns()
     }
     const transcribed = new Set<string>()
@@ -577,6 +595,43 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             files.delete(`.daemon/crons/${gone!.file}.md`)
             return new Response('ok')
         }
+        if (pathname === '/daemon/cron/toggle' || pathname === '/daemon/cron/run') {
+            const { name, enabled } = body as { name: string; enabled?: boolean }
+            const cron = liveSnapshot().crons.find(c => c.name === name)
+            if (!cron) return new Response('no such cron', { status: 404 })
+            if (pathname.endsWith('/run')) {
+                cron.running = true
+                cron.startedAt = new Date().toISOString()
+            } else cron.enabled = enabled!
+            return new Response('ok')
+        }
+        if (pathname === '/daemon/process/toggle') {
+            const { name, enabled } = body as { name: string; enabled: boolean }
+            const service = liveSnapshot().processes.find(p => p.name === name)
+            if (!service) return new Response('no such service', { status: 404 })
+            service.enabled = enabled
+            return new Response('ok')
+        }
+        if (pathname === '/daemon/process/delete') {
+            const { name } = body as { name: string }
+            const snap = liveSnapshot()
+            const i = snap.processes.findIndex(p => p.name === name)
+            if (i < 0) return new Response('no such service', { status: 404 })
+            snap.processes.splice(i, 1)
+            return new Response('ok')
+        }
+        if (pathname === '/daemon/pages/archive') {
+            const { path } = body as { path: string }
+            pagesState = livePages().filter(p => p.path !== path)
+            return new Response('ok')
+        }
+        if (pathname === '/daemon/logs/restore') {
+            const { line } = body as { line: string }
+            logState = [...liveLog(), JSON.parse(line) as ActivityEvent].sort(
+                (a, b) => b.ts.localeCompare(a.ts),
+            )
+            return new Response('ok')
+        }
         if (pathname === '/rows') {
             const { spec } = body as { spec: SourceSpec }
             return new Response(JSON.stringify(resolveRows(spec)), {
@@ -718,7 +773,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             if (pathname === '/mods')
                 return modRows.map(m => ({ ...m })).sort((a, b) => a.id.localeCompare(b.id)) as unknown as T
             if (pathname === '/daemon/pages')
-                return (seed.daemonPages ?? []) as unknown as T
+                return structuredClone(livePages()) as unknown as T
             if (pathname === '/daemon/snapshot')
                 return structuredClone(liveSnapshot()) as unknown as T
             if (pathname === '/daemon/run') {
@@ -728,7 +783,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 return structuredClone(run) as unknown as T
             }
             if (pathname === '/daemon/logs')
-                return (seed.daemonLogs ?? sampleActivity()) as unknown as T
+                return structuredClone(liveLog()) as unknown as T
             if (pathname === '/themes') return EXAMPLE_THEMES_FEED as unknown as T
             if (pathname === '/graph') {
                 return (seed.graph ?? { nodes: [], edges: [] }) as unknown as T
@@ -832,6 +887,21 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                     m.state = 'on'
                 } else m.state = 'off'
                 return { ...m } as unknown as T
+            }
+            if (pathname === '/daemon/logs/delete') {
+                const want = body as ActivityEvent
+                const log = liveLog()
+                const i = log.findIndex(
+                    e =>
+                        e.ts === want.ts &&
+                        e.kind === want.kind &&
+                        e.name === want.name &&
+                        e.event === want.event &&
+                        e.outcome === want.outcome,
+                )
+                if (i < 0) throw new Error('no such log entry')
+                const [gone] = log.splice(i, 1)
+                return { line: JSON.stringify(gone) } as unknown as T
             }
             if (pathname === '/daemon/run/undo' || pathname === '/daemon/run/redo') {
                 const { id } = body as { id: string }

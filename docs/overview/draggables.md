@@ -4,28 +4,28 @@ A draggable is anything you can pick up and drop on Bismuth: a file, an image, a
 
 ## What each drop does
 
-The matrix lists every draggable against the three surfaces that accept all of them: a note, a chat tab and the daemon page.
+The matrix lists every draggable against the two surfaces that accept all of them: a note and a chat tab.
 
-| Draggable | Note (editor) | Chat tab | Daemon page |
-|---|---|---|---|
-| OS file: image (png, jpg, gif, webp) | copied into attachments + `![[embed]]` (or referenced, per `attachments.onDrop`) | attached to the message | attached to the message |
-| OS file: HEIC or HEIF | copied + embedded | converted to JPEG, attached | converted to JPEG, attached |
-| OS file: anything else (pdf, txt, zip) or a folder | copied + embedded as a link | its absolute path in the draft | its absolute path in the draft |
-| OS file dropped on a table cell | embedded into that cell | not applicable | not applicable |
-| Browser image | downloaded (or pasteboard bytes) + embedded | pasteboard bytes attached; a remote-only image hands over its URL | same as chat tab |
-| Link (URL) | inserted as a link | URL appended to the draft | URL appended to the draft |
-| Text from another app | inserted at the drop point | appended to the draft | appended to the draft |
-| Text selected in a note | moved within the note | appended to the draft | appended to the draft |
-| Sidebar note (`.md`) | `[[wikilink]]` at the drop point | `[[mention]]` + chat reference | `[[mention]]` + chat reference |
-| Sidebar image or PDF | `![[embed]]` at the drop point | `[[mention]]` + chat reference | `[[mention]]` + chat reference |
-| Sidebar other file or folder | opens beside the note (split) | `[[mention]]` + chat reference | `[[mention]]` + chat reference |
-| Tab or pane | links or splits (see below) | `[[mention]]` in the middle when it shows a vault file; the outer band, or a tab with no file, splits | same as chat tab |
+| Draggable | Note (editor) | Chat tab |
+|---|---|---|
+| OS file: image (png, jpg, gif, webp) | copied into attachments + `![[embed]]` (or referenced, per `attachments.onDrop`) | attached to the message |
+| OS file: HEIC or HEIF | copied + embedded | converted to JPEG, attached |
+| OS file: anything else (pdf, txt, zip) or a folder | copied + embedded as a link | its absolute path in the draft |
+| OS file dropped on a table cell | embedded into that cell | not applicable |
+| Browser image | downloaded (or pasteboard bytes) + embedded | pasteboard bytes attached; a remote-only image hands over its URL |
+| Link (URL) | inserted as a link | URL appended to the draft |
+| Text from another app | inserted at the drop point | appended to the draft |
+| Text selected in a note | moved within the note | appended to the draft |
+| Sidebar note (`.md`) | `[[wikilink]]` at the drop point | `[[mention]]` + chat reference |
+| Sidebar image or PDF | `![[embed]]` at the drop point | `[[mention]]` + chat reference |
+| Sidebar other file or folder | opens beside the note (split) | `[[mention]]` + chat reference |
+| Tab or pane | links or splits (see below) | `[[mention]]` in the middle when it shows a vault file; the outer band, or a tab with no file, splits |
 
 The `attachments.onDrop` setting (`copy` by default, or `reference`) chooses whether a file from outside the vault is copied into the attachment folder or referenced in place; holding Option while dropping always references. See [settings reference](../settings/reference.md).
 
 ### Pasting a file into a chat
 
-A file copied in Finder and pasted into a chat tab, the daemon page or the quick ask popover behaves like dropping it: an image is attached, anything else puts its absolute path in the draft, and the file stays where it is. Only bytes with no file behind them (clipboard data that is not an image the chat accepts, or a file pasted in the browser build) are written to `~/.bismuth/tmp` so the agent has a path to read; entries there are deleted a day after they are written.
+A file copied in Finder and pasted into a chat tab or the quick ask popover behaves like dropping it: an image is attached, anything else puts its absolute path in the draft, and the file stays where it is. Only bytes with no file behind them (clipboard data that is not an image the chat accepts, or a file pasted in the browser build) are written to `~/.bismuth/tmp` so the agent has a path to read; entries there are deleted a day after they are written.
 
 ### Dropping a tab or pane on a note
 
@@ -33,7 +33,7 @@ A tab or pane that shows a note, image or PDF does the same thing as the sidebar
 
 ### Dropping on a chat pane
 
-A chat pane takes a drop the way a note pane does. Dropping a sidebar row, a tab or a pane that carries a file in the middle of the chat pane (everything except the outer 10% band) puts a `[[mention]]` in the chat's message and adds the file to the chat's context. Dropping on the outer band splits the chat pane and opens the dropped item beside it. A folder never opens in a pane, so it mentions from anywhere on the chat, and a tab with no file behind it (a terminal, another chat) always splits. The daemon page's chat behaves the same.
+A chat pane takes a drop the way a note pane does. Dropping a sidebar row, a tab or a pane that carries a file in the middle of the chat pane (everything except the outer 10% band) puts a `[[mention]]` in the chat's message and adds the file to the chat's context. Dropping on the outer band splits the chat pane and opens the dropped item beside it. A folder never opens in a pane, so it mentions from anywhere on the chat, and a tab with no file behind it (a terminal, another chat) always splits.
 
 ### The two origins behave the same
 
@@ -42,9 +42,8 @@ Where a drag starts does not change what it does. Dragging out of Finder while F
 ## Per surface
 
 - **Notes** accept every row of the matrix, including a drop on a table cell.
-- **A chat tab** and **the daemon page** share one drop target. The daemon page accepts a drop on the whole page, not only the composer.
+- **A chat tab** accepts a drop on the whole pane, not only the composer.
 - **The quick ask popover** (`Mod+K`, see [quick ask](../chat/overview.md#how-do-i-ask-a-quick-question)) accepts everything a chat tab does. It floats over a note, and a drop on the popover goes to its chat, never to the note underneath.
-- **The daemon page** has no chat session until a person arms it, and a drop arms it: a drop is a real user gesture that app control cannot forge. The dropped item waits until the session exists. A disabled daemon (`daemon.enabled: false`) accepts no drops. See [daemon setup](../daemon/setup.md).
 - **Terminal tabs** accept an OS or browser file drop: the file is uploaded into the attachment folder and its shell-quoted absolute path is typed at the prompt.
 - **The tab rail** reorders tabs. While a tab is dragged over the rail, the other tabs slide apart to open a slot, drawn as a typed box, where it lands, and the drop puts it there; a dragged tab stays on its own side of the pinned tabs. A pane dropped on the rail becomes its own tab at that slot, and a sidebar note opens as a tab there.
 - **The sidebar's file tree** copies a file from outside into the folder it is dropped on. An Anki deck (`.apkg`, `.colpkg`) opens the [import dialog](../guides/importing-anki.md#import-the-deck-in-the-app) for that folder instead (for `Anki` when it is dropped outside any folder), one deck at a time.
@@ -70,12 +69,11 @@ One predicate, `editorReferencePath` in `noteRef.ts`, decides both the drop cue 
 | Surface | Entry points |
 |---|---|
 | Note | `handleNativeDrop` and the CodeMirror DOM drop handler in `Editor.tsx`, the table widget's cell drop, and `referenceOnPane` in `App.tsx` for sidebar rows |
-| Chat tab, daemon page | `chat/createChatDropTarget.ts` normalises every outside draggable to a `ChatDropAction` (`chat/chatDrop.ts`) and calls `deliverChatDrop` in `chatSessions.ts`; in-app draggables reach it from `referenceOnPane`, keyed by `chatIdForContent` (a chat tab's id, or `DAEMON_CHAT_ID` for `::daemon`) |
+| Chat tab | `chat/createChatDropTarget.ts` normalises every outside draggable to a `ChatDropAction` (`chat/chatDrop.ts`) and calls `deliverChatDrop` in `chatSessions.ts`; in-app draggables reach it from `referenceOnPane`, keyed by `chatIdForContent` (a chat tab's id) |
 | Quick ask popover | the same `createChatDropTarget`, registered with `capture: true` so its native listener claims first; in-app draggables resolve to a `{ kind: 'chat' }` target off the panel's `data-chat-drop` attribute in `viewDrag.ts`, and `App.tsx` delivers a `mention` |
-| Daemon arming | `daemon/daemonChatArming.ts` |
 | Terminal | upload helpers in `Terminal.tsx` |
 | Bases card | `bases/cardImageDrop.ts` |
 
 The drag-over cue on every chat surface is `ui/DropCue`. It eases in when a drag arrives and fades out when it leaves; a drag that comes back mid-fade brings it straight back. A dropped image eases into the message box: the attachment row slides open (`ui/Collapsible`) and the picture fades up into its slot. Motion follows `--motion-scale` and the system reduced-motion setting, which turn it off.
 
-Source: `app/src/nativeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dropIntake.ts`, `app/src/dnd/viewDrag.ts`, `app/src/dnd/noteRef.ts`, `app/src/dnd/geometry.ts`, `app/src/shell/railDragPreview.ts`, `app/src/chat/createChatDropTarget.ts`, `app/src/chat/chatDrop.ts`, `app/src/quickAsk/QuickAsk.tsx`, `app/src/daemon/daemonChatArming.ts`, `app/src/chat/ChatComposerBar.tsx`, `app/src/ui/DropCue.tsx`, `app/src/nativeClipboard.ts`, `app/src/fileIntake.ts`, `core/src/tmpFiles.ts`, `app/src-tauri/src/lib.rs`
+Source: `app/src/nativeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dropIntake.ts`, `app/src/dnd/viewDrag.ts`, `app/src/dnd/noteRef.ts`, `app/src/dnd/geometry.ts`, `app/src/shell/railDragPreview.ts`, `app/src/chat/createChatDropTarget.ts`, `app/src/chat/chatDrop.ts`, `app/src/quickAsk/QuickAsk.tsx`, `app/src/chat/ChatComposerBar.tsx`, `app/src/ui/DropCue.tsx`, `app/src/nativeClipboard.ts`, `app/src/fileIntake.ts`, `core/src/tmpFiles.ts`, `app/src-tauri/src/lib.rs`

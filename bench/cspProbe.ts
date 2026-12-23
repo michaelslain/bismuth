@@ -324,7 +324,7 @@ async function main(): Promise<void> {
         { name: 'image', open: 'pic.png', mounted: 'img' },
         { name: 'graph', open: '::graph', mounted: 'canvas', settleMs: 4000 },
         { name: 'export', open: '::export:other.md', mounted: '[class*=export-pdf] canvas, [class*=export-frame], [data-export-sheet]', settleMs: 6000 },
-        { name: 'daemon', open: '::daemon', mounted: '#root *' },
+        { name: 'crons', open: '::crons', mounted: '#root *' },
         {
             name: 'mod page',
             open: '::mod:word-count:today',

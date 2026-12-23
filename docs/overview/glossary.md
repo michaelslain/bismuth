@@ -100,7 +100,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | flashcard | A card written as markdown in a note tagged `flashcards`, or a row of a base drawn with the flashcards layout, scheduled with FSRS. | [Flashcards](../flashcards/srs.md) |
 | frontmatter | The YAML block between two `---` lines at the top of a note; its keys are the note's properties. | [Frontmatter](../vault/frontmatter.md) |
 | image | A raster or vector image file (png, jpg, svg, heic and the other image formats) that opens in the preview. A PDF is not an image. | [Vault structure](../vault/structure.md) |
-| inbox page | A `type: daemon-page` note the daemon writes under `<vault>/.daemon/pages/` to ask you to approve or dismiss something; it is a note, shown inside the daemon page. | [Daemon pages](../daemon/pages.md) |
+| inbox page | A `type: daemon-page` note the daemon writes under `<vault>/.daemon/pages/` to ask you to approve or dismiss something; it is a note, listed in the daemon's inbox. | [Daemon pages](../daemon/pages.md) |
 | kind | Whether a base is a view (rows from a source) or a collection (rows stored in the file). | [Bases overview](../bases/overview.md) |
 | layout | How a base draws its rows, set by the base's `view:` key: a row layout or a chart. | [Bases overview](../bases/overview.md) |
 | MCP server | The stdio Model Context Protocol server that gives a coding agent the docs and the `bismuth` CLI as tools. | [MCP overview](../mcp/overview.md) |
@@ -111,7 +111,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | note | A markdown (`.md`) file in the vault. | [Vault structure](../vault/structure.md) |
 | opencode agent | A primary agent opencode runs a conversation under: `build`, `plan` or one of your own; the chat shows it as a word in its controls row and `Shift+Tab` cycles it. Not the same as a backend. | [Chat overview](../chat/overview.md) |
 | owner token | A random per-launch secret sent as `X-Bismuth-Token` (or as a `sig` signature on a request a browser makes without headers) that every request to core must carry, and that marks a request as the vault's own app or CLI, exempt from visibility filtering. | [Visibility](../vault/visibility.md) |
-| page | What a pane shows when no file sits behind it: the graph, a terminal, a chat, the daemon page, templates, mods, export, feedback or a mod's own page. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
+| page | What a pane shows when no file sits behind it: the graph, a terminal, a chat, the daemon's inbox, crons, services and log, templates, mods, export, feedback or a mod's own page. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
 | pane | One region of a tab's split layout; it shows one file or one page under its toolbar. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
 | PDF | A `.pdf` file; it opens in the preview with pages, highlights, bookmarks, an outline and dark mode. | [Drawing](../drawing/overview.md) |
 | preview | The read-only surface that opens an image, a PDF, a code file or an unsupported file; images and PDFs can be inked there. | [Drawing](../drawing/overview.md) |
@@ -148,7 +148,7 @@ Code keeps its own identifiers; the table maps each term to the name it has in s
 |---|---|
 | layout | the `view:` key; `ViewType` and `VIEW_TYPE_VALUES` (`core/src/bases/types.ts`); `BASE_VIEW_KINDS` (`app/src/baseViews.ts`) |
 | view, collection | a base with a `source`, or none and stored rows (`core/src/bases/source.ts`) |
-| page | a sentinel content id such as `::graph`, `::term:`, `::chat:`, `::daemon`, `::templates`, `::mods`, `::mod:`, `::export:`, `::feedback` (`app/src/tabIds.ts`) |
+| page | a sentinel content id such as `::graph`, `::term:`, `::chat:`, `::inbox`, `::crons`, `::services`, `::daemon-log`, `::templates`, `::mods`, `::mod:`, `::export:`, `::feedback` (`app/src/tabIds.ts`) |
 | toolbar of a pane | `ViewBar` (`app/src/ui/ViewBar.tsx`), or `PaneHeader` when the view draws none; a view returns `ViewBarSlots` |
 | toolbar of the sidebar, mini graph, tab rail | `IconBar` with its `band` look; every toolbar renders through `ui/Band` |
 | sidebar, tab rail | `Sidebar`, `TabRail` in `app/src/shell/`; settings `layout.sidebarSide`, `layout.tabRailSide` |

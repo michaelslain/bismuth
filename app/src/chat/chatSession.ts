@@ -72,7 +72,6 @@ import { buildEditorContextText } from './chatEditorContext'
 import { previewPane, previewPanesFor } from '../preview/previewPanes'
 import { chatPersonaName } from '../daemon/daemonIdentityLogic'
 import { chatTitle, publishChatTitle } from './chatTitles'
-import { chatName, setChatName } from './chatNames'
 import {
     rememberChatSession,
     restoreChatTitles,
@@ -81,15 +80,14 @@ import {
     forgetChatSession,
     forgetChatTitles,
 } from './chatSessionStore'
-import { chatOrigin, publishChatOrigin } from './chatOrigin'
+import { publishChatOrigin } from './chatOrigin'
 import {
     publishChatBusy,
     publishChatComposing,
     publishChatSpeaking,
     clearChatActivity,
 } from './chatActivity'
-import { chatColor, setChatColor, resolveChatColorArg } from './chatColors'
-import { moveConversationPrefs } from './chatHandoff'
+import { setChatColor, resolveChatColorArg } from './chatColors'
 import {
     leadingSlashCommand,
     slashImageRefusal,
@@ -221,15 +219,8 @@ export type ChatHistoryState = {
 }
 
 export type ChatSession = {
-    /** The chat id this session is retained under — the tab's id. Changes only on `moveTo`. */
+    /** The chat id this session is retained under — the tab's id. */
     readonly chatId: string
-    /** The backend chat id the socket is bound to (seeded from `chatId`; New and a provider switch
-     *  swap it). A hand-off keeps it, so the server's session — and a turn in flight — carry on. */
-    backendChatId: Accessor<string>
-    /** Re-key this live session to chat id `to` (the daemon page's hand-off, chatHandoff.ts): the
-     *  socket, a streaming turn, queued turns, transcript and draft stay as they are; the per-chat
-     *  state keyed by the old id (title, origin, colour, activity, stored prefs) moves to `to`. */
-    moveTo: (to: string) => void
     readonly transcript: readonly TurnItem[]
     draft: Accessor<string>
     setDraft: (value: string) => void
@@ -429,11 +420,8 @@ const SETUP_CODES: readonly string[] = [
  * the socket (stories) must be installed BEFORE this runs.
  */
 export function createChatSession(
-    initialChatId: string,
-    opts: { backendChatId?: string } = {},
+    chatId: string,
 ): ChatSession {
-    // `let`: every closure below reads the CURRENT id, so `moveTo` re-keys them all at once.
-    let chatId = initialChatId
     const storage = browserStorage()
     const [transcript, setTranscript] = createStore<TurnItem[]>([])
     const [draft, setDraft] = createSignal('')
@@ -518,7 +506,7 @@ export function createChatSession(
     // The backend chat id the WS is bound to. Seeded from the tab's id but swapped by New / provider
     // switch, so a reconnect resumes the right backend session without touching the tab.
     const [activeChatId, setActiveChatId] = createSignal(
-        opts.backendChatId ?? chatId,
+        chatId,
     )
 
     // Busy/composing signals for any surface animating on this chat's liveness (the daemon face).
@@ -550,7 +538,7 @@ export function createChatSession(
     // ── onFocusRequest: fires whenever an action should return focus to the composer ─────────────
     // (New chat, provider switch, a history resume, Stop restoring queued text, a quote reply, and a
     // drop/mention insertion) — chat/createComposerFocus.ts owns the ref and does the actual
-    // focus() + scrollIntoView(), subscribed by whichever view (ChatView/DaemonChat) is mounted.
+    // focus() + scrollIntoView(), subscribed by whichever view (ChatSessionBody) is mounted.
     const focusListeners = new Set<() => void>()
     const emitFocusRequest = () => {
         for (const listener of [...focusListeners]) listener()
@@ -2068,38 +2056,6 @@ export function createChatSession(
     }
     if (getOwner()) onCleanup(dispose)
 
-    const moveTo = (to: string) => {
-        const from = chatId
-        if (to === from) return
-        const title = chatTitle(from)
-        const origin = chatOrigin(from)
-        const color = chatColor(from)
-        const name = chatName(from)
-        clearChatActivity(from)
-        publishChatTitle(from, '')
-        publishChatOrigin(from, null)
-        if (color) setChatColor(from, null)
-        if (name) setChatName(from, '')
-        clearChatReferences(from)
-        moveConversationPrefs(
-            from,
-            to,
-            provider(),
-            isPrivate() || !hasTurn ? null : lastSessionId,
-            storage,
-        )
-        chatId = to
-        setProviderChoice(provider())
-        if (title) publishChatTitle(to, title)
-        if (origin) publishChatOrigin(to, origin)
-        if (color) setChatColor(to, color)
-        if (name) setChatName(to, name)
-        rememberSession() // under `to`, with the title
-        publishChatBusy(to, streaming())
-        publishChatComposing(to, draft().trim().length > 0)
-        publishChatSpeaking(to, isSpeaking(transcript, streaming()))
-    }
-
     // Resume the conversation this chat id last remembered (a reopened tab comes back on the SAME
     // conversation); a brand-new chat takes the plain eager open.
     const start = () => {
@@ -2107,7 +2063,7 @@ export function createChatSession(
         const resumeId = recallChatSession(chatId)
         if (resumeId) void resumeSession(resumeId)
         else {
-            publishChatTitle(chatId, '') // a fresh conversation on a reused id (the daemon page's chat)
+            publishChatTitle(chatId, '') // a fresh conversation on a reused id
             connect()
         }
     }
@@ -2129,11 +2085,7 @@ export function createChatSession(
     )
 
     return {
-        get chatId() {
-            return chatId
-        },
-        backendChatId: activeChatId,
-        moveTo,
+        chatId,
         transcript,
         draft,
         setDraft,

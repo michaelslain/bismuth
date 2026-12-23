@@ -1,7 +1,7 @@
 // Visual + behavioral spec for <ChatComposerBar> — the outlined message box the chat tab AND the
-// daemon page share (see the component's own header comment). Stories build a fresh
+// quick-ask popover share (see the component's own header comment). Stories build a fresh
 // `makeStubChatSession()` inside `render()` so the play() functions can drive real signals (typing,
-// streaming, attachments) without a socket. `session={undefined}` proves the daemon's pre-arm
+// streaming, attachments) without a socket. `session={undefined}` proves the pre-session
 // composer: identical box, a local draft, disabled send.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
@@ -474,9 +474,9 @@ export const Streaming: Story = {
     },
 }
 
-/** No session yet (the daemon's pre-arm composer): typing goes to a LOCAL draft, and the moment a
+/** No session yet (the frame before App retains one): typing goes to a LOCAL draft, and the moment a
  *  session arrives that draft is handed to `session.setDraft` — proven by mutating a signal the
- *  render holds, mirroring how the daemon page's App effect retains a session mid-render. */
+ *  render holds, mirroring how App's effect retains a session mid-render. */
 export const NoSession: Story = {
     render: () => {
         const [session, setSession] = createSignal<ChatSession | undefined>(

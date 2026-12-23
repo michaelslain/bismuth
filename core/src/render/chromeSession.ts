@@ -90,6 +90,8 @@ export type ChromeSession = {
      *  events to another — the reason cssBaseline's network-quiescence gate cannot simply be reused
      *  across pages without being made per-session first. */
     newPage: () => Promise<Cdp>
+    /** Close a page `newPage` opened, which ends its renderer. A page that is already gone is fine. */
+    closePage: (page: Cdp) => Promise<void>
     ws: WebSocket
     port: number
     profile: string
@@ -298,6 +300,7 @@ export async function launchChrome(
     await page('Page.enable')
     await page('Runtime.enable')
 
+    const targets = new WeakMap<Cdp, string>()
     const newPage = async (): Promise<Cdp> => {
         const t = await browser('Target.createTarget', { url: 'about:blank' })
         const a = await browser('Target.attachToTarget', {
@@ -305,6 +308,7 @@ export async function launchChrome(
             flatten: true,
         })
         const p = scoped(a.sessionId)
+        targets.set(p, t.targetId)
         await p('Page.enable')
         await p('Runtime.enable')
         // WITHOUT THIS, EVERY PAGE AFTER THE FIRST RENDERS NOTHING. Chrome treats additional targets
@@ -340,5 +344,12 @@ export async function launchChrome(
         return p
     }
 
-    return { browser, page, newPage, ws, port, profile, close }
+    const closePage = async (p: Cdp): Promise<void> => {
+        const targetId = targets.get(p)
+        if (!targetId) return
+        targets.delete(p)
+        await browser('Target.closeTarget', { targetId }).catch(() => {})
+    }
+
+    return { browser, page, newPage, closePage, ws, port, profile, close }
 }

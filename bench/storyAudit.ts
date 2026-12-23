@@ -285,7 +285,7 @@ const session = await launchChrome({
    so every pooled tab needs its own. newPage() also enables focus emulation per target (see
    chromeSession.ts), which stops a backgrounded tab sampling a 0%-inked canvas — the property that
    makes pooling safe for a SCREENSHOT tool specifically. */
-const { newPage } = session
+const { newPage, closePage } = session
 const preparePage = async () => {
     const p = await newPage()
     await p('Emulation.setDeviceMetricsOverride', {
@@ -454,6 +454,7 @@ await runPool({
         pool.push(p)
         return p
     },
+    close: closePage,
     handle: async (p, id) => {
         report.push(await runOne(p, entryById.get(id)))
     },

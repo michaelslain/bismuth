@@ -1,6 +1,6 @@
 // app/src/chat/createChatDropTarget.ts
-// Drag-and-drop intake for a chat surface — the chat tab (ChatView.tsx) and the daemon page's
-// inline chat (DaemonPageHost.tsx). Every draggable from OUTSIDE the app lands here; in-app
+// Drag-and-drop intake for a chat surface — the chat tab (ChatView.tsx) and the quick-ask
+// popover (QuickAsk.tsx). Every draggable from OUTSIDE the app lands here; in-app
 // draggables (sidebar rows, tabs, panes) are pointer drags resolved by App's viewDrag handler, which
 // hands the same chat a `mention` through `deliverChatDrop`. Full matrix: docs/overview/draggables.md.
 //
@@ -14,8 +14,7 @@
 //    image, link, text, a Photos file promise) reads the drag pasteboard via `read_drag_pasteboard`,
 //    exactly as the note editor does.
 //
-// `beforeDrop` runs once a drop is accepted, before it is delivered — the daemon page arms its chat
-// there, and the drop waits in `deliverChatDrop`'s queue until the session exists. `capture` hears the
+// `capture` hears the
 // native event before every bubble-phase listener, so a surface floating OVER another drop target
 // (the Cmd+K popover over a note editor) claims a drop on itself first.
 import { createSignal, onCleanup, onMount, type Accessor } from 'solid-js'
@@ -37,7 +36,7 @@ const ACCEPTED_TYPES = ['Files', 'text/uri-list', 'text/plain', 'text/html']
 export function createChatDropTarget(
     chatId: Accessor<string>,
     host: Accessor<HTMLElement | undefined>,
-    opts: { beforeDrop?: () => void; capture?: boolean } = {},
+    opts: { capture?: boolean } = {},
 ): {
     dragActive: Accessor<boolean>
     onDragOver: (e: DragEvent) => void
@@ -51,7 +50,6 @@ export function createChatDropTarget(
             pushFailureToast("Couldn't read that drop")
             return
         }
-        opts.beforeDrop?.()
         for (const a of actions) deliverChatDrop(chatId(), a)
     }
 

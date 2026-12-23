@@ -1,5 +1,5 @@
 // The on/off switch of a SEEDED cron (one the daemon writes into every vault, today only `dream`)
-// is that cron file's own `enabled:` frontmatter line, the same switch the daemon page's cron menu
+// is that cron file's own `enabled:` frontmatter line, the same switch the crons page's row menu
 // and `bismuth daemon cron enable` flip. Three things make that work for a file the daemon writes
 // and upgrades itself:
 //

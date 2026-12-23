@@ -59,7 +59,7 @@ export const DOUBLE_BLINK_GAP_MS = 160
 /** How long a click-wink (`0-`) holds. */
 export const WINK_MS = 300
 
-/** First match wins — see the priority list in the daemon page plan. */
+/** First match wins. */
 export function deriveMood(i: MoodInput): DaemonMood {
     if (!i.enabled || !i.running) return 'asleep'
     if (i.chatBusy) return i.chatSpeaking ? 'talking' : 'thinking'
@@ -200,22 +200,6 @@ const LABEL: Record<DaemonMood, string> = {
 
 export function moodLabel(mood: DaemonMood): string {
     return LABEL[mood]
-}
-
-const WORD: Record<DaemonMood, string> = {
-    asleep: 'asleep',
-    idle: 'resting',
-    busy: 'working',
-    alert: 'needs you',
-    hurt: 'hurt',
-    listening: 'waiting',
-    talking: 'talking',
-    thinking: 'thinking',
-}
-
-/** The faint one-word mood on the hub box's header row (`resting`, `talking`, …). */
-export function moodWord(mood: DaemonMood): string {
-    return WORD[mood]
 }
 
 // ── Mood settle ──────────────────────────────────────────────────────────────────────────────

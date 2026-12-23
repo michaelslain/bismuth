@@ -1,5 +1,5 @@
 /* app/src/chat/ChatComposerBar.module.css — the outlined message box shared by the chat tab and
-   the daemon page. Restyled per the daemon-chat plan's Acceptance: a 1px --border-soft OUTLINE on
+   the quick-ask popover. Restyled per the daemon-chat plan's Acceptance: a 1px --border-soft OUTLINE on
    the page background (no filled surface, no hairline above it) that turns --accent on
    focus-within, drawn by ui/MessageBox. Classes below are adapted from the old (shared) ChatComposer.module.css — this
    file is ChatComposerBar's OWN, colocated module; ChatComposer.tsx/.module.css are never modified
@@ -109,7 +109,7 @@
     overflow-y: auto;
 }
 
-/* Whatever the host renders directly under the box (the daemon page's ChatControls row). */
+/* Whatever the host renders directly under the box (the ChatControls row). */
 .below {
     max-width: var(--chat-column);
     margin: var(--sp-3) auto 0;

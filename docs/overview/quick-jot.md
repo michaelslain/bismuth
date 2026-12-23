@@ -45,7 +45,7 @@ The icon shows the daemon's eyes, and they follow its mood.
 | `[><]` | A scheduled job failed in the last half hour |
 | `[..]` | It is off or not running |
 
-Click the icon to open the panel. Below the jot field, **Review 2 pages** (or **Open daemon** when nothing waits) opens the [daemon page](../daemon/overview.md). On Linux the icon opens a menu with **Jot a thought** and **Open daemon** instead, because a Linux tray reports no clicks.
+Click the icon to open the panel. Below the jot field, **Review 2 pages** opens the [inbox](../daemon/overview.md#the-inbox-crons-services-and-log-pages), and **New chat**, shown when nothing waits, opens a [chat](../chat/overview.md). On Linux the icon opens a menu with **Jot a thought** and **New chat** instead, because a Linux tray reports no clicks.
 
 Set `app.menuBarIcon: false` in `.settings` to remove the icon. The shortcut keeps working without it.
 

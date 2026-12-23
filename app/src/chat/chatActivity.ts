@@ -1,7 +1,7 @@
 // app/src/chatActivity.ts
 // Per-chat busy (streaming a response) + composing (a non-empty draft) + speaking signals, published
-// by the chat session and read by anything that wants to animate on a chat's liveness — the daemon
-// page's face reads chatBusy('daemon')/chatComposing('daemon') to switch between talking/listening
+// by the chat session and read by anything that wants to animate on a chat's liveness — the chat's
+// face reads chatBusy(id)/chatComposing(id) to switch between talking/listening
 // states. Keyed by chat id; see createKeyedSignal.ts (an unchanged republish invalidates no reader).
 import { createKeyedSignal } from '../createKeyedSignal'
 

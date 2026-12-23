@@ -154,7 +154,7 @@ Run `app windows` for window ids and `app tabs` for tab ids.
 |---|---|---|---|
 | `app windows` | `[--api <url>]` | Lists open windows: id, label, active tab, tab count. | yes |
 | `app tabs` | `[--window <id>]` | Lists the open tabs and panes in a window. A pane showing a PDF or image carries `preview`: `page`, `pageCount`, `zoom` (1 is fit width) and `mode`. | yes |
-| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::daemon`, `::templates`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
+| `app open` | `<content> [--pane <leafId>] [--window <id>]` | Opens a vault file of any type (vault-relative path) or a page such as `::graph`, `::inbox`, `::crons`, `::services`, `::daemon-log`, `::templates`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`: into the pane `--pane` names, else into the focused pane when it is empty, else in its own tab. `.settings` opens as text in the editor. A path that names no file exits `1`. | yes |
 | `app close` | `<tabId> [--window <id>]` | Closes a tab. | yes |
 | `app focus` | `<tabId> [--window <id>]` | Activates a tab. | yes |
 | `app rename` | `<tabId> <name> [--window <id>]` | Sets a custom tab label. | yes |

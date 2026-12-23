@@ -9,7 +9,7 @@
 // the amber `Bypass` picker the loudest thing on the surface (Acceptance: "the header is a dense
 // strip of 8+ controls"). They live in exactly ONE place now: the quiet `<ChatControls session/>`
 // row rendered via `ChatComposerBar`'s `below` slot, under the composer — shared verbatim by the
-// chat tab and the daemon page, so both surfaces show one composer + one quiet controls row and
+// chat tab and the quick-ask popover, so both surfaces show one composer + one quiet controls row and
 // never two. This component places only `ChatReadouts` (the context meter + an MCP-down warning).
 import type { Component } from 'solid-js'
 import ViewBar, { Crumb } from '../ui/ViewBar'

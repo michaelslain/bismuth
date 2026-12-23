@@ -1,6 +1,6 @@
 # Crons and background processes
 
-A cron is a markdown file that runs its body as a prompt in a fresh Claude session, on a schedule or when a vault file changes. A background process is a markdown file that keeps a long-lived command running and restarts it when it exits. Both live under `<vault>/.daemon/`, and the daemon page shows processes as "services". Read this page to write one, to schedule it, or to find out why it did not run.
+A cron is a markdown file that runs its body as a prompt in a fresh Claude session, on a schedule or when a vault file changes. A background process is a markdown file that keeps a long-lived command running and restarts it when it exits. Both live under `<vault>/.daemon/`, and the app calls processes "services". Read this page to write one, to schedule it, or to find out why it did not run.
 
 A cron that summarizes the journal each weekday at 8:00:
 
@@ -32,7 +32,7 @@ restart: on-failure
 
 ## Add a ready-made cron
 
-The daemon comes with cron templates, listed on the `crons` tab of the templates page: press `[browse templates]` in the crons box of the [daemon page](overview.md#daemon-page), or run the **Open templates** command, which opens the tab the page showed last. Search by name or by what you want done, or move through the names with the arrow keys. Each template shows what it does, what to use it for, an example of what it leaves you, and its `instructions`, the prompt the daemon gets.
+The daemon comes with cron templates, listed on the `crons` tab of the templates page: press `[browse templates]` in the toolbar of the [crons page](overview.md#the-inbox-crons-services-and-log-pages), or run the **Open templates** command, which opens the tab the page showed last. Search by name or by what you want done, or move through the names with the arrow keys. Each template shows what it does, what to use it for, an example of what it leaves you, and its `instructions`, the prompt the daemon gets.
 
 Press `[add]` to add the cron, switched on. It first runs at its next scheduled time, not at once; the toast's `[undo]` removes it. `[remove]` on an added template deletes its cron file, and that toast's `[undo]` writes the file back with any edits you made. While the daemon is off, an added cron waits until you turn it on. From the CLI:
 
@@ -172,7 +172,7 @@ If the daemon dies while a cron runs, the cron stays in `.running.json` and the 
 
 A vault's brain starts by writing any default file that is missing, so a new vault gets the full set and an older vault gets only what it lacks. The defaults are `identity.md`, `PAGES.md` and one cron, `dream`. A file that exists is never overwritten, except that a stock `dream.md` is upgraded in place: the daemon hashes the file, and when the hash matches any earlier stock version of `dream`, it replaces the file with the current one. A `dream.md` you edited, even by one character, is left alone for good. The `enabled:` line does not count as an edit: the upgrade compares the file without it and keeps its value.
 
-`dream` ships with `enabled: false`, so it stays off until you turn it on. Its one switch is that line: the **on** / **off** control in its row of the daemon page's cron menu, `bismuth daemon cron toggle dream [--off]`, or the dream switch on the first-run privacy slide. A switch flipped before the daemon has written `dream.md` is kept in `crons/.seed-enabled.json` and applied when the file is written. A deleted `dream.md` is written again, off, at the next brain start.
+`dream` ships with `enabled: false`, so it stays off until you turn it on. Its one switch is that line: the **on** / **off** control in its row on the crons page, `bismuth daemon cron toggle dream [--off]`, or the dream switch on the first-run privacy slide. A switch flipped before the daemon has written `dream.md` is kept in `crons/.seed-enabled.json` and applied when the file is written. A deleted `dream.md` is written again, off, at the next brain start.
 
 `dream` runs hourly with a 30-minute timeout at `tier: balanced` and `effort: high`, is incremental over both the vault and the memory directory, and has no `notify`. In one session it:
 

@@ -9,7 +9,7 @@ export type PrivacyId =
     | 'email'
 
 /** Where a switch is saved: a `.settings` key, or a daemon cron's own `enabled:` line (the switch
- *  the daemon page's cron menu shows). */
+ *  the crons page's row menu shows). */
 export type PrivacyTarget = { path: string[]; cron?: never } | { cron: string; path?: never }
 
 export type PrivacyWrite = PrivacyTarget & { value: boolean }

@@ -2,7 +2,7 @@
 // FOCUS IS THE HOST'S JOB (chat/chatSession.ts never touches the DOM): a session announces
 // `onFocusRequest` after a new chat, a provider switch, a history resume, a stop that restores
 // queued text, a quote-reply or a drop/mention insertion, and the host answers by focusing then
-// scrolling its composer into view. ChatView and DaemonChat both used to hand-roll the same
+// scrolling its composer into view. The chat tab and the quick-ask popover share the same
 // `createEffect` + `onCleanup` pair to wire this up — one helper instead of two copies drifting
 // apart (final review finding).
 //

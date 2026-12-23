@@ -12,7 +12,7 @@ export type OpenTarget = { ok: true; content: string } | { ok: false; error: str
 /** What `app open` accepts, for the refusal message. */
 export const OPEN_USAGE =
     'app open takes a vault-relative path (notes/x.md, papers/y.pdf) or a sentinel ' +
-    '(::graph, ::daemon, .settings, ::term:<uuid>)'
+    '(::graph, ::inbox, .settings, ::term:<uuid>)'
 
 /** Resolve `content` to the id the window should open, or a refusal. `exists` answers for a
  *  vault-relative path. Sentinels (`::…`) and `.settings` pass through untouched. */

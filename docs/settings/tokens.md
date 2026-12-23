@@ -325,7 +325,7 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `note-column` | length | `620px` | Reading width of a note. |
 | `note-gutter` | length | `40px` | Side padding of a note: the editor content inset that the title, frontmatter and chat transcript line up with. |
 | `chat-column` | length | `680px` | Reading width of a chat transcript and its composer. |
-| `daemon-list-max` | length | `100ch` | Widest an opened daemon section list (crons, services, inbox, log) grows, so all four end at one x. |
+| `daemon-list-max` | length | `100ch` | Widest a daemon list (crons, services, inbox, log) grows, so all four end at one x. |
 | `view-gutter` | length | `var(--sp-5)` | Side gutter of a base layout body; matches the toolbar. |
 | `rail-w-collapsed` | length | `46px` | Width of the tab rail when collapsed. |
 | `skeleton-bar-h` | length | `var(--sp-5)` | Height of one placeholder bar in a skeleton. |
@@ -364,7 +364,7 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `motion-scale` | number | `1` | Multiplies every CSS transition and animation duration and the length of a smooth scroll's glide; 0 turns CSS motion off and makes smooth scrolls jump. Not scaled: cursor-blink, cursor-glide and the graph renderer's own morph timings. |
 | `dur-fast` | duration | `calc(80ms * var(--motion-scale))` | Fast transitions: hover, press, a popover, menu, dialog or tooltip closing. |
 | `dur` | duration | `calc(120ms * var(--motion-scale))` | Standard transitions: a popover, menu, dialog, the command palette or a tooltip opening. |
-| `dur-grow` | duration | `calc(140ms * var(--motion-scale))` | A surface growing into another: a daemon-page box opening to fill the page. |
+| `dur-grow` | duration | `calc(140ms * var(--motion-scale))` | A surface growing into place: a quick ask step, an attachment, a drop cue. |
 | `dur-pop` | duration | `calc(260ms * var(--motion-scale))` | Popovers and larger movements. |
 | `dur-emanate` | duration | `calc(450ms * var(--motion-scale))` | A one-shot cue that spreads from its source across a page and clears: the wave a sent skill sends across the chat. |
 | `dur-tooltip` | duration | `calc(400ms * var(--motion-scale))` | The hover delay before an icon button's name bubble shows. |

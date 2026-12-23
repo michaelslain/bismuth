@@ -380,16 +380,15 @@ describe('regressions the cross product must catch', () => {
 })
 
 describe('chatIdForContent', () => {
-    it('a chat tab, the daemon page, and anything else', () => {
+    it('a chat tab and anything else', () => {
         expect(chatIdForContent('::chat:abc')).toBe('abc')
-        expect(chatIdForContent('::daemon')).toBe('daemon')
         expect(chatIdForContent('notes/a.md')).toBeNull()
         expect(chatIdForContent(undefined)).toBeNull()
     })
-    it('isChatReferenceDrop accepts the daemon page', () => {
+    it('isChatReferenceDrop accepts a chat tab', () => {
         expect(
             isChatReferenceDrop(
-                '::daemon',
+                '::chat:abc',
                 { kind: 'note', path: 'a.md', label: 'a', width: 1 },
                 'center',
             ),

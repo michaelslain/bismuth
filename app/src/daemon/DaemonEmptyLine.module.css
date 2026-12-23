@@ -1,0 +1,7 @@
+/* app/src/daemon/DaemonEmptyLine.module.css — DaemonEmptyLine.tsx is the ONLY importer.
+   The row pitch and left inset of DaemonRow and InboxRow. */
+.line {
+    margin: 0;
+    padding: var(--sp-1) var(--sp-4);
+    line-height: var(--row-h);
+}

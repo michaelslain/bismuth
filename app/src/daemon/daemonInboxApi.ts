@@ -18,6 +18,11 @@ const [pages, setPages] = createSignal<DaemonPage[]>([])
 /** Every known daemon-inbox page (any status), in the order the server returned them. */
 export const inboxPages = pages
 
+const [loaded, setLoaded] = createSignal(false)
+
+/** True once a first read of the inbox has landed. */
+export const inboxPagesLoaded = loaded
+
 /** "Needs review": due pages, oldest-created first. */
 export const duePages = createMemo<DaemonPage[]>(() =>
     dueSorted(pages(), now()),
@@ -53,6 +58,7 @@ export async function refreshDaemonPages(onReview?: () => void): Promise<void> {
     }
     // An unchanged payload keeps the same array (and row objects): no signal write, no re-run.
     setPages(prev => reuseEqual(prev, next))
+    setLoaded(true)
 
     const at = Date.now()
     const nowDue = next.filter(p => isDue(p, at))

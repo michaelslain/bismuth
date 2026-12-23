@@ -146,12 +146,12 @@ describe('buildEditorContextText activePane', () => {
     test('emits Active pane and is non-empty with only a pane', () => {
         const text = buildEditorContextText({
             activeFile: null,
-            activePane: 'daemon page',
+            activePane: 'daemon inbox',
             openFiles: [],
             selection: '',
             hiddenPaths: new Set(),
         })
-        expect(text).toContain('Active pane: daemon page')
+        expect(text).toContain('Active pane: daemon inbox')
     })
     test('goes right after the Active file line', () => {
         const text = buildEditorContextText({

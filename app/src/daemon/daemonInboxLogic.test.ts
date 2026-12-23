@@ -5,6 +5,8 @@ import {
     scheduledSorted,
     resolvedSorted,
     failedSorted,
+    workingSorted,
+    needsYouCount,
 } from './daemonInboxLogic'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 
@@ -110,4 +112,25 @@ test('failedSorted: failed pages only, newest first', () => {
         'new-failed',
         'old-failed',
     ])
+})
+
+test('workingSorted: only running pages, most recently pressed first', () => {
+    const pages = [
+        page({ slug: 'due' }),
+        page({ slug: 'old', status: 'working', pressedAt: '2026-07-06T10:00:00.000Z' }),
+        page({ slug: 'new', status: 'working', pressedAt: '2026-07-06T11:00:00.000Z' }),
+        page({ slug: 'done', status: 'done' }),
+    ]
+    expect(workingSorted(pages).map(p => p.slug)).toEqual(['new', 'old'])
+})
+
+test('needsYouCount: due and failed pages, not scheduled, running or settled ones', () => {
+    const pages = [
+        page({ slug: 'due' }),
+        page({ slug: 'failed', status: 'failed' }),
+        page({ slug: 'later', deliverAt: '2026-07-06T17:00:00.000Z' }),
+        page({ slug: 'working', status: 'working' }),
+        page({ slug: 'done', status: 'done' }),
+    ]
+    expect(needsYouCount(pages, NOW)).toBe(2)
 })

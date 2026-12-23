@@ -6,7 +6,7 @@
 // it's unit-testable headlessly.
 import type { DragDescriptor } from './viewDrag'
 import type { Zone } from './geometry'
-import { CHAT_PREFIX, DAEMON_CHAT_ID, DAEMON_TAB } from '../tabIds'
+import { CHAT_PREFIX } from '../tabIds'
 import { isImagePath, isPdfPath } from '../../../core/src/fileKinds'
 import { linkTargetFor } from '../../../core/src/linkTarget'
 
@@ -85,7 +85,7 @@ export function embedFor(path: string, filePaths: Iterable<string>): string {
 }
 
 /** True when dropping `descriptor` onto a pane showing `content`, in `zone`, should insert a CHAT
- *  REFERENCE (a `[[mention]]` in that chat's composer — a chat tab or the daemon page) rather than
+ *  REFERENCE (a `[[mention]]` in that chat's composer) rather than
  *  split/graft the pane: the pane is a chat, the payload carries a referenceable path, and the drop
  *  is in the middle of the pane. The outer band splits, the same as on a note (`chatReferencePath`
  *  puts a chat pane on the reference geometry). A folder never opens in a pane, so it mentions from
@@ -113,13 +113,9 @@ function chatReferencePath(
         : null
 }
 
-/** The chat a pane's content hosts: a chat tab's own id, or the daemon page's inline chat
- *  (`::daemon` → DAEMON_CHAT_ID). Null for every other pane. */
+/** The chat a pane's content hosts: a chat tab's own id, null for every other pane. */
 export function chatIdForContent(content: string | undefined): string | null {
-    if (!content) return null
-    if (content.startsWith(CHAT_PREFIX)) return content.slice(CHAT_PREFIX.length)
-    if (content === DAEMON_TAB) return DAEMON_CHAT_ID
-    return null
+    return content?.startsWith(CHAT_PREFIX) ? content.slice(CHAT_PREFIX.length) : null
 }
 
 /** The path a drop of `descriptor` onto a pane showing `content` (with `hasEditor` a live

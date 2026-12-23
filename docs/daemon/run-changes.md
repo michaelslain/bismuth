@@ -1,6 +1,6 @@
 # See and undo what a daemon run changed
 
-Every cron, approved inbox page and pressed prompt button records the files it changed in your vault and in the daemon's memory. Open the run in the log on the [daemon page](overview.md#daemon-page) to read each change as a diff, put all of them back with one button, or bring them back again.
+Every cron, approved inbox page and pressed prompt button records the files it changed in your vault and in the daemon's memory. Open the run on the [daemon log page](overview.md#the-inbox-crons-services-and-log-pages) to read each change as a diff, put all of them back with one button, or bring them back again.
 
 A finished run in the log:
 

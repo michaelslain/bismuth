@@ -1,6 +1,6 @@
 // app/src/daemon/failedResult.ts
 // The one predicate for "did this lastFired/outcome result mean the run failed" — shared by
-// activityLine.ts (the log line's tone), daemonPageModel.ts (hasRecentFailure, which drives the
+// activityLine.ts (the log line's tone), daemonState.ts (hasRecentFailure, which drives the
 // face's `hurt` mood), cronStatus.ts (cronStatus/cronTone) and DaemonCrons.tsx (each cron row's
 // dot + label). The daemon writes `result: 'killed'` on a cron timeout (daemon/src/daemon/cron.ts)
 // and counts `killed` as a failure in its own streak logic (`nextLastFired`) — every consumer

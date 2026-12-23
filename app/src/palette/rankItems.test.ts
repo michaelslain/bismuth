@@ -50,6 +50,15 @@ test('frecency never overtakes a decisively better text match', () => {
     expect(r[0].item.id).toBe('d')
 })
 
+test('a label typed in full comes first over a more used label it begins', () => {
+    const two: PaletteItem[] = [
+        { id: 'log', label: 'Open daemon log' },
+        { id: 'daemon', label: 'Open daemon' },
+    ]
+    const r = rankItems(two, 'open daemon', id => (id === 'log' ? 10 : 0))
+    expect(r[0].item.id).toBe('daemon')
+})
+
 test('toSegments splits a label into alternating matched/unmatched runs', () => {
     const segs = toSegments('Alpha', [0, 1])
     expect(segs).toEqual([

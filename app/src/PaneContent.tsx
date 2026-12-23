@@ -20,12 +20,15 @@ const PreviewView = lazy(() =>
     import('./PreviewView').then(m => ({ default: m.PreviewView })),
 )
 
-// The daemon page (living face + crons/services + inbox/log + an inline chat in its centre
-// column). Lazy: nothing on the graph home tab needs it at first paint.
-const DaemonPageHost = lazy(() => import('./daemon/DaemonPageHost'))
-// The feedback page (app/src/feedback/). Lazy, like the daemon page.
+// The daemon's four list pages. Lazy: nothing
+// on the graph home tab needs them at first paint.
+const DaemonInboxPage = lazy(() => import('./daemon/DaemonInboxPage'))
+const DaemonCronsPage = lazy(() => import('./daemon/DaemonCronsPage'))
+const DaemonServicesPage = lazy(() => import('./daemon/DaemonServicesPage'))
+const DaemonLogPage = lazy(() => import('./daemon/DaemonLogPage'))
+// The feedback page (app/src/feedback/). Lazy, like the daemon's pages.
 const FeedbackPageHost = lazy(() => import('./feedback/FeedbackPageHost'))
-// The mods page (app/src/mods/). Lazy, like the daemon page.
+// The mods page (app/src/mods/). Lazy, like the daemon's pages.
 const ModsPageHost = lazy(() => import('./mods/ModsPageHost'))
 const TemplatesPageHost = lazy(() => import('./templates/TemplatesPageHost'))
 // The chat tab. Lazy: it pulls in the shared markdown renderer (marked + KaTeX). Rendered INLINE —
@@ -49,7 +52,10 @@ import {
     EXPORT_PREFIX,
     CHAT_PREFIX,
     ANNOTATE_PREFIX,
-    DAEMON_TAB,
+    INBOX_TAB,
+    CRONS_TAB,
+    SERVICES_TAB,
+    DAEMON_LOG_TAB,
     FEEDBACK_TAB,
     MODS_TAB,
     TEMPLATES_TAB,
@@ -114,19 +120,25 @@ export function PaneContent(props: {
             </Match>
             {/* There is NO ::search route anymore (#8: search unified into the Cmd+O switcher) —
           persisted ::search tabs are migrated to ::graph on restore (panes.ts deserializeTabs);
-          anything that slips through lands on the unknown-sentinel EmptyPane below. There is
-          no ::inbox route either: the inbox folded into the daemon page, and persisted ::inbox
-          tabs migrate to ::daemon the same way. */}
-            <Match when={props.path === DAEMON_TAB}>
-                {/* The page renders its daemon chat itself; that chat's session is retained by App
-            like a chat tab's (chat/chatSessions.ts), once a trusted gesture arms it. */}
+          anything that slips through lands on the unknown-sentinel EmptyPane below. */}
+            <Match when={props.path === INBOX_TAB}>
                 <PaneSuspense>
-                    <DaemonPageHost
-                        onOpen={props.onOpen}
-                        noteNames={props.noteNames}
-                        memoryNames={props.memoryNames}
-                        tagNames={props.tagNames}
-                    />
+                    <DaemonInboxPage onOpen={props.onOpen} />
+                </PaneSuspense>
+            </Match>
+            <Match when={props.path === CRONS_TAB}>
+                <PaneSuspense>
+                    <DaemonCronsPage onOpen={props.onOpen} />
+                </PaneSuspense>
+            </Match>
+            <Match when={props.path === SERVICES_TAB}>
+                <PaneSuspense>
+                    <DaemonServicesPage onOpen={props.onOpen} />
+                </PaneSuspense>
+            </Match>
+            <Match when={props.path === DAEMON_LOG_TAB}>
+                <PaneSuspense>
+                    <DaemonLogPage onOpen={props.onOpen} />
                 </PaneSuspense>
             </Match>
             <Match when={props.path === FEEDBACK_TAB}>

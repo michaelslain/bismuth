@@ -94,8 +94,8 @@
     position: relative;
 }
 
-/* The daemon page's conversing state: the one-line HEADER form — a small glyph with the caption
-   to its right, left-aligned, so the transcript below gets the room. Its whole range sits under
+/* The one-line HEADER form (the menu bar panel) — a small glyph with the caption
+   to its right, left-aligned. Its whole range sits under
    the resting floor (28px) so the two never overlap regardless of column width. */
 .compact {
     --glyph: clamp(16px, 5cqi, 26px);

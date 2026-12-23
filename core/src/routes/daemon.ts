@@ -77,9 +77,9 @@ export default function daemonRoutes(
             return ok(listDevices())
         },
 
-        // The daemon page's crons + background services for THIS vault, read straight from the
+        // The daemon's crons + background services for THIS vault, read straight from the
         // vault's `.daemon` dir (never throws → empty lists). Liveness is machine-level. Polled
-        // by the daemon page.
+        // by the crons and services pages.
         'GET /daemon/snapshot': async (_, __) => {
             return ok(
                 daemonSnapshot(
@@ -192,7 +192,7 @@ export default function daemonRoutes(
             return ok({ ok: true })
         }),
 
-        // One event out of the activity log (the daemon page's `[x]` on a log row). The body names
+        // One event out of the activity log (the log page's `[x]` on a row). The body names
         // the event's day file and its identifying fields; the reply carries the removed `line` for
         // the undo. 404 when no line matches.
         'POST /daemon/logs/delete': ownerOnly(ctx, async req => {
@@ -351,7 +351,7 @@ export default function daemonRoutes(
             return ok({ ok: true })
         }),
 
-        // Archive a page from the daemon page's inbox = delete the page + its sidecar outright
+        // Archive a page from the inbox page = delete the page + its sidecar outright
         // (archivePage). Structural, but the watcher already bumps `tree` for a .daemon/pages
         // change (DAEMON_PAGE_RE) and the frontend re-polls, so it rides the READ table like the
         // routes above. Owner-gated: CORS is `*`, so any local page could otherwise delete it.

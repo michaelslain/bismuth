@@ -10,7 +10,7 @@ import { addCommentInLastEditor } from './editor/comments'
 import { dictating, toggleDictation } from './voice/dictation'
 
 /** Graph view mode, which brain the graph shows: 2nd=vault notes, 3rd=memory, both=vault+memory.
- *  The daemon's cron/process supervision view is its own page (`::daemon`). LOCAL is not a mode: it
+ *  The daemon's cron/process supervision view is the crons and services pages. LOCAL is not a mode: it
  *  is a separate on/off lens that narrows whichever mode is showing to the open note's
  *  neighbourhood (App's `graphLocal` signal, `toggleGraphLocal` below). */
 export type GraphMode = '2nd' | '3rd' | 'both'
@@ -38,9 +38,13 @@ export interface CommandHandlers {
     toggleGraphLocal: () => void
     /** True while the LOCAL lens is on; a toolbar `graph-local` button draws as an on toggle. */
     graphLocalOn?: () => boolean
-    // Open the daemon page (the living face, crons + services, inbox + log, docked chat) as its
-    // own tab. The inbox folded into that page, so `open-inbox` routes here too.
-    openDaemon: () => void
+    // Open one of the daemon's lists as its own tab.
+    openInbox: () => void
+    openCrons: () => void
+    openServices: () => void
+    openDaemonLog: () => void
+    // Open the note that holds the daemon's name and personality.
+    editDaemonIdentity: () => void
     openFeedback: () => void
     // Open the mods page (`::mods`) as its own tab.
     openMods: () => void
@@ -168,8 +172,11 @@ export function bindCommands(
         'history-back': h.historyBack,
         'history-forward': h.historyForward,
         'open-graph': h.openGraph,
-        'open-daemon': h.openDaemon,
-        'open-inbox': h.openDaemon,
+        'open-inbox': h.openInbox,
+        'open-crons': h.openCrons,
+        'open-services': h.openServices,
+        'open-daemon-log': h.openDaemonLog,
+        'edit-daemon-identity': h.editDaemonIdentity,
         'give-feedback': h.openFeedback,
         'open-mods': h.openMods,
         'open-templates': h.openTemplates,

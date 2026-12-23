@@ -1,4 +1,4 @@
-// Visual spec for <ChatSessionBody> — the body ChatView (variant "pane") and DaemonChat (variant
+// Visual spec for <ChatSessionBody> — the body ChatView (variant "pane") and QuickAsk (variant
 // "column") share. Each story hosts it in the same kind of flex column its real host provides,
 // over a stub session (chat/_stubChatSession.ts).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
@@ -22,7 +22,7 @@ type Story = StoryObj<typeof meta>
 
 const noNames = () => []
 
-/** A host column like ChatView's tab host (pane) or DaemonChat's column (column). */
+/** A host column like ChatView's tab host (pane) or QuickAsk's column (column). */
 function Host(props: { gap?: boolean; children: unknown }) {
     return (
         <div

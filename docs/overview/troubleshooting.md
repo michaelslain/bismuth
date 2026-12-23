@@ -69,7 +69,7 @@ A window records each distinct error once per launch, so an error that repeats i
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| No daemon page, no inbox, no `3rd` graph mode, status bar shows `daemon: off` | `daemon.enabled` is `false`, which is the default. | Run **Set up daemon…** from the palette, or set `daemon:` then `enabled: true` in `.settings`. See [daemon setup](../daemon/setup.md). |
+| No inbox button, no `3rd` graph mode, status bar shows `daemon: off` | `daemon.enabled` is `false`, which is the default. | Run **Set up daemon…** from the palette, or set `daemon:` then `enabled: true` in `.settings`. See [daemon setup](../daemon/setup.md). |
 | `bismuth daemon status` prints `"running": false` | The service is not loaded, or its binary is missing. | Run `bismuth daemon setup`, then `bismuth daemon restart`. |
 | Doctor reports `daemon.unit-missing-binary` or `daemon.binary-skew` | The service points at a missing binary, or the installed binary differs from the app's. | `bismuth doctor --fix --only daemon.binary-skew` reinstalls it; the missing-binary repair removes the service and needs your consent. |
 | The daemon runs but crons never fire on this machine | Another device owns the daemon; a non-owner device heartbeats but runs no sessions. | `bismuth daemon owner` shows the owner. `bismuth daemon owner <deviceId>` claims this device, or use **Set daemon owner device…** in the palette. |

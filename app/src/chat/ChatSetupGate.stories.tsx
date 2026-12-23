@@ -1,5 +1,5 @@
 // Visual spec for <ChatSetupGate> — the shared "this chat can't run" dead end, extracted out of
-// ChatView.tsx and DaemonChat.tsx so both compose ONE copy of the install/refusal messaging (final
+// the pane and column layouts so both compose ONE copy of the install/refusal messaging (final
 // review finding: the daemon copy had lost the install instructions and used bare `<p>`).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
@@ -174,7 +174,7 @@ export const ExplicitMissingNoOthers: Story = {
     },
 }
 
-/** `compact`: the daemon page's centre column — the dead end sits at its own content height
+/** `compact`: the column layout — the dead end sits at its own content height
  *  instead of stretching to fill a taller host. */
 export const Compact: Story = {
     render: () => (

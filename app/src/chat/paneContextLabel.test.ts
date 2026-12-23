@@ -18,7 +18,10 @@ describe('paneContextLabel', () => {
         expect(paneContextLabel('::graph')).toBe('knowledge graph')
     })
     test('daemon, terminal, export', () => {
-        expect(paneContextLabel('::daemon')).toBe('daemon page')
+        expect(paneContextLabel('::inbox')).toBe('daemon inbox')
+        expect(paneContextLabel('::crons')).toBe('daemon crons')
+        expect(paneContextLabel('::services')).toBe('daemon services')
+        expect(paneContextLabel('::daemon-log')).toBe('daemon log')
         expect(paneContextLabel('::term:abc')).toBe('terminal')
         expect(paneContextLabel('::export:notes/a.md')).toBe(
             'export options for notes/a.md',

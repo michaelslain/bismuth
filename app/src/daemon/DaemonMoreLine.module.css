@@ -1,5 +1,5 @@
 /* app/src/daemon/DaemonMoreLine.module.css — DaemonMoreLine.tsx is the ONLY importer.
-   One row of the section's own pitch (`--row-h` + `--sp-1` top and bottom, the same as DaemonRow
+   One row of the list's own pitch (`--row-h` + `--sp-1` top and bottom, the same as DaemonRow
    and InboxRow), inset to the rows' left edge.
    A block, so the label sits on the row's own baseline. */
 .line {

@@ -14,7 +14,7 @@ test('a vault-relative path that exists opens as given', async () => {
 })
 
 test('sentinels and .settings pass through without a lookup', async () => {
-    for (const s of ['::graph', '::daemon', '::term:abc', '.settings'])
+    for (const s of ['::graph', '::inbox', '::term:abc', '.settings'])
         expect(await open(s)).toEqual({ ok: true, content: s })
 })
 

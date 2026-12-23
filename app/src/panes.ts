@@ -682,11 +682,11 @@ export function serializeTabs(
 // an older build may still hold them; deserializeTabs rewrites each leaf through this map so
 // a restored tab never routes to a removed view. "::search" is the former Search tab — search
 // was unified into the Cmd+O switcher takeover (#8: "the search tab and the cmd+o should be
-// the same thing"), so a persisted search tab becomes a graph home tab. "::inbox" is the former
-// daemon inbox tab, folded into the daemon page (tabIds.ts DAEMON_TAB).
+// the same thing"), so a persisted search tab becomes a graph home tab.
 export const LEGACY_CONTENT_IDS: Record<string, string> = {
     '::search': '::graph',
-    '::inbox': '::daemon',
+    // The daemon page held the chat with the daemon; its conversation carries on in a chat tab.
+    '::daemon': '::chat:daemon',
 }
 
 /** The modern id for a content id: its LEGACY_CONTENT_IDS target, else the id itself. An own-key

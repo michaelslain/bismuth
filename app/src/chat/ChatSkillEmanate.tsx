@@ -17,7 +17,7 @@ export type ChatSkillEmanateProps = {
 }
 
 /** The element the wave fills and is clipped to: the chat's pane, else the chat surface it sits in
- *  (the daemon page, quick ask), else that surface's positioned ancestor. Data attributes, never
+ *  (quick ask), else that surface's positioned ancestor. Data attributes, never
  *  hashed classes, so the lookup survives the build. */
 function waveHost(el: HTMLElement): HTMLElement | null {
     const pane = el.closest<HTMLElement>('[data-pane-leaf]')

@@ -10,9 +10,9 @@ daemon:
 
 ## What turning it on does
 
-- Crons run in the background on the schedule in each `.daemon/crons/<name>.md` file. A new vault gets one, `dream`, which folds your notes into memory every hour once you turn it on in the daemon page's cron menu. See [crons and processes](crons-and-processes.md).
+- Crons run in the background on the schedule in each `.daemon/crons/<name>.md` file. A new vault gets one, `dream`, which folds your notes into memory every hour once you turn it on from the [crons page](overview.md#the-inbox-crons-services-and-log-pages). See [crons and processes](crons-and-processes.md).
 - Memory becomes available: agents in the app's terminal tabs and chat can use the `remember`, `recall` and `forget` tools; with `daemon.recall.enabled` on, agents also get relevant notes automatically. See [memory](memory.md).
-- Inbox pages appear on the daemon page when the daemon wants you to approve or dismiss something. See [pages](pages.md).
+- Inbox pages appear in the [inbox](overview.md#the-inbox-crons-services-and-log-pages) when the daemon wants you to approve or dismiss something. See [pages](pages.md).
 - The `.daemon` folder shows in the file tree under the daemon's name. With the daemon off it is hidden.
 
 ## Does the daemon run on Windows?
@@ -63,7 +63,7 @@ bismuth daemon logs --vault ~/vault --kind daemon --limit 1 --pretty
 ]
 ```
 
-The daemon page shows the same state. Open it with the **Open daemon** command: the face is awake and the status reads `watching // nothing has run yet` or `watching // last: dream 12m ago`.
+The status bar shows the same state: `daemon: idle`, or `daemon: working` while a cron runs.
 
 ## Working example
 
@@ -87,13 +87,13 @@ enabled: false
      5-field cron expression) and flip `enabled: true` when ready. -->
 ```
 
-Edit the note: set `schedule: 0 8 * * 1-5`, replace the comment with your prompt, and change `enabled: false` to `enabled: true`. You can also ask the daemon to create crons in its chat on the daemon page; it runs the same command and asks you to approve the call.
+Edit the note: set `schedule: 0 8 * * 1-5`, replace the comment with your prompt, and change `enabled: false` to `enabled: true`. You can also ask the daemon to create crons in a chat tab; it runs the same command and asks you to approve the call.
 
 ## Approve or dismiss an inbox page
 
-The daemon files an inbox page when something needs you. A toast reads "N pages ready for review", and the inbox section of the daemon page lists each page.
+The daemon files an inbox page when something needs you. A toast reads "N pages ready for review", and the [inbox](overview.md#the-inbox-crons-services-and-log-pages) lists each page.
 
-1. Open the daemon page and click the page in the **inbox** section.
+1. Run **Open inbox** and click the page.
 2. Read the page. Its body is the draft the daemon acts on; to change it, say what to change at the reply prompt under it, and the daemon rewrites it.
 3. Press one of the buttons at the bottom. An approve button makes the daemon act on the page in a fresh session; a dismiss button closes the page without involving the daemon. The page shows `working…` until the daemon finishes, then a result.
 
@@ -119,7 +119,7 @@ The daemon never deletes this folder. [Storage](storage.md) lists every file, in
 ## Pause or turn it off
 
 - Pause one vault. Set `daemon.enabled: false` in its `.settings`. Within a minute the daemon stops that vault's background processes and file watcher and fires no more crons. Nothing under `.daemon/` is deleted, and turning the key back on resumes it.
-- Stop one cron or process. Right-click its row on the daemon page and choose Disable, or run `bismuth daemon cron toggle <name> --off --vault ~/vault` (`daemon process toggle` for a process). A disabled cron that is mid-run finishes the run.
+- Stop one cron or process. Right-click its row on the crons or services page and choose Disable, or run `bismuth daemon cron toggle <name> --off --vault ~/vault` (`daemon process toggle` for a process). A disabled cron that is mid-run finishes the run.
 - Stop the service. Run `bismuth daemon stop`. The bundled app registers and starts the service again the next time it launches.
 
 ## Config keys

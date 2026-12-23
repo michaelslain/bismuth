@@ -6,6 +6,7 @@
 // localStorage per window (windowId.ts closedTabsStorageKey), so it survives a relaunch.
 import {
     leaves,
+    legacyContentId,
     makeTab,
     mapNodeIds,
     reinsertLeaf,
@@ -59,7 +60,9 @@ export function reopenPane(
     tabs: readonly Tab[],
     entry: Extract<ClosedEntry, { kind: 'pane' }>,
 ): { tabs: Tab[]; tabId: string; leafId: string } {
-    const { leaf, place } = entry
+    const { place } = entry
+    // An entry stored by an older build can name a page under an id it has since changed.
+    const leaf = { ...entry.leaf, content: legacyContentId(entry.leaf.content) }
     const tab = tabs.find(t => t.id === entry.tabId)
     if (tab && !leaves(tab.root).some(l => l.id === leaf.id)) {
         const root =

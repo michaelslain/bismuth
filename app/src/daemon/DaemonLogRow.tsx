@@ -6,9 +6,7 @@
 // daemon wrote (error output), and actions on that log: `[ open ]` the file, `[ copy path ]`, and
 // `[ delete ]` this entry. Hovering a closed line shows an `[x]` past the duration that deletes it
 // too. A delete is immediate; the caller's undo toast brings the entry back. Only the line toggles; clicks
-// inside the detail never collapse it, so its text can be selected. The actions stop their click:
-// the log box (DaemonSection) opens the section on any click it cannot trace to an item still
-// inside it, and the confirm swap unmounts the button that was clicked.
+// inside the detail never collapse it, so its text can be selected. The actions stop their click.
 // A row of a run that recorded its changes (`event.run`, a RunSource to read it from) shows `4 files`
 // before the duration when closed and, opened, loads the run and draws its changes block
 // (RunChanges.tsx) after the daemon's text and before the log actions.

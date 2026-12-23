@@ -9,7 +9,7 @@ import Caret from '../ui/Caret'
 import { InboxIndicator } from './InboxIndicator'
 import DictationReadout, { type DictationReadoutProps } from './DictationReadout'
 import StatusSegment from './StatusSegment'
-import type { DaemonState } from '../daemon/daemonPageModel'
+import type { DaemonState } from '../daemon/daemonState'
 import styles from './StatusBar.module.css'
 
 // The status bar field-log line (bismuth-design/ascii/README.md "App shell", §2), lifted out of App.tsx
@@ -38,7 +38,7 @@ import styles from './StatusBar.module.css'
 // is unrelated and never appears here despite the shared
 // `status-` prefix.
 // The daemon state as the bar SAYS it, distinct from the state itself. The prop is
-// daemonPageModel's `DaemonState`, the same derivation the daemon page's caption reads, so the bar
+// daemonState's `DaemonState`, so the bar
 // and the page never disagree; only the wording and the tone are decided here. `stopped` (enabled
 // but the process is not running) says "not running", matching the page.
 //

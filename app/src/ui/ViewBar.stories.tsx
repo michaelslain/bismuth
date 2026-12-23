@@ -510,7 +510,7 @@ export const InUnsplitPane: Story = {
     },
 }
 
-/** FIRST CLAIMANT WINS: a view that nests a second bar (the daemon page's bar, then its chat's
+/** FIRST CLAIMANT WINS: a view that nests a second bar (a page's bar, then its chat's
  *  header) shows the [×] once, on the first. */
 export const NestedBarsFirstClaims: Story = {
     render: () => (

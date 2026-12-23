@@ -1,6 +1,6 @@
 // app/src/relTime.test.ts
 import { describe, expect, test } from 'bun:test'
-import { relTimeChat, relTimeISO, relTimeMs } from './relTime'
+import { relTimeChat, relTimeISO } from './relTime'
 
 describe('relTimeChat', () => {
     test('under 45s reads as just now', () => {
@@ -32,18 +32,6 @@ describe('relTimeChat', () => {
     test('a future or non-finite timestamp never throws or goes negative', () => {
         expect(relTimeChat(Date.now() + 60_000)).toBe('just now')
         expect(relTimeChat(NaN)).toBe('just now')
-    })
-})
-
-describe('relTimeMs', () => {
-    test('floored, no seconds bucket', () => {
-        expect(relTimeMs(Date.now() - 59_000)).toBe('just now')
-        expect(relTimeMs(Date.now() - 119_000)).toBe('1m ago')
-        expect(relTimeMs(Date.now() - 10 * 86_400_000)).toBe('10d ago')
-    })
-
-    test('measures against an explicit now', () => {
-        expect(relTimeMs(1_000, 1_000 + 5 * 60_000)).toBe('5m ago')
     })
 })
 

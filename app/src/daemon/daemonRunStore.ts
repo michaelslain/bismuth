@@ -1,6 +1,5 @@
 // app/src/daemon/daemonRunStore.ts
-// The daemon log's RunSource over the real api: one shared store, so a run's block in the box's log
-// and in the opened log always show the same state. A finished run is fetched once; a live one is
+// The daemon log's RunSource over the real api: one store per log page. A finished run is fetched once; a live one is
 // fetched again by `refreshLive()` (the page's poll); a put back or redo reloads its run. A record
 // the server does not have (404) is `null`; any other failed fetch is not cached, so the next load
 // asks again. The toasts are the host's, handed in as `toastUndo` / `toastFail`.

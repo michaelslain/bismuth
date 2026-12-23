@@ -21,6 +21,9 @@
     grid-template-columns: auto minmax(12ch, max-content) minmax(8ch, 1fr) max-content;
     column-gap: var(--sp-3);
     row-gap: 0;
+    /* The one daemon-list measure (the same as services, inbox and log), the schedule absorbing the
+       slack, so the status column ends at that measure's right edge in all four lists. */
+    max-width: var(--daemon-list-max);
 }
 .cronsList > div {
     position: relative;
@@ -64,17 +67,4 @@
     .cronsList > div[data-confirming] > :nth-child(4) {
         visibility: visible;
     }
-}
-/* The opened section sits in a full-width takeover: capped at the one daemon-list measure (the
-   same as services, inbox and log) with the schedule absorbing the slack, so the status column
-   ends at that measure's right edge in all four opened lists. */
-.cronsList[data-variant='full'] {
-    max-width: var(--daemon-list-max);
-}
-/* One row of the list's own pitch (DaemonMoreLine's), inset to the rows' left edge. */
-.browse {
-    display: flex;
-    align-items: center;
-    height: calc(var(--row-h) + 2 * var(--sp-1));
-    padding-inline: var(--sp-4);
 }

@@ -988,7 +988,7 @@ describe('toolbar serialization', () => {
         const out = await serializeSettingsForFrontend(vault)
         expect(out.tabBar).toEqual([
             { command: 'new-tab', icon: 'SquarePlus' },
-            { command: 'open-daemon', icon: 'Bot' },
+            { command: 'new-chat', icon: 'MessageSquare' },
             { command: 'terminal', icon: 'SquareTerminal' },
         ])
     })

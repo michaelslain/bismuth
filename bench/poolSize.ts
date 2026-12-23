@@ -53,9 +53,13 @@ export type RunPoolOptions<P> = {
      *  that reaches the pool is fatal (or goes to `recover`). */
     handle: (page: P, id: string) => Promise<void>
     /** Replace a worker's target after this many items. One tab driven through hundreds of story loads
-     *  accumulates renderer memory until Chrome stops answering CDP. A failed replacement keeps the
-     *  old target. Omit for no recycling. */
+     *  accumulates renderer memory until Chrome stops answering CDP. The old target is closed before
+     *  its replacement opens, so a sweep never holds more than `size` tabs; a replacement that will not
+     *  open is fatal. Omit for no recycling. */
     recycleEvery?: number
+    /** Closes a target the pool is done with: one it recycled, or one `recover` replaced. Without it a
+     *  long sweep keeps every tab it ever opened, each one a live renderer. */
+    close: (page: P) => Promise<void>
     /** `handle` threw. Return a replacement target and the item is retried ONCE on it; return `null`
      *  to decline, which makes the error fatal; throw to make the thrown error fatal as-is. Omit and
      *  every throw out of `handle` is fatal. */
@@ -78,7 +82,7 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
  * targets `prepare` and `recover` hand out.
  */
 export async function runPool<P>(opts: RunPoolOptions<P>): Promise<void> {
-    const { ids, prepare, handle, recycleEvery, recover, onProgress } = opts
+    const { ids, prepare, handle, recycleEvery, close, recover, onProgress } = opts
     const fail = opts.fail ?? asError
     const total = ids.length
     if (!total) return
@@ -98,10 +102,12 @@ export async function runPool<P>(opts: RunPoolOptions<P>): Promise<void> {
             const id = ids[i]!
             if (recycleEvery && handled >= recycleEvery) {
                 try {
+                    await close(page)
                     page = await prepare()
                     handled = 0
-                } catch {
-                    /* keep the old page */
+                } catch (e) {
+                    fatal = fail(e, id, done)
+                    return
                 }
             }
             handled++
@@ -123,8 +129,9 @@ export async function runPool<P>(opts: RunPoolOptions<P>): Promise<void> {
                     fatal = fail(e, id, done)
                     return
                 }
-                page = replacement
                 try {
+                    await close(page)
+                    page = replacement
                     await handle(page, id)
                 } catch (e2) {
                     fatal = fail(e2, id, done)

@@ -10,7 +10,6 @@ import {
     isSentinel,
     isChatSurface,
     CHAT_PREFIX,
-    DAEMON_TAB,
     GRAPH_TAB,
     isUnnamedNote,
     MODS_TAB,
@@ -106,20 +105,25 @@ describe('isUnnamedNote — a brand-new, never-renamed note gets no tab icon', (
     })
 })
 
-describe('the daemon page tab', () => {
-    test("label is 'Daemon' and icon is Bot", () => {
-        expect(contentLabel('::daemon')).toBe('Daemon')
-        expect(contentIcon('::daemon')).toBe('Bot')
-    })
-    test('is a sentinel', () => {
-        expect(isSentinel('::daemon')).toBe(true)
+describe("the daemon's pages", () => {
+    test('each has its own label and icon', () => {
+        const named = ['::inbox', '::crons', '::services', '::daemon-log'].map(id => [
+            contentLabel(id),
+            contentIcon(id),
+        ])
+        expect(named).toEqual([
+            ['inbox', 'Inbox'],
+            ['crons', 'Repeat'],
+            ['services', 'Server'],
+            ['daemon log', 'List'],
+        ])
     })
 })
 
 describe('isChatSurface', () => {
-    test('chat tabs and the daemon page are chat surfaces', () => {
+    test('chat tabs are chat surfaces', () => {
         expect(isChatSurface(CHAT_PREFIX + 'abc')).toBe(true)
-        expect(isChatSurface(DAEMON_TAB)).toBe(true)
+        expect(isChatSurface('::inbox')).toBe(false)
     })
     test('notes, other panes and nothing are not', () => {
         expect(isChatSurface('a/note.md')).toBe(false)

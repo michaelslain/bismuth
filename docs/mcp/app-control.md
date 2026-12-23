@@ -1,11 +1,11 @@
 # App control
 
-App control lets an AI agent or a shell script operate a running Bismuth window: list windows and tabs, open, close, focus, rename, pin and reorder tabs, split or scroll a pane, run a safe command, and author an inbox page. It is the only outside route into the live window. It adds no MCP tools: an agent runs `bismuth app …` in its own shell, using the `app` command group for window operations and the `page` group for inbox pages. A host with no shell calls the MCP tool `bismuth_cli` with the same words as `args`, as `["app","open","::daemon"]`. See [the MCP overview](overview.md) for why the tool list stays short.
+App control lets an AI agent or a shell script operate a running Bismuth window: list windows and tabs, open, close, focus, rename, pin and reorder tabs, split or scroll a pane, run a safe command, and author an inbox page. It is the only outside route into the live window. It adds no MCP tools: an agent runs `bismuth app …` in its own shell, using the `app` command group for window operations and the `page` group for inbox pages. A host with no shell calls the MCP tool `bismuth_cli` with the same words as `args`, as `["app","open","::inbox"]`. See [the MCP overview](overview.md) for why the tool list stays short.
 
 ```bash
 bismuth app windows --pretty
 bismuth app tabs --pretty
-bismuth app open ::daemon
+bismuth app open ::inbox
 ```
 
 The `app` commands need a running app. When none answers they fail with `could not reach a running Bismuth app at <url> — open the app, or pass --api <url>`.
@@ -32,7 +32,7 @@ In a vault that restricts anything, a chat's own shell runs in an OS sandbox tha
 | `bismuth app run <commandId> [--window <id>]` | Run a command from the palette's catalog |
 | `bismuth app commands` | List the ids `app run` accepts |
 
-`content` for `app open` is a vault-relative path such as `reading/x.md` or `papers/y.pdf`, or a page by its id: `::graph`, `::daemon`, `::templates`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`. `.settings` opens as text in the editor. An absolute path inside the vault is accepted and opened as its vault-relative path, and a path with no extension that names a note opens that note (`reading/x` opens `reading/x.md`). `app open` picks its pane in this order:
+`content` for `app open` is a vault-relative path such as `reading/x.md` or `papers/y.pdf`, or a page by its id: `::graph`, `::inbox`, `::crons`, `::services`, `::daemon-log`, `::templates`, `::mods`, `::mod:<mod>:<page>` or `::term:<uuid>`. `.settings` opens as text in the editor. An absolute path inside the vault is accepted and opened as its vault-relative path, and a path with no extension that names a note opens that note (`reading/x` opens `reading/x.md`). `app open` picks its pane in this order:
 
 - `--pane <leafId>` (a pane id from `app tabs`, in any tab) shows the file in that pane, replacing what it showed, and makes that tab active.
 - Otherwise, when the active tab's focused pane is empty, as right after `app run split-right`, the file fills it.
@@ -132,7 +132,7 @@ An ordinary command replies `{ "ok": true }`. Read `result.interactive` to tell 
 | `app open` or `app split` with any `::chat:` content | A chat is a live agent session, a different trust boundary from opening a note |
 | `app open` or `app split` with a path that names no file in the vault (404) | A tab for a missing file opens blank, and the caller would read the reply as success |
 
-The `app run` and `::chat:` refusals return HTTP 403 with a message. `app commands` lists the ids that remain. Opening the daemon page (`::daemon`) is allowed because its chat starts nothing until a person clicks or focuses the composer, and app control cannot produce that gesture.
+The `app run` and `::chat:` refusals return HTTP 403 with a message. `app commands` lists the ids that remain.
 
 ## How it works
 

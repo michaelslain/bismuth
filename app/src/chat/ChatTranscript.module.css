@@ -37,7 +37,7 @@
     margin-top: 26px;
 }
 /* `inset="flush"` (default is "pane") — zero INLINE padding only, so the turn column's left edge
-   is the host's left edge (the daemon page aligns transcript, composer and controls on one edge).
+   is the host's left edge (the column layout aligns transcript, composer and controls on one edge).
    Vertical padding is unchanged; ChatTurnColumn still centers/caps the reading column itself. */
 .chat-list--flush {
     padding-left: 0;

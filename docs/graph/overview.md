@@ -307,7 +307,7 @@ The canvas backing store is sized from `devicePixelRatio` (capped at 2, and by `
 
 ### Daemon nodes and the CLI
 
-The graph pane draws no daemon nodes. `buildDaemonGraph()` in `core/src/daemonGraph.ts` still builds a `GraphData` of one `daemon` hub (`::daemon`, labelled with the daemon's name), one `cron` node per `crons/*.md` file (`cron:<name>`), and one `process` node per `processes/*.md` file (`process:<name>`), joined by `supervises` edges. `bismuth daemon graph` prints it as JSON, and [the daemon page](../daemon/overview.md#daemon-page) reads a separate snapshot (`GET /daemon/snapshot`). The hub id `::daemon` shares its spelling with the daemon pane sentinel `DAEMON_TAB` in `app/src/tabIds.ts` and nothing else.
+The graph pane draws no daemon nodes. `buildDaemonGraph()` in `core/src/daemonGraph.ts` still builds a `GraphData` of one `daemon` hub (`::daemon`, labelled with the daemon's name), one `cron` node per `crons/*.md` file (`cron:<name>`), and one `process` node per `processes/*.md` file (`process:<name>`), joined by `supervises` edges. `bismuth daemon graph` prints it as JSON, and [the crons and services pages](../daemon/overview.md#the-inbox-crons-services-and-log-pages) read a separate snapshot (`GET /daemon/snapshot`).
 
 Cron and process nodes carry a `daemon` field (`enabled`, `running`, `lastResult`, `lastFiredMs`, and `schedule` on crons). `nodeVisualState()` in `core/src/daemonViz.ts` maps only `enabled` and `running` to a visual:
 

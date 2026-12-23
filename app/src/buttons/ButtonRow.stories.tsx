@@ -22,7 +22,7 @@ const block: ButtonBlock = {
             kind: 'primary',
             action: { type: 'prompt', prompt: PROMPT, model: 'sonnet', timeoutSecs: 300 },
         },
-        { label: 'Open daemon', kind: 'default', action: { type: 'command', id: 'open-daemon' } },
+        { label: 'Open inbox', kind: 'default', action: { type: 'command', id: 'open-inbox' } },
         {
             label: 'Ask about it',
             kind: 'default',
@@ -63,7 +63,7 @@ const base: ButtonRowProps = {
 }
 
 const old = buttonRuntime()
-setButtonRuntime({ ...old, commandLabel: id => (id === 'open-daemon' ? 'Open daemon' : undefined) })
+setButtonRuntime({ ...old, commandLabel: id => (id === 'open-inbox' ? 'Open inbox' : undefined) })
 
 const meta = {
     title: 'App/Buttons/ButtonRow',
@@ -87,7 +87,7 @@ export const Idle: Story = {
     args: base,
     play: async ({ canvasElement }) => {
         await expect(chips(canvasElement).map(b => b.textContent)).toEqual([
-            'open daemon',
+            'open inbox',
             'ask about it',
             'clear week',
             'summarize this week',
@@ -101,7 +101,7 @@ export const Tooltips: Story = {
     play: async ({ canvasElement }) => {
         const tips = chips(canvasElement).map(b => b.getAttribute('data-tooltip'))
         await expect(tips).toEqual([
-            'Open daemon',
+            'Open inbox',
             'send: What are the open questions in this note?',
             'Delete the ## Week section.',
             PROMPT,

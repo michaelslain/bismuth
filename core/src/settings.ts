@@ -536,6 +536,8 @@ const RENAMED_KEYS: readonly { from: readonly string[]; to: string }[] = [
 // `keybindings` key is a RENAMED_KEYS entry above.
 const RENAMED_COMMANDS: Readonly<Record<string, string>> = {
     'new-claude-chat': 'new-chat',
+    // The daemon page was a chat with the daemon, which every chat tab is.
+    'open-daemon': 'new-chat',
 }
 const COMMAND_BAR_SECTIONS = ['toolbar', 'tabBar', 'statusBar'] as const
 

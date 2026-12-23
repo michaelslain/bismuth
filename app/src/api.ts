@@ -578,7 +578,7 @@ export const api = {
     // Every custom theme in the vault's .themes/ (valid ones with tokens, invalid with diagnostics).
     themes: () => getJson<ThemesFeed>('/themes'),
     graph: () => getJson<GraphData>('/graph'),
-    // The daemon page's crons + background services + liveness for this vault.
+    // The daemon's crons + background services + liveness for this vault.
     daemonSnapshot: () => getJson<DaemonSnapshot>('/daemon/snapshot'),
     // This vault's daemon activity log (cron outcomes, process lifecycle, brain starts),
     // newest first. `q` mirrors ActivityQuery (limit/kind/name/since), all optional.

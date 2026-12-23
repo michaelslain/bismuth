@@ -1,7 +1,7 @@
 /* app/src/daemon/DaemonInbox.module.css — DaemonInbox.tsx is the ONLY importer.
-   The opened inbox: capped so a row's title and age stay together, and the `resolved` sub-label
+   The inbox list: capped so a row's title and age stay together, and the `resolved` sub-label
    inset to the rows' own left padding. */
-.inbox-full {
+.inbox {
     max-width: var(--daemon-list-max);
 }
 .resolved-label {

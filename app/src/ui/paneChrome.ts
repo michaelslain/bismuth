@@ -10,7 +10,7 @@
 // ViewBar under its own chrome, so every split pane's top is the same primitive: one height, one
 // hairline, one [×], one focus cue.
 //
-// FIRST CLAIMANT WINS. A view can nest a second bar (the daemon page's bar, then its chat's
+// FIRST CLAIMANT WINS. A view can nest a second bar (a page's bar, then its chat's
 // header); only the first registrant owns the chrome, and when it unmounts the next in line does.
 // A ViewBar mounted in its own render root (a ```query block's embedded base, via
 // editor/solidWidget.ts's `render()`) never sees this context, so it can never claim a pane.

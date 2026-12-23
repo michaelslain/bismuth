@@ -1,6 +1,6 @@
 // app/src/quickAsk/quickAskState.ts
 // Module-level state for the Cmd+K quick-ask popover — plain Solid signals, the same singleton
-// pattern as daemon/daemonChatArm.ts. Two separate facts:
+// pattern as chat/chatActivity.ts. Two separate facts:
 //   - `quickAskOpen`  : the popover is showing, and where it is anchored.
 //   - `quickAskChatId`: the chat the popover shows. Each anchor KEY (the note the caret is in, or
 //     the focused pane's content) remembers its chat (`QuickChatEntry`, persisted per browser), so

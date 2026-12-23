@@ -1,4 +1,4 @@
-// Visual spec for <DropCue> — the drag-over affordance a drop host (chat pane, daemon page) lays over
+// Visual spec for <DropCue> — the drag-over affordance a drop host (chat pane, quick ask) lays over
 // itself while a draggable is over it. Props: active, className, edges.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'

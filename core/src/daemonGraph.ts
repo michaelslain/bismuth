@@ -68,7 +68,7 @@ export interface DaemonSnapshot {
     daemon: { label: string; running: boolean; home: string }
     crons: DaemonCron[]
     processes: DaemonProcess[]
-    /** The daemon's identity for the daemon page's face: `name` mirrors `daemon.label`
+    /** The daemon's identity: `name` mirrors `daemon.label`
      *  (both trace back to `daemonIdentityName`); `blurb` is the first non-empty line of
      *  `<home>/identity.md`'s BODY (after frontmatter), trimmed — `''` when absent. */
     identity: { name: string; blurb: string }

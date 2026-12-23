@@ -30,10 +30,13 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     { id: 'history-back', label: 'Back', icon: 'ArrowLeft' },
     { id: 'history-forward', label: 'Forward', icon: 'ArrowRight' },
     { id: 'open-graph', label: 'Open graph view', icon: 'Share2' },
-    { id: 'open-daemon', label: 'Open daemon', icon: 'Bot' },
     { id: 'open-mods', label: 'Open mods', icon: 'Wrench' },
     { id: 'open-templates', label: 'Open templates', icon: 'Layers' },
-    { id: 'open-inbox', label: 'Open daemon inbox', icon: 'Inbox' },
+    { id: 'open-inbox', label: 'Open inbox', icon: 'Inbox' },
+    { id: 'open-crons', label: 'Open crons', icon: 'Repeat' },
+    { id: 'open-services', label: 'Open services', icon: 'Server' },
+    { id: 'open-daemon-log', label: 'Open daemon log', icon: 'List' },
+    { id: 'edit-daemon-identity', label: 'Edit daemon identity', icon: 'Bot' },
     { id: 'give-feedback', label: 'Give feedback…', icon: 'Megaphone' },
     { id: 'open-folder', label: 'Open folder…', icon: 'FolderOpen' },
     { id: 'new-window', label: 'New window', icon: 'AppWindow' },
@@ -182,12 +185,6 @@ export const COMMAND_IDS: string[] = COMMAND_CATALOG.map(c => c.id)
  * than opening a note. `dictate` is refused too: only a person turns on the microphone. Enforced authoritatively by the POST /ui/command route AND mirrored in the
  * frontend dispatch (app/src/uiControlClient.ts) as defense in depth. Auditable + reversible: one
  * list. (Opening a chat TAB is additionally blocked by open-tab rejecting a `::chat:` content.)
- *
- * Opening the DAEMON PAGE (`open-daemon`, `open-inbox`, open-tab `::daemon`) is allowed precisely
- * because its inline chat is gesture-armed: the page opens with the real composer but no chat
- * session behind it — so spawns no session — until a trusted user pointerdown/focusin on that
- * composer arms it (app/src/daemon/daemonChatArming.ts). App control cannot produce a trusted DOM
- * event. If that page ever mounts its chat eagerly again, these three must join the refusals.
  */
 export const UI_CONTROL_BLOCKLIST: string[] = [
     'new-window',

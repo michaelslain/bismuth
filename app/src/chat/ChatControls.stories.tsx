@@ -1,5 +1,5 @@
 // Visual spec for <ChatControls> — the quiet inline controls row for a host with no ViewBar (the
-// daemon page). The header's readouts are ChatReadouts.stories.tsx, and ChatHeader.stories.tsx
+// quick-ask popover). The header's readouts are ChatReadouts.stories.tsx, and ChatHeader.stories.tsx
 // renders them through the real bar.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor, within } from 'storybook/test'
@@ -328,7 +328,7 @@ export const NoSession: Story = {
         // not be able to Tab into a picker that does nothing either.
         expect(noSession.inert).toBe(true)
         expect(armed.inert).toBe(false)
-        // THE ASSERTION THIS FIX EXISTS FOR: arming the daemon's chat must not move the composer
+        // THE ASSERTION THIS FIX EXISTS FOR: a session arriving must not move the composer
         // sitting above this row, which it would if the no-session row were a different height
         // than the armed one it's about to become.
         expect(noSession.getBoundingClientRect().height).toBe(
@@ -367,7 +367,7 @@ export const NoSession: Story = {
  *  shrinks (flex-shrink + a 3ch floor + ellipsis, ChatModelMenu.module.css/ChatControls.module.css);
  *  the mode and every icon keep their full size at any width. `scrollWidth <= clientWidth` is what
  *  proves nothing spills: a row wider than its box grows `scrollWidth` while `clientWidth` stays. */
-const overflowProof = (widthPx: number, openInChat = false) => ({
+const overflowProof = (widthPx: number) => ({
     render: () => (
         <div style={{ width: `${widthPx}px` }}>
             <ChatControls
@@ -379,9 +379,7 @@ const overflowProof = (widthPx: number, openInChat = false) => ({
                     permMode: 'bypassPermissions',
                     effortOptions: EFFORT_OPTIONS,
                     effortValue: 'medium',
-                    transcript: openInChat ? [...CONVERSATION_ITEMS] : [],
                 })}
-                onOpenInChat={openInChat ? () => {} : undefined}
             />
         </div>
     ),
@@ -404,12 +402,6 @@ const overflowProof = (widthPx: number, openInChat = false) => ({
         expect(newChat.getBoundingClientRect().right).toBeLessThanOrEqual(
             row.getBoundingClientRect().right,
         )
-        if (openInChat) {
-            const open = canvasElement.querySelector<HTMLElement>(
-                '[data-testid="chat-open-in-chat"]',
-            )!
-            expect(open.getClientRects().length).toBeGreaterThan(0)
-        }
     },
 })
 
@@ -423,11 +415,6 @@ export const Narrow260: Story = overflowProof(260)
 
 export const Narrow280: Story = overflowProof(280)
 export const Narrow320: Story = overflowProof(320)
-
-/** The daemon page's row once it has a conversation carries a fifth item, the `↗` open-in-chat
- *  icon; it must still fit on one line at the column's widths. */
-export const Narrow360OpenInChat: Story = overflowProof(360, true)
-export const Narrow260OpenInChat: Story = overflowProof(260, true)
 
 /** opencode at the column's floor (260px): the agent word, the permission mode and the icons share the
  *  row; it must stay one line with the agent word still laid out. */
@@ -465,84 +452,6 @@ export const OpencodeNarrow260: Story = {
         expect(
             within(canvasElement).getByTestId('chat-new').getClientRects().length,
         ).toBeGreaterThan(0)
-    },
-}
-
-/** `↗` open in chat — the daemon page's hand-off (only a host that passes `onOpenInChat` gets
- *  it). Three rows at one width: nothing said yet (absent, so the resting row is unchanged), a
- *  conversation (enabled, an icon heading the actions on history's line), and a
- *  turn still streaming (enabled too — the live session moves, so the reply keeps streaming in the
- *  new tab). */
-export const OpenInChat: Story = {
-    render: () => {
-        const base = {
-            manifest: MANIFEST,
-            models: MODELS,
-            displayModel: 'opus',
-            displayModelValue: 'opus',
-            permMode: 'bypassPermissions',
-            effortOptions: EFFORT_OPTIONS,
-            effortValue: 'medium',
-        }
-        return (
-            <div
-                style={{
-                    display: 'flex',
-                    'flex-direction': 'column',
-                    gap: '24px',
-                    width: '520px',
-                }}
-            >
-                <ChatControls
-                    session={makeStubChatSession(base)}
-                    onOpenInChat={() => {}}
-                    class="at-rest"
-                />
-                <ChatControls
-                    session={makeStubChatSession({
-                        ...base,
-                        transcript: [...CONVERSATION_ITEMS],
-                    })}
-                    onOpenInChat={() => {}}
-                    class="conversing"
-                />
-                <ChatControls
-                    session={makeStubChatSession({
-                        ...base,
-                        transcript: [...CONVERSATION_ITEMS],
-                        streaming: true,
-                    })}
-                    onOpenInChat={() => {}}
-                    class="streaming"
-                />
-            </div>
-        )
-    },
-    play: async ({ canvasElement }) => {
-        const open = (row: string) =>
-            canvasElement.querySelector<HTMLButtonElement>(
-                `.${row} [data-testid="chat-open-in-chat"]`,
-            )
-        await expect(open('at-rest')).toBeNull()
-        const live = open('conversing')!
-        await expect(live.disabled).toBe(false)
-        await expect(open('streaming')!.disabled).toBe(false)
-        // On its neighbours' line: one shared row top and one height.
-        const history = canvasElement.querySelector<HTMLElement>(
-            '.conversing [data-testid="chat-history"]',
-        )!
-        const a = live.getBoundingClientRect()
-        const b = history.getBoundingClientRect()
-        await expect(Math.abs(a.top - b.top)).toBeLessThan(1)
-        await expect(Math.abs(a.height - b.height)).toBeLessThan(1)
-        await expect(a.right).toBeLessThanOrEqual(b.left)
-        // Adding it never changes the row's height.
-        const rows = canvasElement.querySelectorAll<HTMLElement>(
-            `.${styles.row}`,
-        )
-        await expect(
-            Math.abs(rows[0].offsetHeight - rows[1].offsetHeight),
-        ).toBeLessThan(1)
     },
 }
 

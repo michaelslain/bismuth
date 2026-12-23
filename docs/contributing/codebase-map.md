@@ -217,7 +217,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `chat/` | The chat UI and `chatSessions.ts`, the registry that keeps each chat's socket and transcript alive | `chatSessions.ts` |
 | `mods/` | The mod runtime: one Web Worker per mod with a watchdog, the permission-gated host API, the frame that draws a mod's pages and widgets, and the mods page | `modRuntime.ts` |
 | `quickAsk/` | The `Mod+K` popover: the chat in a popover beside the caret or at the pane top, one resumable conversation per note, with apply | `QuickAskHost.tsx` |
-| `daemon/` | The daemon page, its docked chat, inbox, crons and processes | `DaemonPageHost.tsx` |
+| `daemon/` | The daemon's inbox, crons, services and log pages, and its face (`::inbox`, `::crons`, `::services`, `::daemon-log`) | `DaemonInboxPage.tsx`, `DaemonCronsPage.tsx`, `DaemonServicesPage.tsx`, `DaemonLogPage.tsx` |
 | `templates/` | The templates page: its tabs, and the browser each tab lists its templates in | `TemplatesPageHost.tsx` |
 | `feedback/` | The feedback page: the draft form and the daemon interview | `FeedbackPageHost.tsx` |
 | `voice/` | [Dictation](../editor/dictation.md): the microphone capture, the phrase cutter and the session | `dictation.ts` |

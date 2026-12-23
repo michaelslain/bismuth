@@ -10,17 +10,27 @@
 // Every routed view is `lazy()`, so every story renders inside the SAME `<Suspense>` boundary
 // PaneContent itself wraps each Match in — a real chunk-load happens, not a stubbed-out import.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, waitFor, within } from 'storybook/test'
+import { createSignal, getOwner, onCleanup } from 'solid-js'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { PaneContent } from './PaneContent'
 import { setTransport } from './api'
+import type { ChatFrame } from '../../core/src/chat'
 import { retainFakeChat } from './chat/_fakeChatSocket'
-import { fakeTransport } from './ui/_fakeTransport'
+import { settings, setSettings } from './settings'
+import { refreshDaemonPages } from './daemon/daemonInboxApi'
+import { fakeTransport, resetFakeDaemon } from './ui/_fakeTransport'
+import SegmentedToggle from './ui/SegmentedToggle'
+import { ToastHost, pushToast } from './ui/ToastHost'
 import {
     GRAPH_TAB,
     TERMINAL_PREFIX,
     EXPORT_PREFIX,
     CHAT_PREFIX,
-    DAEMON_TAB,
+    INBOX_TAB,
+    CRONS_TAB,
+    SERVICES_TAB,
+    DAEMON_LOG_TAB,
+    contentLabel,
 } from './tabIds'
 
 const meta = {
@@ -33,10 +43,9 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 // Fixed px, not vh — the same reasoning as App.stories.tsx's `Frame`: a pane leaf is ALWAYS given a
-// definite height in the app, and two routed views depend on that contract. The daemon page is a
-// `container-type: size` box (it collapses to 0 under an auto-height parent) and Univer's grid host
-// is a percentage of its parent (0 under an auto-height one). A bare render gave both a story root
-// 0/141px high — the frame showed nothing while the play passed. This is the pane's height, restated.
+// definite height in the app, and Univer's grid host depends on that contract: it
+// is a percentage of its parent (0 under an auto-height one). A bare render gave a story root
+// 141px high — the frame showed nothing while the play passed. This is the pane's height, restated.
 const PANE_H = '700px'
 
 const Pane = (props: { children: unknown }) => (
@@ -158,37 +167,77 @@ export const ChatSentinel: Story = {
     },
 }
 
-/** `DAEMON_TAB` routes to the (lazy) daemon page container — the page it renders has its own
- *  stories under Daemon/DaemonPage. What this proves is the route: the page root mounts, with the
- *  living face at its centre. */
-export const Daemon: Story = {
-    render: () => (
-        <Pane>
-            <PaneContent path={DAEMON_TAB} {...baseProps} />
-        </Pane>
-    ),
+const DAEMON_CHAT = CHAT_PREFIX + 'pane-daemon'
+const DAEMON_CHAT_FRAMES: ChatFrame[] = [
+    {
+        type: 'manifest',
+        manifest: {
+            model: 'claude-opus-4-8',
+            permissionMode: 'default',
+            slashCommands: ['clear', 'compact'],
+            tools: ['Read', 'Bash'],
+            mcpServers: [{ name: 'bismuth', status: 'connected' }],
+        },
+    },
+    { type: 'user-message', text: 'What ran last night?' },
+    {
+        type: 'assistant-text',
+        text: 'The morning brief ran at 7:00 and the vault review at 18:00. Two pages in your inbox wait for an answer.',
+    },
+    { type: 'result', isError: false, numTurns: 1, costUsd: 0 },
+    { type: 'done' },
+]
+const DAEMON_LISTS = [INBOX_TAB, CRONS_TAB, SERVICES_TAB, DAEMON_LOG_TAB]
+
+/** The chat with the daemon and its four pages, each its own pane content. The row of names on top
+ *  stands in for the tab rail. */
+export const DaemonPages: Story = {
+    render: () => {
+        resetFakeDaemon()
+        const previous = settings.daemon.enabled
+        setSettings('daemon', 'enabled', true)
+        if (getOwner()) onCleanup(() => setSettings('daemon', 'enabled', previous))
+        void refreshDaemonPages()
+        retainFakeChat('pane-daemon', DAEMON_CHAT_FRAMES)
+        const tabs = [DAEMON_CHAT, ...DAEMON_LISTS]
+        const [path, setPath] = createSignal(DAEMON_CHAT)
+        const open = (id: string) =>
+            tabs.includes(id) ? void setPath(id) : void pushToast(`opens ${id}`)
+        return (
+            <div style={{ height: '100vh', display: 'flex', 'flex-direction': 'column' }}>
+                <div style={{ padding: 'var(--sp-3) var(--sp-5)' }}>
+                    <SegmentedToggle
+                        options={tabs.map(id => ({
+                            id,
+                            label: id === DAEMON_CHAT ? 'chat' : contentLabel(id),
+                            ariaLabel: `${id === DAEMON_CHAT ? 'chat' : contentLabel(id)} tab`,
+                        }))}
+                        value={path()}
+                        onChange={setPath}
+                    />
+                </div>
+                <div style={{ flex: 1, 'min-height': 0 }}>
+                    <PaneContent path={path()} {...baseProps} onOpen={open} />
+                </div>
+                <ToastHost />
+            </div>
+        )
+    },
     play: async ({ canvasElement }) => {
-        await waitFor(() =>
-            expect(
-                canvasElement.querySelector('[data-testid="daemon-page"]'),
-            ).not.toBeNull(),
-            // A real lazy chunk load — give it more than waitFor's 1s default.
-            { timeout: 5000 },
-        )
-        const page = canvasElement.querySelector<HTMLElement>(
-            '[data-testid="daemon-page"]',
-        )!
-        const face = canvasElement.querySelector<HTMLElement>(
-            '[data-testid="daemon-face"]',
-        )
-        expect(face).not.toBeNull()
-        // MOUNTED is not LAID OUT: a `container-type: size` page under a parent with no height is
-        // 1280x0 with its face clipped away, and both nodes still exist. Assert the page fills the
-        // pane and the face has a real box, so a collapse regresses this story instead of passing it.
-        expect(page.getBoundingClientRect().height).toBeGreaterThan(400)
-        const fr = face!.getBoundingClientRect()
-        expect(fr.width).toBeGreaterThan(20)
-        expect(fr.height).toBeGreaterThan(20)
+        const canvas = within(canvasElement)
+        const list = () =>
+            canvasElement.querySelector<HTMLElement>('[data-testid="daemon-list-page"]')?.dataset.page
+        const face = () => canvasElement.querySelector('[data-testid="daemon-face"]')
+        // The chat goes under the daemon's name, with its face beside the last reply.
+        await waitFor(() => expect(face()).not.toBeNull(), { timeout: 5000 })
+        await expect(canvasElement.textContent).toContain('daemon')
+        for (const id of DAEMON_LISTS) {
+            await userEvent.click(canvas.getByRole('button', { name: `${contentLabel(id)} tab` }))
+            await waitFor(() => expect(list()).toBe(contentLabel(id)), { timeout: 5000 })
+            await expect(face()).toBeNull()
+        }
+        await userEvent.click(canvas.getByRole('button', { name: 'chat tab' }))
+        await waitFor(() => expect(face()).not.toBeNull(), { timeout: 5000 })
     },
 }
 
@@ -208,9 +257,8 @@ export const Export: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await waitFor(() => {
-            expect(canvas.getByText(NOTE_PATH)).toBeInTheDocument()
-        })
+        // A real lazy chunk load — give it more than waitFor's 1s default.
+        await waitFor(() => expect(canvas.getByText(NOTE_PATH)).toBeInTheDocument(), { timeout: 5000 })
     },
 }
 

@@ -1,47 +1,34 @@
 // app/src/daemon/DaemonCrons.tsx
-// Presentational crons panel — the "crons" facet's panel. Takes data + callbacks only (no
-// `api`/`pushToast`/store imports — the host wires those, same seam DaemonInbox/DaemonProcesses
-// already use). Status/tone derivation lives in cronStatus.ts now (`cronTone`, moved out of this
-// file so it's unit-testable without mounting Solid): the enabled/running/failed/idle base key,
-// failedResult.ts (via cronStatus) for the killed-counts-as-failed unification, cronFrequency.ts
-// for the schedule string, relTimeISO for ages — refined into the row-per-tone/labelled-status
-// text the redesign asks for ('ok 4m ago', 'failed 2h ago', not colour alone). `statusFor` stays
-// here — it's the human-readable text, not the tone. The dot only glows 'running' while the
-// daemon PROCESS itself is up (`daemonRunning`) — a cron can't really be live if the machine
-// daemon is down; if its stale `running` flag survived a daemon restart, `cronTone` falls back to
-// whatever it last actually did (failed/ok/idle) instead of a bare `idle`.
+// The crons list: every enabled cron, attention first, then one `show N disabled` line that expands
+// the disabled ones in place. Takes data + callbacks only (no `api`/`pushToast`/store imports; the
+// host wires those). The tone comes from cronStatus.ts (`cronTone`): the
+// enabled/running/failed/idle base key, with killed counting as failed, and cronFrequency.ts words
+// the schedule. `statusFor` here is the human-readable text ('ok 4m ago', 'failed 2h ago', not
+// colour alone). The dot only glows 'running' while the daemon PROCESS itself is up
+// (`daemonRunning`): a cron cannot be live if the machine daemon is down, so a stale `running` flag
+// falls back to whatever the cron last did (failed/ok/idle).
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { DaemonCron } from '../../../core/src/daemonGraph'
 import type { MenuItem } from '../ui/ContextMenu'
 import { relTimeISO } from '../relTime'
 import TextButton from '../ui/TextButton'
-import Text from '../ui/Text'
-import DaemonSection from './DaemonSection'
 import DaemonRow from './DaemonRow'
 import DaemonMoreLine from './DaemonMoreLine'
 import { cronTone } from './cronStatus'
 import cronFrequency from './cronFrequency'
 import { cronNeedsAttention, attentionFirst } from './daemonAttention'
-import type { RowLimit } from './daemonRowBudget'
 import { createRowDelete } from './createRowDelete'
 import { now } from './clock'
+import DaemonEmptyLine from './DaemonEmptyLine'
 import styles from './DaemonCrons.module.css'
 
 export type DaemonCronsProps = {
-    /** 'box' (default): the capped list inside its DaemonSection box. 'full': every row, no box
-     *  of its own — the opened section's DaemonTakeover supplies the heading. */
-    variant?: 'box' | 'full'
-    /** Opens this section full screen — the box heading, its open button and its more-line call it. */
-    onOpenSection?: () => void
     crons: DaemonCron[]
     daemonRunning: boolean
     onOpen: (file: string) => void
     onRun: (name: string) => void
     onToggle: (name: string, enabled: boolean) => void
     onDelete: (name: string) => Promise<void>
-    /** Opens the templates page on its crons. Absent → no `[browse templates]` line. */
-    onBrowseTemplates?: () => void
-    limit?: RowLimit
     class?: string
 }
 
@@ -65,9 +52,8 @@ function metaFor(cron: DaemonCron): string {
 
 function DaemonCrons(props: DaemonCronsProps) {
     const row = createRowDelete(name => props.onDelete(name))
-    const full = () => props.variant === 'full'
-    // Enabled crons sort attention first; disabled ones always go last — summarised by one
-    // `show N disabled` line that expands them in place (box and opened section alike).
+    // Enabled crons sort attention first; disabled ones always go last, summarised by one
+    // `show N disabled` line that expands them in place.
     const sorted = createMemo(() =>
         attentionFirst(
             props.crons.filter(c => c.enabled),
@@ -76,7 +62,7 @@ function DaemonCrons(props: DaemonCronsProps) {
     )
     const disabled = createMemo(() => props.crons.filter(c => !c.enabled))
     const [showDisabled, setShowDisabled] = createSignal(false)
-    const disabledEl = (testid?: string) => (
+    const disabledEl = () => (
         <Show when={disabled().length > 0}>
             <DaemonMoreLine
                 label={
@@ -86,18 +72,11 @@ function DaemonCrons(props: DaemonCronsProps) {
                 }
                 onOpen={() => setShowDisabled(v => !v)}
             />
-            <Show when={showDisabled()}>{listEl(disabled(), testid)}</Show>
+            <Show when={showDisabled()}>
+                {listEl(disabled(), 'daemon-crons-disabled')}
+            </Show>
         </Show>
     )
-    const limited = createMemo(
-        () => !full() && props.limit !== undefined && sorted().length > props.limit,
-    )
-    const shown = createMemo(() =>
-        full() || props.limit === undefined
-            ? sorted()
-            : sorted().slice(0, props.limit),
-    )
-
     function menuItems(cron: DaemonCron): MenuItem[] {
         const toggle: MenuItem = cron.enabled
             ? {
@@ -147,12 +126,8 @@ function DaemonCrons(props: DaemonCronsProps) {
         )
     }
 
-    const listEl = (crons: DaemonCron[], testid?: string) => (
-        <div
-            class={styles.cronsList}
-            data-variant={props.variant}
-            data-testid={testid}
-        >
+    const listEl = (crons: DaemonCron[], testid: string) => (
+        <div class={styles.cronsList} data-testid={testid}>
             <For each={crons}>
                 {cron => (
                     <DaemonRow
@@ -174,64 +149,23 @@ function DaemonCrons(props: DaemonCronsProps) {
             </For>
         </div>
     )
-    const browseEl = () => (
-        <Show when={props.onBrowseTemplates}>
-            <div class={styles.browse}>
-                <TextButton onClick={() => props.onBrowseTemplates?.()}>
-                    browse templates
-                </TextButton>
-            </div>
-        </Show>
-    )
-
     return (
-        <Show
-            when={!full()}
-            fallback={
-                <>
-                    <Show
-                        when={props.crons.length > 0}
-                        fallback={
-                            <Text
-                                tone="muted"
-                                data-testid="daemon-crons-full-empty"
-                            >
-                                no crons yet // ask the daemon
-                            </Text>
-                        }
-                    >
-                        <Show when={sorted().length > 0}>
-                            {listEl(sorted(), 'daemon-crons-full')}
-                        </Show>
-                        {disabledEl('daemon-crons-disabled')}
-                    </Show>
-                    {browseEl()}
-                    {row.menuEl()}
-                </>
-            }
-        >
-            <DaemonSection
-                title="crons"
-                count={props.crons.length}
-                empty="no crons yet // ask the daemon"
-                isEmpty={props.crons.length === 0}
-                onOpen={props.onOpenSection}
-                class={props.class}
+        <div class={props.class}>
+            <Show
+                when={props.crons.length > 0}
+                fallback={
+                    <DaemonEmptyLine data-testid="daemon-crons-empty">
+                        no crons yet // ask the daemon
+                    </DaemonEmptyLine>
+                }
             >
-                <Show when={props.crons.length > 0}>
-                    <Show when={shown().length > 0}>{listEl(shown())}</Show>
-                    <Show when={limited()}>
-                        <DaemonMoreLine
-                            label={`+${sorted().length - (props.limit as number)} more`}
-                            onOpen={props.onOpenSection}
-                        />
-                    </Show>
-                    {disabledEl()}
+                <Show when={sorted().length > 0}>
+                    {listEl(sorted(), 'daemon-crons')}
                 </Show>
-                {browseEl()}
-                {row.menuEl()}
-            </DaemonSection>
-        </Show>
+                {disabledEl()}
+            </Show>
+            {row.menuEl()}
+        </div>
     )
 }
 

@@ -54,3 +54,36 @@ export const loadStoryIndex = async (base: string, only: string | string[] = '')
         .filter(e => e.type === 'story' && match(e.id))
         .sort((a, b) => a.id.localeCompare(b.id))
 }
+
+/** What is wrong with a sweep's flags, in one line, or null. A flag a tool ignores is worse than a
+ *  refused one: `--ids x` read as nothing means "every story in the app". `valued` flags need a value. */
+export const flagError = (argv: string[], valued: string[], bare: string[] = []): string | null => {
+    const known = `known flags: ${[...valued, ...bare].map(f => `--${f}`).join(' ')}`
+    for (const [i, a] of argv.entries()) {
+        if (!a.startsWith('--')) continue
+        const name = a.slice(2)
+        if (bare.includes(name)) continue
+        if (!valued.includes(name)) return `unknown flag ${a}; ${known}`
+        const v = argv[i + 1]
+        if (!v || v.startsWith('--') || !v.replace(/[\s,]/g, '')) return `${a} needs a value; ${known}`
+    }
+    return null
+}
+
+/** Stop before any work when a flag is unknown or lacks its value. */
+export const refuseBadFlags = (valued: string[], bare: string[] = []): void => {
+    const problem = flagError(process.argv.slice(2), valued, bare)
+    if (!problem) return
+    console.error(problem)
+    process.exit(2)
+}
+
+/** The stories `--story` (ids or prefixes) and `--ids` (exact ids) name together, or every story with
+ *  neither. An id the index does not hold is an error, not a smaller sweep. */
+export const pickStories = <E extends { id: string }>(all: E[], prefixes: string[], ids: string[]): E[] => {
+    if (!ids.length) return all.filter(e => storyMatcher(prefixes)(e.id))
+    const missing = ids.filter(id => !all.some(e => e.id === id))
+    if (missing.length) throw new Error(`no story has the id ${missing.join(', ')}`)
+    const match = storyMatcher(prefixes)
+    return all.filter(e => ids.includes(e.id) || (prefixes.length > 0 && match(e.id)))
+}

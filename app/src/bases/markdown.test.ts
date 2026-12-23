@@ -350,11 +350,11 @@ describe('renderNoteBody — button fences', () => {
             .replace(/&amp;/g, '&')
 
     test('emits the placeholder with the escaped body and inert [label] text', () => {
-        const body = '- label: Summarize\n  prompt: do it\n- label: Open Daemon\n  command: open-daemon'
+        const body = '- label: Summarize\n  prompt: do it\n- label: Open Inbox\n  command: open-inbox'
         const html = renderNoteBody(`before\n\n${fence(body)}\n\nafter`)
         expect(html).toContain('data-bismuth-buttons="')
         expect(decode(attr(html))).toBe(body)
-        expect(html).toContain('>[summarize] [open daemon]</div>')
+        expect(html).toContain('>[summarize] [open inbox]</div>')
         expect(html).not.toContain('<pre')
         expect(html).toContain('before')
         expect(html).toContain('after')

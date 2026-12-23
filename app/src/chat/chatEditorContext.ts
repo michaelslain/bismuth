@@ -19,7 +19,7 @@ export interface EditorContextInput {
     openFiles: { path: string; label: string }[]
     selection: string
     selectionPath?: string | null
-    /** Label of the non-file pane the user is on (graph, daemon page, terminal…) — see
+    /** Label of the non-file pane the user is on (graph, daemon inbox, terminal…) — see
      *  paneContextLabel.ts. Names no path the visibility gate needs, except an export label,
      *  which is dropped when it mentions a hidden path. */
     activePane?: string | null

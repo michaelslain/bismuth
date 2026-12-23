@@ -14,7 +14,6 @@ export type FileEventsDeps = {
     tabs: () => Tab[]
     updateTab: (id: string, fn: (t: Tab) => Tab) => void
     openTerminal: () => void
-    openChatInTab: (chatId: string) => void
     setSidebarVisible: (visible: boolean) => void
     openTemplatePicker: () => void
 }
@@ -29,7 +28,6 @@ export function registerFileEvents(deps: FileEventsDeps): void {
         tabs,
         updateTab,
         openTerminal,
-        openChatInTab,
         setSidebarVisible,
         openTemplatePicker,
     } = deps
@@ -88,11 +86,6 @@ export function registerFileEvents(deps: FileEventsDeps): void {
     // Chat auth popover's "Open terminal" (RE-FIX #90): ChatView can't reach the tab tree, so it
     // asks App to open a terminal tab (where the CLI-interactive `opencode auth login` runs).
     const onOpenTerminal = () => openTerminal()
-    // The daemon page's `[↗]` open-in-chat icon (DaemonPageHost): it can't reach the tab tree either.
-    const onOpenChat = (e: Event) => {
-        const chatId = (e as CustomEvent<{ chatId?: string }>).detail?.chatId
-        if (chatId) openChatInTab(chatId)
-    }
     // A clicked `[[Folder/]]` link: the file tree selects the folder, so the sidebar must show.
     const onRevealFolder = () => setSidebarVisible(true)
     // The note editor's `/template` item: the picker is App's modal.
@@ -104,7 +97,6 @@ export function registerFileEvents(deps: FileEventsDeps): void {
     window.addEventListener('bismuth-moved', onMoved)
     window.addEventListener('bismuth-chat-rename', onChatRename)
     window.addEventListener('bismuth-open-terminal', onOpenTerminal)
-    window.addEventListener('bismuth-open-chat', onOpenChat)
     onCleanup(() => {
         window.removeEventListener('bismuth-insert-template', onInsertTemplate)
         window.removeEventListener('bismuth-reveal-folder', onRevealFolder)
@@ -113,6 +105,5 @@ export function registerFileEvents(deps: FileEventsDeps): void {
         window.removeEventListener('bismuth-moved', onMoved)
         window.removeEventListener('bismuth-chat-rename', onChatRename)
         window.removeEventListener('bismuth-open-terminal', onOpenTerminal)
-        window.removeEventListener('bismuth-open-chat', onOpenChat)
     })
 }

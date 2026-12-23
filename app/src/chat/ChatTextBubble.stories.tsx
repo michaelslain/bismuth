@@ -553,8 +553,8 @@ const buttonText = [
     '- label: Summarize this week',
     '  kind: primary',
     '  prompt: Summarize what changed in the vault this week.',
-    '- label: Open daemon',
-    '  command: open-daemon',
+    '- label: Open inbox',
+    '  command: open-inbox',
     '- label: Show open tasks',
     '  send: What tasks are still open?',
     '```',
@@ -576,7 +576,7 @@ export const ButtonsAssistant: Story = {
             }),
             states: async () => ({}),
             runCommand: async () => {},
-            commandLabel: id => (id === 'open-daemon' ? 'Open daemon' : undefined),
+            commandLabel: id => (id === 'open-inbox' ? 'Open inbox' : undefined),
             daemonEnabled: () => true,
             notOwner: () => false,
             isTrusted: () => true,
@@ -623,11 +623,11 @@ export const ButtonsUser: Story = {
         const canvas = within(canvasElement)
         await noteProseReady(canvasElement)
         // A fence you wrote never runs: its row is the inert labels, nothing to press.
-        await expect(canvas.queryAllByRole('button', { name: /open daemon/ })).toHaveLength(0)
+        await expect(canvas.queryAllByRole('button', { name: /open inbox/ })).toHaveLength(0)
         await waitFor(() =>
             expect(
                 canvasElement.querySelector('[data-button-block]')?.textContent,
-            ).toBe('[open daemon] [show open tasks] [summarize this week]'),
+            ).toBe('[open inbox] [show open tasks] [summarize this week]'),
         )
     },
 }

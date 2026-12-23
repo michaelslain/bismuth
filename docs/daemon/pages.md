@@ -1,6 +1,6 @@
 # Daemon pages
 
-A daemon page is how the daemon asks you to approve or dismiss something it prepared: drafted replies, a proposed change, anything worth a look before it becomes real. A page is an ordinary markdown note under `<vault>/.daemon/pages/`, and the inbox section of the daemon page lists them. Read this page to write pages from a cron or the CLI, or to learn what happens when you press a button. [Set up the daemon](setup.md) walks through approving your first page.
+A daemon page is how the daemon asks you to approve or dismiss something it prepared: drafted replies, a proposed change, anything worth a look before it becomes real. A page is an ordinary markdown note under `<vault>/.daemon/pages/`, and the app lists them in the [inbox](overview.md#the-inbox-crons-services-and-log-pages). Read this page to write pages from a cron or the CLI, or to learn what happens when you press a button. [Set up the daemon](setup.md) walks through approving your first page.
 
 A page the daemon wrote, as `bismuth page create` produces it:
 
@@ -79,7 +79,7 @@ While `daemon.enabled` is on, the app reads the inbox at launch, every 30 second
 
 ## How you are told a page exists
 
-- In the app. A toast reads "N pages ready for review" (or the page's title when there is one) with a **Review** action that opens the daemon page, and a badge on the inbox toolbar button counts due pages. The inbox never opens by itself at launch.
+- In the app. A toast reads "N pages ready for review" (or the page's title when there is one) with a **Review** action that opens the [inbox](overview.md#the-inbox-crons-services-and-log-pages), and a badge on the inbox toolbar button counts due pages. The inbox never opens by itself at launch.
 - From the OS, once you turn desktop notifications on. Every new page gets one notification titled `<daemon name>: <page title>` with the text `New in your inbox`, however it was filed: by a cron, by `bismuth page create`, by an email reply, or by an agent writing the file. The daemon posts it within a few seconds of the file appearing, with the app open or closed. A page whose `source` is `cron:<file>` for a cron with `notify: true` gets no per-page notification, since that cron sends its own.
 
 - By email, when the vault has `daemon.email.enabled` on. You answer by replying in your own words; see [inbox by email](email.md).
@@ -171,6 +171,6 @@ The helper exits `0` once posted, `2` when the user denied Bismuth, and `1` on a
 
 ### Where the inbox shows
 
-A `type: daemon-page` note opens in `InboxPageView` (`app/src/InboxPageView.tsx`), one scrolling column holding `InboxMessageHeader` (the subject and its time), the standard editor with `fitContent`, `hideTitle` and `readOnly` so it grows to its text and scrolls with the replies (a read-only `fitContent` editor also hides an empty last line, `hideTrailingBlankLineTheme` in `noteProseTheme.ts`, so what follows the draft sits the same gap below its last line of text whether or not the file ends in a newline), `InboxThread` (each message under its `InboxMessageHead`, whose mark is the `SpeakerMark` that comments use), and `InboxActionBar` (the buttons, then `InboxReplyField`, built on `ui/MessageBox` like the chat's composer). The inbox box on the daemon page is `DaemonInbox`, a flat list of due pages, then failed, then scheduled. The sidebar toolbar button `open-inbox` is hidden while the daemon is off.
+A `type: daemon-page` note opens in `InboxPageView` (`app/src/InboxPageView.tsx`), one scrolling column holding `InboxMessageHeader` (the subject and its time), the standard editor with `fitContent`, `hideTitle` and `readOnly` so it grows to its text and scrolls with the replies (a read-only `fitContent` editor also hides an empty last line, `hideTrailingBlankLineTheme` in `noteProseTheme.ts`, so what follows the draft sits the same gap below its last line of text whether or not the file ends in a newline), `InboxThread` (each message under its `InboxMessageHead`, whose mark is the `SpeakerMark` that comments use), and `InboxActionBar` (the buttons, then `InboxReplyField`, built on `ui/MessageBox` like the chat's composer). The inbox list on `::inbox` is `DaemonInbox` (in `DaemonInboxPage`), a flat list of due pages, then failed, then scheduled, with resolved pages under `resolved`. The sidebar toolbar button `open-inbox` is hidden while the daemon is off.
 
 Source: `core/src/daemonPages.ts`, `core/src/routes/daemon.ts`, `core/src/notifierPointer.ts`, `daemon/src/daemon/{pages,pageNotices,pageReply,pagesGuide,cron,fileWatch,triggers}.ts`, `daemon/src/lib/platform.ts`, `app/src-tauri/notifier/main.swift`, `cli/src/commands/page.ts`, `app/src/editor/noteProseTheme.ts`, `app/src/{InboxPageView,InboxMessageHeader,InboxMessageHead,InboxActionBar,InboxThread,InboxReplyField,inboxPageMeta}.ts*`, `app/src/daemon/{DaemonInbox,InboxRow,daemonInboxApi,daemonInboxLogic}.ts*`

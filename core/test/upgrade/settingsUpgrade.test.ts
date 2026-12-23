@@ -609,3 +609,19 @@ describe('new-claude-chat renamed to new-chat', () => {
         rmSync(vault, { recursive: true, force: true })
     })
 })
+
+describe('open-daemon renamed to new-chat', () => {
+    test('a bar button for the daemon page opens a chat and keeps its icon', async () => {
+        const vault = emptyVault()
+        writeFileSync(
+            join(vault, SETTINGS_FILE),
+            ['tabBar:', '  - command: open-daemon', '    icon: Bot', ''].join('\n'),
+        )
+
+        await reconcileSettings(vault)
+
+        const out = await serializeSettingsForFrontend(vault)
+        expect(out.tabBar).toEqual([{ command: 'new-chat', icon: 'Bot' }])
+        rmSync(vault, { recursive: true, force: true })
+    })
+})

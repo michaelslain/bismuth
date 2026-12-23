@@ -118,6 +118,9 @@ export function rankItems(
     // FRECENCY_WEIGHT, add to goodness, and re-sort. Ties/near-ties get reordered by usage;
     // a decisively better text match is never overtaken. Stable sort keeps Fuse's order
     // when boosts are equal (e.g. no history yet).
+    // A label typed in full comes first whatever the history: every label it begins matches it
+    // just as well ("Open daemon", "Open daemon log").
+    const typed = q.toLowerCase()
     let maxF = 0
     for (const h of hits) maxF = Math.max(maxF, frecency(h.item.id))
     const ranked = hits
@@ -125,6 +128,7 @@ export function rankItems(
             h,
             rank:
                 h.goodness +
+                (h.item.label.toLowerCase() === typed ? 1 : 0) +
                 (maxF > 0 ? FRECENCY_WEIGHT * (frecency(h.item.id) / maxF) : 0),
         }))
         .sort((a, b) => b.rank - a.rank)

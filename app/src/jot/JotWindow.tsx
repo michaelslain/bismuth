@@ -13,8 +13,9 @@ import { useSettingsCssVars } from '../app/useSettingsCssVars'
 import { ambientMood } from '../daemon/ambientMood'
 import { dueCount, refreshDaemonPages } from '../daemon/daemonInboxApi'
 import { daemonSnapshotLoaded, refreshDaemonSnapshot } from '../daemon/daemonSnapshotStore'
-import { hideJotPanel, openDaemonFromPanel, resizeJotPanel } from '../menuBar/shell'
+import { NEW_CHAT, hideJotPanel, openPageFromPanel, resizeJotPanel } from '../menuBar/shell'
 import { settings } from '../settings'
+import { INBOX_TAB } from '../tabIds'
 import DaemonPanel from './DaemonPanel'
 import { jotNoteName } from './jotNoteName'
 
@@ -53,7 +54,8 @@ const JotWindow: Component = () => {
             noteName={jotNoteName(settings.jot.note)}
             onFile={async text => void (await api.jot(text))}
             onFiled={() => void hideJotPanel()}
-            onOpenDaemon={() => void openDaemonFromPanel()}
+            onNewChat={() => void openPageFromPanel(NEW_CHAT)}
+            onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}
             onClose={() => void hideJotPanel()}
         />
     )

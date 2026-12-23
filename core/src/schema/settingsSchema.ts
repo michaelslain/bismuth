@@ -1057,7 +1057,7 @@ export const SETTINGS_SCHEMA: Schema = {
     },
     // The TAB-BAR action buttons (right of the tab strip) — same item shape and rendering as
     // `toolbar`, so both bars are configured the same way. Defaults match what used to be
-    // hardcoded (new tab + terminal) plus the daemon page between them.
+    // hardcoded (new tab + terminal) plus a new chat between them.
     tabBar: {
         type: {
             kind: 'list',
@@ -1096,7 +1096,7 @@ export const SETTINGS_SCHEMA: Schema = {
         },
         default: [
             { command: 'new-tab', icon: 'SquarePlus' },
-            { command: 'open-daemon', icon: 'Bot' },
+            { command: 'new-chat', icon: 'MessageSquare' },
             { command: 'terminal', icon: 'SquareTerminal' },
         ],
         doc: 'Buttons in the tab rail toolbar, in order. Same shape as `toolbar`.',

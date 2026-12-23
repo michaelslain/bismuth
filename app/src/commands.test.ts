@@ -29,7 +29,11 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         importAnki: () => {},
         openGraph: () => {},
         toggleGraphLocal: () => {},
-        openDaemon: () => {},
+        openInbox: () => {},
+        openCrons: () => {},
+        openServices: () => {},
+        openDaemonLog: () => {},
+        editDaemonIdentity: () => {},
         openFeedback: () => {},
         equalizePanes: () => {},
         splitPaneRight: () => {},
@@ -148,6 +152,22 @@ describe('bindCommands', () => {
         map.get('new-window')!.action()
         map.get('export')!.action()
         expect(calls).toEqual(['open-folder', 'new-window', 'export'])
+    })
+
+    it('opens each daemon page with its own command', () => {
+        const { handlers } = noopHandlers()
+        const opened: string[] = []
+        const map = bindCommands({
+            ...handlers,
+            openInbox: () => opened.push('inbox'),
+            openCrons: () => opened.push('crons'),
+            openServices: () => opened.push('services'),
+            openDaemonLog: () => opened.push('log'),
+            editDaemonIdentity: () => opened.push('identity'),
+        })
+        for (const id of ['open-inbox', 'open-crons', 'open-services', 'open-daemon-log', 'edit-daemon-identity'])
+            map.get(id)!.action()
+        expect(opened).toEqual(['inbox', 'crons', 'services', 'log', 'identity'])
     })
 
     it('binds open-mods and runs a mod command with its full id', () => {

@@ -669,6 +669,7 @@ try {
             pages.push(p)
             return p
         },
+        close: p => session.closePage(p),
         recover: async (dead, id, e) => {
             if (!isDeadSession(e)) return null
             recovered.push(id)

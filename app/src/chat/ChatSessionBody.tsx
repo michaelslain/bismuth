@@ -1,13 +1,13 @@
 // app/src/chat/ChatSessionBody.tsx — ChatSessionBody.tsx is the ONLY importer of
 // ChatSessionBody.module.css.
-// The one session body the chat tab (ChatView) and the daemon page's chat (DaemonChat) share: the
+// The one session body the chat tab (ChatView), the quick-ask popover and the feedback interview share: the
 // setup/refusal gate, the transcript, the history dialog and the composer bar with ChatControls as
 // its `below` row, wired to one ChatSession, plus the composer refocus (createComposerFocus).
 //
 // It renders a FRAGMENT: its pieces are flex children of whatever column the host provides (ChatView's
-// tinted tab host, DaemonChat's gapped column), so the host owns the root box, tint, header, drop
-// target and gap. `session` is undefined before one exists (the pane's one pre-retain frame, the
-// daemon before its arming gesture); the composer renders in its no-session mode either way.
+// tinted tab host, QuickAsk's column), so the host owns the root box, tint, header, drop
+// target and gap. `session` is undefined before one exists (the one frame before App retains
+// it); the composer renders in its no-session mode either way.
 //
 // The two hosts differ in how the pieces nest, so `variant` picks one of two layouts:
 //   pane   — a gate that fills the host; the composer sits inside the gate, inset 40px; the
@@ -19,8 +19,8 @@
 //            fill; the composer wrapper is full width.
 // In both, history is a dialog (ChatHistoryModal, portaled) OVER the body, never a swap: the
 // transcript and composer stay mounted underneath, so closing it returns to the chat untouched.
-// A transcript with no `empty` slot is rendered only once it has items (the daemon's face above is
-// its greeting). Remaining per-host values are plain props: `persona`, `avatarMood`, `onGesture`,
+// A transcript with no `empty` slot is rendered only once it has items (the popover needs no
+// greeting). Remaining per-host values are plain props: `persona`, `avatarMood`,
 // `chatId` (the controls' pre-session fallback seed) and `composerTestId` (a test-only hook).
 import { createSignal, Show, type Component, type JSX } from 'solid-js'
 import type { ChatSession } from './chatSession'
@@ -55,16 +55,12 @@ export type ChatSessionBodyProps = {
     noteNames: () => NoteCandidate[]
     memoryNames: () => MemoryCandidate[]
     tagNames: () => string[]
-    /** Trusted-gesture hook for arming: forwarded to ChatComposerBar. */
-    onGesture?: (e: PointerEvent | FocusEvent) => void
     /** The chat id ChatControls seeds its disabled (no-session) row from, and the host id an
      *  assistant message's button fences press under (a host without one keeps them inert). */
     chatId?: string
     /** Show ChatControls (model // mode, then the history, private and new-chat icons) under the composer. Default true;
      *  a single-purpose chat (the feedback interview) turns it off. */
     controls?: boolean
-    /** Moves the conversation to its own chat tab (the `↗` open-in-chat icon in ChatControls). */
-    onOpenInChat?: () => void
     /** Test-only hook on the composer wrapper (column variant). */
     composerTestId?: string
 }
@@ -115,14 +111,12 @@ const ChatSessionBody: Component<ChatSessionBodyProps> = props => {
                 noteNames={props.noteNames}
                 memoryNames={props.memoryNames}
                 tagNames={props.tagNames}
-                onGesture={props.onGesture}
                 onReady={setComposer}
                 below={
                     props.controls === false ? undefined : (
                         <ChatControls
                             session={props.session}
                             chatId={props.chatId}
-                            onOpenInChat={props.onOpenInChat}
                         />
                     )
                 }

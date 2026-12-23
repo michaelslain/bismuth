@@ -1,6 +1,6 @@
 // app/src/chat/chatDrop.ts
 // What a chat surface does with a draggable — pure, no Solid, no DOM. Every drop onto a chat (the
-// chat tab or the daemon page's inline chat) normalises to a `ChatDropAction`, whatever it came
+// chat tab or the quick-ask popover) normalises to a `ChatDropAction`, whatever it came
 // from: an OS file (real path), a browser `File` (bytes, no path), a paths-less drag read off the
 // pasteboard (browser image, link, text), or an in-app draggable (sidebar row, tab, pane) that
 // names a vault path. `chatActionsFromPlan` maps the note-side planner's `DropAction[]`

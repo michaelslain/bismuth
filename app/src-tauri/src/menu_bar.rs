@@ -15,8 +15,11 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub const PANEL: &str = "jot-panel";
 const TRAY: &str = "daemon";
-/// Sent to the window that should show the daemon page (app/src/menuBar/shell.ts).
-const OPEN_DAEMON: &str = "menu-bar-open-daemon";
+/// Sent, with a page id, to the window that should show that page (app/src/menuBar/shell.ts).
+const OPEN_PAGE: &str = "menu-bar-open-page";
+/// In place of a page id: open a new chat (`NEW_CHAT` in app/src/menuBar/shell.ts).
+#[cfg(target_os = "linux")]
+const NEW_CHAT: &str = "::new-chat";
 /// Sent to the window that configures the icon and shortcut once the main window is gone.
 const TAKE_OVER: &str = "menu-bar-take-over";
 /// Space between the panel and the icon, or the screen edge.
@@ -183,11 +186,11 @@ fn build_tray(app: &tauri::AppHandle, builder: TrayIconBuilder<tauri::Wry>) -> R
 fn linux_menu(app: &tauri::AppHandle, builder: TrayIconBuilder<tauri::Wry>) -> tauri::Result<TrayIconBuilder<tauri::Wry>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
     let jot = MenuItemBuilder::with_id("menu-bar-jot", "Jot a thought").build(app)?;
-    let daemon = MenuItemBuilder::with_id("menu-bar-daemon", "Open daemon").build(app)?;
-    let menu = MenuBuilder::new(app).items(&[&jot, &daemon]).build()?;
+    let chat = MenuItemBuilder::with_id("menu-bar-chat", "New chat").build(app)?;
+    let menu = MenuBuilder::new(app).items(&[&jot, &chat]).build()?;
     Ok(builder.menu(&menu).on_menu_event(|app, event| match event.id().as_ref() {
         "menu-bar-jot" => toggle_panel(app, None),
-        "menu-bar-daemon" => open_daemon(app),
+        "menu-bar-chat" => open_page(app, NEW_CHAT),
         _ => {}
     }))
 }
@@ -278,17 +281,17 @@ pub fn jot_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
 }
 
 #[tauri::command]
-pub fn jot_panel_open_daemon(app: tauri::AppHandle) {
-    open_daemon(&app);
+pub fn jot_panel_open_page(app: tauri::AppHandle, page: String) {
+    open_page(&app, &page);
 }
 
-fn open_daemon(app: &tauri::AppHandle) {
+fn open_page(app: &tauri::AppHandle, page: &str) {
     hide_panel(app);
     let windows = app.webview_windows();
     let target = windows.get("main").or_else(|| windows.iter().find(|(l, _)| l.as_str() != PANEL).map(|(_, w)| w));
     if let Some(window) = target {
         reveal(window);
-        let _ = app.emit_to(window.label(), OPEN_DAEMON, ());
+        let _ = app.emit_to(window.label(), OPEN_PAGE, page);
     }
 }
 

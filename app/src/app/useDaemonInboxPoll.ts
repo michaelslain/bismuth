@@ -26,7 +26,7 @@ export function useDaemonInboxPoll(deps: DaemonInboxPollDeps): void {
     createEffect(() => {
         if (!settings.daemon.enabled) return
         // The snapshot rides the same timer so the status bar's daemon readout tracks the
-        // daemon page's (both read daemonSnapshotStore).
+        // daemon pages' (both read daemonSnapshotStore).
         const fast = daemonPollFast()
         const tick = () => {
             void refreshInbox()

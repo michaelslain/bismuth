@@ -1,9 +1,9 @@
 /**
- * bench/paneLoad.ts — end-to-end cost of two panes side by side: a huge PDF and the daemon page.
+ * bench/paneLoad.ts — end-to-end cost of two panes side by side: a huge PDF and the crons page.
  *
  *   bun run bench/paneLoad.ts --base <vite url> --api <core url> --pdf <vault-relative path> [--seconds 60]
  *
- * Opens the PDF and `::daemon` in a split tab in its own headless Chrome, waits for the PDF's first
+ * Opens the PDF and `::crons` in a split tab in its own headless Chrome, waits for the PDF's first
  * painted page, then idles `--seconds` and prints one JSON object:
  *   { requestsPerMin: { snapshot, pages, graph, tree }, mainThreadBusyMsPerSec, pdfFirstPaintMs,
  *     pdfBytesTransferred, coreCpuPct }
@@ -54,7 +54,7 @@ const cpuSeconds = () =>
         .reduce((a, p) => a * 60 + Number(p), 0)
 
 const leaf = (id: string, content: string) => ({ kind: 'leaf', id, content })
-const root = { kind: 'split', id: 's1', dir: 'row', ratio: 0.5, a: leaf('l1', PDF), b: leaf('l2', '::daemon') }
+const root = { kind: 'split', id: 's1', dir: 'row', ratio: 0.5, a: leaf('l1', PDF), b: leaf('l2', '::crons') }
 const layout = JSON.stringify({ tabs: [{ id: 't1', root, focusId: 'l1', pinned: true }], activeTabId: 't1' })
 
 const s = await launchChrome({ label: 'paneload', width: 1600, height: 1000 })

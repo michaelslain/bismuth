@@ -4,7 +4,7 @@
 
    ChatHeader renders ONLY identity + readouts now (final-findings Group 2 #5) — Config/Actions (the
    provider/model/effort/permission pickers, auth/history/new-chat) moved out to the quiet
-   `<ChatControls session/>` row under the composer, shared by the chat tab and the daemon page. The
+   `<ChatControls session/>` row under the composer, shared by the chat tab and the quick-ask popover. The
    picker-chrome register that used to live here (transparent-at-rest `.ui-select-trigger`/`.ui-input`
    overrides) went with them — ChatControls.module.css's `.row` owns that look now, for the one place
    pickers render. The readout markup and its classes live in chat/ChatReadouts.tsx +

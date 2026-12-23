@@ -7,11 +7,11 @@ A ` ```button ` fence puts clickable buttons in a note or a chat reply. A button
   kind: primary
   prompt: Summarize what changed in this note this week and append it under ## Week.
   model: sonnet
-- label: open daemon
-  command: open-daemon
+- label: open inbox
+  command: open-inbox
 ```
 
-The fence holds one button (a YAML mapping) or a row of buttons (a YAML list). Each button is drawn as a bracket chip with its label in lowercase: `[open daemon] [summarize this week]`. A `primary` button always sits last in its row.
+The fence holds one button (a YAML mapping) or a row of buttons (a YAML list). Each button is drawn as a bracket chip with its label in lowercase: `[open inbox] [summarize this week]`. A `primary` button always sits last in its row.
 
 ## Button keys
 
@@ -39,7 +39,7 @@ A `command` button runs the app command with that id from the command catalog; t
 
 ## Where buttons work
 
-Buttons are live in two places: the note editor, and assistant messages in a chat. A [daemon inbox page](../daemon/pages.md) opens in the note editor, so a fence in a page's body is live too, beside the page's own action chips. A button in a message you wrote stays plain text. Cards, transclusions and exports show a button as inert muted text such as `[open daemon] [summarize this week]`.
+Buttons are live in two places: the note editor, and assistant messages in a chat. A [daemon inbox page](../daemon/pages.md) opens in the note editor, so a fence in a page's body is live too, beside the page's own action chips. A button in a message you wrote stays plain text. Cards, transclusions and exports show a button as inert muted text such as `[open inbox] [summarize this week]`.
 
 In the editor the fence is drawn as the row in place of the source. Double-click it to show the source, as for a [query block](../bases/query-block.md).
 

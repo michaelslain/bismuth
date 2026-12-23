@@ -1,6 +1,6 @@
 /* app/src/feedback/FeedbackInterview.module.css — FeedbackInterview.tsx is the ONLY importer.
    A flex column filling the height FeedbackPage gives it: the transcript grows, the composer stays
-   pinned to the bottom (the daemon page chat's shape). */
+   pinned to the bottom. */
 .interview {
     display: flex;
     flex-direction: column;

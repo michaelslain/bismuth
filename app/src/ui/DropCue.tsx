@@ -1,7 +1,7 @@
 // app/src/ui/DropCue.tsx — DropCue.tsx is the ONLY importer of DropCue.module.css.
 // The "this surface will take the drop" affordance: an inset typed `+ - - +` accent box plus a faint wash,
 // laid over the nearest positioned ancestor while `active`. One primitive for every drop host (the
-// chat pane, the daemon page) so the cue reads the same wherever a draggable lands.
+// chat pane, the quick-ask popover) so the cue reads the same wherever a draggable lands.
 //
 // It eases in and out rather than snapping. Never-active paints nothing (no hidden element). Going
 // inactive keeps the element mounted, marked `data-leaving`, until its exit animation reports

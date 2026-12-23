@@ -618,7 +618,7 @@ export const ThinkingAndSystemNote: Story = {
     },
 }
 
-/** `inset="flush"` (the daemon page's usage): zero inline padding on the scroll list, so the turn
+/** `inset="flush"` (the column layout's usage): zero inline padding on the scroll list, so the turn
  *  column's left edge lands flush with the host's own left edge — no gap most other callers get
  *  from the default `inset="pane"`. */
 export const Flush: Story = {
@@ -820,7 +820,7 @@ export const LatestWide: Story = {
     play: scrolledUp,
 }
 
-/** The same on the daemon page, whose transcript has no side gutter. */
+/** The same in the column layout, whose transcript has no side gutter. */
 export const LatestFlush: Story = {
     render: () => <ProseChat width="640px" inset="flush" />,
     play: scrolledUp,

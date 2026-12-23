@@ -294,12 +294,6 @@
   "count": 1
  },
  {
-  "file": "daemon/DaemonPage.module.css",
-  "rule": "spacing-literal",
-  "detail": "var(--sp-6) 18px",
-  "count": 1
- },
- {
   "file": "drawing/DrawingPage.module.css",
   "rule": "spacing-literal",
   "detail": "20px",

@@ -18,15 +18,18 @@
  * Usage:
  *   bun bench/invariants.ts                 # every story
  *   bun bench/invariants.ts --story ui-     # a prefix; repeat the flag or comma-join for several
+ *   bun bench/invariants.ts --ids a--b,c--d   # exactly these stories
  *   bun bench/invariants.ts --json          # machine-readable
  */
 import { launchChrome } from './chromeSession'
 import { poolSize, runPool } from './poolSize'
 import { STORY_LIFECYCLE_INJECT, STORY_READY_EXPRESSION, waitForStoryLifecycle } from './storyReady'
-import { arg, argAll, BASE, has, loadStoryIndex } from './args'
+import { arg, argAll, BASE, has, loadStoryIndex, pickStories, refuseBadFlags } from './args'
 
 
+refuseBadFlags(['story', 'ids', 'base', 'port', 'width', 'height', 'concurrency', 'recycle', 'load-timeout', 'ready-timeout', 'settle'], ['json'])
 const ONLY = argAll('story')
+const IDS = argAll('ids')
 const W = Number(arg('width', '1280'))
 const H = Number(arg('height', '900'))
 /** Upper bound on how long to wait for a story to put SOMETHING on the page, and the quiet period
@@ -272,7 +275,7 @@ const CHECKS = `(() => {
     return JSON.stringify({ count: all.length, findings: out })
 })()`
 
-const ids = (await loadStoryIndex(BASE, ONLY)).map(e => e.id as string)
+const ids = pickStories(await loadStoryIndex(BASE), ONLY, IDS).map(e => e.id as string)
 if (!ids.length) throw new Error(`no stories matched (--story ${ONLY.join(',')})`)
 
 const s = await launchChrome({ label: 'invariants', width: W, height: H })
@@ -301,7 +304,7 @@ const preparePage = async (p: Awaited<ReturnType<typeof s.newPage>>) => {
     return p
 }
 
-/** Every tab the pool opened, first-opened first: the serial re-check below reuses the first. */
+/** Every open tab, first-opened first: the serial re-check below reuses the first. */
 const pool: Awaited<ReturnType<typeof preparePage>>[] = []
 const prepare = async () => {
     const ready = await preparePage(await s.newPage())
@@ -357,6 +360,10 @@ await runPool({
     prepare,
     handle,
     recycleEvery: RECYCLE_EVERY,
+    close: async p => {
+        pool.splice(pool.indexOf(p), 1)
+        await s.closePage(p)
+    },
     onProgress: (done, total, id) => {
         const rate = (Date.now() - t0) / done
         const left = Math.round((rate * (total - done)) / 1000)

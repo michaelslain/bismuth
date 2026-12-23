@@ -136,6 +136,6 @@ A crash or `SIGKILL` leaves `daemon.pid` behind. Liveness checks therefore send 
 
 ### Detecting the daemon from the app
 
-Core reads `~/.bismuth/daemon/daemon.pid` and signals the pid (`isDaemonAlive` in `core/src/daemonState.ts`) to fill `running` in `GET /daemon/status` and the snapshot. The daemon page and `bismuth daemon status` use that. See [the overview](overview.md#how-the-app-reads-the-daemon).
+Core reads `~/.bismuth/daemon/daemon.pid` and signals the pid (`isDaemonAlive` in `core/src/daemonState.ts`) to fill `running` in `GET /daemon/status` and the snapshot. The status bar, the crons and services pages and `bismuth daemon status` use that. See [the overview](overview.md#how-the-app-reads-the-daemon).
 
 Source: `daemon/src/daemon/index.ts`, `daemon/src/lib/{appAgent,config,platform,safeTick,stampConsole}.ts`, `core/src/{daemonInstall,daemonState,serviceUnit,openAtLogin}.ts`, `cli/src/commands/daemon.ts`, `app/src-tauri/service/main.swift`, `app/src-tauri/launchd/com.bismuth.daemon.plist`

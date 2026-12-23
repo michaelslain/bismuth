@@ -23,13 +23,14 @@ A vault's daemon is a folder of plain markdown. This is `<vault>/.daemon/` for a
 | Inbox pages | Drafts that wait for you to approve or dismiss | [pages.md](pages.md) |
 | Inbox by email | Pages mailed to you; a reply presses a button | [email.md](email.md) |
 | Identity | The daemon's name and personality | below |
-| Daemon page | The app's view of all of it | below |
+| Chat | Talk to the daemon in a chat tab | [below](#talk-to-the-daemon-and-see-its-state) |
+| Inbox, crons, services and log pages | The app's lists of what the daemon does | [below](#the-inbox-crons-services-and-log-pages) |
 
 [Communication](communication.md) covers how memory reaches agent sessions and how several devices share one daemon. [Storage](storage.md) lists every file. [Lifecycle](lifecycle.md) covers the service, boot and shutdown.
 
 ## Name the daemon and set its personality
 
-`identity.md` holds the daemon's name and personality. The `name` in the frontmatter labels the `.daemon` folder in the file tree, the daemon page, and the `You are <name>.` line every daemon session starts with. The body is the personality, added to the system prompt of every cron and page session.
+`identity.md` holds the daemon's name and personality. The `name` in the frontmatter labels the `.daemon` folder in the file tree, the daemon's chats, and the `You are <name>.` line every daemon session starts with. The body is the personality, added to the system prompt of every cron and page session.
 
 ```markdown
 ---
@@ -40,7 +41,7 @@ A persistent personal-assistant daemon for this Bismuth vault, running continuou
 background with durable memory.
 ```
 
-Edit the file like any note, or hover the daemon's name on the daemon page and choose **edit**. The daemon reads the body fresh for each session, so an edit applies to the next cron or page. The name defaults to `daemon` when the file is missing or has no `name`. A new vault gets a default `identity.md`; the daemon never overwrites one that exists.
+Run **Edit daemon identity** from the command palette to open it, and edit it like any note. The daemon reads the body fresh for each session, so an edit applies to the next cron or page. The name defaults to `daemon` when the file is missing or has no `name`. A new vault gets a default `identity.md`; the daemon never overwrites one that exists.
 
 ## Choose the backend: Claude or Codex
 
@@ -52,44 +53,39 @@ Codex runs through your own installed `codex` command. The daemon gives Codex it
 
 Daemon sessions get exactly one MCP server, Bismuth's, aimed at the vault. Your other MCP servers and plugins stay out because a cron runs unattended with permissions bypassed. Set `daemon.inheritUserMcp: true` to add the MCP servers and plugins from your own Claude Code user configuration (`~/.claude.json` and `~/.claude/settings.json`). Every cron then holds every tool those servers expose, with no confirmation prompt. Project and local scope are never loaded: a daemon session runs with the vault as its working directory, so a `.mcp.json` inside your notes would otherwise execute unattended.
 
-## Daemon page
+## Talk to the daemon and see its state
 
-The daemon page is the tab with id `::daemon`. Open it with the **Open daemon** command, the inbox button in the sidebar toolbar, the status bar's inbox readout, or the **Review** action on a "pages ready for review" toast.
+Every [chat tab](../chat/overview.md) is a chat with the daemon: open one with **New chat**, the chat button in the tab rail toolbar, or **New chat** under the menu bar icon. While `daemon.enabled` is on, the chat goes under the daemon's name. It is not the session that runs crons, and it does not use `identity.md`. To add a cron or a service, ask for it there and approve the command it runs.
 
-The left column is the daemon: a face, its name, and a chat. The right column has these boxes.
+The status bar's `daemon:` readout shows the state in one word: `off` (`daemon.enabled` is false), `not running` (enabled, but the service is not up; run `bismuth daemon setup`), `idle`, or `working` (a cron or an inbox page is running).
 
-| Box | Rows | Actions |
-|---|---|---|
-| inbox | One line per open page: status dot, title, age | Click to open the page; `[ archive ]` on hover deletes it |
-| crons | Name, schedule in words with its day and time (`sundays at 18:00`, `weekdays at 17:00`) or watched path, last result | Click to open the definition; `[ run ]` and `[ off ]` (`[ on ]` when disabled) on hover; right-click for Run now, Enable or Disable, Delete; `[browse templates]` opens the [templates page](crons-and-processes.md#add-a-ready-made-cron) |
-| services | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]` on hover; right-click for Enable or Disable, Delete |
-| log | Recent activity events, newest first: time, name, what happened, then why (the run's trigger and model, a failure's reason, a skip's reason, the run's report line), and how many files a finished run changed. The doctor's repairs appear as `doctor` rows | Hover a row for its `[x]`, which deletes the entry at once with an undo toast. Click a row to unfold its detail; from there `[ open ]`, `[ copy path ]` and `[ delete ]` on the log file |
+The daemon's face shows in the menu bar icon and its panel, and beside the latest reply in a chat. In the menu bar it changes with the state, first match wins: asleep when off or not running; hurt when a cron failed in the last 30 minutes; busy while a cron or an approved page runs; alert when pages wait for review; idle otherwise. In a chat it follows the reply: thinking, talking, or waiting while you type.
+
+## The inbox, crons, services and log pages
+
+Each list the daemon keeps is a page of its own, so it can sit in its own tab or split pane, or behind a [toolbar button](../settings/toolbar-commands.md). Open one with its command from the palette.
+
+| Page id | Command | Rows | Actions |
+|---|---|---|---|
+| `::inbox` | **Open inbox** (`open-inbox`) | One line per page: status dot, title, age | Click to open the page; `[ archive ]` on hover deletes it |
+| `::crons` | **Open crons** (`open-crons`) | Name, schedule or watched path, last result | Click to open the definition; `[ run ]`, `[ off ]` or `[ on ]`; right-click; `[browse templates]` |
+| `::services` | **Open services** (`open-services`) | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]`; right-click |
+| `::daemon-log` | **Open daemon log** (`open-daemon-log`) | Up to 500 activity events under day labels, newest first | `[x]` on hover; click a row to unfold it |
+
+The inbox also opens from the inbox button in the sidebar toolbar, the status bar's `inbox:` readout, the **Review** action on a "pages ready for review" toast and **Review N pages** under the menu bar icon.
+Its bar counts the pages that need you. Open pages come first (due, failed, working, then scheduled), and resolved pages follow under `resolved`. With nothing open it reads `nothing needs you`.
+
+The crons page lists enabled crons with the ones that need you, such as a failed one, first. A schedule reads in words with its day and time (`sundays at 18:00`, `weekdays at 17:00`), and disabled crons sit behind `show N disabled`.
+The row buttons show on hover, and right-click offers Run now, Enable or Disable, and Delete. A service's right-click offers Enable or Disable, and Delete. `[browse templates]` in the crons toolbar opens the [templates page](crons-and-processes.md#add-a-ready-made-cron).
+
+A log row shows the time, name and what happened, then why (the run's trigger and model, a failure's reason, a skip's reason, the run's report line), and how many files a finished run changed. The doctor's repairs appear as `doctor` rows.
+The hover `[x]` deletes the entry at once, with an undo toast.
 
 A log row unfolds to show the event's time to the second, its kind, exact duration and cause, the log file it lives in (`.daemon/logs/activity-YYYY-MM-DD.jsonl`), and any detail text the daemon wrote, such as a failed run's error. Three actions act on that log file: `[ open ]` opens it in the editor, `[ copy path ]` copies its absolute path to paste into a chat or terminal, and `[ delete ]` removes this one entry from it at once, with an undo toast that writes it back. The cron or service and the other entries stay.
 
 A finished cron, inbox page or button run also unfolds to the files it changed, each with a diff, and a `[put back]` button that undoes them all: [See and undo what a daemon run changed](run-changes.md).
 
-Click a box heading to open that section across the whole page; Esc or **close** returns. Rows that need you (a due or failed page, a failed cron) sort first, and a box too short for its rows ends with a `+N more` line that opens the section. A trailing `N resolved` line opens resolved inbox pages, and disabled crons sort last, collapsed behind a `show N disabled` line that expands them in place. To add a cron, pick one on the templates page, or ask the daemon in its chat for a cron or a service and approve the command it runs.
-
-The status at the top right is one of:
-
-| Status | Meaning |
-|---|---|
-| `asleep // daemon is off` | `daemon.enabled` is false |
-| `asleep // daemon not running` | Enabled, but the service is not up; run `bismuth daemon setup` |
-| `waking // reading the daemon` | The page has not received its first snapshot |
-| `working // dream +1` | A cron is running now, with a count of the others |
-| `working // inbox page` | An inbox page is mid-run and no cron is |
-| `watching // last: dream 12m ago` | Idle; the most recent run |
-| `watching // nothing has run yet` | Idle; nothing has fired |
-
-The status bar's `daemon:` readout shows the same state in one word: `off`, `not running`, `idle` (a `watching` status) or `working`.
-
-The face changes with the same state, first match wins: asleep when off or not running; talking or thinking while the chat replies; waiting while you type in the chat; hurt when a cron failed in the last 30 minutes; busy while a cron or an approved page runs; alert when pages wait for review; idle otherwise.
-
-The chat under the face is an ordinary Bismuth chat shown under the daemon's name. It is not the session that runs crons, and it does not use `identity.md`. Opening the page starts no session: the chat starts when you click or focus its composer, or move the pointer onto the controls row under it, so an agent that opens the page through app control cannot start one. Each start is a new conversation, except after `Mod+Shift+T`: reopening a closed daemon tab whose chat was running brings that conversation back. With the daemon off, the page shows the sleeping face and `set daemon.enabled: true in .settings to wake it`.
-
-Once the chat holds a conversation, its controls row carries an `open in chat` icon (`↗`). It moves the conversation into its own chat tab, where it continues, and the daemon page goes back to its resting face so your next message there starts a new conversation. A reply that is still streaming moves with it and keeps streaming in the tab, and messages you queued behind it go too.
+With the daemon off, each of these pages shows `set daemon.enabled: true in .settings to wake it`.
 
 ## Print the daemon graph from the CLI
 
@@ -153,10 +149,10 @@ The Codex path (`daemon/src/daemon/codexSession.ts`) spawns `codex exec` directl
 
 Core reads and lightly writes the daemon's files; it never calls the daemon process. `daemonSnapshot()` in `core/src/daemonGraph.ts` reads a vault's crons, processes and identity for `GET /daemon/snapshot`, and `daemonGraph()` turns the same snapshot into the CLI graph. Liveness is machine-level (`daemon.pid` plus a signal-0 check), while crons and processes are per vault. A process's `running` field is always false in the snapshot, so the app shows a service as live when it is enabled and the daemon is up. Every reader returns an empty value instead of throwing, so a daemon that has never run does not break core.
 
-`app/src/daemon/DaemonPageHost.tsx` polls `GET /daemon/snapshot` every 4 seconds and `GET /daemon/logs` every 5 seconds while the page is mounted and the daemon is enabled, and skips ticks while the document is hidden. The inbox list is the app-wide `GET /daemon/pages` poll. The chat is armed by a trusted pointer or focus event on its composer, or a trusted `pointerover` on the controls row (`daemonChatArming.ts`); the row is `inert` until then. Arming forgets the remembered daemon session unless `resumeDaemonChat` marked the page, which `reopenClosedTab` does for a tab closed with the chat armed (`daemonChatArm.ts`). The `open in chat` icon moves the live session: in one `batch`, `moveChatSession` (`app/src/chat/chatSessions.ts`) re-keys the retained `ChatSession` from `daemon` to a new chat id, the host dispatches `bismuth-open-chat` so App opens the `::chat:<id>` tab, and `disarmDaemonChat` drops `daemon` from the retained set. The session keeps its socket and backend chat id, so the server's session and any turn in flight carry on. `ChatSession.moveTo` moves the per-chat state keyed by the id (title, name, origin, colour, busy/composing/speaking activity) and `moveConversationPrefs` (`app/src/chat/chatHandoff.ts`) moves the stored session id, provider and model. The next daemon session binds to a fresh backend id while the moved one still holds `daemon` (`initialBackendChatId`), because binding to it would rebind the server's session to the new socket.
+The crons and services pages poll `GET /daemon/snapshot` every 4 seconds, and `DaemonLogPage.tsx` polls `GET /daemon/logs` every 5 seconds (`createDaemonPoll`). A poll runs only while its page is mounted and the daemon is enabled, and skips ticks while the document is hidden. The inbox page reads the app-wide `GET /daemon/pages` poll.
 
 ### Install and update
 
 The bundled app ships the compiled daemon. On every launch it links `~/.bismuth/bin/bismuth-daemon` to that build (a copy on Linux or outside `/Applications`) and runs it with `--ensure-installed` (`core/src/daemonInstall.ts`). Deleting the app removes the daemon's service (`daemon/src/lib/appRemoval.ts`). The daemon updates with the app. [Lifecycle](lifecycle.md#install) has the details.
 
-Source: `daemon/src/daemon/{index,session,codexSession,persona,tier,fileWatch,cron,cronPrompt,seeds}.ts`, `daemon/src/lib/{config,registry,owner,childEnv,appRemoval}.ts`, `daemon/src/lib/coreBrain.js`, `core/src/brain.ts`, `core/src/{daemon,daemonGraph,daemonInstall,agentEnvFile,agentCliNote,installedTools,claudeWhich}.ts`, `core/src/schema/settingsSchema.ts`, `app/src/daemon/{DaemonPage,DaemonPageHost,DaemonHub,DaemonLog,DaemonLogRow,logDetail,activityLine,daemonFaceModel,daemonPageModel}.ts*`, `app/src/chat/{chatHandoff,chatSessions}.ts`
+Source: `daemon/src/daemon/{index,session,codexSession,persona,tier,fileWatch,cron,cronPrompt,seeds}.ts`, `daemon/src/lib/{config,registry,owner,childEnv,appRemoval}.ts`, `daemon/src/lib/coreBrain.js`, `core/src/brain.ts`, `core/src/{daemon,daemonGraph,daemonInstall,agentEnvFile,agentCliNote,installedTools,claudeWhich}.ts`, `core/src/schema/settingsSchema.ts`, `app/src/daemon/{DaemonListPage,DaemonInboxPage,DaemonCronsPage,DaemonServicesPage,DaemonLogPage,createDaemonPoll,DaemonLog,DaemonLogRow,logDetail,activityLine,daemonFaceModel,daemonState}.ts*`

@@ -16,7 +16,8 @@ Use these words in code comments, docs, UI text and chat; `docs/overview/glossar
 - **Toolbar** (alias: view bar): the bar on top of any region: every pane, the sidebar, the mini
   graph, the tab rail. A pane's toolbar is `ViewBar`.
 - **A pane shows one file or one page.** A **page** has no file behind it: graph, terminal, chat,
-  daemon, templates, mods, export, feedback, and each mod's own page (`::` ids).
+  inbox, crons, services, daemon log, templates, mods, export, feedback, and each mod's own
+  page (`::` ids).
 - **File types**: note (`.md`), base, **sheet** (`.sheet`, the spreadsheet; not a base), drawing
   (`.draw`), config file, and previewed files (image, PDF, epub, code file, unsupported). A PDF is not an
   image; "binary" in code means image, PDF or epub.

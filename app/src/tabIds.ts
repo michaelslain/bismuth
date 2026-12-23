@@ -17,15 +17,14 @@ export const TERMINAL_PREFIX = '::term:'
 export const EXPORT_PREFIX = '::export:'
 // Chat session with Claude Code: CHAT_PREFIX + "<chat id>".
 export const CHAT_PREFIX = '::chat:'
-// The daemon page — the living face, crons + services, inbox + log, and a docked chat. One tab,
-// like GRAPH_TAB (not per-instance, unlike CHAT_PREFIX/TERMINAL_PREFIX). It replaced the old
-// `::inbox` tab, which persisted layouts migrate to this (LEGACY_CONTENT_IDS in panes.ts).
-export const DAEMON_TAB = '::daemon'
-// The daemon page's docked chat: content id CHAT_PREFIX +
-// DAEMON_CHAT_ID. Each arm (daemon/daemonChatArm.ts) starts a fresh conversation.
-export const DAEMON_CHAT_ID = 'daemon'
+// What the daemon does, one page per list, each one tab like GRAPH_TAB: the pages it wrote for you, its scheduled
+// jobs, its background processes, and its activity log.
+export const INBOX_TAB = '::inbox'
+export const CRONS_TAB = '::crons'
+export const SERVICES_TAB = '::services'
+export const DAEMON_LOG_TAB = '::daemon-log'
 // The feedback page — feedback for Bismuth's developer, written or drawn out by an interview
-// (app/src/feedback/). One tab, like DAEMON_TAB; its interview chat is retained by App while open.
+// (app/src/feedback/). One tab; its interview chat is retained by App while open.
 export const FEEDBACK_TAB = '::feedback'
 // The templates page: ready-made things to add, one tab per kind (app/src/templates/). One tab.
 export const TEMPLATES_TAB = '::templates'
@@ -47,10 +46,10 @@ export function isSentinel(content: string): boolean {
     return content.startsWith('::')
 }
 
-// Panes that already ARE a chat with the daemon (a chat tab, the daemon page): Cmd+K quick ask
+// Panes that already ARE a chat with the daemon: Cmd+K quick ask
 // does nothing over them, since a popover chat on top of a chat is redundant.
 export function isChatSurface(content: string | null): boolean {
-    return content !== null && (content.startsWith(CHAT_PREFIX) || content === DAEMON_TAB)
+    return content !== null && content.startsWith(CHAT_PREFIX)
 }
 
 // Chat tabs are labeled by an injected provider (tabIds stays framework-free): App wires it to
@@ -102,7 +101,10 @@ function noteName(path: string): string {
 // (terminals don't have intrinsic names), so the label can be "Terminal N".
 export function contentLabel(content: string, terminalIndex?: number): string {
     if (content === GRAPH_TAB) return 'New tab' // the graph IS the home/new tab; label reads as such (icon stays Share2)
-    if (content === DAEMON_TAB) return 'Daemon'
+    if (content === INBOX_TAB) return 'inbox'
+    if (content === CRONS_TAB) return 'crons'
+    if (content === SERVICES_TAB) return 'services'
+    if (content === DAEMON_LOG_TAB) return 'daemon log'
     if (content === FEEDBACK_TAB) return 'Feedback'
     if (content === MODS_TAB) return 'mods'
     if (content === TEMPLATES_TAB) return 'templates'
@@ -126,7 +128,10 @@ export function contentLabel(content: string, terminalIndex?: number): string {
 // Rendered before the label by the tab bar and pane headers.
 export function contentIcon(content: string): string | undefined {
     if (content === GRAPH_TAB) return 'Share2'
-    if (content === DAEMON_TAB) return 'Bot'
+    if (content === INBOX_TAB) return 'Inbox'
+    if (content === CRONS_TAB) return 'Repeat'
+    if (content === SERVICES_TAB) return 'Server'
+    if (content === DAEMON_LOG_TAB) return 'List'
     if (content === FEEDBACK_TAB) return 'Megaphone'
     if (content === MODS_TAB) return 'Wrench'
     if (content === TEMPLATES_TAB) return 'Layers'

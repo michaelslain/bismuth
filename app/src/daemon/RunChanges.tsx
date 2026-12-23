@@ -5,8 +5,7 @@
 // file name whole), `new` or `deleted`, `+12` `-3`. A file row unfolds its diff (several can be
 // open); files that changed while the run went, not by it, follow under a muted heading. Pure
 // display over a RunView: the host owns put back, redo and the toasts. Every press inside stops its
-// click, so it never folds the row or opens the log section (DaemonSection opens on any click it
-// cannot trace to an item inside it).
+// click, so it never folds the row.
 import { createSignal, For, Show, type Component } from 'solid-js'
 import type { RunFileView, RunView, UndoResult } from '../../../core/src/daemonRuns/types'
 import DiffView from '../ui/DiffView'

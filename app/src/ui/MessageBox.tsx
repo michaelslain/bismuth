@@ -11,7 +11,6 @@ export type MessageBoxProps = {
     /** The trailing control: send, or stop. */
     action: JSX.Element
     onPointerDown?: (e: PointerEvent) => void
-    onFocusIn?: (e: FocusEvent) => void
     class?: string
 }
 
@@ -19,7 +18,6 @@ const MessageBox: Component<MessageBoxProps> = props => (
     <div
         class={`${styles['message-box']} ${props.class ?? ''}`}
         onPointerDown={e => props.onPointerDown?.(e)}
-        onFocusIn={e => props.onFocusIn?.(e)}
         data-testid="message-box"
     >
         {props.children}

@@ -1,14 +1,13 @@
 // app/src/chat/ChatComposerBar.tsx
-// The ONE composer box shared by the chat tab and the daemon page (Acceptance: "The same
-// ChatComposerBar renders in the chat tab and on the daemon page"). Owns everything about
+// The ONE composer box shared by the chat tab and the quick-ask popover (Acceptance: "The same
+// ChatComposerBar renders in the chat tab and the popover"). Owns everything about
 // COMPOSING a turn: the outlined box (1px --border-soft, --accent on focus-within, no fill, no
 // hairline above — daemon-chat plan Acceptance), attachment chips, the slash-command popover,
 // prompt-history recall (ArrowUp/ArrowDown at the composer's boundary), paste → image/file intake,
 // and the send/stop button, inside a max-width 680px centred column.
 //
-// `session` may be undefined — the daemon page renders this BEFORE a session exists (its composer
-// IS the trusted-gesture arming surface: "the composer is pixel-identical before and after it is
-// clicked… clicking only focuses it"). Typing while session is undefined goes to a local draft,
+// `session` may be undefined — a host renders this for the frame BEFORE App retains a session, and
+// it looks the same before and after one arrives. Typing while session is undefined goes to a local draft,
 // which is handed to `session.setDraft` the moment a session arrives; send stays disabled.
 import {
     children,
@@ -51,7 +50,7 @@ import CloseButton from '../ui/CloseButton'
 import Collapsible from '../ui/Collapsible'
 
 export type ChatComposerBarProps = {
-    /** undefined = no session yet (daemon, pre-arm): identical render; typing goes to a local
+    /** undefined = no session yet: identical render; typing goes to a local
      *  draft that is handed to session.setDraft the moment a session arrives; send is disabled. */
     session: ChatSession | undefined
     placeholder: string
@@ -59,9 +58,7 @@ export type ChatComposerBarProps = {
     memoryNames: () => MemoryCandidate[]
     tagNames: () => string[]
     onReady?: (handle: ComposerHandle) => void
-    /** Trusted-gesture hook for the daemon's arming: fired with the raw pointerdown/focusin event. */
-    onGesture?: (e: PointerEvent | FocusEvent) => void
-    /** Rendered directly under the composer box (the daemon page puts ChatControls here). */
+    /** Rendered directly under the composer box (ChatControls). */
     below?: JSX.Element
     class?: string
 }
@@ -87,7 +84,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
         if (props.session) props.session.setDraft(value)
         else setLocalDraft(value)
     }
-    // Hand the local draft over the instant a session arrives (the daemon's arming gesture).
+    // Hand the local draft over the instant a session arrives.
     createEffect(() => {
         const session = props.session
         const pending = localDraft()
@@ -288,24 +285,14 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
         )
     }
 
-    const onGesture = (e: PointerEvent | FocusEvent) => props.onGesture?.(e)
-
     // A pointerdown on `.box`'s own padding, or on the send button while it's disabled (no draft
     // yet), still reaches this handler — but neither lands inside the CodeMirror content, so
-    // neither would otherwise focus the editor (final-findings Group 2 #8: "arms without focusing
-    // the editor"). `.cm-content` is CodeMirror's own generated class (never hashed — a plain-DOM
+    // neither would otherwise focus the editor. `.cm-content` is CodeMirror's own generated class (never hashed — a plain-DOM
     // library, not a project component; see CLAUDE.md's `closest()` exception for exactly this
     // case), so `closest` here is reaching OUT of this component's tree into a third-party editor's
     // markup, not reading a sibling project component's class name.
-    //
-    // TRUSTED PRESSES ONLY. `focus()` dispatches a TRUSTED `focusin` even when the call was
-    // provoked by a synthetic event, and that focusin bubbles to `.box`'s `onFocusIn={onGesture}`
-    // — so focusing on an untrusted pointerdown would let a `dispatchEvent` arm the daemon chat
-    // (daemon/daemonChatArming.ts forbids exactly that). This is the ONE programmatic composer
-    // focus reachable while `session` is undefined; keep it gated on `e.isTrusted`.
     const onBoxPointerDown = (e: PointerEvent) => {
-        onGesture(e)
-        if (e.isTrusted && !(e.target as HTMLElement).closest('.cm-content')) {
+        if (!(e.target as HTMLElement).closest('.cm-content')) {
             composerHandle?.focus()
         }
     }
@@ -315,7 +302,6 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
             <MessageBox
                 class={styles.box}
                 onPointerDown={onBoxPointerDown}
-                onFocusIn={onGesture}
                 action={
                     <Show
                         when={streaming()}
@@ -411,12 +397,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                 </div>
             </MessageBox>
             <Show when={below()}>
-                {/* The controls row is `inert` until the daemon chat is armed, so a press on it
-                    would land on nothing. A trusted pointer entering the row arms it first
-                    (daemon/daemonChatArming.ts), so the press that follows reaches a live control. */}
-                <div class={styles.below} onPointerOver={onGesture}>
-                    {below()}
-                </div>
+                <div class={styles.below}>{below()}</div>
             </Show>
         </div>
     )

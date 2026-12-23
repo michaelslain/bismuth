@@ -1,4 +1,4 @@
-// Visual spec for <DaemonProcesses> — the presentational services panel. Same shape as
+// Visual spec for <DaemonProcesses>, the services list. Same shape as
 // DaemonCrons.stories.tsx minus running/failed (a service has no discrete run state) plus the
 // same create/delete/empty/offline matrix.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
@@ -23,8 +23,6 @@ const baseProps = {
     onToggle: fn(),
     onDelete: fn(async () => {}),
 }
-
-const onOpenSection = fn()
 
 /** A mix of enabled (glowing, "on") and disabled ("off", dimmed) services. */
 export const Default: Story = {
@@ -160,49 +158,8 @@ export const ConfirmDelete: Story = {
     },
 }
 
-/** A row-limited list — 6 services, `limit={2}` shows 2 rows plus `+4 more`. The count
- *  badge always reads the full total, never the limited count. */
-export const Limited: Story = {
-    render: () => {
-        const processes = Array.from({ length: 6 }, (_, i) => ({
-            name: `service-${i}`,
-            file: `service-${i}`,
-            enabled: true,
-            running: false,
-        }))
-        return (
-            <div style={{ width: '360px', height: '160px' }}>
-                <DaemonProcesses
-                    {...baseProps}
-                    processes={processes}
-                    limit={2}
-                    {...{ onOpenSection }}
-                />
-            </div>
-        )
-    },
-    play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        const rows = () =>
-            canvasElement.querySelectorAll('[data-testid="daemon-row"]')
-        await expect(rows().length).toBe(2)
-        const badge = within(
-            canvasElement.querySelector(
-                '[data-testid="daemon-section-services"]',
-            ) as HTMLElement,
-        ).getByText('6')
-        await expect(badge).toBeInTheDocument()
-        const more = canvas.getByRole('button', { name: /\+4 more/ })
-        await expect(more).toBeInTheDocument()
-        // The opener hands off to the host (full-screen section) — it no longer expands in place.
-        await userEvent.click(more)
-        await expect(onOpenSection).toHaveBeenCalled()
-        await expect(rows().length).toBe(2)
-    },
-}
-
-/** The opened section's list — every row (12 services), no box of its own, at takeover width. */
-export const Full: Story = {
+/** 12 services, one of them disabled, in a frame wider than the list's measure. */
+export const ManyServices: Story = {
     render: () => {
         const processes = Array.from({ length: 12 }, (_, i) => ({
             name: `service-${i}`,
@@ -212,39 +169,17 @@ export const Full: Story = {
         }))
         return (
             <div style={{ width: '100%', 'max-width': '1300px' }}>
-                <DaemonProcesses {...baseProps} variant="full" processes={processes} />
+                <DaemonProcesses {...baseProps} processes={processes} />
             </div>
         )
     },
     play: async ({ canvasElement }) => {
-        const list = canvasElement.querySelector('[data-testid="daemon-processes-full"]')!
-        await expect(list.getAttribute('data-variant')).toBe('full')
+        const list = canvasElement.querySelector('[data-testid="daemon-processes"]')!
         await expect(list.querySelectorAll('[data-testid="daemon-row"]').length).toBe(12)
-        await expect(
-            canvasElement.querySelector('[data-testid="daemon-section-services"]'),
-        ).toBeNull()
     },
 }
 
-/** Nothing configured and the section opened anyway: the opened body says so instead of a
- *  blank takeover. */
-export const FullEmpty: Story = {
-    render: () => (
-        <div style={{ width: '100%', 'max-width': '1300px' }}>
-            <DaemonProcesses {...baseProps} variant="full" processes={[]} />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        await expect(
-            within(canvasElement).getByText('no services yet // ask the daemon'),
-        ).toBeInTheDocument()
-        await expect(
-            canvasElement.querySelector('[data-testid="daemon-processes-full"]'),
-        ).toBeNull()
-    },
-}
-
-/** No background services configured. */
+/** No background services configured: the empty line, and no list. */
 export const Empty: Story = {
     render: () => (
         <div style={{ width: '360px', height: '120px' }}>
@@ -252,10 +187,12 @@ export const Empty: Story = {
         </div>
     ),
     play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
         await expect(
-            canvas.getByText('no services yet // ask the daemon'),
-        ).toBeInTheDocument()
+            within(canvasElement).getByTestId('daemon-processes-empty').textContent,
+        ).toBe('no services yet // ask the daemon')
+        await expect(
+            canvasElement.querySelector('[data-testid="daemon-processes"]'),
+        ).toBeNull()
     },
 }
 

@@ -1,7 +1,7 @@
 // app/src/daemon/daemonAttention.ts
 // Which daemon-page rows need the user's attention, and the stable "attention first" order the
 // row-limited sections use so a limit never hides a problem. Pure — shared by the lists (which
-// sort by it) and DaemonPageHost (which floors each section's row budget at its attention count).
+// sort by it).
 import type { DaemonCron, DaemonProcess } from '../../../core/src/daemonGraph'
 import { cronTone } from './cronStatus'
 

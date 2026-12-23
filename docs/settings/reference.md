@@ -284,7 +284,7 @@ Backend timing.
 
 ## `daemon`
 
-The vault's daemon: a background assistant that runs crons and processes, injects the vault's memory into agent sessions, and adds the 3rd-brain graph mode and the daemon page.
+The vault's daemon: a background assistant that runs crons and processes, injects the vault's memory into agent sessions, and adds the 3rd-brain graph mode and the [daemon's pages](../daemon/overview.md#talk-to-the-daemon-and-see-its-state).
 When `enabled` is off the daemon is dormant: its state stays on disk and the `.daemon` folder is hidden. The daemon's name lives in `<vault>/.daemon/identity.md`, not here. [Daemon overview](../daemon/overview.md) covers setup.
 
 | Key | Type | Default | Values / bounds | Effect |
@@ -729,8 +729,8 @@ Default:
 tabBar:
   - command: new-tab
     icon: SquarePlus
-  - command: open-daemon
-    icon: Bot
+  - command: new-chat
+    icon: MessageSquare
   - command: terminal
     icon: SquareTerminal
 ```

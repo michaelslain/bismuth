@@ -83,10 +83,13 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `history-back` | Back | `ArrowLeft` |  |
 | `history-forward` | Forward | `ArrowRight` |  |
 | `open-graph` | Open graph view | `Share2` |  |
-| `open-daemon` | Open daemon | `Bot` |  |
 | `open-mods` | Open mods | `Wrench` |  |
 | `open-templates` | Open templates | `Layers` |  |
-| `open-inbox` | Open daemon inbox | `Inbox` |  |
+| `open-inbox` | Open inbox | `Inbox` |  |
+| `open-crons` | Open crons | `Repeat` |  |
+| `open-services` | Open services | `Server` |  |
+| `open-daemon-log` | Open daemon log | `List` |  |
+| `edit-daemon-identity` | Edit daemon identity | `Bot` |  |
 | `give-feedback` | Give feedback… | `Megaphone` |  |
 | `search` | Search | `Search` |  |
 | `terminal` | Open Terminal | `SquareTerminal` |  |
@@ -189,7 +192,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 Notes on individual commands:
 
 - `new-tab` and `open-graph`. `new-tab` always opens a fresh home tab, which is the knowledge graph. `open-graph` focuses an existing graph tab and opens one only if none is open.
-- `open-daemon` and `open-inbox`. Both open the daemon page, where the inbox lives. They keep separate ids so the default toolbar can carry the inbox button, with its badge.
+- `open-inbox`, `open-crons`, `open-services`, `open-daemon-log` and `edit-daemon-identity`. Each opens one of the daemon's pages, or the note with its name and personality. The [daemon overview](../daemon/overview.md#the-inbox-crons-services-and-log-pages) covers the inbox, crons, services and log pages.
 - `new-base`. As a plain command it creates a `type: base` note. As the create menu's **New base** submenu it offers one entry per layout.
 - `archive-tasks` and `archive-all-tasks`. They permanently remove completed and cancelled tasks, from the active note or from every note.
 - `detect-ai`. It estimates how AI-generated the active page reads and shows the score in a toast. The detector runs on your device with no network call, other than a one-time model download of about 34 MB on first use. It needs at least 40 words of prose.

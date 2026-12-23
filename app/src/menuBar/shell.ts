@@ -4,7 +4,7 @@ import { apiBase } from '../api'
 import { isTauri } from '../platform'
 import { recordError } from '../recordError'
 
-const OPEN_DAEMON = 'menu-bar-open-daemon'
+const OPEN_PAGE = 'menu-bar-open-page'
 const TAKE_OVER = 'menu-bar-take-over'
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | undefined> {
@@ -33,7 +33,11 @@ export const setJotShortcuts = async (shortcuts: string[]): Promise<string[]> =>
 export const hideJotPanel = () => call<void>('jot_panel_hide')
 export const resizeJotPanel = (width: number, height: number) =>
     call<void>('jot_panel_size', { width, height })
-export const openDaemonFromPanel = () => call<void>('jot_panel_open_daemon')
+/** In place of a page id: open a new chat. */
+export const NEW_CHAT = '::new-chat'
+
+/** Show a page (a `::` id) or a `NEW_CHAT` in the app's window. */
+export const openPageFromPanel = (page: string) => call<void>('jot_panel_open_page', { page })
 
 /** True in the one window that configures the icon and the shortcut. */
 export async function isMainWindow(): Promise<boolean> {
@@ -52,9 +56,9 @@ export async function onTakeOver(take: () => void): Promise<() => void> {
     })
 }
 
-/** Runs `open` when the panel or the tray menu sends the user to the daemon page here. */
-export async function onOpenDaemonRequest(open: () => void): Promise<() => void> {
+/** Runs `open` with the page the panel or the tray menu sends the user to here. */
+export async function onOpenPageRequest(open: (page: string) => void): Promise<() => void> {
     if (!isTauri()) return () => {}
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    return getCurrentWindow().listen(OPEN_DAEMON, open)
+    return getCurrentWindow().listen<string>(OPEN_PAGE, e => open(e.payload))
 }

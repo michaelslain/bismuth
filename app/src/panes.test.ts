@@ -412,12 +412,12 @@ test('deserialize migrates a ::search leaf inside a split, leaving its sibling u
     expect((restored.b as Leaf).content).toBe('::graph')
 })
 
-// The daemon page folded the old ::inbox tab into itself — a persisted inbox tab restores as
-// the daemon page rather than landing on the unknown-sentinel empty pane.
-test('deserialize migrates a persisted ::inbox tab to ::daemon (the inbox folded into the daemon page)', () => {
-    const tab = makeTab('::inbox')
-    const { tabs } = deserializeTabs(serializeTabs([tab], tab.id), () => true)
-    expect((tabs[0].root as Leaf).content).toBe('::daemon')
+test('a persisted daemon list tab restores as itself', () => {
+    for (const id of ['::inbox', '::crons', '::services', '::daemon-log']) {
+        const tab = makeTab(id)
+        const { tabs } = deserializeTabs(serializeTabs([tab], tab.id), () => true)
+        expect((tabs[0].root as Leaf).content).toBe(id)
+    }
 })
 
 test('migrateLegacyContent returns the SAME node when nothing needs rewriting', () => {
@@ -430,11 +430,11 @@ test('migrateLegacyContent returns the SAME node when nothing needs rewriting', 
 import { legacyContentId } from './panes'
 
 // App control's open-tab routes its content id through the same map, so an old script's
-// `bismuth app open ::inbox` lands on the daemon page instead of the unknown-sentinel pane.
+// `bismuth app open ::search` lands on the graph instead of the unknown-sentinel pane.
 test('legacyContentId maps retired sentinels and passes everything else through', () => {
-    expect(legacyContentId('::inbox')).toBe('::daemon')
+    expect(legacyContentId('::inbox')).toBe('::inbox')
     expect(legacyContentId('::search')).toBe('::graph')
-    expect(legacyContentId('::daemon')).toBe('::daemon')
+    expect(legacyContentId('::daemon')).toBe('::chat:daemon')
     expect(legacyContentId('notes/a.md')).toBe('notes/a.md')
     // An own-key lookup: a prototype member name is content, not a mapping.
     expect(legacyContentId('constructor')).toBe('constructor')
@@ -692,7 +692,7 @@ test('findNewTab: finds the one New tab, or nothing when every tab holds somethi
 
 test('decideOpen: opening anything from a New tab replaces it in place', () => {
     const [home] = tabsFrom([GRAPH_TAB])
-    for (const c of ['b.md', SETTINGS_FILE, TERMINAL_PREFIX + 'x', CHAT_PREFIX + 'x', DAEMON_TAB])
+    for (const c of ['b.md', SETTINGS_FILE, TERMINAL_PREFIX + 'x', CHAT_PREFIX + 'x', INBOX_TAB])
         expect(decideOpen([home], home, c)).toEqual({
             kind: 'replace',
             tabId: home.id,
@@ -853,7 +853,7 @@ test('tabBarIcon: a named note with no frontmatter icon falls back to a generic 
 })
 
 // --- tool surfaces (new chat, terminal, settings, graph…) open through decideOpen too ---
-import { EMPTY_PANE, SETTINGS_FILE, DAEMON_TAB } from './tabIds'
+import { EMPTY_PANE, SETTINGS_FILE, INBOX_TAB } from './tabIds'
 
 test('decideOpen: every tool surface opens a new tab from a split, leaving both panes alone', () => {
     const root = makeLeaf('a.md')

@@ -21,7 +21,7 @@
 }
 
 /* `variant="quiet"` — a panel on the page ground: the editor fill and the soft rule, for
-   surfaces that sit side by side (the daemon page's boxes) where --surface-1 reads too heavy. */
+   surfaces that sit side by side where --surface-1 reads too heavy. */
 .card--quiet {
     background: var(--card-bg, var(--editor));
     border: var(--rule-soft);

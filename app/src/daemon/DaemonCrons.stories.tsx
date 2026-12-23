@@ -1,5 +1,5 @@
-// Visual spec for <DaemonCrons> — the presentational crons panel. Every callback records its
-// call instead of fetching (`fn()` from storybook/test), per the presentational-panel rule: this
+// Visual spec for <DaemonCrons>, the crons list. Every callback records its
+// call instead of fetching (`fn()` from storybook/test), per the presentational rule: this
 // component never imports `api`/stores itself, so nothing here needs a fake backend.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
@@ -32,8 +32,6 @@ const baseProps = {
     onToggle: fn(),
     onDelete: fn(async () => {}),
 }
-
-const onOpenSection = fn()
 
 /** A mix of statuses — ok, running, failed, disabled, and a file-change trigger. */
 export const Default: Story = {
@@ -169,39 +167,13 @@ export const DayAndTime: Story = {
     },
 }
 
-/** Disabled crons collapse in the box: the enabled rows show, the disabled ones fold into one
- *  trailing `show 2 disabled` line that expands them in place. */
+/** Every enabled cron lists first; the disabled ones sit collapsed behind `show 2 disabled` and
+ *  expand last, dimmed and reading `off`. */
 export const Disabled: Story = {
-    render: () => (
-        <div style={{ width: '360px', height: '160px' }}>
-            <DaemonCrons
-                {...baseProps}
-                crons={[
-                    disabledCron('nightly-backup'),
-                    enabledCron,
-                    disabledCron('weekly-prune'),
-                ]}
-            />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        await expect(canvas.getByText('daily-digest')).toBeInTheDocument()
-        await expect(canvas.queryByText('nightly-backup')).toBeNull()
-        await userEvent.click(canvas.getByText('show 2 disabled'))
-        await expect(canvas.getByText('nightly-backup')).toBeInTheDocument()
-        await expect(canvas.getByText('hide disabled')).toBeInTheDocument()
-    },
-}
-
-/** The opened section lists every enabled cron first; the disabled ones sit collapsed behind
- *  `show 2 disabled` and expand last, dimmed and reading `off`. */
-export const DisabledFull: Story = {
     render: () => (
         <div style={{ width: '560px', height: '200px' }}>
             <DaemonCrons
                 {...baseProps}
-                variant="full"
                 crons={[
                     disabledCron('nightly-backup'),
                     enabledCron,
@@ -211,13 +183,15 @@ export const DisabledFull: Story = {
         </div>
     ),
     play: async ({ canvasElement }) => {
-        const enabled = canvasElement.querySelector('[data-testid="daemon-crons-full"]')!
+        const enabled = canvasElement.querySelector('[data-testid="daemon-crons"]')!
         await expect(canvasElement.querySelector('[data-testid="daemon-crons-disabled"]')).toBeNull()
         await userEvent.click(within(canvasElement).getByText('show 2 disabled'))
         const disabled = canvasElement.querySelector('[data-testid="daemon-crons-disabled"]')!
         await expect(enabled.textContent).toContain('daily-digest')
         await expect(disabled.textContent).toContain('nightly-backup')
         await expect(disabled.textContent).toContain('weekly-prune')
+        await expect(enabled.textContent).not.toContain('nightly-backup')
+        await expect(within(canvasElement).getByText('hide disabled')).toBeInTheDocument()
         await expect(within(disabled as HTMLElement).getAllByText('off')).toHaveLength(2)
     },
 }
@@ -366,10 +340,8 @@ export const ConfirmDelete: Story = {
     },
 }
 
-/** A row-limited list — 8 crons with the 6th failed. `limit={3}` shows the failed one first
- *  (attentionFirst) plus 2 more, then `+5 more`; clicking it calls onOpenSection (the host
- *  opens the full-screen section). The count badge always reads the full total, never the limited count. */
-export const Limited: Story = {
+/** 8 crons with the 6th failed: the failed one lists first (attentionFirst). */
+export const AttentionFirst: Story = {
     render: () => {
         const crons = Array.from({ length: 8 }, (_, i) => ({
             name: `cron-${i}`,
@@ -396,41 +368,28 @@ export const Limited: Story = {
             startedAt: null,
         }))
         return (
-            <div style={{ width: '360px', height: '260px' }}>
+            <div style={{ width: '360px', height: '420px' }}>
                 <DaemonCrons
                     {...baseProps}
                     crons={crons}
-                    limit={3}
-                    {...{ onOpenSection }}
                 />
             </div>
         )
     },
     play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
         const rowNames = () =>
             [
                 ...canvasElement.querySelectorAll<HTMLElement>(
                     '[data-testid="daemon-row"]',
                 ),
             ].map(r => r.textContent ?? '')
-        await expect(rowNames().length).toBe(3)
+        await expect(rowNames().length).toBe(8)
         await expect(rowNames()[0]).toContain('cron-5')
-        const badge = within(
-            canvasElement.querySelector('[data-testid="daemon-section-crons"]') as HTMLElement,
-        ).getByText('8')
-        await expect(badge).toBeInTheDocument()
-        const more = canvas.getByRole('button', { name: /\+5 more/ })
-        await expect(more).toBeInTheDocument()
-        // The opener hands off to the host (full-screen section) — it no longer expands in place.
-        await userEvent.click(more)
-        await expect(onOpenSection).toHaveBeenCalled()
-        await expect(rowNames().length).toBe(3)
     },
 }
 
-/** The opened section's list — every row (12 crons), no box of its own, at takeover width. */
-export const Full: Story = {
+/** 12 crons, one of them disabled, in a frame wider than the list's measure. */
+export const ManyCrons: Story = {
     render: () => {
         const crons = Array.from({ length: 12 }, (_, i) => ({
             name: `cron-${i}`,
@@ -448,42 +407,22 @@ export const Full: Story = {
         }))
         return (
             <div style={{ width: '100%', 'max-width': '1300px' }}>
-                <DaemonCrons {...baseProps} variant="full" crons={crons} />
+                <DaemonCrons {...baseProps} crons={crons} />
             </div>
         )
     },
     play: async ({ canvasElement }) => {
-        const list = canvasElement.querySelector('[data-testid="daemon-crons-full"]')!
-        await expect(list.getAttribute('data-variant')).toBe('full')
+        const list = canvasElement.querySelector('[data-testid="daemon-crons"]')!
         await expect(list.querySelectorAll('[data-testid="daemon-row"]').length).toBe(11)
         await expect(canvasElement.querySelector('[data-testid="daemon-crons-disabled"]')).toBeNull()
         await expect(within(canvasElement).getByText('show 1 disabled')).toBeInTheDocument()
-        await expect(canvasElement.querySelector('[data-testid="daemon-section-crons"]')).toBeNull()
     },
 }
 
-/** Nothing configured and the section opened anyway: the opened body says so instead of a
- *  blank takeover. */
-export const FullEmpty: Story = {
-    render: () => (
-        <div style={{ width: '100%', 'max-width': '1300px' }}>
-            <DaemonCrons {...baseProps} variant="full" crons={[]} />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        await expect(
-            within(canvasElement).getByText('no crons yet // ask the daemon'),
-        ).toBeInTheDocument()
-        await expect(
-            canvasElement.querySelector('[data-testid="daemon-crons-full"]'),
-        ).toBeNull()
-    },
-}
-
-/** The four opened lists (crons, services, inbox, log) at takeover width: ONE measure
+/** The four lists (crons, services, inbox, log) in a wide frame: ONE measure
  *  (`--daemon-list-max`), so every list ends at the same x and its trailing column (status, age,
  *  duration) sits in the same place. */
-export const OpenedListsShareMeasure: Story = {
+export const ListsShareMeasure: Story = {
     render: () => (
         <div
             data-testid="measure-stack"
@@ -491,11 +430,9 @@ export const OpenedListsShareMeasure: Story = {
         >
             <DaemonCrons
                 {...baseProps}
-                variant="full"
                 crons={SNAPSHOT.crons}
             />
             <DaemonProcesses
-                variant="full"
                 daemonRunning
                 onOpen={fn()}
                 onToggle={fn()}
@@ -503,22 +440,21 @@ export const OpenedListsShareMeasure: Story = {
                 processes={SNAPSHOT.processes}
             />
             <DaemonInbox
-                variant="full"
                 pages={sampleDaemonPages()}
                 onOpen={fn()}
                 onChanged={fn()}
             />
-            <DaemonLog variant="full" events={sampleActivity()} />
+            <DaemonLog events={sampleActivity()} />
         </div>
     ),
     play: async ({ canvasElement }) => {
         const q = (id: string) =>
             canvasElement.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
         const lists = [
-            q('daemon-crons-full'),
-            q('daemon-processes-full'),
-            q('daemon-inbox-full'),
-            q('daemon-log-full'),
+            q('daemon-crons'),
+            q('daemon-processes'),
+            q('daemon-inbox'),
+            q('daemon-log'),
         ]
         const right = lists[0].getBoundingClientRect().right
         for (const l of lists)
@@ -550,7 +486,7 @@ export const OpenedListsShareMeasure: Story = {
     },
 }
 
-/** No crons configured. */
+/** No crons configured: the empty line, and no list. */
 export const Empty: Story = {
     render: () => (
         <div style={{ width: '360px', height: '120px' }}>
@@ -558,8 +494,12 @@ export const Empty: Story = {
         </div>
     ),
     play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        await expect(canvas.getByText('no crons yet // ask the daemon')).toBeInTheDocument()
+        await expect(
+            within(canvasElement).getByTestId('daemon-crons-empty').textContent,
+        ).toBe('no crons yet // ask the daemon')
+        await expect(
+            canvasElement.querySelector('[data-testid="daemon-crons"]'),
+        ).toBeNull()
     },
 }
 
@@ -627,39 +567,6 @@ export const StaleRunningOffline: Story = {
         const canvas = within(canvasElement)
         const status = canvas.getByText(/^ok /)
         await expect(status.textContent).not.toBe('never')
-    },
-}
-
-const onBrowseTemplates = fn()
-
-/** The line under the rows that opens the templates page; pressing it does not open the section. */
-export const BrowseTemplates: Story = {
-    render: () => (
-        <div style={{ width: '360px' }}>
-            <DaemonCrons {...baseProps} crons={SNAPSHOT.crons} {...{ onOpenSection, onBrowseTemplates }} />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        onOpenSection.mockClear()
-        onBrowseTemplates.mockClear()
-        await userEvent.click(canvas.getByRole('button', { name: 'browse templates' }))
-        await expect(onBrowseTemplates).toHaveBeenCalledTimes(1)
-        await expect(onOpenSection).not.toHaveBeenCalled()
-    },
-}
-
-/** No crons yet: the line is still there, under the empty text. */
-export const BrowseTemplatesEmpty: Story = {
-    render: () => (
-        <div style={{ width: '360px' }}>
-            <DaemonCrons {...baseProps} crons={[]} {...{ onOpenSection, onBrowseTemplates }} />
-        </div>
-    ),
-    play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        await expect(canvas.getByText('no crons yet // ask the daemon')).toBeInTheDocument()
-        await expect(canvas.getByRole('button', { name: 'browse templates' })).toBeInTheDocument()
     },
 }
 

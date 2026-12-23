@@ -1,9 +1,6 @@
 // app/src/relTime.ts
 // Shared relative-time formatting. Thin wrappers over a common
 // chained-bucketing core so each call site keeps its exact output:
-//   - relTimeMs(ms): coarse "just now / Nm / Nh / Nd ago" (floored, no seconds
-//     bucket), used by the daemon page's face caption
-//     (daemon/daemonPageModel.ts faceCaption, "last: <cron> <age>").
 //   - relTimeChat(ms): the chat history row's label (45s just-now, date from 7d).
 //   - relTimeISO(iso): finer "Ns / Nm / Nh / Nd ago" (rounded, with a seconds
 //     bucket) from an ISO timestamp, used by the DaemonOwnerModal device list.
@@ -42,15 +39,6 @@ function format(diffMs: number, opts: FormatOpts): string {
     if (opts.dateAfterDays !== undefined && days >= opts.dateAfterDays)
         return opts.dateFallback!()
     return `${days}d ago`
-}
-
-/** Coarse relative time from an epoch-ms timestamp: "just now / Nm / Nh / Nd ago". */
-export function relTimeMs(ms: number, now: number = Date.now()): string {
-    return format(now - ms, {
-        seconds: false,
-        justNow: 'just now',
-        round: Math.floor,
-    })
 }
 
 /**
