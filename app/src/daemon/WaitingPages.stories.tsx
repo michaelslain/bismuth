@@ -116,8 +116,10 @@ const NOTE = `The reading group starts on the 4th. Six people so far, and the ro
 // A busy machine takes longer than waitFor's one second.
 const SLOW = { timeout: 5000 }
 
-const App = (props: { count: number }) => {
+const App = (props: { count: number; comesDue?: boolean }) => {
     const pages = Array.from({ length: props.count }, (_, i) => page(i))
+    // The oldest was scheduled, and its time came a moment ago.
+    if (props.comesDue) pages[0]!.deliverAt = new Date(Date.now() - 1000).toISOString()
     const [open, setOpen] = createSignal('note')
     // Its own record: two tabs may open in the same millisecond.
     const vault = `/story/${crypto.randomUUID()}`
@@ -130,7 +132,7 @@ const App = (props: { count: number }) => {
         localStorage.removeItem(vaultListKey('inbox.seen', vault))
         localStorage.removeItem(vaultListKey('inbox.closed', vault))
     })
-    useInboxArrivals({ vaultPath: () => vault, openPage: setOpen })
+    useInboxArrivals({ vaultPath: () => vault, openPage: setOpen, settingsRead: () => true })
     const listed = useSidebarPages(() => vault)
     const unlisted = () => (listed.pages().length < dueCount() ? dueCount() : undefined)
     const arrive = () => {
@@ -231,6 +233,18 @@ export const Many: Story = {
     play: async ({ canvasElement }) => {
         await waitFor(() =>
             expect(rows(canvasElement)).toEqual([PAGES[4]![0], PAGES[3]![0], PAGES[2]![0], '2 more in the inbox']),
+        )
+    },
+}
+
+/** The first page was written three days ago for a time that just came: it is on top, not under the
+ *  line for the rest. */
+export const ScheduledComesDue: Story = {
+    render: () => <App count={5} comesDue />,
+    play: async ({ canvasElement }) => {
+        await waitFor(
+            () => expect(rows(canvasElement)).toEqual([PAGES[0]![0], PAGES[4]![0], PAGES[3]![0], '2 more in the inbox']),
+            SLOW,
         )
     },
 }

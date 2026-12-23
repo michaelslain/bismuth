@@ -6,8 +6,8 @@
 import type { Component } from 'solid-js'
 import type { DaemonPage } from '../../core/src/daemonPages'
 import { pageSender } from './inboxPageMeta'
-import { relTimeISO } from './relTime'
 import { now } from './daemon/clock'
+import { arrivalAge } from './daemon/daemonInboxLogic'
 import Heading from './ui/Heading'
 import Text from './ui/Text'
 import styles from './InboxMessageHeader.module.css'
@@ -35,7 +35,7 @@ const InboxMessageHeader: Component<InboxMessageHeaderProps> = props => {
                     class={styles.when}
                     data-tooltip={sender() ? `from ${sender()}` : undefined}
                 >
-                    {relTimeISO(props.page.deliverAt ?? props.page.createdAt, now())}
+                    {arrivalAge(props.page, now())}
                 </Text>
             </div>
         </div>

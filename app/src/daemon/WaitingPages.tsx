@@ -4,9 +4,8 @@
 // here with its [x], which shows in the age's place; an x on the sidebar's border beside the list closes them all. Draws nothing when none is left.
 import { createMemo, For, Show } from 'solid-js'
 import type { DaemonPage } from '../../../core/src/daemonPages'
-import { STATUS_COLOR } from './daemonInboxLogic'
+import { arrivalAge, newestArrivals, STATUS_COLOR } from './daemonInboxLogic'
 import { now } from './clock'
-import { relTimeISO } from '../relTime'
 import CloseButton from '../ui/CloseButton'
 import DashRule from '../ui/DashRule'
 import PlainButton from '../ui/PlainButton'
@@ -15,7 +14,7 @@ import Text from '../ui/Text'
 import styles from './WaitingPages.module.css'
 
 export type WaitingPagesProps = {
-    /** The due pages not closed here, oldest first. */
+    /** The due pages not closed here, in any order. */
     pages: DaemonPage[]
     onOpen: (path: string) => void
     onOpenInbox: () => void
@@ -32,7 +31,8 @@ const SHOWN = 3
 const CLOSE_ALL = 'close all here, keep them in the inbox'
 
 function WaitingPages(props: WaitingPagesProps) {
-    const newest = createMemo(() => [...props.pages].reverse())
+    const newest = createMemo(() => newestArrivals(props.pages))
+    const age = (page: DaemonPage) => arrivalAge(page, now())
     const more = () => props.pages.length - SHOWN
     return (
         <Show when={props.pages.length > 0}>
@@ -47,7 +47,7 @@ function WaitingPages(props: WaitingPagesProps) {
                             <PlainButton
                                 class={styles.open}
                                 title={page.title}
-                                aria-label={`${page.title}, needs review, ${relTimeISO(page.createdAt, now())}`}
+                                aria-label={`${page.title}, needs review, ${age(page)}`}
                                 onClick={() => props.onOpen(page.path)}
                             >
                                 <StatusDot color={STATUS_COLOR[page.status]} />
@@ -55,7 +55,7 @@ function WaitingPages(props: WaitingPagesProps) {
                                     {page.title}
                                 </Text>
                                 <Text as="span" size="micro" tone="muted" class={styles.age}>
-                                    {relTimeISO(page.createdAt, now())}
+                                    {age(page)}
                                 </Text>
                             </PlainButton>
                             <div class={styles.close}>

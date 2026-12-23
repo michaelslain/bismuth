@@ -2763,13 +2763,14 @@ test('POST /tasks/archive removes resolved tasks from a single note', async () =
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await (
-            await ownerFetch(`${base}/tasks/archive`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ path: 'todo.md' }),
-            })
-        ).json()
+        const reply = await ownerFetch(`${base}/tasks/archive`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: 'todo.md' }),
+        })
+        const said = await reply.text()
+        expect(reply.status, said).toBe(200) // a refusal says why the snapshot was not enough
+        const res = JSON.parse(said)
         expect(res).toEqual({ removed: 2, files: 1 })
         expect(await readNote(vault, 'todo.md')).toBe('- [ ] keep')
     } finally {
@@ -2784,13 +2785,14 @@ test('POST /tasks/archive with no path sweeps the whole vault', async () => {
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
     try {
-        const res = await (
-            await ownerFetch(`${base}/tasks/archive`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({}),
-            })
-        ).json()
+        const reply = await ownerFetch(`${base}/tasks/archive`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+        })
+        const said = await reply.text()
+        expect(reply.status, said).toBe(200) // a refusal says why the snapshot was not enough
+        const res = JSON.parse(said)
         expect(res.removed).toBe(2)
         expect(res.files).toBe(2)
         expect(await readNote(vault, 'one.md')).toBe('- [ ] keep')

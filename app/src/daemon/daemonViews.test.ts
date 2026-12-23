@@ -46,7 +46,16 @@ describe('the clock moves with each poll', () => {
 
 describe('open new pages right away', () => {
     test('nothing old opens, a page another window opened does not open here, a new one does', () => {
-        expect(got.arrivals).toEqual({ first: [], second: [], third: ['.daemon/pages/mine.md'], kept: 3 })
+        expect(got.arrivals).toMatchObject({ first: [], second: [], third: ['.daemon/pages/mine.md'], kept: 3 })
+    })
+    test('nothing is looked at before the settings of this vault are read', () => {
+        expect(got.arrivals.unread).toEqual({ opened: 0, kept: 0 })
+    })
+    test('a page answered in another window a moment ago does not open: the inbox is read again first', () => {
+        expect(got.arrivals).toMatchObject({ answeredElsewhere: 0, reads: 2 })
+    })
+    test('a key pressed while the inbox is read again holds the page until the keys rest', () => {
+        expect(got.arrivals).toMatchObject({ typed: 0, rested: ['.daemon/pages/typed.md'] })
     })
 })
 

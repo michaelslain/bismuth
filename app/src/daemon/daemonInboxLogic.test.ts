@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test'
 import {
+    arrivalAge,
     isDue,
     dueSorted,
     scheduledSorted,
@@ -8,6 +9,7 @@ import {
     workingSorted,
     forgetLeft,
     needsYouCount,
+    newestArrivals,
     pageArrivals,
     pageExcerpt,
     pageKey,
@@ -129,6 +131,12 @@ test('workingSorted: only running pages, most recently pressed first', () => {
     expect(workingSorted(pages).map(p => p.slug)).toEqual(['new', 'old'])
 })
 
+test('arrivalAge: from the later of written and due; an unreadable due time falls back to written', () => {
+    const recent = '2026-07-06T11:59:00.000Z'
+    expect(arrivalAge({ createdAt: recent, deliverAt: 'tomorrow 9am' }, NOW)).toBe('1m ago')
+    expect(arrivalAge({ createdAt: '2026-07-01T08:00:00.000Z', deliverAt: recent }, NOW)).toBe('1m ago')
+})
+
 test('needsYouCount: due and failed pages, not scheduled, running or settled ones', () => {
     const pages = [
         page({ slug: 'due' }),
@@ -166,6 +174,25 @@ test('pageArrivals: a page that left the list and came back is new again', () =>
     const p = page({ slug: 'asked' })
     const gone = pageArrivals([], [p.path], [p.path])
     expect(pageArrivals([p], gone.seen, []).fresh).toEqual([p])
+})
+
+test('pageArrivals: a page this window already listed is not new when another one answered it', () => {
+    const p = page({ slug: 'a' })
+    // the other window's answer took it off the record; this window's list is older than the answer
+    expect(pageArrivals([p], [], [p.path]).fresh).toEqual([])
+})
+
+test('newestArrivals: a page written days ago that just came due is on top', () => {
+    const scheduled = page({ slug: 'scheduled', createdAt: '2026-07-01T08:00:00.000Z', deliverAt: '2026-07-06T11:59:00.000Z' })
+    const others = ['08', '09', '10'].map(h => page({ slug: h, createdAt: `2026-07-06T${h}:00:00.000Z` }))
+    expect(newestArrivals(dueSorted([scheduled, ...others], NOW)).map(p => p.slug)).toEqual(['scheduled', '10', '09', '08'])
+})
+
+test('newestArrivals: a page written just now is on top whatever its schedule says', () => {
+    const old = page({ slug: 'old', createdAt: '2026-07-06T10:00:00.000Z' })
+    const now = { createdAt: '2026-07-06T11:59:00.000Z' }
+    for (const deliverAt of ['2026-07-06T09:00:00.000Z', 'tomorrow 9am'])
+        expect(newestArrivals([page({ slug: 'new', ...now, deliverAt }), old]).map(p => p.slug)).toEqual(['new', 'old'])
 })
 
 test('a page closed in the sidebar stays off it until it stops being due', () => {

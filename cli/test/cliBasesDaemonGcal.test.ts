@@ -954,12 +954,12 @@ test("`bismuth update status` GETs /update/status and prints the route's JSON", 
                 stderr: 'pipe',
             },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toEqual([
             { method: 'GET', path: '/update/status' },
         ])
@@ -996,12 +996,12 @@ test("`bismuth update apply` POSTs /update/apply and prints the route's JSON", a
                 stderr: 'pipe',
             },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toEqual([
             { method: 'POST', path: '/update/apply' },
         ])
@@ -1462,12 +1462,12 @@ test("`gcal status` GETs /gcal/status and prints the route's JSON", async () => 
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toEqual([
             { method: 'GET', path: '/gcal/status', body: undefined },
         ])
@@ -1504,12 +1504,12 @@ test('`gcal connect --client-id --client-secret` POSTs credentials then auth/sta
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(
             mockSrv.calls.map(c => ({ method: c.method, path: c.path })),
         ).toEqual([
@@ -1584,12 +1584,12 @@ test('`gcal sync <basePath>` POSTs {basePath} to /gcal/sync and prints the SyncR
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toHaveLength(1)
         expect(mockSrv.calls[0]).toMatchObject({
             method: 'POST',
@@ -1638,12 +1638,12 @@ test('`gcal disconnect` POSTs /gcal/disconnect and prints {ok:true}', async () =
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toEqual([
             { method: 'POST', path: '/gcal/disconnect', body: undefined },
         ])

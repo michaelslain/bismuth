@@ -102,7 +102,7 @@ bun bench/invariants.ts --json             # machine-readable output
 ```
 
 It exits 1 on any finding or any story that rendered blank. It waits for Storybook to report each story mounted (`--load-timeout`, default 60000 ms), then for paint (`--ready-timeout`, default 6000 ms), and re-checks a blank story alone before reporting it; a story that throws while rendering is reported blank with the error.
-`bun run visual` (`bench/checkChanged.ts`) runs it over only the stories `bench/affected.ts` maps from your diff: a `Foo.tsx` or `Foo.module.css` maps to `Foo.stories.tsx`.
+`bun run visual` (`bench/checkChanged.ts`) runs it over only the stories `bench/affected.ts` maps from your diff: a `Foo.tsx` or `Foo.module.css` maps to `Foo.stories.tsx`. An edit to `global.css` checks every story, unless it changes only comments; a deleted story file maps to nothing.
 When `app/src/global.css`, `core/src/theme/tokens.ts` or `app/.storybook/preview.ts` changed, it prints that no scoping is possible and checks every story.
 `--base <ref>` diffs against another ref, and `--all` ignores the diff.
 

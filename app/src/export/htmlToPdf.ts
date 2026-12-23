@@ -26,6 +26,7 @@ import { sanitizeDocColorsForRaster, normalizeCssColor } from './cssColor'
 import { RULE_PX } from './htmlTemplate'
 import { PDF_BODY_OVERRIDE } from './printCss'
 import { bakeTableEdges } from '../ui/table/exportTables'
+import { loadIntoWindow } from './windowFonts'
 import {
     PAGE_W_PX,
     CONTENT_W_PX,
@@ -250,6 +251,8 @@ async function htmlToCanvas(
         // indivisible element. Same canvas-px space as `breaks` above. `bands` are the painted-
         // blank gate's forbidden formula extents (renderLetterPages passes both into pageSlices).
         const { stops, bands } = measureCutStops(doc, scale)
+        // The canvas draws with the window's fonts, so the document's have to be loaded there too.
+        await Promise.race([loadIntoWindow(doc), settle(4000)])
         // A typed table's `+ - | =` grid is a CSS mask, which html2canvas cannot paint (it would fill
         // each cell's overlay box solid): bake every overlay to an image of its glyphs first.
         await bakeTableEdges(doc, scale)

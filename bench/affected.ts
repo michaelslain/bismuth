@@ -11,7 +11,9 @@
  *   Foo.stories.tsx      -> the stories in that file (it IS the story)
  *   Foo.tsx              -> Foo.stories.tsx if it exists
  *   Foo.module.css       -> Foo.stories.tsx (colocated by convention)
- *   app/src/global.css   -> EVERYTHING. The one global stylesheet; scoping it would be a lie.
+ *   app/src/global.css   -> EVERYTHING. The one global stylesheet; scoping it would be a lie. An edit
+ *                           to its comments alone reaches nothing.
+ *   a deleted story file -> nothing: there is no story left to render.
  *   theme/tokens.ts      -> EVERYTHING, same reason.
  *
  * A file with no story maps to nothing and is REPORTED, not silently ignored — "no stories matched"
@@ -22,7 +24,8 @@
  *   bun bench/affected.ts --base main           # vs another ref
  *   bun bench/affected.ts --range A B           # between two refs, ignoring the working tree
  *   bun bench/affected.ts --files a.tsx,b.css   # an explicit list (testing, or a scripted caller)
- *   bun bench/affected.ts --prefixes            # emit --story prefixes, one per line
+ *   bun bench/affected.ts --prefixes            # emit --story prefixes, one per line. An empty line
+ *                                                 is every story, no output at all is none
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
@@ -33,8 +36,9 @@ const BASE_REF = arg('base', 'HEAD')
 
 const EXPLICIT = arg('files')
 const RANGE = arg('range')
+const RANGE_END = process.argv[process.argv.indexOf('--range') + 2] ?? 'HEAD'
 const gitArgs = RANGE
-    ? ['diff', '--name-only', RANGE, process.argv[process.argv.indexOf('--range') + 2] ?? 'HEAD']
+    ? ['diff', '--name-only', RANGE, RANGE_END]
     : ['diff', '--name-only', BASE_REF]
 const gitLines = async (args: string[]) =>
     (await new Response(Bun.spawn(['git', '-C', ROOT, ...args]).stdout).text())
@@ -42,33 +46,71 @@ const gitLines = async (args: string[]) =>
         .filter(Boolean)
 // `git diff` never lists an untracked new file, so a brand-new component and its story would map to
 // nothing. A range compares two refs, where the working tree is irrelevant, so only the other modes add them.
-const files = EXPLICIT
+const changed = EXPLICIT
     ? EXPLICIT.split(',').map(f => f.trim()).filter(Boolean)
     : [
           ...(await gitLines(gitArgs)),
           ...(RANGE ? [] : await gitLines(['ls-files', '--others', '--exclude-standard'])),
       ]
+
+const GLOBAL_CSS = 'app/src/global.css'
+/** A stylesheet without its comments, to tell an edit to them from an edit to a rule. Strings and
+ *  `url(...)` are kept as they are. A comment with no space beside it leaves a mark, because
+ *  `.a/**\/.b` and `.a .b` select differently. */
+const cssRules = (css: string) =>
+    css
+        .replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\([^)]*\))|(?:\s|\/\*[\s\S]*?\*\/)+/g, (run, kept?: string) =>
+            kept ?? (/\s/.test(run.replace(/\/\*[\s\S]*?\*\//g, '')) ? ' ' : '\0'),
+        )
+        .trim()
+const fileAt = async (ref: string, f: string) => {
+    const p = Bun.spawn(['git', '-C', ROOT, 'show', `${ref}:${f}`], { stdout: 'pipe', stderr: 'ignore' })
+    const text = await new Response(p.stdout).text()
+    return (await p.exited) === 0 ? text : null
+}
+/** A file as the diff leaves it: at the end of a range, else on disk. Null when it is not there. */
+const textOf = async (f: string) =>
+    RANGE ? fileAt(RANGE_END, f) : existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), 'utf8') : null
+const onlyCommentsChanged = async (f: string) => {
+    const before = await fileAt(RANGE || BASE_REF, f)
+    const after = await textOf(f)
+    return before !== null && after !== null && cssRules(before) === cssRules(after)
+}
+
+/** Changed files that leave nothing to look at, with the reason. */
+const nothingToRender: string[] = []
+const files: string[] = []
+for (const f of changed) {
+    if (f.endsWith('.stories.tsx') && (await textOf(f)) === null) {
+        if (EXPLICIT) {
+            console.error(`--files names a story that is not there: ${f}`)
+            process.exit(2)
+        }
+        nothingToRender.push(`${f} (deleted)`)
+    } else if (f === GLOBAL_CSS && !EXPLICIT && (await onlyCommentsChanged(f))) nothingToRender.push(`${f} (comments only)`)
+    else files.push(f)
+}
 const appFiles = files.filter(f => f.startsWith('app/src/'))
 
 /** Files whose reach is the entire catalogue. Scoping a global stylesheet or the token source to a
  *  subset would produce a green run that proves nothing. */
 const GLOBAL = [
-    'app/src/global.css',
+    GLOBAL_CSS,
     'core/src/theme/tokens.ts',
     'app/.storybook/preview.ts',
 ]
 const isGlobal = files.some(f => GLOBAL.includes(f))
 
-const storyFileFor = (f: string): string | null => {
+const storyFileFor = async (f: string): Promise<string | null> => {
     if (f.endsWith('.stories.tsx')) return f
     const dir = dirname(f)
     const stem = basename(f).replace(/\.(tsx|ts|module\.css|css)$/, '')
     const cand = join(dir, `${stem}.stories.tsx`)
-    return existsSync(join(ROOT, cand)) ? cand : null
+    return (await textOf(cand)) === null ? null : cand
 }
 
-const titleOf = (storyFile: string): string | null => {
-    const src = readFileSync(join(ROOT, storyFile), 'utf8')
+const titleOf = async (storyFile: string): Promise<string | null> => {
+    const src = (await textOf(storyFile)) ?? ''
     const m = /title:\s*['"]([^'"]+)['"]/.exec(src)
     return m ? m[1]! : null
 }
@@ -87,19 +129,22 @@ if (isGlobal) {
 const prefixes = new Set<string>()
 const unmapped: string[] = []
 for (const f of appFiles) {
-    const sf = storyFileFor(f)
+    const sf = await storyFileFor(f)
     if (!sf) { unmapped.push(f); continue }
-    const t = titleOf(sf)
+    const t = await titleOf(sf)
     if (!t) { unmapped.push(f); continue }
     prefixes.add(idPrefix(t))
 }
 
 if (has('prefixes')) {
     for (const p of [...prefixes].sort()) console.log(p)
+    // Files no story covers, or no diff at all: the caller checks every story rather than none.
+    if (!prefixes.size && !(nothingToRender.length && !files.length)) console.log('')
 } else {
     console.log(`changed app files: ${appFiles.length}`)
     console.log(`story prefixes affected: ${prefixes.size}`)
     for (const p of [...prefixes].sort()) console.log(`  ${p}`)
+    if (nothingToRender.length) console.log(`nothing to render: ${nothingToRender.join(', ')}`)
     if (unmapped.length) {
         console.log(`\nNO STORY COVERS THESE ${unmapped.length} FILE(S) — visual changes here are UNVERIFIED:`)
         for (const f of unmapped) console.log(`  ${f}`)

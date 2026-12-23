@@ -2,6 +2,7 @@
 // Pure sorting/grouping logic for the daemon inbox (core/src/daemonPages.ts), split out from the
 // reactive store (daemonInbox.ts) so it's unit-testable headlessly — matches the
 // bases/flashcardsQueue.ts split (pure queue logic vs. the Solid-facing FlashcardsView).
+import { relTimeISO } from '../relTime'
 import type { DaemonPage, PageStatus } from '../../../core/src/daemonPages'
 import { plainText, proseBlocks } from '../bases/bookProse'
 
@@ -118,18 +119,35 @@ export function forgetLeft(
     return list.filter(key => now.has(key) || (before !== null && !before.includes(key)))
 }
 
+/** When a page reached the inbox: the time it was scheduled for, or the time it was written when that
+ *  is later or the schedule cannot be read. 0 when neither can. */
+export const arrivedAt = (p: Pick<DaemonPage, 'createdAt' | 'deliverAt'>): number =>
+    Math.max(Date.parse(p.deliverAt ?? '') || 0, Date.parse(p.createdAt) || 0)
+
+/** How long ago a page reached the inbox, as its sidebar row and its own header say it. */
+export const arrivalAge = (p: Pick<DaemonPage, 'createdAt' | 'deliverAt'>, now: number): string => {
+    const at = arrivedAt(p)
+    return relTimeISO(at ? new Date(at).toISOString() : p.createdAt, now)
+}
+
+/** `pages` by arrival, newest first, so one written days ago that just came due is on top. Of two that
+ *  arrived together, the later in `pages` comes first. */
+export const newestArrivals = (pages: readonly DaemonPage[]): DaemonPage[] =>
+    [...pages].reverse().sort((a, b) => arrivedAt(b) - arrivedAt(a))
+
 /** Which due pages have just arrived, newest first, and what to remember for the next look. `seen` is
  *  the record every window of the vault shares; null means nobody has looked yet, so nothing counts as
- *  new. A page the daemon hands back with a question has a new key, so it arrives again. */
+ *  new. A page this window listed at its last look (`before`) is not new even when the record lacks it:
+ *  another window answered it, and this one's list is older than the answer. A page the daemon hands
+ *  back with a question has a new key, so it arrives again. */
 export function pageArrivals(
     due: DaemonPage[],
     seen: readonly string[] | null,
     before: readonly string[] | null,
 ): { fresh: DaemonPage[]; seen: string[] } {
-    const known = new Set(seen ?? due.map(pageKey))
-    const at = (p: DaemonPage) => Date.parse(p.deliverAt ?? p.createdAt) || 0
+    const known = new Set([...(seen ?? due.map(pageKey)), ...(before ?? [])])
     return {
-        fresh: due.filter(p => !known.has(pageKey(p))).sort((a, b) => at(b) - at(a)),
+        fresh: newestArrivals(due.filter(p => !known.has(pageKey(p)))),
         seen: [...new Set([...forgetLeft(seen ?? [], due, before), ...due.map(pageKey)])],
     }
 }

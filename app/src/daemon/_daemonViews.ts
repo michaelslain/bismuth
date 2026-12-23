@@ -4,6 +4,7 @@
 import { settle, host } from '../bases/_solidDom'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 
+const { createSignal } = await import('solid-js')
 const { createComponent, render } = await import('solid-js/web')
 const { setTransport } = await import('../api')
 const { fakeTransport } = await import('../ui/_fakeTransport')
@@ -234,16 +235,23 @@ const enter = (el: Element) =>
 // ── two windows share the record of what has arrived: this one looks second ──
 {
     const { useInboxArrivals } = await import('../app/useInboxArrivals')
-    const { readVaultList, writeVaultList } = await import('../app/vaultList')
+    const { readVaultList, vaultListKey, writeVaultList } = await import('../app/vaultList')
     const { setSettings } = await import('../settings')
     setSettings('daemon', { enabled: true, openNewPages: true })
+    // The settings still hold another vault's: a page this vault has not shown yet is left alone.
+    const [settingsRead, setSettingsRead] = createSignal(false)
+    writeVaultList('inbox.seen', '/v', [])
     pages = [page('old')]
     await poll()
     const opened: string[] = []
     const m = mount(() => {
-        useInboxArrivals({ vaultPath: () => '/v', openPage: p => opened.push(p) })
+        useInboxArrivals({ vaultPath: () => '/v', openPage: p => opened.push(p), settingsRead })
         return null
     })
+    await settle()
+    const unread = { opened: opened.length, kept: readVaultList('inbox.seen', '/v')!.length }
+    localStorage.removeItem(vaultListKey('inbox.seen', '/v'))
+    setSettingsRead(true)
     await settle()
     const first = [...opened]
     // the other window opened `new` and recorded it
@@ -254,7 +262,35 @@ const enter = (el: Element) =>
     const second = [...opened]
     pages = [page('old'), page('new'), page('mine')]
     await poll()
-    out.arrivals = { first, second, third: opened, kept: readVaultList('inbox.seen', '/v')!.length }
+    const third = [...opened]
+    const kept = readVaultList('inbox.seen', '/v')!.length
+    // Another window answers `quick` while this one's list, read a moment before, still holds it: the
+    // look before opening reads the inbox again and finds it gone.
+    const stale = [...pages, page('quick')]
+    let reads = 0
+    const before = pages
+    setTransport({
+        ...base,
+        getJson: async <T>(path: string): Promise<T> =>
+            path === '/daemon/pages' ? (structuredClone(reads++ ? before : stale) as T) : base.getJson<T>(path),
+    })
+    await poll()
+    const answeredElsewhere = opened.length - third.length
+    // A key pressed while the inbox is read again holds the page back until the keys rest.
+    pages = [...before, page('typed')]
+    let looks = 0
+    setTransport({
+        ...base,
+        getJson: async <T>(path: string): Promise<T> => {
+            if (path !== '/daemon/pages') return base.getJson<T>(path)
+            if (looks++ === 1) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+            return structuredClone(pages) as T
+        },
+    })
+    await poll()
+    const typed = opened.length - third.length
+    await Bun.sleep(2300)
+    out.arrivals = { unread, first, second, third, kept, answeredElsewhere, reads, typed, rested: opened.slice(third.length) }
     m.done()
 }
 

@@ -49,12 +49,12 @@ test("BISMUTH_AGENT_CHANNEL unset (the owner's own hand) reads a hidden note str
             env: { ...process.env, BISMUTH_AGENT_CHANNEL: undefined },
         },
     )
-    const [out, , code] = await Promise.all([
+    const [out, err, code] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),
         proc.exited,
     ])
-    expect(code).toBe(0)
+    expect(code, err).toBe(0)
     expect(out).toContain('THE-SECRET-STRING-42')
 })
 

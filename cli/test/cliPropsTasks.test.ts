@@ -551,12 +551,12 @@ test("`bismuth update cancel` POSTs /update/cancel and prints the route's JSON",
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toEqual([
             { method: 'POST', path: '/update/cancel' },
         ])
@@ -580,12 +580,12 @@ test('`bismuth update switch` POSTs /update/apply with toRelease and prints the 
             stderr: 'pipe',
             env,
         })
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(mockSrv.calls).toEqual([{ method: 'POST', path: '/update/apply', body: { toRelease: true } }])
         expect(JSON.parse(outText)).toEqual({ phase: 'downloading', message: 'checking for a release…' })
     } finally {

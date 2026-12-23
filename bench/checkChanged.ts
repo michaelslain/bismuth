@@ -27,9 +27,14 @@ let prefixes: string[] = []
 if (!argv.includes('--all')) {
     const p = Bun.spawn(['bun', 'bench/affected.ts', '--prefixes', ...passthrough], { cwd: ROOT })
     const out = await new Response(p.stdout).text()
-    await p.exited
+    const failed = await p.exited
+    if (failed) process.exit(failed) // its error is on screen; no output must not read as nothing to check
     prefixes = out.split('\n').map(s => s.trim()).filter(Boolean)
-    // affected.ts prints NOTHING when a global file changed — that means "all stories", not "none".
+    if (!out) {
+        console.error('→ the diff leaves nothing to render (deleted stories, comments in global.css)')
+        process.exit(0)
+    }
+    // An empty line, which a global file or an unmapped one prints, means "all stories", not "none".
     // Treating an empty list as "nothing to do" would turn the widest-reaching change in the repo
     // into the quietest check, which is the wrong way round.
     if (!prefixes.length) {

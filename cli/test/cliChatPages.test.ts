@@ -56,12 +56,12 @@ test("`relay list` GETs /relay/snapshot and passes the route's JSON straight thr
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(calls).toEqual([{ method: 'GET', path: '/relay/snapshot' }])
         expect(JSON.parse(outText)).toEqual(snapshot)
     } finally {
@@ -191,12 +191,12 @@ test("`chat list [--scope]` GETs /chat/sessions and passes the route's JSON stra
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(calls).toEqual([
             { method: 'GET', path: '/chat/sessions', search: '?scope=daemon' },
         ])
@@ -240,12 +240,12 @@ test('`chat read <id> [--provider]` GETs /chat/session-messages and passes frame
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(seen).toEqual([
             {
                 path: '/chat/session-messages',
@@ -318,12 +318,12 @@ test('`chat search <query> [--scope]` POSTs /chat/search with {query, scope} and
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        const [outText, , code] = await Promise.all([
+        const [outText, err, code] = await Promise.all([
             new Response(proc.stdout).text(),
             new Response(proc.stderr).text(),
             proc.exited,
         ])
-        expect(code).toBe(0)
+        expect(code, err).toBe(0)
         expect(calls).toEqual([{ query: 'hello', scope: 'all' }])
         expect(JSON.parse(outText)).toEqual({ hits })
     } finally {
@@ -518,12 +518,12 @@ test('`settings deny-list` — the OWNER (BISMUTH_AGENT_CHANNEL unset) gets the 
             env: { ...process.env, BISMUTH_AGENT_CHANNEL: undefined },
         },
     )
-    const [outText, , code] = await Promise.all([
+    const [outText, err, code] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),
         proc.exited,
     ])
-    expect(code).toBe(0)
+    expect(code, err).toBe(0)
     expect(JSON.parse(outText)).toEqual({
         channel: 'daemon',
         determined: true,
@@ -553,12 +553,12 @@ test('`settings deny-list` — a RESTRICTED (agent-channel) caller gets a COUNT 
             env: { ...process.env, BISMUTH_AGENT_CHANNEL: 'daemon' },
         },
     )
-    const [outText, , code] = await Promise.all([
+    const [outText, err, code] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),
         proc.exited,
     ])
-    expect(code).toBe(0) // NOT refused wholesale — Tier A runs; the internal count-only branch is the real protection
+    expect(code, err).toBe(0) // NOT refused wholesale — Tier A runs; the internal count-only branch is the real protection
     expect(JSON.parse(outText)).toEqual({
         channel: 'daemon',
         determined: true,
