@@ -34,7 +34,7 @@ import {
 } from 'node:fs'
 import { parse } from 'yaml'
 import { parseFrontmatter, setFrontmatterKey } from './frontmatter'
-import { isDaemonAlive, readFrontmatter, readJsonObj } from './daemonState'
+import { isDaemonAlive, readFrontmatter, readJsonObj, VAULT_REGISTRY_TTL_MS } from './daemonState'
 import { isTempPath } from './tempPath'
 import { isDevVaultRoot } from './devVaultRoot'
 import { writeFileAtomicSync } from './atomicWrite'
@@ -147,24 +147,12 @@ export function readDaemonSessionIds(vault: string): Set<string> {
     return ids
 }
 
-/** How long a registered vault may go unseen before {@link registerVaultRoot} retires it from the
- *  persistent registry. A real-but-abandoned vault used to stay in vaults.json forever, so the
- *  daemon kept booting a full brain (memory + crons + processes) for it and every cron fired
- *  against it right alongside every live vault.
- *
- *  "Unseen" means unseen by ANY of the registry's users, not just by an app launch. Core stamps a
- *  vault on its own boot ({@link registerVaultRoot}); the long-running daemon stamps every vault it
- *  actually serves (`refreshVaultsSeen` in daemon/src/lib/registry.ts). Without that second writer
- *  "last seen" would mean "last opened in the app", and a vault whose crons fire hourly but which
- *  the user has not OPENED in a month would be retired out from under them. */
-export const VAULT_REGISTRY_TTL_MS = 30 * 24 * 60 * 60 * 1000
-
 // ── Why "last seen" lives in a SIDECAR and not in vaults.json ──────────────────────────────────
 //
 // `vaults.json` is not core's private file: it is an INTEGRATION CONTRACT with a separately
 // installed, long-lived binary (`~/.bismuth/bin/bismuth-daemon`, run by launchd/systemd) that the
 // user updates on their own schedule — often days after the app. That binary parses vaults.json as
-// a plain JSON array of path STRINGS (`knownVaultRoots()` in daemon/src/lib/registry.ts:
+// a plain JSON array of path STRINGS (`registeredVaultRoots()` in daemon/src/lib/registry.ts:
 // `arr.filter(r => typeof r === "string")`).
 //
 // So enriching the elements into `{path,lastSeenISO}` objects — however carefully the in-repo

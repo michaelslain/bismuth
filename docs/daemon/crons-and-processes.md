@@ -166,7 +166,7 @@ The period is estimated from the schedule's shape: `*/N` minutes or hours, then 
 
 A schedule cron is overdue, and fires late, when it has never run (a cron with an `added` time counts from that time, so a template waits for its first scheduled time and still catches up if the machine slept through it), or when a minute its schedule matches has passed since its last non-failed run ended without firing it. A laptop that sleeps through a daily 3:00 cron or a Sunday 7:00 cron therefore runs it on wake, even when the last run was itself late. A late fire from the scheduler's minute tick is logged as `catching up on a missed run`, not `on schedule`.
 
-If the daemon dies while a cron runs, the cron stays in `.running.json` and the next boot re-fires it.
+If the daemon dies while a cron runs, the cron stays in `.running.json` and the next boot re-fires it. When its vault is off at that boot, turning the vault on clears the entry instead, and the cron's schedule and catch-up decide when it runs.
 
 ## Seeded crons and files
 

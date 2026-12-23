@@ -151,6 +151,33 @@ export function planAppAgent(opts: {
         : 'restart'
 }
 
+/**
+ * The build (binarySignature) whose move from the written plist to the app agent has begun but is
+ * not proven: written before the plist is unloaded, removed once the agent's daemon runs. It has
+ * two uses. An install killed halfway leaves it behind, so the next one still knows to put the
+ * plist back. And a move that failed leaves it beside the restored plist, so this build is not
+ * tried again: each try stops the running daemon, and the app installs at every launch.
+ */
+export function agentTrialFile(machineDir: string): string {
+    return join(machineDir, 'daemon.agent-trial')
+}
+
+/** Does the written plist keep running the daemon, because this very build already failed to start
+ *  as the app agent? A new build gets a new try. PURE. */
+export function keepsWrittenPlist(opts: {
+    legacyPresent: boolean
+    /** agentTrialFile's contents, or null when there is none. */
+    trial: string | null
+    /** The installed binary's signature. */
+    signature: string | null
+}): boolean {
+    return (
+        opts.legacyPresent &&
+        opts.signature !== null &&
+        opts.trial === opts.signature
+    )
+}
+
 /** The file holding the PATH the app agent runs with, written by `--ensure-installed` from the
  *  app's own (augmented) PATH, since a bundled plist cannot carry one. */
 export function agentPathFile(machineDir: string): string {

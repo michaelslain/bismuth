@@ -6,11 +6,13 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { recoverInterruptedButtons } from '../src/daemon/buttons'
+import { recoverInterruptedCrons } from '../src/daemon/cron'
 import { recoverInterruptedPages } from '../src/daemon/pages'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 
@@ -73,4 +75,35 @@ test('a reply that was being read is queued to be read again', async () => {
     await recoverInterruptedPages(ctx, owner)
     expect(read(ctx.pageStateDir, 'asked')).toEqual(replying)
     expect(existsSync(join(ctx.pageTriggerDir, 'asked'))).toBe(true)
+})
+
+test('on a vault enabled later, only what was working before this daemon booted is recovered', async () => {
+    const ctx = setup()
+    put(ctx.pageStateDir, 'old', working)
+    const boot = Date.now() - 60_000
+    utimesSync(join(ctx.pageStateDir, 'old.json'), new Date(boot - 1000), new Date(boot - 1000))
+    put(ctx.pageStateDir, 'pressed', working) // its trigger is about to land
+    await recoverInterruptedPages(ctx, owner, boot)
+    expect(read(ctx.pageStateDir, 'old').status).toBe('failed')
+    expect(read(ctx.pageStateDir, 'pressed').status).toBe('working')
+})
+
+test('on a vault enabled later, interrupted crons are cleared but not re-fired, and one started since is left', async () => {
+    const ctx = setup()
+    mkdirSync(ctx.cronsDir, { recursive: true })
+    writeFileSync(
+        join(ctx.cronsDir, 'mailer.md'),
+        '---\nname: mailer\ncron: 0 8 * * *\nenabled: true\ncatchup: false\n---\nsend it',
+    )
+    const old = { startedAt: '2026-10-22T10:00:00.000Z' }
+    const live = { startedAt: '2026-12-23T10:05:00.000Z' }
+    writeFileSync(
+        ctx.runningFile,
+        JSON.stringify({ mailer: old, broken: null, live }),
+    )
+    await recoverInterruptedCrons(ctx, {
+        before: Date.parse('2026-12-23T10:00:00.000Z'),
+        refire: false,
+    })
+    expect(JSON.parse(readFileSync(ctx.runningFile, 'utf-8'))).toEqual({ live })
 })

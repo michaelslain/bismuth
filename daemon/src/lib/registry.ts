@@ -19,12 +19,15 @@ import {
 /** Known vault roots (written by core): a plain array of path strings — the ONE shape core writes,
  *  and the one an installed binary of any vintage understands. A `{path,...}` object is also
  *  accepted for the machines where a pre-release build briefly wrote that shape (core migrates
- *  them back to strings on its next boot); nothing produces it now. Returns [] if the registry is
- *  absent/malformed. */
-async function knownVaultRoots(): Promise<string[]> {
+ *  them back to strings on its next boot); nothing produces it now. Returns null if the registry is
+ *  absent, malformed or empty: that says nothing about which vaults exist, so a caller that deletes
+ *  on it must stop. */
+export async function registeredVaultRoots(
+    file: string = VAULTS_FILE,
+): Promise<string[] | null> {
     try {
-        const arr = JSON.parse(await readFile(VAULTS_FILE, 'utf-8'))
-        if (!Array.isArray(arr)) return []
+        const arr = JSON.parse(await readFile(file, 'utf-8'))
+        if (!Array.isArray(arr)) return null
         const out: string[] = []
         for (const entry of arr) {
             if (typeof entry === 'string') out.push(entry)
@@ -36,9 +39,9 @@ async function knownVaultRoots(): Promise<string[]> {
                 out.push((entry as { path: string }).path)
             }
         }
-        return out
+        return out.length > 0 ? out : null
     } catch {
-        return []
+        return null
     }
 }
 
@@ -160,7 +163,7 @@ async function readDaemonSettingsCached(root: string): Promise<DaemonSettings> {
 // ── "Last seen" must mean "actually in use" ───────────────────────────────────────────────────
 //
 // Core stamps a vault when a core boots against it — i.e. when the user OPENS it in the app — and
-// retires any vault unstamped for 30 days (VAULT_REGISTRY_TTL_MS in core/src/daemon.ts). But the
+// retires any vault unstamped for 30 days (VAULT_REGISTRY_TTL_MS in core/src/daemonState.ts). But the
 // long-running CONSUMER of vaults.json is THIS process: it iterates the list every cron tick, for
 // vaults whose crons fire hourly and which the user may not open for months. With core as the only
 // writer, "last seen" silently meant "last app launch", and such a vault would be dropped on some
@@ -282,7 +285,7 @@ export async function loadAllVaults(): Promise<
     Array<{ ctx: VaultContext; enabled: boolean }>
 > {
     const out: Array<{ ctx: VaultContext; enabled: boolean }> = []
-    for (const root of await knownVaultRoots()) {
+    for (const root of (await registeredVaultRoots()) ?? []) {
         // Dev vaults never reach the machine daemon — not the cron tick, not reconcile.
         if (isDevVaultRoot(root)) continue
         const s = await readDaemonSettingsCached(root)

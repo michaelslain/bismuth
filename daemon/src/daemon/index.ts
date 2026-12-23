@@ -1,5 +1,6 @@
 import { mkdir, writeFile, unlink } from 'node:fs/promises'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { reconcileSeeds } from './seeds.ts'
 import {
@@ -24,8 +25,14 @@ import {
 } from './fileWatch.ts'
 import { recoverInterruptedPages } from './pages.ts'
 import { recoverInterruptedButtons } from './buttons.ts'
+import { codexHomeDir } from './codexSession.ts'
 import { heartbeatDevice, isOwner } from '../lib/owner.ts'
-import { loadEnabledVaults, loadAllVaults } from '../lib/registry.ts'
+import {
+    loadEnabledVaults,
+    loadAllVaults,
+    registeredVaultRoots,
+} from '../lib/registry.ts'
+import { clearVaultCodexLogin, pruneCodexHomes } from '../lib/codexHomes.ts'
 import {
     daemonConfigPath,
     generateDaemonConfig,
@@ -46,10 +53,12 @@ import { appRemovalWatcher } from '../lib/appRemoval'
 import {
     adoptAgentEnv,
     agentPathFile,
+    agentTrialFile,
     appAgentPaths,
     appOfDaemon,
     bundleTeamId,
     canUseAppAgent,
+    keepsWrittenPlist,
     launchdLoaded,
     planAppAgent,
     runServiceHelper,
@@ -75,6 +84,13 @@ import { seedPageNotices, forgetPageNotices } from './pageNotices'
 // effect without restarting the runtime. `activeVaults` is the in-memory set of
 // vault roots whose brain is currently live.
 const activeVaults = new Set<string>()
+/** Vaults whose leftovers from a previous daemon process this one has dealt with. A vault that was
+ *  off when the daemon booted gets that pass the first time it is turned on. */
+const recoveredVaults = new Set<string>()
+/** The same for interrupted crons, marked only once that step is through, so a start that failed
+ *  halfway finishes it on the next reconcile. (The rest must not repeat: a second reap could kill
+ *  this process's own children.) */
+const recoveredCrons = new Set<string>()
 let reconcileInterval: ReturnType<typeof setInterval> | null = null
 
 /** A daemon lifecycle line. stampConsole (called first in main) adds the time. */
@@ -155,11 +171,11 @@ async function shutdown(signal: string): Promise<void> {
 
 /**
  * Bring one vault's brain online: ensure dirs, (re)start its processes + trigger
- * loop, recover interrupted crons. On daemon `boot` it also reaps orphans from a
- * previous daemon instance; a vault enabled at runtime (reconcile) skips that —
- * spawnProcess does its own per-def defensive reap. (A cross-vault reapOrphans at
- * reconcile time could kill a sibling vault's identical-argv process, so it is
- * intentionally boot-only.)
+ * loop. The first time this process starts a vault, at daemon `boot` or when it is
+ * enabled later (reconcile), it also clears what a previous daemon left in it: open
+ * runs, stuck pages and buttons, orphaned processes, interrupted crons. The scheduler
+ * may already be ticking then, so each of those touches only what began before
+ * `bootStartedAt` or what no run of this process holds.
  *
  * Sessions are NOT started here — they are minted on demand by whatever fires
  * (cron/page/message), and gated on ownership by sendMessage itself.
@@ -168,10 +184,12 @@ async function startVault(
     ctx: VaultContext,
     opts: { boot: boolean },
 ): Promise<void> {
+    const recover = !recoveredVaults.has(ctx.root)
     await ensureVaultDirs(ctx)
 
     // A recording marker left by a daemon that died would keep the app noting its saves. At boot no
     // run of this process is recording yet, so they all go, before any interrupted cron is re-fired.
+    // On a later first start one may be; the markers name their process, and core drops dead ones.
     if (opts.boot) {
         try {
             clearRecordings(ctx.root)
@@ -187,14 +205,13 @@ async function startVault(
     if (pruned > 0) log(`Pruned ${pruned} expired activity log(s) for ${ctx.name}`)
 
     // Runs the previous daemon died in get a closing row (with their run and files), before an
-    // interrupted cron is re-fired below. Boot only: a run started since is this process's own.
-    if (opts.boot) {
+    // interrupted cron is re-fired below. A run started since boot is this process's own and stays.
+    if (recover) {
         const closed = await closeInterruptedRuns(ctx, bootStartedAt)
         if (closed > 0) log(`Closed ${closed} interrupted run(s) for ${ctx.name}`)
-        // Pages and buttons left `working` by that daemon, so they can be pressed again. Before
-        // the trigger loop starts, which is the only other thing that runs them.
-        await recoverInterruptedPages(ctx)
-        await recoverInterruptedButtons(ctx)
+        // Pages and buttons left `working` by that daemon, so they can be pressed again.
+        await recoverInterruptedPages(ctx, isOwner, bootStartedAt)
+        await recoverInterruptedButtons(ctx, isOwner, bootStartedAt)
     }
 
     // Deliberately no `detail: ctx.root`: this log lives INSIDE that vault and every reader
@@ -210,7 +227,8 @@ async function startVault(
     // Reap orphans from a previous daemon instance BEFORE starting fresh children.
     // Without this, processes that survived the previous daemon's exit end up
     // running alongside the new children — accumulating duplicates per restart.
-    if (opts.boot) await reapOrphans(ctx)
+    if (recover) await reapOrphans(ctx)
+    recoveredVaults.add(ctx.root)
 
     // Start background processes + the trigger watcher (external programs flip a
     // process's frontmatter + drop a trigger file; the loop reconciles runtime↔disk).
@@ -224,13 +242,17 @@ async function startVault(
     await seedPageNotices(ctx)
     startFileWatch(ctx)
 
-    // Recover crons interrupted by the previous shutdown BEFORE the scheduler runs
-    // (recovery populates the in-memory running set so catch-up skips them). Safe before
-    // session init because fireJob uses newSession: true. BOOT-ONLY: at runtime-enable the
-    // scheduler is already ticking, so recovery could observe a job the live tick just fired
-    // and wrongly markDone() it (corrupting .running.json) — and the scheduler's own catch-up
-    // covers overdue jobs anyway, making recovery redundant once running.
-    if (opts.boot) await recoverInterruptedCrons(ctx)
+    // Recover crons interrupted by the previous shutdown. At boot this is BEFORE the scheduler
+    // runs (recovery populates the in-memory running set so catch-up skips them); on a later
+    // first start it only clears the stale entries, and the ticking scheduler decides what is due:
+    // the interruption may be weeks old. Safe before session init: fireJob uses newSession: true.
+    if (!recoveredCrons.has(ctx.root)) {
+        await recoverInterruptedCrons(ctx, {
+            before: bootStartedAt,
+            refire: opts.boot,
+        })
+        recoveredCrons.add(ctx.root)
+    }
 
     // NO persistent session is woken here. Booting one used to mint a whole conversation per daemon
     // start ("You are now running as a background daemon…"), which surfaced on the user's chat page
@@ -239,6 +261,29 @@ async function startVault(
     // The daemon still runs chats when its crons fire; it just no longer keeps an idle one open.
 
     activeVaults.add(ctx.root)
+}
+
+/** Codex housekeeping over every registered vault, enabled or not (lib/codexHomes.ts). Best-effort:
+ *  nothing here may keep the daemon from starting. */
+async function tidyCodexHomes(): Promise<void> {
+    const roots = await registeredVaultRoots()
+    if (roots === null) return
+    for (const root of roots) {
+        try {
+            if (await clearVaultCodexLogin(vaultPaths(root).daemonDir))
+                log(
+                    `Deleted the Codex login kept inside the vault ${root}; the daemon uses the one \`codex login\` makes`,
+                )
+        } catch (err) {
+            log(`Could not take the Codex login out of the vault ${root}: ${err}`)
+        }
+    }
+    const pruned = await pruneCodexHomes(
+        join(MACHINE_DIR, 'codex'),
+        new Set(roots.map(r => basename(codexHomeDir(r)))),
+    )
+    if (pruned.length > 0)
+        log(`Pruned ${pruned.length} Codex home(s) of removed vaults`)
 }
 
 /** Tear down one vault's brain. NEVER deletes on-disk state — disable = pause. */
@@ -311,6 +356,8 @@ async function main(): Promise<void> {
     if (!(await isOwner()))
         log('Not the owner device — idling (heartbeating only, no sessions)')
 
+    await tidyCodexHomes()
+
     // Boot every enabled vault's brain.
     for (const ctx of await loadEnabledVaults()) {
         await startVault(ctx, { boot: true })
@@ -365,13 +412,20 @@ async function ensureInstalled(): Promise<void> {
     const agent = app ? appAgentPaths(app) : null
     const before = runningPid()
     if (app && agent) {
-        if (canUseAppAgent(agent, bundleTeamId(app), existsSync))
+        const usable = canUseAppAgent(agent, bundleTeamId(app), existsSync)
+        const failedBefore = keepsWrittenPlist({
+            legacyPresent: existsSync(daemonConfigPath()),
+            trial: readTrimmed(agentTrialFile(MACHINE_DIR)),
+            signature: binarySignature(bin),
+        })
+        if (usable && !failedBefore)
             return ensureAppAgent(bin, agent.helper, envPath, before)
         // A build without a Team ID cannot run the bundled agent (appAgent.ts), so the written
         // plist runs the daemon. The agent an earlier build registered holds the same label, and
         // the written plist cannot load until it is gone. Once the plist is written, the label is
         // its job: SMAppService then reports `enabled` for it, and unregistering would stop it.
         if (
+            !usable &&
             existsSync(agent.helper) &&
             !existsSync(daemonConfigPath()) &&
             !dropAppAgent(agent.helper)
@@ -424,6 +478,15 @@ async function ensureInstalled(): Promise<void> {
     console.log(
         `[daemon] service ${plan === 'reload' ? 'reloaded' : 'installed'}: ${configPath} (${LAUNCHD_LABEL})`,
     )
+}
+
+/** A small file's trimmed text, or null when it is absent or unreadable. */
+function readTrimmed(path: string): string | null {
+    try {
+        return readFileSync(path, 'utf8').trim()
+    } catch {
+        return null
+    }
 }
 
 /** The live daemon's pid, or null. */
@@ -500,6 +563,7 @@ async function ensureAppAgent(
         pathChanged: recordedPath !== envPath,
     })
     if (plan === 'skip') {
+        rmSync(agentTrialFile(MACHINE_DIR), { force: true }) // it runs: a move, if any, worked
         console.log(
             `[daemon] app agent already current and running — leaving it alone (${LAUNCHD_LABEL})`,
         )
@@ -511,6 +575,9 @@ async function ensureAppAgent(
         )
         return
     }
+    // A move from the written plist, begun now or by an install that was killed before it ended.
+    const trialFile = agentTrialFile(MACHINE_DIR)
+    const moving = plan === 'migrate' || existsSync(trialFile)
     if (plan === 'restart') {
         const uid = process.getuid?.() ?? 0
         const r = spawnSync('launchctl', [
@@ -518,32 +585,117 @@ async function ensureAppAgent(
             '-k',
             `gui/${uid}/${LAUNCHD_LABEL}`,
         ])
-        if (r.status !== 0) {
-            console.error(
-                `[daemon] install failed: launchctl kickstart failed: ${r.stderr?.toString()}`,
-            )
+        const error =
+            r.status === 0
+                ? undefined
+                : `launchctl kickstart failed: ${r.stderr?.toString().trim()}`
+        if (moving && !(await agentStarted(error, before)))
+            return restoreWrittenPlist(bin, helper, envPath, before, error)
+        if (error) {
+            console.error(`[daemon] install failed: ${error}`)
             process.exit(1)
         }
         await requireRunning(before)
+        rmSync(trialFile, { force: true })
         console.log(`[daemon] app agent restarted (${LAUNCHD_LABEL})`)
         return
     }
     if (plan === 'migrate') {
+        writeFileSync(trialFile, `${binarySignature(bin) ?? ''}\n`)
         // The legacy job holds the same label; it has to be gone before the agent can load.
         spawnSync('launchctl', ['unload', legacy])
         rmSync(legacy, { force: true })
+        await waitForExit(before)
     }
     // Registered, yet launchd holds no job: an update replaced the bundle under the agent. A
     // register on top of the old registration does nothing, so it starts from unregistered.
     if (status.status === 'enabled' && !loaded) runServiceHelper(helper, 'unregister')
     const r = runServiceHelper(helper, 'register')
-    if (!r.ok) {
-        console.error(`[daemon] install failed: ${r.error}`)
+    const error = r.ok ? undefined : r.error || `register reported ${r.status}`
+    if (
+        moving &&
+        (status.status === 'requires-approval' ||
+            r.status === 'requires-approval')
+    ) {
+        // Off in Login Items: loading the plist again would undo the user's choice.
+        rmSync(trialFile, { force: true })
+        console.log(
+            `[daemon] app agent is turned off in System Settings → Login Items — leaving it off (${LAUNCHD_LABEL})`,
+        )
+        return
+    }
+    if (moving && !(await agentStarted(error, before)))
+        return restoreWrittenPlist(bin, helper, envPath, before, error)
+    if (error) {
+        console.error(`[daemon] install failed: ${error}`)
+        process.exit(1)
+    }
+    await requireRunning(before)
+    rmSync(trialFile, { force: true })
+    console.log(
+        `[daemon] app agent ${plan === 'migrate' ? 'replaced the legacy plist' : 'registered'}: ${r.status} (${LAUNCHD_LABEL})`,
+    )
+}
+
+/** How long a move to the app agent waits for its daemon. Shorter than an ordinary start, because
+ *  putting the plist back and waiting for that daemon has to fit in core's limit as well. */
+const AGENT_TRIAL_MS = 10_000
+
+/** Wait for the daemon an unload stopped to be gone: it may still be finishing a cron, and that time
+ *  must not count against the agent's trial. */
+async function waitForExit(pid: number | null): Promise<void> {
+    const deadline = Date.now() + SHUTDOWN_TIMEOUT_MS + 2_000
+    while (pid !== null && pidAlive(pid) && Date.now() < deadline)
+        await new Promise(r => setTimeout(r, 100))
+}
+
+/** Did the agent's daemon come up? An error from launchd or the helper is already the answer. */
+async function agentStarted(
+    error: string | undefined,
+    before: number | null,
+): Promise<boolean> {
+    if (error) return false
+    return (await waitForDaemon({ notPid: before, timeoutMs: AGENT_TRIAL_MS })) !== null
+}
+
+/** Undo a move to the app agent that left no daemon running: drop the agent, which holds the same
+ *  label, then write and load the plist again. The trial file stays, so the next launch leaves this
+ *  plist alone (keepsWrittenPlist). */
+async function restoreWrittenPlist(
+    bin: string,
+    helper: string,
+    envPath: string,
+    before: number | null,
+    error: string | undefined,
+): Promise<void> {
+    const why = error ?? serviceFailure()
+    // Named for this build even when an older one began the move: this is the build that failed.
+    writeFileSync(
+        agentTrialFile(MACHINE_DIR),
+        `${binarySignature(bin) ?? ''}\n`,
+    )
+    runServiceHelper(helper, 'unregister')
+    if (launchdLoaded(LAUNCHD_LABEL))
+        spawnSync('launchctl', ['bootout', `gui/${process.getuid?.() ?? 0}/${LAUNCHD_LABEL}`])
+    const configPath = daemonConfigPath()
+    const res = await installDaemon(
+        configPath,
+        generateDaemonConfig({
+            programArgs: [bin],
+            logsDir: MACHINE_LOGS_DIR,
+            workDir: MACHINE_DIR,
+            envPath,
+        }),
+    )
+    if (!res.ok) {
+        console.error(
+            `[daemon] install failed: the app agent did not start (${why}) and the written plist did not load: ${res.error}`,
+        )
         process.exit(1)
     }
     await requireRunning(before)
     console.log(
-        `[daemon] app agent ${plan === 'migrate' ? 'replaced the legacy plist' : 'registered'}: ${r.status} (${LAUNCHD_LABEL})`,
+        `[daemon] app agent did not start (${why}) — put the written plist back: ${configPath} (${LAUNCHD_LABEL})`,
     )
 }
 

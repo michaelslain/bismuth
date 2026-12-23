@@ -99,6 +99,7 @@ export async function processButtonTriggers(
 export async function recoverInterruptedButtons(
     ctx: VaultContext,
     owner: () => Promise<boolean> = isOwner,
+    before?: number,
 ): Promise<void> {
     await recoverStranded<ButtonState>(
         ctx,
@@ -112,5 +113,6 @@ export async function recoverInterruptedButtons(
                 note: INTERRUPTED_NOTE,
                 completedAt: new Date().toISOString(),
             }),
+        before,
     )
 }

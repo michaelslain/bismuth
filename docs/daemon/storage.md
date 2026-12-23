@@ -22,6 +22,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `device-id` | bare UUID | This machine's stable id, created on first use |
 | `devices.json` | `{ "<deviceId>": { "label", "lastSeenISO" } }` | Every device that has heartbeated; `label` is the hostname |
 | `owner.json` | `{ "ownerDeviceId", "ownerLabel", "updatedAt" }` | The device allowed to run sessions. Absent means unclaimed, and every device is allowed |
+| `daemon.agent-trial` | `<size>:<mtimeMs>` | The build whose move to the app's own agent is unproven or failed; see [app agent](lifecycle.md#app-agent) |
 | `daemon.pid` | integer | The running daemon's pid; removed on a clean shutdown |
 | `daemon.bin-sig` | `<size>:<mtimeMs>` | The binary the running daemon started from; `--ensure-installed` restarts the service when the installed binary differs |
 | `vaults.json` | JSON array of absolute vault paths | The vaults the daemon may serve |
@@ -32,6 +33,12 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `.claude-bot-migrated` | vault path | The vault that received a copy of a standalone `~/.claude-bot` brain; see [migrating](../overview/migrating.md) |
 
 The service definition itself lives outside this directory: see [the service files](lifecycle.md#where-the-service-files-and-logs-are). The binary is `~/.bismuth/bin/bismuth-daemon`, and the install marker is `~/.bismuth/.daemon-installed`. The email bridge's mail account is `~/.bismuth/email.json` ([inbox by email](email.md#account-keys)).
+
+## Codex homes (`codex/<id>/`)
+
+A vault's Codex home holds its Codex sessions and the link to your login. At start the daemon deletes the home of a vault that is not in `vaults.json` once nothing in it has changed for 30 days; the link goes with it, your login does not. A registry that is missing, malformed or empty deletes nothing.
+
+At start the daemon also deletes `<vault>/.daemon/codex/auth.json` from every registered vault, because vaults get synced, snapshotted and shared. It never uses that login; run `codex login` to make the one it reads. Everything else in that folder stays, and a linked folder is left alone.
 
 ## Vault folder
 
@@ -132,7 +139,7 @@ With it on, two things change:
 - The activity log is never pruned: every `logs/activity-YYYY-MM-DD.jsonl` and every run record in `logs/runs/` stays.
 - After every turn of a daemon session on the Claude backend, the session's transcript (each prompt, tool call, tool result and reply) is copied to `logs/sessions/<session id>.jsonl`, and its subagents' transcripts to `logs/sessions/<session id>/`. Claude Code deletes its own copies under `~/.claude/projects` after its cleanup period, 30 days by default; the vault's copy is never deleted. A timed-out or failed run is copied too.
 
-A session's id appears in `session-ids`, so a run in the activity log can be matched to its transcript by time. The Codex backend keeps its sessions under `~/.bismuth/daemon/codex/<id>/`, which the daemon never prunes. Turning the setting off stops new copies and lets the next brain start prune activity older than 30 days; copies already in `logs/sessions/` stay until deleted by hand. Backups skip `logs/`, so transcripts never enter a vault snapshot.
+A session's id appears in `session-ids`, so a run in the activity log can be matched to its transcript by time. The Codex backend keeps its sessions under `~/.bismuth/daemon/codex/<id>/`, which stays as long as the vault is registered ([Codex homes](#codex-homes-codexid)). Turning the setting off stops new copies and lets the next brain start prune activity older than 30 days; copies already in `logs/sessions/` stay until deleted by hand. Backups skip `logs/`, so transcripts never enter a vault snapshot.
 
 ## Errored sessions (`logs/.errored-chats.jsonl`)
 
@@ -180,4 +187,4 @@ Bismuth's local git snapshots of a vault (`vault.backupOnSave`) track `identity.
 - Transcripts are found by id, not by path. `archiveSessionTranscript` in `daemon/src/lib/sessionArchive.ts` searches every directory under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) for `<id>.jsonl`, so it never re-derives Claude Code's encoding of the vault path. `sendMessage` in `daemon/src/daemon/session.ts` calls it in the `finally` of each turn; the copy is overwritten each time, since a resumed transcript only grows. `retainActivityLogs` in `activityLog.ts` skips the prune when `keepLogs` is on.
 - Writes to state files are queued. Writes to `.last-fired.json`, `.running.json` and the activity log go through a per-file queue in `daemon/src/lib/writeQueue.ts`, so concurrent runs do not lose updates.
 
-Source: `daemon/src/lib/{config,device,owner,registry,activityLog,sessionArchive,writeQueue}.ts`, `daemon/src/daemon/{index,cron,process,seeds,sessionIds,pages,buttons}.ts`, `core/src/{daemon,daemonState,daemonGraph,daemonActivity,daemonPages,backup,chatDaemonLegacy,erroredChats,agentCliNote}.ts`, `core/src/buttons/buttonState.ts`
+Source: `daemon/src/lib/{codexHomes,config,device,owner,registry,activityLog,sessionArchive,writeQueue}.ts`, `daemon/src/daemon/{index,cron,process,seeds,sessionIds,pages,buttons}.ts`, `core/src/{daemon,daemonState,daemonGraph,daemonActivity,daemonPages,backup,chatDaemonLegacy,erroredChats,agentCliNote}.ts`, `core/src/buttons/buttonState.ts`

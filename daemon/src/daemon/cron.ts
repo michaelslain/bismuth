@@ -684,9 +684,15 @@ async function markRunning(ctx: VaultContext, name: string): Promise<void> {
     })
 }
 
-async function markDone(ctx: VaultContext, name: string): Promise<void> {
+/** Drop a job's running entry; with `startedAt`, only while the entry is still that run's. */
+async function markDone(
+    ctx: VaultContext,
+    name: string,
+    startedAt?: string,
+): Promise<void> {
     await enqueueWrite(ctx.runningFile, async () => {
         const data = await loadRunning(ctx)
+        if (startedAt !== undefined && data[name]?.startedAt !== startedAt) return
         delete data[name]
         await atomicWriteJson(ctx.runningFile, data)
     })
@@ -1599,25 +1605,29 @@ export async function fireFileChangeCron(
 }
 
 /**
- * Re-fire any of a vault's crons that were still in .running.json when the daemon
- * died. MUST be called BEFORE startCronScheduler(): recovery populates runningJobs
- * so the scheduler's catch-up pass skips these jobs. If startCronScheduler() runs
- * first, its catch-up IIFE adds jobs to runningJobs, and the branch below at
- * "!runningJobs.has(key)" flips — the else branch markDone()s live jobs.
+ * Re-fire any of a vault's crons that were still in .running.json when the previous daemon died:
+ * the entries started before `before` (when this daemon booted). At boot it runs before
+ * startCronScheduler(), so the scheduler's catch-up pass finds these jobs running and skips them.
+ * A vault enabled later is recovered while the scheduler ticks, with `refire` false: the entries are
+ * only cleared, and the schedule decides what is due. A job the live tick has fired is left to it:
+ * its claim is in runningJobs, and its entry carries a newer start.
  */
 export async function recoverInterruptedCrons(
     ctx: VaultContext,
+    { before = Infinity, refire = true }: { before?: number; refire?: boolean } = {},
 ): Promise<void> {
     // Not the owner device — idle. Don't re-fire interrupted crons; the owner
     // owns the work. (Unclaimed => isOwner true => behaves exactly as before.)
     if (!(await isOwner())) return
 
     const running = await loadRunning(ctx)
-    const names = Object.keys(running)
-    if (names.length === 0) return
+    const stale = Object.entries(running).filter(
+        ([, e]) => !(Date.parse(e?.startedAt) >= before),
+    )
+    if (stale.length === 0) return
 
     console.log(
-        `[cron] Recovering interrupted crons for ${ctx.name}: ${names.join(', ')}`,
+        `[cron] Recovering interrupted crons for ${ctx.name}: ${stale.map(([n]) => n).join(', ')}`,
     )
     const [jobs, lastFired] = await Promise.all([
         loadCronJobs(ctx),
@@ -1625,18 +1635,19 @@ export async function recoverInterruptedCrons(
     ])
     const jobMap = new Map(jobs.map(j => [j.name, j]))
 
-    for (const name of names) {
+    for (const [name, entry] of stale) {
+        const startedAt = entry?.startedAt
         const job = jobMap.get(name)
-        if (
-            job &&
-            job.enabled &&
-            !runningJobs.has(jobKey(ctx, job.file))
-        ) {
+        // The live tick fired it since: the entry is that run's to clear.
+        if (job && runningJobs.has(jobKey(ctx, job.file))) continue
+        const now = (await loadRunning(ctx))[name]
+        if (now?.startedAt !== startedAt) continue
+        if (refire && job && job.enabled) {
             // Await fireJob to ensure .running.json + in-memory state are set before continuing
             await fireJob(ctx, job, lastFired, { reason: 'recovery' })
         } else {
-            // Job no longer exists or is disabled — clean up stale entry
-            await markDone(ctx, name)
+            // Not re-fired here, gone or disabled: clean up the stale entry
+            await markDone(ctx, name, startedAt)
         }
     }
 }

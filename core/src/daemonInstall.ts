@@ -13,6 +13,7 @@ import { bismuthHome } from './bismuthHome'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import {
+    appendFileSync,
     mkdirSync,
     copyFileSync,
     chmodSync,
@@ -123,6 +124,35 @@ export interface SetupResult {
     unavailable?: string
 }
 
+/** Append what one `--ensure-installed` run did to the daemon's stdout log, as one line in the
+ *  daemon's own stamped format: `[<ISO UTC>] [install] <ok|failed> <output>`. The app's own output
+ *  goes nowhere a person can read, so this is the only trace of a failed boot install. Opened for
+ *  append, so it interleaves with the running daemon's writes. Never throws. */
+export function logInstallOutcome(
+    ok: boolean,
+    output: string,
+    now: Date = new Date(),
+): void {
+    const text = output
+        .split('\n')
+        .map(l => l.trim())
+        .filter(Boolean)
+        .join(' | ')
+    const logs = join(
+        process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'),
+        'logs',
+    )
+    try {
+        mkdirSync(logs, { recursive: true })
+        appendFileSync(
+            join(logs, 'bismuth-daemon.stdout.log'),
+            `${`[${now.toISOString()}] [install] ${ok ? 'ok' : 'failed'} ${text}`.trimEnd()}\n`,
+        )
+    } catch {
+        /* a log that cannot be written never blocks the install */
+    }
+}
+
 let setupInFlight: Promise<SetupResult> | null = null
 
 /** Run the daemon's self-install (`<bin> --ensure-installed`). Idempotent. Never throws. ok means
@@ -155,10 +185,13 @@ async function doRunSetup(timeoutMs: number): Promise<SetupResult> {
             ...process.env,
             BISMUTH_DAEMON_BIN: bin,
         })
-        return r.status === 0
+        const ok = r.status === 0
+        logInstallOutcome(ok, ok ? r.stdout : `${r.stdout}\n${r.stderr}`)
+        return ok
             ? { ok: true, binPath: bin }
             : { ok: false, binPath: bin, error: r.stderr.trim() }
     } catch (e) {
+        logInstallOutcome(false, String(e))
         return { ok: false, binPath: bin, error: String(e) }
     }
 }
@@ -251,7 +284,8 @@ export async function installDaemonFromBundle(): Promise<void> {
         // it forces exactly one restart onto what was just placed.
         rmSync(daemonBinSigPath(), { force: true })
         await runSetup()
-    } catch {
+    } catch (e) {
         // best-effort — a failed daemon install never blocks the app
+        logInstallOutcome(false, `could not place the daemon: ${e}`)
     }
 }

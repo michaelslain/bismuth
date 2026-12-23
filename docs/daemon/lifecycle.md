@@ -32,7 +32,7 @@ Logging in starts the daemon and never opens the Bismuth window. To open the win
 | Restart policy | `RunAtLoad` and `KeepAlive` | `Restart=always`, `RestartSec=5` |
 | Output | `~/.bismuth/daemon/logs/bismuth-daemon.stdout.log` and `.stderr.log` | the same files |
 
-Every line the daemon prints to those files opens with its ISO-8601 UTC time, and a cron or process line names its vault: `[cron:<daemon name>] "<cron>" finished failed in 6s — <reason>`. Warnings that the runtime prints on its own, without going through the daemon's console, carry no time.
+Every line the daemon prints to those files opens with its ISO-8601 UTC time, and a cron or process line names its vault: `[cron:<daemon name>] "<cron>" finished failed in 6s — <reason>`. Each run of the installer adds one line in the same form with what it did: `[<time>] [install] ok [daemon] app agent already current and running — leaving it alone (com.bismuth.daemon)`, or `[install] failed` followed by the installer's output and error. Warnings that the runtime prints on its own, without going through the daemon's console, carry no time.
 
 The binary is `~/.bismuth/bin/bismuth-daemon` (override: `BISMUTH_DAEMON_BIN`); the app's own agent runs the same file from inside the bundle. The service's `PATH` is the launch `PATH` with `/usr/local/bin`, `/opt/homebrew/bin`, `~/.bismuth/bin`, `~/.bun/bin` and `~/.local/bin` appended, so crons find the `bismuth` command even though launchd starts the service with a minimal `PATH`. Every session the daemon starts gets the same widened `PATH`.
 
@@ -68,12 +68,14 @@ The bundled plist (`app/src-tauri/launchd/com.bismuth.daemon.plist`, placed by `
 
 | State | Action |
 |---|---|
-| `~/Library/LaunchAgents/com.bismuth.daemon.plist` exists | `launchctl unload` it, delete it, register the agent |
+| `~/Library/LaunchAgents/com.bismuth.daemon.plist` exists | `launchctl unload` it, delete it, register the agent; put it back when no daemon comes up |
 | status `requires-approval` | nothing; the user's choice stands |
 | status anything but `enabled` | register |
 | `enabled`, but `launchctl print gui/<uid>/com.bismuth.daemon` finds no job | unregister, then register |
 | `enabled`, the daemon is down, its binary changed, or its `PATH` changed | `launchctl kickstart -k gui/<uid>/com.bismuth.daemon` |
 | `enabled` and current | nothing |
+
+A failed move from the written plist to the agent puts the plist back, so the machine keeps its daemon. Before it unloads the plist, `ensureAppAgent` writes the installed build's signature to `~/.bismuth/daemon/daemon.agent-trial`. When the agent's daemon runs, the file is deleted. When registering fails, or no daemon comes up within 10 s, `restoreWrittenPlist` unregisters the agent, writes and loads the plist again, and prints `app agent did not start (<reason>) — put the written plist back`. The file then stays, and while it names the installed build the plist keeps running the daemon (`keepsWrittenPlist`): another try would stop the running daemon at every app launch. A new build is tried again. An install killed halfway leaves the file too, so the next one can still put the plist back. An agent turned off in Login Items is not a failed move: the plist is not put back.
 
 A bundled plist is static, so the per-machine parts a written plist carries are applied by the daemon. `--ensure-installed` writes the widened `PATH` to `~/.bismuth/daemon/daemon.path`. A daemon started with `BISMUTH_DAEMON_AGENT=app` runs `adoptAgentEnv` first: it changes to the machine directory, takes that `PATH`, and reopens file descriptors 1 and 2 onto the two log files, so its children's output lands there too.
 
@@ -93,10 +95,11 @@ A daemon linked into Bismuth.app removes its own service when the app is deleted
 2. Write `daemon.pid` and `daemon.bin-sig`.
 3. Heartbeat this device into `devices.json`, so it can be chosen as owner.
 4. Log whether this device is the owner. A device that is not the owner idles: it heartbeats and supervises processes but runs no sessions.
-5. Start a brain for each enabled vault (`startVault` with `boot: true`).
-6. Start the cron scheduler, which re-reads the enabled vaults every tick.
-7. Start the reconcile loop, one pass per scheduler tick.
-8. Bind `SIGTERM` and `SIGINT` to shutdown.
+5. Tidy the Codex homes of every registered vault (`daemon/src/lib/codexHomes.ts`; [what it deletes](storage.md#codex-homes-codexid)).
+6. Start a brain for each enabled vault (`startVault` with `boot: true`).
+7. Start the cron scheduler, which re-reads the enabled vaults every tick.
+8. Start the reconcile loop, one pass per scheduler tick.
+9. Bind `SIGTERM` and `SIGINT` to shutdown.
 
 An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the service manager restarts the process. After boot, an unhandled rejection is logged and does not exit, and a throwing scheduler or reconcile tick is logged and the next tick still runs (`safeTick`).
 
@@ -105,13 +108,13 @@ An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the serv
 `startVault` brings one vault online:
 
 1. Create the vault's `.daemon` directories and run `reconcileSeeds` ([seeding](crons-and-processes.md#seeded-crons-and-files)).
-2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on boot close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working), and log `brain-started`.
-3. On boot only, kill processes left behind by a previous daemon instance (`reapOrphans`).
+2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on the first start close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working), and log `brain-started`.
+3. On the first start, kill processes left behind by a previous daemon instance (`reapOrphans`).
 4. Start the vault's enabled background processes and its trigger watcher.
 5. Start the vault's single recursive file watcher, which feeds file-change crons.
-6. On boot only, re-fire crons that were running when the previous daemon died (`recoverInterruptedCrons`).
+6. At boot, re-fire crons that were running when the previous daemon died; on a later first start, only clear their entries, and the schedule decides what is due (`recoverInterruptedCrons`).
 
-Reaping and recovery run only at boot. Recovery is unsafe while the scheduler is already ticking, because it can mark a job that the live tick just started as finished.
+Reaping and recovery run once per vault in each daemon process: at boot, or, for a vault that is off at boot, the first time it is turned on. The scheduler may already be ticking then, so recovery touches only runs, pages, buttons and `.running.json` entries from before the daemon booted, and leaves any job a run of this process holds.
 
 `stopVault` stops the vault's trigger loop, processes and file watcher. It never deletes files, so disabling a vault pauses it.
 

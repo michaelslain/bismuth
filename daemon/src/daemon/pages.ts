@@ -163,6 +163,7 @@ async function preparePage(
 export async function recoverInterruptedPages(
     ctx: VaultContext,
     owner: () => Promise<boolean> = isOwner,
+    before?: number,
 ): Promise<void> {
     await recoverStranded<PageState>(
         ctx,
@@ -179,6 +180,7 @@ export async function recoverInterruptedPages(
                 completedAt: new Date().toISOString(),
             })
         },
+        before,
     )
 }
 

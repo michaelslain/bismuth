@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
 import {
     lstatSync,
+    mkdirSync,
     readFileSync,
     readlinkSync,
     chmodSync,
@@ -26,6 +27,7 @@ import {
 import { tempDir } from './helpers'
 
 afterEach(() => {
+    delete process.env.BISMUTH_DAEMON_DIR
     delete process.env.BISMUTH_DAEMON_BIN
     delete process.env.BISMUTH_DAEMON_BUNDLE
 })
@@ -174,4 +176,29 @@ test('concurrent runSetup calls share one daemon child', async () => {
     expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['run'])
     await runSetup()
     expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['run', 'run'])
+}, 20_000)
+
+test('each install run appends one stamped line to the daemon log, a failed one included', async () => {
+    const dir = tempDir('daemon-install-log-')
+    process.env.BISMUTH_DAEMON_DIR = join(dir, 'daemon')
+    const bundled = join(dir, 'bundle', 'bin', 'bismuth-daemon')
+    mkdirSync(join(dir, 'bundle', 'bin'), { recursive: true })
+    const daemon = (body: string) => {
+        writeFileSync(bundled, `#!/bin/sh\n${body}\n`)
+        chmodSync(bundled, 0o755)
+    }
+    process.env.BISMUTH_DAEMON_BUNDLE = join(dir, 'bundle')
+    process.env.BISMUTH_DAEMON_BIN = join(dir, 'placed-daemon')
+    daemon('echo "[daemon] service installed"')
+    await installDaemonFromBundle()
+    daemon('echo one; echo "[daemon] install failed: two" >&2; exit 1')
+    await installDaemonFromBundle()
+    const lines = readFileSync(join(dir, 'daemon', 'logs', 'bismuth-daemon.stdout.log'), 'utf8')
+        .split('\n')
+        .map(l => l.replace(/^\[\d{4}-\d\d-\d\dT[\d:.]+Z\] /, ''))
+    expect(lines).toEqual([
+        '[install] ok [daemon] service installed',
+        '[install] failed one | [daemon] install failed: two',
+        '',
+    ])
 }, 20_000)
