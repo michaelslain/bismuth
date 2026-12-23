@@ -271,8 +271,9 @@ function resolveTaskFilePath(ref: string, paths: Iterable<string>): string {
     return `${withoutExt}.md`
 }
 
-/** What a story can pose besides the snapshot: the inbox's pages and the activity log. */
-export type FakeDaemonPose = { pages?: DaemonPage[]; logs?: ActivityEvent[] }
+/** What a story can pose besides the snapshot: the inbox's pages, the activity log, and a daemon whose
+ *  pages, snapshot and log cannot be read until the next reset. */
+export type FakeDaemonPose = { pages?: DaemonPage[]; logs?: ActivityEvent[]; failReads?: boolean }
 
 /** Puts the daemon pages' live state (crons, services, inbox, log, runs) back to its seed,
  *  optionally posing a different snapshot, inbox or log. A story that changes it calls this first,
@@ -431,11 +432,13 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         (logState ??= structuredClone(
             (seed.daemonLogs ?? sampleActivity()) as ActivityEvent[],
         ))
+    let failReads = false
     lastDaemonReset = (snapshot, pose) => {
         snapState = snapshot ? structuredClone(snapshot as DaemonSnapshot) : undefined
         pagesState = pose?.pages ? structuredClone(pose.pages) : undefined
         logState = pose?.logs ? structuredClone(pose.logs) : undefined
         runs = seedRuns()
+        failReads = pose?.failReads ?? false
     }
     const transcribed = new Set<string>()
     const binaries = new Map<string, Uint8Array>(
@@ -772,6 +775,8 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             }
             if (pathname === '/mods')
                 return modRows.map(m => ({ ...m })).sort((a, b) => a.id.localeCompare(b.id)) as unknown as T
+            if (failReads && ['/daemon/pages', '/daemon/snapshot', '/daemon/logs'].includes(pathname))
+                throw new Error('the daemon cannot be read')
             if (pathname === '/daemon/pages')
                 return structuredClone(livePages()) as unknown as T
             if (pathname === '/daemon/snapshot')

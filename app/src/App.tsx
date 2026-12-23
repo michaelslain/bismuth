@@ -1861,7 +1861,7 @@ export default function App() {
                 setTabs(sortPinned(out.tabs))
                 setActiveTabId(out.tabId)
             })
-            if (!histories.has(out.leafId)) recordNav(out.leafId, entry.leaf.content)
+            if (!histories.has(out.leafId)) recordNav(out.leafId, out.content)
             return
         }
         const last = entry?.tab

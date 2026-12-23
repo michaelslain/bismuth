@@ -24,10 +24,10 @@ type Story = StoryObj<typeof meta>
 let owned = false
 
 /** The page on a freshly seeded fake daemon, with the toast stack mounted. */
-function freshRender(opts: { logs?: ActivityEvent[]; enabled?: boolean; width?: string } = {}) {
+function freshRender(opts: { logs?: ActivityEvent[]; failReads?: boolean; enabled?: boolean; width?: string } = {}) {
     return () => {
         owned = getOwner() !== null
-        resetFakeDaemon(undefined, { logs: opts.logs })
+        resetFakeDaemon(undefined, { logs: opts.logs, failReads: opts.failReads })
         toasts().forEach(t => dismissToast(t.id))
         const previous = settings.daemon.enabled
         setSettings('daemon', 'enabled', opts.enabled ?? true)
@@ -141,6 +141,20 @@ export const Empty: Story = {
             () => expect(within(canvasElement).getByText('nothing logged yet')).toBeInTheDocument(),
             { timeout: 5000 },
         )
+    },
+}
+
+/** The log cannot be read when the page opens: it says so, and the list lands once a poll gets through. */
+export const FirstReadFails: Story = {
+    render: freshRender({ failReads: true }),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() =>
+            expect(canvas.getByText("couldn't read the daemon, trying again")).toBeInTheDocument(),
+        )
+        resetFakeDaemon()
+        await waitFor(() => expect(logRows(canvasElement).length).toBe(12), { timeout: 8000 })
+        await expect(canvas.queryByText(/couldn't read/)).toBeNull()
     },
 }
 

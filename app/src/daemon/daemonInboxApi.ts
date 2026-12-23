@@ -22,6 +22,11 @@ const [loaded, setLoaded] = createSignal(false)
 /** True once a first read of the inbox has landed. */
 export const inboxPagesLoaded = loaded
 
+const [failed, setFailed] = createSignal(false)
+
+/** True while the latest read of the inbox failed. */
+export const inboxPagesFailed = failed
+
 /** "Needs review": due pages, oldest-created first. */
 export const duePages = createMemo<DaemonPage[]>(() =>
     dueSorted(pages(), now()),
@@ -43,7 +48,10 @@ export async function refreshDaemonPages(): Promise<void> {
         next = await api.daemonPages()
     } catch {
         // Time passes on a failed poll too: a page can become due or stuck.
-        tickClock()
+        batch(() => {
+            setFailed(true)
+            tickClock()
+        })
         return
     }
     // One update, so nothing sees the new time with the old pages. An unchanged payload keeps the same
@@ -51,6 +59,7 @@ export async function refreshDaemonPages(): Promise<void> {
     batch(() => {
         setPages(prev => reuseEqual(prev, next))
         setLoaded(true)
+        setFailed(false)
         tickClock()
     })
 }

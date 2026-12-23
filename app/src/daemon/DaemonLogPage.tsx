@@ -24,6 +24,7 @@ const LOG_LIMIT = 500
 const DaemonLogPage: Component<DaemonLogPageProps> = props => {
     const enabled = () => settings.daemon.enabled
     const [events, setEvents] = createSignal<ActivityEvent[]>()
+    const [failed, setFailed] = createSignal(false)
     const runs = createDaemonRunStore({
         api,
         toastUndo: pushUndoToast,
@@ -35,9 +36,10 @@ const DaemonLogPage: Component<DaemonLogPageProps> = props => {
         try {
             const next = await api.daemonLogs({ limit: LOG_LIMIT })
             setEvents(prev => (prev ? reuseEqual(prev, next) : next))
+            setFailed(false)
             runs.refreshLive()
         } catch {
-            /* keep the previous log */
+            setFailed(true) // the previous log stays
         } finally {
             tickClock()
         }
@@ -68,7 +70,13 @@ const DaemonLogPage: Component<DaemonLogPageProps> = props => {
     }
 
     return (
-        <DaemonListPage icon="List" title="daemon log" enabled={enabled()} loaded={events() !== undefined}>
+        <DaemonListPage
+            icon="List"
+            title="daemon log"
+            enabled={enabled()}
+            loaded={events() !== undefined}
+            failed={failed()}
+        >
             <DaemonLog
                 events={events() ?? []}
                 runs={runs}

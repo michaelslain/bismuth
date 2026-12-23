@@ -27,6 +27,7 @@ function Demo(props: Omit<DaemonListPageProps, 'children' | 'icon' | 'title'> & 
                 readout={props.readout}
                 enabled={props.enabled}
                 loaded={props.loaded}
+                failed={props.failed}
                 actions={props.actions}
             >
                 <For each={Array.from({ length: props.lines ?? 3 }, (_, i) => i + 1)}>
@@ -59,6 +60,26 @@ export const Reading: Story = {
     play: async ({ canvasElement }) => {
         await expect(within(canvasElement).getByText('reading the daemon')).toBeInTheDocument()
         await expect(within(canvasElement).queryByText('cron 1')).toBeNull()
+    },
+}
+
+/** The first read failed: the page says so and that it is still trying. */
+export const FirstReadFailed: Story = {
+    render: () => <Demo enabled loaded={false} failed />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText("couldn't read the daemon, trying again")).toBeInTheDocument()
+        await expect(canvas.queryByText('reading the daemon')).toBeNull()
+        await expect(canvas.queryByText('cron 1')).toBeNull()
+    },
+}
+
+/** A read that fails after a good one leaves the list up. */
+export const LaterReadFailed: Story = {
+    render: () => <Demo enabled loaded failed />,
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('cron 1')).toBeInTheDocument()
+        await expect(within(canvasElement).queryByText(/couldn't read/)).toBeNull()
     },
 }
 

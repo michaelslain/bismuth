@@ -18,6 +18,8 @@ export type DaemonListPageProps = {
     enabled: boolean
     /** False until the page's first read has landed: it says so instead of claiming an empty list. */
     loaded?: boolean
+    /** The last read failed. Shown only while nothing has been read yet: later the old list stays. */
+    failed?: boolean
     actions?: JSX.Element
     children: JSX.Element
     class?: string
@@ -45,7 +47,13 @@ const DaemonListPage: Component<DaemonListPageProps> = props => (
             >
                 <Show
                     when={props.loaded !== false}
-                    fallback={<DaemonEmptyLine>reading the daemon</DaemonEmptyLine>}
+                    fallback={
+                        <DaemonEmptyLine>
+                            {props.failed
+                                ? "couldn't read the daemon, trying again"
+                                : 'reading the daemon'}
+                        </DaemonEmptyLine>
+                    }
                 >
                     {props.children}
                 </Show>

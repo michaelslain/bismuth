@@ -21,10 +21,13 @@ export const NO_SNAPSHOT: DaemonSnapshot = {
 
 const [snapshot, setSnapshot] = createSignal<DaemonSnapshot>(NO_SNAPSHOT)
 const [loaded, setLoaded] = createSignal(false)
+const [failed, setFailed] = createSignal(false)
 
 export const daemonSnapshot = snapshot
 /** True once any snapshot has landed — until then "not running" is unknown, not a fact. */
 export const daemonSnapshotLoaded = loaded
+/** True while the latest read failed. */
+export const daemonSnapshotFailed = failed
 
 /** Best-effort: a failed fetch keeps the last good snapshot rather than blanking it. */
 export async function refreshDaemonSnapshot(): Promise<void> {
@@ -33,8 +36,9 @@ export async function refreshDaemonSnapshot(): Promise<void> {
         // Equal data keeps the same object, so nothing that reads the signal re-runs.
         setSnapshot(prev => shareSnapshot(prev, next))
         setLoaded(true)
+        setFailed(false)
     } catch {
-        /* keep the previous snapshot */
+        setFailed(true) // the previous snapshot stays
     }
 }
 

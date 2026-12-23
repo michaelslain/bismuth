@@ -3,7 +3,7 @@
 // store App polls (daemonInboxApi.ts); mounting refreshes it once.
 import { onMount, type Component } from 'solid-js'
 import { settings } from '../settings'
-import { inboxPages, inboxPagesLoaded, refreshDaemonPages } from './daemonInboxApi'
+import { inboxPages, inboxPagesFailed, inboxPagesLoaded, refreshDaemonPages } from './daemonInboxApi'
 import { needsYouCount } from './daemonInboxLogic'
 import { now } from './clock'
 import DaemonInbox from './DaemonInbox'
@@ -24,6 +24,7 @@ const DaemonInboxPage: Component<DaemonInboxPageProps> = props => {
             readout={waiting() > 0 ? `${waiting()} ${waiting() === 1 ? 'needs' : 'need'} you` : ''}
             enabled={settings.daemon.enabled}
             loaded={inboxPagesLoaded()}
+            failed={inboxPagesFailed()}
         >
             <DaemonInbox pages={inboxPages()} onOpen={props.onOpen} onChanged={refresh} />
         </DaemonListPage>

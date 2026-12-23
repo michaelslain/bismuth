@@ -55,11 +55,12 @@ export function remapClosed(
 
 /** Reopen a closed pane. Into its tab beside its old sibling when both still exist; beside the tab's
  *  focused pane when the sibling is gone; as a tab of its own when the tab is gone. The leaf keeps
- *  its id, so its navigation history and anything keyed by it carry over. */
+ *  its id, so its navigation history and anything keyed by it carry over. `content` is what the pane
+ *  shows, which a history is seeded from: the stored entry can hold an id no page answers to. */
 export function reopenPane(
     tabs: readonly Tab[],
     entry: Extract<ClosedEntry, { kind: 'pane' }>,
-): { tabs: Tab[]; tabId: string; leafId: string } {
+): { tabs: Tab[]; tabId: string; leafId: string; content: string } {
     const { place } = entry
     // An entry stored by an older build can name a page under an id it has since changed.
     const leaf = { ...entry.leaf, content: legacyContentId(entry.leaf.content) }
@@ -75,6 +76,7 @@ export function reopenPane(
                 ),
                 tabId: tab.id,
                 leafId: leaf.id,
+                content: leaf.content,
             }
     }
     // A leaf id still live somewhere is never reused: two panes may not share an id.
@@ -82,7 +84,7 @@ export function reopenPane(
     const own: Tab = live
         ? makeTab(leaf.content)
         : { ...makeTab(leaf.content), root: leaf, focusId: leaf.id }
-    return { tabs: [...tabs, own], tabId: own.id, leafId: own.focusId }
+    return { tabs: [...tabs, own], tabId: own.id, leafId: own.focusId, content: leaf.content }
 }
 
 /** The layout came back from storage under fresh ids (a relaunch): point every entry that names an

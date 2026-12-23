@@ -12,6 +12,7 @@ import { runDaemonAction } from './runDaemonAction'
 import {
     SNAPSHOT_POLL_MS,
     daemonSnapshot,
+    daemonSnapshotFailed,
     daemonSnapshotLoaded,
     pollDaemonSnapshot,
 } from './daemonSnapshotStore'
@@ -31,6 +32,7 @@ const DaemonCronsPage: Component<DaemonCronsPageProps> = props => {
             readout={crons().length > 0 ? `${crons().filter(c => c.enabled).length} on` : ''}
             enabled={enabled()}
             loaded={daemonSnapshotLoaded()}
+            failed={daemonSnapshotFailed()}
             actions={
                 <TextButton onClick={() => openTemplates('crons', props.onOpen)}>
                     browse templates

@@ -420,6 +420,13 @@ test('a persisted daemon list tab restores as itself', () => {
     }
 })
 
+test('no retired page id restores as a chat or a terminal, which would start one at launch', () => {
+    const tab = makeTab('::daemon')
+    const { tabs } = deserializeTabs(serializeTabs([tab], tab.id), () => true)
+    expect((tabs[0].root as Leaf).content).toBe('::inbox')
+    for (const to of Object.values(LEGACY_CONTENT_IDS)) expect(to).not.toMatch(/^::(chat|term):/)
+})
+
 test('migrateLegacyContent returns the SAME node when nothing needs rewriting', () => {
     const root = makeLeaf('a.md')
     const { root: r1 } = splitLeaf(root, root.id, 'row')
@@ -434,7 +441,7 @@ import { legacyContentId } from './panes'
 test('legacyContentId maps retired sentinels and passes everything else through', () => {
     expect(legacyContentId('::inbox')).toBe('::inbox')
     expect(legacyContentId('::search')).toBe('::graph')
-    expect(legacyContentId('::daemon')).toBe('::chat:daemon')
+    expect(legacyContentId('::daemon')).toBe('::inbox')
     expect(legacyContentId('notes/a.md')).toBe('notes/a.md')
     // An own-key lookup: a prototype member name is content, not a mapping.
     expect(legacyContentId('constructor')).toBe('constructor')

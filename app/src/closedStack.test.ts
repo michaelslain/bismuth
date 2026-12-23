@@ -145,5 +145,8 @@ test('a closed pane stored under a page id that has since changed comes back und
     const { after, entry } = closePaneEntry(tab, chat.id)
     const pane = entry as Extract<ClosedEntry, { kind: 'pane' }>
     const out = reopenPane([after], { ...pane, leaf: { ...pane.leaf, content: '::daemon' } })
-    expect(leaves(out.tabs[0].root).map(l => l.content)).toEqual(['a.md', '::chat:daemon'])
+    expect(leaves(out.tabs[0].root).map(l => l.content)).toEqual(['a.md', '::inbox'])
+    expect(out.content).toBe('::inbox')
+    // Its tab is gone: the pane comes back as a tab of its own, under the same id.
+    expect(reopenPane([], { ...pane, leaf: { ...pane.leaf, content: '::daemon' } }).content).toBe('::inbox')
 })

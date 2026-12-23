@@ -9,6 +9,7 @@ import { runDaemonAction } from './runDaemonAction'
 import {
     SNAPSHOT_POLL_MS,
     daemonSnapshot,
+    daemonSnapshotFailed,
     daemonSnapshotLoaded,
     pollDaemonSnapshot,
 } from './daemonSnapshotStore'
@@ -28,6 +29,7 @@ const DaemonServicesPage: Component<DaemonServicesPageProps> = props => {
             readout={processes().length > 0 ? `${processes().filter(p => p.enabled).length} on` : ''}
             enabled={enabled()}
             loaded={daemonSnapshotLoaded()}
+            failed={daemonSnapshotFailed()}
         >
             <DaemonProcesses
                 processes={processes()}

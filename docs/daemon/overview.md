@@ -85,7 +85,7 @@ A log row unfolds to show the event's time to the second, its kind, exact durati
 
 A finished cron, inbox page or button run also unfolds to the files it changed, each with a diff, and a `[put back]` button that undoes them all: [See and undo what a daemon run changed](run-changes.md).
 
-With the daemon off, each of these pages shows `set daemon.enabled: true in .settings to wake it`.
+With the daemon off, each of these pages shows `set daemon.enabled: true in .settings to wake it`. A page whose first read fails shows `couldn't read the daemon, trying again` until a read works; a read that fails later leaves the last list up.
 
 ## Print the daemon graph from the CLI
 

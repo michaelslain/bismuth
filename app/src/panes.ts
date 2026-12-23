@@ -698,8 +698,9 @@ export function serializeTabs(
 // the same thing"), so a persisted search tab becomes a graph home tab.
 export const LEGACY_CONTENT_IDS: Record<string, string> = {
     '::search': '::graph',
-    // The daemon page held the chat with the daemon; its conversation carries on in a chat tab.
-    '::daemon': '::chat:daemon',
+    // The daemon page's lists are pages of their own; the inbox is the first of them. Never a chat id:
+    // a restored chat pane starts an agent at launch, and one fixed id is shared by every window.
+    '::daemon': '::inbox',
 }
 
 /** The modern id for a content id: its LEGACY_CONTENT_IDS target, else the id itself. An own-key
