@@ -1,7 +1,7 @@
 /* app/src/intro/VaultIntro.tsx — first-run "open your vault" intro.
    A full-window takeover shown only on first launch (gated in index.tsx): a short slideshow
-   (welcome -> theme -> three brains -> daemon -> agents -> pick an agent -> power-ups -> name your
-   daemon -> obsidian -> chat -> settings -> begin). The slides after power-ups that describe a
+   (welcome -> theme -> three brains -> daemon -> agents -> pick an agent -> power-ups ->
+   privacy -> obsidian -> chat -> settings -> begin). The slides after power-ups that describe a
    power-up show only while it is selected (`requires` in the table; visibleSlides), so the pager
    and the footer count run over the visible list.
 
@@ -9,7 +9,7 @@
    table in ./introSlides; the pager arithmetic, key mapping, theme painting and the CTA's
    effects are the pure modules ./introPager, ./introKeys, ./introTheme and ./introEnterVault;
    everything it draws is a component (IntroWindow, IntroFooter, IntroGraph, IntroHero, IntroCopy,
-   ThemePicker, PowerUpList, DaemonNameField, SettingsSamples). Nothing here asks which slide is showing — a
+   ThemePicker, PowerUpList, SettingsSamples). Nothing here asks which slide is showing — a
    slide's table row says which pieces it wants.
 
    The graph slide draws a real 3D knowledge graph inside its art box (dummy unlabeled nodes, the
@@ -50,7 +50,6 @@ import MorphOverlay from './MorphOverlay'
 import PowerUpList from './PowerUpList'
 import PrivacyPicker from './PrivacyPicker'
 import { DEFAULT_PRIVACY, type PrivacyValues } from './introPrivacy'
-import DaemonNameField from './DaemonNameField'
 import ObsidianSourceField, { type VaultStart } from './ObsidianSourceField'
 import SettingsSamples from './SettingsSamples'
 import {
@@ -205,7 +204,6 @@ const VaultIntro: Component<VaultIntroProps> = props => {
     const [privacy, setPrivacy] = createSignal<PrivacyValues>(
         props.initialPrivacy ?? DEFAULT_PRIVACY,
     )
-    const [daemonName, setDaemonName] = createSignal('')
     const [obsidianSource, setObsidianSource] = createSignal(
         props.initialObsidianSource ?? '',
     )
@@ -266,7 +264,6 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                     icon: DEFAULTS.appearance.icon,
                     powerups: powerups(),
                     agent: agent(),
-                    daemonName: daemonName(),
                     obsidianSource: convertSource(),
                     privacy: privacy(),
                 },
@@ -482,13 +479,6 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                                         items={agentOptions()}
                                         selected={[agent()]}
                                         onToggle={setPicked}
-                                    />
-                                </Show>
-                                <Show when={s.extra === 'name'}>
-                                    <DaemonNameField
-                                        value={daemonName()}
-                                        onInput={setDaemonName}
-                                        onSubmit={() => move('next')}
                                     />
                                 </Show>
                                 <Show when={s.extra === 'privacy'}>

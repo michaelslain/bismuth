@@ -1,0 +1,31 @@
+/* app/src/daemon/DaemonCrystal.module.css: DaemonCrystal.tsx is the only importer. The box is sized
+   inline in whole pixels. The rainbow is the wordmark's own (ui/Sheen over --grad), never a copy;
+   `position` and `isolation` make this box Sheen's containing block. */
+.crystal {
+    position: relative;
+    isolation: isolate;
+    flex: none;
+}
+
+/* A long comment thread or inbox shows dozens of these at once, and 40 moving ones take a third of a
+   core. In a line of text the colours hold still. */
+.crystal[data-size='inline'] {
+    --sheen-play: paused;
+}
+
+/* Off, to review and failed: one flat ink each, so they read by colour as well as by shape. */
+.flat {
+    display: block;
+    fill: none;
+    stroke: var(--text-muted);
+}
+.crystal[data-mood='alert'] .flat {
+    stroke: var(--warning);
+}
+.crystal[data-mood='hurt'] .flat {
+    stroke: var(--danger);
+}
+.solid {
+    fill: var(--warning);
+    fill-rule: evenodd;
+}

@@ -1,7 +1,7 @@
 // app/src/chatActivity.ts
 // Per-chat busy (streaming a response) + composing (a non-empty draft) + speaking signals, published
 // by the chat session and read by anything that wants to animate on a chat's liveness — the chat's
-// face reads chatBusy(id)/chatComposing(id) to switch between talking/listening
+// crystal reads chatBusy(id)/chatComposing(id) to switch between talking/listening
 // states. Keyed by chat id; see createKeyedSignal.ts (an unchanged republish invalidates no reader).
 import { createKeyedSignal } from '../createKeyedSignal'
 
@@ -27,7 +27,7 @@ export function chatComposing(chatId: string): boolean {
 
 /** Whether a chat is currently streaming assistant TEXT (not just busy with a pending reply).
  *  Reactive; false when unknown. Lets a listener distinguish `thinking` (busy, no text yet) from
- *  `talking` (text streaming) — see daemonFaceModel.ts's `deriveMood`. */
+ *  `talking` (text streaming) — see daemonCrystalModel.ts's `deriveMood`. */
 export function chatSpeaking(chatId: string): boolean {
     return speakingChats.get(chatId) ?? false
 }
@@ -43,7 +43,7 @@ export function publishChatSpeaking(chatId: string, speaking: boolean): void {
 }
 
 /** Publish a chat's composing (non-empty draft) state. Republished on every keystroke; unchanged is
- *  a no-op, so every chatComposing() reader (the daemon face's mood) is not invalidated by typing. */
+ *  a no-op, so every chatComposing() reader (the daemon crystal's mood) is not invalidated by typing. */
 export function publishChatComposing(chatId: string, composing: boolean): void {
     composingChats.set(chatId, composing)
 }

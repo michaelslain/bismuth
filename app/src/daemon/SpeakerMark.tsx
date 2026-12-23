@@ -1,9 +1,9 @@
 // app/src/daemon/SpeakerMark.tsx
-// Who is speaking, as a mark in place of a name: the daemon's face, or an accent `>` for you. A
+// Who is speaking, as a mark in place of a name: the daemon's crystal, or an accent `>` for you. A
 // comment in a note and a message on an inbox page carry the same two marks.
 import { Show, type Component } from 'solid-js'
 import Text from '../ui/Text'
-import DaemonFace from './DaemonFace'
+import DaemonCrystal from './DaemonCrystal'
 import styles from './SpeakerMark.module.css'
 
 export type SpeakerMarkProps = {
@@ -28,7 +28,7 @@ const SpeakerMark: Component<SpeakerMarkProps> = props => (
                 </Text>
             }
         >
-            <DaemonFace mood="idle" size="inline" />
+            <DaemonCrystal mood="idle" size="inline" />
         </Show>
     </div>
 )

@@ -74,12 +74,7 @@ export const PickAgentSome: Story = {
 /** Slide 7 — the two power-up cards, both on by default. */
 export const PowerUps: Story = { args: { startAt: 'powerups' } }
 
-/** Slide 8 (daemon power-up on) — the daemon face idling over the empty name field. */
-export const Name: Story = {
-    args: { startAt: 'name', initialPowerups: ['daemon', 'cli'] },
-}
-
-/** Slide 9 (daemon power-up on) — the privacy slider over the eight switches, at `ask`: only ask
+/** Slide 8 (daemon power-up on) — the privacy slider over the eight switches, at `ask`: only ask
  *  from find on. */
 export const Privacy: Story = {
     args: { startAt: 'privacy', initialPowerups: ['daemon', 'cli'] },
@@ -308,7 +303,7 @@ export const Geometry: Story = {
                         /auto|scroll/.test(getComputedStyle(el).overflowY) &&
                         el.scrollHeight > el.clientHeight + 1,
                 ).length,
-                // No empty band at the art's top: the topmost text or canvas sits on the box's top
+                // No empty band at the art's top: the topmost text, canvas or picture sits on the box's top
                 // edge, not a band of padding below it.
                 band: inkTop(slot('art').lastElementChild!) - art.top,
             }
@@ -318,6 +313,7 @@ export const Geometry: Story = {
             for (const n of el.querySelectorAll('*')) {
                 const ink =
                     n.tagName === 'CANVAS' ||
+                    n.getAttribute('role') === 'img' ||
                     [...n.childNodes].some(
                         c => c.nodeType === Node.TEXT_NODE && !!c.textContent?.trim(),
                     )

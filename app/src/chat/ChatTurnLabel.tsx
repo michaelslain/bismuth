@@ -16,8 +16,8 @@ export type ChatTurnLabelProps = {
      *  transform, so a capitalized
      *  persona name such as the default "Claude" would otherwise reach the DOM as-is). */
     label: string
-    /** Leading content before the name — the bot's face on the transcript's lowest assistant row
-     *  (ChatTranscript), or nothing. The row then reads face-then-name. */
+    /** Leading content before the name — the bot's crystal on the transcript's lowest assistant row
+     *  (ChatTranscript), or nothing. The row then reads crystal-then-name. */
     avatar?: JSX.Element
     /** Extra content after the label — the queued note + cancel button, or nothing. */
     trailing?: JSX.Element
@@ -29,7 +29,7 @@ export type ChatTurnLabelProps = {
 
 const ChatTurnLabel: Component<ChatTurnLabelProps> = props => {
     // Resolved ONCE: the avatar is read twice (the class toggle + the slot), and reading a JSX
-    // getter twice would mount the face twice.
+    // getter twice would mount the crystal twice.
     const avatar = children(() => props.avatar)
     return (
         <div

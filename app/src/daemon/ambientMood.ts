@@ -1,6 +1,6 @@
 // The daemon's mood where no daemon chat is open: the menu bar icon and the jot panel.
 import { settings } from '../settings'
-import { deriveMood, type DaemonMood } from './daemonFaceModel'
+import { deriveMood, type DaemonMood } from './daemonCrystalModel'
 import { anyWorking, dueCount } from './daemonInboxApi'
 import { hasRecentFailure } from './daemonState'
 import { daemonSnapshot } from './daemonSnapshotStore'

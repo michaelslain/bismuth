@@ -47,7 +47,7 @@ An inline comment is drawn as its number, `[1]`, in small faint type. Attached w
 
 Click a number, or click attached words, to open that comment's thread. The open comment's number turns accent and its words gain an accent underline.
 
-Each thread is a sidenote with no box around it, set on the note's own lines so every line of it sits level with a line of prose. It starts with the same `[n]` its words carry. The opening comment follows on that line, its replies hang beneath it on a typed tree (`|--`), and while the thread is open a `- - -` line runs from the prose into its `[n]`. Each entry starts with who wrote it: `>` for you, the daemon's face for the AI. A long entry wraps back under that mark. A thread you are not working in folds to its first line and a reply count such as `+2`; click it to open it.
+Each thread is a sidenote with no box around it, set on the note's own lines so every line of it sits level with a line of prose. It starts with the same `[n]` its words carry. The opening comment follows on that line, its replies hang beneath it on a typed tree (`|--`), and while the thread is open a `- - -` line runs from the prose into its `[n]`. Each entry starts with who wrote it: `>` for you, the daemon's crystal for the AI. A long entry wraps back under that mark. A thread you are not working in folds to its first line and a reply count such as `+2`; click it to open it.
 
 Comment text is markdown, read the way the note reads it: bold, `*italic*`, inline code, `[[links]]`, tags and math. A comment holds one line, so block markdown such as lists and headings does not apply.
 
@@ -78,7 +78,7 @@ Comments in notes/a.md (reply: bismuth comment reply "notes/a.md" <n> "<text>"; 
 2. (line 2): check this number
 ```
 
-The AI replies, resolves or adds comments when you ask it to, through `bismuth comment`. Its entries appear in the thread marked with the daemon's face.
+The AI replies, resolves or adds comments when you ask it to, through `bismuth comment`. Its entries appear in the thread marked with the daemon's crystal.
 
 What the context leaves out, without a warning:
 

@@ -84,7 +84,7 @@ export const OneEntry: Story = {
     },
 }
 
-/** A thread: the opening comment, an ai reply (the daemon face) and yours (`>`), on the tree. */
+/** A thread: the opening comment, an ai reply (the daemon crystal) and yours (`>`), on the tree. */
 export const Thread: Story = {
     args: { entries: [], onReply: () => {} },
     render: () => (
@@ -101,7 +101,7 @@ export const Thread: Story = {
     ),
 }
 
-/** A thread opened by the daemon, folded: its first line, the daemon face and `+2`. A click opens. */
+/** A thread opened by the daemon, folded: its first line, the daemon crystal and `+2`. A click opens. */
 export const Folded: Story = {
     args: { entries: [], onReply: () => {} },
     render: () => (

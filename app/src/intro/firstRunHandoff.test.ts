@@ -8,7 +8,6 @@ import {
 import {
     FIRST_RUN_AGENT_KEY,
     FIRST_RUN_CONVERT_KEY,
-    FIRST_RUN_DAEMON_NAME_KEY,
     FIRST_RUN_POWERUPS_KEY,
     FIRST_RUN_PRIVACY_KEY,
 } from '../storageKeys'
@@ -48,10 +47,6 @@ const fakeApi = () => {
         },
         setCronEnabled: async (name: string, enabled: boolean) => {
             calls.push(`setCronEnabled:${name}:${enabled}`)
-        },
-        setDaemonName: async (name: string) => {
-            calls.push(`setDaemonName:${name}`)
-            return { name }
         },
     } as unknown as FirstRunApi
     return { api, settings, calls }
@@ -116,14 +111,6 @@ describe('runFirstRunHandoff', () => {
         await settle()
         expect(r.storage.has(FIRST_RUN_AGENT_KEY)).toBe(false)
         expect(r.storage.has(FIRST_RUN_POWERUPS_KEY)).toBe(false)
-    })
-
-    test('a daemon name is written through the api, toasted and cleared', async () => {
-        const r = run({ [FIRST_RUN_DAEMON_NAME_KEY]: 'ada' })
-        await settle()
-        expect(r.calls).toEqual(['setDaemonName:ada'])
-        expect(r.toasts).toEqual(['Your daemon is named ada'])
-        expect(r.storage.has(FIRST_RUN_DAEMON_NAME_KEY)).toBe(false)
     })
 
     test('a conversion opens one chat that sends the prompt naming source and target', async () => {

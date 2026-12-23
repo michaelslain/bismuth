@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 // A ChatSession cannot be mounted under bun's test runner (see chatSessionLocalMode.test.ts), so
-// this is a structural guard on the source: what changes the subagent faces.
+// this is a structural guard on the source: what changes the subagent crystals.
 const src = readFileSync(new URL('./chatSession.ts', import.meta.url), 'utf8')
 
 function body(name: string): string {
@@ -12,8 +12,8 @@ function body(name: string): string {
     return src.slice(start, end)
 }
 
-describe('subagent faces lifetime', () => {
-    test('only subagent frames, a history frame and resetTranscript change the faces', () => {
+describe('subagent crystals lifetime', () => {
+    test('only subagent frames, a history frame and resetTranscript change the crystals', () => {
         const writes = src.match(/setSubagents\([^)]*\)+/g) ?? []
         expect(writes.sort()).toEqual([
             'setSubagents([])',
@@ -21,17 +21,17 @@ describe('subagent faces lifetime', () => {
             'setSubagents(subagentsFromHistory(frame.frames))',
         ])
     })
-    test('a sent or staged message leaves the faces alone', () => {
+    test('a sent or staged message leaves the crystals alone', () => {
         expect(body('deliver')).not.toContain('setSubagents')
         expect(body('dispatchQueued')).not.toContain('setSubagents')
     })
-    test('resetTranscript clears the faces', () => {
+    test('resetTranscript clears the crystals', () => {
         expect(body('resetTranscript')).toContain('setSubagents([])')
     })
 })
 
 describe('stop', () => {
-    test('Stop leaves the faces alone', () => {
+    test('Stop leaves the crystals alone', () => {
         expect(body('stop')).not.toContain('setSubagents')
     })
 })

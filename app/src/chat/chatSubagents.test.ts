@@ -24,11 +24,11 @@ describe('applySubagentFrame', () => {
         const next = applySubagentFrame(list, { ...a('1', 'running'), description: 'renamed' })
         expect(next.map(x => `${x.id}:${x.description}`)).toEqual(['1:renamed', '2:job 2'])
     })
-    test('a done frame removes only its own face while siblings still run', () => {
+    test('a done frame removes only its own crystal while siblings still run', () => {
         const list = fold([a('1', 'running'), a('2', 'running'), a('3', 'running'), a('1', 'done')])
         expect(ids(list)).toEqual(['2', '3'])
     })
-    test('a failed frame removes its face too', () => {
+    test('a failed frame removes its crystal too', () => {
         expect(ids(fold([a('1', 'running'), a('2', 'running'), a('2', 'failed')]))).toEqual(['1'])
     })
     test('the list empties once the last agent ends', () => {

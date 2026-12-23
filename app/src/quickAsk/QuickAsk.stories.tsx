@@ -172,7 +172,7 @@ export const Idle: Story = {
     },
 }
 
-/** Daemon off: the name reads `chat` and the face is asleep. */
+/** Daemon off: the name reads `chat` and the crystal is asleep. */
 export const IdleDaemonOff: Story = {
     name: 'idle daemon off',
     render: () =>

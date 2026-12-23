@@ -5,7 +5,6 @@ import { providerLabel, sanitizeChatProvider } from '../chat/chatProvider'
 import {
     FIRST_RUN_AGENT_KEY,
     FIRST_RUN_CONVERT_KEY,
-    FIRST_RUN_DAEMON_NAME_KEY,
     FIRST_RUN_POWERUPS_KEY,
     FIRST_RUN_PRIVACY_KEY,
 } from '../storageKeys'
@@ -18,7 +17,6 @@ export type FirstRunApi = FreeAgentApi & {
     setSetting: (path: string[], value: unknown) => Promise<unknown>
     daemonSetup: () => Promise<{ ok: boolean }>
     bismuthInstall: () => Promise<{ action?: string }>
-    setDaemonName: (name: string) => Promise<{ name: string }>
     setCronEnabled: (name: string, enabled: boolean) => Promise<unknown>
 }
 
@@ -71,7 +69,6 @@ export function runFirstRunHandoff(deps: FirstRunHandoffDeps): void {
     const agentReady = handoffAgent(deps, delayMs)
     const mcpReady = handoffPowerUps(deps, delayMs)
     handoffPrivacy(deps)
-    handoffDaemonName(deps, delayMs)
     handoffConvert(deps, delayMs, Promise.all([agentReady, mcpReady]))
 }
 
@@ -114,25 +111,6 @@ function handoffPrivacy(deps: FirstRunHandoffDeps): void {
         .catch(e =>
             pushToast(`couldn't save your privacy choices: ${(e as Error).message}`),
         )
-}
-
-// The name typed on the intro's "Name your daemon" slide. The route creates identity.md when the
-// daemon (set up by the power-up above) has not seeded it yet, and only edits `name:` when it has,
-// so this needs no ordering against daemon setup.
-function handoffDaemonName(deps: FirstRunHandoffDeps, delayMs: number): void {
-    const { api, storage, pushToast } = deps
-    const name = storage.getItem(FIRST_RUN_DAEMON_NAME_KEY)
-    if (name === null) return
-    storage.removeItem(FIRST_RUN_DAEMON_NAME_KEY)
-    setTimeout(() => {
-        api.setDaemonName(name)
-            .then(r => pushToast(`Your daemon is named ${r.name}`))
-            .catch(e =>
-                pushToast(
-                    `couldn't name the daemon: ${(e as Error).message}`,
-                ),
-            )
-    }, delayMs)
 }
 
 // The obsidian slide's conversion: the vault that opened is `<source>-bismuth`, and a chat converts

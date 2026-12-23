@@ -36,8 +36,8 @@ import ChatUserTurn from './ChatUserTurn'
 import ChatAssistantTurn from './ChatAssistantTurn'
 import ChatSystemNote from './ChatSystemNote'
 import ChatNote from './ChatNote'
-import DaemonFace from '../daemon/DaemonFace'
-import type { DaemonMood } from '../daemon/daemonFaceModel'
+import DaemonCrystal from '../daemon/DaemonCrystal'
+import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import { avatarIndex } from './chatAvatar'
 import type { AssistantItem, TurnItem, UserItem } from './chatTranscriptLogic'
 import {
@@ -65,7 +65,7 @@ export type ChatTranscriptProps = {
     items: readonly TurnItem[]
     /** Label for assistant turns (the persona name). */
     persona: string
-    /** The bot's face (the daemon's `.:[00]:.`) — the avatar on the LOWEST assistant row only
+    /** The bot's crystal — the avatar on the LOWEST assistant row only
      *  (chatAvatar.ts's `avatarIndex`): earlier turns show just the name. Its mood; default
      *  `thinking` while a reply is awaited, else `idle`. */
     avatarMood?: DaemonMood
@@ -142,12 +142,12 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     // empty↔non-empty flip).
     const empty = children(() => props.empty)
 
-    // Which item carries the face — -1 while the awaiting row below the list holds it instead.
-    const faceAt = createMemo(() =>
+    // Which item carries the crystal — -1 while the awaiting row below the list holds it instead.
+    const crystalAt = createMemo(() =>
         avatarIndex(props.items, props.awaitingReply),
     )
-    const face = () => (
-        <DaemonFace
+    const crystal = () => (
+        <DaemonCrystal
             mood={
                 props.avatarMood ?? (props.awaitingReply ? 'thinking' : 'idle')
             }
@@ -480,8 +480,8 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                                         item={item as AssistantItem}
                                         persona={props.persona}
                                         avatar={
-                                            i() === faceAt()
-                                                ? face()
+                                            i() === crystalAt()
+                                                ? crystal()
                                                 : undefined
                                         }
                                         onAnswerPermission={
@@ -511,7 +511,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                         <ChatTurnColumn class={styles['chat-row']}>
                             <ChatTurnLabel
                                 label={props.persona}
-                                avatar={face()}
+                                avatar={crystal()}
                             />
                             <ChatNote>
                                 working

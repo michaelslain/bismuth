@@ -226,7 +226,7 @@ const SUBAGENTS = [
     },
 ]
 
-/** The subagent faces peek over the composer box, their row edge to edge with it. */
+/** The subagent crystals stand on the composer box, their row edge to edge with it. */
 export const PaneWithSubagents: Story = {
     render: () => {
         const session = makeStubChatSession({
@@ -265,7 +265,7 @@ export const PaneWithSubagents: Story = {
     },
 }
 
-/** A send leaves the faces alone: both running agents stay beside the queued message. */
+/** A send leaves the crystals alone: both running agents stay beside the queued message. */
 export const PaneRunningRowSurvivesSend: Story = {
     render: () => {
         const session = makeStubChatSession({
@@ -310,10 +310,10 @@ const JOBS = [
     ['Explore', 'check which panes host a chat transcript'],
 ] as const
 
-/** Faces track the agents running now. Four agents from two replies are running; send a message in
+/** Crystals track the agents running now. Four agents from two replies are running; send a message in
  *  the composer and they all stay. `[ finish oldest ]` ends the longest-running agent and only its
- *  face leaves; `[ dispatch agent ]` starts another. Each button feeds the backend's own frame. */
-export const PaneFacesTrackRunningAgents: Story = {
+ *  crystal leaves; `[ dispatch agent ]` starts another. Each button feeds the backend's own frame. */
+export const PaneCrystalsTrackRunningAgents: Story = {
     render: () => {
         let next = 0
         const start = (): ChatSubagent => {
@@ -353,15 +353,15 @@ export const PaneFacesTrackRunningAgents: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        const faces = () =>
+        const crystals = () =>
             within(c.getByRole('list', { name: 'subagents' })).getAllByRole('listitem')
-        await expect(faces().length).toBe(4)
+        await expect(crystals().length).toBe(4)
         c.getByRole('button', { name: /finish oldest/ }).click()
-        await expect(faces().length).toBe(3)
+        await expect(crystals().length).toBe(3)
         await expect(c.queryByLabelText(/map the chat transcript/)).toBeNull()
         await expect(c.getByLabelText(/find every caller of deliver/)).toBeTruthy()
         c.getByRole('button', { name: /dispatch agent/ }).click()
-        await expect(faces().length).toBe(4)
+        await expect(crystals().length).toBe(4)
         await expect(c.getByLabelText(/list the tokens the chat column reads/)).toBeTruthy()
     },
 }

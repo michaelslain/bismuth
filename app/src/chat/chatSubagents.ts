@@ -1,10 +1,10 @@
-// app/src/chat/chatSubagents.ts — pure helpers for the subagent faces over the composer.
+// app/src/chat/chatSubagents.ts — pure helpers for the subagent crystals over the composer.
 import type { ChatFrame } from '../../../core/src/chat/frames'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 
-/** Fold one `subagent` frame into the faces' list, which holds exactly the subagents running now:
+/** Fold one `subagent` frame into the crystals' list, which holds exactly the subagents running now:
  *  a running frame appends a new id (dispatch order) or replaces a known one in place, and a done
- *  or failed frame removes its id, so each face leaves the moment its own agent ends. A late end
+ *  or failed frame removes its id, so each crystal leaves the moment its own agent ends. A late end
  *  frame for an id the list does not hold changes nothing. */
 export function applySubagentFrame(
     list: ChatSubagent[],
@@ -17,7 +17,7 @@ export function applySubagentFrame(
     return list.map((a, i) => (i === at ? frame : a))
 }
 
-/** The faces a `history` frame implies on reconnect: its subagent frames folded in order, so only
+/** The crystals a `history` frame implies on reconnect: its subagent frames folded in order, so only
  *  the agents still running come back. */
 export function subagentsFromHistory(frames: ChatFrame[]): ChatSubagent[] {
     let list: ChatSubagent[] = []

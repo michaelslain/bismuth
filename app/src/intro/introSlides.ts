@@ -10,7 +10,6 @@ export type SlideKey =
     | 'agents'
     | 'pickagent'
     | 'powerups'
-    | 'name'
     | 'privacy'
     | 'obsidian'
     | 'chat'
@@ -21,7 +20,6 @@ export type SlideExtra =
     | 'themes'
     | 'pickagent'
     | 'powerups'
-    | 'name'
     | 'privacy'
     | 'obsidian'
     | 'samples'
@@ -96,14 +94,6 @@ export const SLIDES: Slide[] = [
         extra: 'powerups',
     },
     {
-        key: 'name',
-        label: 'name',
-        title: 'Name your daemon',
-        body: 'It answers to this name in chat. Rename it anytime in .daemon/identity.md.',
-        extra: 'name',
-        requires: 'daemon',
-    },
-    {
         key: 'privacy',
         label: 'privacy',
         title: 'Pick your privacy',
@@ -176,15 +166,6 @@ export const POWER_UPS: PowerUp[] = [
 export function convertedVaultPath(source: string): string {
     const src = source.trim().replace(/[\\/]+$/, '')
     return src ? `${src}-bismuth` : ''
-}
-
-/** The daemon's name until the user types one; the same default the daemon seeds. */
-export const DEFAULT_DAEMON_NAME = 'daemon'
-
-/** The typed name, trimmed to one line; blank → DEFAULT_DAEMON_NAME. */
-export function daemonName(typed: string): string {
-    const name = typed.replace(/\s+/g, ' ').trim()
-    return name || DEFAULT_DAEMON_NAME
 }
 
 /** The slides shown for this power-up selection, in table order: a slide whose `requires` names

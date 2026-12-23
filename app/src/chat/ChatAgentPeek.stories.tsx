@@ -1,6 +1,6 @@
-// Visual spec for <ChatAgentPeek> — the subagents as faces peeking over the chat composer. Each
+// Visual spec for <ChatAgentPeek> — the subagents as crystals standing on the chat composer. Each
 // story hosts it above the real ChatComposerBar, with a scrap of transcript so a bubble is seen over
-// text. Hover a face to open its bubble; the `*Open` stories focus one so it shows without a pointer.
+// text. Hover a crystal to open its bubble; the `*Open` stories focus one so it shows without a pointer.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
 import { For } from 'solid-js'
@@ -34,7 +34,7 @@ const RUNNING: ChatSubagent[] = [
 
 const noNames = () => []
 
-/** A full transcript: rows run right down to the faces, so an open bubble is seen over text. */
+/** A full transcript: rows run right down to the crystals, so an open bubble is seen over text. */
 const TRANSCRIPT = [
     "I'll split this up: one agent maps the transcript pipeline, one finds the callers of deliver,",
     'and one drafts the migration.',
@@ -48,7 +48,7 @@ const TRANSCRIPT = [
     'Agent Plan order the migration steps by risk',
 ]
 
-/** The bottom of a chat column: transcript text, the faces, the real composer box. */
+/** The bottom of a chat column: transcript text, the crystals, the real composer box. */
 function Host(props: { agents: ChatSubagent[] }) {
     const session = makeStubChatSession({ subagents: props.agents })
     return (
@@ -88,13 +88,13 @@ function Host(props: { agents: ChatSubagent[] }) {
     )
 }
 
-const focusFace = async (canvasElement: HTMLElement, index: number) => {
-    const faces = within(canvasElement).getAllByRole('listitem')
-    faces[index]!.focus()
+const focusCrystal = async (canvasElement: HTMLElement, index: number) => {
+    const crystals = within(canvasElement).getAllByRole('listitem')
+    crystals[index]!.focus()
     await expect(within(canvasElement).getByRole('tooltip')).toBeTruthy()
 }
 
-/** Running faces at rest: no bubble until one is hovered or focused. */
+/** Running crystals at rest: no bubble until one is hovered or focused. */
 export const Running: Story = {
     args: { agents: RUNNING },
     render: args => <Host agents={args.agents} />,
@@ -107,7 +107,7 @@ export const Running: Story = {
 export const RunningOpen: Story = {
     args: { agents: RUNNING },
     render: args => <Host agents={args.agents} />,
-    play: async ({ canvasElement }) => focusFace(canvasElement, 0),
+    play: async ({ canvasElement }) => focusCrystal(canvasElement, 0),
 }
 
 /** A crowd: eight agents on the box's edge at the composer's width. */
@@ -120,11 +120,11 @@ export const Crowd: Story = {
     render: args => <Host agents={args.agents} />,
     play: async ({ canvasElement }) => {
         const row = within(canvasElement).getByRole('list', { name: 'subagents' })
-        const faces = within(row).getAllByRole('listitem')
-        await expect(faces.length).toBe(8)
-        // Every face stays inside the row: none spills past the box's right edge.
+        const crystals = within(row).getAllByRole('listitem')
+        await expect(crystals.length).toBe(8)
+        // Every crystal stays inside the row: none spills past the box's right edge.
         const right = row.getBoundingClientRect().right
-        for (const f of faces)
+        for (const f of crystals)
             await expect(f.getBoundingClientRect().right).toBeLessThanOrEqual(right)
     },
 }

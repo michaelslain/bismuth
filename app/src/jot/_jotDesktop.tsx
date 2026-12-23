@@ -1,8 +1,9 @@
 // A pretend desktop for the quick jot stories (dev-only, not a story): the system menu bar with the
 // daemon icon in it, a Bismuth window showing the Inbox note, and room for what the icon or the
 // shortcut opens. It belongs to the operating system, so its colours are not the app's tokens.
-import { createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js'
-import { faceFrame, type DaemonMood } from '../daemon/daemonFaceModel'
+import { createEffect, createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import type { DaemonMood } from '../daemon/daemonCrystalModel'
+import { drawCrystalIcon } from '../menuBar/crystalIcon'
 import { matchesKeybinding } from '../keybindings'
 import { DEFAULTS } from '../settings'
 import NoteProse from '../ui/NoteProse'
@@ -17,6 +18,19 @@ export type DesktopApi = {
 const START = '# Inbox\n\n- ask Priya about the lab slot\n- the bike needs a new chain\n'
 
 const sys = '-apple-system, "Segoe UI", system-ui, sans-serif'
+
+/** The real menu bar image, at the size and in the ink macOS gives it. */
+function MenuBarIcon(props: { mood: DaemonMood }) {
+    let el!: HTMLCanvasElement
+    createEffect(() => {
+        const image = drawCrystalIcon(props.mood, { color: '#fff', square: false })
+        if (!image) return
+        el.width = image.width
+        el.height = image.height
+        el.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0)
+    })
+    return <canvas ref={el} style={{ display: 'block', height: '18px' }} />
+}
 
 export function JotDesktop(props: {
     mood?: DaemonMood
@@ -44,7 +58,6 @@ export function JotDesktop(props: {
     }
     onMount(() => window.addEventListener('keydown', onKey, true))
     onCleanup(() => window.removeEventListener('keydown', onKey, true))
-    const eyes = () => faceFrame(props.mood ?? 'idle', 0, false).slice(2, 6).join('')
 
     return (
         <div style={{ height: '100vh', background: '#3d4f5c', position: 'relative', overflow: 'hidden' }} onPointerDown={() => api.close()}>
@@ -57,7 +70,7 @@ export function JotDesktop(props: {
                     type="button"
                     aria-label="Daemon"
                     data-testid="daemon-icon"
-                    style={{ all: 'unset', cursor: 'default', padding: '2px 6px', 'border-radius': '5px', background: open() ? 'rgba(255,255,255,.25)' : 'transparent', font: '600 14px "Monaspace Xenon", monospace', 'letter-spacing': '-0.08em' }}
+                    style={{ all: 'unset', cursor: 'default', padding: '0 6px', 'border-radius': '5px', background: open() ? 'rgba(255,255,255,.25)' : 'transparent' }}
                     onPointerDown={e => {
                         e.stopPropagation()
                         // The press must not take the focus back from the field it opens.
@@ -65,7 +78,7 @@ export function JotDesktop(props: {
                         toggle()
                     }}
                 >
-                    {eyes()}
+                    <MenuBarIcon mood={props.mood ?? 'idle'} />
                 </button>
                 <span>Mon 14 Dec 14:32</span>
             </div>
@@ -73,7 +86,7 @@ export function JotDesktop(props: {
                 <NoteProse text={text()} foldKey="story:jot-inbox" />
             </div>
             <div style={{ position: 'absolute', left: '40px', bottom: '28px', color: '#fff', font: `13px/1.5 ${sys}` }}>
-                press Control + Option + J, or click the {eyes()} icon in the menu bar
+                press Control + Option + J, or click the crystal in the menu bar
                 <Show when={said()}>
                     <div data-testid="desktop-said">{said()}</div>
                 </Show>

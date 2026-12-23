@@ -1,7 +1,7 @@
 // app/src/chat/chatSpeaking.ts
 // Pure derivation behind chatSession.ts's `publishChatSpeaking` effect: speaking = busy AND the
 // trailing part of the last assistant turn is actual streamed text — distinguishes `thinking` (a
-// reply is pending, nothing written yet) from `talking` (text is flowing) for the daemon face's
+// reply is pending, nothing written yet) from `talking` (text is flowing) for the daemon crystal's
 // mood. No Solid imports — see chatSpeaking.test.ts.
 //
 // A queued follow-up (the user staged another message while streaming, Row 83) appends a `user`

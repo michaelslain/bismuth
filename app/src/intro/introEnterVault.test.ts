@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import {
     FIRST_RUN_AGENT_KEY,
     FIRST_RUN_CONVERT_KEY,
-    FIRST_RUN_DAEMON_NAME_KEY,
     FIRST_RUN_POWERUPS_KEY,
     FIRST_RUN_PRIVACY_KEY,
     THEME_VARS_KEY,
@@ -86,24 +85,19 @@ describe('enterVault', () => {
         expect(calls.nav).toEqual([])
     })
 
-    it('prod: clears name and conversion keys left by an earlier attempt', async () => {
+    it('prod: clears privacy and conversion keys left by an earlier attempt', async () => {
         const { calls, deps } = rig()
         await enterVault(choice, deps)
         expect(calls.removed).toEqual([
-            FIRST_RUN_DAEMON_NAME_KEY,
             FIRST_RUN_PRIVACY_KEY,
             FIRST_RUN_CONVERT_KEY,
         ])
     })
 
-    it('prod: hands over a typed daemon name, and the Obsidian source for Rust to resolve', async () => {
+    it('prod: hands over the Obsidian source for Rust to resolve', async () => {
         const { calls, deps } = rig()
-        await enterVault(
-            { ...choice, daemonName: '  ada  ', obsidianSource: '/v/Notes/' },
-            deps,
-        )
+        await enterVault({ ...choice, obsidianSource: '/v/Notes/' }, deps)
         const args = argsOf(calls)
-        expect(handoffOf(args)[FIRST_RUN_DAEMON_NAME_KEY]).toBe('ada')
         // Rust resolves the source and adds the conversion job; the app never writes it.
         expect(args.convertFrom).toBe('/v/Notes')
         expect(handoffOf(args)[FIRST_RUN_CONVERT_KEY]).toBeUndefined()
@@ -125,24 +119,11 @@ describe('enterVault', () => {
         }
     })
 
-    it('prod: the default or a blank name hands over no name key', async () => {
-        for (const daemonName of ['daemon', '   ']) {
-            const { calls, deps } = rig()
-            await enterVault({ ...choice, daemonName }, deps)
-            expect(handoffOf(argsOf(calls))[FIRST_RUN_DAEMON_NAME_KEY]).toBeUndefined()
-        }
-    })
-
-    it('prod: a choice whose power-up was cleared is dropped', async () => {
+    it('prod: an Obsidian source is dropped once cli + mcp is cleared', async () => {
         const { calls, deps } = rig()
-        await enterVault(
-            { ...choice, powerups: [], daemonName: 'ada', obsidianSource: '/v/Notes' },
-            deps,
-        )
-        const args = argsOf(calls)
-        expect(handoffOf(args)[FIRST_RUN_DAEMON_NAME_KEY]).toBeUndefined()
+        await enterVault({ ...choice, powerups: [], obsidianSource: '/v/Notes' }, deps)
         // Without cli + mcp there is no conversion, so the picker opens as usual.
-        expect(args.convertFrom).toBeUndefined()
+        expect(argsOf(calls).convertFrom).toBeUndefined()
     })
 
     it('a refused source path is reported in words and fails', async () => {

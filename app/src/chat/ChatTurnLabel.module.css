@@ -9,8 +9,7 @@
     margin: 0 0 var(--sp-3);
 }
 
-/* With the bot's face leading the row: a wider face-to-name gap than label-to-trailing, matching
-   the space DaemonFace's own compact header leaves between glyph and name. */
+/* With the bot's crystal leading the row: a wider gap to the name than label-to-trailing. */
 .with-avatar {
     gap: var(--sp-4);
 }

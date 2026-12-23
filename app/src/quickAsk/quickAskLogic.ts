@@ -1,6 +1,6 @@
 // app/src/quickAsk/quickAskLogic.ts
 // Pure logic for the quick-ask popover — no framework imports, so it is unit-tested directly.
-import type { DaemonMood } from '../daemon/daemonFaceModel'
+import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import { clamp } from '../math'
 
 /** Gap between the caret line and the popover, px. */
@@ -74,8 +74,8 @@ export function forgetQuickChatEntry(
     return list.filter(e => e.chatId !== chatId)
 }
 
-/** The daemon face's mood for the popover header. */
-export function faceMood(input: {
+/** The daemon crystal's mood for the popover header. */
+export function crystalMood(input: {
     daemonEnabled: boolean
     streaming: boolean
     hasReplyText: boolean

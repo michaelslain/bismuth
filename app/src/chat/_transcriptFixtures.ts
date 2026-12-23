@@ -34,7 +34,7 @@ export const CONVERSATION_ITEMS: readonly TurnItem[] = [
     { role: 'user', text: 'Nice, thanks.' },
 ]
 
-/** Three back-and-forth exchanges ending on a user turn — the bot's face must sit on the LAST
+/** Three back-and-forth exchanges ending on a user turn — the bot's crystal must sit on the LAST
  *  assistant turn only (the one above the trailing user turn), earlier ones carrying just the name. */
 export const MULTI_TURN_ITEMS: readonly TurnItem[] = [
     { role: 'user', text: 'Did the dream cron run last night?' },

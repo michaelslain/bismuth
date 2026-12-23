@@ -20,11 +20,11 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 }
 
 /** Straight RGBA pixels, plus the words shown on hover. */
-export type MenuBarFace = { rgba: number[]; width: number; height: number; tooltip: string }
+export type MenuBarImage = { rgba: number[]; width: number; height: number; tooltip: string }
 
-/** Show a face in the menu bar, or take the icon away with null. */
-export const setMenuBarIcon = (face: MenuBarFace | null) =>
-    call<void>('set_menu_bar_icon', { face, api: apiBase() })
+/** Show a crystal in the menu bar, or take the icon away with null. */
+export const setMenuBarIcon = (image: MenuBarImage | null) =>
+    call<void>('set_menu_bar_icon', { face: image, api: apiBase() })
 
 /** Hold exactly these system-wide shortcuts; resolves to the ones the system refused. */
 export const setJotShortcuts = async (shortcuts: string[]): Promise<string[]> =>

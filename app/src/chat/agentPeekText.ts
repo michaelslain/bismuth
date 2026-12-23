@@ -1,4 +1,4 @@
-// app/src/chat/agentPeekText.ts — pure text for the agent faces' hover bubbles (ChatAgentPeek).
+// app/src/chat/agentPeekText.ts — pure text for the agent crystals' hover bubbles (ChatAgentPeek).
 // No framework imports, so every line is unit-testable.
 import type { ChatSubagentStatus } from '../../../core/src/chatSubagentTypes'
 

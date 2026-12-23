@@ -10,21 +10,21 @@ const bot: TurnItem = {
 }
 const note: TurnItem = { role: 'system', text: 'model switched' }
 
-test('the face sits on the last assistant turn', () => {
+test('the crystal sits on the last assistant turn', () => {
     expect(avatarIndex([user, bot, user, bot], false)).toBe(3)
 })
 
-test('a user turn or system note after it does not move the face', () => {
+test('a user turn or system note after it does not move the crystal', () => {
     expect(avatarIndex([user, bot, user], false)).toBe(1)
     expect(avatarIndex([user, bot, note], false)).toBe(1)
 })
 
-test('no assistant turn yet → no item carries the face', () => {
+test('no assistant turn yet → no item carries the crystal', () => {
     expect(avatarIndex([], false)).toBe(-1)
     expect(avatarIndex([user], false)).toBe(-1)
 })
 
-test('awaiting a reply → the working row takes the face, no item does', () => {
+test('awaiting a reply → the working row takes the crystal, no item does', () => {
     expect(avatarIndex([user, bot, user], true)).toBe(-1)
 })
 

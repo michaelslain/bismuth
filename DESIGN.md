@@ -236,8 +236,8 @@ Inside that terminal chrome, the note is the one place that changes register: pr
 headings, note tables and chat bodies are set in a serif on lined paper. Everything that is
 mechanism (code, frontmatter, tags, math) goes back to mono. The system is dense and quiet: three
 ink steps, one accent per view, hairline rules instead of shadows, square corners. The one
-decorative flourish is the iridescent bismuth sheen, which appears only on the wordmark and a few
-chrome accents. On the intro's glyph wordmark the sheen is drawn as a band of `@` glyphs in the graph ramp.
+decorative flourish is the iridescent bismuth sheen, which appears only on the wordmark, the daemon's
+crystal and a few chrome accents. On the intro's glyph wordmark the sheen is drawn as a band of `@` glyphs in the graph ramp.
 
 The system ships as four themes over one set of token names: **Ink** (the default, dark: warm
 paper ink on charcoal), **Paper** (its light counterpart), **Cathode** (hot phosphor terminal, the
@@ -768,7 +768,7 @@ the last row adds `bottom`, a header types `bottom` as `=` and the first body ro
 - **Don't** use a ramp hue decoratively, or a semantic hue to mean a category.
 - **Don't** use `--faint` for content a user must read.
 - **Don't** put more than one accent or one `primary` button in a view.
-- **Don't** use emoji in chrome, or add photography, illustration or hand-drawn SVG.
+- **Don't** use emoji in chrome, or add photography, illustration or hand-drawn SVG. The daemon's crystal (`DaemonCrystal`) is the one drawn mark: terraces of 1px lines, and no eyes, mouth or other human feature.
 - **Don't** retype the Monaspace stack; read `--ui-font-stack` (or `--prose-font`).
 - **Don't** set anything smaller than 10.5px, or track body text. The one exception is `--fs-nano`
   for a calendar chip's location; do not reach for it anywhere else (see **Nano**).

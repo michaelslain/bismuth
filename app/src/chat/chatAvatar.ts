@@ -1,14 +1,14 @@
 // app/src/chat/chatAvatar.ts
-// Pure decisions behind the bot's avatar in ChatTranscript: the daemon face (.:[00]:.) sits on the
+// Pure decisions behind the bot's avatar in ChatTranscript: the daemon crystal sits on the
 // LOWEST assistant row only — every earlier assistant turn carries just the name — and animates by
 // the chat's own liveness. No Solid imports — see chatAvatar.test.ts.
 import type { TurnItem } from './chatTranscriptLogic'
-import { deriveMood, type DaemonMood } from '../daemon/daemonFaceModel'
+import { deriveMood, type DaemonMood } from '../daemon/daemonCrystalModel'
 
-/** Index of the item that carries the face, or -1 when none does. While a reply is awaited the
- *  transient "working" row below the list is the lowest assistant row, so it takes the face and
+/** Index of the item that carries the crystal, or -1 when none does. While a reply is awaited the
+ *  transient "working" row below the list is the lowest assistant row, so it takes the crystal and
  *  no item does. Otherwise the last assistant item — a user turn or system note after it does not
- *  move the face, since neither is the bot talking. */
+ *  move the crystal, since neither is the bot talking. */
 export function avatarIndex(
     items: readonly TurnItem[],
     awaitingReply: boolean,
@@ -28,7 +28,7 @@ export type ChatLiveness = {
     composing: boolean
 }
 
-/** The face's mood for a plain chat — the full mood minus the daemon-only inputs
+/** The crystal's mood for a plain chat — the full mood minus the daemon-only inputs
  *  (crons, inbox, failures), so thinking / talking / listening / idle. */
 export function chatAvatarMood(live: ChatLiveness): DaemonMood {
     return deriveMood({

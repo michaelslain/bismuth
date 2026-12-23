@@ -6,15 +6,12 @@ import type { ThemeName } from '../themes'
 import {
     FIRST_RUN_AGENT_KEY,
     FIRST_RUN_CONVERT_KEY,
-    FIRST_RUN_DAEMON_NAME_KEY,
     FIRST_RUN_POWERUPS_KEY,
     FIRST_RUN_PRIVACY_KEY,
     THEME_VARS_KEY,
 } from '../storageKeys'
 import {
-    DEFAULT_DAEMON_NAME,
     convertedVaultPath,
-    daemonName,
     powerUpCommands,
 } from './introSlides'
 import { introThemeVars } from './introTheme'
@@ -26,8 +23,6 @@ export type EnterVaultChoice = {
     powerups: string[]
     /** 'free-agent' or an installed backend id. */
     agent: string
-    /** Typed on the name slide; kept only when the daemon power-up is on. */
-    daemonName?: string
     /** The Obsidian vault picked on the obsidian slide; kept only when the cli + mcp power-up is
      *  on. Set, the CTA opens `<source>-bismuth` instead of the folder picker. */
     obsidianSource?: string
@@ -102,17 +97,13 @@ export async function enterVault(
         return choose(invoke, { theme, icon }, deps, navigate)
     }
     // The first launch after the relaunch reads these (firstRunHandoff.ts): the chosen agent and
-    // power-ups (command-palette ids), the daemon name, and the theme vars for its first paint.
-    // The name slide only shows with the daemon power-up on, so a name orphaned by clearing it is
-    // dropped. The conversion job is not here: Rust resolves the source and adds it.
+    // power-ups (command-palette ids) and the theme vars for its first paint. The conversion job is
+    // not here: Rust resolves the source and adds it.
     const handoff: Record<string, string> = {
         [FIRST_RUN_POWERUPS_KEY]: JSON.stringify(powerUpCommands(powerups)),
         [FIRST_RUN_AGENT_KEY]: agent,
         [THEME_VARS_KEY]: JSON.stringify(introThemeVars(theme)),
     }
-    const name = daemonName(choice.daemonName ?? '')
-    if (powerups.includes('daemon') && name !== DEFAULT_DAEMON_NAME)
-        handoff[FIRST_RUN_DAEMON_NAME_KEY] = name
     // The privacy slide always shows (every intro picks an agent); every switch it showed is
     // written, off ones included. The daemon's switches show only with the daemon power-up on.
     handoff[FIRST_RUN_PRIVACY_KEY] = JSON.stringify(
@@ -130,7 +121,6 @@ export async function enterVault(
             /* non-fatal */
         }
     }
-    attempt(() => storage?.removeItem(FIRST_RUN_DAEMON_NAME_KEY))
     attempt(() => storage?.removeItem(FIRST_RUN_PRIVACY_KEY))
     attempt(() => storage?.removeItem(FIRST_RUN_CONVERT_KEY))
     for (const [k, v] of Object.entries(handoff))

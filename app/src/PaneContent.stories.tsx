@@ -227,17 +227,17 @@ export const DaemonPages: Story = {
         const canvas = within(canvasElement)
         const list = () =>
             canvasElement.querySelector<HTMLElement>('[data-testid="daemon-list-page"]')?.dataset.page
-        const face = () => canvasElement.querySelector('[data-testid="daemon-face"]')
-        // The chat goes under the daemon's name, with its face beside the last reply.
-        await waitFor(() => expect(face()).not.toBeNull(), { timeout: 5000 })
+        const crystal = () => canvasElement.querySelector('[data-testid="daemon-crystal"]')
+        // The chat goes under the daemon's name, with its crystal beside the last reply.
+        await waitFor(() => expect(crystal()).not.toBeNull(), { timeout: 5000 })
         await expect(canvasElement.textContent).toContain('daemon')
         for (const id of DAEMON_LISTS) {
             await userEvent.click(canvas.getByRole('button', { name: `${contentLabel(id)} tab` }))
             await waitFor(() => expect(list()).toBe(contentLabel(id)), { timeout: 5000 })
-            await expect(face()).toBeNull()
+            await expect(crystal()).toBeNull()
         }
         await userEvent.click(canvas.getByRole('button', { name: 'chat tab' }))
-        await waitFor(() => expect(face()).not.toBeNull(), { timeout: 5000 })
+        await waitFor(() => expect(crystal()).not.toBeNull(), { timeout: 5000 })
     },
 }
 

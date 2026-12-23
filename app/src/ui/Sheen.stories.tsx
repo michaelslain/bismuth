@@ -1,7 +1,7 @@
 // Visual spec for <Sheen> — the compositor-driven `--grad` slide, cut to a host's glyphs by an SVG
-// text mask. It always sits inside a host that is `.asc-wordmark` (position: relative, transparent
-// text); Wordmark and DaemonFace are the two real hosts, and Wordmark.stories carries the
-// old-vs-new comparison. This story shows the bare pairing and the two host knobs.
+// text mask. A text host is `.asc-wordmark` (position: relative, transparent text), as Wordmark is;
+// Wordmark.stories carries the old-vs-new comparison. These stories show the bare pairing, the two
+// host knobs, and the nested squares DaemonCrystal draws with.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
 import Sheen from './Sheen'
@@ -57,7 +57,7 @@ export const Default: Story = {
     },
 }
 
-/** `--sheen-play: paused` (the asleep daemon face) holds the slide still. */
+/** `--sheen-play: paused` holds the slide still. */
 export const Paused: Story = {
     args: { parts: [{ text: 'bismuth' }] },
     render: args => (
@@ -82,5 +82,26 @@ export const Paused: Story = {
             if (reducedMotion()) expect(getComputedStyle(layer).animationName).toBe('none')
             else expect(getComputedStyle(layer).animationPlayState).toBe('paused')
         })
+    },
+}
+
+/** `lines`: nested squares in place of text. The colours come out of the innermost one. */
+export const Squares: Story = {
+    args: {
+        lines: [0, 1, 2].map(i => {
+            const a = 0.5 + i * 12
+            const b = 79.5 - i * 12
+            return { d: `M${a} ${a}H${b}V${b}H${a}Z`, x: i * 12, y: i * 12, size: 80 - i * 24, alpha: 1, solid: i === 2 }
+        }),
+    },
+    render: args => (
+        <div style={{ position: 'relative', width: '80px', height: '80px' }}>
+            <Sheen {...args} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const rings = [...canvasElement.querySelectorAll<HTMLElement>('[style*="--ring-lag"]')]
+        await expect(rings.map(r => r.offsetWidth)).toEqual([80, 56, 32])
+        await expect(Number(rings[2].style.getPropertyValue('--ring-lag'))).toBe(0)
     },
 }

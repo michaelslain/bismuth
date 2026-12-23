@@ -1,5 +1,5 @@
 // Visual spec for <InboxMessageHead>: the line over each message of an inbox page's conversation,
-// the daemon's face or your `>`, then the time.
+// the daemon's crystal or your `>`, then the time.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'
 import InboxMessageHead from './InboxMessageHead'
@@ -25,7 +25,7 @@ export const Daemon: Story = {
     args: { from: 'daemon', at: ago(120) },
     play: async ({ canvasElement }) => {
         await expect(canvasElement.textContent || '').toMatch(/2h ago$/)
-        await expect(canvasElement.querySelector('[data-testid="daemon-face"]')).not.toBeNull()
+        await expect(canvasElement.querySelector('[data-testid="daemon-crystal"]')).not.toBeNull()
     },
 }
 

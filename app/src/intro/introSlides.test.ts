@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import {
-    DEFAULT_DAEMON_NAME,
     DEFAULT_POWERUPS,
     POWER_UPS,
     SLIDES,
     convertedVaultPath,
-    daemonName,
     powerUpCommands,
     slideBody,
     togglePowerUp,
@@ -13,7 +11,7 @@ import {
 } from './introSlides'
 
 describe('SLIDES', () => {
-    it('has the thirteen slides in order', () => {
+    it('has the twelve slides in order', () => {
         expect(SLIDES.map(s => s.key)).toEqual([
             'welcome',
             'theme',
@@ -22,7 +20,6 @@ describe('SLIDES', () => {
             'agents',
             'pickagent',
             'powerups',
-            'name',
             'privacy',
             'obsidian',
             'chat',
@@ -46,7 +43,6 @@ describe('SLIDES', () => {
         expect(by.theme.extra).toBe('themes')
         expect(by.powerups.extra).toBe('powerups')
         expect(by.begin.extra).toBe('cta')
-        expect(by.name.extra).toBe('name')
         expect(by.privacy.extra).toBe('privacy')
         expect(by.privacy.requires).toBeUndefined()
         expect(by.obsidian.extra).toBe('obsidian')
@@ -91,11 +87,6 @@ describe('SLIDES', () => {
                 'Pick what to set up. Bismuth turns them on once you open your vault, or you can do it anytime from the command palette.',
             ],
             [
-                'name',
-                'Name your daemon',
-                'It answers to this name in chat. Rename it anytime in .daemon/identity.md.',
-            ],
-            [
                 'privacy',
                 'Pick your privacy',
                 'Ask from find starts on, so a find with no match can ask your agent about the note. Everything else starts off. Change any of them later in .settings.',
@@ -131,7 +122,6 @@ describe('SLIDES', () => {
             'agents',
             'agent',
             'power-ups',
-            'name',
             'privacy',
             'obsidian',
             'chat',
@@ -148,7 +138,6 @@ describe('SLIDES', () => {
             'Bring your own agent',
             'Pick an agent',
             'Optional power-ups',
-            'Name your daemon',
             'Pick your privacy',
             'Coming from Obsidian?',
             'Ask chat anything',
@@ -210,13 +199,10 @@ describe('visibleSlides', () => {
     it('shows every slide with both power-ups on', () => {
         expect(keys(['daemon', 'cli'])).toEqual(SLIDES.map(s => s.key))
     })
-    it('drops the name slide without the daemon', () => {
-        expect(keys(['cli'])).not.toContain('name')
-        expect(keys(['cli'])).toContain('obsidian')
+    it('never asks for a name for the daemon: naming it is a choice made in its identity file', () => {
+        for (const s of SLIDES) expect(`${s.title} ${s.body}`).not.toMatch(/\bnames?\b/i)
     })
-    it('places privacy right after name, and keeps it without the daemon', () => {
-        const k = keys(['daemon', 'cli'])
-        expect(k[k.indexOf('name') + 1]).toBe('privacy')
+    it('keeps privacy with and without the daemon', () => {
         expect(keys(['cli'])).toContain('privacy')
         expect(keys(['daemon'])).toContain('privacy')
     })
@@ -224,7 +210,7 @@ describe('visibleSlides', () => {
         const k = keys(['daemon'])
         expect(k).not.toContain('obsidian')
         expect(k).not.toContain('chat')
-        expect(k).toContain('name')
+        expect(k).toContain('privacy')
     })
     it('always keeps the slides that require nothing, in table order', () => {
         expect(keys([])).toEqual([
@@ -243,16 +229,6 @@ describe('visibleSlides', () => {
     it('every requires names a real power-up', () => {
         const ids = POWER_UPS.map(p => p.id)
         for (const s of SLIDES) if (s.requires) expect(ids).toContain(s.requires)
-    })
-})
-
-describe('daemonName', () => {
-    it('trims and collapses whitespace to one line', () => {
-        expect(daemonName('  ada\n lovelace ')).toBe('ada lovelace')
-    })
-    it('falls back to the seeded default when blank', () => {
-        expect(daemonName('   ')).toBe(DEFAULT_DAEMON_NAME)
-        expect(DEFAULT_DAEMON_NAME).toBe('daemon')
     })
 })
 

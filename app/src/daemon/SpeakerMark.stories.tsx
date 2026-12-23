@@ -1,4 +1,4 @@
-// Visual spec for <SpeakerMark>: the daemon's face and your accent `>`, at UI text size.
+// Visual spec for <SpeakerMark>: the daemon's crystal and your accent `>`, at UI text size.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'
 import SpeakerMark from './SpeakerMark'
@@ -12,11 +12,11 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** The daemon's face. */
+/** The daemon's crystal. */
 export const Daemon: Story = {
     args: { from: 'daemon' },
     play: async ({ canvasElement }) => {
-        await expect(canvasElement.querySelector('[data-testid="daemon-face"]')).not.toBeNull()
+        await expect(canvasElement.querySelector('[data-testid="daemon-crystal"]')).not.toBeNull()
     },
 }
 

@@ -1,6 +1,6 @@
 // app/src/InboxMessageHead.tsx
 // The line over each message of an inbox page's conversation, as mail and chat apps draw it: who
-// wrote it, by the mark a comment in a note carries (the daemon's face, `>` for you), and when.
+// wrote it, by the mark a comment in a note carries (the daemon's crystal, `>` for you), and when.
 import type { Component } from 'solid-js'
 import { relTimeISO } from './relTime'
 import { now } from './daemon/clock'

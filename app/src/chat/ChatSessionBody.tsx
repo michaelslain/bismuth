@@ -35,7 +35,7 @@ import { createComposerFocus } from './createComposerFocus'
 import type { ComposerHandle } from './ChatComposer'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
-import type { DaemonMood } from '../daemon/daemonFaceModel'
+import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import styles from './ChatSessionBody.module.css'
 
 export type ChatSessionBodyProps = {
@@ -47,7 +47,7 @@ export type ChatSessionBodyProps = {
     placeholder: string
     /** Label for assistant turns. */
     persona: string
-    /** The face on the transcript's lowest assistant row. */
+    /** The crystal on the transcript's lowest assistant row. */
     avatarMood?: DaemonMood
     /** Shown in the transcript when it has no items. Omit and the transcript is not rendered until
      *  it has items. */

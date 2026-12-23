@@ -258,34 +258,34 @@ export const SelectionReply: Story = {
     },
 }
 
-/** Every face in the canvas, and every label reading `name`, top to bottom. */
-function facesAndLabels(canvasElement: HTMLElement, name: string) {
-    const faces = [
+/** Every crystal in the canvas, and every label reading `name`, top to bottom. */
+function crystalsAndLabels(canvasElement: HTMLElement, name: string) {
+    const crystals = [
         ...canvasElement.querySelectorAll<HTMLElement>(
-            '[data-testid="daemon-face"]',
+            '[data-testid="daemon-crystal"]',
         ),
     ]
     const labels = within(canvasElement)
         .getAllByText(name)
         .map(el => el.getBoundingClientRect())
         .sort((a, b) => a.top - b.top)
-    return { faces, labels }
+    return { crystals, labels }
 }
 
-/** The one face sits on the row of the LAST `name` label, to its left. */
-async function expectFaceOnLastLabel(canvasElement: HTMLElement, name: string) {
-    const { faces, labels } = facesAndLabels(canvasElement, name)
-    await expect(faces.length).toBe(1)
-    const f = faces[0].getBoundingClientRect()
+/** The one crystal sits on the row of the LAST `name` label, to its left. */
+async function expectCrystalOnLastLabel(canvasElement: HTMLElement, name: string) {
+    const { crystals, labels } = crystalsAndLabels(canvasElement, name)
+    await expect(crystals.length).toBe(1)
+    const f = crystals[0].getBoundingClientRect()
     const last = labels[labels.length - 1]
     await expect(
         Math.abs(f.top + f.height / 2 - (last.top + last.height / 2)),
     ).toBeLessThan(4)
     await expect(f.right).toBeLessThan(last.left)
-    return { face: faces[0], labels }
+    return { crystal: crystals[0], labels }
 }
 
-/** Several exchanges: the bot's face is the avatar of the LOWEST assistant turn only, with the name
+/** Several exchanges: the bot's crystal is the avatar of the LOWEST assistant turn only, with the name
  *  to its right; every earlier assistant turn shows just the name. */
 export const LowestTurnAvatar: Story = {
     render: () => (
@@ -301,12 +301,12 @@ export const LowestTurnAvatar: Story = {
     ),
     play: async ({ canvasElement }) => {
         await noteProseReady(canvasElement)
-        const { face, labels } = await expectFaceOnLastLabel(
+        const { crystal, labels } = await expectCrystalOnLastLabel(
             canvasElement,
             'sage',
         )
         await expect(labels.length).toBe(3)
-        await expect(face.getAttribute('aria-label')).toBe('sage — watching')
+        await expect(crystal.getAttribute('aria-label')).toBe('sage: ready')
     },
 }
 
@@ -408,7 +408,7 @@ export const Empty: Story = {
     },
 }
 
-/** Pre-first-delta — the "working" indicator under the persona's label, which carries the face
+/** Pre-first-delta — the "working" indicator under the persona's label, which carries the crystal
  *  while it waits. */
 export const AwaitingReply: Story = {
     render: () => (
@@ -429,10 +429,10 @@ export const AwaitingReply: Story = {
         await noteProseReady(canvasElement)
         const canvas = within(canvasElement)
         await expect(canvas.getByText(/working/)).toBeInTheDocument()
-        // The working row is the lowest assistant row, so it takes the face (thinking) and the
+        // The working row is the lowest assistant row, so it takes the crystal (thinking) and the
         // finished turn above it goes back to just the name.
-        const { face } = await expectFaceOnLastLabel(canvasElement, 'bismuth')
-        await expect(face.dataset.mood).toBe('thinking')
+        const { crystal } = await expectCrystalOnLastLabel(canvasElement, 'bismuth')
+        await expect(crystal.dataset.mood).toBe('thinking')
     },
 }
 

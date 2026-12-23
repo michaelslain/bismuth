@@ -236,7 +236,7 @@ export type ChatSession = {
     streaming: Accessor<boolean>
     awaitingReply: Accessor<boolean>
     /** The subagents running now, in dispatch order, whichever turn dispatched them: a sent message
-     *  keeps them, and each leaves when its own agent ends. Feeds the subagent faces over the
+     *  keeps them, and each leaves when its own agent ends. Feeds the subagent crystals over the
      *  composer. */
     subagents: Accessor<ChatSubagent[]>
     manifest: Accessor<ChatManifest | null>
@@ -509,13 +509,13 @@ export function createChatSession(
         chatId,
     )
 
-    // Busy/composing signals for any surface animating on this chat's liveness (the daemon face).
+    // Busy/composing signals for any surface animating on this chat's liveness (the daemon crystal).
     createEffect(() => publishChatBusy(chatId, streaming()))
     createEffect(() => publishChatComposing(chatId, draft().trim().length > 0))
     // Speaking = busy AND the trailing part of the last assistant turn is actual streamed text —
     // distinguishes `thinking` (a reply is pending, nothing written yet) from `talking` (text is
-    // flowing) for the daemon face's mood. `isSpeaking` (chatSpeaking.ts) walks back past a
-    // queued follow-up bubble first, so staging another message mid-reply doesn't make the face
+    // flowing) for the daemon crystal's mood. `isSpeaking` (chatSpeaking.ts) walks back past a
+    // queued follow-up bubble first, so staging another message mid-reply doesn't make the crystal
     // stop talking.
     createEffect(() => {
         publishChatSpeaking(chatId, isSpeaking(transcript, streaming()))

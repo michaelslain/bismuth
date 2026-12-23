@@ -21,7 +21,7 @@ import styles from './ChatAssistantTurn.module.css'
 export type ChatAssistantTurnProps = {
     item: AssistantItem
     persona: string
-    /** The bot's face, when this is the transcript's lowest assistant turn — see chatAvatar.ts. */
+    /** The bot's crystal, when this is the transcript's lowest assistant turn — see chatAvatar.ts. */
     avatar?: JSX.Element
     onAnswerPermission: (
         id: string,

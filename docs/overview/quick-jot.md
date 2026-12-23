@@ -1,6 +1,6 @@
 # Quick jot and the menu bar icon
 
-Quick jot files a thought in a note without leaving the app you are in: press `Ctrl+Alt+J` anywhere on the computer, type, and press Enter. The same small panel opens from the daemon's face in the Mac menu bar, or in the system tray on Windows and Linux.
+Quick jot files a thought in a note without leaving the app you are in: press `Ctrl+Alt+J` anywhere on the computer, type, and press Enter. The same small panel opens from the daemon's crystal in the Mac menu bar, or in the system tray on Windows and Linux.
 
 ```bash
 bismuth jot "ask Sam about the lease"   # the same, from a shell
@@ -33,17 +33,17 @@ keybindings:
 
 A shortcut belongs to the whole computer, so another app can hold it already. Bismuth then says which one was refused, and you set a different one. On Linux under Wayland, system-wide shortcuts may not be available; use the tray icon or `bismuth jot`.
 
-## The daemon's face in the menu bar
+## The daemon's crystal in the menu bar
 
-The icon shows the daemon's eyes, and they follow its mood.
+The icon is a bismuth crystal seen from above, and its lines show what the daemon is doing.
 
 | Icon | Meaning |
 |---|---|
-| `[00]` | The daemon is running and has nothing for you |
-| `[OO]` | Pages are waiting for your review |
-| `[=-]` | It is working |
-| `[><]` | A scheduled job failed in the last half hour |
-| `[..]` | It is off or not running |
+| Every square drawn, none filled | The daemon is running and has nothing for you |
+| A solid block inside the rim | Pages are waiting for your review |
+| The middle square filled, its center open, the rest dim | It is working |
+| The top right corner broken away | A scheduled job failed in the last half hour |
+| The rim and the center alone | It is off or not running |
 
 Click the icon to open the panel. Below the jot field, **Review 2 pages** opens the [inbox](../daemon/overview.md#the-inbox-crons-services-and-log-pages), and **New chat**, shown when nothing waits, opens a [chat](../chat/overview.md). On Linux the icon opens a menu with **Jot a thought** and **New chat** instead, because a Linux tray reports no clicks.
 
@@ -61,6 +61,6 @@ On Windows and Linux, closing the last window quits Bismuth and removes the icon
 
 The route is owner-only. An agent uses the command, which refuses when the jot note is hidden from it.
 
-The shell part is `app/src-tauri/src/menu_bar.rs`: the tray icon, the global shortcut and one hidden window at `/?panel=jot`, whose page is `JotWindow.tsx`. The main window configures it from `.settings` (`useMenuBar.ts`); when that window closes, another window on the same vault takes over and sends the icon as pixels drawn from the face model (`faceIcon.ts`). On macOS the window is a non-activating panel, so it takes keys while another app stays in front.
+The shell part is `app/src-tauri/src/menu_bar.rs`: the tray icon, the global shortcut and one hidden window at `/?panel=jot`, whose page is `JotWindow.tsx`. The main window configures it from `.settings` (`useMenuBar.ts`); when that window closes, another window on the same vault takes over and sends the icon as pixels drawn from the crystal model (`crystalIcon.ts`). On macOS the window is a non-activating panel, so it takes keys while another app stays in front.
 
-Source: `core/src/jot.ts`, `core/src/routes/jot.ts`, `app/src/jot/JotWindow.tsx`, `app/src/jot/DaemonPanel.tsx`, `app/src/jot/JotField.tsx`, `app/src/menuBar/useMenuBar.ts`, `app/src/menuBar/faceIcon.ts`, `app/src-tauri/src/menu_bar.rs`
+Source: `core/src/jot.ts`, `core/src/routes/jot.ts`, `app/src/jot/JotWindow.tsx`, `app/src/jot/DaemonPanel.tsx`, `app/src/jot/JotField.tsx`, `app/src/menuBar/useMenuBar.ts`, `app/src/menuBar/crystalIcon.ts`, `app/src-tauri/src/menu_bar.rs`

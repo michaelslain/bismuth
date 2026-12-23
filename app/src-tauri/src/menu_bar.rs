@@ -2,7 +2,7 @@
 // jot shortcut, and the one small panel window both of them open.
 //
 // The main window owns the configuration: it reads `.settings` and tells the shell which shortcuts
-// to hold and which face to draw (app/src/menuBar/). The panel is an ordinary app webview at
+// to hold and which icon to draw (app/src/menuBar/). The panel is an ordinary app webview at
 // `/?panel=jot` (app/src/jot/JotWindow.tsx), kept hidden between uses so it opens at once.
 use crate::window_frame::{self, Frame};
 use std::collections::HashSet;
@@ -59,9 +59,9 @@ impl Default for MenuBar {
     }
 }
 
-/// One frame of the daemon's face: straight RGBA pixels.
+/// One frame of the daemon's crystal: straight RGBA pixels.
 #[derive(serde::Deserialize)]
-pub struct Face {
+pub struct CrystalIcon {
     rgba: Vec<u8>,
     width: u32,
     height: u32,
@@ -119,9 +119,9 @@ pub async fn set_jot_shortcuts(app: tauri::AppHandle, shortcuts: Vec<String>, ap
         .collect())
 }
 
-/// Show this face in the menu bar, or take the icon away.
+/// Show this icon in the menu bar, or take the icon away.
 #[tauri::command]
-pub async fn set_menu_bar_icon(app: tauri::AppHandle, face: Option<Face>, api: String) -> Result<(), String> {
+pub async fn set_menu_bar_icon(app: tauri::AppHandle, face: Option<CrystalIcon>, api: String) -> Result<(), String> {
     if face.is_some() {
         ensure_panel(&app, &api)?;
     }
@@ -135,13 +135,13 @@ pub async fn set_menu_bar_icon(app: tauri::AppHandle, face: Option<Face>, api: S
     rx.recv().map_err(|e| e.to_string())?
 }
 
-fn apply_icon(app: &tauri::AppHandle, face: Option<Face>) -> Result<(), String> {
+fn apply_icon(app: &tauri::AppHandle, face: Option<CrystalIcon>) -> Result<(), String> {
     let Some(face) = face else {
         app.remove_tray_by_id(TRAY);
         return Ok(());
     };
     if face.rgba.len() != face.width as usize * face.height as usize * 4 {
-        return Err("the face's pixels do not match its size".to_string());
+        return Err("the crystal's pixels do not match its size".to_string());
     }
     let image = tauri::image::Image::new_owned(face.rgba, face.width, face.height);
     if let Some(tray) = app.tray_by_id(TRAY) {

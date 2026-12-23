@@ -18,7 +18,7 @@ export type WordmarkProps = {
  * corner of the top strip. `.asc-wordmark` stays a bare global string (global.css: transparent
  * text, the positioned host) and <Sheen> paints the gradient through a glyph mask on the
  * compositor — this component is the one place that writes the class for the word `bismuth`, so
- * call sites compose <Wordmark> instead of the class. `DaemonFace` does the same for its face.
+ * call sites compose <Wordmark> instead of the class.
  *
  * The caret sits BESIDE the word inside a flex wrapper, never inside the `.asc-wordmark` span:
  * that span's text is transparent under the gradient layer, and a child glyph inside it would

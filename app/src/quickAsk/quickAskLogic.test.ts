@@ -5,7 +5,7 @@ import {
     CORNER_MAX_WIDTH,
     enterKeyframes,
     exitKeyframes,
-    faceMood,
+    crystalMood,
     growKeyframes,
     tokenMs,
     windowPlacement,
@@ -71,7 +71,7 @@ describe('isClick', () => {
     })
 })
 
-describe('faceMood', () => {
+describe('crystalMood', () => {
     const on = {
         daemonEnabled: true,
         streaming: false,
@@ -80,7 +80,7 @@ describe('faceMood', () => {
     }
     test('asleep whenever the daemon is off', () => {
         expect(
-            faceMood({
+            crystalMood({
                 ...on,
                 daemonEnabled: false,
                 streaming: true,
@@ -89,14 +89,14 @@ describe('faceMood', () => {
         ).toBe('asleep')
     })
     test('thinking until reply text, then talking', () => {
-        expect(faceMood({ ...on, streaming: true })).toBe('thinking')
-        expect(faceMood({ ...on, streaming: true, hasReplyText: true })).toBe(
+        expect(crystalMood({ ...on, streaming: true })).toBe('thinking')
+        expect(crystalMood({ ...on, streaming: true, hasReplyText: true })).toBe(
             'talking',
         )
     })
     test('listening while typing, idle otherwise', () => {
-        expect(faceMood({ ...on, typing: true })).toBe('listening')
-        expect(faceMood(on)).toBe('idle')
+        expect(crystalMood({ ...on, typing: true })).toBe('listening')
+        expect(crystalMood(on)).toBe('idle')
     })
 })
 

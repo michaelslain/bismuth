@@ -70,7 +70,7 @@ export type StubChatSessionInit = Partial<{
 }>
 
 export type StubChatSession = ChatSession & {
-    /** Drive the subagent faces from a play(). */
+    /** Drive the subagent crystals from a play(). */
     setSubagents: (list: ChatSubagent[]) => void
     /** Feed one backend `subagent` frame through the real session's fold. */
     subagentFrame: (frame: ChatSubagent) => void
@@ -259,7 +259,7 @@ export function makeStubChatSession(
             init.slashCommandUses?.[name] ?? 0,
         historyEntries,
         persona,
-        // Like the real session, a send leaves the subagent faces alone.
+        // Like the real session, a send leaves the subagent crystals alone.
         send: () => log('send')(),
         sendText: text => log('sendText')(text),
         stop: () => log('stop')(),

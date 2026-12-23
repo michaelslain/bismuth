@@ -776,7 +776,7 @@ export const SETTINGS_SCHEMA: Schema = {
         menuBarIcon: {
             type: 'boolean',
             default: true,
-            doc: "Show the daemon's face in the menu bar (macOS) or the system tray (Windows, Linux). Clicking it opens a small panel to jot a thought and reach the daemon's pages. On macOS, closing the window then keeps Bismuth running behind the icon; Cmd+Q quits. Off removes the icon, and closing the last window quits.",
+            doc: "Show the daemon's crystal in the menu bar (macOS) or the system tray (Windows, Linux). Clicking it opens a small panel to jot a thought and reach the daemon's pages. On macOS, closing the window then keeps Bismuth running behind the icon; Cmd+Q quits. Off removes the icon, and closing the last window quits.",
         },
     }),
     jot: object({

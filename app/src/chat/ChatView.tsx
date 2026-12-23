@@ -49,7 +49,7 @@ export type ChatViewProps = {
 export function ChatView(props: ChatViewProps): JSX.Element {
     let host: HTMLDivElement | undefined
     const session = () => chatSession(props.chatId)
-    // The bot's face on the transcript's lowest assistant row animates by this chat's liveness.
+    // The bot's crystal on the transcript's lowest assistant row animates by this chat's liveness.
     const avatarMood = () =>
         chatAvatarMood({
             busy: chatBusy(props.chatId),

@@ -1,5 +1,5 @@
 // app/src/quickAsk/QuickAsk.tsx — the only importer of QuickAsk.module.css; QuickAskHost.tsx is the only importer of this component.
-// The Cmd+K popover: the chat itself, floating beside the caret. A header row (the daemon face + its
+// The Cmd+K popover: the chat itself, floating beside the caret. A header row (the daemon crystal + its
 // name, then `[ apply ]` once a reply exists in a note, `[ open in chat ] [ esc ]`) over the shared
 // chat/ChatSessionBody in its `column` layout — the same transcript (tool rows, thinking, permission and question cards), the
 // same composer (attachments, mentions, slash commands, paste) and the same ChatControls row
@@ -26,7 +26,7 @@ import { Portal } from 'solid-js/web'
 import type { ChatSession } from '../chat/chatSession'
 import ChatSessionBody from '../chat/ChatSessionBody'
 import { createChatDropTarget } from '../chat/createChatDropTarget'
-import DaemonFace from '../daemon/DaemonFace'
+import DaemonCrystal from '../daemon/DaemonCrystal'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import DropCue from '../ui/DropCue'
@@ -36,7 +36,7 @@ import TextButton from '../ui/TextButton'
 import { isDismissKey } from '../ui/widgetKeys'
 import type { QuickAskAnchor } from './quickAskState'
 import {
-    faceMood,
+    crystalMood,
     isClick,
     popoverPlacement,
     popoverWidth,
@@ -357,7 +357,7 @@ const QuickAsk: Component<QuickAskProps> = props => {
         props.anchor.notePath !== null &&
         !!props.session?.transcript.some(i => i.role === 'assistant')
     const mood = () =>
-        faceMood({
+        crystalMood({
             daemonEnabled: props.daemonEnabled,
             streaming: busy(),
             hasReplyText: lastReplyText().trim() !== '',
@@ -397,7 +397,7 @@ const QuickAsk: Component<QuickAskProps> = props => {
                     <DropCue active={drop.dragActive() || !!props.dragOver} />
                     <div class={styles.row}>
                         <div class={styles.who}>
-                            <DaemonFace
+                            <DaemonCrystal
                                 mood={mood()}
                                 size="avatar"
                                 label={props.name}

@@ -1,7 +1,7 @@
 /* ChatAgentPeek.module.css — ChatAgentPeek.tsx is the ONLY importer.
-   The faces' row is the composer box's width and left inset (ChatComposerBar's `.box`: capped to
+   The crystals' row is the composer box's width and left inset (ChatComposerBar's `.box`: capped to
    --chat-column, centred, text starting --sp-5 in), and it ends on the box's top border, so each
-   face's lower edge is cut by that line: the face sits behind the box with its hands on it. */
+   crystal's bottom line lies on it: the crystal stands on the box. */
 .peek {
     position: relative;
     z-index: 2;
@@ -12,7 +12,7 @@
     width: 100%;
     max-width: var(--chat-column);
     margin: var(--sp-3) auto 0;
-    /* Down by the box's 1px border, so the row (and each face's cut) ends ON the border line
+    /* Down by the box's 1px border, so the row ends ON the border line
        rather than just above it. An offset, not a margin: the row still takes its full height. */
     top: 1px;
     padding-inline: var(--sp-5);
@@ -21,31 +21,12 @@
     line-height: 1;
 }
 
+/* The bubble is the hover and focus mark, so the slot draws no outline. */
 .slot {
     position: relative;
     flex: none;
     outline: none;
     cursor: default;
-}
-
-/* The face is hidden from its baseline down: the cut is only at the bottom (the top and sides stay
-   open, so the bracket tops, which reach above the em box, are never clipped), and the negative
-   margin lowers the face by the hidden part so the cut lands on the box's edge. */
-.window {
-    --peek-cut: 0.22em;
-    margin-bottom: calc(-1 * var(--peek-cut));
-    clip-path: inset(-0.5em -0.5em var(--peek-cut) -0.5em);
-}
-
-/* Hovered or focused, the head pops up: the face rises inside its window while the cut stays on
-   the box's edge, so more of it comes up over the edge. That pop and the bubble are the focus
-   mark, so the slot draws no outline (a box would be cut at the edge). --dur carries the app's
-   motion scale. */
-.face {
-    transition: transform var(--dur) var(--ease);
-}
-.slot[data-open] .face {
-    transform: translateY(-0.3em);
 }
 
 /* ---- the bubble: typed on the character grid, opaque over the transcript ----
@@ -54,7 +35,7 @@
    edge (AsciiCellEdges centres each glyph on it), so one padding measures the same clear space from
    the dashes on top as from the `|`s at the sides: the top is not padded by the glyph tile's empty
    upper half on top of it. The left offset subtracts the padding, so the panel sits where it would
-   unpadded; the bottom stays unpadded and --sp-2 above the slot, clear of the popped-up face. */
+   unpadded; the bottom stays unpadded and --sp-2 above the slot. */
 .bubble {
     --bubble-pad: calc(var(--ascii-corner-w, 1ch) / 2 + var(--sp-2));
     position: absolute;

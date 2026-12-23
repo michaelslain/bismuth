@@ -185,11 +185,10 @@ const messages = (p: Page) =>
         return all.map(e => {
             const c = e.cloneNode(true)
             c.querySelectorAll('[class*="chat-turn-footer"]').forEach(x => x.remove())
-            // no role hook in the DOM: the speaker label leads the text ("you", then the agent's name) and
-            // the agent's animated face glyph (".:[0o]:.", eyes change per frame) is chrome, not message
+            // no role hook in the DOM: the speaker label leads the text ("you", then the agent's name)
             const raw = (c.textContent || '').replace(/\\s+/g, ' ').trim()
             const user = /^you/.test(raw)
-            const text = user ? raw.replace(/^you\\s*/, '') : raw.replace(/(\\.:\\[..\\]:\\.)+/g, '').replace(/^(cline|claude)\\s*/i, '')
+            const text = user ? raw.replace(/^you\\s*/, '') : raw.replace(/^(cline|claude)\\s*/i, '')
             return { role: user ? 'user' : 'assistant', text: text.trim() }
         })
     })()`)

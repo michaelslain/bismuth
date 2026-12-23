@@ -6,7 +6,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
 import ChatTurnLabel from './ChatTurnLabel'
 import Text from '../ui/Text'
-import DaemonFace from '../daemon/DaemonFace'
+import DaemonCrystal from '../daemon/DaemonCrystal'
 
 const meta = {
     title: 'Chat/ChatTurnLabel',
@@ -51,23 +51,23 @@ export const WithTrailing: Story = {
     },
 }
 
-/** The transcript's lowest assistant row: the bot's face leads, the name sits to its right on the
- *  same line — face-then-name, so the face never stands in for who you are talking to. */
+/** The transcript's lowest assistant row: the bot's crystal leads, the name sits to its right on the
+ *  same line — crystal-then-name, so the crystal never stands in for who you are talking to. */
 export const WithAvatar: Story = {
     args: {
         label: 'Sage',
-        avatar: <DaemonFace mood="idle" size="avatar" label="sage" />,
+        avatar: <DaemonCrystal mood="idle" size="avatar" label="sage" />,
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         const name = canvas.getByText('sage')
-        const face = canvasElement.querySelector<HTMLElement>(
-            '[data-testid="daemon-face"]',
+        const crystal = canvasElement.querySelector<HTMLElement>(
+            '[data-testid="daemon-crystal"]',
         )
-        await expect(face).not.toBeNull()
-        const f = face!.getBoundingClientRect()
+        await expect(crystal).not.toBeNull()
+        const f = crystal!.getBoundingClientRect()
         const n = name.getBoundingClientRect()
-        // Name to the RIGHT of the face, on the same line (vertical centres within a few px).
+        // Name to the RIGHT of the crystal, on the same line (vertical centres within a few px).
         await expect(n.left).toBeGreaterThan(f.right)
         await expect(
             Math.abs(n.top + n.height / 2 - (f.top + f.height / 2)),

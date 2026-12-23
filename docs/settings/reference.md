@@ -350,7 +350,7 @@ The `app` section holds what the Bismuth app itself does on this machine.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `openAtLogin` | boolean | `false` | Open the Bismuth window when you log in to your Mac. Off means logging in starts only the background daemon. |
-| `menuBarIcon` | boolean | `true` | Show the daemon's face in the Mac menu bar, or in the system tray on Windows and Linux. See [Quick jot and the menu bar icon](../overview/quick-jot.md). |
+| `menuBarIcon` | boolean | `true` | Show the daemon's crystal in the Mac menu bar, or in the system tray on Windows and Linux. See [Quick jot and the menu bar icon](../overview/quick-jot.md). |
 
 The app applies `openAtLogin` when it starts and whenever `.settings` changes, by adding or removing Bismuth as a login item.
 A login item belongs to the machine, not the vault, so with several vaults the one whose setting changed last decides.

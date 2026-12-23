@@ -113,7 +113,7 @@ Off is the default. Each page opens itself once, in one window, so restarting th
 
 ## Approve, dismiss or retry
 
-Open a page from the inbox. It reads like an email in one scrolling column: the title as the subject with the time beside it (hover the time for the job that sent it), then the body, then each reply and question under the mark of who wrote it (the daemon's face, `>` for you, as in [comments](../editor/comments.md)) and when. Under the last message come the page's buttons and a reply box. The draft is read-only like every message; to change it, say so in a reply. Then press a button, or let the daemon press the one your reply means.
+Open a page from the inbox. It reads like an email in one scrolling column: the title as the subject with the time beside it (hover the time for the job that sent it), then the body, then each reply and question under the mark of who wrote it (the daemon's crystal, `>` for you, as in [comments](../editor/comments.md)) and when. Under the last message come the page's buttons and a reply box. The draft is read-only like every message; to change it, say so in a reply. Then press a button, or let the daemon press the one your reply means.
 
 1. A dismiss button marks the page `dismissed`. Nothing else happens.
 2. An approve button marks it `working`, and the daemon runs the action within 5 seconds in a fresh session with the model and timeout from the action. The prompt is the action's `prompt`, a blank line, `---`, then the page body.

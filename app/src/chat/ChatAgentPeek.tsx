@@ -1,14 +1,13 @@
 // app/src/chat/ChatAgentPeek.tsx — ChatAgentPeek.module.css is the ONLY importer.
-// The subagents running now, as little busy daemon faces peeking over the top edge of
-// the chat composer: each face is hidden from its baseline down, behind the box, with its side dots
-// (the face's "hands") resting on the box's edge. Hovering or focusing a face pops its head up and
-// opens a typed, mechanical bubble: a `> type :: status` line and the task, in a panel framed with
-// the typed edges a table uses, with a `V` tail pointing at the face. The session's list holds
-// only running agents (chatSubagents.ts), so a face leaves when its agent ends. Renders nothing for
+// The subagents running now, as small working crystals standing on the top edge of the chat
+// composer. Hovering or focusing one opens a typed, mechanical
+// bubble over it: a `> type :: status` line and the task, in a panel framed with
+// the typed edges a table uses, with a `V` tail pointing at the crystal. The session's list holds
+// only running agents (chatSubagents.ts), so a crystal leaves when its agent ends. Renders nothing for
 // an empty list.
 import { createSignal, For, Show, type Component } from 'solid-js'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
-import DaemonFace from '../daemon/DaemonFace'
+import DaemonCrystal from '../daemon/DaemonCrystal'
 import Text from '../ui/Text'
 import Caret from '../ui/Caret'
 import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
@@ -67,7 +66,6 @@ const ChatAgentPeek: Component<ChatAgentPeekProps> = props => {
                             role="listitem"
                             tabIndex={-1}
                             aria-label={`${agent.agentType} ${agent.description} ${agent.status}`}
-                            data-open={open() === agent.id ? '' : undefined}
                             onPointerEnter={() => setOpen(agent.id)}
                             onPointerLeave={() => setOpen(null)}
                             onFocus={() => setOpen(agent.id)}
@@ -76,14 +74,7 @@ const ChatAgentPeek: Component<ChatAgentPeekProps> = props => {
                             <Show when={open() === agent.id}>
                                 <Bubble agent={agent} />
                             </Show>
-                            <div class={styles.window}>
-                                <DaemonFace
-                                    mood="busy"
-                                    size="peek"
-                                    label={agent.agentType}
-                                    class={styles.face}
-                                />
-                            </div>
+                            <DaemonCrystal mood="busy" size="peek" label={agent.agentType} />
                         </div>
                     )}
                 </For>

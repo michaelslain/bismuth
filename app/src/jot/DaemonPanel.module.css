@@ -1,6 +1,6 @@
 /* app/src/jot/DaemonPanel.module.css: DaemonPanel.tsx's own stylesheet. The panel is a menu box
    (Popover tone="menu") whose row runs edge to edge. One space, --jot-space, stands between every
-   block, between the blocks and the box, and in from the sides, so the face, the `>`, the divider
+   block, between the blocks and the box, and in from the sides, so the crystal, the `>`, the divider
    and the row label start on one edge. The space is measured from the letters, not from the line
    boxes: the field and the row give back the room their line adds above the capitals and below
    the baseline, as a menu row's own gap is (global.css --popover-gap). */
@@ -20,12 +20,7 @@
     padding-block: var(--jot-space);
 }
 
-/* The face's leading dot sits centred in its cell, so the inset gives back what the cell adds. */
-.head {
-    padding-inline: var(--jot-space);
-    padding-inline-start: calc(var(--jot-space) - var(--sp-1));
-}
-
+.head,
 .jot,
 .rule,
 .row {

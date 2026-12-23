@@ -1,9 +1,9 @@
 // app/src/jot/DaemonPanel.tsx
 // What the daemon icon in the menu bar opens, and what the system-wide jot shortcut opens: the
-// daemon's face, the field a thought is typed into, and the way to the daemon's pages.
+// daemon's crystal, the field a thought is typed into, and the way to the daemon's pages.
 import { type Component } from 'solid-js'
-import DaemonFace from '../daemon/DaemonFace'
-import type { DaemonMood } from '../daemon/daemonFaceModel'
+import DaemonCrystal from '../daemon/DaemonCrystal'
+import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import DashRule from '../ui/DashRule'
 import Popover from '../ui/Popover'
 import TabScope from '../ui/TabScope'
@@ -13,7 +13,7 @@ import styles from './DaemonPanel.module.css'
 
 export type DaemonPanelProps = {
     mood: DaemonMood
-    /** True until the first snapshot lands, so the face does not act out a guessed mood. */
+    /** True until the first snapshot lands, so the crystal does not act out a guessed mood. */
     loading?: boolean
     /** Inbox pages waiting for an answer. */
     toReview: number
@@ -36,7 +36,7 @@ const DaemonPanel: Component<DaemonPanelProps> = props => {
         <Popover ref={el => props.ref?.(el)} tone="menu" class={`${styles.panel} ${props.class ?? ''}`}>
             <div class={styles.stack}>
                 <div class={styles.head}>
-                    <DaemonFace size="compact" mood={props.mood} loading={props.loading} />
+                    <DaemonCrystal size="compact" mood={props.mood} loading={props.loading} />
                 </div>
                 <TabScope>
                     <JotField

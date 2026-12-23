@@ -8,7 +8,7 @@ import { isMacPlatform, isTauri } from '../platform'
 import { settings, settingsHydrated } from '../settings'
 import { settingsToCssVars } from '../settingsCssVars'
 import { pushToast } from '../ui/toastStore'
-import { drawFaceIcon } from './faceIcon'
+import { drawCrystalIcon } from './crystalIcon'
 import { NEW_CHAT, isMainWindow, onOpenPageRequest, onTakeOver, setJotShortcuts, setMenuBarIcon } from './shell'
 
 export function useMenuBar(deps: { openPage: (page: string) => void; newChat: () => void }): void {
@@ -40,27 +40,21 @@ export function useMenuBar(deps: { openPage: (page: string) => void; newChat: ()
     })
 
     const mood = createMemo(ambientMood)
-    // From the settings rather than the page's styles, so a theme or font change redraws the icon,
-    // and through memos, so the many other settings the map reads (a sidebar being dragged) do not.
-    const font = createMemo(() => settingsToCssVars(settings)['--ui-font-stack'] || 'monospace')
+    // From the settings rather than the page's styles, so a theme change redraws the icon, and
+    // through a memo, so the many other settings the map reads (a sidebar being dragged) do not.
     const accent = createMemo(() => settingsToCssVars(settings)['--accent'])
-    let latest = 0
     createEffect(() => {
         if (!ready()) return
-        const turn = ++latest
         if (!settings.app.menuBarIcon) {
             void setMenuBarIcon(null)
             return
         }
-        void drawFaceIcon(mood(), {
-            font: font(),
+        const image = drawCrystalIcon(mood(), {
             // macOS recolours the icon for its menu bar. Elsewhere the accent has to read on a light
             // and a dark taskbar alike.
             color: isMacPlatform() ? '#000' : accent(),
             square: !isMacPlatform(),
-        }).then(face => {
-            // A slow font load must not put an older face over a newer one.
-            if (face && turn === latest) void setMenuBarIcon(face)
         })
+        if (image) void setMenuBarIcon(image)
     })
 }
