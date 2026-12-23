@@ -1,7 +1,7 @@
 // app/src/ui/ascii/parseCombo.ts
 // Turns a stored keybinding combo ("Mod+Shift+D", or a comma-separated sequence
 // "Mod+`, Mod+J") into display keys: string[][] — one inner array of key labels
-// per comma-separated alternative, plus the rule Kbd types a chord by (spaceBetween).
+// per comma-separated alternative, the rule Kbd types a chord by (spaceBetween), and a chord as text.
 // Every modifier/key is a lowercase word or one of the design's sanctioned keyboard glyphs
 // (⌘ ⌥ ↵ ↑ ↓ — no ⇧/⌫/⇥/←/→); ⌘/⌥ vs ctrl/alt follows isMacPlatform().
 
@@ -72,6 +72,19 @@ const GLYPHS = new Set(['⌘', '⌥', '↵', '↑', '↓'])
  *  they fall back to a system face that draws them small and raised (see Kbd.module.css). */
 export function isGlyph(key: string): boolean {
     return GLYPHS.has(key)
+}
+
+/** A combo's first alternative as plain text, typed the way Kbd types it ("↵", "⌘ shift D"), for a
+ *  title or a hint that is a string. '' when the setting is empty. */
+export function comboText(combo: string | undefined | null, mac?: boolean): string {
+    const keys = parseCombo(combo, mac)[0] ?? []
+    return keys.map((k, i) => (i > 0 && spaceBetween(keys[i - 1], k) ? ` ${k}` : k)).join('')
+}
+
+/** `name` with its key after it ("Next match (↵)"), or alone when nothing is bound. */
+export function keyedLabel(name: string, combo: string | undefined | null, mac?: boolean): string {
+    const key = comboText(combo, mac)
+    return key ? `${name} (${key})` : name
 }
 
 /** Whether two adjacent keys of one chord are typed with a space between them. Single

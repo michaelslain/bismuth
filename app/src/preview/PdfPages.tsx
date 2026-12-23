@@ -645,14 +645,16 @@ function PdfPages(props: PdfPagesProps) {
         opts?: { exact?: boolean; xFraction?: number; glide?: boolean },
     ) => {
         if (!scrollRef) return
-        const top = opts?.exact
-            ? scrollTopForPosition(layout().boxes, index, yFraction ?? 0, pad())
-            : scrollTopForPage(layout().boxes, index, yFraction, pad())
+        const topNow = () =>
+            opts?.exact
+                ? scrollTopForPosition(layout().boxes, index, yFraction ?? 0, pad())
+                : scrollTopForPage(layout().boxes, index, yFraction, pad())
         // Going to a page the reader picked glides there (smoothScroll.ts); the scroll events
-        // along the way keep the visible range and the page readout following it.
+        // along the way keep the visible range and the page readout following it. The target is read
+        // every frame: a side panel opening or closing mid-glide resizes every page.
         if (opts?.glide) {
             const el = scrollRef
-            glideTo(el, { top }, {
+            glideTo(el, () => (scrollRef === el ? { top: untrack(topNow) } : null), {
                 onDone: () => {
                     if (scrollRef !== el) return
                     setScrollTop(el.scrollTop)
@@ -663,7 +665,7 @@ function PdfPages(props: PdfPagesProps) {
             return
         }
         stopGlide(scrollRef)
-        scrollRef.scrollTop = top
+        scrollRef.scrollTop = topNow()
         // Mirror the (browser-clamped) offset now rather than waiting for the async scroll event,
         // so the visible range and current page follow the jump immediately.
         setScrollTop(scrollRef.scrollTop)

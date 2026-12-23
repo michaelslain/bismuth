@@ -52,7 +52,7 @@ export function normalizeFolder(folder: string): string {
 
 /** Schema names from a `schema:` value or a `folderSchemas` value: a string (comma-separated
  *  allowed) or a list. Anything else yields []. */
-function schemaNames(raw: unknown): string[] {
+export function schemaNames(raw: unknown): string[] {
     if (typeof raw === 'string' || Array.isArray(raw))
         return parseList(raw)
             .map(s => s.trim())

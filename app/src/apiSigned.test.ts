@@ -1,11 +1,18 @@
-import { expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { createHmac } from 'node:crypto'
 import { signaturePayload } from '../../core/src/urlSignature'
+import { api, eventsUrl, httpTransport, setTransport, socketUrl } from './api'
 
-// The token is read once when api.ts loads, so it is set before the import.
-process.env.VITE_OWNER_TOKEN = 'window-token'
-const { api, eventsUrl, httpTransport, setTransport, socketUrl } = await import('./api')
-setTransport(httpTransport('http://localhost:6799'))
+// Another test file in the same run may have loaded api.ts first; the token is read at each use.
+const before = process.env.VITE_OWNER_TOKEN
+beforeAll(() => {
+    process.env.VITE_OWNER_TOKEN = 'window-token'
+    setTransport(httpTransport('http://localhost:6799'))
+})
+afterAll(() => {
+    if (before === undefined) delete process.env.VITE_OWNER_TOKEN
+    else process.env.VITE_OWNER_TOKEN = before
+})
 
 const verify = (signed: string) => {
     const url = new URL(signed)

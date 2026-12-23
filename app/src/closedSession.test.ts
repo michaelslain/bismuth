@@ -5,7 +5,10 @@ import {
     popClosedSession,
     closedWindowLayouts,
     adoptClosedWindows,
+    renameInStoredLayouts,
+    deleteFromStoredLayouts,
 } from './closedSession'
+import { makeTab, serializeTabs, splitLeaf, type Tab } from './panes'
 
 /** Minimal in-memory Storage stub (Bun test env has no localStorage). */
 function installMemoryStorage(): Map<string, string> {
@@ -114,4 +117,42 @@ test('adoptClosedWindows: moves closed windows onto the stack and clears their k
     expect(popClosedSession()).toBe(layout(20))
     expect(popClosedSession()).toBe(layout(10))
     expect(popClosedSession()).toBeNull()
+})
+
+const saved = (tabs: Tab[], vault?: string) => serializeTabs(tabs, tabs[0]?.id ?? null, 7, vault)
+const contents = (blob: string) => JSON.stringify(JSON.parse(blob).tabs)
+
+test('a rename reaches closed windows and the reopen stack of the same vault only', () => {
+    const tab = { ...makeTab('Trips/rome.md'), name: 'mine', pinned: true }
+    store.set('bismuth-tabs-v1', saved([tab], '/v'))
+    store.set('bismuth-tabs-v1:own', saved([tab], '/v'))
+    store.set('bismuth-tabs-v1:shut', saved([tab], '/v'))
+    store.set('bismuth-tabs-v1:other', saved([tab], '/w'))
+    store.set('bismuth-tabs-v1:old', saved([tab]))
+    pushClosedSession(saved([tab], '/v'))
+    pushClosedSession('{broken')
+    renameInStoredLayouts('/v', 'own', 'Trips', 'Travel')
+    const after = saved([{ ...tab, root: { ...tab.root, content: 'Travel/rome.md' } as Tab['root'] }], '/v')
+    expect(store.get('bismuth-tabs-v1:shut')).toBe(after)
+    expect(store.get('bismuth-tabs-v1')).toBe(after)
+    // this window's own layout is its tabs signal's to write
+    expect(store.get('bismuth-tabs-v1:own')).toBe(saved([tab], '/v'))
+    expect(store.get('bismuth-tabs-v1:other')).toBe(saved([tab], '/w'))
+    expect(store.get('bismuth-tabs-v1:old')).toBe(saved([tab]))
+    expect(popClosedSession()).toBe('{broken')
+    expect(popClosedSession()).toBe(after)
+})
+
+test('a delete drops the panes and tabs that showed the file, keeping the rest', () => {
+    const gone = makeTab('a.md')
+    const split = makeTab('a.md')
+    split.root = splitLeaf(split.root, split.focusId, 'row', 'b.md').root
+    store.set('bismuth-tabs-v1:shut', saved([gone, split], '/v'))
+    deleteFromStoredLayouts('/v', 'own', 'a.md')
+    const out = JSON.parse(store.get('bismuth-tabs-v1:shut')!)
+    expect(out.tabs).toHaveLength(1)
+    expect(out.tabs[0].root.content).toBe('b.md')
+    expect(out.tabs[0].focusId).toBe(out.tabs[0].root.id)
+    expect(out.savedAt).toBe(7)
+    expect(contents(store.get('bismuth-tabs-v1:shut')!)).not.toContain('a.md')
 })

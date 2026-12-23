@@ -60,3 +60,10 @@ test('history replays a command turn as the command, not its markup', () => {
     )
     expect(frames).toEqual([{ type: 'user-message', text: '/slido' }])
 })
+
+test('history names a user message by the id it was sent under', () => {
+    const msg = { type: 'user', uuid: 'm1', message: { role: 'user', content: 'go on' } } as never
+    expect(translateSdkMessage(msg, { live: false })).toEqual([
+        { type: 'user-message', text: 'go on', id: 'm1' },
+    ])
+})

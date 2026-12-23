@@ -266,15 +266,18 @@ export function seedLog(s: SessionSink, frames: ChatFrame[]): void {
     s.log = log
 }
 
-/** Log the user's own message (the client already shows it live), images as data URLs. */
+/** Log the user's own message (the client already shows it live), images as data URLs, under the id
+ *  the client sent it with. */
 export function recordUserMessage(
     s: SessionSink,
     text: string,
     images?: ChatImage[],
+    id?: string,
 ): void {
     recordFrame(s, {
         type: 'user-message',
         text,
+        ...(id ? { id } : {}),
         ...(images?.length
             ? { images: images.map(im => `data:${im.media_type};base64,${im.data}`) }
             : {}),

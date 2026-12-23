@@ -154,9 +154,9 @@ test('a plain rebind still flushes everything buffered', () => {
 
 test('recordUserMessage logs the text and images as data urls, sending nothing', () => {
     const s = make()
-    recordUserMessage(s, 'look', [{ media_type: 'image/png', data: 'QQ==' }] as never)
+    recordUserMessage(s, 'look', [{ media_type: 'image/png', data: 'QQ==' }] as never, 'm1')
     expect(s.log).toEqual([
-        { type: 'user-message', text: 'look', images: ['data:image/png;base64,QQ=='] },
+        { type: 'user-message', text: 'look', id: 'm1', images: ['data:image/png;base64,QQ=='] },
     ])
     expect(s.sent).toEqual([])
 })

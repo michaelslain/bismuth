@@ -73,6 +73,9 @@ describe('findCountLabel', () => {
 
     test('no literal match offers asking only when the editor can ask', () => {
         expect(findCountLabel(null, lit('a', 0), true)).toEqual({ text: 'no results', danger: true, hint: '↵ ask' })
+        // the hint names the key bound to confirm, and there is none when no key asks
+        expect(findCountLabel(null, lit('a', 0), true, false, 'Tab, Enter').hint).toBe('tab ask')
+        expect(findCountLabel(null, lit('a', 0), true, false, '')).toEqual({ text: 'no results', danger: true })
         expect(findCountLabel(null, lit('a', 0), false)).toEqual({ text: 'No results', danger: true })
         expect(findCountLabel(null, lit('a', 0), true, true)).toEqual({ text: 'no results', danger: true })
     })

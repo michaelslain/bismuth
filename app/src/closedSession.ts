@@ -8,9 +8,13 @@
 // this stack, oldest first (adoptClosedWindows), then pops the newest one worth reopening.
 // localStorage is shared across every window of the origin and survives a relaunch.
 //
-// Values are serializeTabs() blobs (panes.ts); this module only reads their `savedAt` stamp.
+// Values are serializeTabs() blobs (panes.ts). A rename or delete in one window also reaches the
+// layouts stored here for the same vault (renameInStoredLayouts, deleteFromStoredLayouts), so a
+// window reopened later shows the file under its new name and no pane for a deleted one.
 
-import { readArray, writeCache } from './viewCache'
+import { pruneMissing, resolveFocus, type Persisted, type Tab } from './panes'
+import { remapTree, showsPath } from './tabPaths'
+import { readArray, writeCache, writeRaw } from './viewCache'
 import {
     MAIN_WINDOW_ID,
     closedTabsStorageKey,
@@ -123,4 +127,56 @@ export function adoptClosedWindows(
         }
     }
     return adopted
+}
+
+type EditTab = (tab: Tab) => Tab | null
+
+/** `blob` with `edit` run over its tabs (null drops one). The blob itself when nothing changed, when
+ *  it belongs to another vault or says no vault, or when it cannot be read. */
+function editLayout(blob: string, vault: string, edit: EditTab): string {
+    try {
+        const layout = JSON.parse(blob) as Persisted
+        if (layout.vault !== vault) return blob
+        const tabs = layout.tabs.flatMap(t => edit(t) ?? [])
+        const same = tabs.length === layout.tabs.length && tabs.every((t, i) => t === layout.tabs[i])
+        return same ? blob : JSON.stringify({ ...layout, tabs })
+    } catch {
+        return blob
+    }
+}
+
+/** Run `edit` over every stored layout of `vault` but this window's own, which its tabs signal owns.
+ *  A layout of another window still open is rewritten by that window's next change. */
+function editStoredLayouts(vault: string, ownWindowId: string, edit: EditTab): void {
+    if (!vault) return
+    const stack = read()
+    const next = stack.map(b => editLayout(b, vault, edit))
+    if (next.some((b, i) => b !== stack[i])) write(next)
+    for (const [key, blob] of storedEntries()) {
+        if (windowIdFromTabsKey(key) === ownWindowId) continue
+        const edited = editLayout(blob, vault, edit)
+        if (edited !== blob) writeRaw(key, edited)
+    }
+}
+
+/** A file or folder of `vault` was renamed or moved: stored layouts show it under its new path. */
+export function renameInStoredLayouts(
+    vault: string,
+    ownWindowId: string,
+    from: string,
+    to: string,
+): void {
+    editStoredLayouts(vault, ownWindowId, t => {
+        const root = remapTree(t.root, from, to)
+        return root === t.root ? t : { ...t, root }
+    })
+}
+
+/** A file or folder of `vault` was deleted: stored layouts lose the panes that showed it. */
+export function deleteFromStoredLayouts(vault: string, ownWindowId: string, path: string): void {
+    editStoredLayouts(vault, ownWindowId, t => {
+        const root = pruneMissing(t.root, c => !showsPath(c, path))
+        if (!root) return null
+        return root === t.root ? t : { ...t, root, focusId: resolveFocus(root, t.focusId) }
+    })
 }

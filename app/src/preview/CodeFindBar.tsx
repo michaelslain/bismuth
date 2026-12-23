@@ -11,7 +11,9 @@ import { Icon } from '../icons/Icon'
 import IconButton from '../ui/IconButton'
 import SearchBar from '../ui/SearchBar'
 import Text from '../ui/Text'
-import { isConfirmBackKey, isConfirmKey, isDismissKey } from '../ui/widgetKeys'
+import { confirmBackCombo, dismissCombo, isConfirmBackKey, isConfirmKey, isDismissKey } from '../ui/widgetKeys'
+import { comboText, keyedLabel } from '../ui/ascii/parseCombo'
+import { settings } from '../settings'
 import styles from './CodeFindBar.module.css'
 import CloseButton from '../ui/CloseButton'
 
@@ -119,7 +121,7 @@ const CodeFindBar: Component<CodeFindBarProps> = props => {
                                 as="span"
                                 inherit
                                 class={styles['preview-find-hint']}
-                                title="Press Enter to ask ai about this file"
+                                title={`Press ${comboText(settings.keybindings['ui-confirm'])} to ask ai about this file`}
                             >
                                 {props.hint}
                             </Text>
@@ -127,7 +129,7 @@ const CodeFindBar: Component<CodeFindBarProps> = props => {
                     </Text>
                     <IconButton
                         icon="ChevronUp"
-                        label="Previous match (Shift+Enter)"
+                        label={keyedLabel('Previous match', confirmBackCombo())}
                         disabled={(props.matchCount ?? 0) === 0}
                         onClick={() => {
                             props.onStep?.(-1)
@@ -136,7 +138,7 @@ const CodeFindBar: Component<CodeFindBarProps> = props => {
                     />
                     <IconButton
                         icon="ChevronDown"
-                        label="Next match (Enter)"
+                        label={keyedLabel('Next match', settings.keybindings['ui-confirm'])}
                         disabled={(props.matchCount ?? 0) === 0}
                         onClick={() => {
                             props.onStep?.(1)
@@ -152,7 +154,7 @@ const CodeFindBar: Component<CodeFindBarProps> = props => {
                             refocus()
                         }}
                     />
-                    <CloseButton label="Close (Esc)" onClick={props.onClose} />
+                    <CloseButton label={keyedLabel('Close', dismissCombo())} onClick={props.onClose} />
                 </SearchBar>
                 <Show when={props.answer}>
                     <Text

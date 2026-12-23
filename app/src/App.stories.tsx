@@ -13,7 +13,7 @@
 // independent of whatever a previous one left behind in this browser profile — a real risk here
 // since, unlike most stories, App persists state outside Solid/the fake transport entirely.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, fireEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { onCleanup } from 'solid-js'
 import App from './App'
 import { installFakeChatSocket } from './chat/_fakeChatSocket'
@@ -547,6 +547,48 @@ export const MirroredLayout: Story = {
             expect(f.left).toBeGreaterThanOrEqual(s.left - 1)
             expect(f.right).toBeLessThanOrEqual(s.right + 1)
         })
+    },
+}
+
+/** The sidebar without its `files` section: a new note, folder and base have no file tree to be made
+ *  in, so the app makes them at the vault root, opens the note and the base, and names the folder in
+ *  a toast. */
+export const NewItemsWithoutTheFileTree: Story = {
+    render: () => {
+        seedVault({ layout: { sidebar: ['toolbar', 'graph'] } })
+        return (
+            <Frame>
+                <App />
+            </Frame>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            expect(canvasElement.querySelector('[data-sidebar-toolbar]')).not.toBeNull()
+        })
+        expect(canvasElement.querySelector('[data-ft-path]')).toBeNull()
+        const create = async (item: RegExp) => {
+            await userEvent.click(within(canvasElement).getByRole('button', { name: /^create new/i }))
+            await userEvent.click(
+                await waitFor(() => {
+                    const row = [...document.querySelectorAll<HTMLElement>('[data-popover-row]')].find(r =>
+                        item.test(r.textContent?.trim() ?? ''),
+                    )
+                    expect(row).toBeDefined()
+                    return row!
+                }),
+            )
+        }
+        const pane = (path: string) =>
+            waitFor(() =>
+                expect(
+                    canvasElement.querySelector(`[data-pane-content="${path}"]`),
+                ).not.toBeNull(),
+            )
+        await create(/^new note$/i)
+        await pane('Untitled.md')
+        await create(/^new folder/i)
+        await screen.findByText('Created New Folder')
     },
 }
 

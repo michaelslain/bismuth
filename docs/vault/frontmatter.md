@@ -197,7 +197,7 @@ A daemon cron file (`.daemon/crons/<name>.md`) follows the [cron keys](../daemon
 
 The `schema:` key completes from the declared schema names, and a name that is not declared is an error with the nearest names as fixes.
 A `folderSchemas:` entry that names an undeclared schema binds nothing; the `.settings` editor marks it with a warning.
-Renaming or moving a folder does not rewrite its `folderSchemas:` key, so a moved folder stops following its schema until you update the path.
+A folder renamed or moved in the app, or with `bismuth move`, takes its `folderSchemas:` key along. One moved outside Bismuth, such as in Finder, follows its schema again once you update the path.
 
 ### Check notes against their schemas from the CLI
 

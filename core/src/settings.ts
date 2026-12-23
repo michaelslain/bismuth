@@ -234,8 +234,10 @@ export const SETTINGS_SEED = `# Only the settings you change live here; every ke
 # Ctrl-Space lists every key with its doc and default value.
 `
 
-/** On first launch, write the sparse seed file. No-op if present. */
+/** Give the vault a `.settings` file: an older layout's file moved into place (a seed beside it would
+ *  hide every setting in it), else the sparse seed. No-op if present. */
 export async function initializeSettings(vault: string): Promise<void> {
+    migrateSettingsLocation(vault)
     const full = join(vault, SETTINGS_FILE)
     if (await Bun.file(full).exists()) return
     await writeNote(vault, SETTINGS_FILE, SETTINGS_SEED)

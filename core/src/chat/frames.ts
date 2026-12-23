@@ -45,8 +45,9 @@ export type ChatFrame =
     /** A past USER turn, emitted ONLY when replaying history (live user messages come from the client,
      *  not the wire). The frontend renders it as a user bubble — same as a freshly-sent user item.
      *  `images` carries any persisted image attachments as data: URLs so an image(-only) turn
-     *  survives replay instead of vanishing. */
-    | { type: 'user-message'; text: string; images?: string[] }
+     *  survives replay instead of vanishing. `id` is the id the client sent the message under, where
+     *  the backend kept it: a client that reconnects knows its message by it. */
+    | { type: 'user-message'; text: string; images?: string[]; id?: string }
     /** A delta of assistant prose (markdown). Streamed live from `content_block_delta` text deltas.
      *  `start` marks the first delta of a new text block: the transcript opens a new text part for
      *  it rather than joining it onto the one before, so a block that ends in a code fence closes. */

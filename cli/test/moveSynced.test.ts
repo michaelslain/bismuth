@@ -1,5 +1,5 @@
 import { test as bunTest, expect, describe } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -123,4 +123,15 @@ describe('move / restore carry Google sync state', () => {
             expect(existsSync(join(vault, 'Cal.base.jsonl'))).toBe(true)
             expect(readManifest()).toEqual(m)
         }))
+})
+
+test("move carries a folder's visibility rule and icon", async () => {
+    const vault = makeVault({
+        'Private/a.md': 'x',
+        '.settings': 'folderVisibility:\n  Private: hidden\nfolderIcons:\n  Private: Lock\n',
+    })
+    expect((await cli(vault, 'move', 'Private', 'Diary')).code).toBe(0)
+    expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(
+        'folderVisibility:\n  Diary: hidden\nfolderIcons:\n  Diary: Lock\n',
+    )
 })

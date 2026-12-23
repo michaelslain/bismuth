@@ -212,6 +212,7 @@ export function translateSdkMessage(
                     type: 'user-message',
                     text,
                     ...(images.length ? { images } : {}),
+                    ...(typeof msg.uuid === 'string' ? { id: msg.uuid } : {}),
                 })
         }
         if (Array.isArray(content)) {

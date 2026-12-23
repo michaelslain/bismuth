@@ -30,6 +30,9 @@ import {
     searchPanelOpen,
 } from '@codemirror/search'
 import { findCountLabel } from './findCountLabel'
+import { settings } from '../settings'
+import { comboText, keyedLabel } from '../ui/ascii/parseCombo'
+import { confirmBackCombo, dismissCombo, isConfirmBackKey, isConfirmKey, isDismissKey } from '../ui/widgetKeys'
 
 export { findCountLabel }
 
@@ -175,13 +178,11 @@ const ICONS = {
     next: '<path d="m6 9 6 6 6-6"/>',
 }
 
-function iconButton(svgPath: string, label: string): HTMLButtonElement {
+function iconButton(svgPath: string): HTMLButtonElement {
     const b = document.createElement('button')
     b.type = 'button'
     b.tabIndex = -1
     b.className = 'bismuth-find-btn'
-    b.title = label
-    b.setAttribute('aria-label', label)
     b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svgPath}</svg>`
     return b
 }
@@ -223,8 +224,8 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
     const count = document.createElement('span')
     count.className = 'bismuth-find-count'
 
-    const prevBtn = iconButton(ICONS.prev, 'Previous match (Shift+Enter)')
-    const nextBtn = iconButton(ICONS.next, 'Next match (Enter)')
+    const prevBtn = iconButton(ICONS.prev)
+    const nextBtn = iconButton(ICONS.next)
 
     // A toggle: `aria-pressed` is both its state for assistive tech and the CSS hook that paints
     // the `[` `]` (global.css `.bismuth-find-case`), so the two can never disagree.
@@ -244,12 +245,23 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
     closeBtn.type = 'button'
     closeBtn.tabIndex = -1
     closeBtn.className = 'bismuth-find-close'
-    closeBtn.title = 'Close (Esc)'
-    closeBtn.setAttribute('aria-label', 'Close (Esc)')
     const closeLabel = document.createElement('span')
     closeLabel.className = 'bismuth-find-close-label'
     closeLabel.textContent = 'x'
     closeBtn.append(closeLabel)
+
+    /** Name each button with the key that does the same, as bound now. */
+    const nameButtons = () => {
+        const named: [HTMLButtonElement, string][] = [
+            [prevBtn, keyedLabel('Previous match', confirmBackCombo())],
+            [nextBtn, keyedLabel('Next match', settings.keybindings['ui-confirm'])],
+            [closeBtn, keyedLabel('Close', dismissCombo())],
+        ]
+        for (const [button, label] of named) {
+            button.title = label
+            button.setAttribute('aria-label', label)
+        }
+    }
 
     // The answer, under the bar and part of it: hidden until a question is asked.
     const answer = document.createElement('div')
@@ -267,7 +279,12 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
     let asked = ''
     let ticket = 0
 
+    // the keys can be bound anew while the bar is open: the names are read again as a button is reached
+    dom.addEventListener('pointerover', nameButtons)
+    dom.addEventListener('focusin', nameButtons)
+
     const updateCount = () => {
+        nameButtons()
         const q = getSearchQuery(view.state)
         const ai = aiPassages(view.state)
         const literal = q.search && !ai ? matchStats(view, q) : { total: 0, current: 0 }
@@ -276,6 +293,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
             { query: q.search, ...literal },
             !!onAskNow(),
             !!asked,
+            settings.keybindings['ui-confirm'],
         )
         count.textContent = label.text
         count.classList.toggle('bismuth-find-empty', label.danger)
@@ -283,7 +301,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
             // the key that asks, in the muted tone beside the red readout
             const hint = document.createElement('span')
             hint.className = 'bismuth-find-hint'
-            hint.title = 'Press Enter to ask ai about this note'
+            hint.title = `Press ${comboText(settings.keybindings['ui-confirm'])} to ask ai about this note`
             hint.textContent = label.hint
             count.append(' ', hint)
         }
@@ -377,10 +395,13 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
 
     input.addEventListener('input', runQuery)
     input.addEventListener('keydown', e => {
-        if (e.key === 'Enter') {
+        if (isConfirmBackKey(e)) {
             e.preventDefault()
-            step(e.shiftKey ? -1 : 1)
-        } else if (e.key === 'Escape') {
+            step(-1)
+        } else if (isConfirmKey(e)) {
+            e.preventDefault()
+            step(1)
+        } else if (isDismissKey(e)) {
             e.preventDefault()
             closeBar()
         }

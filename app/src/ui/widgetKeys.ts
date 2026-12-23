@@ -13,7 +13,12 @@ import { matchesKeybinding } from '../keybindings'
  *  for an empty setting only, a real rebinding (e.g. "Mod+.") replaces Escape
  *  entirely rather than adding to it. */
 export function isDismissKey(e: KeyboardEvent): boolean {
-    return matchesKeybinding(e, settings.keybindings['ui-dismiss'] || 'Escape')
+    return matchesKeybinding(e, dismissCombo())
+}
+
+/** The combo isDismissKey answers to, for a label that names it. */
+export function dismissCombo(): string {
+    return settings.keybindings['ui-dismiss'] || 'Escape'
 }
 
 /** Does this event mean "accept/commit this transient surface"? Reads
@@ -26,17 +31,14 @@ export function isConfirmKey(e: KeyboardEvent): boolean {
 }
 
 /** The confirm chord with `modifier` added, leaving out any alternative that `held` says carries
- *  it already. An empty `ui-confirm` means no such key. */
-function isModifiedConfirm(e: KeyboardEvent, modifier: string, held: RegExp): boolean {
-    const confirm = settings.keybindings['ui-confirm']
-    if (!confirm) return false
-    const combos = confirm
+ *  it already. '' when `ui-confirm` is empty: there is no such key. */
+function modifiedConfirm(modifier: string, held: RegExp): string {
+    return (settings.keybindings['ui-confirm'] ?? '')
         .split(',')
         .map(c => c.trim())
         .filter(c => c.length > 0 && !held.test(c))
         .map(c => `${modifier}+${c}`)
         .join(',')
-    return matchesKeybinding(e, combos)
 }
 
 /** Does this event mean "confirm, in reverse" — the confirm chord with Shift added (Shift+Enter
@@ -44,13 +46,23 @@ function isModifiedConfirm(e: KeyboardEvent, modifier: string, held: RegExp): bo
  *  direction on the shifted chord (a find bar's previous match). Derived from `ui-confirm`, so a
  *  rebinding moves both directions together; an empty setting means no reverse key either. */
 export function isConfirmBackKey(e: KeyboardEvent): boolean {
-    return isModifiedConfirm(e, 'Shift', /(^|\+)shift(\+|$)/i)
+    return matchesKeybinding(e, confirmBackCombo())
+}
+
+/** The combo isConfirmBackKey answers to, for a label that names it. '' when there is none. */
+export function confirmBackCombo(): string {
+    return modifiedConfirm('Shift', /(^|\+)shift(\+|$)/i)
 }
 
 /** Does this event mean "confirm the other way": the confirm chord with Mod added (Mod+Enter under
  *  the default)? The switcher's ask-ai chord. Derived from `ui-confirm` like the reverse key. */
 export function isConfirmModKey(e: KeyboardEvent): boolean {
-    return isModifiedConfirm(e, 'Mod', /(^|\+)(mod|cmd|ctrl|meta)(\+|$)/i)
+    return matchesKeybinding(e, confirmModCombo())
+}
+
+/** The combo isConfirmModKey answers to, for a hint that names it. '' when there is none. */
+export function confirmModCombo(): string {
+    return modifiedConfirm('Mod', /(^|\+)(mod|cmd|ctrl|meta)(\+|$)/i)
 }
 
 /** Does this event mean "open the context menu from the keyboard"? The platform's own

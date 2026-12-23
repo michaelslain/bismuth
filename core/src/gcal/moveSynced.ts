@@ -1,6 +1,7 @@
-import { deleteEntry, moveEntry, trashPathFor } from '../files'
+import { checkMove, deleteEntry, moveEntry, trashPathFor } from '../files'
+import { carryFolderRules, type CarriedFolderRules } from '../movedFolderRules'
 import { withSyncLock } from './lock'
-import { readdirSync, statSync } from 'node:fs'
+import { readdirSync, statSync, type Stats } from 'node:fs'
 import { join } from 'node:path'
 import { holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
 import {
@@ -14,18 +15,58 @@ import {
  * Move a vault entry and carry the Google sync state of every synced base under it. With nothing
  * synced under `from` this is a plain `moveEntry` (no lock, no gcal dir). Otherwise the re-key and
  * the move run under ONE sync lock, and a move that fails puts the manifest back exactly.
- * Throws SyncLocked while another process syncs, and EEXIST when a destination key is occupied.
+ * A folder's AI visibility rule, icon and property set move with it (movedFolderRules.ts), the folders under it
+ * included; `rules` is the same change for settings held in memory, null when nothing followed.
+ * Throws RULE_NOT_MOVED, with nothing moved, when a visibility rule cannot follow. Throws SyncLocked while another process syncs, and EEXIST when a destination key is occupied.
  */
 export async function moveEntrySynced(
     vault: string,
     from: string,
     to: string,
     opts: RekeyOpts = {},
-): Promise<void> {
+): Promise<{ rules: CarriedFolderRules['apply'] | null }> {
     const f = normalise(from)
+    const t = normalise(to)
+    const rules = isFolder(vault, f) ? await carryRules(vault, f, t) : null
+    try {
+        await moveHeld(vault, f, t, opts)
+    } catch (e) {
+        if (rules && !takenByAnother(vault, f, t)) await rules.undo()
+        throw e
+    }
+    // The folder has moved, so a failure here is not the move's: an entry left on the old path hides
+    // nothing less.
+    await rules?.done().catch(e => console.error('[move] could not clear the old folder entries', e))
+    return { rules: rules && rules.apply }
+}
+
+/** Whether another move put a folder at `to` first: the rule there is that folder's then. In a rename that
+ *  only changes case, `to` opens the folder still at `from`. */
+function takenByAnother(vault: string, from: string, to: string): boolean {
+    const [a, b] = [entryAt(vault, from), entryAt(vault, to)]
+    return !!b && !(a && a.dev === b.dev && a.ino === b.ino)
+}
+
+/** What the disk has at `rel`, or null when nothing opens there. */
+function entryAt(vault: string, rel: string): Stats | null {
+    try {
+        return statSync(join(vault, vaultRelative(vault, rel)))
+    } catch {
+        return null
+    }
+}
+
+const isFolder = (vault: string, rel: string): boolean => entryAt(vault, rel)?.isDirectory() ?? false
+
+function carryRules(vault: string, f: string, t: string) {
+    checkMove(vault, f, t) // a move that cannot happen writes nothing
+    return carryFolderRules(vault, vaultRelative(vault, f), vaultRelative(vault, t))
+}
+
+function moveHeld(vault: string, f: string, t: string, opts: RekeyOpts): Promise<void> {
     // Under the note's hold, so a save that read `from` cannot write it back after it left: its write
     // waits, finds the file gone and follows the move (app/src/editor/bufferSaver.ts).
-    return holdEntry(vault, f, () => moveEntrySyncedNow(vault, f, normalise(to), opts))
+    return holdEntry(vault, f, () => moveEntrySyncedNow(vault, f, t, opts))
 }
 
 /** What a read-and-write-back can hold: text the app reads and writes whole. A binary is only ever

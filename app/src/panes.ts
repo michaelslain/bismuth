@@ -656,20 +656,25 @@ export function setRatio(
 }
 
 // `savedAt` (epoch ms) is stamped by the window's persist effect, so layouts left behind by closed
-// windows can be put on the reopen stack oldest first (closedWindows.ts).
+// windows can be put on the reopen stack oldest first (closedSession.ts). `vault` is the folder the
+// window showed: windows of every vault share one storage, and a rename in one vault may only edit
+// the layouts of that vault.
 export type Persisted = {
     tabs: Tab[]
     activeTabId: string | null
     savedAt?: number
+    vault?: string
 }
 
 export function serializeTabs(
     tabs: Tab[],
     activeTabId: string | null,
     savedAt?: number,
+    vault?: string,
 ): string {
     const payload: Persisted = { tabs, activeTabId }
     if (savedAt !== undefined) payload.savedAt = savedAt
+    if (vault) payload.vault = vault
     return JSON.stringify(payload)
 }
 

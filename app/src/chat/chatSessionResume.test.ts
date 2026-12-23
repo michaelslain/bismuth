@@ -6,6 +6,7 @@ import {
     type TurnItem,
 } from './chatTranscriptLogic'
 import {
+    lostMessages,
     PRIVATE_SESSION_GONE_LINE,
     reconnectResumeId,
     resumableSessionId,
@@ -151,5 +152,26 @@ describe('reconnectResumeId', () => {
         expect(
             sessionGoneAction({ lastSessionId: id, isPrivate: false }),
         ).toEqual({ kind: 'resume', sessionId: 'resumed-1' })
+    })
+})
+
+describe('lostMessages', () => {
+    const said = (text: string, id?: string): ChatFrame => ({ type: 'user-message', text, id })
+    const sent = [{ id: 'm2', text: 'go on' }]
+    // `go on` was answered once, then sent again just before the socket dropped.
+    const before = buildTranscript([said('go on'), said('go on')])
+
+    test('a repeat the history holds by its id is not sent again, though a compaction dropped the first', () => {
+        expect(lostMessages(sent, before, [said('go on', 'm2')])).toEqual([])
+    })
+    test('a repeat the history lacks is lost, though it says the same as one that is there', () => {
+        expect(lostMessages(sent, before, [said('go on', 'm1')])).toEqual(sent)
+        expect(lostMessages(sent, before, [said('go on')])).toEqual(sent)
+    })
+    test('a held message never stands in for another with the same words', () => {
+        const two = [...sent, { id: 'm3', text: 'go on' }]
+        const all = buildTranscript([said('go on'), said('go on')])
+        expect(lostMessages(two, all, [said('go on', 'm2')]).map(m => m.id)).toEqual(['m3'])
+        expect(lostMessages(two, all, [said('go on', 'm2'), said('go on')])).toEqual([])
     })
 })

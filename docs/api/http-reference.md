@@ -190,7 +190,7 @@ Deleting a note's last key removes the whole frontmatter block.
 A property write to a base that lists more than one layout in `views:` fails with `BASE_VIEWS_FORMAT_ERROR` (`400`) and writes nothing.
 A write to the `visibility` key also re-gates open chat sessions.
 
-`POST /move` also remaps the cached graph layout positions of the moved note or folder, so a rename does not cold-start the layout.
+`POST /move` of a folder also moves the `folderVisibility`, `folderIcons` and `folderSchemas` entries of it and of the folders under it to the new path, as does `POST /restore`; when a visibility rule cannot be written it answers `409` and the folder stays. `POST /move` remaps the cached graph layout positions of the moved note or folder, so a rename does not cold-start the layout.
 
 `POST /replace` commits a git snapshot of the vault before it rewrites any file, so the change can be undone.
 With `vault.backupOnSave` on (the default), it changes nothing and answers `400`, naming the files, when a note it would rewrite is not in that snapshot.

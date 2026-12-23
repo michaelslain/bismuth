@@ -19,22 +19,17 @@ import {
     renameEntries,
     removeEntries,
     addEntry,
-    uniqueChildName,
     parentOf,
     joinPath,
     isUnder,
 } from './fileTreeOps'
 import { deleteMany } from './deleteMany'
-import { blankDocName } from './blankDoc'
+import { newItemName, type CreateKind } from './blankDoc'
 import type { TreeEntry } from '../../core/src/graph'
 import { SETTINGS_FILE } from './tabIds'
 import { Icon } from './icons/Icon'
 import { IconPicker } from './icons/IconPicker'
-import {
-    BASE_VIEW_KINDS,
-    baseTemplate,
-    uniqueBaseFileName,
-} from './baseViews'
+import { BASE_VIEW_KINDS, baseTemplate } from './baseViews'
 import { primeNoteCache } from './noteCache'
 import { settings, setSettings } from './settings'
 import { applyNewNoteTemplate } from '../../core/src/newNoteTemplate'
@@ -66,11 +61,6 @@ import DropCue from './ui/DropCue'
 import { openNote } from './ui/openNote'
 
 import { buildTree, reconcileTree, type TreeNode } from './fileTreeModel'
-
-// Every artifact the file tree can create in place. "base" is a `.base.jsonl` seeded with
-// baseTemplate; the rest map onto the backend's blank file/dir create. Shared with
-// the toolbar "+" chooser via the `bismuth-new` event (see App.tsx).
-export type CreateKind = 'file' | 'dir' | 'base' | 'sheet' | 'draw'
 
 // Extensions hidden in the tree's display labels (and re-applied on rename), just like Obsidian
 // hides `.md`. Markdown notes and YAML configs alike. Shared with core (`noteStem`, which derives
@@ -543,7 +533,8 @@ export function FileTree(props: {
     window.addEventListener('keydown', onKey)
     onCleanup(() => window.removeEventListener('keydown', onKey))
 
-    // Header "New note" / "New folder" buttons (in App.tsx) create at the vault root.
+    // Header "New note" / "New folder" buttons (in App.tsx) create at the vault root. Taking the event
+    // (preventDefault) tells App the tree has it; with no tree on screen App creates the item itself.
     const onNew = (e: Event) => {
         const detail = (e as CustomEvent).detail ?? {}
         const kind = detail.kind as CreateKind
@@ -553,8 +544,10 @@ export function FileTree(props: {
             kind === 'base' ||
             kind === 'sheet' ||
             kind === 'draw'
-        )
+        ) {
+            e.preventDefault()
             doCreate('', kind, detail.view)
+        }
     }
     window.addEventListener('bismuth-new', onNew)
     onCleanup(() => window.removeEventListener('bismuth-new', onNew))
@@ -597,28 +590,13 @@ export function FileTree(props: {
         view?: string,
     ) {
         const fsKind: 'file' | 'dir' = kind === 'dir' ? 'dir' : 'file' // backend only knows file|dir
-        // For a base, the chosen view (table/calendar/kanban/…) drives both the default
-        // name and the seeded template; absent a view it falls back to a plain table base.
-        const viewKind = view
-            ? BASE_VIEW_KINDS.find(v => v.view === view)
-            : undefined
-        const defaultName =
-            kind === 'dir'
-                ? 'New Folder'
-                : kind === 'base'
-                  ? uniqueBaseFileName(
-                        (files() ?? []).map(e => e.path),
-                        parentDir,
-                        viewKind?.label ?? 'Base',
-                    )
-                  : kind === 'sheet' || kind === 'draw'
-                    ? blankDocName(kind)
-                    : 'Untitled.md'
         // Disambiguate against the (optimistic) tree so two fast creates don't both resolve to the
         // same path — a collision dedups the 2nd optimistic add to a no-op and 409s the 2nd POST
         // /create, yanking the 1st row's inline-rename box. The 1st create's optimisticAdd already
         // shows in files(), so the 2nd call here deterministically picks the next free name.
-        const name = uniqueChildName(files() ?? [], parentDir, defaultName)
+        // For a base, the chosen view (table/calendar/kanban/…) drives both the default
+        // name and the seeded template; absent a view it falls back to a plain table base.
+        const name = newItemName(kind, files() ?? [], parentDir, view)
         const path = joinPath(parentDir, name)
         optimisticAdd(path, fsKind) // instant; reverted via refresh() on failure
         if (parentDir) setOpen(prev => new Set(prev).add(parentDir))

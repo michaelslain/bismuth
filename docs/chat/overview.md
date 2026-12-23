@@ -283,7 +283,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 |-------|---------|
 | `manifest` | Per-turn `{model, permissionMode, slashCommands, tools, mcpServers, commandDetails?, commandHints?}` from each SDK `init`; drives `/` autocomplete and the MCP-down readout. `commandDetails` and `commandHints` map a command name to its description and argument hint |
 | `assistant-text`, `thinking` | Streamed deltas; an `assistant-text` with `start: true` opens a new text block, which the transcript renders as its own bubble |
-| `user-message` | A past user turn, sent only inside a `history` frame or a session replay; carries persisted images as `data:` URLs |
+| `user-message` | A past user turn, sent only inside a `history` frame or a session replay; carries persisted images as `data:` URLs, and in a Claude chat the `id` the message was sent under |
 | `tool-use` | `{id, name, kind?, input}`; `name` labels the chip and the optional `kind` (`read`, `edit`, `search`, `execute`, from ACP) picks its icon |
 | `tool-result` | `{id, content, isError}` |
 | `permission` | `{id, toolName, input}`: asks the user to approve or deny |
@@ -400,7 +400,7 @@ A chat's session outlives its socket: a turn in flight keeps running while the a
 - Otherwise the history comes from the backend's disk history, merged with whatever the resumed session has logged so far. An ACP agent that replays the conversation while loading supplies it through that replay.
 - An ACP agent with no disk history answers from a small cache holding the log of a session the grace closed. The cache is bounded and an entry is deleted once read. A private chat is never cached.
 
-**Reconnect.** On every reconnect while a non-private conversation has had a turn, the app sends `resume` for it. A sleep leaves the old socket half-open, so frames sent into it are lost; the `history` frame rebuilds the reply. A reconnect before the first turn sends no `resume`, since nothing is stored to resume.
+**Reconnect.** On every reconnect while a non-private conversation has had a turn, the app sends `resume` for it. A sleep leaves the old socket half-open, so frames sent into it are lost; the `history` frame rebuilds the reply. A message sent into the dead socket goes out again unless the history holds it (`lostMessages` in `chatReconnect.ts`): by its `id` where the history has one, else by its words. A reconnect before the first turn sends no `resume`, since nothing is stored to resume.
 A message no frame has confirmed is checked against that history (`lostMessages` in `chatReconnect.ts`): if it is missing it is sent once more, and one already sent twice, or stopped since, returns to the composer. With no history to check against (a private chat, or a first turn with no session id), the `received` frame and `session-gone` decide: a message a live session took keeps its bubble and its answer lands under it, and one the server never took, or that went with its session, returns to the composer.
 
 **`session-gone`.** A reconnect with `rebind=1` to a session already torn down gets `{type: "error", code: "session-gone"}`. The app then resumes its remembered conversation without a visible error, or opens a fresh session when it holds none. A private chat shows `This private chat ended while the app was disconnected, and was erased.` instead, because it was erased with its session.

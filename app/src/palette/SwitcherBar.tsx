@@ -11,7 +11,7 @@
 //      rendered as the same `.sresult` snippet cards the AI results use (SearchResultRows.tsx),
 //      deduped against the file-name rows (switcherModel.ts). Enter/click opens the note.
 //   3. Bismuth AI escalation (POST /search-prompt, one Haiku turn) on zero results: ANY
-//      non-empty query with no rows offers "Press Enter to ask Bismuth AI" (switcherAi.ts);
+//      non-empty query with no rows offers "Press ↵ to ask Bismuth AI", naming the `ui-confirm` key (switcherAi.ts);
 //      Cmd+Enter forces the AI from anywhere (the always-reachable path folded in from the old
 //      Search tab). Loading/error/results render in this same panel.
 //
@@ -37,7 +37,9 @@ import Text from '../ui/Text'
 import Caret from '../ui/Caret'
 import EmptyState, { Loading } from '../ui/EmptyState'
 import { createMenuNav } from '../ui/popover/createMenuNav'
-import { isConfirmKey, isConfirmModKey } from '../ui/widgetKeys'
+import { confirmModCombo, isConfirmKey, isConfirmModKey } from '../ui/widgetKeys'
+import { comboText } from '../ui/ascii/parseCombo'
+import { settings } from '../settings'
 import { createPointerGuard } from './paletteNav'
 import PaletteRow, { Highlight } from '../ui/PaletteRow'
 import { rankItems, type Match } from './rankItems'
@@ -463,7 +465,7 @@ export function SwitcherBar(props: Props) {
                             icon="Sparkles"
                             class={switcherStyles['switcher-ask-ai']}
                             onClick={askAi}
-                            title="Search your vault with Bismuth AI (natural-language, ⌘↵)"
+                            title={`Search your vault with Bismuth AI (${['natural-language', comboText(confirmModCombo())].filter(Boolean).join(', ')})`}
                         >
                             ask bismuth ai about your vault
                         </IconTextButton>
@@ -502,9 +504,17 @@ export function SwitcherBar(props: Props) {
                                     inherit
                                     class={switcherStyles['search-empty-hint']}
                                 >
-                                    Press{' '}
-                                    <Kbd combo="Enter" /> to ask Bismuth AI about your
-                                    vault
+                                    <Show
+                                        when={settings.keybindings['ui-confirm']}
+                                        fallback="Ask Bismuth AI about your vault"
+                                    >
+                                        {combo => (
+                                            <>
+                                                Press <Kbd combo={combo().split(',')[0]} /> to
+                                                ask Bismuth AI about your vault
+                                            </>
+                                        )}
+                                    </Show>
                                 </Text>
                                 <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
                             </PlainButton>

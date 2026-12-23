@@ -56,6 +56,8 @@ import {
 } from '../visibility'
 import { filterByPath } from '../visibilityFilter'
 import { nameFoldFor } from '../diskNames'
+import { readFolderVisibilityResult } from '../folderVisibility'
+import { folderMove, holdsRuleFor, moveWritesSettings } from '../movedFolderRules'
 import { dailyNotePath, dailyNoteContent } from '../dailyNote'
 import { searchVault } from '../search'
 import { promptSearch } from '../searchPrompt'
@@ -816,7 +818,31 @@ export default function vaultRoutes(
 export function vaultMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { graphCache, mutatingHandler, cfg, writeRefusedFor } = ctx
+    const { graphCache, mutatingHandler, cfg, writeRefusedFor, requestChannel } = ctx
+
+    /** What moving `from` to `to` writes: a folder whose rule, icon or property set goes along writes the
+     *  settings too. */
+    const movedPaths = (from: unknown, to: unknown): string[] => {
+        const paths = [from, to] as string[]
+        return moveWritesSettings(cfg.vault, paths[0], paths[1]) ? [...paths, SETTINGS_FILE] : paths
+    }
+    /** An agent never moves a folder that a rule hides from it, an empty one included: the rule would leave
+     *  its path. */
+    const refuseRuledFolder = async (req: Request, from: string, to: string): Promise<void> => {
+        const channel = requestChannel(req)
+        if (channel === 'owner') return
+        const rules = await readFolderVisibilityResult(cfg.vault)
+        const move = folderMove(cfg.vault, from, to)
+        if (!rules.ok || holdsRuleFor({ folderVisibility: rules.map }, move, nameFoldFor(cfg.vault), channel))
+            throw new AppError('FORBIDDEN', 'forbidden', 403)
+    }
+    /** After a move that took a folder's rules along: as in /folder-visibility, open chats get a fresh deny
+     *  list, and the client's immediate /tree refetch sees the folder's badge and icon. */
+    const followRules = ({ rules }: Awaited<ReturnType<typeof moveEntrySynced>>): void => {
+        if (!rules) return
+        invalidateChatVisibility()
+        ctx.appConfig = rules(ctx.appConfig as unknown as Record<string, unknown>) as unknown as typeof ctx.appConfig
+    }
     return {
         // Vault-wide find-and-replace. Takes a git snapshot FIRST (the undo path),
         // then rewrites matched files. pathOf returns the scope path for a single-file
@@ -864,9 +890,12 @@ export function vaultMutatingRoutes(
                 // Google sync state is keyed by base path: moveEntrySynced re-keys it with the
                 // move under one sync lock. The bare legacy key is claimed only by the installed app.
                 try {
-                    await moveEntrySynced(cfg.vault, from, to, {
-                        claimLegacy: !!process.env.BISMUTH_APP_PATH,
-                    })
+                    await refuseRuledFolder(req, from, to)
+                    followRules(
+                        await moveEntrySynced(cfg.vault, from, to, {
+                            claimLegacy: !!process.env.BISMUTH_APP_PATH,
+                        }),
+                    )
                 } catch (e) {
                     if (e instanceof SyncLocked)
                         throw new AppError('EBUSY', e.message, 409)
@@ -888,7 +917,8 @@ export function vaultMutatingRoutes(
                 graphCache.invalidate()
                 return ok()
             },
-            b => [b.from, b.to],
+            b => movedPaths(b.from, b.to),
+            paths => paths.slice(0, 2),
         ),
 
         'POST /delete': mutatingHandler(
@@ -918,9 +948,12 @@ export function vaultMutatingRoutes(
                     to: string
                 }
                 try {
-                    await moveEntrySynced(cfg.vault, trashPath, to, {
-                        claimLegacy: !!process.env.BISMUTH_APP_PATH,
-                    })
+                    await refuseRuledFolder(req, trashPath, to)
+                    followRules(
+                        await moveEntrySynced(cfg.vault, trashPath, to, {
+                            claimLegacy: !!process.env.BISMUTH_APP_PATH,
+                        }),
+                    )
                 } catch (e) {
                     if (e instanceof SyncLocked)
                         throw new AppError('EBUSY', e.message, 409)
@@ -930,7 +963,8 @@ export function vaultMutatingRoutes(
             },
             // both ends: what is in the trash was hidden by the folder it came from or by its own
             // frontmatter, and the walk marks the whole trash once the vault hides anything
-            b => [b.trashPath, b.to],
+            b => movedPaths(b.trashPath, b.to),
+            paths => paths.slice(0, 2),
         ),
 
         // A PDF's highlights are annotations inside the PDF (core/src/pdfHighlightStore.ts). A PDF

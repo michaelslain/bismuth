@@ -90,11 +90,7 @@ export const wsBase = (): string => apiBase().replace(/^http/, 'ws')
  *  `pathAndQuery` is complete (`/chat?chatId=…&rebind=…`): the signature covers every param, so it
  *  is added last, at connect time. */
 export const socketUrl = (pathAndQuery: string): string =>
-    signUrl(`${wsBase()}${pathAndQuery}`, OWNER_TOKEN)
-
-/** This window's owner token, for the places that build a signed url themselves (`buildAssetUrl`).
- *  It never goes into a url as is: only `signUrl`'s signature does. */
-export const ownerToken = (): string | undefined => OWNER_TOKEN
+    signUrl(`${wsBase()}${pathAndQuery}`, ownerToken())
 
 const epubResourcePath = (base: string, path: string, entry: string): string =>
     `${base}/epub/resource?path=${encodeURIComponent(path)}&entry=${encodeURIComponent(entry)}`
@@ -119,11 +115,15 @@ export function resolveOwnerToken(
 ): string | undefined {
     return injected || envToken || undefined
 }
-const OWNER_TOKEN = resolveOwnerToken(
-    import.meta.env.VITE_OWNER_TOKEN,
-    (globalThis as { __BISMUTH_OWNER_TOKEN__?: string })
-        .__BISMUTH_OWNER_TOKEN__,
-)
+
+/** This window's owner token, for the places that build a signed url themselves (`buildAssetUrl`).
+ *  It never goes into a url as is: only `signUrl`'s signature does. */
+export const ownerToken = (): string | undefined =>
+    resolveOwnerToken(
+        import.meta.env.VITE_OWNER_TOKEN,
+        (globalThis as { __BISMUTH_OWNER_TOKEN__?: string })
+            .__BISMUTH_OWNER_TOKEN__,
+    )
 
 import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
@@ -334,7 +334,8 @@ export const bootRetry = { budgetMs: 20_000, stepMs: 250 }
 // core/src/ownerToken.ts. A plain object (not `Headers`) so callers below can spread it
 // alongside their own headers with a simple `{...}` merge.
 export function ownerTokenHeaders(): Record<string, string> {
-    return OWNER_TOKEN ? { 'X-Bismuth-Token': OWNER_TOKEN } : {}
+    const token = ownerToken()
+    return token ? { 'X-Bismuth-Token': token } : {}
 }
 
 /** HTTP transport: the original fetch-against-`base` behavior, plus boot-time connect retry on GETs. */
@@ -483,10 +484,10 @@ export function httpTransport(base: string): Transport {
             return ((await r.json()) as { text: string }).text
         },
         assetUrl: (target: string) =>
-            buildAssetUrl(base, target, OWNER_TOKEN),
-        eventsUrl: () => signUrl(`${base}/events`, OWNER_TOKEN),
+            buildAssetUrl(base, target, ownerToken()),
+        eventsUrl: () => signUrl(`${base}/events`, ownerToken()),
         epubResourceUrl: (path: string, entry: string) =>
-            signUrl(epubResourcePath(base, path, entry), OWNER_TOKEN),
+            signUrl(epubResourcePath(base, path, entry), ownerToken()),
         base: () => base,
     }
 }
@@ -787,7 +788,7 @@ export const api = {
     /** `src`-able URL of one entry (an image) inside an epub, built like the other GET urls. */
     epubResourceUrl: (path: string, entry: string): string =>
         transport.epubResourceUrl?.(path, entry) ??
-        signUrl(epubResourcePath(transport.base(), path, entry), OWNER_TOKEN),
+        signUrl(epubResourcePath(transport.base(), path, entry), ownerToken()),
     /** The transcript a page file's companion note holds. `arranged` marks a PDF's page order: an edit of one
      *  page sends it back, and is refused once the pages were rearranged. */
     storedTranscript: (file: string) =>

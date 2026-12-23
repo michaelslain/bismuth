@@ -168,7 +168,7 @@ export const CodeFind: Story = {
         // can only ever show up as a failure, never as a quietly-decremented count.
         await expect(marks[0]?.previousSibling?.textContent).toContain('//')
 
-        await fireEvent.click(canvas.getByLabelText('Next match (Enter)'))
+        await fireEvent.click(canvas.getByLabelText('Next match (↵)'))
         await waitFor(() => expect(canvas.getByText('2/3')).toBeInTheDocument())
         await expect(marks[1]).toHaveAttribute('data-active')
         await expect(marks[0]).not.toHaveAttribute('data-active')
@@ -195,7 +195,7 @@ export const CodeFindNoResults: Story = {
         await waitFor(() =>
             expect(canvas.getByText('No results')).toBeInTheDocument(),
         )
-        await expect(canvas.getByLabelText('Next match (Enter)')).toBeDisabled()
+        await expect(canvas.getByLabelText('Next match (↵)')).toBeDisabled()
     },
 }
 
@@ -259,7 +259,7 @@ export const CodeFindAsksAndAnswers: Story = {
         await expect(getComputedStyle(barEl).backgroundColor).toMatch(/^rgb\(/)
         fireEvent.keyDown(input, { key: 'Enter' })
         await waitFor(() => expect(canvas.getByText('ai 2/2')).toBeInTheDocument())
-        await fireEvent.click(canvas.getByLabelText('Previous match (Shift+Enter)'))
+        await fireEvent.click(canvas.getByLabelText('Previous match (shift ↵)'))
         await waitFor(() => expect(canvas.getByText('ai 1/2')).toBeInTheDocument())
         await fireEvent.input(input, { target: { value: 'zzz' } })
         await waitFor(() => expect(codeAnswer(canvasElement)).toBeNull())

@@ -639,7 +639,7 @@ folderSchemas:
 
 ## `folderIcons`
 
-A free-form map from a folder path to an icon name or emoji. The file tree's **Set icon** context action writes it; you can also edit it by hand. Empty or non-string values are dropped.
+A free-form map from a folder path to an icon name or emoji. The file tree's **Set icon** context action writes it; you can also edit it by hand. Empty or non-string values are dropped. An icon follows its folder when the folder is renamed or moved in the app or with `bismuth move`.
 
 ```yaml
 folderIcons:

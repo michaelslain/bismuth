@@ -4,6 +4,7 @@ import {
     mkdirSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
 import { writeNote, readNote } from '../src/files'
@@ -837,6 +838,60 @@ test('POST /folder-visibility sets a directory visibility surfaced on GET /tree,
             kind: 'file',
             visibility: 'hidden',
         })
+    } finally {
+        server.stop(true)
+    }
+})
+
+test('POST /move of a folder takes its visibility and icon along, on the very next GET /tree', async () => {
+    const dir = tempDir('bismuth-folder-move-')
+    await writeNote(dir, 'private/a.md', 'x')
+    const server = createServer({ vault: dir, port: 0 })
+    const base = `http://localhost:${server.port}`
+    const post = (route: string, body: unknown) =>
+        ownerFetch(`${base}${route}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+    try {
+        await post('/folder-visibility', { path: 'private', visibility: 'hidden' })
+        await post('/folder-icon', { path: 'private', icon: 'Lock' })
+        expect((await post('/move', { from: 'private', to: 'diary' })).status).toBe(200)
+        const entries = await (await ownerFetch(`${base}/tree`)).json()
+        expect(entries).toContainEqual({
+            path: 'diary',
+            kind: 'dir',
+            icon: 'Lock',
+            visibility: 'hidden',
+            ownVisibility: 'hidden',
+        })
+        expect(entries).toContainEqual({ path: 'diary/a.md', kind: 'file', visibility: 'hidden' })
+        expect(await readNote(dir, '.settings')).not.toContain('private')
+
+        // through the trash and back
+        await post('/move', { from: 'diary', to: '.trash/1-diary' })
+        expect((await post('/restore', { trashPath: '.trash/1-diary', to: 'back' })).status).toBe(200)
+        expect(await (await ownerFetch(`${base}/tree`)).json()).toContainEqual({
+            path: 'back',
+            kind: 'dir',
+            icon: 'Lock',
+            visibility: 'hidden',
+            ownVisibility: 'hidden',
+        })
+
+        // an agent does not take the rule off a hidden folder, one with no files included
+        await mkdir(join(dir, 'empty/inner'), { recursive: true })
+        await post('/folder-visibility', { path: 'empty/inner', visibility: 'hidden' })
+        for (const from of ['empty/inner', 'empty']) {
+            const res = await ownerFetch(`${base}/move`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Bismuth-Channel': 'daemon' },
+                body: JSON.stringify({ from, to: 'taken' }),
+            })
+            expect(res.status).toBe(403)
+        }
+        expect(await readNote(dir, '.settings')).toContain('empty/inner: hidden')
     } finally {
         server.stop(true)
     }

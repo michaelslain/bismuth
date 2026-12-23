@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { isGlyph, parseCombo, spaceBetween } from './parseCombo'
+import { isGlyph, comboText, keyedLabel, parseCombo, spaceBetween } from './parseCombo'
 
 /** A chord typed the way Kbd renders it. */
 const typed = (keys: string[]) =>
@@ -80,6 +80,20 @@ describe('parseCombo', () => {
         expect(typed(['ctrl', 'shift', 'D'])).toBe('ctrl shift D')
         expect(typed(['esc'])).toBe('esc')
         expect(typed([])).toBe('')
+    })
+
+    it('gives a combo as text, its first alternative only', () => {
+        expect(comboText('Enter', true)).toBe('↵')
+        expect(comboText('Mod+Enter, Tab', true)).toBe('⌘↵')
+        expect(comboText('Mod+Shift+D', false)).toBe('ctrl shift D')
+        expect(comboText('', true)).toBe('')
+    })
+
+    it('puts the key after a label, and leaves an unbound one off', () => {
+        expect(keyedLabel('Next match', 'Enter', true)).toBe('Next match (↵)')
+        expect(keyedLabel('Previous match', 'Shift+Enter', true)).toBe('Previous match (shift ↵)')
+        expect(keyedLabel('Close', 'Escape', true)).toBe('Close (esc)')
+        expect(keyedLabel('Next match', '', true)).toBe('Next match')
     })
 
     it('knows the sanctioned glyphs and nothing else', () => {

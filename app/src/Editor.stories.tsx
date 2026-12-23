@@ -3507,14 +3507,40 @@ const countText = (canvasElement: HTMLElement) =>
     canvasElement.querySelector('.bismuth-find-count')?.textContent ?? ''
 
 /** A query with no literal match: `no results` in the danger tone, then a muted `↵ ask`. Nothing
- *  has been asked yet; Enter asks it as a question (FindPanelAsksAndAnswers). */
+ *  has been asked yet; Enter asks it as a question (FindPanelAsksAndAnswers). With confirm bound to
+ *  another key the hint names that key, that key asks, and Enter does not. */
 export const FindPanelNoResultsAsksAi: Story = {
     render: findAiStory('Week.md'),
     play: async ({ canvasElement }) => {
-        await openFindWith(canvasElement, 'tooth pain')
+        const { input } = await openFindWith(canvasElement, 'tooth pain')
         await waitFor(() => expect(countText(canvasElement)).toBe('no results ↵ ask'))
         const count = canvasElement.querySelector('.bismuth-find-count')!
         await expect(count.classList.contains('bismuth-find-empty')).toBe(true)
+        const type = (text: string) => {
+            input.value = text
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        const bound = settings.keybindings['ui-confirm']
+        try {
+            setSettings('keybindings', 'ui-confirm', 'F8')
+            type('tooth pains')
+            await expect(countText(canvasElement)).toBe('no results f8 ask')
+            await expect(canvasElement.querySelector<HTMLElement>('.bismuth-find-hint')!.title).toBe(
+                'Press f8 to ask ai about this note',
+            )
+            const labels = ['.bismuth-find-btn', '.bismuth-find-close'].flatMap(c =>
+                [...canvasElement.querySelectorAll<HTMLElement>(c)].map(b => b.title),
+            )
+            await expect(labels).toEqual(['Previous match (shift f8)', 'Next match (f8)', 'Close (esc)'])
+            pressEnter(input)
+            await expect(answerBox(canvasElement).hidden).toBe(true)
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'F8', bubbles: true, cancelable: true }))
+            await waitFor(() => expect(answerBox(canvasElement).hidden).toBe(false))
+        } finally {
+            setSettings('keybindings', 'ui-confirm', bound)
+        }
+        type('tooth pain')
+        await expect(countText(canvasElement)).toBe('no results ↵ ask')
     },
 }
 

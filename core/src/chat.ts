@@ -169,7 +169,7 @@ async function answerMcpCommand(
     messageId?: string,
 ): Promise<void> {
     // Its reply is logged like any turn's, so a reload shows the question above it.
-    recordUserMessage(session, command)
+    recordUserMessage(session, command, undefined, messageId)
     let text: string
     try {
         const servers = await session.q.mcpServerStatus()
@@ -269,7 +269,7 @@ function pushTurn(
     images: ChatImage[] | undefined,
     messageId: string | undefined,
 ): void {
-    recordUserMessage(session, text, images)
+    recordUserMessage(session, text, images, messageId)
     const id = messageId && UUID_RE.test(messageId) ? messageId : undefined
     if (id) session.pendingIds.push(id)
     session.turnActive = true

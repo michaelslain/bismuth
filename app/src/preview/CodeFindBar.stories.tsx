@@ -70,7 +70,7 @@ export const Default: Story = {
         fireEvent.keyDown(input, { key: 'Enter' })
         fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
         await expect(steps).toEqual([1, -1])
-        await expect(canvas.getByLabelText('Next match (Enter)')).toBeEnabled()
+        await expect(canvas.getByLabelText('Next match (↵)')).toBeEnabled()
     },
 }
 
@@ -85,7 +85,7 @@ export const CaseOn: Story = {
         await expect(btn.querySelector('svg')).toBeNull()
         // `[Aa]` draws at the same scale as its neighbour `[x]` (a text button, brackets generated
         // from the button's own font): the two buttons' computed font sizes (which size the brackets) must match.
-        const close = canvas.getByLabelText('Close (Esc)')
+        const close = canvas.getByLabelText('Close (esc)')
         const fs = (el: HTMLElement) => parseFloat(getComputedStyle(el).fontSize)
         await expect(Math.abs(fs(btn) - fs(close))).toBeLessThanOrEqual(1)
     },
@@ -106,8 +106,8 @@ export const NoResults: Story = {
         const want = getComputedStyle(probe).color
         probe.remove()
         await expect(getComputedStyle(count).color).toBe(want)
-        await expect(canvas.getByLabelText('Next match (Enter)')).toBeDisabled()
-        await expect(canvas.getByLabelText('Previous match (Shift+Enter)')).toBeDisabled()
+        await expect(canvas.getByLabelText('Next match (↵)')).toBeDisabled()
+        await expect(canvas.getByLabelText('Previous match (shift ↵)')).toBeDisabled()
     },
 }
 
@@ -118,7 +118,7 @@ export const AskHint: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         const hint = await canvas.findByText('↵ ask')
-        await expect(hint).toHaveAttribute('title', 'Press Enter to ask ai about this file')
+        await expect(hint).toHaveAttribute('title', 'Press ↵ to ask ai about this file')
         await expect(getComputedStyle(hint).color).not.toBe(getComputedStyle(canvas.getByText(/no results/)).color)
     },
 }

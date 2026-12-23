@@ -27,29 +27,36 @@ export type SentMessage = {
     text: string
 }
 
-/** The same message in a bubble, a send and a history, none of which shares an id: the words
+/** The same message in a bubble, a send and a history, where no id tells them apart: the words
  *  without the editor-context preamble. Images do not count, as some histories keep none. */
 function messageKey(m: { text: string }): string {
     return stripEditorContext(m.text).trim()
 }
 
-/** Of the messages sent and never confirmed, those `frames` does not hold. `before` is the
- *  transcript the history replaces: it counts the copies of a message the server already held, so
- *  one said twice is not taken for held. */
+/** Of the messages sent and never confirmed, those `frames` does not hold. One whose id is in the
+ *  history is held. The others go by their words: `before` is the transcript the history replaces,
+ *  and it counts the copies of a message the server already held, so one said twice is not taken for
+ *  held. The words alone would send a message again when a compacted history dropped its older copy. */
 export function lostMessages<T extends SentMessage>(
     sent: readonly T[],
     before: readonly TurnItem[],
     frames: readonly ChatFrame[],
 ): T[] {
+    const heldIds = new Set<string>()
     const held = new Map<string, number>()
     const count = (key: string, by: number) =>
         held.set(key, (held.get(key) ?? 0) + by)
     for (const frame of frames)
-        if (frame.type === 'user-message') count(messageKey(frame), 1)
+        if (frame.type === 'user-message') {
+            count(messageKey(frame), 1)
+            if (frame.id) heldIds.add(frame.id)
+        }
     for (const item of before)
         if (item.role === 'user' && !item.queueId) count(messageKey(item), -1)
-    for (const m of sent) count(messageKey(m), 1)
+    // A held message takes its own copy, so it never stands in for another that says the same.
+    for (const m of sent) count(messageKey(m), heldIds.has(m.id) ? 0 : 1)
     return sent.filter(m => {
+        if (heldIds.has(m.id)) return false
         const key = messageKey(m)
         if ((held.get(key) ?? 0) <= 0) return true
         count(key, -1)

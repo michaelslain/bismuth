@@ -229,7 +229,7 @@ Raw HTML in a note is drawn, not shown as text. A block starting with a block-le
 
 ## Ask a question from the find bar
 
-With `editor.findAsksAi` on (the first-run privacy slide's `ask from find`; off when the key is absent), a find query with no literal match in the note reads `no results ↵ ask`. `Enter` then asks it as a question about the note, through the ai your `chat.provider` setting picks. The answer opens under the find bar, as part of it and at its width: `asking…`, then a few sentences drawn from the note's own text.
+With `editor.findAsksAi` on (the first-run privacy slide's `ask from find`; off when the key is absent), a find query with no literal match in the note reads `no results ↵ ask`. `Enter` then asks it as a question about the note (the hint and the key follow [`ui-confirm`](../settings/keybindings.md#shared-panel-ids-ui-dismiss-and-ui-confirm)), through the ai your `chat.provider` setting picks. The answer opens under the find bar, as part of it and at its width: `asking…`, then a few sentences drawn from the note's own text.
 
 The passages of the note the answer rests on come with it: they are marked like matches, the first is selected and scrolled into view, and the find bar reads `ai 1/3`. `Enter`, `Shift+Enter` and the arrows step through them. A note hidden from ai answers `this note is hidden from ai` in red and marks nothing.
 

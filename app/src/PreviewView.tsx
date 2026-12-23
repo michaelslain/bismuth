@@ -976,6 +976,7 @@ export function PreviewView(props: {
             { query: query(), total: literalMatches().length, current: activeIndex() + 1 },
             canAsk(),
             !!asked(),
+            settings.keybindings['ui-confirm'],
         )
         return capped() ? { ...label, text: `${label.text}+` } : label
     })

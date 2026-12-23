@@ -30,7 +30,11 @@ import {
     scopedKey,
 } from './viewCache'
 import { refreshVaultTree, vaultTree } from './treeStore'
-import { createBlankDoc, type BlankDocKind } from './blankDoc'
+import { createAtRoot, type CreateKind } from './blankDoc'
+import { baseTemplate } from './baseViews'
+import { primeNoteCache } from './noteCache'
+import { setPendingCursor } from './pendingCursor'
+import { applyNewNoteTemplate } from '../../core/src/newNoteTemplate'
 import {
     pruneClosedEntry,
     pruneHistory,
@@ -112,7 +116,12 @@ import {
     resolveWindowId,
     tabsStorageKey,
 } from './windowId'
-import { adoptClosedWindows, popClosedSession } from './closedSession'
+import {
+    adoptClosedWindows,
+    deleteFromStoredLayouts,
+    popClosedSession,
+    renameInStoredLayouts,
+} from './closedSession'
 import { chatColor, setChatColor, CHAT_COLOR_SWATCHES } from './chat/chatColors'
 import { installAppMenu } from './nativeAppMenu'
 // Lazy: xterm.js + its CSS only load when a terminal tab first opens.
@@ -1147,21 +1156,40 @@ export default function App() {
     // should be the same thing. all of it should be how cmd+o works.").
     const openSearch = () => openSwitcher()
     const openExport = (path: string) => openTool(EXPORT_PREFIX + path)
-    const newNote = () =>
-        window.dispatchEvent(
-            new CustomEvent('bismuth-new', { detail: { kind: 'file' } }),
-        )
-    const newFolder = () =>
-        window.dispatchEvent(
-            new CustomEvent('bismuth-new', { detail: { kind: 'dir' } }),
-        )
-    // A new base is a `.base.jsonl` seeded with its config on line 1 (an older base is a `.md`
-    // with `type: base` frontmatter) — FileTree.doCreate writes the template, same path as
-    // New note (just a different `kind`).
-    const newBase = () =>
-        window.dispatchEvent(
-            new CustomEvent('bismuth-new', { detail: { kind: 'base' } }),
-        )
+    // What a new item starts with: a base its config on line 1, a note the configured template.
+    const fillNew = async (kind: CreateKind, path: string, view?: string) => {
+        if (kind === 'base') await api.write(path, baseTemplate(view ?? 'table'))
+        if (kind !== 'file') return
+        await applyNewNoteTemplate({
+            templatePath: settings.templates.newNote,
+            now: new Date(),
+            settledPath: Promise.resolve(path),
+            io: {
+                readTemplate: p => api.read(p),
+                write: (p, text) => api.write(p, text).then(() => undefined),
+                primeCache: primeNoteCache,
+                setCursor: setPendingCursor,
+            },
+        }).catch(e => pushFailureToast(`Template failed: ${(e as Error).message}`, e))
+    }
+    // Create an item at the vault root and open it; a folder has no page, so a toast names it.
+    const createAndOpen = (kind: CreateKind, view?: string) =>
+        void createAtRoot(kind, view, {
+            entries: () => refreshVaultTree().catch(() => vaultTree()),
+            create: (path, fsKind) => api.create(path, fsKind),
+            fill: path => fillNew(kind, path, view),
+            open: path => (kind === 'dir' ? pushToast(`Created ${path}`) : openFile(path)),
+            failed: e => pushFailureToast(`Create failed: ${(e as Error).message}`, e),
+        })
+    // The file tree takes a new note, folder or base, since it opens the row for naming. When
+    // `layout.sidebar` leaves `files` out there is no tree to take it, and it is made here.
+    const newInTree = (kind: CreateKind, view?: string) => {
+        const e = new CustomEvent('bismuth-new', { detail: { kind, view }, cancelable: true })
+        if (window.dispatchEvent(e)) createAndOpen(kind, view)
+    }
+    const newNote = () => newInTree('file')
+    const newFolder = () => newInTree('dir')
+    const newBase = () => newInTree('base')
     // The vault's first broken-and-lonely-notes base, made at the vault root when there is none.
     const openLinkProblems = async () => {
         try {
@@ -1418,18 +1446,8 @@ export default function App() {
             pushFailureToast(`Disconnect failed: ${(e as Error).message}`, e)
         }
     }
-    // Create a blank document (.draw / .sheet) and open it. Not through `bismuth-new`: the file
-    // tree is unmounted when `layout.sidebar` leaves `files` out.
-    const newDoc = (kind: BlankDocKind) =>
-        createBlankDoc(kind, {
-            entries: () => refreshVaultTree().catch(() => vaultTree()),
-            create: path => api.create(path, 'file'),
-            open: openFile,
-            failed: e =>
-                pushFailureToast(`Create failed: ${(e as Error).message}`, e),
-        })
-    const newSpreadsheet = () => void newDoc('sheet')
-    const newDrawing = () => void newDoc('draw')
+    const newSpreadsheet = () => createAndOpen('sheet')
+    const newDrawing = () => createAndOpen('draw')
     // The "+" create chooser: one menu listing every creatable artifact (note, folder,
     // base, spreadsheet, drawing) plus each configured daily-note type. Items reuse the
     // bound create commands so there's a single source of truth for labels/icons/actions.
@@ -1439,9 +1457,7 @@ export default function App() {
         const map = commands()
         const items = createMenuItems({
             command: id => map.get(id),
-            // seeds a base with that layout via the same bismuth-new → FileTree.doCreate path
-            newBase: view =>
-                window.dispatchEvent(new CustomEvent('bismuth-new', { detail: { kind: 'base', view } })),
+            newBase: view => newInTree('base', view),
             dailyNoteIds: (settings.dailyNotes ?? []).map(dn => dn.id),
         })
         const rect = (
@@ -1751,7 +1767,7 @@ export default function App() {
     createEffect(() => {
         writeRaw(
             TABS_STORAGE_KEY,
-            serializeTabs(tabs(), activeTabId(), Date.now()),
+            serializeTabs(tabs(), activeTabId(), Date.now(), vaultPath()),
         )
         uiControl?.heartbeat(listTabsSnapshot())
     })
@@ -2527,8 +2543,10 @@ export default function App() {
         )
 
     // Delete: drop every pane showing the deleted path (or a file beneath a deleted folder),
-    // collapsing splits; remove a tab if its tree empties. Back/Forward and reopen forget it too.
+    // collapsing splits; remove a tab if its tree empties. Back/Forward and reopen forget it too,
+    // the layouts of closed windows included.
     const closeDeleted = (path: string) => {
+        deleteFromStoredLayouts(vaultPath(), resolveWindowId(), path)
         for (const [leafId, h] of histories) {
             const next = pruneHistory(h, path)
             if (next) histories.set(leafId, next)
@@ -2552,8 +2570,10 @@ export default function App() {
         })
     }
 
-    // Rename/move: rewrite the path in every tab's tree, pane history and reopen entry.
+    // Rename/move: rewrite the path in every tab's tree, pane history, reopen entry and closed
+    // window's layout.
     const renamePath = (from: string, to: string) => {
+        renameInStoredLayouts(vaultPath(), resolveWindowId(), from, to)
         for (const [leafId, h] of histories)
             histories.set(leafId, remapHistory(h, from, to))
         editClosed(e => remapClosedEntry(e, from, to))

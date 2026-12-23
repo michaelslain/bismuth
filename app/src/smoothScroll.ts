@@ -26,6 +26,8 @@ type Target = Point | (() => Point | null)
 
 type Glide = {
     target: Target
+    /** What wheel notches have added to a target read every frame, in px down. */
+    byTop: number
     top: number
     left: number
     /** What this glide last wrote, to tell its own scrolls from another writer's. */
@@ -66,12 +68,7 @@ export function isGliding(el: Element): boolean {
 /** Where `el` is headed: a glide's target, or where it is. */
 function pendingScroll(el: Element): { top: number; left: number } {
     const g = glides.get(el)
-    if (g && typeof g.target !== 'function')
-        return {
-            top: g.target.top ?? el.scrollTop,
-            left: g.target.left ?? el.scrollLeft,
-        }
-    return { top: el.scrollTop, left: el.scrollLeft }
+    return (g && destination(el, g)) ?? { top: el.scrollTop, left: el.scrollLeft }
 }
 
 /** End `el`'s glide where it is now. */
@@ -88,6 +85,16 @@ function resolve(el: Element, t: Target): { top: number; left: number } | null {
     return {
         top: clamp(p.top ?? el.scrollTop, 0, maxTop(el)),
         left: clamp(p.left ?? el.scrollLeft, 0, maxLeft(el)),
+    }
+}
+
+/** Where the glide `g` ends, or null when its target is gone. */
+function destination(el: Element, g: Glide): { top: number; left: number } | null {
+    try {
+        const to = resolve(el, g.target)
+        return to && { ...to, top: clamp(to.top + g.byTop, 0, maxTop(el)) }
+    } catch {
+        return null // a target that throws (an editor destroyed mid-glide)
     }
 }
 
@@ -125,7 +132,7 @@ function step(el: Element, g: Glide, now: number): void {
                 left: g.target.left == null ? undefined : g.target.left + shiftX,
             }
     }
-    const to = resolve(el, g.target)
+    const to = destination(el, g)
     if (!to) {
         glides.delete(el)
         return
@@ -171,6 +178,7 @@ export function glideTo(
     const g = glides.get(el)
     if (g) {
         g.target = target
+        g.byTop = 0
         // A notch over a page jump keeps the jump's own ending (its readout and anchor).
         if (opts.onDone) g.onDone = opts.onDone
         schedule(el, g)
@@ -187,6 +195,7 @@ export function glideTo(
     }
     const fresh: Glide = {
         target,
+        byTop: 0,
         top: el.scrollTop,
         left: el.scrollLeft,
         wroteTop: el.scrollTop,
@@ -205,12 +214,7 @@ function finishGlide(el: Element): void {
     const g = glides.get(el)
     if (!g) return
     stopGlide(el)
-    let to: { top: number; left: number } | null = null
-    try {
-        to = resolve(el, g.target)
-    } catch {
-        return
-    }
+    const to = destination(el, g)
     if (!to) return
     el.scrollTop = to.top
     el.scrollLeft = to.left
@@ -220,6 +224,13 @@ function finishGlide(el: Element): void {
 /** Glide `el` by a distance, added to wherever it is already headed. */
 function glideBy(el: Element, dx: number, dy: number): void {
     const at = pendingScroll(el)
+    const g = glides.get(el)
+    // A jump whose place is read every frame stays on it, moved by the notch.
+    if (g && typeof g.target === 'function' && dx === 0) {
+        g.byTop += clamp(at.top + dy, 0, maxTop(el)) - at.top
+        schedule(el, g)
+        return
+    }
     glideTo(el, {
         top: clamp(at.top + dy, 0, maxTop(el)),
         left: clamp(at.left + dx, 0, maxLeft(el)),
