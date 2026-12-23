@@ -288,7 +288,7 @@ test('a request without engine uses transcription.engine and passes provider and
         async (base, vault, token) => {
             const res = await post(base, token, { file: 'a.png' })
             expect(await res.json()).toMatchObject({ engine: 'ai' })
-            expect(targets).toEqual([{ provider: 'opencode', model: 'm1', chatProvider: 'codex' }])
+            expect(targets).toEqual([{ provider: 'opencode', model: 'm1', chatProvider: 'codex', vault: expect.any(String) }])
             expect(readFileSync(join(vault, 'a.png.md'), 'utf8')).toContain('transcribed: ai')
         },
     )

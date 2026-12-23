@@ -21,10 +21,16 @@
 //      identically to a literal hit (same MatchSnippet shape).
 //
 // The daemon is deliberately NOT involved (latency + it's off by default); this path is always-on in
-// every vault, gated only on Claude Code being installed (whichClaude()).
+// every vault, gated only on Claude Code being installed (whichClaude()). With the vault's `localModel` on it
+// runs as one turn on that model instead (aiTurn.ts), which needs no Claude Code and enforces no schema, so
+// the reply is asked for as JSON.
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { claudeSdkSpawnOption, claudeSpawnEnv, whichClaude } from './claudeWhich'
 import { AppError } from './error'
+import { charBudget, localEngine, textBudget, turnOn, type AiDeps, type AiEngine, type TextBudget } from './aiTurn'
 import { readDeniedIn } from './readDenied'
 import { rankCandidates } from './search'
 import type { MatchSnippet, SearchResult } from './search'
@@ -110,6 +116,7 @@ export type ModelRunner = (args: {
  */
 export function buildCandidateContext(
     cands: { path: string; body: string }[],
+    budget: TextBudget = charBudget(TOTAL_CONTEXT_CHARS),
 ): { context: string; bodiesByPath: Map<string, string> } {
     const bodiesByPath = new Map<string, string>()
     const blocks: string[] = []
@@ -118,12 +125,12 @@ export function buildCandidateContext(
         if (bodiesByPath.has(c.path)) continue // dedupe (rankCandidates is already unique, but be safe)
         const excerpt = c.body.slice(0, PER_FILE_EXCERPT_CHARS)
         const block = `--- path: ${c.path} ---\n${excerpt}`
-        // Keep at least one candidate even if it alone exceeds the cap; otherwise stop before overflow.
-        if (blocks.length > 0 && total + block.length > TOTAL_CONTEXT_CHARS)
-            break
-        blocks.push(block)
+        const size = budget.size(`${block}\n\n`)
+        // Keep at least one candidate, cut when it alone exceeds the cap; otherwise stop before overflow.
+        if (blocks.length > 0 && total + size > budget.max) break
+        blocks.push(budget.cut(block, budget.max))
         bodiesByPath.set(c.path, c.body)
-        total += block.length
+        total += size
     }
     return { context: blocks.join('\n\n'), bodiesByPath }
 }
@@ -649,9 +656,27 @@ const runModelReal: ModelRunner = async ({
 export const searchPromptDeps: {
     whichClaude: () => string | null
     runModel: ModelRunner
+    /** What a local turn runs with. */
+    local: AiDeps
 } = {
     whichClaude,
     runModel: runModelReal,
+    local: {},
+}
+
+const LOCAL_REPLY_RULE =
+    'Reply with ONLY a JSON object, no code fence: {"results": [{"path": "...", "quote": "...", "reason": "..."}, ...]}'
+
+const localPrompt = (question: string, context: string) => `${SYSTEM_PROMPT}\n${LOCAL_REPLY_RULE}\n\n${buildPrompt(question, context)}`
+
+async function runModelLocally(engine: AiEngine, root: string, text: string, signal?: AbortSignal): Promise<string> {
+    const run = searchPromptDeps.local.runTurn ?? (await import('./chatProviders/headlessTurn')).runHeadlessTurn
+    const dir = await mkdtemp(join(tmpdir(), 'bismuth-search-'))
+    try {
+        return await run({ ...turnOn(engine, root), cwd: dir, text, timeoutMs: AI_SEARCH_TIMEOUT_MS, ...(signal ? { signal } : {}) })
+    } finally {
+        await rm(dir, { recursive: true, force: true })
+    }
 }
 
 /** The candidates a model may be shown: a note hidden from ai chat is left out before anything reads
@@ -668,7 +693,7 @@ async function visibleCandidates(root: string, question: string) {
 }
 
 /**
- * AI prompt search: rank candidates, bound the context, ask Haiku to pick + quote, validate to
+ * AI prompt search: rank candidates, bound the context, ask Haiku or the vault's local model to pick + quote, validate to
  * byte-exact `SearchResult[]`. Throws AppError("EINVAL", 400) when Claude Code isn't installed, and
  * AppError("INTERNAL_ERROR", 500) on a model failure. Returns [] when there are no candidates.
  */
@@ -677,8 +702,9 @@ export async function promptSearch(
     question: string,
     signal?: AbortSignal,
 ): Promise<SearchResult[]> {
-    const bin = searchPromptDeps.whichClaude()
-    if (!bin)
+    const engine = await localEngine({ vault: root }, searchPromptDeps.local)
+    const bin = engine ? '' : searchPromptDeps.whichClaude()
+    if (bin === null)
         throw new AppError(
             'EINVAL',
             'AI search needs Claude Code installed',
@@ -688,16 +714,21 @@ export async function promptSearch(
     if (!q) return []
     const cands = await visibleCandidates(root, q)
     if (cands.length === 0) return []
-    const { context, bodiesByPath } = buildCandidateContext(cands)
+    const { context, bodiesByPath } = buildCandidateContext(
+        cands,
+        engine ? textBudget(engine, TOTAL_CONTEXT_CHARS, localPrompt(q, '')) : undefined,
+    )
     let out: { structured: unknown; resultText: string | undefined }
     try {
-        out = await searchPromptDeps.runModel({
-            bin,
-            root,
-            question: q,
-            context,
-            signal,
-        })
+        out = engine
+            ? { structured: undefined, resultText: await runModelLocally(engine, root, localPrompt(q, context), signal) }
+            : await searchPromptDeps.runModel({
+                  bin,
+                  root,
+                  question: q,
+                  context,
+                  signal,
+              })
     } catch (e) {
         if (e instanceof AppError) throw e
         throw new AppError(
@@ -706,6 +737,9 @@ export async function promptSearch(
             500,
         )
     }
+    // No schema holds a local model to the shape: an answer in another one is a failure, not "nothing found".
+    if (engine && !coerceResults(tolerantJsonParse(out.resultText ?? '')))
+        throw new AppError('AI_UNREADABLE', `${engine.local?.model ?? 'your local model'} did not give a usable answer`, 502)
     return validateResults(
         parseModelOutput(out.structured, out.resultText),
         bodiesByPath,

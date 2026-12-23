@@ -9,7 +9,7 @@ import { makeVault } from './helpers'
 import { pdfOfBars } from './pdfFixtures'
 
 const bars = (n: number, from = 1) => pdfOfBars(Array.from({ length: n }, (_, i) => ({ id: from + i })))
-const target = { provider: 'opencode' }
+const target = { vault: '/v', provider: 'opencode' }
 const installed = () => ['opencode']
 const reply = (a: { new: number; old: number | null; changed?: boolean | string }[]) => JSON.stringify(a)
 

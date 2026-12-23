@@ -10,6 +10,7 @@ import {
     resolveLinkedNotes,
     type AskDoc,
 } from '../src/askVault'
+import { charBudget } from '../src/aiTurn'
 import type { HeadlessTurn } from '../src/chatProviders/headlessTurn'
 
 const doc = (path: string, text: string, layer: AskDoc['layer'] = 'note', summary?: string): AskDoc => ({
@@ -21,12 +22,22 @@ const doc = (path: string, text: string, layer: AskDoc['layer'] = 'note', summar
 
 describe('packDocs', () => {
     test('whole text while the budget holds, then summary alone, else left out', () => {
-        const sent = packDocs([doc('a.md', 'aaaa'), doc('b.md', 'bbbbbbbbb', 'note', 'B short'), doc('c.md', 'cccccc'), doc('d.md', 'd')], 12)
+        const sent = packDocs(
+            [doc('a.md', 'aaaa'), doc('b.md', 'b'.repeat(400), 'note', 'B short'), doc('c.md', 'c'.repeat(300)), doc('d.md', 'd')],
+            charBudget(250),
+        )
         expect(sent).toEqual([
             { path: 'a.md', layer: 'note', text: 'aaaa' },
             { path: 'b.md', layer: 'note', summary: 'B short' },
             { path: 'd.md', layer: 'note', text: 'd' },
         ])
+    })
+
+    test('when no document fits whole, the first goes as its opening', () => {
+        const sent = packDocs([doc('a.md', 'a'.repeat(400), 'note', 'A short'), doc('b.md', 'b'.repeat(400))], charBudget(300), true)
+        expect(sent.map(d => [d.path, d.cut])).toEqual([['a.md', true]])
+        expect('a'.repeat(400).startsWith(sent[0]!.text!)).toBe(true)
+        expect(sent[0]!.text!.length).toBeGreaterThan(100)
     })
 })
 

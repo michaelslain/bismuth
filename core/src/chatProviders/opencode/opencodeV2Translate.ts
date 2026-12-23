@@ -59,6 +59,8 @@ export interface OpencodeV2TurnState {
     /** The input tokens (cache reads included) the turn's first model step reported: its whole
      *  opening request. Null until a step reports them. */
     firstInputTokens: number | null
+    /** The output tokens the last model step reported, thinking included; null until one does. */
+    lastOutputTokens: number | null
     /** Set once a `session.execution.*` end event arrives. */
     outcome: OpencodeV2Outcome | null
     /** A tool call the user declined. opencode 2 ends the turn after a declined call (it reports
@@ -75,6 +77,7 @@ export function newOpencodeV2TurnState(): OpencodeV2TurnState {
         subagents: newSubagentRoster(),
         costUsd: null,
         firstInputTokens: null,
+        lastOutputTokens: null,
         outcome: null,
         declined: false,
     }
@@ -209,6 +212,7 @@ export function translateOpencodeV2Event(
                 state.costUsd = (state.costUsd ?? 0) + d.cost
             if (state.firstInputTokens === null)
                 state.firstInputTokens = stepInputTokens(d.tokens)
+            state.lastOutputTokens = stepOutputTokens(d.tokens)
             return []
         }
         case 'session.execution.succeeded':
@@ -236,6 +240,13 @@ export function stepInputTokens(tokens: unknown): number | null {
     const read = typeof t.cache?.read === 'number' ? t.cache.read : 0
     const total = t.input + read
     return total > 0 ? total : null
+}
+
+/** The output tokens a `session.step.ended` reports, thinking included; null when absent. */
+export function stepOutputTokens(tokens: unknown): number | null {
+    const t = obj(tokens)
+    if (typeof t.output !== 'number') return null
+    return t.output + (typeof t.reasoning === 'number' ? t.reasoning : 0)
 }
 
 /** How many failed provider attempts a turn tolerates before Bismuth stops it. opencode 2 retries

@@ -104,7 +104,8 @@ function markerPage(page: number, text: string, onDeviceLines: number): PageText
     const checks = emptyPageChecks(text, onDeviceLines)
     return checks.length ? { page, text, checks } : { page, text }
 }
-export type AiTarget = { provider: string; model?: string; chatProvider?: unknown }
+/** `vault`: the vault the pages come from, whose `localModel` the ai engine runs on. */
+export type AiTarget = { vault: string; provider: string; model?: string; chatProvider?: unknown }
 
 /** `arranged` (a PDF only): the mark of the page order the text is in, null for a PDF never rearranged. An
  *  edit of one page sends it back, so one made on an older order is refused (`editCompanion`). */
@@ -294,6 +295,7 @@ export async function transcribe(
     const settings = opts.settings ?? (await readTranscriptionSettings(root))
     const requested: TranscribeEngine = req.engine ?? settings.engine
     const target: AiTarget = {
+        vault: root,
         provider: settings.provider,
         ...(settings.model ? { model: settings.model } : {}),
         chatProvider: settings.chatProvider,
@@ -923,6 +925,7 @@ export async function transcribeMathPages(
     if (kind === 'epub') throw new AppError('UNSUPPORTED_FILE', `an epub has no math pages to re-read: ${req.file}`, 422)
     const settings = opts.settings ?? (await readTranscriptionSettings(root))
     const target: AiTarget = {
+        vault: root,
         provider: settings.provider,
         ...(settings.model ? { model: settings.model } : {}),
         chatProvider: settings.chatProvider,

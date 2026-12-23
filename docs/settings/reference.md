@@ -328,7 +328,7 @@ Meaning-based (embedding) search for memory recall and for vault-note search. It
 | Key | Type | Default | Values / bounds | Effect |
 |---|---|---|---|---|
 | `enabled` | boolean | `false` | | Search by meaning as well as by words, in memory recall and in vault-note search. |
-| `describeImages` | boolean | `false` | | Claude writes a description of each new or changed image into its companion note, so semantic search and recall find the image. |
+| `describeImages` | boolean | `false` | | Claude, or your local model when `localModel` is on, writes a description of each new or changed image into its companion note, so semantic search and recall find the image. |
 
 `enabled` starts a helper process on first use that holds a roughly 35 MB embedding model (about 260 to 280 MB of RAM while it runs). The helper exits after 10 minutes idle and returns that memory.
 The first pass over a large vault takes minutes of CPU while the notes are embedded.
@@ -483,8 +483,8 @@ chat:
 
 ## `localModel`
 
-Run chats on a model served from your own machine: LM Studio, Ollama, llama.cpp, vLLM or anything OpenAI- or Anthropic-compatible.
-Bismuth applies it when it starts a chat, through environment and arguments only, so it never edits Claude Code's, Codex's, opencode's or Goose's own config and only Bismuth's chats go local. Other backends run as normal.
+Run chats and the ai features on a model served from your own machine: LM Studio, Ollama, llama.cpp, vLLM or anything OpenAI- or Anthropic-compatible.
+Bismuth applies it when it starts a chat, through environment and arguments only, so it never edits Claude Code's, Codex's, opencode's or Goose's own config and only what Bismuth starts goes local. Other backends run as normal.
 [Local models](../chat/local-models.md) is the full guide.
 
 | Key | Type | Default | Effect |

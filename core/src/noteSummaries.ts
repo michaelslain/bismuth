@@ -7,17 +7,16 @@
 //
 // The store lives outside the vault (`~/.bismuth/cache/summaries/<sha1(vault)>.jsonl`), like the
 // vault vectors, so writing it never trips the file watcher. One JSON line per note; a note is
-// summarised again only when its content hash changes. Notes hidden from ai on either channel are
+// summarised again when its content hash changes, or when its summary covers only its opening and a turn
+// now holds more. Notes hidden from ai on either channel are
 // never sent and never stored.
 import { mkdir, mkdtemp, rm, appendFile } from 'node:fs/promises'
-import { cpus, freemem, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BACKENDS } from './agentBackends/catalog'
-import { resolveAiBackend } from './aiTranscribe'
+import { readLocalModel } from './agentBackends/localModelProbe'
+import { aiEngine, engineBackend, mostFor, packTurns, textBudget, turnOn, type AiDeps } from './aiTurn'
 import { writeFileAtomic } from './atomicWrite'
-import { AppError } from './error'
-import { installedBackendIds } from './freeAgent'
-import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
+import { linesOf, runHeadlessTurn } from './chatProviders/headlessTurn'
 import { locateQuote } from './searchPrompt'
 import { MAX_AI_MATCHES } from './findAi'
 import { contentHash, lineAt, loadSummaries, replyPathKey, summariesFile, type NoteSummary, type SummaryPoint } from './noteSummaryStore'
@@ -30,8 +29,10 @@ export const TURN_CHARS = 100_000
 /** Most notes one turn summarises, so a reply of every note's JSON line stays short. */
 export const TURN_NOTES = 20
 const TURN_TIMEOUT_MS = 300_000
-/** Memory one headless backend process holds while it runs. */
-const TURN_PROCESS_BYTES = 400 * 1024 * 1024
+/** Tokens nine in ten notes' JSON lines stay under, measured on 2,759 stored summaries (1,131 bytes). */
+const REPLY_TOKENS = 323
+
+const renderNote = (n: { path: string; text: string }) => `<note path="${n.path}">\n${n.text}\n</note>`
 
 export function buildSummaryPrompt(notes: { path: string; text: string }[]): string {
     return [
@@ -42,7 +43,7 @@ export function buildSummaryPrompt(notes: { path: string; text: string }[]): str
         'Reply with ONLY JSON lines, one per note, in the order given, no code fence, no commentary:',
         '{"path": "<the note path exactly as given>", "summary": "...", "points": [...]}',
         '',
-        ...notes.map(n => `<note path="${n.path}">\n${n.text}\n</note>`),
+        ...notes.map(renderNote),
     ].join('\n')
 }
 
@@ -76,7 +77,7 @@ export function parseSummaryReply(reply: string): RawSummary[] {
 
 /** A parsed summary checked against the note it names: points whose quote is not in the text are
  *  dropped, and each kept point carries the line its quote starts on. Pure. */
-export function anchorSummary(raw: RawSummary, text: string, extra: { hash: string; partial?: boolean }): NoteSummary {
+export function anchorSummary(raw: RawSummary, text: string, extra: { hash: string; sent?: number }): NoteSummary {
     const points: SummaryPoint[] = []
     for (const p of raw.points) {
         const at = locateQuote(text, p.quote)
@@ -84,34 +85,7 @@ export function anchorSummary(raw: RawSummary, text: string, extra: { hash: stri
         points.push({ text: p.text, quote: text.slice(at.start, at.end), line: lineAt(text, at.start) })
         if (points.length >= MAX_AI_MATCHES) break
     }
-    return { path: raw.path, hash: extra.hash, summary: raw.summary, points, ...(extra.partial ? { partial: true } : {}) }
-}
-
-/** Notes packed into turns: at most `TURN_NOTES` notes and `TURN_CHARS` characters each; a note
- *  longer than a turn goes alone, cut to `TURN_CHARS`. Pure. */
-export function packTurns<T extends { text: string }>(notes: T[]): T[][] {
-    const turns: T[][] = []
-    let cur: T[] = []
-    let size = 0
-    for (const n of notes) {
-        const len = Math.min(n.text.length, TURN_CHARS)
-        if (cur.length && (size + len > TURN_CHARS || cur.length >= TURN_NOTES)) {
-            turns.push(cur)
-            cur = []
-            size = 0
-        }
-        cur.push(n)
-        size += len
-    }
-    if (cur.length) turns.push(cur)
-    return turns
-}
-
-/** Turns run at once: one backend process each, bounded by free cores and free memory. */
-export function turnConcurrency(): number {
-    const byCpu = Math.max(1, Math.floor(cpus().length / 2))
-    const byMem = Math.max(1, Math.floor(freemem() / TURN_PROCESS_BYTES))
-    return Math.min(byCpu, byMem)
+    return { path: raw.path, hash: extra.hash, summary: raw.summary, points, ...(extra.sent !== undefined && extra.sent < text.length ? { partial: true, sent: extra.sent } : {}) }
 }
 
 export type BuildSummariesOpts = {
@@ -137,7 +111,7 @@ export type BuildSummariesResult = { total: number; summarised: number; unchange
  *  longer in `paths`. Each finished turn is appended at once, so a killed build keeps its work. */
 export async function buildSummaries(
     o: BuildSummariesOpts,
-    deps: { installed?: () => readonly string[]; runTurn?: (turn: HeadlessTurn) => Promise<string> } = {},
+    deps: AiDeps = {},
 ): Promise<BuildSummariesResult> {
     const file = o.file ?? summariesFile(o.vault)
     const stored = await loadSummaries(o.vault, file)
@@ -146,13 +120,10 @@ export async function buildSummaries(
     // before the backend check: a build that cannot run still drops what is hidden since the last one
     if (removed)
         await writeFileAtomic(file, [...stored.values()].filter(s => keep.has(s.path)).map(s => `${JSON.stringify(s)}\n`).join(''))
-    const installed = deps.installed ?? (() => installedBackendIds())
-    const id = resolveAiBackend({ provider: 'auto' }, o.chatProvider, installed)
-    if (!installed().includes(id)) {
-        throw new AppError('AI_UNAVAILABLE', `${BACKENDS[id].label} is not installed on this machine`, 503)
-    }
-    const model = o.model ?? o.modelFor?.(id)
+    const backend = engineBackend(o, deps)
     const todo: { path: string; text: string; hash: string }[] = []
+    /** Notes whose text did not change since a summary that covers only their opening. */
+    const partial: { path: string; text: string; hash: string; had: number }[] = []
     let unchanged = 0
     for (const path of o.paths) {
         let text: string
@@ -163,15 +134,32 @@ export async function buildSummaries(
         }
         if (!text.trim()) continue
         const hash = contentHash(text)
-        if (stored.get(path)?.hash === hash) {
+        const old = stored.get(path)
+        if (old?.hash === hash) {
             unchanged++
+            if (old.sent !== undefined) partial.push({ path, text, hash, had: old.sent })
             continue
         }
         todo.push({ path, text, hash })
     }
+    // Nothing to ask: a local model is not loaded to find that out, not even for a partial summary.
+    if (!todo.length && (!partial.length || (await readLocalModel(o.vault)))) {
+        return { total: o.paths.length, summarised: 0, unchanged, failed: 0, removed, backend }
+    }
+    const engine = await aiEngine({ vault: o.vault, chatProvider: o.chatProvider, model: o.model ?? o.modelFor }, deps)
+    const budget = textBudget(engine, TURN_CHARS, buildSummaryPrompt([]))
+    /** A note's text as sent: whole, or cut to what a turn of its own holds. */
+    const sentText = (n: { path: string; text: string }) =>
+        engine.local ? budget.cut(n.text, budget.max - budget.size(renderNote({ path: n.path, text: '\n' }))) : n.text.slice(0, TURN_CHARS)
+    // A larger window, or a cloud model, reads more of a note than the turn its summary came from.
+    for (const { had, ...n } of partial)
+        if (sentText(n).length > had) {
+            unchanged--
+            todo.push(n)
+        }
     const chosen = o.limit !== undefined ? todo.slice(0, o.limit) : todo
-    const turns = packTurns(chosen)
-    const run = deps.runTurn ?? runHeadlessTurn
+    const turns = packTurns(chosen, budget, mostFor(engine, TURN_NOTES, REPLY_TOKENS), n => `${renderNote(n)}\n`)
+    const run = linesOf(deps.runTurn ?? runHeadlessTurn)
     await mkdir(dirname(file), { recursive: true })
     let done = 0
     let failed = 0
@@ -182,25 +170,23 @@ export async function buildSummaries(
             const batch = turns[next++]!
             const dir = await mkdtemp(join(tmpdir(), 'bismuth-summary-'))
             try {
-                const sent = batch.map(n => ({ path: n.path, text: n.text.slice(0, TURN_CHARS) }))
+                const sent = batch.map(n => ({ path: n.path, text: sentText(n) }))
                 const reply = await run({
-                    backend: id,
+                    ...turnOn(engine, o.vault),
                     cwd: dir,
-                    vault: o.vault,
                     text: buildSummaryPrompt(sent),
                     timeoutMs: TURN_TIMEOUT_MS,
-                    ...(model ? { model } : {}),
                 })
                 const byPath = new Map(parseSummaryReply(reply).map(r => [replyPathKey(r.path), r]))
                 const lines: string[] = []
-                for (const n of batch) {
+                for (const [i, n] of batch.entries()) {
                     const found = byPath.get(replyPathKey(n.path))
                     const raw = found && { ...found, path: n.path }
                     if (!raw) {
                         failed++
                         continue
                     }
-                    const s = anchorSummary(raw, n.text, { hash: n.hash, partial: n.text.length > TURN_CHARS })
+                    const s = anchorSummary(raw, n.text, { hash: n.hash, sent: sent[i]!.text.length })
                     fresh.set(n.path, s)
                     lines.push(JSON.stringify(s))
                     done++
@@ -214,12 +200,12 @@ export async function buildSummaries(
             o.onProgress?.({ done, total: chosen.length, failed })
         }
     }
-    await Promise.all(Array.from({ length: Math.min(turns.length, o.concurrency ?? turnConcurrency()) }, worker))
+    await Promise.all(Array.from({ length: Math.min(turns.length, engine.local ? engine.atOnce : (o.concurrency ?? engine.atOnce)) }, worker))
     // Compact: one line per note still in the vault, newest summary wins.
     const merged = new Map([...(await loadSummaries(o.vault, file))].filter(([p]) => keep.has(p)))
     for (const [p, s] of fresh) merged.set(p, s)
     await writeFileAtomic(file, [...merged.values()].map(s => JSON.stringify(s)).join('\n') + (merged.size ? '\n' : ''))
-    return { total: o.paths.length, summarised: done, unchanged, failed, removed, backend: id }
+    return { total: o.paths.length, summarised: done, unchanged, failed, removed, backend: engine.backend }
 }
 
 /** The notes a summary may be written for: every markdown note visible to ai on BOTH channels

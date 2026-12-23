@@ -241,7 +241,7 @@ An agent runs `bismuth transcribe` from its shell with the flags in the table ab
 - If the engine is `on-device` and the helper is absent (the app is not installed, or the machine is not a Mac), the call fails with `VISION_UNAVAILABLE` and status 503, and no companion is written. Retry with `--engine marker` or `--engine ai`.
 - If the companion note's frontmatter does not parse, the call fails with `PARSE_ERROR`, naming the companion and the line, before any page is read.
 - If the engine is `marker` and `marker_single` or `llama-server` is missing, the call fails with `MARKER_UNAVAILABLE` and status 503, naming the install command, and no companion is written. Under `auto` the math pages go to `ai` instead and the result carries `markerSkipped`.
-- If the engine is `ai` and the resolved backend is not installed or cannot read images, the call fails with `AI_UNAVAILABLE` and status 503, naming the backend. Under `auto` the on-device text is kept instead.
+- If the engine is `ai` and the resolved backend is not installed or cannot read images, the call fails with `AI_UNAVAILABLE` and status 503, naming the backend, or your [local model](../chat/local-models.md#how-do-the-ai-features-fit-a-local-model) when that is what cannot read images. Under `auto` the on-device text is kept instead.
 - An unknown `engine`, or a `math` other than `careful`, `fast`, `ai` or `ask`, fails with status 400.
 - If a job's every page fails, the job ends `failed` with the reason in `error`.
 - If the file is a note or any other kind, the call fails with status 422. If it does not exist, status 404.

@@ -72,6 +72,7 @@ import { chatInstructions } from '../../chatInstructions'
 import { bismuthHome } from '../../bismuthHome'
 import {
     codexLeanArgs,
+    CODEX_TURN_ARGS,
     codexLeanBasePrompt,
     codexSeededPrompt,
     codexSummaryBudget,
@@ -83,10 +84,11 @@ import {
 import { codexHistoryFrames } from './codexHistory'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
 import { readCodexOptIns } from '../../settings'
-import { codexConfinedExtras } from './mcpConfinement'
+import { codexConfinedExtras, listCodexMcp, mcpServersOff, toml } from './mcpConfinement'
 import { resolveConfinement, tomlString } from '../../agentBackends/confinement'
 import {
     localUnreachableMessage,
+    isTurnFolder,
     resolveLocalSpawn,
 } from '../../agentBackends/localModelProbe'
 import { writeAgentsMdBlock } from '../../agentBackends/agentsMd'
@@ -529,9 +531,11 @@ async function runTurn(
     const window = local ? local.windows[local.model] : null
     const lineRefNote = await chatLineRefNoteFor(s.cwd)
     let leanArgs: string[] = []
-    if (window && codexTier(window) === 'lean') {
+    const oneTurn = !!local && isTurnFolder(s.cwd)
+    const tier = oneTurn ? 'lean' : codexTier(window)
+    if (window && tier === 'lean') {
         try {
-            const text = codexLeanBasePrompt(chatInstructions(s.cwd, lineRefNote))
+            const text = codexLeanBasePrompt(chatInstructions(s.cwd, lineRefNote), oneTurn)
             const dir = bismuthHome('codex-lean')
             const file = join(
                 dir,
@@ -544,11 +548,13 @@ async function runTurn(
                 writeFileSync(tmp, text)
                 renameSync(tmp, file)
             }
-            leanArgs = codexLeanArgs(window, file)
+            leanArgs = codexLeanArgs(window, file, tier)
         } catch {
             /* best-effort: the full profile runs */
         }
     }
+    const leanBase = leanArgs.length > 0
+    if (oneTurn) leanArgs.push(...CODEX_TURN_ARGS)
 
     // Re-resolved on every turn, new and resumed, so a file hidden between two turns applies to the
     // second. A refusal ends the turn without a spawn.
@@ -560,7 +566,7 @@ async function runTurn(
         return endTurnEarly(s, true)
     }
 
-    const mcpServers = buildMcpServers(s.cwd)
+    const mcpServers = oneTurn ? [] : buildMcpServers(s.cwd)
     let mcpConfinedArgs: string[] | undefined
     if (confinement.kind === 'codex') {
         // What codex starts outside its sandbox runs behind the same hidden set, or not at all.
@@ -577,6 +583,18 @@ async function runTurn(
             return endTurnEarly(s, true)
         }
         mcpConfinedArgs = extras.args
+    }
+    if (oneTurn) {
+        // The user's own MCP servers are tools too.
+        const listed = await listCodexMcp(s.bin, s.cwd, env)
+        if (sessions.get(s.id) !== s) return
+        if (!listed) {
+            emit(s, { type: 'error', code: 'error', message: "Bismuth couldn't list the MCP servers Codex would start, so nothing was sent." })
+            return endTurnEarly(s, true)
+        }
+        const off = mcpServersOff(listed)
+        // Last, so it holds over the wrapped ones a hiding vault runs.
+        if (Object.keys(off).length) mcpConfinedArgs = [...(mcpConfinedArgs ?? []), '--config', `mcp_servers=${toml(off)}`]
     }
     // A Stop that arrived while the checks above ran (abortTurn found no process to kill).
     if (s.aborting) {
@@ -596,7 +614,7 @@ async function runTurn(
         mcpServers,
         lineRefNote,
         leanArgs,
-        leanBase: leanArgs.length > 0,
+        leanBase,
         confinementArgs: confinement.kind === 'codex' ? confinement.args : undefined,
         mcpConfinedArgs,
     })

@@ -12,7 +12,7 @@ import { SANDBOX_EXEC_PATH, wrapArgv } from '../../agentBackends/sandboxWrapper'
 
 type TomlValue = string | boolean | TomlValue[] | { [k: string]: TomlValue }
 
-function toml(v: TomlValue): string {
+export function toml(v: TomlValue): string {
     if (typeof v === 'string') return tomlString(v)
     if (typeof v === 'boolean') return String(v)
     if (Array.isArray(v)) return `[${v.map(toml).join(', ')}]`
@@ -89,6 +89,16 @@ export function planMcpServers(
             }
     return table
 }
+
+/** PURE. The `mcp_servers` override that switches every listed server off. One a plugin adds is listed but
+ *  is not in the config the override lands on, and an entry with no transport stops codex from starting,
+ *  so each carries a stand-in one that is never used. */
+export const mcpServersOff = (entries: CodexMcpEntry[]): Record<string, TomlValue> =>
+    Object.fromEntries(
+        entries
+            .filter(e => e.enabled !== false)
+            .map(e => [e.name, { ...(e.transport?.type === 'streamable_http' ? { url: 'http://127.0.0.1' } : { command: 'false' }), enabled: false }]),
+    )
 
 /** `codex mcp list --json` in the turn's cwd and env, so it sees the same user and project config
  *  the turn will. Null when it cannot be read. Its output holds server env values: never logged. */

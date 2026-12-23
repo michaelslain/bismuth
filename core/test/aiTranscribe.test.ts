@@ -1,7 +1,8 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
-import { aiTranscribe, resolveAiBackend } from '../src/aiTranscribe'
+import { aiTranscribe } from '../src/aiTranscribe'
+import { resolveAiBackend } from '../src/aiTurn'
 import { AppError } from '../src/error'
 import type { HeadlessTurn } from '../src/chatProviders/headlessTurn'
 import { tempDir } from './helpers'
@@ -32,7 +33,7 @@ describe('aiTranscribe', () => {
                 { page: 2, path: join(d, 'a.png') },
                 { page: 1, path: join(d, 'b.jpg') },
             ],
-            { provider: 'opencode', model: 'm' },
+            { vault: '/v', provider: 'opencode', model: 'm' },
             {
                 installed: () => ['opencode'],
                 runTurn: async t => {
@@ -53,7 +54,7 @@ describe('aiTranscribe', () => {
         expect(existsSync(turns[0].cwd)).toBe(false)
     })
     test('not installed throws AI_UNAVAILABLE naming the backend, no claude', async () => {
-        const err = await aiTranscribe([], { provider: 'opencode' }, { installed: () => [] }).catch(e => e)
+        const err = await aiTranscribe([], { vault: '/v', provider: 'opencode' }, { installed: () => [] }).catch(e => e)
         expect(err).toBeInstanceOf(AppError)
         expect(err.code).toBe('AI_UNAVAILABLE')
         expect(err.statusCode).toBe(503)

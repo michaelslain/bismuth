@@ -32,18 +32,13 @@ import {
     CHARS_PER_TOKEN,
 } from '../opencode/opencodeBudget'
 
-export type GooseProfile = 'full' | 'lean'
+/** `turn` is a turn that answers from its own text (`isTurnFolder`): lean with no extensions at all. */
+export type GooseProfile = 'full' | 'lean' | 'turn'
 
 /** goose's `EXTENSIONS` value for the lean profile: the developer extension alone. */
-export const GOOSE_LEAN_EXTENSIONS = JSON.stringify({
-    developer: {
-        bundled: true,
-        enabled: true,
-        name: 'developer',
-        timeout: 300,
-        type: 'builtin',
-    },
-})
+const developerExtension = (enabled: boolean) =>
+    JSON.stringify({ developer: { bundled: true, enabled, name: 'developer', timeout: 300, type: 'builtin' } })
+export const GOOSE_LEAN_EXTENSIONS = developerExtension(true)
 
 /** Home entries the lean home leaves out: where goose finds the user's skills and agents. */
 const HIDDEN_FROM_LEAN_HOME = new Set(['.claude', '.agents'])
@@ -99,15 +94,16 @@ export function ensureGooseLeanHome(
 
 /**
  * The spawn env a profile adds: none for the full profile. The lean profile adds the developer-only
- * EXTENSIONS and the skill-free HOME, with `BISMUTH_HOME` pinned so the Bismuth tool, spawned by
+ * EXTENSIONS and the skill-free HOME (`turn` turns that extension off too), with `BISMUTH_HOME` pinned so the Bismuth tool, spawned by
  * goose under that HOME, still finds the real `~/.bismuth`.
  */
 export function gooseProfileEnv(
     profile: GooseProfile,
     leanHome: () => string = ensureGooseLeanHome,
 ): Record<string, string> {
-    if (profile !== 'lean') return {}
-    const env: Record<string, string> = { EXTENSIONS: GOOSE_LEAN_EXTENSIONS }
+    if (profile === 'full') return {}
+    const env: Record<string, string> =
+        profile === 'turn' ? { EXTENSIONS: developerExtension(false) } : { EXTENSIONS: GOOSE_LEAN_EXTENSIONS }
     try {
         const home = leanHome()
         if (existsSync(home)) {
@@ -127,7 +123,7 @@ export type GooseBudget = {
     /** The model's loaded context window, in tokens. */
     window: number
     /** goose's own opening request per profile, in tokens (gooseMeasure.ts). */
-    opening: Record<GooseProfile, number>
+    opening: Record<'full' | 'lean', number>
     /** Bismuth's share of the first prompt (its chat instructions and MCP tool), in tokens. */
     extra: number
 }

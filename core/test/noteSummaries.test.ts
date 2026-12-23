@@ -9,12 +9,9 @@ import {
     lineAt,
     loadSummaries,
     loadSummariesSync,
-    packTurns,
     parseSummaryReply,
     summariesFile,
     summaryPaths,
-    TURN_CHARS,
-    TURN_NOTES,
 } from '../src/noteSummaries'
 import type { HeadlessTurn } from '../src/chatProviders/headlessTurn'
 import { makeVault, tempDir } from './helpers'
@@ -70,19 +67,6 @@ describe('anchorSummary', () => {
                 { text: 'tent', quote: 'Bring the blue tent.', line: 7 },
             ],
         })
-    })
-})
-
-describe('packTurns', () => {
-    test('notes grouped up to the turn size and note count; a long note goes alone', () => {
-        const small = Array.from({ length: TURN_NOTES + 3 }, (_, i) => ({ path: `${i}`, text: 'x' }))
-        expect(packTurns(small).map(t => t.length)).toEqual([TURN_NOTES, 3])
-        const long = { path: 'long', text: 'y'.repeat(TURN_CHARS + 10) }
-        expect(packTurns([{ path: 'a', text: 'a' }, long, { path: 'b', text: 'b' }]).map(t => t.map(n => n.path))).toEqual([
-            ['a'],
-            ['long'],
-            ['b'],
-        ])
     })
 })
 

@@ -73,8 +73,8 @@ const V1 = {
 describe('parsers', () => {
     test('LM Studio: loaded window only, never the max; embeddings flagged', () => {
         expect(parseLmStudioModels(LMSTUDIO)).toEqual([
-            { id: 'qwen/qwen3.5-9b', window: 8192, embedding: false },
-            { id: 'qwen/qwen3-14b', window: null, embedding: false },
+            { id: 'qwen/qwen3.5-9b', window: 8192, embedding: false, vision: true },
+            { id: 'qwen/qwen3-14b', window: null, embedding: false, vision: false },
             {
                 id: 'text-embedding-nomic-embed-text-v1.5',
                 window: null,

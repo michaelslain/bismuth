@@ -303,7 +303,7 @@ curl -s -X POST http://localhost:4321/search/hybrid \
 
 `POST /find-ai` returns the passages of a note, or of a code or text file, that a search is about, or, with `ask`, an answer drawn from the note plus the passages it rests on (the find bar's `no results ↵ ask`). It runs one headless turn on the backend `chat.provider` picks, with no tools, in an empty temp dir, and returns only passages it locates in `text`, at most five.
 
-`POST /search-prompt` re-ranks candidates with one Haiku turn through the user's own `claude` binary. It returns `400` when `claude` is not on the path and `500` when the model call fails. A note hidden from ai chat is left out before the model sees the candidates, the answer is filtered again for the caller's channel, and rules that cannot be read answer `403`.
+`POST /search-prompt` re-ranks candidates with one Haiku turn through the user's own `claude` binary, or one turn on the vault's local model when `localModel` is on. It returns `400` when `claude` is needed and not on the path, `500` when the model call fails, `503` when the local model cannot run, and `502` when its answer is unusable. A note hidden from ai chat is left out before the model sees the candidates, the answer is filtered again for the caller's channel, and rules that cannot be read answer `403`.
 
 ## Graph
 

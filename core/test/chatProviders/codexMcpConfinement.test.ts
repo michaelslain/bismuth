@@ -6,7 +6,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from 'node:path'
 import * as codex from '../../src/chatProviders/codex/driver'
 import { buildCodexExecArgs } from '../../src/chatProviders/codex/driver'
-import { planMcpServers, type CodexMcpEntry } from '../../src/chatProviders/codex/mcpConfinement'
+import {
+    mcpServersOff,
+    planMcpServers, type CodexMcpEntry } from '../../src/chatProviders/codex/mcpConfinement'
 import { SANDBOX_EXEC_PATH } from '../../src/agentBackends/sandboxWrapper'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { tempDir } from '../tempDirs'
@@ -162,5 +164,17 @@ describe('every early end leaves the chat ready for the next message', () => {
         expect(c.frames.filter(f => f.type === 'done').length).toBe(2)
         expect(readFileSync(join(binDir, 'ran'), 'utf8')).toBe('run\nrun\n')
         codex.closeChat('early-queue')
+    })
+})
+
+test('switching every server off gives each a transport, so one a plugin adds does not stop codex', () => {
+    const off = mcpServersOff([
+        { name: 'a', enabled: true, transport: { type: 'stdio', command: 'x', args: ['secret'] } },
+        { name: 'b', enabled: true, transport: { type: 'streamable_http', url: 'https://x.test/key' } },
+        { name: 'c', enabled: false },
+    ] as Parameters<typeof mcpServersOff>[0])
+    expect(off).toEqual({
+        a: { command: 'false', enabled: false },
+        b: { url: 'http://127.0.0.1', enabled: false },
     })
 })

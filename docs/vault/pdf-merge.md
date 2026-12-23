@@ -30,7 +30,7 @@ pdfMerge:
 
 Use `ai` when the same notes were written out again by hand, or when many pages look almost the same, such as slides that build up one line at a time. To give one PDF its own method, open it, press the sliders button (`display`) in its toolbar and pick `algorithm` or `ai` in the `merge by` row. The pick is remembered for that PDF alone, and `bismuth pdf merge` follows it too. `--method` picks one for a single run of the command.
 
-`pdfMerge.provider` picks the backend and `pdfMerge.model` its model; by default `ai` uses the backend chat uses. The [settings reference](../settings/reference.md#pdfmerge) lists the keys. A PDF hidden from ai, or whose companion note is, is refused by `ai` and merged by `algorithm`.
+`pdfMerge.provider` picks the backend and `pdfMerge.model` its model; by default `ai` uses the backend chat uses, and your [local model](../chat/local-models.md#how-do-the-ai-features-fit-a-local-model) when `localModel` is on, which must read images. The [settings reference](../settings/reference.md#pdfmerge) lists the keys. A PDF hidden from ai, or whose companion note is, is refused by `ai` and merged by `algorithm`.
 
 ## Merge from the page sorter
 

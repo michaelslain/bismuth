@@ -690,7 +690,7 @@ export const SETTINGS_SCHEMA: Schema = {
         describeImages: {
             type: 'boolean',
             default: false,
-            doc: "Have Claude (Haiku, through your own claude login) write a description of each new or changed vault image into the image's companion note, so the image is found by semantic search and by recall. Cost: one short Claude request per image added or changed; images hidden from the daemon are never sent. Needs embeddings.enabled.",
+            doc: "Have Claude (Haiku, through your own claude login), or your local model when localModel is on, write a description of each new or changed vault image into the image's companion note, so the image is found by semantic search and by recall. Cost: one short Claude request per image added or changed; images hidden from the daemon are never sent. Needs embeddings.enabled.",
         },
     }),
     // Transcription of images and PDFs: the reader's text mode, books and `bismuth transcribe`
@@ -876,7 +876,7 @@ export const SETTINGS_SCHEMA: Schema = {
         enabled: {
             type: 'boolean',
             default: false,
-            doc: "Run chats on a local model server instead of each CLI's own account. Applies to Claude Code, Codex, opencode and Goose chats (other backends run as normal) from the next chat or turn. Never edits those CLIs' own config files.",
+            doc: "Run chats and the ai features on a local model server instead of each CLI's own account. Applies to Claude Code, Codex, opencode and Goose (other backends run as normal) from the next chat or turn. Never edits those CLIs' own config files.",
         },
         url: {
             type: 'string',

@@ -49,6 +49,10 @@ export const OPENCODE_BASE_TOKENS: Record<OpencodeProfile, number> = {
     compact: 2_200,
 }
 
+/** Tokens a one-turn folder opens with (no tools, `oneTurn` in opencodeConfig.ts): 792 for a one-word
+ *  message, measured through LM Studio on opencode 2.3.0. Rounded up. */
+export const OPENCODE_TURN_OPENING_TOKENS = 850
+
 /**
  * The room a chat needs past its opening request: the median tokens a chat grows over its first
  * message (the reply, its tool calls and their results), measured on 254 in-app vault chats. Held

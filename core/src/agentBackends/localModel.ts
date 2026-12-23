@@ -79,15 +79,20 @@ export const THINKING_VARIANTS = {
     high: { reasoningEffort: 'high' },
 }
 
+/** opencode's declaration of a model that reads images. */
+const IMAGE_INPUT = { attachment: true, modalities: { input: ['text', 'image'], output: ['text'] } }
+
 /**
  * The opencode `provider.local` block declaring the local server as an OpenAI-compatible provider.
- * Every model carries the thinking variants and, when its loaded window is known, its `limit`.
+ * Every model carries the thinking variants and, when its loaded window is known, its `limit`. opencode
+ * withholds an image from a model not declared to read it, so each is, unless the server says it cannot.
  */
 export function opencodeLocalProviderBlock(
     lm: LocalModel,
     model: string,
     models: string[],
     windows: Record<string, number> = {},
+    vision: Record<string, boolean> = {},
 ): Record<string, unknown> {
     const ids = models.includes(model) ? models : [model, ...models]
     const modelEntries: Record<string, unknown> = {}
@@ -99,6 +104,7 @@ export function opencodeLocalProviderBlock(
             name: id.slice(id.lastIndexOf('/') + 1),
             variants: structuredClone(THINKING_VARIANTS),
             ...(window ? { limit: windowLimit(window, null) } : {}),
+            ...(vision[id] === false ? {} : IMAGE_INPUT),
         }
     }
     return {
@@ -116,7 +122,8 @@ export function opencodeLocalProviderBlock(
  * The spawn-time env/argv that points one backend at the local server, or null when that backend
  * has no such mechanism (the catalog's `localModel: false`). `model` is the already-resolved id;
  * `models` (opencode only) is every id to declare in its provider block so the header picker can
- * switch between them — defaults to just `model`; `windows` maps an id to its loaded context window.
+ * switch between them — defaults to just `model`; `windows` maps an id to its loaded context window and
+ * `vision` to whether it reads images.
  */
 export function localSpawnFor(
     id: BackendId,
@@ -124,6 +131,7 @@ export function localSpawnFor(
     model: string,
     models: string[] = [model],
     windows: Record<string, number> = {},
+    vision: Record<string, boolean> = {},
 ): LocalSpawn | null {
     const key = lm.apiKey || PLACEHOLDER_KEY
     switch (id) {
@@ -190,6 +198,7 @@ export function localSpawnFor(
                                 model,
                                 models,
                                 windows,
+                                vision,
                             ),
                         },
                         model: `${LOCAL_PROVIDER_ID}/${model}`,

@@ -8,12 +8,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BACKENDS } from '../agentBackends/catalog'
-import { resolveAiBackend } from '../aiTranscribe'
-import { AppError } from '../error'
-import { installedBackendIds } from '../freeAgent'
-import { runHeadlessTurn, type HeadlessTurn } from '../chatProviders/headlessTurn'
-import { turnConcurrency } from '../noteSummaries'
+import { aiEngine, engineBackend, packTurns, textBudget, turnOn, type AiDeps } from '../aiTurn'
+import { linesOf, runHeadlessTurn } from '../chatProviders/headlessTurn'
 import { DEFAULT_K, isSemanticUnavailable, vaultSemanticNeighbours, vaultSemanticSearch } from '../vaultEmbed'
 import type { DenyEntry } from '../visibility'
 import type { LinkFix, LinkProblem, LinkSuggestion } from './types'
@@ -109,8 +105,17 @@ function problemContext(p: LinkProblem, text: string): string {
     return clip((at >= 0 ? lines[at]! : '').trim())
 }
 
+const renderProblem = ({ problem: p, context, candidates }: Asked): string =>
+    [
+        `<problem id="${p.id}" kind="${p.kind}" note="${p.path}"${p.kind === 'broken link' ? ` link="${p.target}"${p.embed ? ' embed="true"' : ''}` : ''}>`,
+        p.kind === 'broken link' ? `the line: ${context}` : `the note opens: ${context}`,
+        candidates.length ? 'candidates:' : 'candidates: none',
+        ...candidates.map((c, i) => `${i + 1}. ${c}`),
+        '</problem>',
+    ].join('\n')
+
 /** The prompt of one turn. The judgement lives here, in one place. */
-export function buildLinkFixPrompt(asked: { problem: LinkProblem; context: string; candidates: string[] }[]): string {
+export function buildLinkFixPrompt(asked: Asked[]): string {
     return [
         'Below are problems in a person\'s notes. Each is either a "broken link" (a [[link]] whose note does not exist) or a "lonely note" (a note nothing links to and that links to nothing).',
         'Decide the fix for each one. Pick from the numbered candidate notes only: they are the notes you may point to.',
@@ -120,15 +125,7 @@ export function buildLinkFixPrompt(asked: { problem: LinkProblem; context: strin
         'Reply with ONLY JSON lines, one per problem, in the order given, no code fence, no commentary:',
         '{"id": "<the problem id exactly as given>", "pick": <number> | "unlink" | "create" | "leave", "reason": "..."}',
         '',
-        ...asked.map(({ problem: p, context, candidates }) =>
-            [
-                `<problem id="${p.id}" kind="${p.kind}" note="${p.path}"${p.kind === 'broken link' ? ` link="${p.target}"${p.embed ? ' embed="true"' : ''}` : ''}>`,
-                p.kind === 'broken link' ? `the line: ${context}` : `the note opens: ${context}`,
-                candidates.length ? 'candidates:' : 'candidates: none',
-                ...candidates.map((c, i) => `${i + 1}. ${c}`),
-                '</problem>',
-            ].join('\n'),
-        ),
+        ...asked.map(renderProblem),
     ].join('\n')
 }
 
@@ -176,18 +173,13 @@ function fixFromPick(a: Asked, pick: unknown): LinkFix | undefined {
 
 export async function suggestLinkFixes(
     o: SuggestOpts,
-    deps: { installed?: () => readonly string[]; runTurn?: (turn: HeadlessTurn) => Promise<string> } = {},
+    deps: AiDeps = {},
 ): Promise<{ suggestions: LinkSuggestion[]; failed: number; replied: string[] }> {
-    const installed = deps.installed ?? (() => installedBackendIds())
-    const id = resolveAiBackend({ provider: 'auto' }, o.chatProvider, installed)
-    if (!installed().includes(id)) {
-        throw new AppError('AI_UNAVAILABLE', `${BACKENDS[id].label} is not installed on this machine`, 503)
-    }
-    const model = o.model ?? o.modelFor?.(id)
+    engineBackend(o, deps)
     const visible = new Set(o.visible)
     const allowed = (path: string) => visible.has(path)
     const find = o.candidates ?? (async () => [])
-    const run = deps.runTurn ?? runHeadlessTurn
+    const run = linesOf(deps.runTurn ?? runHeadlessTurn)
     let failed = 0
     const asked: Asked[] = []
     for (const problem of o.problems) {
@@ -204,8 +196,11 @@ export async function suggestLinkFixes(
         if (problem.kind === 'lonely note' && !candidates.length) continue
         asked.push({ problem, context: problemContext(problem, text), candidates })
     }
-    const turns: Asked[][] = []
-    for (let i = 0; i < asked.length; i += TURN_PROBLEMS) turns.push(asked.slice(i, i + TURN_PROBLEMS))
+    // Nothing to ask: a local model is not loaded to find that out.
+    if (!asked.length) return { suggestions: [], failed, replied: [] }
+    const engine = await aiEngine({ vault: o.vault, chatProvider: o.chatProvider, model: o.model ?? o.modelFor }, deps)
+    const budget = textBudget(engine, Infinity, buildLinkFixPrompt([]))
+    const turns = packTurns(asked, budget, TURN_PROBLEMS, a => `${renderProblem(a)}\n`)
     const suggestions: LinkSuggestion[] = []
     /** Ids whose turn came back with a reply (usable or not); a turn that threw is not here. */
     const replied: string[] = []
@@ -216,12 +211,10 @@ export async function suggestLinkFixes(
             const dir = await mkdtemp(join(tmpdir(), 'bismuth-linkfix-'))
             try {
                 const reply = await run({
-                    backend: id,
+                    ...turnOn(engine, o.vault),
                     cwd: dir,
-                    vault: o.vault,
                     text: buildLinkFixPrompt(batch),
                     timeoutMs: TURN_TIMEOUT_MS,
-                    ...(model ? { model } : {}),
                     ...(o.signal ? { signal: o.signal } : {}),
                 })
                 replied.push(...batch.map(a => a.problem.id))
@@ -239,6 +232,6 @@ export async function suggestLinkFixes(
             }
         }
     }
-    await Promise.all(Array.from({ length: Math.min(turns.length, turnConcurrency()) }, worker))
+    await Promise.all(Array.from({ length: Math.min(turns.length, engine.atOnce) }, worker))
     return { suggestions, failed, replied }
 }

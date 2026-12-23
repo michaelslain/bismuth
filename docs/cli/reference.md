@@ -941,7 +941,7 @@ The visibility gate in `core/src/visibilityCliGate.ts` runs once in `index.ts` b
 Server commands share `cli/src/http.ts`: `resolveCore` picks the address and `call` attaches the owner token and turns failures into messages, a `401` into the refusal sentence under [owner identity](#understand-owner-identity-on-server-commands).
 The run registry is `core/src/runRegistry.ts`; a core that exits removes only a record naming its own pid, and restores the record of a live core it had replaced for the same vault.
 `history` parses each session log with `memory/src/sessionHistory.ts`, which reuses the turn folding in `memory/src/transcript.ts`.
-`image describe` calls `describeImage` in `core/src/imageDescribe.ts`, which sends the bytes to Haiku through the Agent SDK and records a content hash in `describedHash`.
+`image describe` calls `describeImage` in `core/src/imageDescribe.ts`, which sends the bytes to Haiku through the Agent SDK, or to the vault's local model when `localModel` is on, and records a content hash in `describedHash`.
 `cli/src/ocr.ts` builds the engine argv for `ocr`; Marker and engine lookup, shared with `transcribe`, are in `core/src/marker.ts`.
 `cli/src/semantic.ts` serves the meaning commands: `search` posts to `/search/hybrid` on the vault's running server and falls back to `core/src/hybridSearch.ts` in process, and `map --around` posts to `/search/semantic` and falls back to `core/src/vaultEmbed.ts`.
 

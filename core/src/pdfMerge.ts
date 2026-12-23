@@ -285,7 +285,7 @@ export async function planPdfMerge(root: string, rel: string, w: WithPdf, opts: 
             mine,
             theirs,
             {
-                target: { provider: settings.provider, model: settings.model, chatProvider: settings.chatProvider },
+                target: { vault: root, provider: settings.provider, model: settings.model, chatProvider: settings.chatProvider },
                 signal: opts.signal,
                 stopped: opts.stopped,
             },

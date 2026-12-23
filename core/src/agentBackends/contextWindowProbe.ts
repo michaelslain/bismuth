@@ -3,8 +3,10 @@
 // and list its models with the loaded window of each. Parsers are ./contextWindow.ts.
 import {
     parseLlamaCppProps,
+    parseLlamaCppVision,
     parseLmStudioModels,
     parseOllamaPs,
+    parseOllamaVision,
     parseOpenAiModels,
     parseVllmModels,
     type LocalServerKind,
@@ -71,12 +73,14 @@ export async function probeLocalServer(
         }
     }
     const n = props === undefined ? null : parseLlamaCppProps(props)
-    if (n !== null)
+    if (n !== null) {
+        const vision = parseLlamaCppVision(props)
         return {
             kind: 'llamacpp',
             url: base,
-            models: (listed ?? []).map(m => ({ ...m, window: n })),
+            models: (listed ?? []).map(m => ({ ...m, window: n, ...(vision === undefined ? {} : { vision }) })),
         }
+    }
     if (v1 === undefined) return null
     const vllm = parseVllmModels(v1)
     if (vllm.some(m => m.window !== null)) return { kind: 'vllm', url: base, models: vllm }
@@ -93,6 +97,43 @@ export async function detectWindow(
     return probe?.models.find(m => m.id === modelId)?.window ?? null
 }
 
+/** POST `body` as JSON to the server at `url`; its answer, null when it refused or did not answer. */
+async function postJson(url: string, path: string, body: unknown, apiKey: string | undefined, timeoutMs: number): Promise<Response | null> {
+    try {
+        const res = await fetch(`${normalizeUrl(url)}${path}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(timeoutMs),
+        })
+        if (res.ok) return res
+        await res.body?.cancel()
+    } catch {
+        // down, or slower than the timeout
+    }
+    return null
+}
+
+/** Whether an Ollama model reads images, undefined when the server does not say. */
+export async function ollamaVision(url: string, model: string, apiKey?: string, timeoutMs = 1500): Promise<boolean | undefined> {
+    const res = await postJson(url, '/api/show', { model }, apiKey, timeoutMs)
+    return parseOllamaVision(await res?.json().catch(() => null))
+}
+
+/**
+ * Load an LM Studio model so its window can be read: LM Studio loads the model a chat request names,
+ * with the user's own load settings. Resolves whether it answered; never throws.
+ */
+export async function loadLmStudioModel(url: string, model: string, apiKey?: string, timeoutMs = 120_000): Promise<boolean> {
+    const ask = { model, max_tokens: 1, messages: [{ role: 'user', content: 'ok' }] }
+    const res = await postJson(url, '/v1/chat/completions', ask, apiKey, timeoutMs)
+    await res?.body?.cancel()
+    return !!res
+}
+
 /**
  * Load an Ollama model so its window can be read: Ollama reports a model's context in `/api/ps` only
  * while it is running, and a request with an empty prompt only loads the model, with the same
@@ -104,19 +145,7 @@ export async function loadOllamaModel(
     apiKey?: string,
     timeoutMs = 120_000,
 ): Promise<boolean> {
-    try {
-        const res = await fetch(`${normalizeUrl(url)}/api/generate`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-            },
-            body: JSON.stringify({ model, prompt: '', stream: false }),
-            signal: AbortSignal.timeout(timeoutMs),
-        })
-        await res.body?.cancel()
-        return res.ok
-    } catch {
-        return false
-    }
+    const res = await postJson(url, '/api/generate', { model, prompt: '', stream: false }, apiKey, timeoutMs)
+    await res?.body?.cancel()
+    return !!res
 }

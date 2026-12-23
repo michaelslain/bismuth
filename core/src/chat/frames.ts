@@ -85,6 +85,8 @@ export type ChatFrame =
           isError: boolean
           numTurns: number
           costUsd: number | null
+          /** The reply stopped at the size it was held to, unfinished. */
+          cut?: true
       }
     /** The turn is fully drained (pushed after `result`). `idle` marks the one a reconnect sends
      *  when no turn is running: nothing the client sent is still on its way to the backend. */

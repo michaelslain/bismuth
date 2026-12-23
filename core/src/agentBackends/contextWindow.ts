@@ -7,11 +7,13 @@
 /** Which server answered, identified by the route that did (contextWindowProbe.ts). */
 export type LocalServerKind = 'lmstudio' | 'ollama' | 'llamacpp' | 'vllm' | 'openai'
 
-/** One model a server lists. `window` is the loaded context window, null when not known. */
+/** One model a server lists. `window` is the loaded context window, null when not known. `vision` is
+ *  whether it reads images, absent when the server does not say. */
 export type LocalServerModel = {
     id: string
     window: number | null
     embedding: boolean
+    vision?: boolean
 }
 
 /** The id fallback for "is this an embedding model" when a server reports no type. */
@@ -43,6 +45,7 @@ export function parseLmStudioModels(body: unknown): LocalServerModel[] {
             id: m.id,
             window: m.state === 'loaded' ? positive(m.loaded_context_length) : null,
             embedding: m.type === 'embeddings',
+            ...(m.type === 'vlm' || m.type === 'llm' ? { vision: m.type === 'vlm' } : {}),
         })
     }
     return out
@@ -70,6 +73,18 @@ export function parseLlamaCppProps(body: unknown): number | null {
     const s = (body as { default_generation_settings?: { n_ctx?: unknown } } | null)
         ?.default_generation_settings
     return positive(s?.n_ctx)
+}
+
+/** llama.cpp `GET /props`: whether the loaded model reads images, undefined when it does not say. */
+export function parseLlamaCppVision(body: unknown): boolean | undefined {
+    const v = (body as { modalities?: { vision?: unknown } } | null)?.modalities?.vision
+    return typeof v === 'boolean' ? v : undefined
+}
+
+/** Ollama `POST /api/show`: whether the model reads images, undefined when it does not say. */
+export function parseOllamaVision(body: unknown): boolean | undefined {
+    const caps = (body as { capabilities?: unknown } | null)?.capabilities
+    return Array.isArray(caps) ? caps.includes('vision') : undefined
 }
 
 function idsOf(body: unknown): Record<string, unknown>[] {

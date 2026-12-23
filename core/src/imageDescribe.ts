@@ -1,12 +1,17 @@
 // core/src/imageDescribe.ts
-// Image descriptions: Claude Haiku writes a plain description of an image (visible text included)
+// Image descriptions: ai writes a plain description of an image (visible text included)
 // into the image's companion note frontmatter (`description`, plus `describedHash`, the content hash of
 // the bytes it described). The vault index reads that `description` as the image's text, so an image
 // becomes findable by semantic search and recall. One-shot Agent SDK query() on the user's own claude
-// login, the searchPrompt.ts pattern; the SDK call sits behind `imageDescribeDeps.describe` so tests
+// login, the searchPrompt.ts pattern, or one turn on the vault's `localModel` when that is on; the call sits behind `imageDescribeDeps.describe` so tests
 // never reach Claude.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { readLocalModel } from './agentBackends/localModelProbe'
+import type { AiDeps } from './aiTurn'
 import { beginUserWrite } from './daemonRuns/userWrites'
 import { AppError } from './error'
 import { FRONTMATTER_REGEX, mutateFrontmatter, parseFrontmatterData } from './frontmatter'
@@ -42,6 +47,7 @@ const SYSTEM_PROMPT =
     'No preamble, no markdown, no quotes around the reply.'
 
 export type Describer = (input: {
+    vault: string
     bytes: Buffer
     mediaType: string
     path: string
@@ -64,17 +70,45 @@ export const imageDescribeDeps: {
     written: ((paths: string[]) => void | Promise<void>) | null
     /** The daemon deny plan, a full vault walk: one call per describeImage, one per drain pass. */
     denyPlan: typeof resolveDenyPlan
+    /** What a local turn runs with. */
+    local: AiDeps
 } = {
     describe: defaultDescribe,
     whichClaude: async () => (await import('./claudeWhich')).whichClaude(),
     marks: null,
     written: null,
     denyPlan: resolveDenyPlan,
+    local: {},
 }
 
 const NO_CLAUDE = 'Image descriptions need Claude Code installed: install it, run `claude` once to log in, then retry'
 
+/** The description from the vault's local model, null when `localModel` is off. */
+async function describeLocally(input: Parameters<Describer>[0]): Promise<string | null> {
+    if (!(await readLocalModel(input.vault))) return null
+    const deps = imageDescribeDeps.local
+    const { localEngine, turnOn } = await import('./aiTurn')
+    const engine = await localEngine({ vault: input.vault, images: true }, deps)
+    if (!engine) return null
+    const run = deps.runTurn ?? (await import('./chatProviders/headlessTurn')).runHeadlessTurn
+    const dir = await mkdtemp(join(tmpdir(), 'bismuth-describe-'))
+    try {
+        return await run({
+            ...turnOn(engine, input.vault),
+            cwd: dir,
+            text: `${SYSTEM_PROMPT}\n\nDescribe the attached image.`,
+            images: [{ media_type: input.mediaType, data: input.bytes.toString('base64') }],
+            timeoutMs: TIMEOUT_MS,
+            ...(input.signal ? { signal: input.signal } : {}),
+        })
+    } finally {
+        await rm(dir, { recursive: true, force: true })
+    }
+}
+
 async function defaultDescribe(input: Parameters<Describer>[0]): Promise<string> {
+    const local = await describeLocally(input)
+    if (local !== null) return local
     const bin = await imageDescribeDeps.whichClaude()
     if (!bin) throw new AppError('EINVAL', NO_CLAUDE, 400)
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -203,10 +237,10 @@ async function describeWith(
     if (!opts.force && fm.describedHash === hash && prior) return skip('unchanged')
 
     const description = tidy(
-        await imageDescribeDeps.describe({ bytes, mediaType, path, signal: opts.signal }),
+        await imageDescribeDeps.describe({ vault, bytes, mediaType, path, signal: opts.signal }),
     )
     if (!description)
-        throw new AppError('INTERNAL_ERROR', 'Claude returned an empty description', 500)
+        throw new AppError('INTERNAL_ERROR', 'ai returned an empty description', 500)
 
     const marks = imageDescribeDeps.marks
     // The companion is re-read and written under its hold, so what it gained meanwhile is kept.

@@ -14,6 +14,7 @@ import { recallServiceFor, recallWithin } from '../memoryRecall'
 import { can } from '../agentBackends/catalog'
 import { turnHold } from '../agentBackends/confinement'
 import { withoutCloudEnv } from '../agentBackends/localModel'
+import { isTurnFolder } from '../agentBackends/localModelProbe'
 import {
     buildAgentDeny,
     buildSandboxDenyPaths,
@@ -31,6 +32,8 @@ import {
     claudeSkillsEnv,
     claudeRetryEnv,
     claudeTier,
+    claudeTurnEnv,
+    CLAUDE_TURN_OPTIONS,
     tierHasBrain,
     tierIsLean,
 } from '../chatProviders/claudeBudget'
@@ -209,7 +212,8 @@ export function spawnChatQuery(
     const localWindow = session.local
         ? session.local.windows[session.local.model]
         : null
-    const tier = claudeTier(localWindow)
+    const oneTurn = !!session.local && isTurnFolder(session.cwd)
+    const tier = oneTurn ? 'lean' : claudeTier(localWindow)
 
     let q: Query
     try {
@@ -239,7 +243,7 @@ export function spawnChatQuery(
                     // Cap the CLI's own retries (default 10, minutes of backoff on a 500) unless the
                     // user set it; each retry reaches the chat as a `retry` frame.
                     ...claudeRetryEnv(!!session.local, process.env),
-                    ...claudeOutputEnv(tier, localWindow, process.env),
+                    ...(oneTurn ? claudeTurnEnv(localWindow) : claudeOutputEnv(tier, localWindow, process.env)),
                     ...claudeSkillsEnv(tier, process.env),
                     // CLAUDE_ENV_FILE puts `bismuth` back on the Bash tool's PATH, which Claude Code
                     // replaces with the login shell's; BISMUTH_VAULT aims a flagless command (and the
@@ -256,15 +260,17 @@ export function spawnChatQuery(
                 },
                 includePartialMessages: true,
                 // The lean profile (small window): the vault's own CLAUDE.md and skills, Bismuth's MCP
-                // server alone, five tools (claudeBudget.ts).
-                ...(tierIsLean(tier)
-                    ? claudeLeanOptions(
-                          claudeMcpServers(
-                              findVaultRoot(session.cwd) ?? session.cwd,
-                              session.memoryDir ?? undefined,
-                          ),
-                      )
-                    : {}),
+                // server alone, five tools (claudeBudget.ts). A one-turn folder has none.
+                ...(oneTurn
+                    ? CLAUDE_TURN_OPTIONS
+                    : tierIsLean(tier)
+                      ? claudeLeanOptions(
+                            claudeMcpServers(
+                                findVaultRoot(session.cwd) ?? session.cwd,
+                                session.memoryDir ?? undefined,
+                            ),
+                        )
+                      : {}),
                 // resume an existing Claude Code session (keeps its history + session_id) when asked; a
                 // brand-new session simply omits it.
                 ...(resume ? { resume } : {}),

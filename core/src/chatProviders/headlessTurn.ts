@@ -24,7 +24,13 @@ export type HeadlessTurn = {
     /** The vault the text comes from, when `cwd` is a folder made for this turn: the turn then runs on
      *  that vault's `localModel`. */
     vault?: string
+    /** False asks the model to answer without a thinking step first, where the backend can. */
+    think?: boolean
 }
+
+/** The effort level that turns thinking off, for the backends that take one. Claude Code takes an env var
+ *  instead (claudeTurnEnv). */
+const UNTHINKING: Partial<Record<BackendId, string>> = { opencode: 'none', codex: 'none' }
 
 const DEFAULT_TIMEOUT_MS = 180_000
 
@@ -33,8 +39,19 @@ const DEFAULT_TIMEOUT_MS = 180_000
 export const TURN_TIMED_OUT = 'TURN_TIMED_OUT'
 export const TURN_ASKED = 'TURN_ASKED'
 export const TURN_FAILED = 'TURN_FAILED'
+/** The reply reached the size it was held to before it was finished. */
+export const TURN_CUT = 'TURN_CUT'
 
 const coded = (message: string, code: string) => Object.assign(new Error(message), { code })
+
+/** `run` for a reply of one answer per line: a cut one gives the lines it finished. */
+export const linesOf =
+    (run: (turn: HeadlessTurn) => Promise<string>) =>
+    (turn: HeadlessTurn): Promise<string> =>
+        run(turn).catch((e: { code?: unknown; said?: unknown }) => {
+            if (e?.code !== TURN_CUT || typeof e.said !== 'string') throw e
+            return e.said.slice(0, e.said.lastIndexOf('\n') + 1)
+        })
 
 export function runHeadlessTurn(
     turn: HeadlessTurn,
@@ -44,7 +61,8 @@ export function runHeadlessTurn(
     const chatId = `headless-${randomUUID()}`
     const timeoutMs = turn.timeoutMs ?? DEFAULT_TIMEOUT_MS
     if (turn.hold) holdTurn(turn.cwd, turn.hold)
-    if (turn.vault) setTurnVault(turn.cwd, turn.vault)
+    if (turn.vault) setTurnVault(turn.cwd, turn.vault, turn.model)
+    const effort = turn.think === false ? UNTHINKING[turn.backend] : undefined
 
     return new Promise<string>((resolve, reject) => {
         if (turn.signal?.aborted) {
@@ -86,6 +104,8 @@ export function runHeadlessTurn(
             } else if (frame.type === 'result') {
                 if (frame.isError) {
                     finish(text.trim() ? new Error(text.trim()) : coded(`${turn.backend} turn failed`, TURN_FAILED))
+                } else if (frame.cut) {
+                    finish(Object.assign(coded('the model ran out of room before it finished its reply', TURN_CUT), { said: text }))
                 } else finish()
             } else if (frame.type === 'done') finish()
             else if (frame.type === 'permission' || frame.type === 'question') {
@@ -105,11 +125,10 @@ export function runHeadlessTurn(
 
         try {
             const ctx = { chatId, cwd: turn.cwd, sink }
-            // A driver keeps a model only for a chat it has, so open it first
-            if (turn.model) {
-                backend.openSession(ctx)
-                backend.setModel(chatId, turn.model)
-            }
+            // A driver keeps a model or an effort only for a chat it has, so open it first
+            if (turn.model || effort) backend.openSession(ctx)
+            if (turn.model) backend.setModel(chatId, turn.model)
+            if (effort) backend.setEffort?.(chatId, effort)
             backend.sendMessage({
                 ...ctx,
                 text: turn.text,

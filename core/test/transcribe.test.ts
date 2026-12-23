@@ -16,7 +16,7 @@ import { withCompanion } from '../src/transcript'
 import { sampleEpub } from './epubFixture'
 import { tempDir } from './tempDirs'
 
-const target = { provider: 'auto' }
+const target = { vault: '/v', provider: 'auto' }
 
 function deps(over: Partial<AiPageDeps> = {}) {
     const sent: { page: number; path: string }[][] = []

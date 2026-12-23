@@ -129,6 +129,7 @@ import {
 } from '../../agentBackends/contextWindowProbe'
 import {
     opencodeConfigContent,
+    turnReplyLimit,
     windowLimit,
     withInjectedConfig,
     type OpencodeConfigInput,
@@ -151,6 +152,7 @@ import {
 import {
     localUnreachableMessage,
     resolveLocalSpawn,
+    isTurnFolder,
     type ResolvedLocal,
 } from '../../agentBackends/localModelProbe'
 import type { OpencodeClient } from '@opencode-ai/sdk'
@@ -373,6 +375,7 @@ function localInputOf(
               model: local.model,
               models: local.models,
               windows: local.windows,
+              vision: local.vision,
           }
         : null
 }
@@ -543,6 +546,7 @@ async function openDefaultServerOnce(
         limits: knownOf(cwd).limits,
         profile: 'default',
         mcp: opencodeMcp(cwd),
+        oneTurn: !!local && isTurnFolder(cwd),
         // A file edit asks; the chat's mode answers asks it allows (opencodeAutoPermission). Only
         // opencode 2 reads the `permissions` key, so an opencode 1 server never sees it.
         permissionMode: usesBackgroundService(await opencodeMajor(bin))
@@ -1420,7 +1424,7 @@ function chooseTier(
 ): InjectTier {
     let tier = pickTier(turnBudget(s.cwd, model, p, text))
     if (s.tier) tier = leanerTier(tier, s.tier)
-    if (compactModels.has(compactKey(s.cwd, model))) tier = 'lean'
+    if (s.configInput.oneTurn || compactModels.has(compactKey(s.cwd, model))) tier = 'lean'
     return tier
 }
 
@@ -1704,8 +1708,9 @@ function endServerTurn(
     text: string,
     isError: boolean,
     costUsd: number | null,
+    cut = false,
 ): void {
-    emit(s, { type: 'result', isError, numTurns: 1, costUsd })
+    emit(s, { type: 'result', isError, numTurns: 1, costUsd, ...(cut ? { cut: true as const } : {}) })
     emit(s, { type: 'done' })
     emitPromptTitle(s, text)
     s.turnActive = false
@@ -2278,7 +2283,8 @@ async function runTurnServerV2(
         compactModels.add(key)
     }
     s.tier = tier
-    if (!v2OverflowOf(att))
+    // A one-turn folder opens without tools: its size says nothing of a chat's.
+    if (!v2OverflowOf(att) && !s.configInput.oneTurn)
         learnBase(
             profile,
             firstTurn,
@@ -2312,7 +2318,10 @@ async function runTurnServerV2(
             message: overflowText(s.cwd, model, message),
         })
     }
-    endServerTurn(s, text, isError, att.state.costUsd)
+    // opencode names no reason a reply ended, so one as long as its limit was cut there.
+    const most = s.configInput.oneTurn ? turnReplyLimit(knownOf(s.cwd).windows.get(model ?? '')) : null
+    const cut = most !== null && (att.state.lastOutputTokens ?? 0) >= most
+    endServerTurn(s, text, isError, att.state.costUsd, cut)
     if (!s.turnActive) armFollowUp(s, profile)
 }
 

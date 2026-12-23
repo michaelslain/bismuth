@@ -72,7 +72,7 @@ A running core that does not answer in time yields the keyword hits with reason 
 
 ## How does an image get a description?
 
-An image is found by meaning through the description in its companion note (`photo.png` → `photo.png.md`), so an image with no description is not in the index. Turn on `embeddings.describeImages` and core has Claude Haiku describe each new or changed image, including any visible text, through your own `claude` login:
+An image is found by meaning through the description in its companion note (`photo.png` → `photo.png.md`), so an image with no description is not in the index. Turn on `embeddings.describeImages` and core has Claude Haiku describe each new or changed image, including any visible text, through your own `claude` login, or your [local model](../chat/local-models.md#how-do-the-ai-features-fit-a-local-model) when `localModel` is on:
 
 ```yaml
 embeddings:

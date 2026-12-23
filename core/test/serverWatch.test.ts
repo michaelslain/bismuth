@@ -476,6 +476,10 @@ test('the per-request deny list is cached per vault version, and invalidated by 
     )
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
+    // The watcher may still report the vault's own setup writes; let it, so no late one drops the memo
+    // between the two reads.
+    const events = await openVaultEvents(base, vault, memory)
+    await events.quiesce()
     const walkSpy = spyOn(visibility, 'buildDenyPaths')
     try {
         // Two tokenless reads of a VISIBLE note: the second must hit the memo, not re-walk the vault.
@@ -501,11 +505,12 @@ test('the per-request deny list is cached per vault version, and invalidated by 
         )
         expect(after.status).toBe(200)
         expect(walkSpy).toHaveBeenCalledTimes(2)
+        await events.close()
     } finally {
         walkSpy.mockRestore()
         server.stop(true)
     }
-}, 20000) // until()'s own timeout (15000) must fire before Bun's per-test one does
+}, WATCH_TEST_TIMEOUT_MS)
 
 test('POST /move produces exactly ONE structural invalidation, not two', async () => {
     const { vault, memory } = await makeSampleVault()

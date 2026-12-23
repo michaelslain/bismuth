@@ -10,12 +10,10 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { MemoryNote } from '@bismuth/memory'
-import { BACKENDS } from './agentBackends/catalog'
-import { resolveAiBackend } from './aiTranscribe'
+import { aiEngine, charBudget, textBudget, turnOn, type AiDeps, type TextBudget } from './aiTurn'
 import { AppError } from './error'
 import { toPosix } from './posixPath'
-import { installedBackendIds } from './freeAgent'
-import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
+import { runHeadlessTurn } from './chatProviders/headlessTurn'
 import { locateQuote } from './searchPrompt'
 import { MAX_FIND_TEXT } from './findAi'
 import { contentHash, lineAt, loadSummaries, replyPathKey } from './noteSummaryStore'
@@ -25,7 +23,7 @@ import type { TurnHold } from './agentBackends/confinement'
 export type AskLayer = 'digest' | 'memory' | 'note'
 export type AskDoc = { path: string; layer: AskLayer; text: string; summary?: string }
 /** A document as sent: whole text while the budget holds, then its summary alone. */
-export type SentDoc = { path: string; layer: AskLayer; text?: string; summary?: string }
+export type SentDoc = { path: string; layer: AskLayer; text?: string; summary?: string; cut?: true }
 export type AskSource = { path: string; line: number; text: string }
 export type AskResult = { answer: string; sources: AskSource[]; backend: string; read: { path: string; layer: AskLayer; whole: boolean }[] }
 
@@ -33,24 +31,47 @@ const ASK_TIMEOUT_MS = 300_000
 /** Most sources one answer prints. */
 const MAX_ASK_SOURCES = 10
 
-/** Documents in order, each whole while the running total stays within `budget` characters; past it,
- *  a document with a summary goes as its summary alone and one without is left out. Pure. */
-export function packDocs(docs: AskDoc[], budget = MAX_FIND_TEXT): SentDoc[] {
+/** Documents in order, each whole while the running total stays within the budget; past it, a document
+ *  with a summary goes as its summary alone and one without is left out. With `tight`, for a local model's
+ *  small window, the lines around each document count too, and when not even
+ *  one fits whole, the first goes as its opening beside the summaries of the rest, which take at most
+ *  half of the budget. Pure. */
+export function packDocs(docs: AskDoc[], budget: TextBudget = charBudget(MAX_FIND_TEXT), tight = false): SentDoc[] {
     const out: SentDoc[] = []
     let used = 0
+    const add = (d: SentDoc, max = budget.max): boolean => {
+        const size = budget.size(tight ? renderDoc(d) : (d.text ?? d.summary ?? ''))
+        if (used + size > max) return false
+        used += size
+        out.push(d)
+        return true
+    }
     for (const d of docs) {
-        if (used + d.text.length <= budget) {
-            used += d.text.length
-            out.push({ path: d.path, layer: d.layer, text: d.text, ...(d.summary ? { summary: d.summary } : {}) })
-        } else if (d.summary && used + d.summary.length <= budget) {
-            used += d.summary.length
-            out.push({ path: d.path, layer: d.layer, summary: d.summary })
-        }
+        const whole = { path: d.path, layer: d.layer, text: d.text, ...(d.summary ? { summary: d.summary } : {}) }
+        if (!add(whole) && d.summary) add({ path: d.path, layer: d.layer, summary: d.summary })
+    }
+    if (tight && docs[0] && !out.some(d => d.text !== undefined)) {
+        const all = out.splice(0)
+        used = 0
+        const [{ text, ...first }, ...rest] = docs
+        for (const d of rest) if (d.summary) add({ path: d.path, layer: d.layer, summary: d.summary }, budget.max / 2)
+        const head = budget.cut(text, budget.max - used - budget.size(renderDoc({ ...first, text: '', cut: true })))
+        return head.trim() ? [{ ...first, text: head, cut: true }, ...out] : all
     }
     return out
 }
 
 const LAYER_WORD: Record<AskLayer, string> = { digest: 'digest', memory: 'memory', note: 'note' }
+
+const renderDoc = (d: SentDoc): string =>
+    [
+        `<document path="${d.path}" layer="${LAYER_WORD[d.layer]}">`,
+        ...(d.summary ? [`summary: ${d.summary}`] : []),
+        ...(d.text !== undefined ? [d.text] : ['(text not included; summary only)']),
+        ...(d.cut ? ['(the rest of the text is not included)'] : []),
+        '</document>',
+        '',
+    ].join('\n')
 
 export function buildAskVaultPrompt(question: string, docs: SentDoc[]): string {
     return [
@@ -65,14 +86,7 @@ export function buildAskVaultPrompt(question: string, docs: SentDoc[]): string {
         '',
         `Question: ${question}`,
         '',
-        ...docs.map(d =>
-            [
-                `<document path="${d.path}" layer="${LAYER_WORD[d.layer]}">`,
-                ...(d.summary ? [`summary: ${d.summary}`] : []),
-                ...(d.text !== undefined ? [d.text] : ['(text not included; summary only)']),
-                '</document>',
-            ].join('\n'),
-        ),
+        docs.map(renderDoc).join(''),
     ].join('\n')
 }
 
@@ -182,28 +196,23 @@ export async function askVault(
         /** Set when an agent asks: the turn is kept from what the vault hides from it (headlessTurn.ts). */
         hold?: TurnHold
     },
-    deps: { installed?: () => readonly string[]; runTurn?: (turn: HeadlessTurn) => Promise<string> } = {},
+    deps: AiDeps = {},
 ): Promise<AskResult> {
     const question = req.question.trim()
     if (!question) throw new AppError('BAD_REQUEST', 'empty question', 400)
-    const installed = deps.installed ?? (() => installedBackendIds())
-    const id = resolveAiBackend({ provider: 'auto' }, req.chatProvider, installed)
-    if (!installed().includes(id)) {
-        throw new AppError('AI_UNAVAILABLE', `${BACKENDS[id].label} is not installed on this machine`, 503)
-    }
-    const sent = packDocs(req.docs)
-    const read = sent.map(d => ({ path: d.path, layer: d.layer, whole: d.text !== undefined }))
+    const engine = await aiEngine(req, deps)
+    const id = engine.backend
+    const sent = packDocs(req.docs, textBudget(engine, MAX_FIND_TEXT, buildAskVaultPrompt(question, [])), !!engine.local)
+    const read = sent.map(d => ({ path: d.path, layer: d.layer, whole: d.text !== undefined && !d.cut }))
     if (!sent.length) return { answer: "The vault doesn't say: nothing in it matched the question.", sources: [], backend: id, read }
     const run = deps.runTurn ?? runHeadlessTurn
     const dir = await mkdtemp(join(tmpdir(), 'bismuth-ask-'))
     try {
         const reply = await run({
-            backend: id,
+            ...turnOn(engine, req.vault),
             cwd: dir,
-            vault: req.vault,
             text: buildAskVaultPrompt(question, sent),
             timeoutMs: ASK_TIMEOUT_MS,
-            ...(req.model ? { model: req.model } : {}),
             ...(req.hold ? { hold: req.hold } : {}),
         })
         const { answer, sources } = parseAskVaultReply(reply)

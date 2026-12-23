@@ -11,14 +11,11 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BACKENDS } from './agentBackends/catalog'
-import { resolveAiBackend } from './aiTranscribe'
+import { aiEngine, engineBackend, packTurns, textBudget, turnOn, type AiDeps } from './aiTurn'
 import { bismuthHome, vaultCacheKey } from './bismuthHome'
-import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
-import { AppError } from './error'
-import { installedBackendIds } from './freeAgent'
+import { linesOf, runHeadlessTurn } from './chatProviders/headlessTurn'
 import type { GraphData, GraphNode } from './graph'
-import { packTurns, turnConcurrency, TURN_CHARS, TURN_NOTES } from './noteSummaries'
+import { TURN_CHARS, TURN_NOTES } from './noteSummaries'
 
 /** Membership key → ai-written name. */
 export type AiClusterNames = Record<string, string>
@@ -89,7 +86,9 @@ export function unnamedClusters(g: GraphData, names: AiClusterNames): GraphClust
     return graphClusters(g).filter(c => !names[c.key])
 }
 
-type PromptCluster = { id: string; titles: string[]; text: string; size: number }
+type PromptCluster = { id: string; titles: string[]; size: number }
+
+const renderCluster = (c: { id: string; titles: string[] }) => [`## cluster ${c.id}`, ...c.titles.map(t => `- ${t}`), '', ''].join('\n')
 
 function buildClusterNamesPrompt(clusters: { id: string; titles: string[] }[]): string {
     return [
@@ -101,7 +100,7 @@ function buildClusterNamesPrompt(clusters: { id: string; titles: string[] }[]): 
         'Reply with one JSON object per line and nothing else:',
         '{"id": "<the cluster id>", "name": "<the name>"}',
         '',
-        ...clusters.flatMap(c => [`## cluster ${c.id}`, ...c.titles.map(t => `- ${t}`), '']),
+        clusters.map(renderCluster).join(''),
     ].join('\n')
 }
 
@@ -144,12 +143,9 @@ export type NameClustersResult = { named: number; failed: number; unchanged: num
  */
 export async function nameClustersWithAi(
     o: NameClustersOpts,
-    deps: { installed?: () => readonly string[]; runTurn?: (turn: HeadlessTurn) => Promise<string> } = {},
+    deps: AiDeps = {},
 ): Promise<NameClustersResult> {
-    const installed = deps.installed ?? (() => installedBackendIds())
-    const backend = resolveAiBackend({ provider: 'auto' }, o.chatProvider, installed)
-    if (!installed().includes(backend))
-        throw new AppError('AI_UNAVAILABLE', `${BACKENDS[backend].label} is not installed on this machine`, 503)
+    const backend = engineBackend(o, deps)
     const file = o.file ?? clusterNamesFile(o.vault)
     const stored = await loadAiClusterNames(o.vault, file)
     const clusters = graphClusters(o.graph)
@@ -158,7 +154,7 @@ export async function nameClustersWithAi(
 
     const inbound = new Map<string, number>()
     for (const e of o.graph.edges) inbound.set(e.to, (inbound.get(e.to) ?? 0) + 1)
-    const todo: PromptCluster[] = []
+    const unnamed: { key: string; size: number; titles: string[] }[] = []
     let skipped = 0
     let unchanged = 0
     const seen = new Set<string>()
@@ -178,25 +174,36 @@ export async function nameClustersWithAi(
             skipped++
             continue
         }
-        // One cluster never takes more than its share of a turn.
-        const share = Math.floor(TURN_CHARS / TURN_NOTES)
+        unnamed.push({ key: c.key, size: c.members.length, titles })
+    }
+    // Nothing to ask: a local model is not loaded to find that out.
+    if (!unnamed.length || o.limit === 0) {
+        await saveAiClusterNames(file, names)
+        return { named: 0, failed: 0, unchanged, skipped, backend }
+    }
+    const engine = await aiEngine(o, deps)
+    const budget = textBudget(engine, TURN_CHARS, buildClusterNamesPrompt([]))
+    // One cluster never takes more than its share of a turn.
+    const share = Math.floor(budget.max / TURN_NOTES)
+    const todo = unnamed.map(({ key, size: members, titles }): PromptCluster => {
         const kept: string[] = []
         let len = 0
         for (const t of titles) {
-            if (len + t.length > share) break
+            const size = budget.size(`- ${t}\n`)
+            // the first title always goes: a cluster is never asked about with none
+            if (kept.length && len + size > share) break
             kept.push(t)
-            len += t.length + 3
+            len += size
         }
-        const id = c.key.slice(0, 12)
-        todo.push({ id, titles: kept, text: kept.join('\n'), size: c.members.length })
-    }
+        return { id: key.slice(0, 12), titles: kept, size: members }
+    })
     const keyOf = new Map(clusters.map(c => [c.key.slice(0, 12), c.key]))
 
     // Biggest clusters first: they are the names a zoomed-out graph shows.
     todo.sort((a, b) => b.size - a.size || (a.id < b.id ? -1 : 1))
     if (o.limit !== undefined) todo.splice(o.limit)
-    const run = deps.runTurn ?? runHeadlessTurn
-    const turns = packTurns(todo)
+    const run = linesOf(deps.runTurn ?? runHeadlessTurn)
+    const turns = packTurns(todo, budget, TURN_NOTES, renderCluster)
     let named = 0
     let failed = 0
     let done = 0
@@ -208,11 +215,9 @@ export async function nameClustersWithAi(
                 const turn = turns[next++]
                 try {
                     const reply = await run({
-                        backend,
+                        ...turnOn(engine, o.vault),
                         cwd: dir,
-                        vault: o.vault,
                         text: buildClusterNamesPrompt(turn),
-                        ...(o.model ? { model: o.model } : {}),
                     })
                     const got = parseClusterNamesReply(reply)
                     for (const c of turn) {
@@ -229,10 +234,10 @@ export async function nameClustersWithAi(
                 o.onProgress?.({ done, total: todo.length })
             }
         }
-        await Promise.all(Array.from({ length: Math.min(turnConcurrency(), turns.length) }, worker))
+        await Promise.all(Array.from({ length: Math.min(engine.atOnce, turns.length) }, worker))
     } finally {
         await rm(dir, { recursive: true, force: true })
     }
     await saveAiClusterNames(file, names)
-    return { named, failed, unchanged, skipped, backend }
+    return { named, failed, unchanged, skipped, backend: engine.backend }
 }

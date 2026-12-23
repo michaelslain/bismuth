@@ -40,10 +40,13 @@ export type OpencodeConfigInput = {
         model: string
         models: string[]
         windows: Record<string, number>
+        vision?: Record<string, boolean>
     } | null
     servers: OpencodeInjectedServer[]
     limits: OpencodeModelLimit[]
     profile: 'default' | 'compact'
+    /** The session is one turn that answers from its own text (`isTurnFolder`): it gets no tools. */
+    oneTurn?: boolean
     /** The installed Bismuth MCP server, declared as opencode's `bismuth` MCP on both
      *  profiles. */
     mcp?: { command: string[]; environment: Record<string, string> } | null
@@ -69,6 +72,8 @@ export const COMPACT_PERMISSIONS = [
 export const COMPACT_AGENT_SYSTEM =
     "You are a notes assistant working in the user's vault. Use the tools to read, search and edit files. Be brief."
 
+const TURN_AGENT_SYSTEM = 'Answer from the message alone, in the form it asks for.'
+
 /** The config object, or null when there is nothing to inject. */
 export function buildOpencodeConfig(
     input: OpencodeConfigInput,
@@ -76,12 +81,13 @@ export function buildOpencodeConfig(
     const provider: Record<string, Record<string, unknown>> = {}
     const out: Record<string, unknown> = {}
     if (input.local) {
-        const { lm, model, models, windows } = input.local
+        const { lm, model, models, windows, vision } = input.local
         provider[LOCAL_PROVIDER_ID] = opencodeLocalProviderBlock(
             lm,
             model,
             models,
             windows,
+            vision,
         )
         out.model = `${LOCAL_PROVIDER_ID}/${model}`
     }
@@ -113,7 +119,7 @@ export function buildOpencodeConfig(
         }
     }
     if (Object.keys(provider).length > 0) out.provider = provider
-    if (input.mcp)
+    if (input.mcp && !input.oneTurn)
         // On both profiles: the compact one keeps the tool (a ~200-token schema) so a small window
         // still reaches Bismuth. Code Mode off: the tools are called directly, as a Claude chat
         // calls them.
@@ -134,15 +140,23 @@ export function buildOpencodeConfig(
             resource: '*',
             effect: input.permissionMode === 'bypassPermissions' ? 'allow' : 'ask',
         })
+    if (input.oneTurn && input.local)
+        // The reply is held to the quarter of the window its text was sized to leave (aiTurn.ts).
+        for (const m of Object.values((provider[LOCAL_PROVIDER_ID].models ?? {}) as Record<string, { limit?: { context: number; output: number } }>))
+            if (m.limit) m.limit.output = turnReplyLimit(m.limit.context) ?? m.limit.output
+    if (input.oneTurn && input.permissionMode) rules.push({ action: '*', resource: '*', effect: 'deny' })
+    // opencode 1, which is given no permission mode, reads its own key.
+    if (input.oneTurn && !input.permissionMode) out.permission = { '*': 'deny' }
     if (rules.length > 0) out.permissions = rules
     if (input.profile === 'compact') {
-        out.agents = {
-            build: { system: COMPACT_AGENT_SYSTEM },
-            plan: { system: COMPACT_AGENT_SYSTEM },
-        }
+        const system = input.oneTurn ? TURN_AGENT_SYSTEM : COMPACT_AGENT_SYSTEM
+        out.agents = { build: { system }, plan: { system } }
     }
     return Object.keys(out).length > 0 ? out : null
 }
+
+/** Tokens a one-turn folder's reply is held to on a local model, null when its window is not known. */
+export const turnReplyLimit = (window: number | null | undefined): number | null => (window ? Math.floor(window / 4) : null)
 
 /** `buildOpencodeConfig` as the env var's string, or null. */
 export function opencodeConfigContent(input: OpencodeConfigInput): string | null {

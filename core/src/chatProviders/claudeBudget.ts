@@ -118,6 +118,23 @@ export function claudeOutputEnv(
     }
 }
 
+/**
+ * The env of a turn on a local model that answers from its own text (`isTurnFolder`): no thinking, and in a
+ * known window a quarter of it for the reply, which the text was sized to leave (aiTurn.ts). The
+ * CLI's own "Prompt is too long" check holds back more than a small window has, so it is moved to the
+ * window itself. An effort level turns a local model's thinking on even at 0 thinking tokens, and LM Studio
+ * drops what it thought from the answer, so no level is sent.
+ */
+export function claudeTurnEnv(window: number | null | undefined): Record<string, string> {
+    return {
+        ...(window
+            ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.floor(window / 4)), CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE: String(window) }
+            : {}),
+        MAX_THINKING_TOKENS: '0',
+        CLAUDE_CODE_EFFORT_LEVEL: 'unset',
+    }
+}
+
 /** The tools the lean profile keeps: Bismuth's own CLI runs through Bash, the vault's skill through
  *  Skill; the rest (Agent, Workflow, AskUserQuestion, ...) are ~25k characters of schema. */
 export const LEAN_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Skill'] as const
@@ -130,6 +147,19 @@ export type ClaudeLeanOptions = {
         string,
         { command: string; args: string[]; env: Record<string, string> }
     >
+}
+
+/** Tokens a one-turn folder opens with under CLAUDE_TURN_OPTIONS: 515 for a one-word message, measured
+ *  through LM Studio with claude CLI 2.1.353. Rounded up. */
+export const CLAUDE_TURN_OPENING_TOKENS = 550
+
+/** The `query()` options of a turn that answers from its own text (`isTurnFolder`): no tools and no MCP
+ *  server, whose schemas take a third of an 8,192 window and draw a small model into calling them. */
+export const CLAUDE_TURN_OPTIONS: ClaudeLeanOptions = {
+    settingSources: ['project'],
+    tools: [],
+    strictMcpConfig: true,
+    mcpServers: {},
 }
 
 /** The `query()` options of the lean profile. `settingSources: ['project']` keeps the vault's own

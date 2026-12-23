@@ -13,7 +13,7 @@ localModel:
 ## What does it change, and what does it leave alone?
 
 - Scope. When `localModel.enabled` is `true`, every chat on a backend that supports it (table below) talks to your local server. Chats on other backends run as normal.
-- AI features over text. `bismuth ask`, ai find, note summaries, link suggestions and cluster names run on the same server when `chat.provider` picks a backend that supports it, so the notes they read stay on your machine.
+- AI features. `bismuth ask`, ai find, note summaries, link suggestions, cluster names, transcription with `ai` and ai page matching run on the same server when their backend supports it. `ask ai` search and image descriptions always do. The section on ai features covers how they fit the model.
 - No config edits. Nothing is written to `~/.claude`, `~/.codex`, `~/.config/opencode` or `~/.config/goose`. The wiring is spawn-time env vars and flags, so running `claude` or `codex` yourself in a terminal is unaffected.
 - When it applies. Claude Code reads the setting when a chat opens (a chat already open keeps its server); Codex reads it on every turn. opencode and Goose read it when they next spawn.
 - No silent fallback. If the setting is on and the server answers `GET <url>/v1/models` with no models (not running, or nothing loaded), the chat shows `No local model server answered at <url> (or it lists no models). Start LM Studio or Ollama, or turn off localModel in .settings.` as an error.
@@ -91,6 +91,29 @@ A Claude Code chat on a local model opens with the richest profile that leaves r
 | lean | the same without the brain block, and without Claude Code's own prompt: the chat instructions and the working directory stand in for it | the window is smaller still |
 
 Every profile keeps the memory recalled for the message, except that lean skips the session-start brain block. The reply length is capped to what the window leaves: a window of 8,192 tokens allows 512 tokens of reply, 32,768 allows 8,192, and 65,536 allows 16,384. A value you set in `CLAUDE_CODE_MAX_OUTPUT_TOKENS` wins.
+
+## How do the ai features fit a local model?
+
+Each ai feature turn on a local model is sized to the model's loaded window before it is sent, and turns run one at a time. A quarter of the window is kept for the reply; the agent's own opening and the feature's text share the rest. The agent gets no shell, file or MCP tools for such a turn, whether or not the server reports a window, so nearly all of the window is left for your notes. Thinking is off for these turns on Claude Code, Codex and opencode. Goose has no way to turn it off, so with a thinking model there the reply can run out before the answer starts; pick a model that does not think.
+
+| Feature | When the text is larger than the window |
+|---------|------------------------------------------|
+| `bismuth ask` | sends as many documents as fit; when none fits whole, the first goes as its opening, beside the summaries of the rest |
+| ai find | reads the note in parts, one turn each, and picks the best of what they found; a question is then answered from the text around it |
+| note summaries | puts fewer notes in a turn; a note longer than a turn is summarised from its opening, and again, in a build that has other work, once a turn holds more of it |
+| link suggestions, cluster names | put fewer problems or clusters in a turn |
+| `ask ai` search | sends fewer candidate notes |
+| ai page matching | sends fewer page sheets in a turn, and says the PDF is too long when the older version alone fills one |
+
+Transcription with `ai`, ai page matching and image descriptions need a model that reads images. When the server says the model cannot, the feature stops before it loads the model or sends anything:
+
+```text
+qwen3-14b, your local model, cannot read images. Pick one that can in localModel.model, or turn off localModel in .settings.
+```
+
+A server that reports nothing about images is trusted to read them. A model with no reported window gets the same text a cloud model gets. None of these features falls back to a cloud account while `localModel` is on, except one whose backend cannot run a local model: it runs on that backend's own account, as its chats do.
+
+`ask ai` search and image descriptions run on the chat provider's backend when that one supports local models, else on the first installed backend that does.
 
 ## What happens when the prompt does not fit the context window?
 
@@ -176,4 +199,6 @@ The tier comes from `pickTier` (`opencodeBudget.ts`), which weighs `OPENCODE_BAS
 
 For goose, `sizeGooseChat` (`gooseSizing.ts`) runs before the ACP driver spawns goose: `measureGooseOpening` (`gooseMeasure.ts`) reads goose's opening request per profile from a `goose run` against an in-process stand-in model, and `pickGooseProfile` (`gooseBudget.ts`) weighs it, plus Bismuth's chat instructions at `CHARS_PER_TOKEN`, against the window and `CHAT_GROWTH_TOKENS`. `loadOllamaModel` (`contextWindowProbe.ts`) loads an Ollama model that is not running so `resolveLocalSpawn` can read its window.
 
-Source: `core/src/agentBackends/localModel.ts`, `core/src/agentBackends/contextWindowProbe.ts`, `core/src/chatProviders/claudeBudget.ts`, `core/src/chatProviders/opencode/opencodeConfig.ts`, `core/src/chatProviders/opencode/opencodeBudget.ts`, `core/src/chatProviders/opencode/opencodeOverflow.ts`, `core/src/agentBackends/localModelProbe.ts`, `core/src/agentBackends/catalog.ts` (`localModel` capability), `core/src/schema/settingsSchema.ts`, `core/src/chatProviders/acp/gooseSizing.ts`, `core/src/chatProviders/acp/gooseMeasure.ts`, `core/src/chatProviders/acp/gooseBudget.ts`
+`aiEngine` (`aiTurn.ts`) decides what an ai feature turn runs on: the backend, the model, the room beside the agent's opening and the reply, and the turns at once. `textBudget` turns that room into a text size, counted in UTF-8 bytes at `CHARS_PER_TOKEN`, and `packTurns` fills turns with it. `localEngine` serves the two features that use Claude Haiku when `localModel` is off. `isTurnFolder` (`localModelProbe.ts`) marks the empty folder such a turn runs in, and each driver opens it without tools: `CLAUDE_TURN_OPTIONS`, `CODEX_TURN_ARGS`, `oneTurn` in `opencodeConfig.ts` and the `turn` goose profile. The probe reads whether a model takes images from LM Studio's model type, Ollama's `/api/show` and llama.cpp's `/props`.
+
+Source: `core/src/aiTurn.ts`, `core/src/agentBackends/localModel.ts`, `core/src/agentBackends/contextWindowProbe.ts`, `core/src/chatProviders/claudeBudget.ts`, `core/src/chatProviders/opencode/opencodeConfig.ts`, `core/src/chatProviders/opencode/opencodeBudget.ts`, `core/src/chatProviders/opencode/opencodeOverflow.ts`, `core/src/agentBackends/localModelProbe.ts`, `core/src/agentBackends/catalog.ts` (`localModel` capability), `core/src/schema/settingsSchema.ts`, `core/src/chatProviders/acp/gooseSizing.ts`, `core/src/chatProviders/acp/gooseMeasure.ts`, `core/src/chatProviders/acp/gooseBudget.ts`

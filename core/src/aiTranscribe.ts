@@ -5,23 +5,14 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
-import {
-    AUTO_PROVIDER,
-    BACKENDS,
-    can,
-    isBackendId,
-    resolveBackendId,
-    type BackendId,
-} from './agentBackends/catalog'
+import { aiEngine, turnOn, type AiDeps } from './aiTurn'
 import { AppError } from './error'
 import { companionPathFor } from './fileKinds'
-import { installedBackendIds } from './freeAgent'
 import { readDeniedIn } from './readDenied'
-import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
+import { runHeadlessTurn } from './chatProviders/headlessTurn'
+import type { AiTarget } from './transcribe'
 import type { PageText } from './transcript'
 import { aiChecks } from './transcriptChecks'
-
-export type AiTarget = { provider: string; model?: string }
 
 /** Refuse a vault file hidden from ai chat, or whose companion is: its pages are as hidden as its text.
  *  Rules that cannot be read refuse too. */
@@ -50,50 +41,12 @@ const MEDIA_TYPES: Record<string, string> = {
     '.webp': 'image/webp',
 }
 
-/** The backend a target names: an explicit id wins; `auto` follows the chat provider setting;
- *  unset or itself `auto`, that is the first installed backend. */
-export function resolveAiBackend(
-    target: AiTarget,
-    chatProvider: unknown,
-    installed: () => readonly string[],
-): BackendId {
-    if (isBackendId(target.provider)) return target.provider
-    return resolveBackendId(
-        target.provider === AUTO_PROVIDER ? undefined : target.provider,
-        // settings are sparse: a vault that never set chat.provider reads as undefined here
-        chatProvider ?? AUTO_PROVIDER,
-        installed,
-    )
-}
-
-/** The backend `target` names, once it is known to be installed and to read images: the check every ai
- *  feature that sends page images makes before drawing anything. */
-export function checkAiBackend(
-    target: AiTarget,
-    chatProvider: unknown,
-    installed: () => readonly string[],
-): BackendId {
-    const id = resolveAiBackend(target, chatProvider, installed)
-    const label = BACKENDS[id].label
-    if (!installed().includes(id)) {
-        throw new AppError('AI_UNAVAILABLE', `${label} is not installed on this machine`, 503)
-    }
-    if (!can(id, 'images')) {
-        throw new AppError('AI_UNAVAILABLE', `${label} cannot read images`, 503)
-    }
-    return id
-}
-
 export async function aiTranscribe(
     images: { page: number; path: string }[],
-    target: AiTarget & { chatProvider?: unknown },
-    deps: {
-        installed?: () => readonly string[]
-        runTurn?: (turn: HeadlessTurn) => Promise<string>
-    } = {},
+    target: AiTarget,
+    deps: AiDeps = {},
 ): Promise<PageText[]> {
-    const installed = deps.installed ?? (() => installedBackendIds())
-    const id = checkAiBackend(target, target.chatProvider, installed)
+    const engine = await aiEngine({ ...target, images: true }, deps)
     const run = deps.runTurn ?? runHeadlessTurn
     const dir = await mkdtemp(join(tmpdir(), 'bismuth-transcribe-'))
     try {
@@ -102,8 +55,7 @@ export async function aiTranscribe(
             const media_type = MEDIA_TYPES[extname(img.path).toLowerCase()] ?? 'image/png'
             const data = (await readFile(img.path)).toString('base64')
             const text = await run({
-                backend: id,
-                ...(target.model ? { model: target.model } : {}),
+                ...turnOn(engine, target.vault),
                 cwd: dir,
                 text: TRANSCRIBE_PROMPT,
                 images: [{ media_type, data }],

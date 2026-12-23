@@ -9,6 +9,7 @@
 
 import { tomlString } from '../../agentBackends/confinement'
 import { CHAT_GROWTH_TOKENS } from '../claudeBudget'
+import { CHARS_PER_TOKEN } from '../opencode/opencodeBudget'
 
 export type CodexTier = 'full' | 'lean'
 
@@ -43,9 +44,9 @@ export function codexCompactLimit(window: number): number {
 /** The short base prompt of the lean profile: what codex's 4,396-token one says that a vault chat
  *  needs (use the shell, edit with patches, report briefly), then the shared chat instructions, so
  *  the daemon name and the CLI note stay. */
-export function codexLeanBasePrompt(instructions: string): string {
+export function codexLeanBasePrompt(instructions: string, oneTurn = false): string {
     return [
-        'You are a coding agent. Use the shell tool to read and search files and to run commands, and edit files with apply_patch. Keep going until the task is done, then answer briefly.',
+        oneTurn ? 'Answer from the message alone, in the form it asks for.' : 'You are a coding agent. Use the shell tool to read and search files and to run commands, and edit files with apply_patch. Keep going until the task is done, then answer briefly.',
         instructions,
     ].join('\n\n')
 }
@@ -58,8 +59,9 @@ export function codexLeanBasePrompt(instructions: string): string {
 export function codexLeanArgs(
     window: number | null | undefined,
     promptFile: string,
+    tier = codexTier(window),
 ): string[] {
-    if (!window || codexTier(window) === 'full') return []
+    if (!window || tier === 'full') return []
     return [
         '--config',
         'features.multi_agent=false',
@@ -73,6 +75,32 @@ export function codexLeanArgs(
         `model_auto_compact_token_limit=${codexCompactLimit(window)}`,
     ]
 }
+
+/** Tokens a turn that answers from its own text opens with, less the user's own AGENTS.md: 3,804 for a
+ *  one-word message, measured through LM Studio with codex-cli 0.169.0 and a 7,496-byte AGENTS.md. */
+const CODEX_TURN_OPENING_TOKENS = 3_804 - Math.floor(7_496 / CHARS_PER_TOKEN)
+
+/** Tokens such a turn opens with beside an AGENTS.md of `agentsBytes`, which codex always sends. */
+export const codexTurnOpening = (agentsBytes: number): number =>
+    CODEX_TURN_OPENING_TOKENS + Math.ceil(agentsBytes / CHARS_PER_TOKEN)
+
+/** What a turn that answers from its own text (`isTurnFolder`) switches off beside the lean profile: every
+ *  tool, and the user's skills, apps and plugins, and a project's AGENTS.md (the user's own is still sent). */
+export const CODEX_TURN_ARGS = [
+    'features.multi_agent=false',
+    'features.goals=false',
+    'web_search="disabled"',
+    'features.shell_tool=false',
+    'features.unified_exec=false',
+    'features.apps=false',
+    'features.plugins=false',
+    'features.tool_suggest=false',
+    'features.view_image=false',
+    'features.image_generation=false',
+    'features.sleep_tool=false',
+    'skills.include_instructions=false',
+    'project_doc_max_bytes=0',
+].flatMap(c => ['--config', c])
 
 /** The error codex's compaction hits when the user messages it keeps verbatim outgrow a small window
  *  ("tokens to keep from the initial prompt is greater than the context length", diag3-windows #2).

@@ -14,8 +14,10 @@ export type NoteSummary = {
     hash: string
     summary: string
     points: SummaryPoint[]
-    /** The note was longer than one turn takes: the summary covers its first `TURN_CHARS` (noteSummaries.ts). */
+    /** The note was longer than one turn takes: the summary covers its opening (noteSummaries.ts). */
     partial?: boolean
+    /** How many characters of a partial note were sent. */
+    sent?: number
 }
 
 export const summariesFile = (vault: string, home: (...p: string[]) => string = bismuthHome): string =>

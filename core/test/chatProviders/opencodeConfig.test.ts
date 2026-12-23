@@ -46,6 +46,7 @@ describe('buildOpencodeConfig', () => {
                 model: 'b',
                 models: ['a', 'b'],
                 windows: { b: 8192 },
+                vision: { a: false, b: true },
             },
         })!
         expect(cfg.model).toBe('local/b')
@@ -63,6 +64,8 @@ describe('buildOpencodeConfig', () => {
                             name: 'b',
                             variants: THINKING_VARIANTS,
                             limit: { context: 8192, output: 8192 },
+                            attachment: true,
+                            modalities: { input: ['text', 'image'], output: ['text'] },
                         },
                     },
                 },

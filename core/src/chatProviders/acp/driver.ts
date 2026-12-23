@@ -73,6 +73,7 @@ import type { ChatBackend, ChatTurnContext } from '../backends'
 import type { BackendId } from '../../agentBackends/catalog'
 import {
     localUnreachableMessage,
+    isTurnFolder,
     resolveLocalSpawn,
     type ResolvedLocal,
 } from '../../agentBackends/localModelProbe'
@@ -1044,6 +1045,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             return null
         }
         let local = resolution.kind === 'ready' ? resolution.local : null
+        let toolless = false
         // goose on a local model: fit its opening request to the loaded window (gooseSizing.ts).
         if (agentId === 'goose' && local) {
             const sized = await sizeGooseChat({
@@ -1053,6 +1055,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 instructions: chatInstructions(cwd, await chatLineRefNoteFor(cwd)),
                 mcpBin: mcpBin() ?? null,
                 confinement,
+                oneTurn: isTurnFolder(cwd),
             })
             if (sized.kind === 'too-small') {
                 failOpening(chatId, o, {
@@ -1063,6 +1066,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 return null
             }
             local = sized.local
+            toolless = sized.profile === 'turn'
         }
         if (agentId === 'cline') {
             // cline ignores session/new's mcpServers, so its Bismuth tool goes in its own settings. Only
@@ -1104,7 +1108,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // mcpServers array outright rather than ignoring/merging it, so sending [] here is required for
         // EVERY turn to succeed at all, not an optional degrade.
         const mcpServers =
-            agent.supportsSessionMcpServers === false
+            toolless || agent.supportsSessionMcpServers === false
                 ? []
                 : buildMcpServers(cwd, memoryDir)
         let settleReady: (ok: boolean) => void = () => {}
@@ -1697,6 +1701,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 isError,
                 numTurns: 1,
                 costUsd: s.translateState.costUsd,
+                ...(stopReason === 'max_tokens' ? { cut: true as const } : {}),
             })
         }
         emit(s, { type: 'done' })

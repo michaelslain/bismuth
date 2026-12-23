@@ -7,14 +7,14 @@ import { createCanvas } from '@napi-rs/canvas'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkAiBackend, type AiTarget } from './aiTranscribe'
+import { aiEngine, turnOn, type AiDeps } from './aiTurn'
 import { runHeadlessTurn, TURN_ASKED, TURN_FAILED, TURN_TIMED_OUT, type HeadlessTurn } from './chatProviders/headlessTurn'
 import { loadPdfjs, PdfjsCanvasFactory } from './drawing/pdfHighlightText'
 import { AppError } from './error'
 import { companionPathFor } from './fileKinds'
-import { installedBackendIds } from './freeAgent'
 import { asMergeMethod, type MergeMethod, type PageAnswer } from './pdfMergePlan'
 import { DEFAULTS } from './schema/settingsSchema'
+import type { AiTarget } from './transcribe'
 
 /** Contact sheet geometry, measured to read well for a backend: 3 columns by 2 rows, a cell 400 px wide
  *  with 620 px for the page under a 34 px bar naming it. */
@@ -26,8 +26,10 @@ const BAR_H = 34
 const SHEET_W = COLS * CELL_W
 const SHEET_H = (PER_SHEET / COLS) * (BAR_H + PAGE_H)
 const JPEG_QUALITY = 82
-/** Images a backend takes in one turn: 60 sheets are about 2,100 tokens each, so about 125k of a 200k
- *  context. */
+/** Tokens one sheet takes. */
+const SHEET_TOKENS = 2_100
+/** Images a backend takes in one turn: 60 sheets are about 125k tokens of a 200k context. A local model
+ *  takes as many as its loaded window holds. */
 const MAX_IMAGES = 60
 /** Base64 bytes of images a backend accepts in one turn. */
 const MAX_BASE64 = 24 * 1024 * 1024
@@ -42,13 +44,10 @@ type Page = {
 type Doc = { numPages: number; getPage(n: number): Promise<Page> }
 type Sheet = { data: string; pages: number[] }
 
-export type AiMergeDeps = {
-    installed?: () => readonly string[]
-    runTurn?: (turn: HeadlessTurn) => Promise<string>
-}
+export type AiMergeDeps = AiDeps
 
 export type AiMergeOpts = {
-    target: AiTarget & { chatProvider?: unknown }
+    target: AiTarget
     signal?: AbortSignal
     /** Asked before each page is drawn: true stops the match with `MERGE_STOPPED`. */
     stopped?: () => boolean
@@ -181,13 +180,13 @@ async function drawSheets(
 const tooLong = (detail: string) =>
     new AppError('MERGE_TOO_LONG', `the pdf is too long for ai to match (${detail}); the algorithm can match it`, 400)
 
-function mergePrompt(oldSheets: number, newSheets: number): string {
+function mergePrompt(oldSheets: number, newSheets: number, pages: number[]): string {
     return [
         `The attached images are contact sheets of two versions of one PDF, one label above each page. The first ${oldSheets} images are the OLD version (pages labelled "old 1", "old 2", ...), the next ${newSheets} are the NEWER version ("new 1", "new 2", ...).`,
         'A page of the newer version may be an old page scanned or exported again: cropped, tinted or framed differently, moved to another place, and perhaps with more written on it or lines crossed out since. Read what is written on each page and decide, for every new page, which old page it is.',
         'Two pages are the same page only when they carry the same content; a similar layout or the same title over different content is a different page. Each old page matches at most one new page.',
         '"changed" is true when the new page has anything the old page does not: words or lines added, crossed out or ticked, drawings, notes. Differences in scan, crop, tint or shadow are not changes.',
-        'Reply with ONLY a JSON array holding one entry for every new page in order, no code fence: [{"new":1,"old":3,"changed":false},{"new":2,"old":null}]',
+        `Reply with ONLY a JSON array holding one entry for every new page in order, ${pages.length} in all from "new":${pages[0]} to "new":${pages.at(-1)}, no code fence: [{"new":1,"old":3,"changed":false},{"new":2,"old":null}]`,
     ].join('\n')
 }
 
@@ -242,9 +241,9 @@ export async function aiMatchPages(
     opts: AiMergeOpts,
     deps: AiMergeDeps = {},
 ): Promise<PageAnswer[]> {
-    const installed = deps.installed ?? (() => installedBackendIds())
     // the backend is known to read images before any page is drawn
-    const backend = checkAiBackend(opts.target, opts.target.chatProvider, installed)
+    const engine = await aiEngine({ ...opts.target, images: true }, deps)
+    const maxImages = engine.room === null ? MAX_IMAGES : Math.min(MAX_IMAGES, Math.floor(engine.room / SHEET_TOKENS))
     const run = deps.runTurn ?? runHeadlessTurn
     const gone = () => !!opts.signal?.aborted || !!opts.stopped?.()
     if (gone()) throw stoppedError()
@@ -259,8 +258,8 @@ export async function aiMatchPages(
         const oldCount = a.doc.numPages
         const newCount = b.doc.numPages
         // decided from the page counts: the old sheets go in every turn and at least one newer sheet must fit
-        if (Math.ceil(oldCount / PER_SHEET) >= MAX_IMAGES)
-            throw tooLong(`its ${oldCount} old pages fill ${Math.ceil(oldCount / PER_SHEET)} of the ${MAX_IMAGES} images a turn holds`)
+        if (Math.ceil(oldCount / PER_SHEET) >= maxImages)
+            throw tooLong(`its ${oldCount} old pages fill ${Math.ceil(oldCount / PER_SHEET)} of the ${maxImages} images a turn holds`)
         const oldSheets = await drawSheets(a.pdfjs, a.doc, 'old', gone)
         const oldBytes = oldSheets.reduce((s, x) => s + x.data.length, 0)
         if (oldBytes >= MAX_BASE64) throw tooLong('the old pages alone fill the size a turn holds')
@@ -272,7 +271,7 @@ export async function aiMatchPages(
         while (next < newSheets.length) {
             const batch: Sheet[] = []
             let bytes = oldBytes
-            while (next < newSheets.length && oldSheets.length + batch.length < MAX_IMAGES && bytes + newSheets[next]!.data.length <= MAX_BASE64) {
+            while (next < newSheets.length && oldSheets.length + batch.length < maxImages && bytes + newSheets[next]!.data.length <= MAX_BASE64) {
                 bytes += newSheets[next]!.data.length
                 batch.push(newSheets[next++]!)
             }
@@ -280,13 +279,13 @@ export async function aiMatchPages(
             const pages = batch.flatMap(s => s.pages)
             const images = [...oldSheets, ...batch].map(s => ({ media_type: 'image/jpeg', data: s.data }))
             const prompt =
-                mergePrompt(oldSheets.length, batch.length) +
+                mergePrompt(oldSheets.length, batch.length, pages) +
                 (taken.size ? `\nThese old pages are already matched to other new pages and are not available: ${[...taken].sort((x, y) => x - y).map(i => `old ${i + 1}`).join(', ')}.` : '')
             let fault: string | undefined
             let got: Map<number, PageAnswer> | undefined
             for (let attempt = 0; attempt < 2 && !got; attempt++) {
                 const text = fault ? `${prompt}\nYour previous reply could not be used: ${fault}. Reply again with ONLY the JSON array.` : prompt
-                const reply = await turn(run, { backend, ...(opts.target.model ? { model: opts.target.model } : {}), cwd: dir, text, images, timeoutMs: TURN_TIMEOUT_MS }, opts.signal, gone)
+                const reply = await turn(run, { ...turnOn(engine, opts.target.vault), cwd: dir, text, images, timeoutMs: TURN_TIMEOUT_MS }, opts.signal, gone)
                 const read = readReply(reply, pages, oldCount, taken)
                 if (typeof read === 'string') fault = read
                 else got = read

@@ -41,8 +41,8 @@ Day notes cover the last 30 days. An older day is folded into its week note, whi
 
 ## Build the note summaries
 
-`bismuth summary build` writes a one-sentence summary and a few points for every note whose text changed since its last summary.
-It runs on the backend `chat.provider` picks, several notes to a turn and a few turns at once.
+`bismuth summary build` writes a one-sentence summary and a few points for every note whose text changed since its last summary. A note summarised from its opening alone is written again when a turn holds more of it; on a local model that waits for a build with other notes to summarise, so the model is not loaded for it alone.
+It runs on the backend `chat.provider` picks, several notes to a turn and a few turns at once. On a [local model](../chat/local-models.md#how-do-the-ai-features-fit-a-local-model) it runs one turn at a time, sized to the model's window.
 
 ```bash
 bismuth summary build --vault ~/Notes --model haiku
@@ -53,7 +53,7 @@ bismuth summary build --vault ~/Notes --model haiku
 | `--model <name>` | The backend's model for the turns. Without it, the backend's own default. |
 | `--fast` | The chat provider's fast tier, as the daemon's crons name it (`haiku` on Claude, low effort on Codex). |
 | `--limit n` | Summarise at most `n` notes this run; the rest wait for the next. |
-| `--jobs n` | Turns at once. The default comes from the free cores and memory. |
+| `--jobs n` | Turns at once. The default comes from the free cores and memory. A [local model](../chat/local-models.md) always runs one. |
 | `--if-built` | Do nothing unless the vault already has summaries. |
 | `--json` | Print `{total, summarised, unchanged, failed, removed, backend}`. |
 
@@ -82,7 +82,7 @@ A vault that never ran `bismuth summary build` is left alone, so nothing is spen
 
 1. The digests covering every time the question names ("last week", "in October"), and the memory notes that match it.
 2. The vault notes vault search finds for the question (`--limit`, default `10`), and the notes the digests and memory notes link to.
-3. Each document goes whole while the total stays within 400,000 characters; past that, a note goes as its summary alone.
+3. Each document goes whole while the total stays within 400,000 characters; past that, a note goes as its summary alone. On a local model the total is what fits its context window.
 
 The answer prints first, then `sources` and one `path:line  <passage>` row per passage it rests on. A passage the ai invents is never printed.
 `--json` prints `{answer, sources, backend, read, summariesBuilt}`, where `read` lists every document sent and whether it went whole.
