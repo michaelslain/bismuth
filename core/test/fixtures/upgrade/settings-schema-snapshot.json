@@ -2653,6 +2653,21 @@
     "max": null,
     "required": false
   },
+  "editor.noteEmbed": {
+    "type": {
+      "kind": "enum",
+      "values": [
+        "box",
+        "heading",
+        "line",
+        "plain"
+      ]
+    },
+    "default": "line",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "editor.spellcheck": {
     "type": "boolean",
     "default": true,

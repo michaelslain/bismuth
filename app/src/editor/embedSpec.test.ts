@@ -7,6 +7,8 @@ import {
     specForMarkdownImage,
     computeSizeEdit,
     pageIndexFromFragment,
+    embeddedNotePath,
+    embedProblem,
 } from './embedSpec'
 
 // A stand-in for api.assetUrl so these pure helpers stay DOM/network-free.
@@ -203,4 +205,23 @@ describe('computeSizeEdit', () => {
     test('returns null when the line has no embed', () => {
         expect(computeSizeEdit('just some text', 0, 3, '100')).toBeNull()
     })
+})
+
+test('embeddedNotePath: a name, a path or a name with .md finds the note, anything else is null', () => {
+    const notes = [
+        { label: 'Plan', path: 'Work/Plan' },
+        { label: 'Today', path: 'Today' },
+    ]
+    expect(embeddedNotePath('Plan', notes)).toBe('Work/Plan.md')
+    expect(embeddedNotePath('Work/Plan', notes)).toBe('Work/Plan.md')
+    expect(embeddedNotePath('Today.md', notes)).toBe('Today.md')
+    expect(embeddedNotePath('Nope', notes)).toBeNull()
+})
+
+test('embedProblem: a missing note only once the names are in, and a note never inside itself', () => {
+    expect(embedProblem('Nope', null, ['C.md'], false)).toBeUndefined()
+    expect(embedProblem('Nope', null, ['C.md'], true)).toContain('Nope')
+    expect(embedProblem('A', 'A.md', ['C.md'], true)).toBeUndefined()
+    expect(embedProblem('C', 'C.md', ['C.md', 'A.md'], true)).toBeDefined()
+    expect(embedProblem('Books', 'Books.md', ['C.md'], true, true)).toContain('query block')
 })

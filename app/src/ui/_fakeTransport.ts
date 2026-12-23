@@ -743,7 +743,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
     const transport: Transport = {
         getJson: async <T>(path: string): Promise<T> => {
             const { pathname, params } = splitPath(path)
-            if (pathname === '/tree') return tree as unknown as T
+            if (pathname === '/tree') return [...tree] as unknown as T
             if (pathname === '/transcript')
                 return { pages: [] } as unknown as T
             if (pathname === '/epub/info') return EPUB_FIXTURE as unknown as T
@@ -863,6 +863,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 const isNew = !files.has(p)
                 files.set(p, contents)
                 if (isNew) noteCreated(p, contents)
+                if (isNew && !seed.tree) tree.push({ path: p, kind: 'file' })
                 // A removed template's undo writes its cron file back.
                 const t = CRON_TEMPLATES.find(x => p === `.daemon/crons/${x.id}.md`)
                 if (t) putTemplateCron(t)

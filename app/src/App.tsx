@@ -287,7 +287,9 @@ import {
     wikilinkFor,
     embedFor,
 } from './dnd/noteRef'
-import { insertTextAtCoords, insertIntoFocusedEditor } from './editorRegistry'
+import { editorOfNote, insertTextAtCoords, insertIntoFocusedEditor } from './editorRegistry'
+import { noteDropAt } from './editor/noteDrop'
+import { putNote } from './editor/noteMenu'
 import { ContextMenu, type MenuItem, type QuickAction } from './ui/ContextMenu'
 import { withPaneItems } from './paneMenuExtras'
 import { isTauri } from './platform'
@@ -1527,12 +1529,10 @@ export default function App() {
         }
         if (isChatSurface(focusedContent())) return
         const active = document.activeElement
+        // From the editor's box: from its text, `findFromDOM` answers with a note shown inside it.
         const view =
             active instanceof HTMLElement
-                ? (EditorView.findFromDOM(active) ??
-                  EditorView.findFromDOM(
-                      active.closest<HTMLElement>('.cm-editor') ?? active,
-                  ))
+                ? EditorView.findFromDOM(active.closest<HTMLElement>('.cm-editor') ?? active)
                 : null
         // Only the note Editor provides notePathFacet; the chat composer, Bases fields and table
         // cell editors are CodeMirror too, and `[ insert ]` must never write into those.
@@ -2421,6 +2421,13 @@ export default function App() {
                           .filter(e => e.kind === 'file')
                           .map(e => e.path),
                   )
+            // Between two parts of the page, or past its right edge, the note goes in whole.
+            const page = notePath ? editorOfNote(content, point.x, point.y) : null
+            const drop = page && noteDropAt(page, point.x, point.y)
+            if (drop) {
+                putNote(drop.place, text.slice(2, -2), drop.side)
+                return true
+            }
             // insertTextAtCoords no-ops (returns false) when the note isn't in a live CodeMirror view
             // (e.g. it's a base pane) — then we fall through to the open/graft behavior.
             if (insertTextAtCoords(content, point.x, point.y, text)) return true

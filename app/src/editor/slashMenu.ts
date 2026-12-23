@@ -77,7 +77,7 @@ function isSubsequence(needle: string, hay: string): boolean {
 
 /** Rank + filter the items for a typed query. We do our own matching (not CM's label-only
  *  filter) so keywords count too. Tiers: exact label/keyword (0) > prefix (1) > subsequence
- *  (2); ties keep declared order. Empty query returns everything in declared order. */
+ *  (2), and in each the label beats a keyword; ties keep declared order. Empty query returns everything in declared order. */
 export function filterSlashItems(
     items: SlashItem[],
     query: string,
@@ -91,11 +91,10 @@ export function filterSlashItems(
             ...item.keywords.map(k => k.toLowerCase()),
         ]
         let best = Infinity
-        for (const c of cands) {
-            if (c === q) best = Math.min(best, 0)
-            else if (c.startsWith(q)) best = Math.min(best, 1)
-            else if (isSubsequence(q, c)) best = Math.min(best, 2)
-        }
+        cands.forEach((c, i) => {
+            const tier = c === q ? 0 : c.startsWith(q) ? 1 : isSubsequence(q, c) ? 2 : Infinity
+            best = Math.min(best, tier + (i ? 0.5 : 0))
+        })
         if (best !== Infinity) scored.push({ item, score: best, idx })
     })
     scored.sort((a, b) => a.score - b.score || a.idx - b.idx)
@@ -283,6 +282,15 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Insert a [[wikilink]].',
         keywords: ['link', 'wikilink', 'internal', 'ref', 'note'],
         snippet: '[[$0]]',
+        reTrigger: true,
+    },
+    {
+        id: 'note',
+        label: 'Note',
+        icon: 'FileText',
+        info: 'Put another note here, whole and live.',
+        keywords: ['page', 'note', 'embed', 'dashboard', 'combine'],
+        snippet: '![[$0]]',
         reTrigger: true,
     },
     {

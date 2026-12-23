@@ -42,9 +42,40 @@ The extension decides how an embed renders.
 | `mp4 webm mov m4v ogv mkv` | video player |
 | `html htm` | live HTML page in a sandboxed frame |
 | `draw` | not embeddable; the line stays plain text |
-| anything else, or no extension | another note, shown inline |
+| anything else, or no extension | another note, live on the page |
 
-`![[Other Note]]` transcludes a note. A name with an unrecognised extension (`![[foo.xyz]]`) is also tried as a note, and shows `not found: foo.xyz` if no such note exists.
+`![[Other Note]]` puts a whole note on the page; see [Put whole notes on one page](#put-whole-notes-on-one-page). A name with an unrecognised extension (`![[foo.xyz]]`) is also tried as a note.
+
+## Put whole notes on one page
+
+A line holding `![[Name]]` shows that note whole and live, so a page of such lines is one note made of others, such as a dashboard:
+
+```markdown
+![[Today]]
+
+![[Projects]]
+```
+
+Each note works as it does on its own: you type in it, tick its tasks, press its buttons, and its query blocks, charts and tables are live. What you type is saved to that note's own file, and the page keeps only the `![[Name]]` line. Point at a note's name and press the button beside it to open the note by itself.
+
+These are the ways to put a note on a page:
+
+| Do this | Result |
+|---|---|
+| Type `/`, pick **Note**, then pick the note | The note goes where the caret is. |
+| Right-click the page and pick **Note below** or **Note beside**, then pick the note | The note goes under or next to the part you clicked. |
+| Drag a note from the file tree | Between two parts, or on the top or bottom half of a note already there, it goes in whole. Past the right edge of the text it goes beside that part. A dashed line shows where. Over words it becomes a `[[link]]`. |
+| Select several notes in the file tree, right-click, and pick **Combine into one note**, then **One under the other** or **Side by side** | A note holding all of them opens. The notes you picked stay as they are. Side by side takes up to four. |
+
+Notes stand next to each other as [side by side columns](../editor/markdown.md#side-by-side-columns), so you drag the line between them to change the widths.
+
+The `editor.noteEmbed` setting picks how each note is set off from the page: `line` (its name on a thin line, the default), `heading` (its name as a heading), `box` (a dashed box around it) or `plain` (nothing until you point at it).
+
+A note that cannot be shown says why in its place:
+
+- `there is no note called Holiday`: no note has that name.
+- `this page is already inside that note`: showing it would repeat without end.
+- `Books is a base: a query block shows it`: a base goes on a page through a [query block](../bases/overview.md).
 
 ## Embed one section or block of a note
 
@@ -69,7 +100,9 @@ Block ids never show inside an embed. A heading or block the note does not have 
 - HTML. A live, interactive page: its inline scripts run. Default size is full width and 520 px tall. See [Security of HTML embeds](#security-of-html-embeds) for the isolation it runs under.
 - Audio. A player at most 420 px wide.
 - Video. A player that fits the editor width.
-- Note. The note's body, rendered as sanitised markdown without its frontmatter, under a small title bar with the note's name and an accent border. A missing note shows `note not found: <target>`, and a read failure shows `failed to load: <target>`.
+- Note. The whole note, live, without its frontmatter; see [Put whole notes on one page](#put-whole-notes-on-one-page).
+- Section or block of a note. Its text as fixed, rendered markdown under a small title bar. A missing note shows `note not found: <target>`, and a read failure shows `failed to load: <target>`.
+- A note inside a chat message. The same fixed box as a section.
 - Broken image. Shows `can't load image: <name>` in place.
 
 An embed that is the only thing on its line, or follows a list marker (`- ![[photo.png]]`), renders as a block. An embed in the middle of text renders inline.
@@ -99,7 +132,7 @@ New files can come from a paste, a drop onto a note, a drop onto the file tree, 
   A link with no image is inserted as plain text.
   A drag that carries nothing readable shows one toast, `Couldn't read that drop`.
   Dragging selected text within the editor moves it instead.
-- Drag a tree row into a note. Dropping an image or PDF row onto a note's centre inserts `![[name]]` at the drop point; a note row inserts a `[[link]]`. The name is path-qualified when another file shares it.
+- Drag a tree row into a note. Dropping an image or PDF row onto a note's centre inserts `![[name]]` at the drop point; a note row goes in whole or as a `[[link]]`, depending on [where you drop it](#put-whole-notes-on-one-page). The name is path-qualified when another file shares it.
 
 ### Dropping files onto the file tree
 
@@ -127,7 +160,7 @@ Full key list: [Settings reference](../settings/reference.md).
 
 - Two files with one name. `![[photo.png]]` shows the first match found while walking the vault. Use `![[folder/photo.png]]` to pick one.
 - A replaced file looks stale. The app caches asset bytes for 60 seconds. Hard-reload to see a same-name replacement sooner.
-- An unknown extension tries a note. `![[data.csv]]` renders as a note embed and fails.
+- An unknown extension tries a note. `![[data.csv]]` says there is no note called `data.csv`.
 - A drawing embed. `![[sketch.draw]]` stays plain text; drawings are not embeddable.
 
 ## How it works
@@ -191,6 +224,18 @@ On release, `commitEmbedSize` locates the embed with `view.posAtDOM`, builds the
 If the widget's position cannot be found, the commit is skipped without error.
 A click on an embed's chrome moves the caret onto its source; audio, video, frames, links, the handle and the PDF controls keep their own clicks.
 
+### Whole notes on a page
+
+`embedBlock` hands a whole-note embed to the `mountNote` its host passes; a host that passes none (a chat message) gets the fixed box.
+`app/src/Editor.tsx` passes one that mounts `NoteEmbed` around a second `Editor` with its `within` prop set.
+`within.notes` lists the pages around it, which is how `embedProblem` (`embedSpec.ts`) stops a note from holding itself.
+A nested editor saves through the same path as any open note, so one note shown twice merges its edits.
+It keeps no scroll position, takes no pending jump and is not a Tab stop.
+
+`noteParts.ts` holds the pure edit: `addNote` puts an embed above, below or beside the part of the page at a position.
+`noteMenu.ts` (right-click) and `noteDrop.ts` (drag, drawn by `NoteDropLine.tsx`) both go through it, and `embedPlace.ts` climbs from a nested note to the page that holds it, so a note is added to the page and not to the note under the pointer.
+`app/src/combineNotes.ts` builds the note the file tree's combine creates.
+
 ### Drop handling
 
 `planDrop` in `app/src/dropIntake.ts` picks the actions, and `runDropActions` in `app/src/Editor.tsx` carries them out.
@@ -200,4 +245,4 @@ On the desktop app a native OS drop arrives as the `bismuth-native-drag` window 
 The folder under the cursor comes from the nearest `data-drop-folder` or `data-drop-root` attribute.
 A tree row dragged into a note uses `descriptorEmbedPath` and `embedFor` in `app/src/dnd/noteRef.ts`.
 
-Source: `app/src/editor/embedBlock.ts`, `app/src/editor/embedSpec.ts`, `core/src/noteSection.ts`, `app/src/editor/PdfEmbed.tsx`, `app/src/dropIntake.ts`, `app/src/fileTreeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dnd/noteRef.ts`, `app/src/attachmentPath.ts`, `core/src/files.ts`, `core/src/assetFetch.ts`, `core/src/routes/vault.ts`, `core/src/routes/context.ts`, `core/src/schema/settingsSchema.ts`
+Source: `app/src/editor/embedBlock.ts`, `app/src/editor/embedSpec.ts`, `app/src/editor/NoteEmbed.tsx`, `app/src/editor/noteParts.ts`, `app/src/editor/noteMenu.ts`, `app/src/editor/noteDrop.ts`, `app/src/editor/embedPlace.ts`, `app/src/combineNotes.ts`, `core/src/noteSection.ts`, `app/src/editor/PdfEmbed.tsx`, `app/src/dropIntake.ts`, `app/src/fileTreeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dnd/noteRef.ts`, `app/src/attachmentPath.ts`, `core/src/files.ts`, `core/src/assetFetch.ts`, `core/src/routes/vault.ts`, `core/src/routes/context.ts`, `core/src/schema/settingsSchema.ts`

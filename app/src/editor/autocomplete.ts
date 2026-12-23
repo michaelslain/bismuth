@@ -140,10 +140,13 @@ function prefixSource<T>(opts: {
 // assembled options (same idiom as `emojiSource`/`memoryRefSource`).
 // Folders follow the notes (`[[Projects/Work/]]`, see folderOptions); `onFolderPick` fires with the
 // picked folder's link target, so the chat composer can wire it into the chat's context.
+// `leaveEmbed` puts the caret on the line under a finished `![[Name]]` that has its line to itself:
+// with the caret still on it the line shows its source, not the note that was just picked.
 export function wikilinkSource(
     getNotes: () => NoteCandidate[],
     getFolders: () => readonly string[] = () => [],
     onFolderPick?: (target: string) => void,
+    leaveEmbed = false,
 ): CompletionSource {
     return prefixSource<WikilinkOption>({
         match: textBefore => {
@@ -171,6 +174,19 @@ export function wikilinkSource(
                     o.target,
                     after === ']]',
                 )
+                if (leaveEmbed && !o.folder) {
+                    const { doc } = view.state
+                    const line = doc.lineAt(applyFrom)
+                    const before = line.text.slice(0, applyFrom - line.from)
+                    const rest = line.text.slice(applyTo - line.from)
+                    if (before === '![[' && /^(\]\])?\s*$/.test(rest)) {
+                        const last = line.number === doc.lines
+                        const whole = `${o.target}]]${last ? '\n' : ''}`
+                        const caret = whole.length + (last ? 0 : 1)
+                        applyInsert(view, completion, applyFrom, line.to, whole, caret)
+                        return
+                    }
+                }
                 applyInsert(
                     view,
                     completion,
@@ -731,6 +747,7 @@ export function vaultCompletion(opts: {
                     opts.getNotes,
                     opts.getFolders ?? knownFolderPaths,
                     opts.onFileMention,
+                    !!opts.getHostPath,
                 ),
                 // `~slug` memory reference — wired only when the host supplies the memory list.
                 ...(getMemories ? [memoryRefSource(getMemories)] : []),

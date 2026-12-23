@@ -6,6 +6,7 @@
 import type { EditorView } from '@codemirror/view'
 import { requestRelint } from './editor/relint'
 import { notePathFacet } from './editor/tableState'
+import { noteEditorAt } from './editor/columnHost'
 import { isUnder } from './fileTreeOps'
 import { belowFrontmatter } from './editor/frontmatterUtils'
 
@@ -194,6 +195,20 @@ export function focusedEditorTakesFrontmatter(): boolean {
     )
 }
 
+/** The open editor of `notePath`. The same note can be open in two split panes, or shown inside
+ *  another note: the one under the point wins over whichever registered first. */
+export function editorOfNote(notePath: string, x: number, y: number): EditorView | null {
+    let target: EditorView | null = null
+    for (const view of liveViews) {
+        if (view.state.facet(notePathFacet) !== notePath) continue
+        const r = view.dom.getBoundingClientRect()
+        const under = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+        if (under || !target) target = view
+        if (under) break
+    }
+    return target
+}
+
 /** Insert `text` into the OPEN editor for `notePath` at the document position under the viewport
  *  point (x, y) — used when a note is dropped onto another note's editor to insert a `[[wikilink]]`
  *  exactly where it was dropped (Row 74b). Falls back to the caret if the point isn't over text.
@@ -204,18 +219,10 @@ export function insertTextAtCoords(
     y: number,
     text: string,
 ): boolean {
-    // The same note can be open in two split panes: insert into the one UNDER the point, not
-    // whichever view happened to register first (which put the link in the other pane).
-    let target: EditorView | null = null
-    for (const view of liveViews) {
-        if (view.state.facet(notePathFacet) !== notePath) continue
-        const r = view.dom.getBoundingClientRect()
-        const under = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-        if (under || !target) target = view
-        if (under) break
-    }
-    if (target) {
-        const view = target
+    const note = editorOfNote(notePath, x, y)
+    if (note) {
+        // the words under the point may be in a side by side column, which has an editor of its own
+        const view = noteEditorAt(note, x, y)
         const at = view.posAtCoords({ x, y }) ?? view.state.selection.main.head
         view.dispatch({
             changes: { from: at, insert: text },

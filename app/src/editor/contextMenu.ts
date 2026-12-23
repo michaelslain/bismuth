@@ -15,6 +15,7 @@ import { requestRelint } from './relint'
 import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
 import { columnMenuItems } from './columnsMenu'
+import { noteMenuItems } from './noteMenu'
 import { canDictate } from './dictationSpot'
 import { settings } from '../settings'
 import { dictating, toggleDictation } from '../voice/dictation'
@@ -160,7 +161,8 @@ export function editorContextMenu(): Extension {
                 },
             })
 
-            // 3) Side by side columns.
+            // 3) Another note on the page, then side by side columns.
+            items.push(...noteMenuItems(view))
             items.push(...columnMenuItems(view))
 
             // 4) Comment on the selection, or at the click when nothing is selected (a note buffer

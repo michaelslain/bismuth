@@ -20,7 +20,7 @@ function write(view: EditorView, { changes, caret }: Edit) {
 }
 
 /** Where a column's editor sits: the block, as its note holds it, and the column's place in it. */
-function placeOf(view: EditorView, parent: EditorView): { span: ColumnsSpan; column: number } | null {
+export function columnPlace(view: EditorView, parent: EditorView): { span: ColumnsSpan; column: number } | null {
     if (!view.dom.isConnected) return null
     const el = view.dom.parentElement
     const row = el?.parentElement
@@ -48,12 +48,12 @@ export function columnMenuItems(view: EditorView): EditorMenuItem[] {
         ]
     }
     const { parent } = host
-    const place = placeOf(view, parent)
+    const place = columnPlace(view, parent)
     if (!place) return []
     const last = place.span.columns.length - 1
     const move = (by: 1 | -1) => () => {
         const range = chosen(view)
-        const now = placeOf(view, parent)
+        const now = columnPlace(view, parent)
         if (range && now?.span.columns[now.column + by]) write(parent, movePart(now.span, now.column, range, by))
     }
     const rows: EditorMenuItem[] = []
@@ -65,7 +65,7 @@ export function columnMenuItems(view: EditorView): EditorMenuItem[] {
         label: 'Delete column',
         icon: 'Trash2',
         onSelect: () => {
-            const now = placeOf(view, parent)
+            const now = columnPlace(view, parent)
             if (now) host.deleteColumn(now.column)
         },
     })
@@ -73,7 +73,7 @@ export function columnMenuItems(view: EditorView): EditorMenuItem[] {
         label: 'Merge columns',
         icon: 'FileText',
         onSelect: () => {
-            const now = placeOf(view, parent)
+            const now = columnPlace(view, parent)
             if (now) write(parent, withoutColumns(now.span))
         },
     })

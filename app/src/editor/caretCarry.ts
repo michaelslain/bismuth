@@ -52,7 +52,7 @@ let waiting: Waiting | null = null
 export function holdsCaret(view: EditorView): boolean {
     const el = (view.root as Document | ShadowRoot).activeElement
     if (el === view.contentDOM) return true
-    const inner = el instanceof HTMLElement && view.contentDOM.contains(el) ? EditorView.findFromDOM(el) : null
+    const inner = el instanceof HTMLElement && view.contentDOM.contains(el) ? EditorView.findFromDOM(el.closest<HTMLElement>('.cm-editor') ?? el) : null
     // a table cell's editor is not a column: the note does not know its caret
     return !!inner && inner !== view && inner.contentDOM === el && noteViewOf(inner) === view
 }

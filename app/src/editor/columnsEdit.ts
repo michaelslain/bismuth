@@ -15,20 +15,40 @@ const LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/
 const TABLE = /^[ \t]*\|/
 
 /** 1-based number of the note's first line after its properties. */
-function firstLine(doc: Text): number {
+export function firstLine(doc: Text): number {
     if (doc.line(1).text !== '---') return 1
     for (let n = 2; n <= doc.lines; n++) if (doc.line(n).text === '---') return n + 1
     return 1
 }
 
+/** The code blocks of the note outside its columns, as 1-based line ranges, both ends in. One with no
+ *  closing line ends with its quote or list item; `open`: it runs on past the note's end. */
+export function codeBlocks(doc: Text): { first: number; last: number; open: boolean }[] {
+    const lines = [...doc.iterLines()]
+    const found: { first: number; last: number; open: boolean }[] = []
+    // between two columns blocks the text is read by itself: a column's fence ends with its column
+    const read = (from: number, to: number): void => {
+        const part = lines.slice(from, to)
+        const { code, closer } = readFences([...part, '', 'more'])
+        for (const [a, b] of closer) {
+            let last = b
+            if (b < 0) for (last = a; code[last + 1] && !closer.has(last + 1); ) last++
+            found.push({ first: from + a + 1, last: from + Math.min(last, part.length - 1) + 1, open: last > part.length })
+        }
+    }
+    let at = 0
+    for (const s of columnsIn(doc)) {
+        read(at, doc.lineAt(s.from).number - 1)
+        at = doc.lineAt(s.to).number
+    }
+    read(at, lines.length)
+    return found
+}
+
 /** Line ranges (1-based, both ends in) that are never cut: a code block, a columns block. */
 function solids(doc: Text): { fences: [number, number][]; blocks: [number, number][] } {
-    const { closer } = readFences([...doc.iterLines()])
     const blocks = columnsIn(doc).map((s): [number, number] => [doc.lineAt(s.from).number, doc.lineAt(s.to).number])
-    const fences = [...closer]
-        .map(([open, close]): [number, number] => [open + 1, close < 0 ? doc.lines : close + 1])
-        .filter(([a, b]) => !blocks.some(([x, y]) => a >= x && b <= y))
-    return { fences, blocks }
+    return { fences: codeBlocks(doc).map(f => [f.first, f.last]), blocks }
 }
 
 const blank = (doc: Text, n: number) => !doc.line(n).text.trim()
@@ -105,8 +125,8 @@ export function partAt(doc: Text, pos: number): Range | null {
     while (b < last && joins(b + 1)) b = fenceAt(b + 1)?.[1] ?? b + 1
     // items of one list may stand apart by a blank line
     const item = (n: number) => LIST.test(doc.line(n).text) || /^(?: {2,}|\t)\S/.test(doc.line(n).text)
-    while (item(a) && a - 2 >= first && blank(doc, a - 1) && item(a - 2)) for (a -= 2; a > first && joins(a - 1); ) a--
-    while (item(b) && b + 2 <= last && blank(doc, b + 1) && item(b + 2)) for (b += 2; b < last && joins(b + 1); ) b++
+    while (item(a) && a - 2 >= first && blank(doc, a - 1) && item(a - 2)) for (a -= 2; a > first && joins(a - 1); ) a = fenceAt(a - 1)?.[0] ?? a - 1
+    while (item(b) && b + 2 <= last && blank(doc, b + 1) && item(b + 2)) for (b += 2; b < last && joins(b + 1); ) b = fenceAt(b + 1)?.[1] ?? b + 1
     return fitting(doc, trimmed(doc, a, b))
 }
 

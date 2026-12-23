@@ -2,6 +2,7 @@
 import {
     createEffect,
     createMemo,
+    createResource,
     createSignal,
     getOwner,
     onCleanup,
@@ -60,7 +61,14 @@ import {
     drawScrollSpace,
 } from './editor/drawScrollSpace'
 import { taskFold, reorderAroundLine } from './editor/taskFold'
-import { embedBlock } from './editor/embedBlock'
+import { embedBlock, type MountNote } from './editor/embedBlock'
+import { mountSolidSoon } from './editor/solidWidget'
+import { wikilinkOpenPath } from './editor/wikilink'
+import { isBasePath, isBaseText } from '../../core/src/bases/baseFile'
+import { embedPlaceFacet, type EmbedPlace } from './editor/embedPlace'
+import { embeddedNotePath, embedProblem } from './editor/embedSpec'
+import { openNote } from './ui/openNote'
+import NoteEmbed from './editor/NoteEmbed'
 import { completionTheme } from './editor/completionDisplay'
 import { datePropertyPicker } from './editor/datePickerExtension'
 import { completionIconNames } from './icons/iconLibrary'
@@ -168,6 +176,7 @@ import { noteLinkClicks } from './editor/linkClicks'
 import {
     fitContentTheme,
     hideTrailingBlankLineTheme,
+    insetTheme,
     noteProseTheme,
 } from './editor/noteProseTheme'
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
@@ -794,6 +803,11 @@ export function Editor(props: {
      *  host can scroll the editor together with what follows it (a daemon page's reply thread).
      *  Read once at view creation. */
     fitContent?: boolean
+    /** Set for a note shown inside another (`![[Name]]`), with `fitContent`: the paths of the notes
+     *  around it, outermost first, and where it sits in the nearest one. Here the editor takes the width it is given without the page's own margins, and the
+     *  pane's scroll spot, heading jumps and Tab landing stay with the outermost note. Read once at
+     *  view creation. */
+    within?: { notes: readonly string[]; place: () => EmbedPlace | null }
     /** Display only: the user cannot type into the buffer, while programmatic updates (an
      *  external rewrite arriving over SSE) still land. For a buffer someone else writes, e.g. a
      *  daemon page's draft, which changes by replying, not by editing. Read once at view creation. */
@@ -1294,7 +1308,7 @@ export function Editor(props: {
                 path: string
                 heading: string
             }
-            if (!view || !d?.heading || d.path !== activePath) return
+            if (!view || props.within || !d?.heading || d.path !== activePath) return
             // Already-open note: the view isn't rebuilt, so consume the pending anchor here too — else a
             // later unrelated rebuild (e.g. a settings toggle) would re-fire this scroll out of nowhere.
             clearPendingAnchor(d.path)
@@ -1324,6 +1338,9 @@ export function Editor(props: {
             // 0×0-rect guard for hidden panes.
             if (!pointInDropRect(view.scrollDOM.getBoundingClientRect(), x, y))
                 return
+            // A note shown inside this one takes the drops that land on it.
+            const over = document.elementFromPoint(x, y)?.closest('[data-note-editor]')
+            if (over && over !== wrapper) return
             const v = noteEditorAt(view, x, y)
             // Every dropped path is taken. This used to filter to isEmbeddablePath and `return`
             // silently on an empty result, so dragging a document (or a HEIC photo — the format an
@@ -1481,7 +1498,7 @@ export function Editor(props: {
         // the reader's position when the buffer's editor is recreated. `path` is this run's
         // buffer; during cleanup it still names the view being torn down.
         onCleanup(() => {
-            if (view && path) {
+            if (view && path && !props.within) {
                 // Save BOTH a CodeMirror scroll SNAPSHOT (position-anchored — the reliable restore for a
                 // recreated CM view; a raw pixel offset lands at the bottom on a fresh view whose off-screen
                 // line heights aren't measured yet) AND a raw pixel offset (the fallback restore below —
@@ -1585,7 +1602,7 @@ export function Editor(props: {
         // rebuild (a settings change rebuilds the view of the same note).
         if (openEmittedFor !== path) {
             openEmittedFor = path
-            if (!isConfigBuffer(path)) emitNoteEvent({ kind: 'note-open', path, text })
+            if (!isConfigBuffer(path) && !props.within) emitNoteEvent({ kind: 'note-open', path, text })
         }
 
         // The autosave write: the timer runs it once typing pauses, and `saveInPlace` runs it when the
@@ -1795,8 +1812,9 @@ export function Editor(props: {
         // anything, write the reformat back so the file self-heals on disk. The editor doc
         // equals what we write, so the reconcile effect sees `current === onDisk` and the SSE
         // echo is a clean no-op. Notes only — config buffers (settings.yaml) aren't markdown.
+        // A note shown inside another waits for its first edit: looking at a page writes nothing.
         const file = originOf(path, text)
-        if (!isYaml) {
+        if (!isYaml && !props.within) {
             const normalized = normalizeFrontmatterSpacing(text)
             if (normalized !== text) {
                 const seeded = text
@@ -2001,6 +2019,55 @@ export function Editor(props: {
                 },
             }),
         ]
+        // A note shown inside this one is an editor of its own file, so it works and saves as it does
+        // in a pane of its own.
+        const mountNote: MountNote = (el, target, place) =>
+            mountSolidSoon(el, () => {
+                const around = [...(props.within?.notes ?? []), path]
+                const found = createMemo(() => embeddedNotePath(target, props.noteNames()))
+                // Not among the names (they are still loading, the note is that new, or it was just
+                // deleted): read again as a path, past the cache, so a deleted note is seen to be gone
+                // and typing cannot bring its file back.
+                const wanted = createMemo(
+                    () => ({ path: found() ?? target.replace(/(\.md)?$/i, '.md'), listed: !!found() }),
+                    undefined,
+                    { equals: (a, b) => a.path === b.path && a.listed === b.listed },
+                )
+                const [read] = createResource(wanted, async ({ path, listed }) => ({
+                    path,
+                    listed,
+                    text: await Promise.resolve(listed ? readNoteCached(path) : api.read(path, { fresh: true })).catch(() => ''),
+                }))
+                const file = () => found() ?? (read.latest?.text && !read.latest.listed ? read.latest.path : null)
+                const isBase = () => (file() ? isBaseText(read.latest?.text ?? '') : isBasePath(wikilinkOpenPath(target, null)))
+                const problem = () =>
+                    embedProblem(target, file(), around, props.noteNames().length > 0 && !read.loading, isBase())
+                return (
+                    <NoteEmbed
+                        name={target.split('/').pop()!.replace(/\.md$/i, '')}
+                        onOpen={() => openNote(file() ?? wikilinkOpenPath(target, null))}
+                        problem={problem()}
+                        look={settings.editor.noteEmbed}
+                    >
+                        <Show when={read.latest && !problem() && file()}>
+                            {found => (
+                                <Editor
+                                    path={found()}
+                                    onSaved={props.onSaved}
+                                    noteNames={props.noteNames}
+                                    memoryNames={props.memoryNames}
+                                    tagNames={props.tagNames}
+                                    readOnly={props.readOnly}
+                                    hideTitle
+                                    hideFrontmatter
+                                    fitContent
+                                    within={{ notes: around, place }}
+                                />
+                            )}
+                        </Show>
+                    </NoteEmbed>
+                )
+            })
         // What a note runs beside the shared markdown stack: its block widgets, comments, folds and
         // spell check. The note itself takes these, and so does each side by side column in it.
         const noteBlocks = (): Extension[] => [
@@ -2017,7 +2084,7 @@ export function Editor(props: {
             buttonBlock(),
             diagramBlock(),
             drawBlockExtension(),
-            embedBlock(props.noteNames, undefined, { revealOnFocus: true }),
+            embedBlock(props.noteNames, undefined, { revealOnFocus: true, mountNote }),
             notePathFacet.of(path),
             dictationSpot,
             // Note candidates so a wikilink clicked inside a table cell resolves to its real vault
@@ -2140,6 +2207,7 @@ export function Editor(props: {
                   // A machine-owned note (a daemon page) hides its frontmatter; display only.
                   ...(props.hideFrontmatter ? [hideFrontmatter()] : []),
                   ...(props.fitContent ? [fitContentTheme] : []),
+                  ...(props.within ? [insetTheme, embedPlaceFacet.of(props.within.place)] : []),
                   ...(props.fitContent && props.readOnly ? [hideTrailingBlankLineTheme] : []),
               ]
 
@@ -2152,7 +2220,7 @@ export function Editor(props: {
         //     — unlike a raw pixel scrollTop, which on a fresh view clamps against the not-yet-measured
         //     scrollHeight and lands at the BOTTOM (the bug this fixes). Take-and-clear the anchor here
         //     (one-shot) so an unrelated later rebuild — e.g. flipping an editor setting — can't re-fire it.
-        const anchor = takePendingAnchor(path)
+        const anchor = props.within ? null : takePendingAnchor(path)
         // This pane's own spot (kept across a restart) first, then the note's last spot in any pane.
         const paneSpot = (() => {
             const s = runLeaf ? loadPaneScroll(runLeaf, 'note', path) : undefined
@@ -2162,11 +2230,13 @@ export function Editor(props: {
             ? undefined
             : paneSpot
               ? snapshotOfSpot(paneSpot, Text.of(text.split(/\r\n?|\n/)))
-              : loadScrollSnapshot(path)
+              : props.within
+                ? undefined
+                : loadScrollSnapshot(path)
         // A brand-new note created from a template (settings.templates.newNote) records where its
         // {{cursor}} token landed; seed the initial selection there so the caret starts in the right
         // spot instead of at doc start. One-shot + clamped to the (possibly since-edited) doc length.
-        const pendingCursor = takePendingCursor(path)
+        const pendingCursor = props.within ? null : takePendingCursor(path)
         const initialSelection =
             pendingCursor != null
                 ? { anchor: Math.min(pendingCursor, text.length) }
@@ -2199,7 +2269,7 @@ export function Editor(props: {
                 extensions: [
                     ...extensions,
                     // Where Tab lands from outside the pane (tabRouter.ts).
-                    EditorView.contentAttributes.of({ 'data-tab-home': '' }),
+                    ...(props.within ? [] : [EditorView.contentAttributes.of({ 'data-tab-home': '' })]),
                     EditorView.domEventHandlers({
                         focus: (_e, v) => {
                             registerEditor(v)
@@ -2297,7 +2367,7 @@ export function Editor(props: {
         // snapshot could be captured — only a raw pixel offset exists). Restore that offset via the
         // legacy requestMeasure re-assert. (The common source→source tab-switch path always has a
         // snapshot and never reaches here.)
-        const restore = snapEffect || revealed ? undefined : loadScroll(path)
+        const restore = snapEffect || revealed || props.within ? undefined : loadScroll(path)
         if (restore != null && restore > 0) {
             const v = view
             v.scrollDOM.scrollTop = restore
@@ -2371,7 +2441,7 @@ export function Editor(props: {
         }
         primeNoteCache(path, onDisk) // freshest on-disk truth — keep the body cache warm
         // Guard: path may have changed while awaiting.
-        if (path !== props.path) return
+        if (path !== currentPath()) return
         if (!view) return // view destroyed while we were awaiting
         // Re-check after the await: the user may have clicked into a cell while we read disk.
         // (Before the merge anchor advances, so the merge anchor still matches what the buffer holds.)

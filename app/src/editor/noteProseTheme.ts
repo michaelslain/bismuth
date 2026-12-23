@@ -63,3 +63,15 @@ export const fitContentTheme = Prec.highest(
 export const hideTrailingBlankLineTheme = EditorView.theme({
     '.cm-line:last-child:has(> br:only-child)': { display: 'none' },
 })
+
+// A note shown inside another note's text: none of the page's own margins, and the empty last line of
+// a file that ends in a newline shows only while it is typed in.
+export const insetTheme = Prec.highest(
+    EditorView.theme({
+        '&.cm-editor': { backgroundColor: 'transparent' },
+        '&.cm-editor.cm-focused': { outline: 'none' },
+        '&.cm-editor .cm-scroller': { padding: '0', justifyContent: 'flex-start' },
+        '&.cm-editor .cm-content': { maxWidth: 'none' },
+        '&:not(.cm-focused) .cm-line:last-child:has(> br:only-child)': { display: 'none' },
+    }),
+)

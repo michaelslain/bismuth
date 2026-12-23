@@ -31,6 +31,19 @@ export function mountSolid(
     ;(container as DisposableDom).__dispose = dispose
 }
 
+/** `mountSolid` once the running view update is over, for a component that builds an editor of its own.
+ *  A container disposed before then mounts nothing. */
+export function mountSolidSoon(
+    container: HTMLElement,
+    component: () => JSX.Element,
+): void {
+    let dropped = false
+    ;(container as DisposableDom).__dispose = () => (dropped = true)
+    queueMicrotask(() => {
+        if (!dropped) mountSolid(container, component)
+    })
+}
+
 /** Call the stashed Solid dispose fn (if any) on `dom`. */
 export function disposeSolid(dom: HTMLElement): void {
     const dispose = (dom as DisposableDom).__dispose

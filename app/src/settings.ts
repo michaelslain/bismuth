@@ -83,6 +83,7 @@ export interface Settings {
         grammarCheck: boolean // grammar + style check the note body (Harper); off by default
         findAsksAi: boolean // Enter on a find with no match asks ai a question about the note or previewed file; off by default
 
+        noteEmbed: 'heading' | 'line' | 'box' | 'plain' // how a note shown inside another one is set off
         autoSaveDelay: number // ms of idle before save
         lineHeight: number // editor prose line height, as a multiplier of --row-h (18px), not the font size
         mathMacros: string // LaTeX \newcommand preamble applied to all math (Obsidian preamble.sty parity)

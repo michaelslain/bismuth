@@ -9,7 +9,7 @@
 // Class names are reached through this component's own colocated `PaneLeaf.module.css`. Focus
 // reaches the pane's title through ui/paneChrome.ts's `focused` (the bar that owns the chrome dims
 // its title when unfocused), not through any selector crossing into another component's styles.
-import { Show, type Accessor } from 'solid-js'
+import { createMemo, Show, type Accessor } from 'solid-js'
 import styles from './PaneLeaf.module.css'
 import type { PaneNode, Leaf } from './panes'
 import { PaneContent } from './PaneContent'
@@ -21,7 +21,10 @@ import { paneMenuItemsOf } from './paneMenuExtras'
 import type { MenuItem } from './ui/ContextMenu'
 import { contentLabel, contentIcon } from './tabIds'
 import type { DragState } from './dnd/viewDrag'
-import { isChatReferenceDrop, isEditorReferenceDrop } from './dnd/noteRef'
+import { descriptorNotePath, isChatReferenceDrop, isEditorReferenceDrop } from './dnd/noteRef'
+import { editorOfNote } from './editorRegistry'
+import { noteDropAt } from './editor/noteDrop'
+import NoteDropLine from './editor/NoteDropLine'
 import type { Zone } from './dnd/geometry'
 import type { NoteCandidate } from './editor/wikilink'
 import type { MemoryCandidate } from '../../core/src/memoryRef'
@@ -86,6 +89,15 @@ export function PaneLeaf(props: PaneTreeProps & { node: Leaf }) {
             )
         )
     }
+
+    // A note held between two parts of the page, or past its right edge, goes in whole: a line shows
+    // where, in place of the reference cue. The same `noteDropAt` decides the drop itself (App).
+    const wholeNote = createMemo(() => {
+        const d = props.dragState()
+        if (!editorRefDrop() || !props.node.content || !descriptorNotePath(d.descriptor)) return null
+        const page = editorOfNote(props.node.content, d.x, d.y)
+        return page && noteDropAt(page, d.x, d.y)
+    })
 
     // Drop-zone to highlight: a view drag (tab/pane) reports its live zone when this pane is the
     // current target. Suppressed entirely for a chat-reference or editor-reference drop — those
@@ -161,9 +173,10 @@ export function PaneLeaf(props: PaneTreeProps & { node: Leaf }) {
           reference" instead of the split-quadrant highlight — a chat-mention drop (any pane
           showing a chat) or an editor-reference drop (a note/embed over a live note editor) both
           mean "this drop won't split", so one cue covers both. */}
-            <Show when={chatRefDrop() || editorRefDrop()}>
+            <Show when={chatRefDrop() || (editorRefDrop() && !wholeNote())}>
                 <PaneDropZone reference={true} />
             </Show>
+            <Show when={wholeNote()}>{drop => <NoteDropLine {...drop().line} />}</Show>
         </div>
     )
 }

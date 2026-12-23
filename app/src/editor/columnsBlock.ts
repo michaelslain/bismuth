@@ -647,6 +647,9 @@ const columnsTheme = EditorView.theme({
     '.cm-column-line': { position: 'absolute', top: '0', bottom: '0', right: '100%', width: '32px' },
     '.cm-column-edge': { right: 'auto', left: '100%', opacity: '0' },
     '.cm-columns-row:hover > .cm-column-edge': { opacity: '1' },
+    // two boxed notes need no line between them
+    '.cm-columns-row:has(> .cm-column > .cm-editor [data-note-embed="box"]):not(:hover) > .cm-column > .cm-column-line [data-dash-rule]':
+        { opacity: '0' },
     '.cm-column-line [data-column-add]': { opacity: '0' },
     '.cm-columns-row:hover > .cm-column > .cm-column-line [data-column-add], .cm-columns-row:hover > .cm-column-edge [data-column-add]':
         { opacity: '1' },

@@ -361,6 +361,11 @@ export const SETTINGS_SCHEMA: Schema = {
             default: false,
             doc: 'Grammar + style check the note body (Harper). Independent of spellcheck; off by default.',
         },
+        noteEmbed: {
+            type: enumType(['heading', 'line', 'box', 'plain']),
+            default: 'line',
+            doc: 'How a whole note shown inside another one (![[Name]]) is set off: line = its name on a thin line; heading = its name as a heading of the page; box = a dashed box around it; plain = nothing, its name shows under the pointer.',
+        },
         autoSaveDelay: {
             type: 'number',
             default: 800,

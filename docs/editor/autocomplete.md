@@ -87,7 +87,7 @@ A `date` property closes the popover once you pick. A `datetime` property stays 
 
 ## Insert blocks with the slash menu
 
-Typing `/` as the first character of a line, ignoring indentation and a leading `- ` or `1. ` list marker, opens a menu of blocks. It stays quiet for a slash mid-text (`and/or`, a path, `6/9`) and inside frontmatter and fenced code. Keep typing to narrow the list; the match works on exact label or keyword, then prefix, then subsequence, so `tbl` finds Table and `h1` finds Heading 1. A space or any non-word character closes the menu.
+Typing `/` as the first character of a line, ignoring indentation and a leading `- ` or `1. ` list marker, opens a menu of blocks. It stays quiet for a slash mid-text (`and/or`, a path, `6/9`) and inside frontmatter and fenced code. Keep typing to narrow the list; the match works on exact label or keyword, then prefix, then subsequence, a label before a keyword at each step, so `tbl` finds Table and `h1` finds Heading 1. A space or any non-word character closes the menu.
 
 | Item | Inserts |
 |---|---|
@@ -109,6 +109,7 @@ Typing `/` as the first character of a line, ignoring indentation and a leading 
 | 2 columns, 3 columns, 4 columns | Empty columns [side by side](markdown.md#side-by-side-columns), the caret in the first; not offered in a table cell or the chat box |
 | Page break | `<!-- pagebreak -->`, invisible on screen; the PDF export starts a new page there |
 | Link to note | `[[]]`, then opens the wikilink popup |
+| Note | `![[]]`, then the wikilink popup to pick a note that shows [whole on the page](../vault/attachments.md#put-whole-notes-on-one-page) |
 | Embed | `![[]]`, then opens the wikilink popup |
 | Properties | A frontmatter block with `tags: `; offered only at the very start of a note that has no frontmatter yet |
 | Today's date | Today as `YYYY-MM-DD` |

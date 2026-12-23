@@ -20,9 +20,13 @@ export const noteViewOf = (view: EditorView): EditorView => view.state.facet(col
 
 /** The note's editor at a point of the screen: the column under it, `root` when there is none. */
 export function noteEditorAt(root: EditorView, x: number, y: number): EditorView {
-    const el = root.dom.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>('[data-note-column]')
-    const view = el && root.contentDOM.contains(el) ? EditorView.findFromDOM(el) : null
-    return view && noteViewOf(view) === root ? view : root
+    // a note shown inside this one has columns of its own, which are not this note's
+    let el = root.dom.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>('[data-note-column]')
+    for (; el && root.contentDOM.contains(el); el = el.parentElement?.closest<HTMLElement>('[data-note-column]')) {
+        const view = EditorView.findFromDOM(el)
+        if (view && noteViewOf(view) === root) return view
+    }
+    return root
 }
 
 /** Give a note the focus with its caret where it is. The caret of a side by side column is inside a

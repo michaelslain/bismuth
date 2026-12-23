@@ -28,6 +28,7 @@ import { renderMarkdown } from '../bases/markdown'
 import { stripFrontmatter } from '../bases/cardBodySplit'
 import { MONO_FONT } from './livePreview'
 import { mountSolid, disposeSolid } from './solidWidget'
+import type { EmbedPlace } from './embedPlace'
 import { typeTables } from '../ui/table/typeTables'
 import { drawDiagrams } from './drawDiagrams'
 import PdfEmbed from './PdfEmbed'
@@ -48,7 +49,14 @@ interface EmbedCtx {
     getNotes: () => NoteCandidate[]
     /** Persist a drag-resize back into the `![[file|size]]` source at the widget's position. */
     commitResize: (dom: HTMLElement, size: string) => void
+    mountNote?: MountNote
+    /** Where a drawn embed sits in the text, or null once it is gone. */
+    placeOf: (dom: HTMLElement) => EmbedPlace | null
 }
+
+/** Draw the whole note `![[target]]` names, live, into `el`. Handed in by the host, because the note
+ *  editor imports this module. It mounts through solidWidget.ts, so the widget's teardown disposes it. */
+export type MountNote = (el: HTMLElement, target: string, place: () => EmbedPlace | null) => void
 
 class EmbedWidget extends WidgetType {
     constructor(
@@ -290,6 +298,11 @@ class EmbedWidget extends WidgetType {
      *  part of it (noteSection.ts), the way Obsidian's `![[Note#Heading]]` shows. */
     private renderNote(wrap: HTMLElement, target: string, section?: string): void {
         wrap.classList.add('cm-embed-note')
+        if (!section && this.ctx.mountNote) {
+            wrap.classList.replace('cm-embed-note', 'cm-embed-live')
+            this.ctx.mountNote(wrap, target, () => this.ctx.placeOf(wrap))
+            return
+        }
         const resolved = resolveNotePath(target, this.ctx.getNotes()) ?? target
         const path = resolved.endsWith('.md') ? resolved : `${resolved}.md`
         const title = document.createElement('div')
@@ -495,7 +508,7 @@ function commitEmbedSize(
 // controls, a PDF's page stack + page readout (`data-embed-own-click`, PdfEmbed.tsx), an html
 // embed's iframe, an in-body link (note transclusion), and the resize handle.
 const EMBED_KEEP_OWN_CLICK =
-    'audio, video, iframe, a, .cm-embed-handle, [data-embed-own-click]'
+    'audio, video, iframe, a, .cm-embed-handle, [data-embed-own-click], .cm-embed-live'
 
 /** A plain click on an embed's rendered chrome (the image itself, a note transclusion's title,
  *  etc.) drops the cursor onto its source so decorationsFor's cursor check reveals the raw
@@ -530,6 +543,8 @@ const embedRevealOnClick = EditorView.domEventHandlers({
 
 const embedTheme = EditorView.theme({
     '.cm-embed-block': { display: 'block', margin: '0.5em 0' },
+    // the page's own spacing is part of the live note, so its height is all CodeMirror measures
+    '.cm-embed-live': { display: 'flow-root' },
     // Inline embed: the wrap must hug the image and sit on the text baseline so it flows with the
     // surrounding words. `line-height: 0` drops the inline-block's line-box strut (otherwise the
     // box was a full line-height tall for a tiny image, leaving it stranded at the bottom of an
@@ -653,7 +668,7 @@ const setEmbedFocus = StateEffect.define<boolean>()
 export function embedBlock(
     getNotes: () => NoteCandidate[],
     assetUrl?: (target: string) => string,
-    opts: { revealOnFocus?: boolean } = {},
+    opts: { revealOnFocus?: boolean; mountNote?: MountNote } = {},
 ): Extension {
     // Captured per editor mount (embedBlock is called fresh per view), so the resize-commit
     // can dispatch a transaction. A ViewPlugin can't PROVIDE block decorations (CM forbids it),
@@ -661,6 +676,8 @@ export function embedBlock(
     let view: EditorView | undefined
     const ctx: EmbedCtx = {
         getNotes,
+        mountNote: opts.mountNote,
+        placeOf: dom => (view && dom.isConnected ? { view, pos: view.posAtDOM(dom) } : null),
         commitResize: (dom, size) => {
             if (view) commitEmbedSize(view, dom, size)
         },

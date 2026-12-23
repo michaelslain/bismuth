@@ -3,7 +3,7 @@
 // separate from embedBlock.ts so this logic can be unit-tested without pulling in CodeMirror
 // or the markdown renderer (see embedSpec.test.ts). The asset-URL builder is injected so this
 // module has no dependency on `../api`.
-import { parseWikilink } from './wikilink'
+import { parseWikilink, resolveNotePath, type NoteCandidate } from './wikilink'
 
 const IMAGE_EXT = new Set([
     'png',
@@ -173,4 +173,24 @@ export function computeSizeEdit(
         to: mhit.to,
         insert: `![${baseAlt}|${width}](${mhit.url})`,
     }
+}
+
+/** The vault path of the note `![[target]]` names, or null when no note has that name. */
+export function embeddedNotePath(target: string, notes: NoteCandidate[]): string | null {
+    const found = resolveNotePath(target.replace(/\.md$/i, ''), notes)
+    return found && (found.endsWith('.md') ? found : `${found}.md`)
+}
+
+/** Why the note `![[target]]` cannot be drawn, or undefined when it can. `around` holds the notes it
+ *  sits in: a note that contains itself would never stop drawing. */
+export function embedProblem(
+    target: string,
+    file: string | null,
+    around: readonly string[],
+    namesLoaded: boolean,
+    base = false,
+): string | undefined {
+    if (base) return `${target} is a base: a query block shows it`
+    if (!file) return namesLoaded ? `there is no note called ${target}` : undefined
+    return around.includes(file) ? 'this page is already inside that note' : undefined
 }

@@ -22,6 +22,7 @@ import {
     parentOf,
     joinPath,
     isUnder,
+    uniqueChildName,
 } from './fileTreeOps'
 import { deleteMany } from './deleteMany'
 import { newItemName, type CreateKind } from './blankDoc'
@@ -59,6 +60,7 @@ import { treePrefix } from './ui/ascii/treePrefix'
 import Text from './ui/Text'
 import DropCue from './ui/DropCue'
 import { openNote } from './ui/openNote'
+import { combinable, combineNotes, MOST_COLUMNS } from './combineNotes'
 
 import { buildTree, reconcileTree, type TreeNode } from './fileTreeModel'
 
@@ -584,6 +586,25 @@ export function FileTree(props: {
         }
     }
 
+    /** Make one new note that shows `notes` whole, and open it. */
+    async function doCombine(notes: string[], beside: boolean) {
+        const entries = files() ?? []
+        const ids = entries.filter(e => e.path.endsWith('.md')).map(e => e.path.slice(0, -3))
+        const { dir, name, text } = combineNotes(notes, ids, beside)
+        const path = joinPath(dir, uniqueChildName(entries, dir, name))
+        optimisticAdd(path, 'file')
+        setSelected(new Set<string>())
+        try {
+            await trackPending(() => api.create(path, 'file'))
+            await trackPending(() => api.write(path, text))
+            openNote(path)
+        } catch (e) {
+            optimisticRemove(path)
+            await refetch()
+            pushFailureToast(`Combine failed: ${(e as Error).message}`, e)
+        }
+    }
+
     async function doCreate(
         parentDir: string,
         kind: CreateKind,
@@ -763,7 +784,22 @@ export function FileTree(props: {
         const sel = selected()
         if (sel.size > 1 && sel.has(node.path)) {
             const paths = [...sel]
+            const notes = combinable(paths)
             return [
+                ...(notes.length > 1
+                    ? [
+                          {
+                              label: 'Combine into one note',
+                              icon: 'FileText',
+                              submenu: [
+                                  { label: 'One under the other', icon: 'ArrowDown', onSelect: () => doCombine(notes, false) },
+                                  ...(notes.length <= MOST_COLUMNS
+                                      ? [{ label: 'Side by side', icon: 'Columns2', onSelect: () => doCombine(notes, true) }]
+                                      : []),
+                              ],
+                          },
+                      ]
+                    : []),
                 {
                     label: `Delete ${paths.length} items`,
                     icon: 'Trash2',

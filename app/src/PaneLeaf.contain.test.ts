@@ -16,6 +16,7 @@ const FIXED_OK: Record<string, string> = {
         'the unseen neighbour sheet renders through <Portal>',
     'chat/ChatTranscript.module.css':
         'the selection reply renders through <Portal>',
+    'editor/NoteDropLine.module.css': 'the drop line renders through <Portal>',
     'daemon/WaitingPages.module.css':
         'the waiting pages are in the sidebar, outside any pane',
     'intro/VaultIntro.module.css':

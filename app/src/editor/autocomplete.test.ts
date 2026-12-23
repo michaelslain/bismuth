@@ -157,3 +157,33 @@ test('wikilinkSource: picking a note reports no folder', () => {
     applyPick(result, 'Solo', doc.length)
     expect(picked).toEqual([])
 })
+
+// A finished `![[Name]]` alone on its line draws the note once the caret is off it, so a pick moves
+// the caret down. Anything else on the line, or an editor that is not a note, keeps the caret put.
+for (const [name, doc, leave, want, caret] of [
+    ['on the last line', '![[So|]]', true, '![[Solo]]\n', 10],
+    ['above another line', '![[So|]]\nnext', true, '![[Solo]]\nnext', 10],
+    ['without the closing brackets', '![[So|', true, '![[Solo]]\n', 10],
+    ['after words', 'see ![[So|]]', true, 'see ![[Solo]]', 13],
+    ['in a table cell', '![[So|]]', false, '![[Solo]]', 9],
+] as const) {
+    test(`wikilinkSource: picking an embed ${name}`, () => {
+        const pos = doc.indexOf('|')
+        let state = EditorState.create({ doc: doc.replace('|', '') })
+        const result = wikilinkSource(() => [{ label: 'Solo', path: 'Solo' }], () => [], undefined, leave)(
+            new CompletionContext(state, pos, false),
+        ) as CompletionResult
+        const view = {
+            get state() {
+                return state
+            },
+            dispatch: (tr: Parameters<EditorState['update']>[0]) => {
+                state = state.update(tr).state
+            },
+        } as unknown as EditorView
+        const pick = result.options[0]!
+        ;(pick.apply as (v: EditorView, c: typeof pick, from: number, to: number) => void)(view, pick, result.from, pos)
+        expect(state.doc.toString()).toBe(want)
+        expect(state.selection.main.head).toBe(caret)
+    })
+}

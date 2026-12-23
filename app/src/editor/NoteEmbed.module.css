@@ -1,0 +1,25 @@
+.embed {
+    position: relative;
+    white-space: normal;
+    cursor: auto;
+    /* CodeMirror insets a line of text by this much; the note inside starts on the same edge */
+    padding: 0 var(--sp-3);
+}
+.head { display: flex; align-items: center; gap: var(--sp-4); }
+.head :is(h2) { margin: 0; }
+.open { opacity: 0; display: inline-flex; }
+.embed:hover > * > .open, .open:focus-within { opacity: 1; }
+
+.heading { padding-block: var(--sp-5) var(--sp-3); }
+.heading .head { margin-bottom: var(--sp-3); }
+
+.line { padding-block: var(--sp-5) var(--sp-3); }
+.ruled { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.rule { flex: 1; }
+
+.box { padding: var(--sp-5) 2ch var(--sp-6); margin: var(--sp-6) 0; }
+.box .head { margin-bottom: var(--sp-4); justify-content: space-between; min-height: var(--h-control); }
+
+.plain { padding-block: var(--sp-3); }
+.tag { position: absolute; right: var(--sp-3); bottom: 100%; margin-bottom: calc(-1 * var(--sp-3)); z-index: var(--z-local); display: flex; align-items: center; gap: var(--sp-3); background: var(--editor); padding-left: var(--sp-4); opacity: 0; }
+.plain:hover .tag, .tag:focus-within { opacity: 1; }
