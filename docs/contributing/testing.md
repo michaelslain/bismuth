@@ -61,6 +61,8 @@ Both hooks live in `.githooks/`. A fresh clone enables them with `bun run hooks:
 | `pre-commit` | `scripts/gate.ts` | Typecheck of every workspace and the fast tests your change can reach, then the design-system steps; less for [one piece of a larger change](#commit-one-piece-of-a-larger-change) |
 | `pre-push` | `scripts/check-docs.ts --pre-push`, then `bun run gate:tree --full` | Docs check (links, anchors, history lint, cited commands, workspace parity), then the typecheck and every test the push can reach, slow suites included; a tree that already passed the fast tier runs only its slow suites |
 
+A push that moves only `gate/<branch>` refs skips the local test run: that ref asks CI to run the gate on a merge (`.github/workflows/gate.yml` runs `bun run gate:tree` on a macOS runner and removes the ref when it ends), so the suite runs there. A push that also moves any other ref is tested as usual.
+
 The commit gate runs these steps and stops at the first failure:
 
 1. **Typecheck** across all workspaces and the root tooling folders (`scripts/`, `bench/`, `services/`), whenever a code, config or stylesheet file changed. The workspaces import each other's source, so it is the step that catches a change in one breaking another's types. Each one's typecheck includes its test files, and `scripts/tsconfigCoversTests.test.ts` fails when a `tsconfig.json` leaves one out. It runs at the same time as step 2, and a failed typecheck stops the tests so the next run gets the test lock.

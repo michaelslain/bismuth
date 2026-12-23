@@ -1,0 +1,36 @@
+# The gate, run by CI for a landing in cloud mode. The roadmap session pushes the merge it wants tested
+# to gate/<branch>; this runs the same gate a local landing runs, and the session reads the check.
+name: gate
+
+on:
+    push:
+        branches: ['gate/**']
+
+permissions:
+    contents: write
+
+concurrency:
+    group: gate-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    gate:
+        runs-on: macos-15
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: 1.4.5
+            - run: |
+                  git config --global user.name ci
+                  git config --global user.email ci@example.invalid
+            - run: bun install --frozen-lockfile
+            - name: gate
+              run: bun run gate:tree 2>&1 | tee gate.log
+            - name: failures
+              if: failure()
+              run: grep -E '\(fail\)' gate.log | sort | uniq -c | sort -rn | head -80 || true
+            - name: remove the gate branch
+              if: always()
+              run: git push origin --delete "${GITHUB_REF_NAME}" || true
