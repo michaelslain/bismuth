@@ -6,6 +6,7 @@
 // live-preview wiring (livePreview.ts) both consume these.
 import type { Text } from '@codemirror/state'
 import { clamp } from '../math'
+import { outsideColumns } from './columnsDoc'
 
 export type Align = 'left' | 'center' | 'right' | 'none'
 
@@ -142,7 +143,7 @@ export function groupTableBlocks(doc: Text): {
 } {
     const cached = tableBlockCache.get(doc)
     if (cached) return cached
-    const result = groupTableBlocksUncached(doc)
+    const result = groupTableBlocksUncached(outsideColumns(doc))
     tableBlockCache.set(doc, result)
     return result
 }

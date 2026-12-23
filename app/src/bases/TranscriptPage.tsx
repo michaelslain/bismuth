@@ -176,6 +176,7 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
                             readNote: async p => readNoteCached(p),
                         },
                         livePreview: settings.editor.livePreview,
+                        columns: false,
                     }),
                     // an epub chapter's figure (`![alt](epub:<entry>)`) draws inline, like an image in a note
                     // (only an epub section sets resolveImage; PDF and image transcripts stay plain text)

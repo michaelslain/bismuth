@@ -30,6 +30,9 @@ import { mathResultTheme } from './mathResult'
 import { mathClick } from './mathClick'
 import { mathBox } from './mathBoxHost'
 import { vaultCompletion } from './autocomplete'
+import { columnsBlock } from './columnsBlock'
+import { columnStart } from './columnStart'
+import { takesColumns } from './columnHost'
 import { completionTheme } from './completionDisplay'
 import { codeHighlightStyle } from './codeHighlight'
 import { codeLanguages } from './codeLanguages'
@@ -71,6 +74,10 @@ export interface MarkdownStackOptions {
     /** Include the live-preview + math layer (default true). Mirrors `settings.editor.livePreview`,
      *  so a cell renders raw (like the note editor with live preview off) when the user turns it off. */
     livePreview?: boolean
+    /** Draw side by side columns blocks, part of the live preview. `false` leaves them as source (a
+     *  table cell, the chat composer). `extras` are the host's own extensions a column runs beside
+     *  this stack, such as its block widgets. */
+    columns?: false | { extras: () => Extension[] }
 }
 
 /** The markdown editing stack shared by the note editor and the in-cell table editor: bold/italic
@@ -81,6 +88,7 @@ export interface MarkdownStackOptions {
 export function markdownEditingExtensions(
     opts: MarkdownStackOptions,
 ): Extension[] {
+    const { columns } = opts
     return [
         // toggle-bold / toggle-italic are settings-driven (core/src/keybindings.ts; default
         // Mod-B / Mod-I), via `buildSettingsKeymap` — read once, when this array is built. Every
@@ -125,6 +133,13 @@ export function markdownEditingExtensions(
         // Per-token live preview (the same code that drives the note body's reveal, #15) + math.
         ...(opts.livePreview !== false
             ? [livePreview, mathBlock(), latexHighlightTheme, mathResultTheme, mathBox, mathClick]
+            : []),
+        takesColumns.of(columns !== false),
+        ...(opts.livePreview !== false && columns !== false
+            ? [
+                  columnsBlock(() => [...markdownEditingExtensions(opts), ...(columns?.extras() ?? [])]),
+                  ...(columns ? columnStart : []),
+              ]
             : []),
     ]
 }

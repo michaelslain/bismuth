@@ -22,6 +22,7 @@ import {
     EditorView,
     WidgetType,
 } from '@codemirror/view'
+import { outsideColumns } from './columnsDoc'
 import { renderMath, onMathReady } from './katexLoader'
 import { latexTokenDecorations, texDelim, mathSrcMark } from './latexHighlight'
 import { closesMath, isFreshBackslash, opensMath } from './inlineMath'
@@ -49,15 +50,16 @@ const MAX_INLINE_MATH_LINES = 10
  *  and its "delete a markup level" branch removes the closing `$$`. Pairs `$$` fences the same way
  *  the block scan does (skipping fences inside ``` code blocks). O(caretLine) in the common case. */
 export function isInMathBlock(state: EditorState, pos: number): boolean {
-    const caretLine = state.doc.lineAt(pos).number
+    const doc = outsideColumns(state.doc)
+    const caretLine = doc.lineAt(pos).number
     const fence = fenceReader()
     let openFence = 0 // line of a pending opening `$$`, or 0 when none is open
-    for (let n = 1; n <= state.doc.lines; n++) {
+    for (let n = 1; n <= doc.lines; n++) {
         // Fast path for the common (not-in-math) case: once we're past the caret with no pending open
         // fence, the caret can't be inside any block. (A pending open fence must keep scanning for its
         // close, which may sit below the caret.)
         if (openFence === 0 && n > caretLine) return false
-        const text = state.doc.line(n).text
+        const text = doc.line(n).text
         if (fence(text) || !MATH_FENCE.test(text)) continue
         if (openFence === 0) {
             openFence = n // opening fence
@@ -75,11 +77,12 @@ export function isInMathBlock(state: EditorState, pos: number): boolean {
  *  as its closer: with an odd number of them, the one just typed is the one missing its pair. */
 export function isUnpairedMathOpener(state: EditorState, n: number): boolean {
     const fence = fenceReader()
+    const doc = outsideColumns(state.doc)
     let before = 0
     let total = 0
     let found = false
-    for (let k = 1; k <= state.doc.lines; k++) {
-        const text = state.doc.line(k).text
+    for (let k = 1; k <= doc.lines; k++) {
+        const text = doc.line(k).text
         if (!fence(text) && MATH_FENCE.test(text)) {
             if (k === n) found = true
             if (k < n) before++
@@ -366,7 +369,7 @@ function build(state: EditorState): {
     blocks: MathSpan[]
     atomic: DecorationSet
 } {
-    const doc = state.doc
+    const doc = outsideColumns(state.doc)
     // A math widget reveals its raw source when the selection OVERLAPS it (half-open, so the caret can
     // rest exactly at either delimiter without flipping) — matching livePreview's single-line inline
     // math. A head-only rule broke drag/shift selection: the whole span flipped to raw source mid-drag

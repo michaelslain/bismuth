@@ -18,6 +18,7 @@ import { type TableBlock, groupTableBlocks } from './tableModel'
 import { scanHtmlBlocks } from './htmlPreview'
 import { scanCallouts, type CalloutHeader } from './callout'
 import { scanFences } from './fences'
+import { columnsIn, outsideColumns } from './columnsDoc'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
 import { isDiagramLang } from './diagramInks'
 import { collectFootnotes } from './livePreview/footnotes'
@@ -79,6 +80,9 @@ export interface BlockRegions {
     // Footnote definitions (`[^label]: text`) outside code: label → note text, read by the
     // reference marks so hovering `[^label]` shows its note.
     footnotes: Map<string, string>
+    // Every line of a side by side columns block. Drawn by columnsBlock.ts's block-replace widget,
+    // so the per-line pass skips them all.
+    columnLines: Set<number>
 }
 
 /** Every line (1-based) of each fenced block, both fences included, mapped to that block's
@@ -110,8 +114,7 @@ const calloutBlockCache = new WeakMap<Text, CalloutLineBlock[]>()
 export function scanCalloutLineBlocks(doc: Text): CalloutLineBlock[] {
     const cached = calloutBlockCache.get(doc)
     if (cached) return cached
-    const lines: string[] = []
-    for (let i = 1; i <= doc.lines; i++) lines.push(doc.line(i).text)
+    const lines = [...outsideColumns(doc).iterLines()]
     const result = scanCallouts(lines).map(c => ({
         fromLine: c.fromLine + 1,
         toLine: c.toLine + 1,
@@ -159,7 +162,11 @@ export function quoteRunText(doc: Text, fromLine: number): string {
 
 /** Scan the whole document once and return the block-region sets.
  *  Called only when the document content changes (or on first construction). */
-export function computeBlockRegions(doc: Text): BlockRegions {
+export function computeBlockRegions(note: Text): BlockRegions {
+    const columnLines = new Set<number>()
+    for (const s of columnsIn(note))
+        for (let n = note.lineAt(s.from).number; n <= note.lineAt(s.to).number; n++) columnLines.add(n)
+    const doc = outsideColumns(note)
     const fenceLines = new Set<number>() // the ``` marker lines
     const codeLines = new Set<number>() // lines inside a fence
     // Group fences into closed blocks so we can hide the ``` lines / show a header.
@@ -270,6 +277,7 @@ export function computeBlockRegions(doc: Text): BlockRegions {
               )
 
     return {
+        columnLines,
         footnotes,
         frontmatterLines,
         frontmatterOpen,

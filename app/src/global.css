@@ -965,6 +965,47 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monas
   box-decoration-break: clone;
 }
 
+/* --- Rendered-markdown columns (cards / transclusion) --------------------------------------
+   Side by side columns, emitted by bases/markdown.ts renderWithColumns. The note editor draws its
+   own (editor/columnsBlock.ts), and an exported document carries these rules in
+   export/htmlTemplate.ts; the three share the gap and the width below which the columns stack. */
+.bismuth-columns {
+  container-type: inline-size;
+}
+.bismuth-columns-row {
+  display: flex;
+  gap: calc(var(--sp-6) * 2);
+}
+.bismuth-column {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* the typed dash of ui/DashRule, in the middle of the gap */
+.bismuth-column + .bismuth-column {
+  position: relative;
+}
+.bismuth-column + .bismuth-column::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sp-6) * -1);
+  width: 1px;
+  background: linear-gradient(180deg, var(--table-edge) var(--ascii-dash, .7ch), transparent 0) 0 0 / 1px var(--ascii-pitch, 2ch) repeat-y;
+}
+@container (max-width: 480px) {
+  .bismuth-columns-row {
+    flex-direction: column;
+    gap: 0;
+  }
+  .bismuth-column {
+    flex: none;
+  }
+  .bismuth-column + .bismuth-column::before {
+    display: none;
+  }
+}
+
 /* --- Rendered-markdown callouts (cards / transclusion) ------------------------------------- */
 /* These `.callout` classes are emitted by bases/markdown.ts renderMarkdown — used on every
    in-app rendered-note surface (card faces, `.md` transclusion). Moved here verbatim from the

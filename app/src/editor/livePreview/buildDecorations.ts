@@ -50,6 +50,7 @@ export function buildDecorations(
         htmlBlockLines,
         calloutBlockByLine,
         drawBlockByLine,
+        columnLines,
         footnotes,
     } = regions
     const deco: Range<Decoration>[] = []
@@ -169,7 +170,8 @@ export function buildDecorations(
             // reveals its raw source (unlike code/callout blocks, there is no "active" state
             // here) — skip unconditionally so the per-line pass never decorates or re-reads
             // the encoded ink payload as markdown.
-            if (drawBlockByLine.has(line.number)) {
+            // The same for a side by side columns block (columnsBlock.ts).
+            if (drawBlockByLine.has(line.number) || columnLines.has(line.number)) {
                 pos = line.to + 1
                 continue
             }

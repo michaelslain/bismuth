@@ -239,6 +239,8 @@ async function htmlToCanvas(
         const breaks = Array.from(
             doc.querySelectorAll<HTMLElement>('.bismuth-page-break'),
         )
+            // a page cannot end in one side by side column only
+            .filter(el => !el.closest('.bismuth-columns'))
             .map(el => el.offsetTop)
             .filter(y => y > padTop + 1 && y < contentBottom - 1)
             .map(y => Math.round(y * scale))

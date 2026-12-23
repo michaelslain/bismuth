@@ -1,0 +1,25 @@
+.line {
+    position: relative;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    user-select: none;
+}
+
+/* wide enough to grab, and clear of the fold arrow beside the column's text */
+.pull {
+    position: absolute;
+    inset: 0 var(--sp-5) 0 var(--sp-2);
+    cursor: col-resize;
+    touch-action: none;
+}
+
+/* the + takes the line's first dash's place, as a table's corner does */
+.add {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    transform: translate(-50%, -50%);
+    display: flex;
+    background: var(--editor);
+}

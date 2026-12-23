@@ -4,6 +4,7 @@
 // CompletionSource that reads the editor state, builds the option rows, and applies the
 // chosen snippet — mirroring queryComplete.ts. Added to the ONE shared override array in
 // autocomplete.ts (a second autocompletion() would conflict).
+import { columnHostFacet, takesColumns } from './columnHost'
 import {
     pickedCompletion,
     startCompletion,
@@ -73,7 +74,7 @@ export function slashSource(
         // or a list marker) AND no frontmatter block already exists below the line being typed.
         // Without the second check, typing `/` on a fresh line 1 above existing frontmatter would
         // offer Properties and insert a SECOND `---` block, orphaning the real frontmatter.
-        const atDocStart = line.number === 1 && match.from === 0
+        const atDocStart = line.number === 1 && match.from === 0 && !context.state.facet(columnHostFacet)
         const allowProps =
             atDocStart &&
             extractFrontmatterBoundary(
@@ -84,6 +85,7 @@ export function slashSource(
             : SLASH_ITEMS.filter(i => i.when !== 'docStart')
         if (!getHostPath)
             pool = pool.filter(i => i.action === undefined)
+        if (!context.state.facet(takesColumns)) pool = pool.filter(i => !i.columns)
         const items = filterSlashItems([...pool, dateItem()], match.query)
 
         const options: IconedCompletion[] = items.map(item => ({

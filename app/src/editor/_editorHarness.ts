@@ -92,6 +92,8 @@ export interface MountOptions {
     files?: Record<string, string>
     /** The text handed to the Editor as `initialText`; leave it out to mount an editor that loads its own. */
     initialText?: string
+    /** Mount the note as a page that is only shown. */
+    readOnly?: boolean
     /** Settings to apply before the editor mounts. */
     editor?: Partial<Settings['editor']>
 }
@@ -368,6 +370,7 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
                     return path()
                 },
                 initialText: opts.initialText,
+                readOnly: opts.readOnly,
                 onSaved: () => {
                     savedCount++
                 },

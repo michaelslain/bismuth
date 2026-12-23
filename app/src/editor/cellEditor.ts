@@ -212,6 +212,7 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                         readNote: async p => readNoteCached(p),
                     },
                     livePreview: settings.editor.livePreview,
+                    columns: false,
                 }),
                 // Basic editing + history at default precedence (enterKeymap above already owns Enter).
                 keymap.of([

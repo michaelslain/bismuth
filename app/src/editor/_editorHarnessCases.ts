@@ -1,4 +1,11 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test'
+import type { EditorView } from '@codemirror/view'
+import { undo } from '@codemirror/commands'
+import { writeColumns } from '../../../core/src/noteColumns'
+import { stillThere } from './columnHost'
+import { columnsIn } from './columnsDoc'
+import { columnMenuItems } from './columnsMenu'
+import { moveText } from './moveText'
 import { mountEditor, removeDom, type EditorHarness } from './_editorHarness'
 
 afterAll(() => removeDom())
@@ -456,4 +463,249 @@ describe('settings completion', () => {
         expect(asked('/tree')).toBeGreaterThan(trees)
         expect(asked('/templates')).toBeGreaterThan(templates)
     })
+})
+
+describe('side by side columns', () => {
+    const note = `top\n\n${writeColumns(['left', 'right'])}\n\nend\n`
+    const columns = (): EditorView[] => {
+        const v = h!.view()
+        const find = (v.constructor as typeof EditorView).findFromDOM
+        return [...v.dom.querySelectorAll<HTMLElement>('[data-note-column] > .cm-editor')].map(el => find(el)!)
+    }
+    const typeIn = (i: number, text: string, from = columns()[i]!.state.doc.length, to = from) =>
+        columns()[i]!.dispatch({
+            changes: { from, to, insert: text },
+            selection: { anchor: from + text.length },
+            userEvent: 'input.type',
+        })
+    const open = async (text: string) => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': text }, initialText: text })
+        await h.until(() => columns().length > 0, 'the columns')
+    }
+
+    test('typing in a column is saved, and only that column changes', async () => {
+        await open(note)
+        typeIn(1, ' side')
+        await h!.until(() => h!.backend.files.get('a.md') !== note, 'the write')
+        expect(h!.backend.files.get('a.md')).toBe(note.replace('right', 'right side'))
+        expect(h!.view().state.selection.main.head).toBe(note.indexOf('right') + 'right side'.length)
+    })
+
+    test('a change on disk reaches the open column', async () => {
+        await open(note)
+        const [left] = columns()
+        h!.backend.change('a.md', note.replace('right', 'from an agent'))
+        await h!.until(() => columns()[1]!.state.doc.toString() === 'from an agent', 'the reload')
+        expect(columns()[0]).toBe(left!)
+        expect(h!.backend.writes).toEqual([])
+    })
+
+    test('a note with columns is not rewritten by being opened', async () => {
+        const loose = '<!-- columns 2:1 -->\nleft\n<!-- column -->\n<!-- /columns -->'
+        await open(loose)
+        columns()[1]!.focus()
+        await h!.settle()
+        expect(h!.text()).toBe(loose)
+        expect(h!.backend.writes).toEqual([])
+    })
+
+    test('the right-click rows write the note, and undo gives it back', async () => {
+        const start = `top\n\nmove me\n\n${writeColumns(['left', 'right'])}\n`
+        await open(start)
+        h!.view().dispatch({ selection: { anchor: start.indexOf('move me') + 2 } })
+        pick(h!.view(), 'Column right')()
+        expect(columns().map(c => c.state.doc.toString())).toEqual(['', 'move me', 'left', 'right'])
+        await h!.until(() => h!.backend.files.get('a.md') === h!.text() && h!.text() !== start, 'the write')
+        undo(h!.view())
+        expect(h!.text()).toBe(start)
+        columns()[1]!.dispatch({ selection: { anchor: 1 } })
+        pick(columns()[1]!, 'Move left')()
+        expect(columns().map(c => c.state.doc.toString())).toEqual(['left\n\nright', ''])
+        pick(columns()[0]!, 'Merge columns')()
+        expect(h!.text()).toBe('top\n\nmove me\n\nleft\n\nright\n')
+        while (undo(h!.view()));
+        expect(h!.text()).toBe(start)
+    })
+
+    test('deleting one column leaves the others, and undo gives it back', async () => {
+        const start = `top\n\n${writeColumns(['a', 'b', 'c'], [2, 1, 1])}\n\nend\n`
+        await open(start)
+        const drop = (i: number) =>
+            columnMenuItems(columns()[i]!).find(r => r.label === 'Delete column')!.onSelect()
+        drop(1)
+        expect(h!.text()).toBe(`top\n\n${writeColumns(['a', 'c'], [2, 1])}\n\nend\n`)
+        drop(0)
+        expect(h!.text()).toBe('top\n\nc\n\nend\n')
+        undo(h!.view())
+        undo(h!.view())
+        expect(h!.text()).toBe(start)
+    })
+
+    const pick = (view: EditorView, label: string) => columnMenuItems(view).find(i => i.label === label)!.onSelect
+    const focused = () => columns().findIndex(c => c.contentDOM === document.activeElement)
+
+    test('a menu left open while the note changes acts on the note as it is now', async () => {
+        const next = `A LINE\n${note.replace('right', 'right, and more')}`
+        for (const [label, view, result] of [
+            ['Merge columns', () => columns()[0]!, 'A LINE\ntop\n\nleft\n\nright, and more\n\nend\n'],
+            ['Move right', () => columns()[0]!, next.replace('left', '').replace('and more', 'and more\n\nleft')],
+            ['Column left', () => h!.view(), next.replace('top', writeColumns(['A LINE\ntop', ''])).replace('A LINE\n<', '<')],
+        ] as const) {
+            await open(note)
+            const select = pick(view(), label)
+            h!.backend.change('a.md', next)
+            await h!.until(() => h!.text() === next, 'the reload')
+            select()
+            expect(h!.text()).toBe(result)
+            h!.dispose()
+        }
+    })
+
+    test('text dragged out of a column moves, and one undo puts it back', async () => {
+        const start = `---\ntags: x\n---\n\n${note}`
+        await open(start)
+        moveText({ view: columns()[1]!, from: 0, to: 3 }, h!.view(), start.length - 1)
+        expect(h!.text()).toBe(start.replace('right', 'ht').replace('end', 'endrig'))
+        undo(h!.view())
+        expect(h!.text()).toBe(start)
+        moveText({ view: h!.view(), from: start.indexOf('end'), to: start.length - 1 }, columns()[0]!, 4)
+        expect(columns().map(c => c.state.doc.toString())).toEqual(['leftend', 'right'])
+        undo(h!.view())
+        moveText({ view: columns()[0]!, from: 0, to: 4 }, columns()[1]!, 5)
+        expect(columns().map(c => c.state.doc.toString())).toEqual(['', 'rightleft'])
+        undo(h!.view())
+        // a selection that holds the whole block cannot go into it
+        moveText({ view: h!.view(), from: 0, to: start.length }, columns()[0]!, 1)
+        expect(h!.text()).toBe(start)
+    })
+
+    test('a marker pasted into a column leaves every column showing what the note holds', async () => {
+        for (const [i, text, at] of [
+            [0, '<!-- columns -->\n', 0],
+            [1, '\n<!-- /columns -->', 5],
+        ] as const) {
+            await open(note)
+            typeIn(i, text, at)
+            expect(columns().map(c => c.state.doc.toString())).toEqual(['left', 'right'])
+            typeIn(i, 'X')
+            expect(columns()[i]!.state.doc.toString()).toBe(['leftX', 'rightX'][i]!)
+            expect(h!.text().match(/<!-- column -->\n/g)).toHaveLength(1)
+            h!.dispose()
+        }
+    })
+
+    test('undo right after a new column keeps the caret in the columns', async () => {
+        await open(note)
+        columns()[1]!.focus()
+        h!.view().dom.querySelector<HTMLElement>('.cm-column-edge [data-column-add] button')!.click()
+        expect(focused()).toBe(2)
+        undo(h!.view())
+        await h!.settle()
+        expect(h!.text()).toBe(note)
+        expect(focused()).toBe(1)
+    })
+
+    test('undo takes back a cell merge made in a column, not the typing before it', async () => {
+        const { setTableMergesEffect } = await import('./tableWidget')
+        await open(note)
+        typeIn(1, ' typed')
+        await new Promise(r => setTimeout(r, 600))
+        const change = { path: 'a.md', key: 'k', prev: [], next: [{ r: 0, c: 0, rowspan: 1, colspan: 2 }] }
+        const stored = () => JSON.stringify(Object.entries(localStorage)).includes('colspan')
+        columns()[0]!.dispatch({ effects: setTableMergesEffect.of(change as never) })
+        expect(stored()).toBe(true)
+        undo(h!.view())
+        expect(stored()).toBe(false)
+        expect(h!.text()).toBe(note.replace('right', 'right typed'))
+    })
+
+    test('what a file dropped on a column ends in, once that column is gone, is the note', async () => {
+        await open(note)
+        const [left] = columns()
+        expect(stillThere(left!)).toBe(left!)
+        pick(left!, 'Merge columns')()
+        expect(stillThere(left!)).toBe(h!.view())
+    })
+
+    test('a code block that shows a marker line is not cut by a column', async () => {
+        const code = '```md\nbefore\n<!-- column -->\nafter\n```'
+        const start = `${code}\n\n${note}`
+        await open(start)
+        h!.view().dispatch({ selection: { anchor: 8 } })
+        expect(columnMenuItems(h!.view())).toEqual([])
+    })
+
+    test('a page that is only shown offers no way to change its columns', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': note }, initialText: note, readOnly: true })
+        await h.until(() => columns().length > 0, 'the columns')
+        expect(columnMenuItems(h.view())).toEqual([])
+        expect(columnMenuItems(columns()[0]!)).toEqual([])
+        expect(h.view().dom.querySelector('[data-note-columns]')!.hasAttribute('data-frozen')).toBe(true)
+    })
+
+    test('an open formula in a column hides nothing below the block', async () => {
+        await open(`${writeColumns(['a\n\n$$\nx', 'right'])}\n\nprose between\n\n$$\ny\n$$\n\ntail\n`)
+        expect(h!.view().contentDOM.textContent).toContain('prose between')
+    })
+
+    test('a rename in finder while typing in a column keeps the caret and the keys', async () => {
+        h = await mountEditor({ path: 'c.md', files: { 'c.md': note } })
+        await h.until(() => columns().length > 0, 'the columns')
+        const win = document.defaultView!
+        const key = (k: string) =>
+            document.activeElement!.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }) as never)
+        const follow = () => {
+            win.removeEventListener('bismuth-moved', follow as never)
+            h!.setPath('d.md')
+            for (const k of ['X', 'Backspace', 'Y']) key(k)
+        }
+        win.addEventListener('bismuth-moved', follow as never)
+        columns()[0]!.focus()
+        typeIn(0, '!')
+        h.backend.swap('c.md', 'd.md', 'another note\n')
+        await h.until(() => (h!.backend.files.get('d.md') ?? '').includes('left!Y'), 'the keys')
+        expect(h.backend.files.get('d.md')).toBe(note.replace('left', 'left!Y'))
+    }, 20_000)
+
+    test('after any run of edits the note holds what the columns show, and undo gives it all back', async () => {
+        const start = `top\n\n${writeColumns(['left\n\n- a\n- b', 'right', ''])}\nmid\n${writeColumns(['x', writeColumns(['y', 'z'])])}`
+        for (const seed of [7, 19, 31, 43]) {
+            await open(start)
+            await run(start, seed)
+            h!.dispose()
+        }
+    }, 30_000)
+
+    async function run(start: string, seed: number) {
+        const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+        const words = ['a', '\n', '\n\n', '```', '# ', '- [ ] t', '| a |', '', '  ', 'word word', '$$', '<!-- column -->', '\n<!-- columns -->\n', '\n<!-- /columns -->\n']
+        for (let step = 0; step < 80; step++) {
+            const views = [h!.view(), ...columns()]
+            const v = views[rnd(views.length)]!
+            const from = rnd(v.state.doc.length + 1)
+            const to = Math.min(v.state.doc.length, from + (v === h!.view() ? 0 : rnd(4)))
+            const insert = words[rnd(words.length)]!
+            const before = v.state.doc.toString()
+            // typing around a block stays beside it, as a caret does
+            if (columnsIn(v.state.doc).some(s => to > s.from && from < s.to)) continue
+            v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.type' })
+            // beside a block, a line break keeps its marker's line whole
+            const beside = columnsIn(v.state.doc).length > 0
+            // a marker line typed into a column ends it there
+            if (!beside && !v.state.doc.toString().includes('<!--') && !before.includes('<!--') && !insert.includes('<!--')) expect(v.state.doc.toString()).toBe(before.slice(0, from) + insert + before.slice(to))
+            const check = (host: EditorView) => {
+                const shown = [...host.contentDOM.querySelectorAll<HTMLElement>('[data-note-column]')].filter(
+                    el => el.parentElement!.closest('.cm-content') === host.contentDOM,
+                )
+                const own = shown.map(el => columns().find(c => el.contains(c.dom) && c.dom.parentElement === el)!)
+                const texts = columnsIn(host.state.doc).flatMap(s => s.columns.map(c => c.text))
+                expect(own.map(c => c.state.doc.toString())).toEqual(texts)
+                own.forEach(check)
+            }
+            check(h!.view())
+        }
+        // the note's own history keeps at least the last 100 edits
+        while (undo(h!.view()));
+        expect(h!.text()).toBe(start)
+    }
 })

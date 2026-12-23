@@ -130,3 +130,8 @@ describe('pageSections', () => {
         expect(pageSections(text, true)).toEqual(pageSections(text, false))
     })
 })
+
+test('a page break inside a side by side column cuts nothing', () => {
+    const block = `<!-- columns -->\n\na\n\n${MARK}\n\nb\n\n<!-- column -->\n\nc\n\n<!-- /columns -->`
+    expect(pageSections(`${block}\n${MARK}\nend`)).toEqual([`${block}\n`, '\nend'])
+})

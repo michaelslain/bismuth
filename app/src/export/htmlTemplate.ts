@@ -287,6 +287,20 @@ ${exportListCss(p, rule, codePx, bodySizePx)}
   details.callout > summary { cursor: pointer; list-style: none; }
   details.callout > summary::-webkit-details-marker { display: none; }
   ${calloutTypeCss()}
+  /* Side by side columns (bases/markdown.ts renderWithColumns): stacked on a page too narrow for
+     them, as in the app. */
+  .bismuth-columns { container-type: inline-size; }
+  .bismuth-columns-row { display: flex; gap: 32px; }
+  .bismuth-column { flex: 1 1 0; min-width: 0; }
+  .bismuth-column + .bismuth-column { position: relative; }
+  .bismuth-column + .bismuth-column::before { content: ''; position: absolute; top: 0; bottom: 0; left: -16px;
+    border-left: 1px dashed ${p.border}; }
+  .bismuth-column > :first-child { margin-top: 0; }
+  @container (max-width: 480px) {
+    .bismuth-columns-row { flex-direction: column; gap: 0; }
+    .bismuth-column { flex: none; }
+    .bismuth-column + .bismuth-column::before { display: none; }
+  }
   /* A page break: invisible on screen (height:0), a forced new page when printed. The in-app PDF
      rasterizer slices pages at this element explicitly (htmlToPdf.ts). */
   .bismuth-page-break { break-after: page; page-break-after: always; height: 0; }

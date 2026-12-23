@@ -98,3 +98,23 @@ describe('findBlockLines', () => {
         expect(findBlockLines(lines, '^nope')).toBeNull()
     })
 })
+
+describe('noteSection and side by side columns', () => {
+    const note = '# A\n\n<!-- columns -->\n\n## Plan\n\nx\n\n<!-- column -->\n\n## Pack\n\ny\n\n<!-- /columns -->\n\nafter\n\n# B'
+    test('a section in a column ends with the column', () => {
+        expect(noteSection(note, 'Plan')).toBe('## Plan\n\nx')
+        expect(noteSection(note, 'Pack')).toBe('## Pack\n\ny')
+    })
+    test('a marker that belongs to no block is an ordinary comment', () => {
+        expect(noteSection('# A\n\ntext\n\n<!-- columns -->\n\n# B\n\nother', 'A')).toBe('# A\n\ntext\n\n<!-- columns -->')
+        expect(noteSection('# A\n\ntext\n\n<!-- column -->\n\nmore\n\n# B', 'A')).toBe('# A\n\ntext\n\n<!-- column -->\n\nmore')
+    })
+    test('a section in a nested column ends with that column', () => {
+        const inner = '<!-- columns -->\n\n## In\n\nx\n\n<!-- column -->\n\ny\n\n<!-- /columns -->'
+        const nested = `<!-- columns -->\n\n${inner}\n\n<!-- column -->\n\nz\n\n<!-- /columns -->`
+        expect(noteSection(nested, 'In')).toBe('## In\n\nx')
+    })
+    test('a section that holds a block takes it whole', () => {
+        expect(noteSection(note.replace('## Plan', '# Plan'), 'A')).toBe(note.replace('## Plan', '# Plan').split('\n\n# B')[0])
+    })
+})

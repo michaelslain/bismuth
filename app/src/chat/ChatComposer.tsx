@@ -328,6 +328,7 @@ export function ChatComposer(props: ChatComposerProps) {
                             slashMenu: false,
                         },
                         livePreview: settings.editor.livePreview,
+                        columns: false,
                     }),
                     // Basic editing + history at default precedence (enterKeymap in the shared stack owns Enter
                     // for list continuation; the domEventHandler above owns plain-Enter=send).

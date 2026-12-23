@@ -28,6 +28,7 @@ import {
 import { syntaxTree } from '@codemirror/language'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
+import { outsideColumns } from './columnsDoc'
 
 // ---- block-level HTML --------------------------------------------------------
 
@@ -117,7 +118,8 @@ export function startsHtmlBlock(text: string): boolean {
 /** Scan the document for blank-line-delimited HTML blocks, skipping fenced code
  *  regions. Pure + synchronous (independent of the async Lezer parse) so the
  *  block decorations never flicker right after an edit. */
-export function scanHtmlBlocks(doc: Text): HtmlBlock[] {
+export function scanHtmlBlocks(note: Text): HtmlBlock[] {
+    const doc = outsideColumns(note)
     const blocks: HtmlBlock[] = []
     let inFence = false
     let i = 1

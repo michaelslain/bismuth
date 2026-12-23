@@ -7,7 +7,9 @@
 
 import { deleteCharBackward } from '@codemirror/commands'
 import { ChangeSet, type EditorSelection } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
+import { focusAtCaret, noteViewOf } from './columnHost'
+import { columnAt, columnsIn } from './columnsDoc'
 import { followMoves, moveMark } from './moveTrail'
 import { minimalChange } from './normalizeFrontmatter'
 
@@ -45,9 +47,21 @@ type Waiting = Omit<CarriedCaret, 'saved'> & {
 
 let waiting: Waiting | null = null
 
-/** Whether the caret is in `view`, the app's window in front or not (a rename in Finder puts it behind). */
-export const holdsCaret = (view: EditorView): boolean =>
-    (view.root as Document | ShadowRoot).activeElement === view.contentDOM
+/** Whether the caret is in `view` or in one of its side by side columns, the app's window in front or
+ *  not (a rename in Finder puts it behind). */
+export function holdsCaret(view: EditorView): boolean {
+    const el = (view.root as Document | ShadowRoot).activeElement
+    if (el === view.contentDOM) return true
+    const inner = el instanceof HTMLElement && view.contentDOM.contains(el) ? EditorView.findFromDOM(el) : null
+    // a table cell's editor is not a column: the note does not know its caret
+    return !!inner && inner !== view && inner.contentDOM === el && noteViewOf(inner) === view
+}
+
+/** Whether the caret is at the start of a column, where Backspace takes nothing. */
+function atColumnStart({ state }: EditorView): boolean {
+    const { anchor, head, empty } = state.selection.main
+    return empty && columnAt(columnsIn(state.doc), { anchor, head }, true)?.anchor === 0
+}
 
 const nothingFocused = (): boolean => !document.activeElement || document.activeElement === document.body
 
@@ -112,9 +126,9 @@ export function restoreCaret(view: EditorView, caret: Waiting): void {
     caret.stop()
     const change = ChangeSet.of(minimalChange(caret.text, view.state.doc.toString()), caret.text.length)
     view.dispatch({ selection: caret.selection.map(change, 1) })
-    if (nothingFocused()) view.focus()
+    if (nothingFocused()) focusAtCaret(view)
     for (const key of caret.keys) {
-        if (key === 'Backspace') deleteCharBackward(view)
+        if (key === 'Backspace') atColumnStart(view) || deleteCharBackward(view)
         else view.dispatch(view.state.replaceSelection(key === 'Enter' ? '\n' : key), { userEvent: 'input.type', scrollIntoView: true })
     }
 }

@@ -19,6 +19,7 @@ import {
     type Extension,
     type Range,
 } from '@codemirror/state'
+import { outsideColumns } from './columnsDoc'
 import { resolveNotePath, type NoteCandidate } from './wikilink'
 import { stripCode } from '../../../core/src/wikilinks'
 import { noteSection, stripBlockIds } from '../../../core/src/noteSection'
@@ -367,7 +368,7 @@ interface EmbedToken {
  *  Code regions are masked (same rule the graph + live-preview use), so embed syntax shown
  *  inside code isn't rendered; stripCode preserves offsets so m[1..3] are real outside code. */
 function scanEmbeds(state: EditorState, assetUrl: (t: string) => string = api.assetUrl): EmbedToken[] {
-    const doc = state.doc
+    const doc = outsideColumns(state.doc)
     const scan = stripCode(doc.toString())
     const tokens: EmbedToken[] = []
     EMBED_RE.lastIndex = 0

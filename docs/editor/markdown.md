@@ -31,6 +31,7 @@ Read this page to learn what each markdown construct looks like in the editor an
 | `$x^2$` | Typeset math, inline | Click a symbol in it, or step onto it with an arrow key, to edit its LaTeX in a box under it |
 | `$$` on its own line, then LaTeX, then `$$` | A typeset display equation | Click it, or move the caret onto it, to show the LaTeX with the result below |
 | `<div>...</div>` | The HTML, rendered | Click it, or move the caret into it |
+| `<!-- columns -->` … `<!-- /columns -->` | Parts [side by side](#side-by-side-columns) | Type in the column |
 | `![[image.png]]` | The image, PDF, audio, video or note, inline; see [attachments](../vault/attachments.md) | Move the caret into the embed |
 | ` ```query `, ` ```graph `, ` ```draw ` | A live view, graph or drawing; see [query blocks](../bases/query-block.md), [graph block](graph-block.md) and [ink](ink.md) | The block's own source button |
 | ` ```button ` | A row of buttons; see [buttons](buttons.md) | Double-click it |
@@ -219,6 +220,40 @@ editor:
 
 Your definitions override built-in commands without an error. A definition that cannot be parsed is skipped and the rest still apply. Chemistry notation `\ce{...}` and `\pu{...}` renders too. Math loads on first use, so the first equation in a session can appear a moment late.
 
+## Side by side columns
+
+A note can hold parts side by side, with a dashed line between them. There are three ways to start:
+
+- Type `/columns` and pick `2 columns`, `3 columns` or `4 columns`.
+- Right-click selected text and pick **Column left** or **Column right**. The text goes to that side whole, and an empty column opens on the other. With nothing selected, the part under the pointer goes: a heading with everything under it, or a paragraph, list, table or code block.
+- Move the pointer over a part of the note. A faint dashed line shows at its right with a `+` on top; press the `+` for an empty column beside that part. A note narrower than 480px shows none.
+
+Over a block of columns, a `+` tops every dashed line and the right edge, and adds a column there. Pull a line sideways to set the widths, and press `Escape` before letting go to leave them as they were. Right-click in a column for the rest: **Move left** and **Move right** take a part, or the selection, to the column beside it, **Delete column** removes that column with its text, and **Merge columns** puts all the text back in one.
+
+You type straight into a column. It holds anything a note holds: headings, tasks, tables, query blocks, drawings, and columns of its own. The arrow keys go from the text into a column, on to the next one and out below. `Backspace` in an empty column removes it, and when one is left its text goes back into the note. Undo, find and spell check cover the note and its columns together.
+
+Where there is less than 480px for them, as in a narrow pane, the columns sit one above the other. An html, pdf or png export and a card draw them the same way.
+
+In the file, columns are three kinds of comment line around ordinary markdown, each on a line of its own:
+
+```markdown
+<!-- columns 2:1 -->
+
+## Plan
+
+- Mon land at 14:10
+
+<!-- column -->
+
+## To pack
+
+- [ ] rain jacket
+
+<!-- /columns -->
+```
+
+The numbers after `columns` are each column's share of the width; `<!-- columns -->` alone makes them equal. Any other markdown app hides the comment lines and shows the parts one after the other. With `editor.livePreview` off, or while the `<!-- /columns -->` line is missing, the lines show as they are written.
+
 ## HTML
 
 Raw HTML in a note is drawn, not shown as text. A block starting with a block-level tag such as `div`, `details`, `table` or `figure`, or with `<!--`, renders as a unit until the next blank line; click it to edit its source. Inline tags such as `<mark>`, `<sub>` and `<br>` render in place. Every piece of HTML is sanitized first: scripts, event handlers and `javascript:` links are removed, while formatting, images, links, tables and `style` and `class` attributes are kept.
@@ -250,6 +285,8 @@ Lines that landed in the file since your last save, from an agent, dictation or 
 ## How it works
 
 Live preview is not a markdown-to-HTML pipeline. A CodeMirror `ViewPlugin` (`decorationPlugin` in `app/src/editor/livePreview/decorationPlugin.ts`, with one builder per construct in `app/src/editor/livePreview/`; `livePreview.ts` assembles them with their themes) adds `Decoration` objects to the source on each cursor move, viewport change, document change and focus change. The source stays the ground truth, and the plugin visits only `view.visibleRanges`. Block decorations (tables, HTML blocks, callouts, multi-line math, embeds) come from `StateField`s, because CodeMirror forbids them from view plugins.
+
+A columns block is a block widget that holds one more editor per column (`columnsBlock.ts`). `core/src/noteColumns.ts` finds the blocks and `columnsDoc.ts` turns them into positions. An edit in a column is sent to the note as a change to the note's own text, and a change to the note reaches the column it falls in, so the note's one buffer owns saving, undo and merging. The other block scans read `outsideColumns(doc)`, the same text with every columns block blanked, since each column's own editor draws what is inside it. What the menu, the `+` and a pulled line write is in `columnsEdit.ts`, with no editor imports; `columnsMenu.ts`, `columnStart.ts` and `ColumnLine.tsx` call it. `renderMarkdown` in `app/src/bases/markdown.ts` draws columns for cards and exports.
 
 Every block widget sets `estimatedHeight` from `blockHeights.ts`, a cache of measured heights keyed by the block's kind and source, so a block re-created off screen keeps its height in CodeMirror's height map. [Data flow](../overview/data-flow.md#how-it-works-open-editor-reconcile) owns how an external write uses it.
 

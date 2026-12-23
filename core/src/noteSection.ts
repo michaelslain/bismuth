@@ -2,6 +2,8 @@
 // `![[Note#Heading]]` shows that heading and everything under it, `![[Note#^id]]` the one
 // paragraph, list item or block marked `^id`. Pure: no I/O, no framework imports.
 
+import { findColumns, type ColumnsBlock } from './noteColumns'
+
 const FENCE_RE = /^\s*(```|~~~)/
 const HEADING_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/
 const LIST_ITEM_RE = /^(\s*)(?:[-*+]|\d+[.)])\s/
@@ -46,6 +48,22 @@ function headingSection(lines: string[], code: boolean[], heading: string): stri
     return part ? part.lines : null
 }
 
+/** Where the innermost column that holds line `at` ends (the end of the note outside any), and the
+ *  columns blocks beside that line. */
+function columnAround(lines: string[], at: number): { last: number; blocks: ColumnsBlock[] } {
+    let first = 0
+    let last = lines.length
+    for (;;) {
+        const blocks = findColumns(lines.slice(first, last)).map(b => ({ ...b, open: b.open + first, close: b.close + first }))
+        const column = blocks
+            .find(b => at > b.open && at < b.close)
+            ?.columns.find(c => at >= c.from + first && at < c.to + first)
+        if (!column) return { last, blocks }
+        last = column.to + first
+        first += column.from
+    }
+}
+
 function headingSectionOne(
     lines: string[],
     code: boolean[],
@@ -58,8 +76,11 @@ function headingSectionOne(
         if (!h || normalize(h[2]) !== want) continue
         const level = h[1].length
         let end = i + 1
-        for (; end < lines.length; end++) {
-            if (code[end]) continue
+        // A section that starts in a side by side column ends with it, and one that holds a whole
+        // columns block goes on past the headings inside.
+        const { last, blocks } = columnAround(lines, i)
+        for (; end < last; end++) {
+            if (code[end] || blocks.some(b => end >= b.open && end <= b.close)) continue
             const next = HEADING_RE.exec(lines[end])
             if (next && next[1].length <= level) break
         }

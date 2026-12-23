@@ -14,6 +14,7 @@ import type { Extension } from '@codemirror/state'
 import { requestRelint } from './relint'
 import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
+import { columnMenuItems } from './columnsMenu'
 import { canDictate } from './dictationSpot'
 import { settings } from '../settings'
 import { dictating, toggleDictation } from '../voice/dictation'
@@ -159,7 +160,10 @@ export function editorContextMenu(): Extension {
                 },
             })
 
-            // 3) Comment on the selection, or at the click when nothing is selected (a note buffer
+            // 3) Side by side columns.
+            items.push(...columnMenuItems(view))
+
+            // 4) Comment on the selection, or at the click when nothing is selected (a note buffer
             //    only: the comments extension is not in config buffers).
             if (view.state.field(commentsField, false))
                 items.push({
@@ -172,7 +176,7 @@ export function editorContextMenu(): Extension {
                     },
                 })
 
-            // 4) Dictation, which types at the caret: the click, or the end of the selection.
+            // 5) Dictation, which types at the caret: the click, or the end of the selection.
             if (dictating() || canDictate(view))
                 items.push({
                     label: dictating() ? 'Stop dictation' : 'Start dictation',

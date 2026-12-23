@@ -12,6 +12,7 @@ import type { ButtonHost } from '../../../core/src/buttons/buttonTypes'
 import { scanButtonFences } from '../../../core/src/buttons/buttonBlock'
 import ButtonBlockView from '../buttons/ButtonBlockView'
 import { openQuickAsk } from '../quickAsk/quickAskState'
+import { outsideColumns } from './columnsDoc'
 import { locateBlockIndex } from './blockLocate'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 import { fencedWidgetBlock } from './fencedWidgetBlock'
@@ -33,7 +34,7 @@ export const buttonHostFacet = Facet.define<
 /** All closed ```button fences in the document, in order (exclusive `to`). A fresh array on
  *  every call. */
 export function buttonRanges(state: EditorState): ButtonRange[] {
-    const text = state.doc.toString()
+    const text = outsideColumns(state.doc).toString()
     if (text.indexOf('button') === -1) return []
     return scanButtonFences(text)
 }

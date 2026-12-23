@@ -3,6 +3,7 @@
 // injected anchor HTML as visible text inside <code>), and that masking code never corrupts plain
 // text like a bare "5 apples".
 
+import { writeColumns } from '../../../core/src/noteColumns'
 import { test, expect, describe } from 'bun:test'
 import { renderNoteBody, renderMarkdown } from './markdown'
 
@@ -110,6 +111,61 @@ describe('renderMarkdown — page break marker', () => {
         const html = renderMarkdown('```\n<!-- pagebreak -->\n```')
         expect(html).not.toContain('bismuth-page-break')
         expect(html).toContain('pagebreak')
+    })
+})
+
+describe('renderMarkdown — side by side columns', () => {
+    const parts = (html: string) => html.split(/<div class="bismuth-column" style="flex-grow:/).slice(1)
+
+    test('each column renders as markdown of its own, with its share of the width', () => {
+        const html = renderMarkdown(`before\n\n${writeColumns(['## Plan\n\n- one', '**two**'], [2, 1])}\n\n# after`)
+        const [left, right] = parts(html)
+        expect(left).toStartWith('2">')
+        expect(left).toMatch(/<h2[ >]/)
+        expect(left).toContain('<li>one')
+        expect(right).toStartWith('1">')
+        expect(right).toContain('<strong>two</strong>')
+        expect(html.indexOf('before')).toBeLessThan(html.indexOf('bismuth-columns'))
+        expect(html).toMatch(/<h1[ >]/)
+        expect(html).not.toContain('<!--')
+    })
+
+    test('a fence left open in one column stays in it', () => {
+        const [left, right] = parts(renderNoteBody(writeColumns(['```\ncode', '- item'])))
+        expect(left).toContain('<pre>')
+        expect(left).not.toContain('item')
+        expect(right).toContain('<li>item')
+    })
+
+    test('a named link finds its address in another part of the note', () => {
+        const html = renderMarkdown(`${writeColumns(['see [the site][1]', '[in b][1]'])}\n\n[1]: https://example.com/x`)
+        expect(html.match(/href="https:\/\/example\.com\/x"/g)).toHaveLength(2)
+        expect(html).not.toContain('[1]')
+    })
+
+    test('a list of addresses right under a heading or a code block serves the columns too', () => {
+        for (const above of ['## References', '```\ncode\n```']) {
+            const html = renderMarkdown(`${writeColumns(['see [docs][d]', 'b'])}\n\n${above}\n[d]: https://example.com/d`)
+            expect(html).toContain('href="https://example.com/d"')
+        }
+    })
+
+    test('a line that only looks like a link address is drawn once, where it is', () => {
+        const html = renderMarkdown(`${writeColumns(['a', 'b'])}\n\n[10:30]: called Bob about it\n[Alice]: hi\n`)
+        expect(html.match(/called Bob/g)).toHaveLength(1)
+        expect(html.match(/Alice/g)).toHaveLength(1)
+    })
+
+    test('columns nest, and links work in them', () => {
+        const html = renderNoteBody(writeColumns([writeColumns(['a', '[[Note]]']), 'b']))
+        expect(html.match(/class="bismuth-columns"/g)).toHaveLength(2)
+        expect(html).toContain('data-href="Note.md"')
+    })
+
+    test('markers in code are shown as code', () => {
+        const html = renderMarkdown(`\`\`\`\n${writeColumns(['a', 'b'])}\n\`\`\``)
+        expect(html).not.toContain('bismuth-columns')
+        expect(html).toContain('/columns')
     })
 })
 

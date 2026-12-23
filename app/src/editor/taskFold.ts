@@ -8,6 +8,7 @@
 // first resolved task line). A ViewPlugin scans the doc into task blocks, finds each block's
 // trailing run of resolved items, and emits either a block toggle widget (expanded) or a
 // block replace that hides the run behind the toggle (collapsed).
+import { outsideColumns } from './columnsDoc'
 import { StateField, StateEffect } from '@codemirror/state'
 import type { EditorState, TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
@@ -47,7 +48,7 @@ type Code = Fences & {
 }
 
 function codeLines(state: EditorState): Code {
-    const fences = readFences(state.doc.toString().split('\n'))
+    const fences = readFences(outsideColumns(state.doc).toString().split('\n'))
     return { ...fences, mask: [false, ...fences.code] }
 }
 
@@ -60,7 +61,7 @@ function scanBlock(
     startLine: number,
     code: Code,
 ): { items: { resolved: boolean; headLine: number }[]; endLine: number } {
-    const doc = state.doc
+    const doc = outsideColumns(state.doc)
     const base = indentWidth(doc.line(startLine).text)
     const items: { resolved: boolean; headLine: number }[] = []
     let i = startLine
@@ -90,7 +91,7 @@ function scanBlock(
 // it has both open and resolved items (otherwise there's nothing to hide / no list context),
 // and we only fold a *contiguous* trailing run so a manually-interleaved list stays intact.
 export function foldGroups(state: EditorState): FoldGroup[] {
-    const doc = state.doc
+    const doc = outsideColumns(state.doc)
     const groups: FoldGroup[] = []
     const code = codeLines(state)
     let line = 1
@@ -128,7 +129,7 @@ export function reorderAroundLine(
     state: EditorState,
     lineNo: number,
 ): TransactionSpec | null {
-    const doc = state.doc
+    const doc = outsideColumns(state.doc)
     if (lineNo < 1 || lineNo > doc.lines || !isTaskLine(doc.line(lineNo).text))
         return null
     const code = codeLines(state)

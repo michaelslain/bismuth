@@ -105,6 +105,7 @@ Typing `/` as the first character of a line, ignoring indentation and a leading 
 | Graph block | A `graph` fence; see [The graph block](graph-block.md) |
 | Math block | A `$$` block |
 | Divider | A blank line and `---` |
+| 2 columns, 3 columns, 4 columns | Empty columns [side by side](markdown.md#side-by-side-columns), the caret in the first; not offered in a table cell or the chat box |
 | Page break | `<!-- pagebreak -->`, invisible on screen; the PDF export starts a new page there |
 | Link to note | `[[]]`, then opens the wikilink popup |
 | Embed | `![[]]`, then opens the wikilink popup |

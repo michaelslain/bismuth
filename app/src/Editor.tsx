@@ -12,7 +12,7 @@ import {
 } from 'solid-js'
 import { emitNoteEvent } from './mods/noteEvents'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
-import { EditorState, Compartment, Text, type Line } from '@codemirror/state'
+import { EditorState, Compartment, Text, type Extension, type Line } from '@codemirror/state'
 import {
     defaultKeymap,
     history,
@@ -173,6 +173,8 @@ import {
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
 import { cursor } from './editor/cursorTheme'
+import { noteEditorAt, noteViewOf, stillThere } from './editor/columnHost'
+import { moveText } from './editor/moveText'
 import { dictationSpot } from './editor/dictationSpot'
 import { stopOnDismiss } from './voice/dictationKeys'
 import { recordError } from './recordError'
@@ -519,7 +521,7 @@ async function uploadAndInsert(
     const embed = await uploadEmbed(file, fileName, notePath)
     // Insert on its own line with the caret BELOW so the embed renders immediately (no raw flash,
     // B15) and stays standalone (→ resizable, B16/B18).
-    if (embed) insertEmbedStandalone(view, embed)
+    if (embed) insertEmbedStandalone(stillThere(view), embed)
 }
 
 /** Embed dropped files into a table cell (#30): upload each (unless `reference`, which keeps a
@@ -544,9 +546,10 @@ async function dropFilesIntoCell(
     }
     if (embeds.length === 0) return
     if (
+        !view.dom.isConnected ||
         !insertEmbedsInTableCell(view, target.from, target.r, target.c, embeds)
     ) {
-        for (const embed of embeds) insertEmbedStandalone(view, embed)
+        for (const embed of embeds) insertEmbedStandalone(stillThere(view), embed)
     }
 }
 
@@ -585,9 +588,10 @@ async function embedNativePathsIntoCell(
     if (embeds.length === 0) return
     // Same as dropFilesIntoCell: if the table/cell is gone by insert time, don't lose the drop.
     if (
+        !view.dom.isConnected ||
         !insertEmbedsInTableCell(view, target.from, target.r, target.c, embeds)
     ) {
-        for (const embed of embeds) insertEmbedStandalone(view, embed)
+        for (const embed of embeds) insertEmbedStandalone(stillThere(view), embed)
     }
 }
 
@@ -634,7 +638,8 @@ async function embedNativePaths(
 
 /** Insert plain text at the current selection (used for a dropped link or dropped text — neither
  *  is an attachment, so no embed/upload path applies). */
-function insertTextAtSelection(view: EditorView, text: string): void {
+function insertTextAtSelection(target: EditorView, text: string): void {
+    const view = stillThere(target)
     const { from, to } = view.state.selection.main
     view.dispatch({
         changes: { from, to, insert: text },
@@ -678,7 +683,7 @@ async function runDropActions(
                             notePath,
                         ),
                     )
-                    insertEmbedStandalone(view, markupFor(finalPath))
+                    insertEmbedStandalone(stillThere(view), markupFor(finalPath))
                 } catch (e) {
                     pushFailureToast(`Couldn't download ${action.name}`)
                     console.error('asset fetch failed', e)
@@ -1106,7 +1111,7 @@ export function Editor(props: {
     // drag never left the app" from "this really is an external paths-less drop (browser image,
     // link, text)"; `internalDrag` additionally remembers THIS editor's own text-selection drag so
     // the native branch can perform the move itself (the DOM `drop` event never fires under wry).
-    let internalDrag: { from: number; to: number } | null = null
+    let internalDrag: { view: EditorView; from: number; to: number } | null = null
 
     onMount(() => {
         const onDragStart = (): void => {
@@ -1263,11 +1268,11 @@ export function Editor(props: {
                 target: { from: number; r: number; c: number }
                 altKey: boolean
             }
-            if (!view || d?.view !== view || !d.files?.length) return
+            if (!view || !d?.files?.length || noteViewOf(d.view) !== view) return
             const reference =
                 d.altKey || settings.attachments.onDrop === 'reference'
             void dropFilesIntoCell(
-                view,
+                d.view,
                 d.files,
                 activePath,
                 reference,
@@ -1313,13 +1318,13 @@ export function Editor(props: {
     // claimNativeDrop marks the shared detail object so exactly ONE handler processes a drop.
     onMount(() => {
         const handleNativeDrop = async (d: NativeDragDetail): Promise<void> => {
-            const v = view
-            if (!v) return
+            if (!view) return
             const { x, y } = d
             // Pane routing: the SAME shared predicate the chat hit-test uses — incl. its
             // 0×0-rect guard for hidden panes.
-            if (!pointInDropRect(v.scrollDOM.getBoundingClientRect(), x, y))
+            if (!pointInDropRect(view.scrollDOM.getBoundingClientRect(), x, y))
                 return
+            const v = noteEditorAt(view, x, y)
             // Every dropped path is taken. This used to filter to isEmbeddablePath and `return`
             // silently on an empty result, so dragging a document (or a HEIC photo — the format an
             // iPhone actually produces) out of Finder looked like a broken feature.
@@ -1350,15 +1355,7 @@ export function Editor(props: {
                     const pos = v.posAtCoords({ x, y })
                     internalAppDrag = false
                     internalDrag = null
-                    if (pos == null || (pos >= drag.from && pos <= drag.to))
-                        return
-                    const text = v.state.sliceDoc(drag.from, drag.to)
-                    v.dispatch({
-                        changes: [
-                            { from: drag.from, to: drag.to, insert: '' },
-                            { from: pos, insert: text },
-                        ],
-                    })
+                    if (pos != null) moveText(drag, v, pos)
                     return
                 }
                 if (!claimNativeDrop(d)) return
@@ -1835,6 +1832,223 @@ export function Editor(props: {
             void vaultPaths()
             void templatePaths()
         }
+        // Files pasted or dropped into the text, and clicks on its links.
+        const pointerExtensions = (): Extension[] => [
+            EditorView.domEventHandlers({
+                // Paste an image from the clipboard (e.g. a screenshot) → copy it into the
+                // attachment folder and insert an embed. Non-image pastes fall through to
+                // CodeMirror's normal text paste.
+                paste: (e, view) => {
+                    const ce = e as ClipboardEvent
+                    // A file COPIED IN FINDER arrives as a `text/uri-list` file URL, never as a
+                    // `kind:"file"` item — so the items-only loop below found nothing and a
+                    // paste-from-Finder did nothing at all. Real paths come first (and, under Tauri,
+                    // let us read the bytes and copy the file in properly).
+                    const paths = filePathsFromTransfer(
+                        ce.clipboardData,
+                    )
+                    if (paths.length) {
+                        e.preventDefault()
+                        // Same intake as a native drop: read each real path's bytes and copy it into the
+                        // attachment folder. A paste always COPIES (unlike a drop, `attachments.onDrop`
+                        // /⌥ don't apply — there is no modifier on a paste to express the choice).
+                        void embedNativePaths(view, paths, path)
+                        return true
+                    }
+                    const items = ce.clipboardData?.items
+                    if (!items) return false
+                    const files: File[] = []
+                    for (const it of items) {
+                        if (it.kind !== 'file') continue
+                        const f = it.getAsFile()
+                        if (f) files.push(f)
+                    }
+                    if (!files.length) return false // plain text — CodeMirror's normal paste
+                    e.preventDefault()
+                    for (const f of files) {
+                        // A clipboard BITMAP (screenshot) has no filename, so it gets the configured
+                        // "Pasted image …" name; a real file keeps its own.
+                        const name =
+                            f.name ||
+                            pastedImageName(extFromMime(f.type))
+                        void uploadAndInsert(view, f, name, path)
+                    }
+                    return true
+                },
+                // Remember an internal text-selection drag started FROM this editor, so the native
+                // empty-paths drop branch (wry intercepts in-app drags too, delivering them with no
+                // paths) can perform the move itself — the DOM `drop` event this normally relies on
+                // never fires under wry.
+                dragstart: (_e, v) => {
+                    internalDrag = {
+                        view: v,
+                        from: v.state.selection.main.from,
+                        to: v.state.selection.main.to,
+                    }
+                    return false
+                },
+                dragend: () => {
+                    internalDrag = null
+                    return false
+                },
+                // Allow dropping files onto the editor (the default would navigate away). Accept both
+                // the `Files` type flag AND a non-empty `items` list — some drag sources populate
+                // `items` but not `types` during dragover, which made image drops silently fall through.
+                dragover: e => {
+                    const dt = (e as DragEvent).dataTransfer
+                    if (
+                        dt?.types?.includes('Files') ||
+                        dt?.items?.length
+                    )
+                        e.preventDefault()
+                    return false
+                },
+                // Drop an image/audio/video/PDF from outside → copy into the attachment folder
+                // (default) and embed it. ⌥-drop or attachments.onDrop:"reference" inserts a bare
+                // `![[name]]` reference instead (no copy). Move/reference-by-absolute-path are
+                // desktop-only refinements (the browser can't read a dropped file's real path).
+                drop: (e, view) => {
+                    // preventDefault is NOT unconditional here — CM's own runHandlers stops
+                    // (defaultPrevented) the moment we call it, which would swallow CM's built-in
+                    // dropText (an internal text drag that MOVES the selection) and turn it into a
+                    // copy. So we compute what the drop actually is first, and only preventDefault
+                    // on the paths we're about to handle ourselves — still before any embed/insert
+                    // side effect, so the browser never navigates to a dropped file we do act on.
+                    const de = e as DragEvent
+                    const dt = de.dataTransfer
+                    // Accept EVERY dropped file, not just the renderable ones. Filtering by
+                    // isEmbeddableFile here is what made a .txt/.csv/.zip drop vanish without a trace;
+                    // markupFor decides embed-vs-link per file at insert time instead.
+                    const files = dt ? [...dt.files] : []
+                    if (files.length === 0) {
+                        // No browser File at all. filePathsFromTransfer reads a real on-disk
+                        // path (e.g. a Finder-copied file's text/uri-list) — that path should have
+                        // been claimed already by the handler that reads real paths; if it wasn't,
+                        // there's nothing else we can do with it, so say so rather than silently
+                        // no-op'ing.
+                        if (filePathsFromTransfer(dt).length > 0) {
+                            e.preventDefault()
+                            pushFailureToast("Couldn't read that drop — drag the file itself")
+                            return true
+                        }
+                        // Paths-less case (a browser image, a link, plain text). If this is a plain
+                        // internal text drag, let CodeMirror's own drop handler run it — it moves
+                        // the selection rather than copying it, which our planner can't do.
+                        const actions = planDrop(
+                            pasteboardFromTransfer(dt),
+                        )
+                        if (
+                            actions.length === 1 &&
+                            actions[0].kind === 'text'
+                        )
+                            return false
+                        e.preventDefault()
+                        const pos = view.posAtCoords({
+                            x: de.clientX,
+                            y: de.clientY,
+                        })
+                        if (pos != null)
+                            view.dispatch({
+                                selection: { anchor: pos },
+                            })
+                        void runDropActions(view, actions, path)
+                        return true
+                    }
+                    e.preventDefault()
+                    const reference =
+                        de.altKey ||
+                        settings.attachments.onDrop === 'reference'
+                    // A drop onto a rendered table CELL is handled by the table widget's own capture-phase
+                    // listeners (which forward it to the `bismuth-table-drop` handler above, #30) and never
+                    // reaches here — the widget stops propagation. So this path only serves note-body drops.
+                    const pos = view.posAtCoords({
+                        x: de.clientX,
+                        y: de.clientY,
+                    })
+                    if (pos != null)
+                        view.dispatch({ selection: { anchor: pos } })
+                    for (const f of files) {
+                        if (reference) {
+                            // Off-line standalone insert (like paste) so it renders immediately + resizable
+                            // (B15/B16/B18); best-effort — resolves only if the file is already in-vault.
+                            insertEmbedStandalone(
+                                view,
+                                markupFor(f.name),
+                            )
+                        } else {
+                            void uploadAndInsert(view, f, f.name, path)
+                        }
+                    }
+                    return true
+                },
+            }),
+            noteLinkClicks({
+                noteNames: () => props.noteNames(),
+                memoryNames: () => props.memoryNames(),
+            }),
+        ]
+        // A column adds what the note's own base gives the text around it.
+        const columnExtras = (): Extension[] => [
+            keybindingsCompartment.extension,
+            tableSelectionGuard,
+            editorContextMenu(),
+            ...noteBlocks(),
+            ...pointerExtensions(),
+            EditorView.domEventHandlers({
+                focus: (_e, v) => {
+                    registerEditor(noteViewOf(v))
+                    return false
+                },
+            }),
+        ]
+        // What a note runs beside the shared markdown stack: its block widgets, comments, folds and
+        // spell check. The note itself takes these, and so does each side by side column in it.
+        const noteBlocks = (): Extension[] => [
+            queryBlock(() => path),
+            // Comments (`%%…%%`, `==words==%%…%%`): glyphs, underlines and their cards.
+            noteComments({
+                mountLayer: (host, controller) =>
+                    render(() => <CommentMargin {...{ controller }} />, host),
+            }),
+            // Remembers each block widget's measured height so an external write that
+            // re-creates blocks off-screen keeps the scroller's extent right (blockHeights.ts).
+            blockHeightRecorder,
+            graphBlock(),
+            buttonBlock(),
+            diagramBlock(),
+            drawBlockExtension(),
+            embedBlock(props.noteNames, undefined, { revealOnFocus: true }),
+            notePathFacet.of(path),
+            dictationSpot,
+            // Note candidates so a wikilink clicked inside a table cell resolves to its real vault
+            // path and opens (#33). A getter, not a snapshot, so it never goes stale.
+            noteNamesFacet.of(props.noteNames),
+            // Tag candidates so a `#tag` typed inside a table cell completes against the SAME list the
+            // note body uses (#49) — read by the in-cell editor via this facet.
+            tagNamesFacet.of(props.tagNames),
+            // livePreview + math come from markdownEditingExtensions above (gated the same way);
+            // task-fold + block-fold stay note-only (a cell has no code blocks / long tasks to fold).
+            // hasGutter tracks ed.lineNumbers so depth-0 chevrons clear the gutter when it's on;
+            // safe to read here since this effect rebuilds the whole view when settings.editor changes.
+            ...(ed.livePreview
+                ? [
+                      taskFold(),
+                      foldBlocks(() => path, 'markdown', {
+                          hasGutter: ed.lineNumbers,
+                      }),
+                  ]
+                : []),
+            // Harper spell + grammar check. Always mounted, because a note's own
+            // `spellcheck:` frontmatter key overrides editor.spellcheck either way; it
+            // filters lints by kind so spelling and editor.grammarCheck toggle
+            // independently (default: spelling on, grammar off), and lints nothing when
+            // both are off for this note.
+            harperSpellcheck({
+                getBodyRange: frontmatterBodyRange,
+                spelling: ed.spellcheck,
+                grammar: ed.grammarCheck,
+            }),
+        ]
         const extensions = isYaml
             ? [
                   ...base,
@@ -1909,21 +2123,9 @@ export function Editor(props: {
                           getHostPath: () => path,
                       },
                       livePreview: ed.livePreview,
+                      columns: { extras: columnExtras },
                   }),
-                  queryBlock(() => path),
-                  // Comments (`%%…%%`, `==words==%%…%%`): glyphs, underlines and their cards.
-                  noteComments({
-                      mountLayer: (host, controller) =>
-                          render(() => <CommentMargin {...{ controller }} />, host),
-                  }),
-                  // Remembers each block widget's measured height so an external write that
-                  // re-creates blocks off-screen keeps the scroller's extent right (blockHeights.ts).
-                  blockHeightRecorder,
-                  graphBlock(),
-                  buttonBlock(),
-                  diagramBlock(),
-                  drawBlockExtension(),
-                  embedBlock(props.noteNames, undefined, { revealOnFocus: true }),
+                  ...noteBlocks(),
                   yamlSchema({
                       getSchema: noteSchema,
                       mode: 'frontmatter',
@@ -1939,36 +2141,6 @@ export function Editor(props: {
                   ...(props.hideFrontmatter ? [hideFrontmatter()] : []),
                   ...(props.fitContent ? [fitContentTheme] : []),
                   ...(props.fitContent && props.readOnly ? [hideTrailingBlankLineTheme] : []),
-                  notePathFacet.of(path),
-                  dictationSpot,
-                  // Note candidates so a wikilink clicked inside a table cell resolves to its real vault
-                  // path and opens (#33). A getter, not a snapshot, so it never goes stale.
-                  noteNamesFacet.of(props.noteNames),
-                  // Tag candidates so a `#tag` typed inside a table cell completes against the SAME list the
-                  // note body uses (#49) — read by the in-cell editor via this facet.
-                  tagNamesFacet.of(props.tagNames),
-                  // livePreview + math come from markdownEditingExtensions above (gated the same way);
-                  // task-fold + block-fold stay note-only (a cell has no code blocks / long tasks to fold).
-                  // hasGutter tracks ed.lineNumbers so depth-0 chevrons clear the gutter when it's on;
-                  // safe to read here since this effect rebuilds the whole view when settings.editor changes.
-                  ...(ed.livePreview
-                      ? [
-                            taskFold(),
-                            foldBlocks(() => path, 'markdown', {
-                                hasGutter: ed.lineNumbers,
-                            }),
-                        ]
-                      : []),
-                  // Harper spell + grammar check. Always mounted, because a note's own
-                  // `spellcheck:` frontmatter key overrides editor.spellcheck either way; it
-                  // filters lints by kind so spelling and editor.grammarCheck toggle
-                  // independently (default: spelling on, grammar off), and lints nothing when
-                  // both are off for this note.
-                  harperSpellcheck({
-                      getBodyRange: frontmatterBodyRange,
-                      spelling: ed.spellcheck,
-                      grammar: ed.grammarCheck,
-                  }),
               ]
 
         // Decide the initial scroll BEFORE creating the view so it can be applied via CodeMirror's
@@ -2033,156 +2205,8 @@ export function Editor(props: {
                             registerEditor(v)
                             return false
                         },
-                        // Paste an image from the clipboard (e.g. a screenshot) → copy it into the
-                        // attachment folder and insert an embed. Non-image pastes fall through to
-                        // CodeMirror's normal text paste.
-                        paste: (e, view) => {
-                            const ce = e as ClipboardEvent
-                            // A file COPIED IN FINDER arrives as a `text/uri-list` file URL, never as a
-                            // `kind:"file"` item — so the items-only loop below found nothing and a
-                            // paste-from-Finder did nothing at all. Real paths come first (and, under Tauri,
-                            // let us read the bytes and copy the file in properly).
-                            const paths = filePathsFromTransfer(
-                                ce.clipboardData,
-                            )
-                            if (paths.length) {
-                                e.preventDefault()
-                                // Same intake as a native drop: read each real path's bytes and copy it into the
-                                // attachment folder. A paste always COPIES (unlike a drop, `attachments.onDrop`
-                                // /⌥ don't apply — there is no modifier on a paste to express the choice).
-                                void embedNativePaths(view, paths, path)
-                                return true
-                            }
-                            const items = ce.clipboardData?.items
-                            if (!items) return false
-                            const files: File[] = []
-                            for (const it of items) {
-                                if (it.kind !== 'file') continue
-                                const f = it.getAsFile()
-                                if (f) files.push(f)
-                            }
-                            if (!files.length) return false // plain text — CodeMirror's normal paste
-                            e.preventDefault()
-                            for (const f of files) {
-                                // A clipboard BITMAP (screenshot) has no filename, so it gets the configured
-                                // "Pasted image …" name; a real file keeps its own.
-                                const name =
-                                    f.name ||
-                                    pastedImageName(extFromMime(f.type))
-                                void uploadAndInsert(view, f, name, path)
-                            }
-                            return true
-                        },
-                        // Remember an internal text-selection drag started FROM this editor, so the native
-                        // empty-paths drop branch (wry intercepts in-app drags too, delivering them with no
-                        // paths) can perform the move itself — the DOM `drop` event this normally relies on
-                        // never fires under wry.
-                        dragstart: (_e, v) => {
-                            internalDrag = {
-                                from: v.state.selection.main.from,
-                                to: v.state.selection.main.to,
-                            }
-                            return false
-                        },
-                        dragend: () => {
-                            internalDrag = null
-                            return false
-                        },
-                        // Allow dropping files onto the editor (the default would navigate away). Accept both
-                        // the `Files` type flag AND a non-empty `items` list — some drag sources populate
-                        // `items` but not `types` during dragover, which made image drops silently fall through.
-                        dragover: e => {
-                            const dt = (e as DragEvent).dataTransfer
-                            if (
-                                dt?.types?.includes('Files') ||
-                                dt?.items?.length
-                            )
-                                e.preventDefault()
-                            return false
-                        },
-                        // Drop an image/audio/video/PDF from outside → copy into the attachment folder
-                        // (default) and embed it. ⌥-drop or attachments.onDrop:"reference" inserts a bare
-                        // `![[name]]` reference instead (no copy). Move/reference-by-absolute-path are
-                        // desktop-only refinements (the browser can't read a dropped file's real path).
-                        drop: (e, view) => {
-                            // preventDefault is NOT unconditional here — CM's own runHandlers stops
-                            // (defaultPrevented) the moment we call it, which would swallow CM's built-in
-                            // dropText (an internal text drag that MOVES the selection) and turn it into a
-                            // copy. So we compute what the drop actually is first, and only preventDefault
-                            // on the paths we're about to handle ourselves — still before any embed/insert
-                            // side effect, so the browser never navigates to a dropped file we do act on.
-                            const de = e as DragEvent
-                            const dt = de.dataTransfer
-                            // Accept EVERY dropped file, not just the renderable ones. Filtering by
-                            // isEmbeddableFile here is what made a .txt/.csv/.zip drop vanish without a trace;
-                            // markupFor decides embed-vs-link per file at insert time instead.
-                            const files = dt ? [...dt.files] : []
-                            if (files.length === 0) {
-                                // No browser File at all. filePathsFromTransfer reads a real on-disk
-                                // path (e.g. a Finder-copied file's text/uri-list) — that path should have
-                                // been claimed already by the handler that reads real paths; if it wasn't,
-                                // there's nothing else we can do with it, so say so rather than silently
-                                // no-op'ing.
-                                if (filePathsFromTransfer(dt).length > 0) {
-                                    e.preventDefault()
-                                    pushFailureToast("Couldn't read that drop — drag the file itself")
-                                    return true
-                                }
-                                // Paths-less case (a browser image, a link, plain text). If this is a plain
-                                // internal text drag, let CodeMirror's own drop handler run it — it moves
-                                // the selection rather than copying it, which our planner can't do.
-                                const actions = planDrop(
-                                    pasteboardFromTransfer(dt),
-                                )
-                                if (
-                                    actions.length === 1 &&
-                                    actions[0].kind === 'text'
-                                )
-                                    return false
-                                e.preventDefault()
-                                const pos = view.posAtCoords({
-                                    x: de.clientX,
-                                    y: de.clientY,
-                                })
-                                if (pos != null)
-                                    view.dispatch({
-                                        selection: { anchor: pos },
-                                    })
-                                void runDropActions(view, actions, path)
-                                return true
-                            }
-                            e.preventDefault()
-                            const reference =
-                                de.altKey ||
-                                settings.attachments.onDrop === 'reference'
-                            // A drop onto a rendered table CELL is handled by the table widget's own capture-phase
-                            // listeners (which forward it to the `bismuth-table-drop` handler above, #30) and never
-                            // reaches here — the widget stops propagation. So this path only serves note-body drops.
-                            const pos = view.posAtCoords({
-                                x: de.clientX,
-                                y: de.clientY,
-                            })
-                            if (pos != null)
-                                view.dispatch({ selection: { anchor: pos } })
-                            for (const f of files) {
-                                if (reference) {
-                                    // Off-line standalone insert (like paste) so it renders immediately + resizable
-                                    // (B15/B16/B18); best-effort — resolves only if the file is already in-vault.
-                                    insertEmbedStandalone(
-                                        view,
-                                        markupFor(f.name),
-                                    )
-                                } else {
-                                    void uploadAndInsert(view, f, f.name, path)
-                                }
-                            }
-                            return true
-                        },
                     }),
-                    noteLinkClicks({
-                        noteNames: () => props.noteNames(),
-                        memoryNames: () => props.memoryNames(),
-                    }),
+                    ...pointerExtensions(),
                 ],
             }),
         })

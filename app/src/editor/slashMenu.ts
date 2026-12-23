@@ -3,6 +3,8 @@
 // imports here, so the matcher + item table + filter run under `bun test` without a
 // browser — mirroring wikilink.ts / tag.ts. The CodeMirror wiring lives in slashComplete.ts.
 
+import { writeColumns } from '../../../core/src/noteColumns'
+
 /** One insertable thing offered by the `/` menu. `snippet` is the literal text to insert,
  *  with a single `$0` marking where the caret lands (see parseSnippet); `keywords` widen
  *  what the user can type after `/` to find it; `reTrigger` re-opens autocomplete after the
@@ -22,6 +24,8 @@ export interface SlashItem {
     reTrigger?: boolean
     when?: 'docStart'
     action?: 'queryBuilder' | 'template'
+    /** Offered only where columns blocks are drawn: not in a table cell or the chat box. */
+    columns?: true
 }
 
 // The trigger: ignoring leading indentation and an optional list/number marker, the `/`
@@ -180,6 +184,17 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['table', 'grid', 'tbl'],
         snippet: '| $0 |  |\n| --- | --- |\n|  |  |',
     },
+    ...[2, 3, 4].map(
+        (n): SlashItem => ({
+            id: `columns-${n}`,
+            label: `${n} columns`,
+            icon: n === 2 ? 'Columns2' : 'Columns3',
+            info: `${n} parts side by side.`,
+            keywords: ['columns', 'side by side', 'layout', 'split', `columns${n}`],
+            snippet: writeColumns(['$0', ...Array<string>(n - 1).fill('')]),
+            columns: true,
+        }),
+    ),
     {
         id: 'code',
         label: 'Code block',

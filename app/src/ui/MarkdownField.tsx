@@ -194,12 +194,6 @@ function MarkdownField(props: MarkdownFieldProps) {
                         if (u.docChanged && !syncing)
                             props.onInput(u.state.doc.toString())
                     }),
-                    EditorView.domEventHandlers({
-                        blur: () => {
-                            props.onBlur?.()
-                            return false
-                        },
-                    }),
                     ...(props['aria-label']
                         ? [EditorView.contentAttributes.of({ 'aria-label': props['aria-label'] })]
                         : []),
@@ -207,6 +201,10 @@ function MarkdownField(props: MarkdownFieldProps) {
             }),
         })
         fieldKeymap.attach(view)
+        // Focus moving into an editor inside this one (a column, a table cell) is not leaving it.
+        view.dom.addEventListener('focusout', e => {
+            if (!view?.dom.contains(e.relatedTarget as Node | null)) props.onBlur?.()
+        })
         props.focusRef?.(() => {
             if (!view) return
             view.focus()

@@ -40,6 +40,7 @@ import { isThematicBreak } from './thematicBreak'
 // bullet glyph at every depth.
 import { LIST_STEP } from './listLayout'
 import { fencedLines } from './blockRegions'
+import { columnsAsWords } from './columnsDoc'
 import FoldArrow from '../ui/FoldArrow'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { reducedMotion } from '../reducedMotion'
@@ -115,7 +116,8 @@ function indentRegionEnd(
     return { last, sawChild }
 }
 
-function scanMarkdown(doc: Text): FoldBlock[] {
+function scanMarkdown(note: Text): FoldBlock[] {
+    const doc = columnsAsWords(note)
     const out: FoldBlock[] = []
     const occ = new Map<string, number>()
     const push = (key: string, b: Omit<FoldBlock, 'id'>) => {
@@ -266,8 +268,13 @@ function loadLocked(path: string): Set<string> {
     return new Set()
 }
 
-function saveLocked(path: string, locked: Set<string>): void {
+/** Store the locks that changed from `was` to `now`. The note and each of its side by side columns
+ *  hold locks of their own under the one key, so the others' stay. */
+function saveLocked(path: string, was: Set<string>, now: Set<string>): void {
     try {
+        const locked = loadLocked(path)
+        for (const id of was) if (!now.has(id)) locked.delete(id)
+        for (const id of now) if (!was.has(id)) locked.add(id)
         if (locked.size === 0) localStorage.removeItem(storeKey(path))
         else localStorage.setItem(storeKey(path), JSON.stringify([...locked]))
     } catch {
@@ -354,7 +361,7 @@ function buildDeco(
         // hit-box; the triangle itself is centered inside it.
         const base =
             b.kind === 'h'
-                ? '-24px'
+                ? 'calc(-24px + var(--bismuth-fold-shift, 0px))'
                 : `${(b.depth * LIST_STEP - 1.45).toFixed(2)}em`
         // When the editor shows a native line-number gutter (yaml/config files, or notes with
         // line numbers on), a depth-0 anchor's triangle would otherwise land on top of — and,
@@ -837,7 +844,7 @@ export function foldBlocks(
                     tr.effects.some(e => e.is(toggleFold) || e.is(toggleLock)),
                 )
             ) {
-                saveLocked(path, u.state.field(field).locked)
+                saveLocked(path, u.startState.field(field).locked, u.state.field(field).locked)
             }
         }),
         foldTheme,

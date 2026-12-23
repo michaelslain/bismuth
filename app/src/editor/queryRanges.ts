@@ -6,6 +6,7 @@
 // finder to stay pure and unit-tested (TransactionSpec math, no Solid, no DOM), so the finder
 // itself lives here; queryBlock.ts re-exports it for its own callers (reveal(), buildDecorations()).
 import type { EditorState } from '@codemirror/state'
+import { outsideColumns } from './columnsDoc'
 import { scanFences } from './fences'
 
 // One embedded-block fence kind per `lang` (query, graph).
@@ -22,7 +23,7 @@ export interface QueryRange {
  *  fence's text. Allocates a FRESH array of fresh objects on every call: never compare results
  *  across two calls by identity. */
 export function fenceRanges(state: EditorState, lang: string): QueryRange[] {
-    const doc = state.doc
+    const doc = outsideColumns(state.doc)
     const opener = '```' + lang
     const out: QueryRange[] = []
     for (const fence of scanFences(doc)) {

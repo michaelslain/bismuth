@@ -16,6 +16,8 @@ import { renderCellListHtml } from '../editor/cellList'
 import { specForWikiEmbed } from '../editor/embedSpec'
 import { api } from '../api'
 import { stripComments } from '../../../core/src/noteComments'
+import { readFences } from '../../../core/src/codeFences'
+import { columnText, findColumns, isColumnsMarker } from '../../../core/src/noteColumns'
 import {
     BUTTON_FENCE_LANG,
     parseButtonBlock,
@@ -303,18 +305,62 @@ function markDiagramBlocks(html: string): string {
     )
 }
 
-/** Render a markdown string to sanitized HTML (synchronous). */
-export function renderMarkdown(src: string): string {
+// ── Side by side columns ─────────────────────────────────────────────────────────────────────
+// A columns block (core/src/noteColumns.ts) becomes a row of divs. Each column is rendered as a
+// text of its own, so nothing left open in one (a fence, a list) reaches the next. The classes are
+// styled in global.css and, for an exported document, in export/htmlTemplate.ts.
+function renderWithColumns(src: string, links = ''): string {
+    const lines = src.split('\n')
+    const blocks = findColumns(lines)
+    if (!blocks.length) return renderText(src, links)
+    // the addresses of `[text][name]` links serve the whole note, whichever part they are written in
+    links ||= linkDefinitions(lines)
+    let html = ''
+    let at = 0
+    for (const b of blocks) {
+        html += renderText(lines.slice(at, b.open).join('\n'), links)
+        const columns = b.columns.map(
+            (c, i) =>
+                `<div class="bismuth-column" style="flex-grow:${b.shares[i]}">${renderWithColumns(columnText(lines, c), links)}</div>`,
+        )
+        html += `<div class="bismuth-columns"><div class="bismuth-columns-row">${columns.join('')}</div></div>\n`
+        at = b.close + 1
+    }
+    return html + renderText(lines.slice(at).join('\n'), links)
+}
+
+/** `[name]: address`, with an optional quoted title and nothing after it. */
+const LINK_DEFINITION =
+    /^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^<>]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$/
+
+function linkDefinitions(lines: string[]): string {
+    const { code } = readFences(lines)
+    const found: string[] = []
+    // a definition starts a paragraph or follows another one; inside a paragraph it is a line of text
+    let starts = true
+    lines.forEach((line, i) => {
+        const one = starts && !code[i] && LINK_DEFINITION.test(line)
+        if (one) found.push(line)
+        starts = one || !!code[i] || !line.trim() || /^ {0,3}#{1,6}(?:\s|$)/.test(line) || isColumnsMarker(line)
+    })
+    return found.join('\n')
+}
+
+function renderText(src: string, links = ''): string {
+    if (!src.trim()) return ''
+    if (links) src = `${links}\n\n${src}`
     return sanitizeHtml(
         markDiagramBlocks(
-            marked.parse(
-                iridescentBismuth(
-                    imagesOutsideCode(pageBreaksToDivs(stripComments(src ?? ''))),
-                ),
-                { async: false },
-            ) as string,
+            marked.parse(iridescentBismuth(imagesOutsideCode(pageBreaksToDivs(src))), {
+                async: false,
+            }) as string,
         ),
     )
+}
+
+/** Render a markdown string to sanitized HTML (synchronous). */
+export function renderMarkdown(src: string): string {
+    return renderWithColumns(stripComments(src ?? ''))
 }
 
 // Obsidian `[[wikilinks]]` aren't standard markdown, so `marked` would emit them

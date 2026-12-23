@@ -214,3 +214,11 @@ describe('scanFoldables — fenced code is code, not structure', () => {
         expect(endLine(t, blocks[0].regionTo)).toBe(5)
     })
 })
+
+test('a heading over side by side columns folds them with its section', () => {
+    const block = '<!-- columns -->\n\n# in a column\n\n<!-- column -->\n\nb\n\n<!-- /columns -->'
+    const note = Text.of(`# A\n\n${block}\n\n# B`.split('\n'))
+    const [a, ...rest] = scanFoldables(note)
+    expect(a!.regionTo).toBe(`# A\n\n${block}`.length)
+    expect(rest).toEqual([])
+})

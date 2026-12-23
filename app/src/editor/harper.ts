@@ -24,6 +24,7 @@ import {
     addIgnoredLint,
     normalizeDictWord,
 } from './harperStore'
+import { noteViewOf } from './columnHost'
 import { relintNeedsRefresh } from './relint'
 import { relintAllEditors } from '../editorRegistry'
 import { spellingOn, spellcheckKeyChange } from './noteSpellcheck'
@@ -224,8 +225,9 @@ function lintToDiagnostic(
         actions.push({
             name: 'Spell check off for this note',
             apply(v: EditorView) {
-                const change = spellcheckKeyChange(v.state.doc.toString(), false)
-                if (change) v.dispatch({ changes: change })
+                const note = noteViewOf(v)
+                const change = spellcheckKeyChange(note.state.doc.toString(), false)
+                if (change) note.dispatch({ changes: change })
             },
         })
     }
@@ -268,7 +270,7 @@ export function harperSpellcheck(opts: HarperOpts): Extension {
         async (view): Promise<Diagnostic[]> => {
             const doc = view.state.doc.toString()
             // The note's own `spellcheck:` key overrides editor.spellcheck for this note.
-            const spelling = spellingOn(doc, opts.spelling)
+            const spelling = spellingOn(noteViewOf(view).state.doc.toString(), opts.spelling)
             if (!spelling && !opts.grammar) return []
             await ensureSetup()
             const { from, to } = opts.getBodyRange(doc)

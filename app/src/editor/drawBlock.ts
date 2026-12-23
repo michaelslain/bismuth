@@ -60,6 +60,7 @@ import {
     scanDrawBlocks,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
+import { outsideColumns } from './columnsDoc'
 import { standaloneHeight } from './drawBlockGeometry'
 import { INK_LOGICAL_W } from '../../../core/src/drawing/model'
 import { insertionIndexForY } from '../dnd/geometry'
@@ -282,7 +283,7 @@ class DrawBlockWidget extends WidgetType {
      *  changed, so `this.block`'s line numbers can be one edit stale by the time a drag starts,
      *  and a stale `fromLine` would move the wrong three lines. */
     private liveBlock(view: EditorView, dom: HTMLElement): DrawBlock | null {
-        const blocks = scanDrawBlocks(view.state.doc.toString())
+        const blocks = scanDrawBlocks(outsideColumns(view.state.doc).toString())
         try {
             const line = view.state.doc.lineAt(view.posAtDOM(dom)).number
             const hit = blocks.find(
@@ -421,7 +422,7 @@ class DrawBlockWidget extends WidgetType {
 }
 
 function buildDrawDecorations(state: EditorState): DecorationSet {
-    const text = state.doc.toString()
+    const text = outsideColumns(state.doc).toString()
     if (text.indexOf('```draw') === -1) return Decoration.none
     const blocks = scanDrawBlocks(text)
     if (!blocks.length) return Decoration.none

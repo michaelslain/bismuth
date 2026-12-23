@@ -95,6 +95,10 @@ const ALLOWED_FILES: AllowEntry[] = [
         reason: "the Bases cell grid's own Tab/Enter/Escape (move to next cell, commit the cell, cancel the cell) — the table's spatial contract, named explicitly in this task's brief",
     },
     {
+        file: 'editor/columnsBlock.ts',
+        reason: "the caret's own way in and out of side by side columns (arrows at a column's edge, Backspace in an empty one) — text-editing motion, as in the note around them, not a command",
+    },
+    {
         file: 'editor/completionDisplay.ts',
         reason: "the CodeMirror completion popup's own navigation keymap (Escape/Arrow/PageUp/PageDown/Enter) — named explicitly in this task's brief as staying hardcoded",
     },
