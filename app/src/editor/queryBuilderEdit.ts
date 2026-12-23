@@ -31,3 +31,33 @@ export function replaceQueryBody(
         },
     }
 }
+
+/** `body` with the flat key `key` set to `value`, or removed when `value` is undefined. Every
+ *  other line stays as it is. Of a key written twice the last counts, as in `parseQueryBlock`. */
+export function setQueryKey(body: string, key: string, value: string | undefined): string {
+    const lines = body.split('\n')
+    const at = keyLines(lines, key)
+    const line = `${key}: ${value}`
+    if (value === undefined) return lines.filter((_, i) => !at.includes(i)).join('\n')
+    if (at.length) lines[at[at.length - 1]] = line
+    else {
+        while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+        lines.push(line)
+    }
+    return lines.join('\n')
+}
+
+/** The lines that set `key`. A line inside a block scalar (`tasks: |-`) is that value's text. */
+function keyLines(lines: string[], key: string): number[] {
+    const found: number[] = []
+    let scalar = -1
+    lines.forEach((l, i) => {
+        if (!l.trim()) return
+        const indent = l.length - l.trimStart().length
+        if (scalar >= 0 && indent > scalar) return
+        const m = /^\s*([^:]+?)\s*:\s*(.*?)\s*$/.exec(l)
+        scalar = m && /^[|>][+-]?$/.test(m[2]) ? indent : -1
+        if (m?.[1] === key) found.push(i)
+    })
+    return found
+}

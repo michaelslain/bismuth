@@ -85,6 +85,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | backend | An agent CLI that Bismuth can drive, such as Claude Code, Codex or opencode; chat, terminal pages, the daemon and MCP registration each read the same catalog of backends. | [Agent backends](../chat/backends.md) |
 | base | A file that declares `type: base` and draws rows with one layout: a `<name>.base.jsonl` file (line 1 the config, each later line a row) or a markdown note with `type: base` in its frontmatter. Every base is a view or a collection. | [Bases overview](../bases/overview.md) |
 | brain | One vault's slice of the daemon: its memory, crons, processes and conversation session, run by the single machine daemon. | [Daemon overview](../daemon/overview.md) |
+| calendar slice | A query block with `days:` over a calendar: the next few days of one or more calendars, drawn as a part of a note. | [Query block](../bases/query-block.md#show-a-few-days-of-a-calendar) |
 | chart | A layout that summarizes rows into numbers or shapes instead of showing each row: `stat`, `bar`, `line` or `heatmap`. | [Charts](../bases/views/charts.md) |
 | code file | A text file such as `.ts`, `.json` or `.py` that opens read-only in the preview. | [Vault structure](../vault/structure.md) |
 | collection | A base whose rows are stored in the file itself: the lines after line 1 of a `.base.jsonl` file, or the body of a markdown base. A calendar of events is a collection. | [Bases overview](../bases/overview.md) |

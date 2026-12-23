@@ -25,7 +25,7 @@ import { runView } from '../../../core/src/bases/query'
 import { resolveQueryBasePath } from './queryBasePath'
 import { combineFilters } from '../../../core/src/bases/filters'
 import { mergeQueryConfig, mergeQueryView } from '../../../core/src/bases/queryView'
-import { vaultTree } from '../treeStore'
+import { refreshVaultTree, vaultTree } from '../treeStore'
 import { fileBasename as noteLabel } from '../../../core/src/pathUtils'
 import type {
     BaseConfig,
@@ -57,6 +57,12 @@ import {
 } from './heatmapWrites'
 import ChartConfigBar from './ChartConfigBar'
 import { CalendarView } from './CalendarView'
+import CalendarPick from '../calendar/components/slice/CalendarPick'
+import CalendarSlice from '../calendar/components/slice/CalendarSlice'
+import calendarSliceSlots from './calendarSliceSlots'
+import { sliceAreas, type SliceCalendar } from '../calendar/slice'
+import { parseLocalDate } from '../calendar/dates'
+import { openNote } from '../ui/openNote'
 import { calendarSlots } from '../calendar/components/Toolbar'
 import {
     showCalendarSettings,
@@ -114,6 +120,9 @@ interface Doc {
     /** A ```query block's `of:` base file declares no `source:`, so it owns the rows the block
      *  draws: a heatmap write goes into that base's rows rather than a note's property. */
     refOwnsRows?: boolean
+    /** A calendar slice's calendars after the first. `config` is absent where the block names
+     *  something that is not a calendar. */
+    others?: { ref: string; basePath?: string; config?: BaseConfig }[]
 }
 
 /** A fully resolved base: the document plus the source spec it resolves to
@@ -128,6 +137,8 @@ interface LoadedRows {
     /** A flashcards view over another base: the base file that stores its cards, and that base's
      *  own view config. Read with the rows, so no card is graded before its columns are known. */
     deck?: { path: string; view: ViewConfig }
+    /** The rows of the document's `others`, by their `ref`. */
+    otherRows?: Record<string, Row[]>
 }
 
 /** Module-level SWR cache of parsed base documents (config + own rows), shared across
@@ -171,7 +182,12 @@ export function BaseView(props: {
     // the SOURCE icon appears even without a base file and triggers inline editing.
     // `onEditQuery` (optional) opens the no-code query builder seeded from this block's body —
     // absent when the block isn't builder-representable (queryBlock.ts gates it there).
-    embeddedSource?: { onReveal: () => void; onEditQuery?: () => void }
+    // `onSetKey` rewrites one flat key of the block's body (undefined removes it).
+    embeddedSource?: {
+        onReveal: () => void
+        onEditQuery?: () => void
+        onSetKey?: (key: string, value: string | undefined) => void
+    }
 }) {
     // Consume the prefetched body on at most the first resolve of this instance: it seeds
     // that resolve if the cache is stale, is dropped unused if the cache is fresh, and every
@@ -203,9 +219,11 @@ export function BaseView(props: {
         source: SourceSpec | undefined,
     ): Promise<{ basePath: string; config?: BaseConfig } | undefined> {
         if (source?.kind !== 'base' || !source.ref) return undefined
+        // A note on screen at launch draws its blocks before the file list has loaded.
+        const tree = vaultTree().length ? vaultTree() : await refreshVaultTree().catch(() => [])
         const basePath = resolveQueryBasePath(
             source.ref,
-            vaultTree().map(e => e.path),
+            tree.map(e => e.path),
         )
         if (!basePath) return undefined
         try {
@@ -241,20 +259,34 @@ export function BaseView(props: {
             const v = props.view
             // An `of:` block draws the referenced base with that base's own view config (axes,
             // aggregate, columns); the block's keys are laid over it by `mergeQueryView`.
-            const ref = await loadReferencedBase(v.source)
-            const basePath = ref?.basePath
-            const baseConfig = ref?.config
-            const baseView: ViewConfig = baseConfig?.view ?? { type: v.as }
-            const refOwnsRows = !!baseConfig && !baseConfig.source
             // The referenced base's filters, formulas and properties stay; the block's `where`
             // narrows them and its own `source` replaces the base's.
-            const config: BaseConfig = {
-                ...baseConfig,
-                view: mergeQueryView(baseView, v),
-                filters: combineFilters(baseConfig?.filters, v.where),
-                source: v.source,
+            const under = (base: BaseConfig | undefined, source: SourceSpec | undefined): BaseConfig => ({
+                ...base,
+                view: mergeQueryView(base?.view ?? { type: v.as }, v),
+                filters: combineFilters(base?.filters, v.where),
+                source,
+            })
+            const [ref, ...rest] = await Promise.all([
+                loadReferencedBase(v.source),
+                ...(v.with ?? []).map(r => loadReferencedBase({ kind: 'base', ref: r })),
+            ])
+            const others = v.with?.map((r, i) => {
+                const base = rest[i]
+                const isCalendar = base?.config?.view.type === 'calendar'
+                return {
+                    ref: r,
+                    basePath: base?.basePath,
+                    config: isCalendar ? under(base!.config, { kind: 'base', ref: r }) : undefined,
+                }
+            })
+            return {
+                config: under(ref?.config, v.source),
+                rows: [],
+                basePath: ref?.basePath,
+                refOwnsRows: !!ref?.config && !ref.config.source,
+                others,
             }
-            return { config, rows: [], basePath, refOwnsRows }
         }
         if (props.path) {
             // A base file is a `.base.jsonl` file or a `type: base` md note. Reuse the body
@@ -282,8 +314,13 @@ export function BaseView(props: {
         }
     }
 
+    // A slice's `days`, `only` and `look` choose among the rows and fetch nothing, so they stay out.
     const sig = createMemo(() =>
-        JSON.stringify({ p: props.path, s: props.source, v: props.view }),
+        JSON.stringify({
+            p: props.path,
+            s: props.source,
+            v: props.view && { ...props.view, days: undefined, only: undefined, look: undefined },
+        }),
     )
 
     // Mark cached docs/rows stale whenever the backend version advances (a vault change) so
@@ -353,7 +390,11 @@ export function BaseView(props: {
     // and an unchanged source does not.
     const rowsKey = createMemo<string | undefined>(() => {
         const d = doc()
-        return d ? `${sig()}::${drawsDeck() ? 'deck::' : ''}${JSON.stringify(activeSpec())}` : undefined
+        if (!d) return undefined
+        // The document can still be the last one when `sig` changes, so the key says which of a
+        // slice's other calendars it found.
+        const others = d.others?.length ? JSON.stringify(d.others.map(o => [o.ref, o.config?.source])) : ''
+        return `${sig()}::${drawsDeck() ? 'deck::' : ''}${JSON.stringify(activeSpec())}${others}`
     })
 
     // A version bump is a background revalidation of the SAME base: we drive it through a
@@ -402,12 +443,11 @@ export function BaseView(props: {
         // via /rows like notes/tasks, which follows base composition + scoped tasks. The
         // resolve is stamped with `version` so a call issued after a write can't dedupe
         // onto an in-flight request `api.resolveRows` issued before it (api.ts).
-        const rows =
-            ownRows
-                ? d.rows
-                : spec
-                  ? await api.resolveRows(spec, version, afterWrite)
-                  : []
+        const others = (d.others ?? []).filter(o => o.config)
+        const [rows, ...rest] = await Promise.all([
+            ownRows ? d.rows : spec ? api.resolveRows(spec, version, afterWrite) : [],
+            ...others.map(o => api.resolveRows(o.config!.source!, version, afterWrite)),
+        ])
         const deck = needsDeck ? await loadDeck(rows) : undefined
         const result: LoadedRows = {
             config: d.config,
@@ -416,6 +456,9 @@ export function BaseView(props: {
             spec,
             rows,
             deck,
+            ...(others.length
+                ? { otherRows: Object.fromEntries(others.map((o, i) => [o.ref, rest[i]])) }
+                : {}),
         }
         if (!disposed) rowCache.set(key, result, version, token)
         return result
@@ -570,7 +613,16 @@ export function BaseView(props: {
     // `result()` computed same as table/cards/list/etc.
     const fullPane = () =>
         activeType() === 'flashcards' ||
-        (activeType() === 'calendar' && activeMode() !== 'tasks')
+        (activeType() === 'calendar' && activeMode() !== 'tasks' && !slice())
+
+    /** A ```query block with `days:` over a calendar: the next few days as a part of the note. */
+    const slice = createMemo(() => {
+        const days = props.view?.days
+        return days && activeType() === 'calendar'
+            ? { days, only: props.view?.only, look: props.view?.look }
+            : undefined
+    })
+    const isSlice = createMemo(() => !!slice())
 
     // Reconcile each freshly-computed result against the PREVIOUS one (createMemo hands us its
     // prior return value) so groups/rows that didn't change keep their object identity. Solid's
@@ -599,6 +651,38 @@ export function BaseView(props: {
         return reconcileViewResult(prev ?? undefined, next)
     }, null)
 
+    /** A slice's calendars, the first one and the block's others, each with its rows. */
+    const sliceCalendars = createMemo((): SliceCalendar[] => {
+        const d = data()
+        const first = isSlice() ? result() : null
+        if (!d || !first) return []
+        const others = (doc()?.others ?? []).flatMap(o => {
+            const rows = d.otherRows?.[o.ref]
+            if (!o.config || !o.basePath || !rows) return []
+            const tasks = viewMode(o.config.view) === 'tasks'
+            const shown = runView(o.config, tasks ? rows.map(normalizeStoredTaskRow) : rows, hostMeta())
+            return [
+                {
+                    path: o.basePath,
+                    tasks,
+                    view: shown.view,
+                    rows: shown.groups.flatMap(g => g.rows),
+                    categories: o.config.categories,
+                },
+            ]
+        })
+        return [
+            {
+                path: d.basePath ?? '',
+                tasks: activeMode() === 'tasks',
+                view: first.view,
+                rows: first.groups.flatMap(g => g.rows),
+                categories: d.config.categories,
+            },
+            ...others,
+        ]
+    })
+
     // A base of problem rows (broken and lonely notes): its source says so, and so does any row
     // carrying a `linkFix`, so the bar's controls follow the rows they act on.
     const linksBase = createMemo(
@@ -618,7 +702,10 @@ export function BaseView(props: {
     const ownsRows = () => !data()?.config.source
     const baseName = createMemo(() => {
         const p = editPath()
-        return p ? noteLabel(p) : undefined
+        if (!p) return undefined
+        // A slice of several calendars counts the rest, so its days still fit on a narrow bar.
+        const more = isSlice() ? (doc()?.others?.filter(o => o.config).length ?? 0) : 0
+        return more ? `${noteLabel(p)} +${more}` : noteLabel(p)
     })
 
     /** Opens the generic BaseSettings panel. A calendar's bar gear opens the calendar's own
@@ -713,6 +800,20 @@ export function BaseView(props: {
     })
 
     const viewSlots = createMemo<ViewBarSlots | undefined>(() => {
+        // Read as a yes or no: a change of days, look or areas must not rebuild the bar, which would close
+        // its open panel.
+        if (isSlice())
+            return calendarSliceSlots({
+                days: () => slice()?.days ?? 1,
+                only: () => slice()?.only ?? [],
+                areas: () => sliceAreas(sliceCalendars()),
+                look: () => slice()?.look ?? 'list',
+                calendars: () => {
+                    const from = props.view?.source
+                    return [...(from?.kind === 'base' && from.ref ? [from.ref] : []), ...(props.view?.with ?? [])]
+                },
+                onSetKey: props.embeddedSource?.onSetKey,
+            })
         if (activeType() === 'calendar') {
             // The tasks register's bar contributes no `actions` control any more — task
             // creation lives in the grid's own cells (see CalendarView.tsx's TasksCalendar) —
@@ -926,7 +1027,7 @@ export function BaseView(props: {
                             </Show>
                             <BaseViewActions
                                 action="settings"
-                                when={!!editPath()}
+                                when={!!editPath() && !slice()}
                                 active={
                                     activeType() === 'calendar'
                                         ? showCalendarSettings.value
@@ -1095,6 +1196,30 @@ export function BaseView(props: {
                                         />
                                     )}
                                 </Show>
+                            </Match>
+                            <Match when={props.view?.days && !props.view.source && props.embeddedSource?.onSetKey}>
+                                <CalendarPick
+                                    onPick={refs => props.embeddedSource?.onSetKey?.('of', refs.join(', '))}
+                                />
+                            </Match>
+                            <Match when={isSlice() && result()}>
+                                <CalendarSlice
+                                    calendars={sliceCalendars()}
+                                    missing={doc()?.others?.filter(o => !o.config).map(o => o.ref)}
+                                    days={slice()?.days ?? 1}
+                                    only={slice()?.only}
+                                    look={slice()?.look}
+                                    actions={{
+                                        openDay: (date, path = data()?.basePath) => {
+                                            if (!path) return
+                                            calendarNavFor(path).date.value = parseLocalDate(date)
+                                            openNote(path)
+                                        },
+                                        toggle: toggleTaskRow,
+                                        setStatus: setTaskRowStatus,
+                                        changed: revalidateAfterWrite,
+                                    }}
+                                />
                             </Match>
                             <Match when={activeType() === 'calendar'}>
                                 {/* Keyed on the nav so another base's calendar remounts under its

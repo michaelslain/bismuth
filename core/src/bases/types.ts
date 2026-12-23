@@ -413,4 +413,16 @@ export interface QueryBlock {
     sort?: SortSpec[]
     group?: string
     limit?: number
+    /** A calendar drawn as a slice of this many days from today, sized to its content. */
+    days?: number
+    /** A slice's areas: event categories, or a task's folder or note. Empty shows everything. */
+    only?: string[]
+    /** How a slice draws its days. Absent is `list`. */
+    look?: SliceLook
+    /** A slice's calendars after the first (`of: [[A]], [[B]]`), as written. */
+    with?: string[]
 }
+
+/** A slice's looks: a list under each day, a column for each day, or the hours of each day. */
+export const SLICE_LOOKS = ['list', 'columns', 'hours'] as const
+export type SliceLook = (typeof SLICE_LOOKS)[number]

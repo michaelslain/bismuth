@@ -1,0 +1,14 @@
+.line {
+    display: grid;
+    grid-template-columns: 3ch 6px minmax(0, 1fr);
+    column-gap: 1ch;
+    align-items: baseline;
+    padding: var(--sp-1) 0;
+}
+.timed { grid-template-columns: 8ch 6px minmax(0, 1fr); }
+.box { white-space: nowrap; }
+.title { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.late { display: inline-block; margin-left: 2ch; }
+.stacked { padding: var(--sp-2) 0; }
+.stacked .title { grid-column: 1 / -1; overflow-wrap: break-word; }
+.stacked .late { display: block; margin-left: 0; }

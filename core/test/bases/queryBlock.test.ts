@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test'
-import { parseQueryBlock } from '../../src/bases/queryBlock'
+import { namesValue, parseQueryBlock } from '../../src/bases/queryBlock'
 
 // New grammar: a view references a base (`of:`) or runs a task query (`tasks:`),
 // optionally scoped (`from:`). `from: notes` was removed — iterating notes is a
@@ -115,4 +115,40 @@ test('a quoted sort key holds a property name with spaces or commas', () => {
         { property: 'a, b', direction: 'ASC' },
         { property: 'due', direction: 'ASC' },
     ])
+})
+
+test('days: makes a slice, and only: names its areas', () => {
+    expect(parseQueryBlock('of: [[Calendar]]\ndays: 3\nonly: school, Side Work')).toMatchObject({
+        days: 3,
+        only: ['school', 'Side Work'],
+    })
+    expect(parseQueryBlock('of: [[Calendar]]\ndays: 7')).not.toHaveProperty('only')
+})
+
+test('a days: that is not 1 to 31 whole days is no slice', () => {
+    for (const days of ['', '0', '-2', '2.5', '32', 'three'])
+        expect(parseQueryBlock(`of: [[Calendar]]\ndays: ${days}\nonly: school`)).not.toHaveProperty('days')
+})
+
+test('a slice draws several calendars, and look: picks how', () => {
+    expect(parseQueryBlock('of: [[Calendar]], [[Home, sweet home]]\ndays: 3\nlook: Hours')).toMatchObject({
+        source: { kind: 'base', ref: '[[Calendar]]' },
+        with: ['[[Home, sweet home]]'],
+        look: 'hours',
+    })
+    const plain = parseQueryBlock('of: [[Calendar]]\ndays: 3\nlook: sideways')
+    expect(plain).not.toHaveProperty('look')
+    expect(plain).not.toHaveProperty('with')
+})
+
+test('without days: a list of bases stays one ref, as written', () => {
+    const vb = parseQueryBlock('of: [[A]], [[B]]\nlook: hours')
+    expect(vb.source).toEqual({ kind: 'base', ref: '[[A]], [[B]]' })
+    expect(vb).not.toHaveProperty('with')
+    expect(vb).not.toHaveProperty('look')
+})
+
+test('only: keeps a name with a comma whole, in quotes', () => {
+    const names = ['Math, week 3', 'say "hi"', 'gym']
+    expect(parseQueryBlock(`of: [[C]]\ndays: 3\nonly: ${namesValue(names)}`).only).toEqual(names)
 })

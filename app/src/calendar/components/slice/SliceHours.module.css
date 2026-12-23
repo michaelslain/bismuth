@@ -1,0 +1,18 @@
+.rows { display: flex; flex-direction: column; gap: var(--sp-5); /* half an hour holds one line of text */ --hour-h: calc(2 * var(--row-h)); }
+.grid {
+    display: grid;
+    grid-template-columns: 7ch repeat(var(--per-row, 1), minmax(0, 1fr));
+    /* the typed edges overhang by half a glyph */
+    padding: 1ch 1ch 1ch 0;
+}
+.above { grid-column: var(--col, 2); grid-row: 1; position: relative; min-width: 0; padding: var(--sp-4) 1.5ch; }
+.gutter { grid-column: 1; grid-row: 2; }
+.hour, .cell { height: var(--hour-h); }
+.cell { position: relative; }
+.track {
+    grid-column: var(--col, 2);
+    grid-row: 2;
+    position: relative;
+    min-width: 0;
+    height: calc(var(--hours, 1) * var(--hour-h));
+}

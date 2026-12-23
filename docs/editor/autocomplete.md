@@ -101,6 +101,7 @@ Typing `/` as the first character of a line, ignoring indentation and a leading 
 | Code block | A fenced block |
 | Query block | A `query` fence, then offers query keys inside it |
 | Query builder | Opens a visual builder and inserts the finished `query` fence; offered in the note editor only |
+| Calendar days | A `query` fence with `days: 3`, which asks which calendars to show; see [Show a few days of a calendar](../bases/query-block.md#show-a-few-days-of-a-calendar) |
 | Template | Opens the [template picker](../templates/syntax.md#how-do-i-insert-a-template); offered in the note editor only |
 | Graph block | A `graph` fence; see [The graph block](graph-block.md) |
 | Math block | A `$$` block |

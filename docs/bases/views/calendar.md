@@ -37,6 +37,8 @@ A calendar reads these top-level config keys: line 1 of a `.base.jsonl` file, or
 | `taskFile` | wikilink or path | none | Tasks: the note a new task is appended to in a `source:` base |
 | `defaultCategory` | string | none | Tasks: the category preselected for a new task in a collection |
 
+To put a few days of a calendar on a note instead of the whole grid, use a [query block with `days:`](../query-block.md#show-a-few-days-of-a-calendar).
+
 Global display preferences (default view, week start, 24-hour time) live in `.settings`; see [Display settings](#display-settings).
 
 ## Which register does a calendar draw?

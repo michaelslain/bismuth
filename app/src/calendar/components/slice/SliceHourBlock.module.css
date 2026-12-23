@@ -1,0 +1,8 @@
+.block {
+    --lane-w: calc((100% - 2 * var(--sp-2)) / var(--lanes, 1));
+    position: absolute;
+    left: calc(var(--sp-2) + var(--lane, 0) * var(--lane-w));
+    width: calc(var(--lane-w) - var(--sp-1));
+    top: calc(var(--at, 0) * var(--hour-h));
+    height: calc(var(--length, 1) * var(--hour-h) - var(--sp-1));
+}

@@ -1,5 +1,5 @@
 import type { QueryBlock, ViewType, SourceSpec, SortSpec } from './types'
-import { VIEW_TYPES } from './types'
+import { SLICE_LOOKS, VIEW_TYPES } from './types'
 
 /**
  * Parse a flat ```query block body into a QueryBlock spec.
@@ -15,6 +15,10 @@ import { VIEW_TYPES } from './types'
  *          spaces or commas is written as a JSON string: "date read" desc
  *   group: <field>
  *   limit: <n>
+ *   days:  <n>                       -> a calendar: only the next n days, from today (1 to 31)
+ *   only:  <name>[, <name>...]       -> with days: event categories, or a task's folder or note
+ *   look:  list | columns | hours    -> with days: how the days draw
+ *   of:    [[A]], [[B]]              -> with days: several calendars together
  *
  * `of:` and `tasks:` are mutually exclusive; if both are present, `of:` wins.
  * With neither, source is undefined and the host renders an empty state.
@@ -60,8 +64,10 @@ export function parseQueryBlock(src: string): QueryBlock {
     }
 
     let source: SourceSpec | undefined
+    // Only a slice draws several bases at once.
+    const refs = sliceDaysOf(kv) ? sliceRefs(kv.of) : []
     if (kv.of) {
-        source = { kind: 'base', ref: kv.of }
+        source = { kind: 'base', ref: refs[0] ?? kv.of }
     } else if ('tasks' in kv) {
         source = { kind: 'tasks' }
         if (kv.tasks) source.where = kv.tasks
@@ -105,9 +111,7 @@ export function parseQueryBlock(src: string): QueryBlock {
     }
     const parsedSort = kv.sort
         ? // Commas separate keys, except inside a quoted name.
-          (kv.sort.match(/(?:"(?:[^"\\]|\\.)*"|[^,])+/g) ?? [])
-              .map(part => part.trim())
-              .filter(Boolean)
+          splitCommas(kv.sort)
               .map(parseSortKey)
               .filter((s): s is SortSpec => s !== null)
         : []
@@ -121,5 +125,55 @@ export function parseQueryBlock(src: string): QueryBlock {
         sort,
         group: kv.group || undefined,
         limit: kv.limit ? Number(kv.limit) : undefined,
+        ...sliceKeys(kv, refs),
     }
+}
+
+type SliceKeys = Pick<QueryBlock, 'days' | 'only' | 'look' | 'with'>
+
+/** The keys of a calendar slice. `days:` (a whole number, 1 to 31) makes the block one; without it
+ *  the others mean nothing. `refs` is what `of:` names. */
+function sliceKeys(kv: Record<string, string>, refs: string[]): SliceKeys {
+    const days = sliceDaysOf(kv)
+    if (!days) return {}
+    const only = parseNames(kv.only ?? '')
+    const look = SLICE_LOOKS.find(l => l === kv.look?.toLowerCase())
+    return {
+        days,
+        ...(only.length ? { only } : {}),
+        ...(look ? { look } : {}),
+        ...(refs.length > 1 ? { with: refs.slice(1) } : {}),
+    }
+}
+
+/** The parts of a comma-separated value. A comma inside a quoted name is part of the name. */
+function splitCommas(value: string): string[] {
+    return (value.match(/(?:"(?:[^"\\]|\\.)*"|[^,])+/g) ?? []).map(s => s.trim()).filter(Boolean)
+}
+
+/** The names of an `only:` value. */
+function parseNames(value: string): string[] {
+    return splitCommas(value).map(name => {
+        if (!/^".*"$/.test(name)) return name
+        try {
+            return JSON.parse(name) as string
+        } catch {
+            return name
+        }
+    })
+}
+
+/** The `only:` value that names `names`: one holding a comma or a quote is quoted. */
+export function namesValue(names: string[]): string {
+    return names.map(n => (/[",]/.test(n) ? JSON.stringify(n) : n)).join(', ')
+}
+
+function sliceDaysOf(kv: Record<string, string>): number | undefined {
+    const days = Number(kv.days)
+    return Number.isInteger(days) && days >= 1 && days <= 31 ? days : undefined
+}
+
+/** The calendars a slice's `of:` names: every `[[link]]`, or the whole value when it holds none. */
+function sliceRefs(of: string | undefined): string[] {
+    return of ? [...new Set(of.match(/\[\[[^\]]+\]\]/g) ?? [of])] : []
 }

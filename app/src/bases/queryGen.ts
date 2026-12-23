@@ -799,7 +799,8 @@ export function parseQueryBlockBody(body: string): BuilderState {
 export function isBuilderRepresentable(body: string): boolean {
     const trimmed = body.trim()
     if (!trimmed) return true
-    if (!looksLikeBaseConfig(body)) return true // flat tasks/base round-trips losslessly
+    // A calendar slice's keys (`days`, `only`, `look`) are set on its own bar; the builder would drop them.
+    if (!looksLikeBaseConfig(body)) return !parseQueryBlock(body).days // the rest of flat tasks/base round-trips losslessly
     let config: Record<string, unknown>
     try {
         config = yamlParse(body) as Record<string, unknown>

@@ -33,6 +33,7 @@ A flat spec is one `key: value` per line. A line splits at its first colon, so `
 | `sort: <property>[ desc][, ...]` | Sort keys applied in order. `desc` or `reverse` after a key reverses that key: `sort: note.due desc, note.name`. A property name with spaces or commas is quoted: `sort: "date read" desc`. |
 | `group: <property>` | Group rows by a property, ascending. |
 | `limit: <n>` | Maximum rows. |
+| `days: <n>` | With `of:` a calendar, draw only the next days, from today; `only:` and `look:` go with it. See [show a few days of a calendar](#show-a-few-days-of-a-calendar). |
 
 Examples:
 
@@ -67,6 +68,31 @@ Write conditions with `&&` and `||`. The expression language has no `and` keywor
 `sort: note.priority` ranks by urgency (`highest`, `high`, `medium`, `none`, `low`, `lowest`) when both values are those words; every other property sorts by the plain value order. A row missing the sort property sorts last.
 
 A `tasks:` value can hold Tasks-style filter text such as `tasks: not done`, which is translated into an expression when the block is read. `bismuth base migrate-queries [--dry-run]` rewrites such blocks into the plain `tasks:` + `where:` + `sort:` form; see [the tasks query language](../tasks/query-dsl.md).
+
+## Show a few days of a calendar
+
+A block over a calendar with a `days:` key is a calendar slice: the next few days, as tall as what they hold, so it sits beside other parts of a page. It draws events, tasks, or both together:
+
+````markdown
+```query
+of: [[Calendar]], [[Task Calendar]]
+days: 3
+only: school
+```
+````
+
+To start one, type `/` in a note and choose **Calendar days**, then pick one or more calendars and click **show**. The block's toolbar sets the rest: a day, 3 days or a week, and behind the sliders icon the look, the areas and the calendars. Each change rewrites that key in the block.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `days:` | whole number, 1 to 31 | none | How many days, starting today. Any other value is ignored, and the block draws the full calendar. |
+| `of:` | `[[Calendar]]`, or several separated by commas | none | The calendars to draw together. Without `days:`, `of:` takes one base. |
+| `only:` | names separated by commas | everything | The areas to show: an event's category, or a task's note, any folder it is in, or its category column. Case does not matter. A name with a comma goes in quotes. |
+| `look:` | `list`, `columns`, `hours` | `list` | `list` puts a list under each day and leaves out empty days except today. `columns` gives each day a column. `hours` draws the grid a full calendar has, cut to the hours in use, with all-day events and tasks above them. |
+
+In a slice, a click on a day or an event opens the calendar on that day, a click on a task's box ticks it, and a click on its words opens the task editor. An open task from an earlier day sits on today with how late it is, as on the [task calendar](./views/calendar.md#overdue-tasks-roll-onto-today). In `columns` and `hours`, a block too narrow for every day wraps them onto more rows.
+
+Other keys keep their meaning: `where:`, `sort:` and `limit:` apply to each calendar. An `only:` name that matches nothing leaves the slice empty without an error. `hours` over task calendars alone draws the list, since tasks have no time. If the first base in `of:` is not a calendar, `days:` does nothing and the block draws that base; a later one that is not a calendar is named in the slice and skipped.
 
 ## How do I write a full inline base config?
 
@@ -129,7 +155,7 @@ A Base block with no `view:` draws the referenced base's own layout, and the bui
 
 Note filters offer operators that follow the property's type (text, number, date, checkbox, tag, list, link) and compile to ordinary expressions such as `file.hasTag("book")` and `date(due) < today()`. The "match all / any" switch joins conditions with `&&` or `||`. An expression the builder cannot model is kept as written in an advanced field, so reopening a hand-edited query never drops it.
 
-The pencil appears only when the builder can reproduce the block exactly. A flat spec always qualifies. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy` and `limit`, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
+The pencil appears only when the builder can reproduce the block exactly. A flat spec qualifies unless it is a calendar slice (`days:`), which is set from its own toolbar. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy` and `limit`, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
 
 ## How do I edit a block's source?
 
@@ -141,7 +167,8 @@ Completion works inside a `query` fence, for the flat spec only. The config form
 
 | Position | Offered |
 |---|---|
-| A fresh or partial key | `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`. |
+| A fresh or partial key | `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, `days`, `only`, `look`. |
+| After `look:` | `list`, `columns`, `hours`. |
 | After `view:` or `as:` | Every layout, each with a one-line description. |
 | After `group:` | `status`, `priority`, `due`, `scheduled`, `file.folder`, `file.name`. |
 | After `where:` | Starter expressions such as `!note.resolved`, `note.due == today()`, `note.priority == "high"` and `file.hasTag("book")`. |
@@ -171,13 +198,19 @@ interface QueryBlock {
   sort?: SortSpec[]
   group?: string
   limit?: number
+  days?: number         // makes the block a calendar slice
+  only?: string[]
+  look?: SliceLook      // 'list' | 'columns' | 'hours'
+  with?: string[]       // a slice's calendars after the first in `of:`
 }
 ```
 
 `parseQueryBlock` also gathers a YAML block scalar (`tasks: |-`) into a multi-line value. A sort key is a single word or a double-quoted name, with an optional trailing `desc` or `reverse`; a malformed key is dropped rather than kept as a sort on a field that cannot exist. For a flat block `BaseView` builds a `BaseConfig` with the block's `where` as `filters`, and `sort`, `group` and `limit` on the layout. A config block with no `source` defaults to `{ kind: 'notes' }`. Rows come from `POST /rows`, with the stale-while-revalidate cache described in [bases overview](./overview.md#how-it-works). `flashcards`, and `calendar` outside tasks mode, render full-pane directly from the rows.
 
+A calendar slice is a flat block with `days`. `BaseView` loads the bases in `with` beside the first one, runs each through the block's keys, and hands the rows to `CalendarSlice` (`app/src/calendar/components/slice/`). `sliceDays` in `app/src/calendar/slice.ts` puts the calendars together from resolved rows, so a slice shares no state with a full calendar on screen. `calendarSliceSlots.tsx` gives the toolbar its controls; they write keys with `setQueryKey`. A changed key reaches the drawn block through `QueryBlockWidget.updateDOM`, which updates a slice in place, so an open panel stays open; every other block is drawn anew. A block with `days` and no `of:` draws `CalendarPick`.
+
 Source revealing lives in `fencedWidgetBlock.ts`: a CodeMirror `StateField` of revealed block indices, flipped by its `toggle` effect; a click outside closes a revealed block, and the block is found by DOM position (`posAtDOM`) so edits above it do not break the index. Completion is two pure helpers in `app/src/editor/queryComplete.ts`: `lineInQueryBlock` (a fence state machine that works on an unclosed block) and `classifyQueryLine`.
 
 The builder is `app/src/bases/QueryBuilder.tsx` over the pure `app/src/bases/queryGen.ts`: `buildQueryBlockBody` and `parseQueryBlockBody` convert between a `BuilderState` and the block text (equivalent, not byte-identical), `compileNotesRow` compiles a condition to an expression leaf, and `isBuilderRepresentable` is the round-trip check that gates the pencil. The Tasks source writes Tasks-style filter text with the sort on its own `sort by` line inside a `tasks: |-` block scalar, which `translateTaskDsl` reads back. `app/src/editor/openQueryBuilder.tsx` mounts the modal outside any component tree, `replaceQueryBody` in `queryBuilderEdit.ts` rewrites one block's body as a single transaction, and the slash item lives in `app/src/editor/slashMenu.ts` (id `query-builder`).
 
-Source: `app/src/editor/queryBlock.ts`, `app/src/editor/queryRanges.ts`, `app/src/editor/fences.ts`, `app/src/editor/fencedWidgetBlock.ts`, `app/src/editor/queryBuilderEdit.ts`, `app/src/editor/openQueryBuilder.tsx`, `app/src/editor/slashMenu.ts`, `app/src/editor/queryComplete.ts`, `core/src/bases/queryBlock.ts`, `core/src/bases/parse.ts`, `core/src/bases/taskDsl.ts`, `core/src/bases/queryView.ts`, `app/src/bases/BaseView.tsx`, `app/src/bases/QueryBuilder.tsx`, `app/src/bases/queryGen.ts`, `cli/src/commands/base.ts`, `core/test/bases/queryBlock.test.ts`
+Source: `app/src/editor/queryBlock.ts`, `app/src/editor/queryRanges.ts`, `app/src/editor/fences.ts`, `app/src/editor/fencedWidgetBlock.ts`, `app/src/editor/queryBuilderEdit.ts`, `app/src/editor/openQueryBuilder.tsx`, `app/src/editor/slashMenu.ts`, `app/src/editor/queryComplete.ts`, `core/src/bases/queryBlock.ts`, `core/src/bases/parse.ts`, `core/src/bases/taskDsl.ts`, `core/src/bases/queryView.ts`, `app/src/bases/BaseView.tsx`, `app/src/bases/calendarSliceSlots.tsx`, `app/src/bases/findCalendars.ts`, `app/src/calendar/slice.ts`, `app/src/calendar/components/slice/CalendarSlice.tsx`, `app/src/bases/QueryBuilder.tsx`, `app/src/bases/queryGen.ts`, `cli/src/commands/base.ts`, `core/test/bases/queryBlock.test.ts`

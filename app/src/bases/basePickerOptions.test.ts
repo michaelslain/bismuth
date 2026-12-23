@@ -49,3 +49,12 @@ test('a note sharing the edited base name gets a path-qualified value', () => {
     )
     expect(out.map(o => o.value)).toEqual(['[[deep/Foo]]'])
 })
+
+test('a file left out by keep still counts toward name sharing', () => {
+    const out = basePickerOptions(
+        [{ path: 'Cal.base.jsonl' }, { path: 'deep/Cal.md' }, { path: 'Other.md' }],
+        undefined,
+        p => p.endsWith('.jsonl'),
+    )
+    expect(out.map(o => o.value)).toEqual(['[[Cal.base.jsonl]]'])
+})

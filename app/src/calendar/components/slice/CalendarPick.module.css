@@ -1,0 +1,8 @@
+.pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2) var(--sp-4);
+    font-family: var(--ui-font-stack);
+    padding: var(--sp-4) 0;
+}

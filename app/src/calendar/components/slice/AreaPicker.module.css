@@ -1,0 +1,6 @@
+.picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-4);
+    max-width: 36ch;
+}

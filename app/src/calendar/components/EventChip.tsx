@@ -21,7 +21,10 @@ interface Props {
     masterId?: string
     occurrenceDate?: string
     categories: Category[]
-    store: EventStore
+    /** Where its edits go. Left out, the chip has no menu: a calendar slice only opens it. */
+    store?: EventStore
+    /** Replaces opening the event's editor. */
+    onOpen?: () => void
     compact?: boolean
     /** This chip fills an absolutely-positioned time-grid slot. */
     inGrid?: boolean
@@ -60,6 +63,7 @@ export function EventChip(props: Props) {
     const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null)
 
     function openEdit(): void {
+        if (props.onOpen) return props.onOpen()
         showEventModal.value = {
             event: props.event,
             masterId: props.masterId,
@@ -67,7 +71,7 @@ export function EventChip(props: Props) {
         }
     }
 
-    async function handleDelete(): Promise<void> {
+    async function handleDelete(store: EventStore): Promise<void> {
         if (props.event.recurrence && props.masterId && props.occurrenceDate) {
             recurrenceAction.value = {
                 type: 'delete',
@@ -76,15 +80,15 @@ export function EventChip(props: Props) {
             }
         } else {
             try {
-                await deleteEventWithUndo(props.store, nav, props.event)
+                await deleteEventWithUndo(store, nav, props.event)
             } catch (e) {
                 pushFailureToast(`Could not delete: ${(e as Error).message}`, e)
             }
         }
     }
 
-    async function handleDuplicate(): Promise<void> {
-        await duplicateEvent(props.store, nav, props.event)
+    async function handleDuplicate(store: EventStore): Promise<void> {
+        await duplicateEvent(store, nav, props.event)
     }
 
     const label = () =>
@@ -109,7 +113,7 @@ export function EventChip(props: Props) {
             ref={el => (chipRef = el)}
             label={label()}
             onOpen={openEdit}
-            onMenu={(x, y) => setMenu({ x, y })}
+            onMenu={props.store && ((x, y) => setMenu({ x, y }))}
             data-testid="event-chip"
             class={`${styles['event-chip']} ${styles['ev']} ${hasCategory() ? '' : styles['ghost']}${props.compact ? ` ${styles['compact']}` : ''}${props.inGrid ? ` ${styles['in-grid']}` : ''}${showTime() ? '' : ` ${styles['timeless']}`}`}
             style={chipVars()}
@@ -198,14 +202,14 @@ export function EventChip(props: Props) {
                                 {
                                     label: 'Duplicate',
                                     icon: 'Copy',
-                                    onSelect: handleDuplicate,
+                                    onSelect: () => handleDuplicate(props.store!),
                                 },
                                 {
                                     label: 'Delete',
                                     icon: 'Trash2',
                                     danger: true,
                                     separatorBefore: true,
-                                    onSelect: handleDelete,
+                                    onSelect: () => handleDelete(props.store!),
                                 },
                             ]}
                             onClose={() => setMenu(null)}

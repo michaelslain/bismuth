@@ -1,7 +1,7 @@
 // app/src/editor/queryComplete.ts
 // Context-aware completion INSIDE a ```query block — the one embedded block that reads
 // into a base/notes (see editor/queryBlock.ts). It guides users writing the flat query
-// spec: the keys (of:/tasks:/from:/where:/sort:/view:/group:/limit:), the `view:` render
+// spec: the keys (KEY_SPECS), the `view:` render
 // modes, a starter set of Bases filter snippets for `where:`, and common `group:` fields.
 // Picking a key inserts its `key: ` skeleton and re-triggers completion so the value list
 // pops immediately (`of:`/`from:` insert `[[]]` and hand off to the existing wikilink
@@ -15,7 +15,7 @@ import {
     type CompletionResult,
     type CompletionSource,
 } from '@codemirror/autocomplete'
-import { VIEW_TYPES } from '../../../core/src/bases/types'
+import { SLICE_LOOKS, VIEW_TYPES, type SliceLook } from '../../../core/src/bases/types'
 import { makeApply } from './applyCompletion'
 
 /** Is line `index` (0-based) inside a ```query fence body? Pure over the doc's lines up to
@@ -45,6 +45,7 @@ export function lineInQueryBlock(lines: string[], index: number): boolean {
 export type QueryCompletion =
     | { kind: 'key'; from: number; query: string }
     | { kind: 'view'; from: number; query: string }
+    | { kind: 'look'; from: number; query: string }
     | { kind: 'where'; from: number; query: string }
     | { kind: 'source'; from: number; query: string }
     | { kind: 'group'; from: number; query: string }
@@ -59,6 +60,14 @@ export function classifyQueryLine(textBefore: string): QueryCompletion {
     if (m)
         return {
             kind: 'view',
+            from: textBefore.length - m[1].length,
+            query: m[1],
+        }
+
+    m = textBefore.match(/^\s*look:\s*(\w*)$/)
+    if (m)
+        return {
+            kind: 'look',
             from: textBefore.length - m[1].length,
             query: m[1],
         }
@@ -171,7 +180,34 @@ const KEY_SPECS: KeySpec[] = [
         cursor: 'limit: '.length,
         trigger: false,
     },
+    {
+        name: 'days',
+        doc: 'A calendar: show only the next few days, from today (1 to 31).',
+        insert: 'days: 3',
+        cursor: 'days: 3'.length,
+        trigger: false,
+    },
+    {
+        name: 'only',
+        doc: "With `days:`, the areas to show: event categories, or a task's folder or note.",
+        insert: 'only: ',
+        cursor: 'only: '.length,
+        trigger: false,
+    },
+    {
+        name: 'look',
+        doc: 'With `days:`, how the days draw: list, columns or hours.',
+        insert: 'look: ',
+        cursor: 'look: '.length,
+        trigger: true,
+    },
 ]
+
+const LOOK_DOCS: Record<SliceLook, string> = {
+    list: 'A list under each day.',
+    columns: 'A column for each day.',
+    hours: 'The hours of each day, cut to the ones in use.',
+}
 
 const VIEW_DOCS: Record<string, string> = {
     table: 'Rows × columns grid.',
@@ -247,6 +283,10 @@ export function querySource(): CompletionSource {
                 info: VIEW_DOCS[v],
             }))
             return { from, options, validFor: /^[\w-]*$/ }
+        }
+        if (cls.kind === 'look') {
+            const options: Completion[] = SLICE_LOOKS.map(l => ({ label: l, type: 'enum', info: LOOK_DOCS[l] }))
+            return { from, options, validFor: /^\w*$/ }
         }
         if (cls.kind === 'source') {
             const options: Completion[] = SOURCE_KINDS.map(s => ({

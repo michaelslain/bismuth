@@ -17,6 +17,8 @@ For a tasks calendar over the vault's checkbox tasks, the whole file is one line
 {"type":"base","source":"tasks","view":"calendar","mode":"tasks","taskFile":"[[Inbox]]"}
 ```
 
+To show the next few days of it inside a note, write a [query block with `days:`](../query-block.md#show-a-few-days-of-a-calendar): `of: [[Calendar]]`, `days: 3`, and optionally `only: Work` and `look: columns`.
+
 ## Config keys
 
 | Key | Type | Default | Notes |

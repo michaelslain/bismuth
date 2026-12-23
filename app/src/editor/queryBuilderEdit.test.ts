@@ -4,7 +4,7 @@
 // changes and read back the resulting doc).
 import { test, expect } from 'bun:test'
 import { EditorState } from '@codemirror/state'
-import { queryFenceText, replaceQueryBody } from './queryBuilderEdit'
+import { queryFenceText, replaceQueryBody, setQueryKey } from './queryBuilderEdit'
 
 // Two ```query fences, one blank line apart — the adjacent-fence spacing blockLocate.ts's own
 // doc comment calls out as the case that hides an off-by-one.
@@ -114,4 +114,24 @@ test('replaceQueryBody: a body containing blank lines is inserted verbatim', () 
             'trailing text',
         ].join('\n'),
     )
+})
+
+test('setQueryKey changes, adds and removes one key and leaves the other lines alone', () => {
+    const body = 'of: [[Calendar]]\ndays: 3\nonly: school'
+    expect(setQueryKey(body, 'days', '7')).toBe('of: [[Calendar]]\ndays: 7\nonly: school')
+    expect(setQueryKey(body, 'only', undefined)).toBe('of: [[Calendar]]\ndays: 3')
+    expect(setQueryKey('days: 3\n', 'of', '[[Calendar]]')).toBe('days: 3\nof: [[Calendar]]')
+    expect(setQueryKey('', 'days', '3')).toBe('days: 3')
+    expect(setQueryKey(body, 'limit', undefined)).toBe(body)
+})
+
+test('setQueryKey edits the key that counts, however it is written', () => {
+    expect(setQueryKey('days: 3\ndays: 5', 'days', '7')).toBe('days: 3\ndays: 7')
+    expect(setQueryKey('only : a\nof: [[C]]\nonly: b', 'only', undefined)).toBe('of: [[C]]')
+})
+
+test('setQueryKey leaves the text of a block scalar alone', () => {
+    const body = 'tasks: |-\n  not done\n  only: x'
+    expect(setQueryKey(body, 'only', undefined)).toBe(body)
+    expect(setQueryKey(body, 'only', 'y')).toBe(`${body}\nonly: y`)
 })

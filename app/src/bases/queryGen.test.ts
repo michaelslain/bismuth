@@ -777,3 +777,8 @@ describe('a flat block loses nothing a person wrote', () => {
         expect(parseQueryBlockBody(body).sort).toEqual(sort)
     })
 })
+
+test('a calendar slice is not offered to the builder, which would drop its keys', () => {
+    expect(isBuilderRepresentable('of: [[Calendar]]\ndays: 3')).toBe(false)
+    expect(isBuilderRepresentable('of: [[Calendar]]')).toBe(true)
+})

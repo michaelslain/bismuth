@@ -151,6 +151,9 @@ test('source offers query keys at a fresh body line', () => {
         'view',
         'group',
         'limit',
+        'days',
+        'only',
+        'look',
     ])
 })
 
@@ -174,4 +177,8 @@ test('source stays silent after `tasks: ` (the DSL starters are gone)', () => {
 
 test('source stays silent outside a query block', () => {
     expect(complete('just prose here', 5)).toBeNull()
+})
+
+test('look: offers the ways a slice draws', () => {
+    expect(classifyQueryLine('look: ho')).toEqual({ kind: 'look', from: 6, query: 'ho' })
 })

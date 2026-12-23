@@ -1,0 +1,9 @@
+.slice {
+    padding: var(--sp-4) 0;
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+    /* the note editor keeps every space; a slice does not */
+    white-space: normal;
+}
+/* a ten-letter word and a cell's padding */
+.least { width: 13ch; height: 0; }

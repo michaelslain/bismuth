@@ -1,5 +1,6 @@
 import { EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { type Extension } from '@codemirror/state'
+import { createMemo, createSignal } from 'solid-js'
 import { mountSolid, disposeSolid } from './solidWidget'
 import { BaseView } from '../bases/BaseView'
 import { parseQueryBlock } from '../../../core/src/bases/queryBlock'
@@ -8,7 +9,7 @@ import { locateBlockIndex } from './blockLocate'
 import { queryRanges, type QueryRange } from './queryRanges'
 import { isBuilderRepresentable, parseQueryBlockBody } from '../bases/queryGen'
 import openQueryBuilder from './openQueryBuilder'
-import { replaceQueryBody } from './queryBuilderEdit'
+import { replaceQueryBody, setQueryKey } from './queryBuilderEdit'
 import { QUERY_BLOCK_LOST_MESSAGE } from './queryBuilderInsert'
 import { pushToast } from '../ui/toastStore'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
@@ -42,10 +43,16 @@ const block = fencedWidgetBlock({
     bodyClass: 'cm-query-body',
 })
 
-class QueryBlockWidget extends WidgetType {
-    private view?: EditorView
-    private dom?: HTMLElement
+/** What a drawn block's DOM is mounted on, so a change to its keys updates it in place: an open
+ *  settings panel stays open, and the view does not flash. */
+const mounted = new WeakMap<
+    HTMLElement,
+    { source: () => string; setSource: (source: string) => void; hostPath: string }
+>()
 
+const isSliceBody = (body: string) => !looksLikeBaseConfig(body) && !!parseQueryBlock(body).days
+
+class QueryBlockWidget extends WidgetType {
     constructor(
         readonly source: string,
         readonly hostPath: string,
@@ -66,96 +73,84 @@ class QueryBlockWidget extends WidgetType {
         return other.source === this.source && other.hostPath === this.hostPath
     }
 
-    // Reveal THIS block's raw fence for inline editing: find its current index by DOM
-    // position (robust to edits above) and drop the caret into its body. The position→index
-    // rule is shared with graphBlock.ts (blockLocate.ts): it used to carry a `to + 1`
-    // tolerance that made adjacent fences overlap, so of two ```query blocks separated by a
-    // single newline, SOURCE on the second revealed the FIRST.
-    private reveal = () => {
-        const view = this.view,
-            dom = this.dom
-        if (!view || !dom) return
-        let pos: number
-        try {
-            pos = view.posAtDOM(dom)
-        } catch {
-            return
-        }
-        const ranges = queryRanges(view.state)
-        const idx = locateBlockIndex(ranges, pos)
-        if (idx < 0) return
-        view.dispatch({
-            effects: block.toggle.of(idx),
-            selection: { anchor: ranges[idx].bodyFrom },
-        })
-        view.focus()
-    }
-
-    // Open the no-code query builder seeded from this block's CURRENT body, then write the
-    // edited body back on confirm. The block index is re-located AT CONFIRM TIME (the same
-    // posAtDOM → locateBlockIndex rule `reveal` uses above) rather than captured once at open —
-    // the document can change while the modal is open (another edit above this block shifts
-    // every later fence's index), so trusting an index captured at open time could write into
-    // the wrong fence. `replaceQueryBody` itself still refuses a genuinely stale index (the
-    // fence disappeared) rather than guessing.
-    private editQuery = () => {
-        openQueryBuilder({
-            hostPath: this.hostPath,
-            initial: parseQueryBlockBody(this.source),
-            onConfirm: body => {
-                const view = this.view,
-                    dom = this.dom
-                if (!view || !dom) return
-                // The note's tab can be closed/switched while the modal is open — dispatching to
-                // a destroyed view is a silent no-op (@codemirror/view never throws), so the
-                // edited body would otherwise vanish with no sign anything went wrong.
-                if (!view.dom.isConnected) {
-                    pushToast(QUERY_BLOCK_LOST_MESSAGE)
-                    return
-                }
-                let pos: number
-                try {
-                    pos = view.posAtDOM(dom)
-                } catch {
-                    return
-                }
-                const idx = locateBlockIndex(queryRanges(view.state), pos)
-                if (idx < 0) return
-                const spec = replaceQueryBody(view.state, idx, body)
-                if (spec) view.dispatch(spec)
-            },
-        })
+    updateDOM(dom: HTMLElement): boolean {
+        const block = mounted.get(dom)
+        if (!block || block.hostPath !== this.hostPath) return false
+        // Other views read their base once, when they mount, so another body draws them anew.
+        if (!isSliceBody(block.source()) || !isSliceBody(this.source)) return false
+        block.setSource(this.source)
+        return true
     }
 
     toDOM(view: EditorView): HTMLElement {
-        this.view = view
-        const container = document.createElement('div')
-        container.className = 'bismuth-query-block'
-        this.dom = container
+        const dom = document.createElement('div')
+        dom.className = 'bismuth-query-block'
+        const hostPath = this.hostPath
+        const [source, setSource] = createSignal(this.source)
+
+        // THIS block's current index, found by DOM position (robust to edits above), or -1. The
+        // position→index rule is shared with graphBlock.ts (blockLocate.ts).
+        const index = (): number => {
+            try {
+                return locateBlockIndex(queryRanges(view.state), view.posAtDOM(dom))
+            } catch {
+                return -1
+            }
+        }
+        const write = (body: string) => {
+            // The note's tab can be closed/switched while a modal is open: dispatching to a
+            // destroyed view is a silent no-op (@codemirror/view never throws), so the edited body
+            // would otherwise vanish with no sign anything went wrong.
+            if (!view.dom.isConnected) {
+                pushToast(QUERY_BLOCK_LOST_MESSAGE)
+                return
+            }
+            // Located now, not when the edit began: the document can change while a modal is open.
+            // `replaceQueryBody` itself still refuses an index whose fence is gone.
+            const idx = index()
+            const spec = idx < 0 ? null : replaceQueryBody(view.state, idx, body)
+            if (spec) view.dispatch(spec)
+        }
+        // Reveal the raw fence for inline editing, the caret in its body.
+        const reveal = () => {
+            const idx = index()
+            if (idx < 0) return
+            view.dispatch({
+                effects: block.toggle.of(idx),
+                selection: { anchor: queryRanges(view.state)[idx].bodyFrom },
+            })
+            view.focus()
+        }
+        // The no-code query builder, seeded from the block's CURRENT body.
+        const editQuery = () =>
+            openQueryBuilder({
+                hostPath,
+                initial: parseQueryBlockBody(source()),
+                onConfirm: write,
+            })
         const embeddedSource = {
-            onReveal: this.reveal,
-            ...(isBuilderRepresentable(this.source)
-                ? { onEditQuery: this.editQuery }
-                : {}),
+            onReveal: reveal,
+            get onEditQuery() {
+                return isBuilderRepresentable(source()) ? editQuery : undefined
+            },
+            onSetKey: (key: string, value: string | undefined) => write(setQueryKey(source(), key, value)),
         }
         if (looksLikeBaseConfig(this.source)) {
-            mountSolid(container, () =>
-                BaseView({
-                    source: this.source,
-                    hostPath: this.hostPath,
-                    embeddedSource,
-                }),
-            )
+            mountSolid(dom, () => BaseView({ source: this.source, hostPath, embeddedSource }))
         } else {
-            mountSolid(container, () =>
-                BaseView({
-                    view: parseQueryBlock(this.source),
-                    hostPath: this.hostPath,
+            mounted.set(dom, { source, setSource, hostPath })
+            mountSolid(dom, () => {
+                const query = createMemo(() => parseQueryBlock(source()))
+                return BaseView({
+                    get view() {
+                        return query()
+                    },
+                    hostPath,
                     embeddedSource,
-                }),
-            )
+                })
+            })
         }
-        return container
+        return dom
     }
 
     destroy(dom: HTMLElement): void {

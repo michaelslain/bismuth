@@ -1,0 +1,16 @@
+.line {
+    display: grid;
+    /* 8ch holds `12:30pm` and `all day` */
+    grid-template-columns: 8ch 6px minmax(0, 1fr);
+    column-gap: 1ch;
+    align-items: baseline;
+    width: 100%;
+    padding: var(--sp-1) 0;
+    text-align: left;
+}
+.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.title { min-width: 0; overflow-wrap: anywhere; }
+.place { display: inline-block; margin-left: 2ch; }
+/* the time and the dot share the first line, the title takes the rest */
+.stacked { grid-template-columns: max-content 6px minmax(0, 1fr); padding: var(--sp-2) 0; }
+.stacked .title { grid-column: 1 / -1; overflow-wrap: break-word; }

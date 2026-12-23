@@ -1,0 +1,7 @@
+.head {
+    display: flex;
+    align-items: center;
+    gap: 1ch;
+    min-height: calc(var(--row-h) + 2 * var(--sp-1));
+    white-space: nowrap;
+}

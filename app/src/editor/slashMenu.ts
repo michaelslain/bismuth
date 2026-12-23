@@ -222,6 +222,14 @@ export const SLASH_ITEMS: SlashItem[] = [
         action: 'queryBuilder',
     },
     {
+        id: 'calendar-days',
+        label: 'Calendar days',
+        icon: 'Calendar',
+        info: 'The next few days of a calendar or your tasks.',
+        keywords: ['calendar', 'days', 'agenda', 'schedule', 'week', 'tasks', 'events'],
+        snippet: '```query\ndays: 3\n```\n$0',
+    },
+    {
         id: 'template',
         label: 'Template',
         icon: 'ClipboardList',
