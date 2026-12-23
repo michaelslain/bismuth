@@ -63,6 +63,7 @@ const EXPECTED = [
     'GET /voice/speech',
     'POST /agents/free/install',
     'POST /app-errors',
+    'POST /ask',
     'POST /asset',
     'POST /asset/fetch',
     'POST /backup',

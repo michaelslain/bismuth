@@ -173,6 +173,8 @@ export function memoryLayer(
 
 export async function askVault(
     req: {
+        /** The vault the documents come from. */
+        vault: string
         question: string
         docs: AskDoc[]
         chatProvider?: unknown
@@ -198,6 +200,7 @@ export async function askVault(
         const reply = await run({
             backend: id,
             cwd: dir,
+            vault: req.vault,
             text: buildAskVaultPrompt(question, sent),
             timeoutMs: ASK_TIMEOUT_MS,
             ...(req.model ? { model: req.model } : {}),

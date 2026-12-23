@@ -1,6 +1,6 @@
 import type { ParsedCard, SchedulingInfo } from './types'
 import { parseScheduling, SR_COMMENT_RE, stripScheduling } from './scheduler'
-import { readFences } from '../codeFences'
+import { readFences, type Fences } from '../codeFences'
 
 const BASE_TAG = 'flashcards'
 export const CLOZE_RE = /==[^=]+==|\{\{[^}]+\}\}|\*\*[^*]+\*\*/g
@@ -13,28 +13,89 @@ export function deckPathsFromTags(tags: string[]): string[] {
         .map(t => (t === BASE_TAG ? '' : t.slice(BASE_TAG.length + 1)))
 }
 
-/** Split a note body into blocks of consecutive non-blank lines, tracking the start line index. */
-function splitBlocks(body: string): { lines: string[]; start: number }[] {
-    const allLines = body.split('\n')
+const isSeparator = (line: string) => line.trim() === '?' || line.trim() === '??'
+
+/** Split a note body into blocks of consecutive non-blank lines, tracking the start line index. A
+ *  blank line inside the code fence of a multi-line card's answer does not end the card: a fence that
+ *  opens after the card's `?` line and closes stays whole. Cards written directly below such a fence
+ *  stay cards of their own. */
+function splitBlocks(allLines: string[], { code, closer }: Fences): { lines: string[]; start: number }[] {
     const blocks: { lines: string[]; start: number }[] = []
     let cur: string[] = []
     let start = 0
+    let answering = false
+    const end = () => {
+        if (cur.length) blocks.push({ lines: cur, start })
+        cur = []
+        answering = false
+    }
 
     for (let i = 0; i < allLines.length; i++) {
         const line = allLines[i]
         if (line.trim() === '') {
-            if (cur.length) {
-                blocks.push({ lines: cur, start })
-                cur = []
-            }
-        } else {
-            if (cur.length === 0) start = i
-            cur.push(line)
+            end()
+            continue
         }
+        if (cur.length === 0) start = i
+        const close = closer.get(i) ?? -1
+        const fence = answering && close > i ? allLines.slice(i, close + 1) : []
+        if (fence.some(l => l.trim() === '') && !opensAgain(fence)) {
+            cur.push(...fence)
+            i = close
+            const blank = allLines.findIndex((l, j) => j > close && l.trim() === '')
+            const below = allLines.slice(close + 1, blank < 0 ? undefined : blank)
+            if (below.length && isScheduleLine(below[0])) {
+                // the card's own schedule is its last line
+                cur.push(below[0])
+                i++
+                end()
+            } else if (holdsCards(below, strandedSchedule(cur, start, code) >= 0)) end()
+            continue
+        }
+        // a `?` with nothing above it has no front to answer
+        if (!code[i] && isSeparator(line) && cur.length) answering = true
+        cur.push(line)
     }
 
-    if (cur.length) blocks.push({ lines: cur, start })
+    end()
     return blocks
+}
+
+/** Whether a fence holds another opening like its own below a later `?` line: its closer was left out, and
+ *  it runs on into the fence of a later card. */
+function opensAgain(fence: string[]): boolean {
+    const mark = fence[0].match(/`{3,}|~{3,}/)?.[0]
+    if (!mark) return false
+    const blank = fence.findIndex(l => l.trim() === '')
+    const next = fence.findIndex((l, i) => i > blank && isSeparator(l))
+    return (
+        next >= 0 &&
+        fence.slice(next).some(l => l.trim().startsWith(mark) && l.trim().replaceAll(mark[0], '').trim() !== '')
+    )
+}
+
+/** Whether the lines directly below an answer's fence are cards rather than more of the answer. A line
+ *  that a review gave a schedule is one. Without a schedule, `std::vector`, `::` in inline code and marked
+ *  words are answer text, and a schedule on the last line belongs to the card above unless that card has
+ *  its own (`scheduled`). */
+function holdsCards(lines: string[], scheduled: boolean): boolean {
+    const last = lines.at(-1)
+    const claimed = !scheduled && last !== undefined && isScheduleLine(last)
+    return parseCards(lines.join('\n')).some(c => {
+        if (c.type === 'multi-basic' || c.type === 'multi-reversed') return true
+        if (c.scheduling.length > 0) return c.inlineSchedule || scheduled
+        if (c.type === 'cloze' || claimed) return false
+        return /\s::|::\s/.test(lines[c.startLine].replace(/`[^`]*`/g, ''))
+    })
+}
+
+const isScheduleLine = (line: string) => line.trim().startsWith('<!--SR:') && SR_COMMENT_RE.test(line)
+
+/** The line of a schedule that sits inside a fence, right before the first blank line of the card, or
+ *  -1: where a review that took the blank line for the card's end wrote it. */
+function strandedSchedule(lines: string[], start: number, code: boolean[]): number {
+    const i = lines.findIndex(l => l.trim() === '') - 1
+    return i >= 0 && code[start + i] && isScheduleLine(lines[i]) ? i : -1
 }
 
 /** Pull the SR comment (and the FSRS one beside it) off a single line. Returns the cleaned line
@@ -45,7 +106,7 @@ function splitInlineSr(line: string): { clean: string; sr: string | null } {
 }
 
 function hasMultiSeparator(lines: string[]): boolean {
-    return lines.some(l => l.trim() === '?' || l.trim() === '??')
+    return lines.some(isSeparator)
 }
 
 function countCloze(text: string): number {
@@ -56,8 +117,10 @@ function countCloze(text: string): number {
 /** Parse all flashcards out of a note body, in document order. */
 export function parseCards(body: string): ParsedCard[] {
     const cards: ParsedCard[] = []
-    const { code, closer } = readFences(body.split('\n').map(l => l.replace(/\r$/, '')))
-    for (const block of splitBlocks(body)) {
+    const allLines = body.split('\n')
+    const fences = readFences(allLines.map(l => l.replace(/\r$/, '')))
+    const { code, closer } = fences
+    for (const block of splitBlocks(allLines, fences)) {
         const { lines, start } = block
 
         // A multi-line block may end with a standalone SR comment line.
@@ -65,16 +128,20 @@ export function parseCards(body: string): ParsedCard[] {
         let contentLines = lines
         let multiSchedule: SchedulingInfo[] = []
         const lastIdx = lines.length - 1
-        if (
-            lines.length > 1 &&
-            lines[lastIdx].trim().startsWith('<!--SR:') &&
-            SR_COMMENT_RE.test(lines[lastIdx])
-        ) {
+        const stranded = strandedSchedule(lines, start, code)
+        let endLine = start + lastIdx
+        if (lines.length > 1 && isScheduleLine(lines[lastIdx])) {
             scheduleLine = start + lastIdx
             multiSchedule = parseScheduling(lines[lastIdx])
             contentLines = lines.slice(0, lastIdx)
+            endLine--
+        } else if (stranded >= 0) {
+            scheduleLine = start + stranded
+            multiSchedule = parseScheduling(lines[stranded])
+            // code that shares the line stays part of the answer
+            const rest = stripScheduling(lines[stranded]).replace(/^ /, '')
+            contentLines = lines.toSpliced(stranded, 1, ...(rest.trim() ? [rest] : []))
         }
-        const endLine = start + contentLines.length - 1
 
         // A blank line inside a fence splits it across blocks. The leading lines of a block that
         // sit in a fence opened above hold code, never a marker.

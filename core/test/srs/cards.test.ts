@@ -244,3 +244,53 @@ test('applyReview finds a card followed straight by a bullet', async () => {
     expect(text).toContain('2+2::4 <!--SR:')
     expect(text).toContain('\n- carry nothing')
 })
+
+test('a review writes the schedule after the answer\'s fence, and moves one written inside it', async () => {
+    const SR = /<!--SR:[^>]*-->/
+    const card = 'Q\n?\n```js\nlet a\n\nlet b\n```'
+    const old = card.replace('let a\n', 'let a\n<!--SR:!2026-05-20,3,250-->\n')
+    for (const text of [card, old, card.replace('?', '??')]) {
+        const vault = await vaultWith({ 'a.md': `#flashcards\n\n${text}\n\nafter\n` })
+        for (let i = 0; i < 2; i++) {
+            const [c] = await collectCards(vault)
+            await applyReview(vault, c.id, 'good', TODAY)
+            const note = await readNote(vault, 'a.md')
+            const want = text.replace(/<!--SR.*-->\n/, '')
+            expect(note.replace(SR, 'SCHEDULE').replace(/<!--FSRS:[^>]*-->/, '').replace(/ +$/gm, '')).toBe(`#flashcards\n\n${want}\nSCHEDULE\n\nafter\n`)
+        }
+        expect((await collectCards(vault))[0].answer).not.toContain('SR:')
+    }
+})
+
+test('a review keeps the code that shares a line with a schedule written inside the fence', async () => {
+    const vault = await vaultWith({ 'a.md': '#flashcards\n\nQ\n?\n```\na\n<!--SR:!2026-01-01,3,250--> let b\n\nc\n```\n' })
+    const [c] = await collectCards(vault)
+    expect(c.answer).toBe('```\na\nlet b\n\nc\n```')
+    await applyReview(vault, c.id, 'good', TODAY)
+    const note = await readNote(vault, 'a.md')
+    expect(note).toContain('a\nlet b\n\nc\n```\n<!--SR:')
+    expect(note.match(/<!--SR:/g)).toHaveLength(1)
+})
+
+test('cards directly below an answer fence keep their own schedules through every review', async () => {
+    const fence = '```\na\n<!--SR:!2026-01-01,3,250-->\n\nb\n```'
+    for (const below of [
+        'X :: Y <!--SR:!2026-02-02,9,250-->\nZ :: W <!--SR:!2026-02-02,9,250-->',
+        'The ==x== is <!--SR:!2026-02-02,9,250-->',
+        'Q2\n?\nA2\n<!--SR:!2026-02-02,9,250-->',
+        'A **bold** card\nin two lines\n<!--SR:!2026-02-02,9,250-->',
+    ]) {
+        const vault = await vaultWith({ 'a.md': `#flashcards\n\nQ\n?\n${fence}\n${below}\n` })
+        const count = (await collectCards(vault)).length
+        expect(count).toBe(below.startsWith('X') ? 3 : 2)
+        for (let i = 0; i < 2; i++) {
+            const [c] = await collectCards(vault)
+            expect(c.question).toBe('Q')
+            await applyReview(vault, c.id, 'good', TODAY)
+            const note = await readNote(vault, 'a.md')
+            expect(note).toContain(`\n${below}\n`)
+            expect(note).toContain('```\na\n\nb\n```\n<!--SR:')
+            expect((await collectCards(vault)).length).toBe(count)
+        }
+    }
+})

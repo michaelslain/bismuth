@@ -148,8 +148,9 @@ describe('visibility on Windows paths', () => {
         expect(readDeniedPath(entries, 'PRIVAT~2/new.md', real, 'win32')).toBe(true)
         expect(readDeniedPath(entries, 'Public/a.md', real, 'win32')).toBe(false)
         expect(readDeniedPath(entries, 'Public/a.md', () => 'Private/secret.md', 'win32')).toBe(true)
-        // a tilde is an ordinary character on macOS and Linux
-        expect(readDeniedPath(entries, 'PRIVAT~1/secret.md', real, 'darwin')).toBe(false)
+        // a tilde is an ordinary character on macOS and Linux, and a path is checked as it resolves there too
+        expect(readDeniedPath(entries, 'PRIVAT~2/new.md', real, 'darwin')).toBe(false)
+        expect(readDeniedPath(entries, 'Public/link.md', () => 'Private/secret.md', 'darwin')).toBe(true)
         expect(readDeniedPath(entries, 'Private/secret.md', real, 'linux')).toBe(true)
     })
 

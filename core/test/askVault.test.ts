@@ -108,7 +108,7 @@ describe('askVault', () => {
         const turns: HeadlessTurn[] = []
         const docs = [doc('.daemon/memory/day-2026-11-10.md', '## Notes changed\n- [[Homework 9]] written', 'digest'), doc('Homework 9.md', 'Modified Euler problem worked', 'note', 'MATH 128A homework')]
         const r = await askVault(
-            { question: 'what homework did I finish?', docs, chatProvider: 'opencode', model: 'small' },
+            { vault: '/v', question: 'what homework did I finish?', docs, chatProvider: 'opencode', model: 'small' },
             {
                 installed: () => ['opencode'],
                 runTurn: async t => {
@@ -134,13 +134,14 @@ describe('askVault', () => {
         })
         expect(turns).toHaveLength(1)
         expect(turns[0]!.model).toBe('small')
+        expect(turns[0]!.vault).toBe('/v')
         expect(turns[0]!.text).toBe(buildAskVaultPrompt('what homework did I finish?', packDocs(docs)))
     })
 
     test('nothing reached: says so without a turn', async () => {
         let ran = false
         const r = await askVault(
-            { question: 'x?', docs: [], chatProvider: 'opencode' },
+            { vault: '/v', question: 'x?', docs: [], chatProvider: 'opencode' },
             {
                 installed: () => ['opencode'],
                 runTurn: async () => {
@@ -154,8 +155,8 @@ describe('askVault', () => {
     })
 
     test('an empty question and a missing backend are refused', async () => {
-        expect((await askVault({ question: ' ', docs: [] }, { installed: () => ['opencode'] }).catch(e => e)).code).toBe('BAD_REQUEST')
-        expect((await askVault({ question: 'x', docs: [], chatProvider: 'opencode' }, { installed: () => [] }).catch(e => e)).code).toBe('AI_UNAVAILABLE')
+        expect((await askVault({ vault: '/v', question: ' ', docs: [] }, { installed: () => ['opencode'] }).catch(e => e)).code).toBe('BAD_REQUEST')
+        expect((await askVault({ vault: '/v', question: 'x', docs: [], chatProvider: 'opencode' }, { installed: () => [] }).catch(e => e)).code).toBe('AI_UNAVAILABLE')
     })
 })
 

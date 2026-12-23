@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { CHAT_BACKENDS, type ChatBackend } from './backends'
 import { holdTurn, type TurnHold } from '../agentBackends/confinement'
+import { setTurnVault } from '../agentBackends/localModelProbe'
 import type { BackendId } from '../agentBackends/catalog'
 import type { ChatFrame, ChatImage } from '../chat'
 
@@ -20,6 +21,9 @@ export type HeadlessTurn = {
     /** Set when the turn runs for an agent: it is then kept from the files this vault hides from that
      *  agent, whatever its text asks for. `cwd` must be a folder made for this turn. */
     hold?: TurnHold
+    /** The vault the text comes from, when `cwd` is a folder made for this turn: the turn then runs on
+     *  that vault's `localModel`. */
+    vault?: string
 }
 
 const DEFAULT_TIMEOUT_MS = 180_000
@@ -40,6 +44,7 @@ export function runHeadlessTurn(
     const chatId = `headless-${randomUUID()}`
     const timeoutMs = turn.timeoutMs ?? DEFAULT_TIMEOUT_MS
     if (turn.hold) holdTurn(turn.cwd, turn.hold)
+    if (turn.vault) setTurnVault(turn.cwd, turn.vault)
 
     return new Promise<string>((resolve, reject) => {
         if (turn.signal?.aborted) {

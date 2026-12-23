@@ -1,7 +1,8 @@
 // core/src/readDenied.ts
-// The read-side deny check the file routes share. On Windows a name has spellings no string
-// comparison can expand (`PRIVAT~1` is the 8.3 short name of `Private`), so there the path is also
-// checked as it really resolves, and a short name that resolves to nothing is refused outright.
+// The read-side deny check the file routes share. A path is checked as it is named and as it really
+// resolves, so a symlink to a hidden file reads as hidden. On Windows a name has spellings no string
+// comparison can expand (`PRIVAT~1` is the 8.3 short name of `Private`), and a short name that resolves
+// to nothing is refused outright.
 import { realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { resolveInVault } from './files'
@@ -15,8 +16,7 @@ export function hasShortName(rel: string): boolean {
 }
 
 /** Is `rel` hidden from a read? `realRel` gives the vault-relative path `rel` really opens once the
- *  file system resolves it (null when it cannot be resolved or leaves the vault). Off Windows this
- *  is `isDeniedPath` alone, so macOS and Linux decisions are unchanged. */
+ *  file system resolves it (null when it cannot be resolved or leaves the vault). */
 export function readDeniedPath(
     denied: DenyEntry[],
     rel: string,
@@ -24,9 +24,8 @@ export function readDeniedPath(
     platform: NodeJS.Platform = process.platform,
 ): boolean {
     if (isDeniedPath(denied, rel, platform)) return true
-    if (platform !== 'win32') return false
     const real = realRel(rel)
-    if (real === null) return hasShortName(rel)
+    if (real === null) return platform === 'win32' && hasShortName(rel)
     return isDeniedPath(denied, real, platform)
 }
 
@@ -82,13 +81,11 @@ export function vaultRealRel(vault: string, rel: string): string | null {
     }
 }
 
-/** {@link readDeniedPath} for a file in `vault`, checked on every platform as it is named and as it
- *  resolves, so a symlink to a hidden file reads as hidden. */
+/** {@link readDeniedPath} for a file in `vault`, and for one a link leads out of it. */
 export function readDeniedIn(vault: string, denied: DenyEntry[], rel: string): boolean {
-    if (readDeniedPath(denied, rel, r => vaultRealRel(vault, r))) return true
-    if (denied.length === 0) return false
     const real = vaultRealRel(vault, rel)
-    if (real !== null) return isDeniedPath(denied, real)
+    if (readDeniedPath(denied, rel, () => real)) return true
+    if (denied.length === 0 || real !== null) return false
     // It leads outside the vault, where a hidden folder may be a link too: its entries name that place.
     try {
         const realpath = process.platform === 'win32' ? realpathSync.native : realpathSync

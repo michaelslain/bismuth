@@ -4,7 +4,8 @@
 // app's file watcher picks up the writes live.
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
-import { agentTurnHold } from '../agentTurn'
+import type { FindAiResult } from '../../../core/src/findAi'
+import { agentTurnHold, turnThroughApp } from '../agentTurn'
 import { hybridQuery, keywordOnlyLine, type SearchHit } from '../semantic'
 import { searchVault, type SearchOpts } from '../../../core/src/search'
 import { replaceInVault } from '../../../core/src/replace'
@@ -83,10 +84,18 @@ export const commands: CommandMap = {
             if (!matches.length) {
                 // the same gate as POST /find-ai: a note hidden from ai never reaches a backend
                 if (readDeniedIn(vault, await buildDenyPaths(vault, 'chat'), path)) fail(`${path} is hidden from ai`)
-                const hold = agentTurnHold('find', args)
-                const chatProvider = await chatProviderOf(vault)
                 const { findAi, findAiNoun } = await import('../../../core/src/findAi')
-                const r = await findAi({ query, text, ask, chatProvider, noun: findAiNoun(path), hold })
+                const r =
+                    (await turnThroughApp<FindAiResult>('find', args, vault, { path, query, text, ask })) ??
+                    (await findAi({
+                        vault,
+                        query,
+                        text,
+                        ask,
+                        chatProvider: await chatProviderOf(vault),
+                        noun: findAiNoun(path),
+                        hold: agentTurnHold('find', args),
+                    }))
                 matches = r.matches
                 answer = r.answer
                 ai = true

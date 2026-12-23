@@ -17,7 +17,7 @@ import { requireInSnapshot } from '../snapshotGuard'
 import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
 import { ownerOnly } from './ownerOnly'
-import { readDeniedIn, readDeniedPath, vaultRealRel } from '../readDenied'
+import { readDeniedIn } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
@@ -143,9 +143,7 @@ export default function vaultRoutes(
         return { text, file: fileKey(abs) === file ? file : null }
     }
     const fileHeader = (file: string | null): Record<string, string> => (file ? { 'X-Bismuth-File': file } : {})
-    const resolvedVaultRel = (rel: string): string | null => vaultRealRel(cfg.vault, rel)
-    const readDenied = (denied: DenyEntry[], rel: string): boolean =>
-        readDeniedPath(denied, rel, resolvedVaultRel)
+    const readDenied = (denied: DenyEntry[], rel: string): boolean => readDeniedIn(cfg.vault, denied, rel)
     return {
         'GET /templates': async (_, __) => {
             const folder = ctx.appConfig.templates?.folder ?? 'Templates'
@@ -795,6 +793,18 @@ export default function vaultRoutes(
             }
         },
 
+        // `bismuth ask` for an agent that cannot start an ai turn in its own sandbox (askRoute.ts). Read-only
+        // despite POST. A dynamic import, as below.
+        'POST /ask': async (req, __) => {
+            const { askRoute } = await import('../askRoute')
+            return askRoute(req, {
+                vault: cfg.vault,
+                deny: await denyEntriesForRequest(req),
+                channel: requestChannel(req),
+                sameVault: v => realPathOf(v) === realPathOf(cfg.vault),
+            })
+        },
+
         // Ask ai about one note (findAi.ts): the query and the editor's text go to one headless turn on
         // chat.provider's backend, which answers ranges into that text; with `ask` (the find bar's
         // Enter on `no results ↵ ask`) it also answers the query as a question. Read-only. The note must be visible to the caller AND to
@@ -802,19 +812,30 @@ export default function vaultRoutes(
         // any other (a code or text file a preview asks about) a file. findAi is a dynamic import: the
         // iPad's in-process core has no child_process.
         'POST /find-ai': async (req, __) => {
-            const body = (await req.json()) as { path?: string; query?: string; text?: string; ask?: boolean }
+            const body = (await req.json()) as { path?: string; query?: string; text?: string; ask?: boolean; vault?: unknown }
             if (typeof body.path !== 'string' || typeof body.query !== 'string' || typeof body.text !== 'string') {
                 return error('path, query and text are required', 400)
             }
             try {
-                if (readDenied(await denyEntriesForRequest(req), body.path)) return error('forbidden', 403)
+                if (typeof body.vault === 'string' && realPathOf(body.vault) !== realPathOf(cfg.vault))
+                    return error('this app serves another vault', 409)
+                const channel = requestChannel(req)
+                const denied = readDenied(await denyEntriesForRequest(req), body.path)
+                // an agent is not told a hidden file from one that is not there
+                if (channel !== 'owner' && (denied || !existsSync(resolveInVault(cfg.vault, body.path))))
+                    return error(`${body.path}: not found`, 404)
+                if (denied) return error('forbidden', 403)
                 const { findAi, findAiNoun } = await import('../findAi')
                 const noun = findAiNoun(body.path)
                 if (readDenied(await buildDenyPaths(cfg.vault, 'chat'), body.path)) {
                     return error(`this ${noun} is hidden from ai`, 403)
                 }
                 const chatProvider = await chatProviderOf(cfg.vault)
-                return ok(await findAi({ query: body.query, text: body.text, ask: body.ask === true, chatProvider, noun }))
+                const { holdFor } = await import('../askRoute')
+                const hold = holdFor(cfg.vault, channel)
+                return ok(
+                    await findAi({ vault: cfg.vault, query: body.query, text: body.text, ask: body.ask === true, chatProvider, noun, ...(hold ? { hold } : {}) }),
+                )
             } catch (e) {
                 if (e instanceof AppError) return error(e.message, e.statusCode)
                 return error((e as Error).message || 'ai find failed', 500)

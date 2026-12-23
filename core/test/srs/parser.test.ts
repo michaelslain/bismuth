@@ -179,3 +179,62 @@ test('a standalone schedule under a carried fence is still read', () => {
     expect(card.scheduling.length).toBe(1)
     expect(card.inlineSchedule).toBe(false)
 })
+
+test('a blank line inside the answer\'s fence does not end the card', () => {
+    const body = 'How?\n?\nLike this:\n```py\na = 1\n\n\nb = a ** 2 ** 3\nx::y\n?\n```\ndone\n\nQ :: A'
+    for (const text of [body, body.replace(/\n/g, '\r\n')]) {
+        const cards = parseCards(text)
+        expect(cards.map(c => c.type)).toEqual(['multi-basic', 'single-basic'])
+        expect(cards[0].back.replace(/\r/g, '')).toBe('Like this:\n```py\na = 1\n\n\nb = a ** 2 ** 3\nx::y\n?\n```\ndone')
+        expect([cards[0].endLine, cards[0].scheduleLine, cards[1].startLine]).toEqual([11, -1, 13])
+    }
+})
+
+test('an answer whose fence never closes still ends at the blank line', () => {
+    const [card] = parseCards('Q\n?\n```\na\n\nb\n')
+    expect(card.endLine).toBe(3)
+})
+
+test('a schedule written into the answer\'s fence is read, and is not part of the answer', () => {
+    const [card] = parseCards('Q\n?\n```\na\n<!--SR:!2026-01-01,3,250-->\n\nb\n```\n')
+    expect([card.scheduling.length, card.scheduleLine, card.endLine]).toEqual([1, 4, 7])
+    expect(card.back).toBe('```\na\n\nb\n```')
+})
+
+test('text below the answer fence, bold included, is answer, and its schedule is the last line', () => {
+    const [card, ...more] = parseCards('Q\n?\n```\na\n\nb\n```\nthis is **key**\n<!--SR:!2026-01-01,3,250-->')
+    expect(more).toEqual([])
+    expect([card.type, card.scheduling.length]).toEqual(['multi-basic', 1])
+    expect(card.back).toContain('this is **key**')
+})
+
+test('a ? with no front above it swallows no card below its fence', () => {
+    const cards = parseCards('?\n```\na\n\nb\n```\nX :: Y <!--SR:!2026-01-01,3,250-->')
+    expect(cards.map(c => c.front)).toContain('X')
+})
+
+test('a fence left open does not run on into the next card', () => {
+    const cards = parseCards('Q\n?\n```js\na\n\nQ2\n?\n```js\nb\n```\n<!--SR:!2026-01-01,3,250-->')
+    expect(cards[0].front).toBe('Q')
+    expect(cards[0].scheduling).toEqual([])
+})
+
+test('a line with :: in it below the answer fence is answer text, and the schedule under it is the card above\'s', () => {
+    for (const line of ['The `String :: new` call', 'Uses std::vector internally', 'Note :: see above']) {
+        const cards = parseCards(`Q\n?\n\`\`\`\na\n\nb\n\`\`\`\n${line}\n<!--SR:!2026-01-01,3,250-->`)
+        expect(cards.map(c => c.scheduling.length)).toEqual([1])
+        expect(cards[0].back).toContain(line)
+    }
+    expect(parseCards('Q\n?\n```\na\n\nb\n```\nUses std::vector internally')).toHaveLength(1)
+    expect(parseCards('Q\n?\n```\na\n\nb\n```\nX :: Y').map(c => c.front)).toEqual(['Q', 'X'])
+})
+
+test('a fence that shows another fence opening stays one answer', () => {
+    const cards = parseCards('Q\n?\n```md\na\n\n```js\n```\n<!--SR:!2026-01-01,3,250-->')
+    expect(cards.map(c => c.scheduling.length)).toEqual([1])
+})
+
+test('code after a schedule inside the fence keeps its indentation', () => {
+    const [card] = parseCards('Q\n?\n```\na\n<!--SR:!2026-01-01,3,250-->     return x\n\nb\n```')
+    expect(card.back).toBe('```\na\n    return x\n\nb\n```')
+})

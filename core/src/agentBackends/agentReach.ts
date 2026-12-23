@@ -4,11 +4,12 @@
 // of what it may reach: the vault, a temp and a cache folder of its own, the state it must keep (sessions,
 // logs, sign-in), the web, and the model and MCP addresses it is configured with. sandboxWrapper.ts turns
 // the result into a Seatbelt profile; docs/vault/visibility.md lists it for people.
-import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { agentAskAccess } from '../agentAppAccess'
 import { readRunRecords } from '../runRegistry'
 import { bothSpellings, clineDirs, envPath, hermesHomes, openclawDirs, realOr, type AgentEnv } from '../visibility'
 import type { BackendId } from './catalog'
@@ -205,6 +206,26 @@ function ownFolderEnv({ temp, cache }: { temp: string; cache: string }): Record<
     }
 }
 
+/** Give the agent its way to `bismuth ask` through the running app: the app's address and a key for asking
+ *  alone, in a file of its own temp (an env or argv would show in `ps`). The agent can write there, so the
+ *  file is made under a new name and moved in place, which never writes through a link it left. */
+function shareAsk(vault: string, temp: string): { port?: number; env: Record<string, string> } {
+    const ask = agentAskAccess(vault)
+    if (!ask) return { env: {} }
+    // by port: two apps serving one vault share this folder
+    const file = join(temp, `ask-${ask.port}.json`)
+    const tmp = `${file}.${randomBytes(8).toString('hex')}`
+    try {
+        writeFileSync(tmp, JSON.stringify({ api: ask.api, key: ask.key }), { mode: 0o600, flag: 'wx' })
+        renameSync(tmp, file)
+    } catch {
+        // something of the agent's sits there: it goes without
+        rmSync(tmp, { force: true })
+        return { env: {} }
+    }
+    return { port: ask.port, env: { BISMUTH_ASK_FILE: file } }
+}
+
 const OPENCLAW_PORT = 18789
 const HERMES_API_PORT = 8642
 
@@ -220,7 +241,8 @@ function portIn(file: string, pattern: RegExp): number {
 }
 
 /** Ports that are never opened, even when an address the agent is configured with names one: Bismuth's
- *  own, container engines', and the other agents' gateways. A held agent has no use for them. */
+ *  own, container engines', and the other agents' gateways. The app's own port is opened apart from
+ *  these, for asking ({@link shareAsk}). */
 export function closedPorts(home: string, env: AgentEnv = process.env): number[] {
     const ports = [
         ...readRunRecords().map(r => r.port),
@@ -429,8 +451,10 @@ export async function resolveReach(
     const writable = (p: string) =>
         (reach.folders.some(d => inside(p, d)) || reach.state.some(d => inside(p, d)) || reach.stateFiles.some(f => p.startsWith(f))) &&
         !writeProtected.some(d => inside(p, d))
+    const ask = shareAsk(vault, own.temp)
+    const ports = await openPorts(s.config, writable, home, env)
     return {
-        reach: { ...reach, ports: await openPorts(s.config, writable, home, env) },
-        env: ownFolderEnv(own),
+        reach: { ...reach, ports: ask.port === undefined ? ports : [...ports, ask.port].sort((a, b) => a - b) },
+        env: { ...ownFolderEnv(own), ...ask.env },
     }
 }

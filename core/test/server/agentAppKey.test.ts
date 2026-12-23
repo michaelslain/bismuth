@@ -3,8 +3,8 @@
 // out of what the app's windows and search report to it and cannot be opened through it.
 import { test, expect, afterAll, beforeAll } from 'bun:test'
 import { createServer } from '../../src/server'
-import { AGENT_KEY_HEADER, agentAppKey } from '../../src/ownerToken'
-import { agentAppAccess } from '../../src/agentAppAccess'
+import { AGENT_KEY_HEADER, agentAppKey, agentAskKey } from '../../src/ownerToken'
+import { agentAppAccess, agentAskAccess } from '../../src/agentAppAccess'
 import { buildChatSandboxOption } from '../../src/chat/spawn'
 import { resetUiControl } from '../../src/uiControl'
 import { makeVault } from '../helpers'
@@ -84,6 +84,27 @@ test('the key opens the app-control routes, and only those', async () => {
     expect((await agent('GET', '/ui/windows', undefined, 'wrong')).status).toBe(401)
     // The owner token, sent as the agent key, opens nothing either.
     expect((await agent('GET', '/vault-data', undefined, ownerTokenForPort(server.port!))).status).toBe(401)
+})
+
+test('the ask key opens asking, and nothing else', async () => {
+    const ask = agentAskKey(ownerTokenForPort(server.port!))
+    expect(agentAskAccess(vault)).toEqual({ api: base, key: ask, port: server.port! })
+    expect(agentAskAccess('/nowhere')).toBeUndefined()
+    for (const k of [ask, key]) {
+        expect((await agent('POST', '/ask', {}, k)).status).toBe(400)
+        expect((await agent('POST', '/find-ai', {}, k)).status).toBe(400)
+        expect((await agent('POST', '/ask', { question: 'x', vault: '/some/other/vault' }, k)).status).toBe(409)
+        // a hidden note and a missing one read the same
+        const find = async (path: string) => {
+            const r = await agent('POST', '/find-ai', { path, query: 'x', text: 'x' }, k)
+            return [r.status, (await r.text()).replace(path, 'P')]
+        }
+        expect(await find('secret.md')).toEqual(await find('nope.md'))
+        expect((await find('secret.md'))[0]).toBe(404)
+    }
+    expect((await agent('POST', '/ask', {}, 'wrong')).status).toBe(401)
+    for (const [m, p] of [['GET', '/ui/windows'], ['POST', '/ui/command'], ['POST', '/render/pdf'], ['POST', '/search/hybrid'], ['GET', '/vault-data'], ['GET', '/ask']] as const)
+        expect([p, (await agent(m, p, m === 'POST' ? {} : undefined, ask)).status]).toEqual([p, 401])
 })
 
 test('blended search through the key leaves out a hidden note, whatever channel the body names', async () => {

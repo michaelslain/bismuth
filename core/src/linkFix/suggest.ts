@@ -218,6 +218,7 @@ export async function suggestLinkFixes(
                 const reply = await run({
                     backend: id,
                     cwd: dir,
+                    vault: o.vault,
                     text: buildLinkFixPrompt(batch),
                     timeoutMs: TURN_TIMEOUT_MS,
                     ...(model ? { model } : {}),

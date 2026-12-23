@@ -6,11 +6,27 @@ import { parseMarkdownTable, unreadTableLines } from './table'
 // Re-export for callers that expect the helper to live here.
 export { EMPTY_FILE, syntheticBaseFile } from './types'
 
+// a GFM table: a header line with a pipe followed by a |---|---| separator
+const TABLE_RE = /^([^\n]*\|[^\n]*)\n\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/m
+
+/** Whether the body (trimmed) is a markdown table. In a YAML list, a table inside a value is that
+ *  value's text: it is indented, or its first line opens the entry or the `|` block value. */
 function looksLikeTable(body: string): boolean {
-    // a GFM table: a header line with a pipe followed by a |---|---| separator
-    return /^[^\n]*\|[^\n]*\n\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/m.test(
-        body,
-    )
+    const header = TABLE_RE.exec(body)?.[1]
+    if (header === undefined) return false
+    const inEntry = /^(?:\s|-\s)/.test(header) || /:\s*\|[-+\d]*\s*$/.test(header)
+    return !(inEntry && isRowList(body))
+}
+
+/** Whether the body is a YAML list of rows, one with a mistake in it included. */
+function isRowList(body: string): boolean {
+    if (!/^(?:#[^\n]*\n\s*)*-(?:\s|$)/.test(body)) return false
+    try {
+        const doc: unknown = parseYaml(body)
+        return Array.isArray(doc) && doc.some(r => r !== null && typeof r === 'object')
+    } catch {
+        return /^(?:#[^\n]*\n\s*)*-\s+[^|\n]*:(?:\s|$)/.test(body)
+    }
 }
 
 /** What a body holds that its rows do not, so a rewrite from the rows would lose it. */

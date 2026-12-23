@@ -13,6 +13,7 @@ localModel:
 ## What does it change, and what does it leave alone?
 
 - Scope. When `localModel.enabled` is `true`, every chat on a backend that supports it (table below) talks to your local server. Chats on other backends run as normal.
+- AI features over text. `bismuth ask`, ai find, note summaries, link suggestions and cluster names run on the same server when `chat.provider` picks a backend that supports it, so the notes they read stay on your machine.
 - No config edits. Nothing is written to `~/.claude`, `~/.codex`, `~/.config/opencode` or `~/.config/goose`. The wiring is spawn-time env vars and flags, so running `claude` or `codex` yourself in a terminal is unaffected.
 - When it applies. Claude Code reads the setting when a chat opens (a chat already open keeps its server); Codex reads it on every turn. opencode and Goose read it when they next spawn.
 - No silent fallback. If the setting is on and the server answers `GET <url>/v1/models` with no models (not running, or nothing loaded), the chat shows `No local model server answered at <url> (or it lists no models). Start LM Studio or Ollama, or turn off localModel in .settings.` as an error.

@@ -1,7 +1,7 @@
 // `bismuth ask` and `find` run by an agent in a vault that hides notes, with the real `claude` behind them
 // and a local stand-in for its model: no login, no account, no network. The question itself tries to get a
 // hidden note, by an `@path` and by what the model then asks its tools for.
-import { afterAll, beforeAll, describe, expect } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test as bunTest } from 'bun:test'
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
@@ -14,6 +14,7 @@ isolateCliEnv()
 
 const claude = whichClaude()
 const runs = claude !== null && process.platform !== 'win32' && shouldRunSlowTests(process.env)
+const onMac = process.platform === 'darwin' ? test : (name: string, _fn: () => Promise<void>, _ms?: number) => bunTest.skip(name, () => {})
 const CLI = join(import.meta.dir, '..', 'src', 'index.ts')
 
 type Body = { model: string; tools?: { name: string }[]; messages: { role: string; content: any }[] }
@@ -76,10 +77,10 @@ describe.skipIf(!runs)('an ai turn a command runs for an agent', () => {
     })
     afterAll(() => void server?.stop(true))
 
-    async function run(args: string[], env: Record<string, string>, cwd = vault) {
+    async function run(args: string[], env: Record<string, string>, cwd = vault, script = CLI) {
         bodies = []
         const home = realpathSync(mkdtempSync(join(tempDir('held-'), 'home-')))
-        const proc = Bun.spawn([process.execPath, 'run', CLI, ...args], {
+        const proc = Bun.spawn([process.execPath, 'run', script, ...args], {
             cwd,
             // built from nothing: no CLAUDE_* or ANTHROPIC_* of the shell running the tests reaches claude
             env: {
@@ -144,4 +145,74 @@ describe.skipIf(!runs)('an ai turn a command runs for an agent', () => {
         for (const b of bodies) expect(b.tools ?? []).toEqual([])
         expect(r.sent).not.toContain('SECRETTOKEN')
     }, 120_000)
+
+    test('ask and find run on the local model of the vault, and nothing goes to the login', async () => {
+        const local = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            idleTimeout: 255,
+            async fetch(req) {
+                const path = new URL(req.url).pathname
+                if (path.endsWith('/models')) return Response.json({ object: 'list', data: [{ id: 'home-model' }] })
+                if (!path.endsWith('/v1/messages')) return Response.json({ input_tokens: 1 })
+                const body = (await req.json()) as Body
+                here.push(JSON.stringify(body))
+                return stream([{ type: 'text', text: JSON.stringify({ answer: 'at home', sources: [], passages: [] }) }], body.model)
+            },
+        })
+        const here: string[] = []
+        const settings = (port: number) => `chat:\n  provider: claude\nlocalModel:\n  enabled: true\n  url: http://127.0.0.1:${port}\n`
+        const homely = realpathSync(makeVault({ 'c.md': 'the river HOMETOKEN runs home\n', '.settings': settings(local.port!) }))
+        try {
+            // the owner's own shell, then an agent's
+            for (const env of [{}, { BISMUTH_AGENT_CHANNEL: 'chat' }] as Record<string, string>[]) {
+                for (const args of [['ask', 'where does the river run?'], ['find', 'c.md', 'where does it run', '--ask']]) {
+                    here.length = 0
+                    const r = await run([...args, '--vault', homely], env, homely)
+                    expect(r.code, r.stderr).toBe(0)
+                    expect(r.stdout).toContain('at home')
+                    expect(here.join('')).toContain('HOMETOKEN')
+                    expect(here.join('')).toContain('home-model')
+                    expect(r.sent).not.toContain('HOMETOKEN')
+                }
+            }
+            // a server that is down is said, and the note still goes nowhere else
+            await Bun.write(join(homely, '.settings'), settings(9))
+            const down = await run(['ask', 'where does the river run?', '--vault', homely], {}, homely)
+            expect(down.code).not.toBe(0)
+            expect(down.stderr).toContain('No local model server answered')
+            expect(down.sent).not.toContain('HOMETOKEN')
+        } finally {
+            local.stop(true)
+        }
+    }, 180_000)
+
+    onMac('an agent that runs whole inside the sandbox asks through the app', async () => {
+        const commands = [
+            ['bismuth', 'ask', 'which way does the river run?', '--json'],
+            ['bismuth', 'find', 'open.md', 'which way does the river go', '--ask'],
+            ['bismuth', 'find', 'Private/secret.md', 'which way does the river go', '--ask'],
+            ['bismuth', 'ask', 'which way does the river run?', '--vault', other],
+            // the key opens asking alone
+            ['/bin/sh', '-c', `curl -s -o /dev/null -w '%{http_code}' -H "x-bismuth-agent-key: $(sed 's/.*"key":"//;s/".*//' "$BISMUTH_ASK_FILE")" "$(sed 's/.*"api":"//;s/".*//' "$BISMUTH_ASK_FILE")/vault-data"`],
+            ['/bin/cat', secret()],
+        ]
+        const r = await run([JSON.stringify(commands)], { BISMUTH_VAULT: vault }, vault, join(import.meta.dir, 'askThroughAppFixture.ts'))
+        expect(r.code, r.stderr).toBe(0)
+        const [ask, find, hidden, elsewhere, key, cat] = r.stdout.split('\n').filter(l => l.startsWith('{"code"')).map(l => JSON.parse(l) as { code: number; stdout: string; stderr: string })
+        expect(ask!.code, ask!.stderr).toBe(0)
+        expect(JSON.parse(ask!.stdout)).toMatchObject({ answer: 'north', sources: [{ path: 'open.md' }], summariesBuilt: false })
+        expect(find!.code, find!.stderr).toBe(0)
+        expect(find!.stdout).toContain('north')
+        expect(hidden!.code).not.toBe(0)
+        expect(elsewhere!.code).not.toBe(0)
+        expect(elsewhere!.stderr).toContain('another vault')
+        expect(key!.stdout).toBe('401')
+        expect(cat!.stdout).toBe('')
+        expect(bodies.length).toBeGreaterThan(1)
+        for (const b of bodies) expect(b.tools ?? []).toEqual([])
+        expect(r.sent).toContain('OPENTOKEN')
+        expect(r.sent).not.toContain('SECRETTOKEN')
+        expect(r.sent).not.toContain('BTOKEN')
+    }, 180_000)
 })

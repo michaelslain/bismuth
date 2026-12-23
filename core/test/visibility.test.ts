@@ -28,6 +28,7 @@ import { runRecordPath } from '../src/runRegistry'
 import { setFolderVisibility } from '../src/settings'
 import { readFolderVisibilityResult } from '../src/folderVisibility'
 import { readNote } from '../src/files'
+import { readDeniedIn } from '../src/readDenied'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
 import { gateCliArgs } from '../src/visibilityCliGate'
 import { makeVault, tempDir } from './helpers'
@@ -1012,6 +1013,38 @@ test('buildDenyPaths: a symlink to a FILE is still enforced, and a broken link i
     const entries = await buildDenyPaths(vault, 'daemon')
     // alias.md carries the same frontmatter bytes, read through the link.
     expect(entries.map(e => e.rel).sort()).toEqual(['alias.md', 'secret.md'])
+})
+
+test('buildDenyPaths: a link takes the level of the file it leads to, by folder rule', async () => {
+    const vault = makeVault({
+        'Private/secret.md': '# Secret\n',
+        'Private/deep/more.md': '# More\n',
+        'Journal/day.md': '# Day\n',
+        'Public/open.md': '# Open\n',
+        '.settings': 'folderVisibility:\n  Private: hidden\n  Journal: chat-only\n',
+    })
+    symlinkSync('../Private/secret.md', join(vault, 'Public', 'file.md'))
+    symlinkSync('file.md', join(vault, 'Public', 'chain.md'))
+    symlinkSync('../Private/deep', join(vault, 'Public', 'folder'))
+    symlinkSync('../Journal/day.md', join(vault, 'Public', 'day.md'))
+    // Inside the hidden folder, pointing out at a visible note: the link is hidden, the note is not.
+    symlinkSync('../Public/open.md', join(vault, 'Private', 'out.md'))
+    for (const channel of ['chat', 'daemon'] as const) {
+        const entries = await buildDenyPaths(vault, channel)
+        for (const p of ['Public/file.md', 'Public/chain.md', 'Public/folder/more.md', 'Private/out.md'])
+            expect([channel, p, isDeniedPath(entries, p)]).toEqual([channel, p, true])
+        expect(isDeniedPath(entries, 'Public/open.md')).toBe(false)
+        expect(isDeniedPath(entries, 'Public/day.md')).toBe(channel === 'daemon')
+    }
+})
+
+test('readDeniedIn: a link made after the rules were read is hidden by the file it opens', async () => {
+    const vault = makeVault({ 'Private/secret.md': 'x', 'Public/open.md': 'x', '.settings': 'folderVisibility:\n  Private: hidden\n' })
+    const entries = await buildDenyPaths(vault, 'chat')
+    symlinkSync('../Private/secret.md', join(vault, 'Public', 'late.md'))
+    symlinkSync('../Private', join(vault, 'Public', 'late'))
+    for (const p of ['Public/late.md', 'Public/late/secret.md']) expect(readDeniedIn(vault, entries, p)).toBe(true)
+    for (const p of ['Public/open.md', 'Public/missing.md']) expect(readDeniedIn(vault, entries, p)).toBe(false)
 })
 
 // --- Undetermined: the walk could not enumerate what is restricted ---

@@ -85,3 +85,40 @@ test('a markdown-table body stamps indices the same way the YAML-list path does'
     const rows = parseRows(body, META)
     expect(rows.map(r => r.index)).toEqual([0, 1])
 })
+
+test('a table inside a YAML row value is that value\'s text, not the rows', () => {
+    const TABLE = '| a | b |\n| - | - |\n| 1 | 2 |'
+    const at = (n: number) => TABLE.replace(/^/gm, ' '.repeat(n))
+    for (const body of [
+        `- title: One\n  notes: |-\n${at(4)}\n- title: Two`,
+        `- notes: |-\n${at(4)}\n  title: One\n- title: Two`,
+        `# books\n- title: One\n  notes: |-\n${at(4)}\n- title: Two`,
+        // the pipe of `notes: |` above a dashed line reads as a table header too
+        `- title: One\n  notes: |-\n    ---\n    x\n- title: Two`,
+    ]) {
+        const rows = parseRows(body, META)
+        expect(rows.map(r => r.note.title)).toEqual(['One', 'Two'])
+        expect(rows[0].note.notes).toBe(body.includes('---') ? '---\nx' : TABLE)
+        expect(parseRows(serializeRows(rows), META).map(r => r.note)).toEqual(rows.map(r => r.note))
+    }
+})
+
+test('a pipe in a value above a bare dash is not a table header', () => {
+    const rows = parseRows('- title: a | b\n-\n  title: Two', META)
+    expect(rows.map(r => r.note.title)).toEqual(['a | b', 'Two'])
+})
+
+test('a table under bullet prose is still the rows', () => {
+    const rows = parseRows('- my books\n\n| title |\n| --- |\n| One |', META)
+    expect(rows.map(r => r.note.title)).toEqual(['One'])
+})
+
+test('a table in a value reads as text after a comment with Windows line endings', () => {
+    const rows = parseRows('# books\r\n- title: One\r\n  notes: |-\r\n    | a | b |\r\n    | - | - |\r\n    | 1 | 2 |', META)
+    expect(rows.map(r => r.note.title)).toEqual(['One'])
+})
+
+test('a table indented under a bullet, or whose first header is a dash, is still the rows', () => {
+    expect(parseRows('- my books\n\n  | title | y |\n  | --- | --- |\n  | One | 1 |', META).map(r => r.note.title)).toEqual(['One'])
+    expect(parseRows('- | name\n--- | ---\n1 | One', META).map(r => r.note.name)).toEqual(['One'])
+})

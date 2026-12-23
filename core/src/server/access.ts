@@ -9,13 +9,14 @@
 //      signature covers one address, so a page that reads its own URL opens nothing else;
 //   3. the agent app key (`X-Bismuth-Agent-Key`, ownerToken.ts's `agentAppKey`), handed to a chat's
 //      sandboxed shell, which cannot read the owner token. It is served only on AGENT_ROUTES, and
-//      the request is the `chat` channel whatever it asks for.
+//      the request is the `chat` channel whatever it asks for. The ask key (`agentAskKey`), sent in
+//      the same header by an agent that runs whole inside the sandbox, is served only on ASK_ROUTES.
 //
 // `OPTIONS` preflight and `GET /gcal/callback` (Google redirects the browser there; it carries its
 // own state) need no credential. A request whose `Origin` is outside the allow-list, or whose `Host`
 // is not a loopback name, is refused 403 with or without a credential.
 import { createHmac } from 'node:crypto'
-import { AGENT_KEY_HEADER, AGENT_ROUTES, agentAppKey, tokenMatches } from '../ownerToken'
+import { AGENT_KEY_HEADER, AGENT_ROUTES, agentAppKey, agentAskKey, ASK_ROUTES, tokenMatches } from '../ownerToken'
 import { error, withCors } from '../routes/context'
 import { SIGNATURE_PARAM, signaturePayload } from '../urlSignature'
 
@@ -43,7 +44,7 @@ export function allowedOrigin(origin: string | null): boolean {
 }
 
 /** Which credential a request carries, or undefined. A signature counts only on a GET of one of
- *  the six header-less requests, for that exact url; the agent app key only on AGENT_ROUTES. */
+ *  the six header-less requests, for that exact url; an agent's key only on the routes it opens. */
 export function credentialOf(
     req: Request,
     url: URL,
@@ -52,11 +53,13 @@ export function credentialOf(
     if (!token) return undefined
     if (tokenMatches(req.headers.get('x-bismuth-token'), token)) return 'token'
     const agentKey = req.headers.get(AGENT_KEY_HEADER)
-    if (agentKey !== null)
-        return AGENT_ROUTES.has(`${req.method} ${url.pathname}`) &&
-            tokenMatches(agentKey, agentAppKey(token))
+    if (agentKey !== null) {
+        const route = `${req.method} ${url.pathname}`
+        return (AGENT_ROUTES.has(route) && tokenMatches(agentKey, agentAppKey(token))) ||
+            (ASK_ROUTES.has(route) && tokenMatches(agentKey, agentAskKey(token)))
             ? 'agent'
             : undefined
+    }
     if (req.method !== 'GET' || !SIGNED_PATHS.has(url.pathname)) return undefined
     const sig = url.searchParams.get(SIGNATURE_PARAM)
     if (!sig) return undefined

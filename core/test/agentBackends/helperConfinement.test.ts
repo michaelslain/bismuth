@@ -337,25 +337,27 @@ describe('servers that run commands for whoever connects', () => {
         }
     })
 
-    onMac('a Bismuth core is out of reach even when an address names it, and the model address is not', async () => {
+    onMac('a Bismuth core answers nothing without a key even when an address names it, and the model address does', async () => {
         const other = realpathSync(tempDir('v2-'))
         using model = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('model') })
         using unnamed = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(BODY) })
         const addresses: Env = { OPENAI_BASE_URL: `http://127.0.0.1:${model.port}/v1` }
         const s = await setup(() => addresses)
         const core = createServer({ vault: s.vault, port: 0 })
-        // Two on one vault and one on another: each is held, whether or not it is on record.
+        // Two on one vault and one on another. Only the one a chat in the vault asks through is open.
         const second = createServer({ vault: s.vault, port: 0 })
         const third = createServer({ vault: other, port: 0 })
         try {
             s.env.MCP_URL = `http://127.0.0.1:${second.port}/`
             const run = await s.generated()
-            for (const c of [core, second, third]) {
+            for (const c of [core, third]) {
                 for (const host of ['127.0.0.1', 'localhost', '[::ffff:127.0.0.1]', '0.0.0.0'])
                     expect((await run(`curl -s -m 5 http://${host}:${c.port}/version`)).code, host).not.toBe(0)
                 // The same core answers a shell whose profile only hides files.
                 expect((await s.hidingOnly(`curl -s -m 5 http://127.0.0.1:${c.port}/version`)).code).toBe(0)
             }
+            for (const path of ['version', 'vault-data', 'ui/windows', 'ask'])
+                expect([path, (await run(`curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:${second.port}/${path}`)).out.trim()]).toEqual([path, '401'])
             expect((await run(`curl -s -m 5 http://127.0.0.1:${model.port}/`)).out).toBe('model')
             expect((await s.hidingOnly(`curl -s -m 5 http://127.0.0.1:${unnamed.port}/`)).out).toBe(BODY)
             expect((await run(`curl -s -m 5 http://127.0.0.1:${unnamed.port}/`)).out).not.toContain(BODY)

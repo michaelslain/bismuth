@@ -124,6 +124,8 @@ export function locatePassages(text: string, passages: string[]): FindAiMatch[] 
 
 export async function findAi(
     req: {
+        /** The vault the text comes from. */
+        vault: string
         query: string
         text: string
         ask?: boolean
@@ -158,6 +160,7 @@ export async function findAi(
         const reply = await run({
             backend: id,
             cwd: dir,
+            vault: req.vault,
             text: req.ask ? buildAskPrompt(query, req.text) : buildFindPrompt(query, req.text),
             timeoutMs: FIND_TIMEOUT_MS,
             ...(req.hold ? { hold: req.hold } : {}),

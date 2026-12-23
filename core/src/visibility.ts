@@ -189,6 +189,8 @@ export interface WalkLimits {
 interface WalkedFile {
     rel: string
     canonicalAbs: string
+    /** The file a symlink leads to, resolved. Only on an entry that is itself a link. */
+    target?: string
     /** A hidden folder that could not be listed, in place of its files. */
     closed?: true
 }
@@ -296,7 +298,11 @@ async function listVisibilityFiles(
                     await walk(abs, rel, real, [...chain, real])
                     continue
                 }
-                // A link to a FILE (or a broken link): one entry, same as a regular file.
+                // A link to a FILE (or a broken link): one entry, which takes its target's level too
+                // (applyLinkTargets).
+                const real = target ? await realpath(abs).catch(() => null) : null
+                out.push({ rel, canonicalAbs: join(canonDir, d.name), ...(real !== null && { target: real }) })
+                continue
             }
             out.push({ rel, canonicalAbs: join(canonDir, d.name) })
         }
@@ -526,6 +532,8 @@ interface ResolvedFile {
     /** The same file with symlinked directories on the way to it resolved; equals `abs` unless the
      *  walk crossed a link. */
     canonicalAbs: string
+    /** Where it leads when it is a symlink (see WalkedFile). */
+    target?: string
     dir: string
     stem: string
     visibility: Visibility
@@ -578,6 +586,22 @@ function applyStemInheritance(files: ResolvedFile[]): void {
             )
                 f.visibility = strictest
         }
+    }
+}
+
+/**
+ * A path that reaches a file through a symlink, the link itself or a folder on the way, is at least as
+ * restricted as the file at its own place: the folder rules are looked up by name, so `Public/link.md`
+ * leading to `Private/secret.md` would otherwise read as visible. Only the file's own place counts. A
+ * link that sits in a hidden folder does not hide the visible file it leads to.
+ */
+function applyLinkTargets(files: ResolvedFile[]): void {
+    const linked = files.filter(f => f.target !== undefined || f.canonicalAbs !== f.abs)
+    if (linked.length === 0) return
+    const real = new Map(files.filter(f => f.target === undefined && f.canonicalAbs === f.abs).map(f => [f.abs, f.visibility]))
+    for (const f of linked) {
+        const v = real.get(f.target ?? f.canonicalAbs)
+        if (v !== undefined && VISIBILITY_RANK[v] > VISIBILITY_RANK[f.visibility]) f.visibility = v
     }
 }
 
@@ -754,7 +778,8 @@ export function noSandboxRefusal(
  * folder; (2) the file's own frontmatter, if any (readOwnVisibility — checked on every file, not
  * just `.md`), overrides the cascade when present; (3) a stem-inheritance pass
  * (applyStemInheritance) then covers export sidecars and same-stem siblings that have neither a
- * restricting folder nor frontmatter of their own. See each helper's doc comment for why.
+ * restricting folder nor frontmatter of their own; (4) a path through a symlink takes the level of the
+ * file it leads to (applyLinkTargets). See each helper's doc comment for why.
  */
 export async function resolveDenyPlan(
     root: string,
@@ -827,7 +852,7 @@ async function walkDenyEntries(
         walked,
         READ_CONCURRENCY,
         async (file): Promise<ResolvedFile> => {
-            const { rel, canonicalAbs, closed } = file
+            const { rel, canonicalAbs, target, closed } = file
             const { dir, base } = splitRelPath(rel)
             // `explicit`: a neighbour's rule never reaches it by its name, nor its own a neighbour.
             if (closed) return { rel, abs: join(canonicalRoot, rel), canonicalAbs, dir, stem: rel, visibility: 'hidden', explicit: true, closed }
@@ -845,6 +870,7 @@ async function walkDenyEntries(
                 rel,
                 abs: join(canonicalRoot, rel),
                 canonicalAbs,
+                ...(target !== undefined && { target }),
                 dir,
                 stem: preDotStem(base),
                 visibility: isVisibilityLiteral(own) ? own : cascade,
@@ -874,6 +900,7 @@ async function walkDenyEntries(
         )
     if (trashHidden)
         for (const f of resolved) if (inTrash(f.rel)) f.visibility = 'hidden'
+    applyLinkTargets(resolved)
     const hiddenRepos = repos.filter(
         r =>
             (trashHidden && inTrash(r.rel)) ||

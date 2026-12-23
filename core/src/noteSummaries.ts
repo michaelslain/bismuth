@@ -186,6 +186,7 @@ export async function buildSummaries(
                 const reply = await run({
                     backend: id,
                     cwd: dir,
+                    vault: o.vault,
                     text: buildSummaryPrompt(sent),
                     timeoutMs: TURN_TIMEOUT_MS,
                     ...(model ? { model } : {}),

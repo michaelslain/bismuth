@@ -37,7 +37,7 @@ describe('findAi', () => {
     test('one turn on the chat provider backend, prompt carries query and text', async () => {
         const turns: HeadlessTurn[] = []
         const r = await findAi(
-            { query: 'tooth appointment', text: NOTE, chatProvider: 'opencode' },
+            { vault: '/v', query: 'tooth appointment', text: NOTE, chatProvider: 'opencode' },
             {
                 installed: () => ['opencode'],
                 runTurn: async t => {
@@ -57,7 +57,7 @@ describe('findAi', () => {
 
     test('NONE answers no matches', async () => {
         const r = await findAi(
-            { query: 'zebra', text: NOTE, chatProvider: 'opencode' },
+            { vault: '/v', query: 'zebra', text: NOTE, chatProvider: 'opencode' },
             { installed: () => ['opencode'], runTurn: async () => 'NONE' },
         )
         expect(r.matches).toEqual([])
@@ -66,7 +66,7 @@ describe('findAi', () => {
     test('a backend that is not installed is a 503 naming it, and no turn runs', async () => {
         let ran = false
         const err = await findAi(
-            { query: 'x', text: NOTE, chatProvider: 'opencode' },
+            { vault: '/v', query: 'x', text: NOTE, chatProvider: 'opencode' },
             { installed: () => [], runTurn: async () => ((ran = true), '') },
         ).catch(e => e)
         expect(err).toBeInstanceOf(AppError)
@@ -75,7 +75,7 @@ describe('findAi', () => {
     })
 
     test('an empty query is a 400', async () => {
-        const err = await findAi({ query: '  ', text: NOTE }, { installed: () => ['opencode'] }).catch(e => e)
+        const err = await findAi({ vault: '/v', query: '  ', text: NOTE }, { installed: () => ['opencode'] }).catch(e => e)
         expect((err as AppError).statusCode).toBe(400)
     })
 
@@ -85,12 +85,12 @@ describe('findAi', () => {
         expect(findAiNoun('notes.txt')).toBe('file')
         const long = 'x'.repeat(MAX_FIND_TEXT + 1)
         const tooLong = async (noun?: 'note' | 'file') =>
-            ((await findAi({ query: 'q', text: long, noun }, { installed: () => ['opencode'] }).catch(e => e)) as AppError)
+            ((await findAi({ vault: '/v', query: 'q', text: long, noun }, { installed: () => ['opencode'] }).catch(e => e)) as AppError)
                 .message
         expect(await tooLong()).toBe('this note is too long to ask ai about')
         expect(await tooLong('file')).toBe('this file is too long to ask ai about')
         const empty = await findAi(
-            { query: 'q', text: '  ', ask: true, chatProvider: 'opencode', noun: 'file' },
+            { vault: '/v', query: 'q', text: '  ', ask: true, chatProvider: 'opencode', noun: 'file' },
             { installed: () => ['opencode'] },
         )
         expect(empty.answer).toBe('This file is empty.')
@@ -109,7 +109,7 @@ describe('ask', () => {
     test('one turn answers and locates the passages the answer rests on', async () => {
         const turns: HeadlessTurn[] = []
         const r = await findAi(
-            { query: 'when do i buy bananas?', text: NOTE, ask: true, chatProvider: 'opencode' },
+            { vault: '/v', query: 'when do i buy bananas?', text: NOTE, ask: true, chatProvider: 'opencode' },
             {
                 installed: () => ['opencode'],
                 runTurn: async t => {
@@ -126,7 +126,7 @@ describe('ask', () => {
 
     test('a search carries no answer', async () => {
         const r = await findAi(
-            { query: 'zebra', text: NOTE, chatProvider: 'opencode' },
+            { vault: '/v', query: 'zebra', text: NOTE, chatProvider: 'opencode' },
             { installed: () => ['opencode'], runTurn: async () => 'NONE' },
         )
         expect(r.answer).toBeUndefined()

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { realpathSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +18,7 @@ import {
     localUnreachableMessage,
     readLocalModel,
     resolveLocalSpawn,
+    setTurnVault,
 } from '../../src/agentBackends/localModelProbe'
 import { tempDir } from '../tempDirs'
 
@@ -280,6 +282,21 @@ describe('probe', () => {
         expect(fromSetting.kind === 'ready' && fromSetting.local.model).toBe(
             'custom',
         )
+    })
+
+    test('a turn in a folder of its own runs on the local model of the vault its text is from', async () => {
+        const on = await vault(`localModel:\n  enabled: true\n  url: ${url}\n`)
+        const at = tempDir('bismuth-turn-')
+        expect((await resolveLocalSpawn('claude', at)).kind).toBe('off')
+        setTurnVault(at, on)
+        for (const cwd of [at, realpathSync(at)]) {
+            const r = await resolveLocalSpawn('claude', cwd)
+            expect(r.kind === 'ready' && r.local.model).toBe('gemma')
+        }
+        const down = await vault('localModel:\n  enabled: true\n  url: http://127.0.0.1:9\n')
+        const at2 = tempDir('bismuth-turn-')
+        setTurnVault(at2, down)
+        expect((await resolveLocalSpawn('claude', at2)).kind).toBe('unreachable')
     })
 
     test('resolveLocalSpawn is off for unsupported backends and disabled settings', async () => {

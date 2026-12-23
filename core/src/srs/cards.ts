@@ -246,6 +246,11 @@ function rewriteCardSchedule(
         const i = pc.startLine
         const clean = stripScheduling(lines[i])
         lines[i] = `${clean} ${srComment}`
+    } else if (pc.scheduleLine >= 0 && pc.scheduleLine < pc.endLine) {
+        // written inside the answer's code fence by an earlier review: it moves below the card
+        lines.splice(pc.endLine + 1, 0, srComment)
+        const rest = stripScheduling(lines[pc.scheduleLine]).replace(/^ /, '')
+        lines.splice(pc.scheduleLine, 1, ...(rest.trim() ? [rest] : []))
     } else if (pc.scheduleLine >= 0) {
         const rest = stripScheduling(lines[pc.scheduleLine]).trim()
         lines[pc.scheduleLine] = rest ? `${srComment} ${rest}` : srComment

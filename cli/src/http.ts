@@ -2,6 +2,7 @@
 // (api.ts, app.ts, gcal.ts, relay.ts, chat.ts, update.ts). Everything else in the CLI works
 // headlessly; these hit live routes and therefore need one small fetch wrapper. Kept
 // dependency-light so any server-talking group can import a stable contract.
+import { readFileSync } from 'node:fs'
 import { fail, flag, optionalVault } from './args'
 import { resolveRunRegistryBase, runRegistryBlocked, tokenForPort } from '../../core/src/runRegistry'
 import { AGENT_KEY_HEADER, agentRoute } from '../../core/src/ownerToken'
@@ -89,7 +90,7 @@ function ownerTokenFor(base: string): string | undefined {
 
 /** What a chat's sandboxed shell is told when it asks the app for more than the agent app key opens. */
 const AGENT_REFUSED_MESSAGE =
-    'this sandboxed shell can only drive the app\'s windows (`bismuth app …`), render PDFs and run `bismuth search`; call the bismuth_cli MCP tool with the same arguments'
+    'this sandboxed shell can only drive the app\'s windows (`bismuth app …`), render PDFs and run `bismuth search`, `ask` and `find`; call the bismuth_cli MCP tool with the same arguments'
 
 /** The credential header for a request to `base`: the owner token when the run registry has one,
  *  else the agent app key a chat's sandboxed shell was handed (`BISMUTH_AGENT_KEY`, chat/spawn.ts),
@@ -234,6 +235,43 @@ export async function tryCall(
         )
         if (res.status === 401)
             return { error: 401, message: agent ? AGENT_REFUSED_MESSAGE : REFUSED_MESSAGE }
+        if (!res.ok) return { error: res.status, message: errorMessageOf(await res.text().catch(() => '')) }
+        return { value: await res.json() }
+    } catch (e) {
+        return (e as { name?: string })?.name === 'TimeoutError' ? { timeout: true } : { unreachable: true }
+    }
+}
+
+/** The app an agent's sandboxed process may ask, with the key for it: the file an agent that runs whole
+ *  inside the sandbox is handed (`BISMUTH_ASK_FILE`, core's agentReach.ts), else a chat shell's own key. */
+function askAccess(): { base: string; key: string; proxied: boolean } | undefined {
+    const file = process.env.BISMUTH_ASK_FILE
+    if (file) {
+        try {
+            const { api, key } = JSON.parse(readFileSync(file, 'utf8')) as { api?: unknown; key?: unknown }
+            if (typeof api === 'string' && typeof key === 'string' && isLoopback(api)) return { base: api, key, proxied: false }
+        } catch {
+            // no app was there to write it
+        }
+    }
+    const base = process.env.BISMUTH_API?.replace(/\/+$/, '')
+    const key = process.env.BISMUTH_AGENT_KEY
+    return base && key && isLoopback(base) ? { base, key, proxied: true } : undefined
+}
+
+/** Run an ai turn in the app for a sandboxed process that cannot start one, or undefined when it was handed
+ *  no way to ask. The answers are {@link tryCall}'s. */
+export async function askApp(path: '/ask' | '/find-ai', body: unknown, timeoutMs: number): Promise<TryCallResult | undefined> {
+    const at = askAccess()
+    if (!at) return undefined
+    const init = {
+        method: 'POST',
+        headers: { [AGENT_KEY_HEADER]: at.key, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        timeoutMs,
+    }
+    try {
+        const res = await send(`${at.base}${path}`, init, at.proxied)
         if (!res.ok) return { error: res.status, message: errorMessageOf(await res.text().catch(() => '')) }
         return { value: await res.json() }
     } catch (e) {

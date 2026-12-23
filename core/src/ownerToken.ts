@@ -30,14 +30,19 @@ export function tokenMatches(presented: string | null, token: string): boolean {
     return timingSafeEqual(digest(presented), digest(token))
 }
 
+/** The routes that run one ai turn over what a chat may read, as `<METHOD> <path>`: what the
+ *  {@link agentAskKey} opens. */
+export const ASK_ROUTES: ReadonlySet<string> = new Set(['POST /ask', 'POST /find-ai'])
+
 /** The only routes the {@link agentAppKey} opens, as `<METHOD> <path>`: the app's windows, PDF
- *  rendering and `bismuth search`'s blended search, which applies the chat channel's deny list
- *  (server/access.ts). */
+ *  rendering, `bismuth search`'s blended search, which applies the chat channel's deny list, and the
+ *  {@link ASK_ROUTES} (server/access.ts). */
 export const AGENT_ROUTES: ReadonlySet<string> = new Set([
     'GET /ui/windows',
     'POST /ui/command',
     'POST /render/pdf',
     'POST /search/hybrid',
+    ...ASK_ROUTES,
 ])
 
 /** True when the agent app key opens `method` `path` (a query string is ignored). */
@@ -54,6 +59,13 @@ export const AGENT_KEY_HEADER = 'x-bismuth-agent-key'
  *  lists for it, always as the `chat` channel. It never opens anything the owner token alone does. */
 export function agentAppKey(token: string): string {
     return token ? createHmac('sha256', token).update('agent-app').digest('hex') : ''
+}
+
+/** The key an agent that runs whole inside Bismuth's sandbox is handed (opencode, Goose), so its `bismuth
+ *  ask` and `find` reach an ai turn it cannot start itself. It opens {@link ASK_ROUTES} and nothing else,
+ *  always as the `chat` channel. */
+export function agentAskKey(token: string): string {
+    return token ? createHmac('sha256', token).update('agent-ask').digest('hex') : ''
 }
 
 /** Reads the owner token the process was started with and removes it, and the frontend's copy

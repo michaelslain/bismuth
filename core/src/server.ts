@@ -715,6 +715,8 @@ export function createServer(cfg: CoreConfig) {
             // idle timeout. The speech engine has its own limits. Only the owner's call is let wait.
             if (url.pathname === '/voice/hear' && req.method === 'POST' && requestChannel(req) === 'owner')
                 server.timeout(req, 0)
+            // An ai turn over many notes may say nothing for longer too, and ends at its own limit.
+            if (url.pathname === '/ask' && req.method === 'POST') server.timeout(req, 0)
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade

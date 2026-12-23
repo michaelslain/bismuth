@@ -210,6 +210,7 @@ export async function nameClustersWithAi(
                     const reply = await run({
                         backend,
                         cwd: dir,
+                        vault: o.vault,
                         text: buildClusterNamesPrompt(turn),
                         ...(o.model ? { model: o.model } : {}),
                     })

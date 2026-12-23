@@ -2,6 +2,7 @@
 // The I/O half of the local-model setting: read it from a vault's `.settings`, ask the server which
 // models it has, and resolve one backend's spawn. The pure mapping is ./localModel.ts.
 import { readSettings } from '../settings'
+import { realOr } from '../visibility'
 import { can, type BackendId } from './catalog'
 import type { LocalServerKind } from './contextWindow'
 import { loadOllamaModel, probeLocalServer } from './contextWindowProbe'
@@ -37,6 +38,17 @@ export async function listLocalModels(
     return (probe?.models ?? []).filter(m => !m.embedding).map(m => m.id)
 }
 
+const turnVaults = new Map<string, string>()
+
+/** Say whose `localModel` a turn in the folder `cwd`, made for that one turn, runs on: the folder has no
+ *  settings of its own, and the text it is sent comes from `vault`. */
+export function setTurnVault(cwd: string, vault: string): void {
+    // Both names of the folder: once it is deleted it no longer resolves.
+    for (const at of [cwd, realOr(cwd)]) turnVaults.set(at, vault)
+}
+
+const turnVault = (cwd: string): string => turnVaults.get(cwd) ?? turnVaults.get(realOr(cwd)) ?? cwd
+
 export type ResolvedLocal = LocalSpawn & {
     lm: LocalModel
     models: string[]
@@ -51,7 +63,7 @@ export type LocalResolution =
     | { kind: 'unreachable'; url: string }
 
 /**
- * Resolve one backend's local-model spawn for a vault. `off` when the setting is disabled or the
+ * Resolve one backend's local-model spawn for a vault, or for a turn's own folder ({@link setTurnVault}). `off` when the setting is disabled or the
  * backend has no local mechanism; `unreachable` when it is on but the server lists no models (down,
  * or nothing loaded) — a driver must surface that, never silently fall back to the CLI's cloud
  * account. The model is the user's header pick (when the server lists it), else the
@@ -63,7 +75,7 @@ export async function resolveLocalSpawn(
     requestedModel?: string,
 ): Promise<LocalResolution> {
     if (!can(id, 'localModel')) return { kind: 'off' }
-    const lm = await readLocalModel(vault)
+    const lm = await readLocalModel(turnVault(vault))
     if (!lm) return { kind: 'off' }
     const probe = await probeLocalServer(lm.url, lm.apiKey)
     const listed = (probe?.models ?? []).filter(m => !m.embedding)

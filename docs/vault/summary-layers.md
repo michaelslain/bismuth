@@ -78,7 +78,7 @@ A vault that never ran `bismuth summary build` is left alone, so nothing is spen
 
 ## Ask a question across notes
 
-`bismuth ask "<question>"` gathers documents from the top layer down and answers from them in one turn on the backend `chat.provider` picks.
+`bismuth ask "<question>"` gathers documents from the top layer down and answers from them in one turn on the backend `chat.provider` picks, or on the vault's [local model](../chat/local-models.md) when `localModel` is on and that backend supports it.
 
 1. The digests covering every time the question names ("last week", "in October"), and the memory notes that match it.
 2. The vault notes vault search finds for the question (`--limit`, default `10`), and the notes the digests and memory notes link to.
