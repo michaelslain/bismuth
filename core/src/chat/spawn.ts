@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import {
     query,
     type CanUseTool,
@@ -74,7 +76,13 @@ export function buildChatSandboxOption(
         enabled: true,
         failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
         allowUnsandboxedCommands: false,
-        filesystem: { denyRead: buildSandboxDenyPaths(denyEntries, cwd) },
+        filesystem: {
+            denyRead: buildSandboxDenyPaths(denyEntries, cwd),
+            // Writes default to cwd + temp; ~/Downloads is where the app's own export lands, and an
+            // unrestricted vault's chat (no sandbox) can write there. Never wider: a write to
+            // ~/Library or a shell rc file would run code outside the sandbox.
+            allowWrite: [join(homedir(), 'Downloads')],
+        },
         // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
         ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),
     }

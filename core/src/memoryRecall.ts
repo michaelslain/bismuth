@@ -1041,7 +1041,7 @@ export function invalidateRecallDenyPlans(vault: string): void {
     denyPlans.delete(`${vault}|daemon`)
 }
 
-/** Past chats for a query, only where the vault shows them: as `bismuth history`, a transcript may
+/** Past chats for a query, only where the vault shows them: a transcript may
  *  quote any restricted note, so a vault that restricts a note or folder (per-chat levels alone do
  *  not count) recalls no chats. A folderVisibility rule on an empty folder yields no deny entries,
  *  so chats still inject there (nothing in it to quote). */

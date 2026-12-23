@@ -1,5 +1,6 @@
 import { test, expect, describe, afterEach, mock } from 'bun:test'
 import { readFile, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
     sendMessage,
@@ -36,6 +37,7 @@ import {
 } from '../src/chat'
 import { whichClaude } from '../src/claudeWhich'
 import {
+    buildSandboxDenyPaths,
     sandboxFailIfUnavailable,
     visibilityRefusalMessage,
 } from '../src/visibility'
@@ -614,6 +616,19 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
             (o?.filesystem as { denyRead?: string[] } | undefined)?.denyRead ??
             []
         expect(denyRead).toContain(ownerTokenDenyPath())
+    })
+    // Claude Code's sandbox limits writes to cwd + temp by default, so without this a restricted
+    // vault's chat could not save or move a file in ~/Downloads (the app's own export target), while
+    // an unrestricted vault's chat, with no sandbox, can. Only that folder: a write to ~/Library or a
+    // shell rc file would run code outside the sandbox that could read hidden notes.
+    test('allowWrite adds ~/Downloads and nothing wider, beside an unchanged denyRead', () => {
+        const entries = [{ rel: 'secret.md', abs: '/vault/secret.md' }]
+        const o = buildChatSandboxOption(entries, '/vault')
+        const fs = o?.filesystem as
+            | { denyRead?: string[]; allowWrite?: string[] }
+            | undefined
+        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads')])
+        expect(fs?.denyRead).toEqual(buildSandboxDenyPaths(entries, '/vault'))
     })
 })
 

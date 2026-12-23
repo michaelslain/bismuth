@@ -163,6 +163,37 @@ test('`bismuth calendar …` create → category → add → list/range/search �
 // Dates use 2026 Mondays (2026-01-05/12/19/26 — 2026-01-01 is a Thursday, confirmed by the
 // existing `--rrule` workflow test above) so a `FREQ=WEEKLY;BYDAY=MO` series lands on known days.
 
+test('`calendar bases` marks a `mode: tasks` calendar with its taskFile and a hint, and leaves an events calendar as it is', async () => {
+    const vault = makeVault({
+        'Calendar.md': '---\ntype: base\nview: calendar\ntitle: Calendar\n---\n',
+        'tasks/Task Calendar.md':
+            '---\ntype: base\nsource: tasks where file.inFolder("tasks")\ntaskFile: "[[General Tasks]]"\nview: calendar\nmode: tasks\n---\n',
+    })
+    const result = await runCli(vault, 'calendar', 'bases')
+    expect(result.code).toBe(0)
+    const list = result.json as Record<string, unknown>[]
+    const events = list.find(b => b.path === 'Calendar.md')!
+    const tasks = list.find(b => b.path === 'tasks/Task Calendar.md')!
+    expect(events).toEqual({ path: 'Calendar.md', title: 'Calendar', events: 0, categories: [] })
+    expect(tasks.mode).toBe('tasks')
+    expect(tasks.taskFile).toBe('[[General Tasks]]')
+    expect(tasks.hint).toContain('[scheduled YYYY-MM-DD]')
+    expect(tasks.hint).toContain('calendar add` does not apply')
+})
+
+test('`calendar bases` tells a tasks calendar with rows of its own apart: a new task is a row, and the hinted command adds one', async () => {
+    const vault = makeVault({
+        'Chores.base.jsonl': '{"type":"base","view":"calendar","mode":"tasks"}\n',
+    })
+    const [base] = (await runCli(vault, 'calendar', 'bases')).json as Record<string, unknown>[]
+    expect(base!.hint).toContain('bismuth row add')
+    expect(base!.hint).not.toContain('taskFile')
+    const row = '{"description":"sweep","status":"todo","scheduled":"2026-01-05"}'
+    expect((await runCli(vault, 'row', 'add', 'Chores.base.jsonl', '--json', row)).code).toBe(0)
+    const [after] = (await runCli(vault, 'calendar', 'bases')).json as Record<string, unknown>[]
+    expect(after!.events).toBe(1)
+})
+
 test('`calendar bases` lists only calendar-view bases (type:base + view:calendar), skipping other bases and notes', async () => {
     const vault = makeVault({
         'Board.md': '---\ntype: base\nview: table\n---\n',

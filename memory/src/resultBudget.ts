@@ -10,6 +10,13 @@ import { buildRecallIndex, rankNotes } from './rank'
 /** Characters of full results an agent-facing search returns before the rest become pointers. */
 export const RESULT_BUDGET_CHARS = 9000
 
+/** Characters of pointers (name + type + description + path) listed after the whole notes. A
+ *  broad any-word match once pointed at 457 notes, 133k characters, past any tool result. */
+export const POINTER_BUDGET_CHARS = 6000
+
+/** Most pointers listed after the whole notes, whatever their size. */
+export const MAX_POINTERS = 40
+
 export interface NotePointer {
     name: string
     type: string
@@ -34,15 +41,22 @@ export function orderMatches(notes: MemoryNote[], keywords: string[]): MemoryNot
     return [...first, ...byUpdated.filter(n => !seen.has(n.name))]
 }
 
-/** Split ordered notes into the ones returned whole and pointers to the rest. The first note is
- *  always returned whole, its content cut at the budget when it alone exceeds it. */
+/** Split ordered notes into the ones returned whole, pointers to the next ones, and a count of
+ *  the rest. The first note is always returned whole, its content cut at the budget when it alone
+ *  exceeds it. Pointers stop at `POINTER_BUDGET_CHARS` (counting the path `pathOf` gives, as the
+ *  caller returns it) or `MAX_POINTERS`, whichever comes first; `omitted` counts what is left. */
 export function budgetNotes(
     ordered: MemoryNote[],
     budget = RESULT_BUDGET_CHARS,
-): { notes: MemoryNote[]; more: NotePointer[] } {
+    opts: { pathOf?: (name: string) => string; pointerBudget?: number; maxPointers?: number } = {},
+): { notes: MemoryNote[]; more: NotePointer[]; omitted: number } {
+    const pointerBudget = opts.pointerBudget ?? POINTER_BUDGET_CHARS
+    const maxPointers = opts.maxPointers ?? MAX_POINTERS
     const notes: MemoryNote[] = []
     const more: NotePointer[] = []
     let used = 0
+    let pointerChars = 0
+    let omitted = 0
     for (const n of ordered) {
         const size = noteSize(n)
         if (!notes.length) {
@@ -55,13 +69,22 @@ export function budgetNotes(
         } else if (!more.length && used + size <= budget) {
             notes.push(n)
             used += size
+        } else if (omitted) {
+            omitted++
         } else {
-            more.push({
+            const p: NotePointer = {
                 name: n.name,
                 type: n.frontmatter.type,
                 description: noteDescription(n).slice(0, 160),
-            })
+            }
+            const size =
+                p.name.length + p.type.length + p.description.length + (opts.pathOf?.(p.name).length ?? 0)
+            if (more.length >= maxPointers || pointerChars + size > pointerBudget) omitted++
+            else {
+                more.push(p)
+                pointerChars += size
+            }
         }
     }
-    return { notes, more }
+    return { notes, more, omitted }
 }

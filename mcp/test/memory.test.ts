@@ -372,3 +372,32 @@ describe('recall with a sentence for a query', () => {
         expect(got.count).toBe(0)
     })
 })
+
+describe('recall on a broad match', () => {
+    test('460 notes sharing one word: count stays, the rest is omitted with a hint, and it fits a tool result', async () => {
+        const memDir = join(tempDir('mem-broad-'), 'memory')
+        mkdirSync(memDir, { recursive: true })
+        for (let i = 0; i < 460; i++) {
+            writeFileSync(
+                join(memDir, `routine-${i}.md`),
+                `---\ntype: fact\ntags: []\ncreated: 2026-12-01\nupdated: 2026-12-01\ndescription: ${'about michael and his day '.repeat(5)}\n---\n${'michael did a thing today. '.repeat(15)}\n`,
+            )
+        }
+        const got = await recall({ query: 'michael zzqxunfound' }, memDir)
+        expect(got.matched).toBe('any word')
+        expect(got.count).toBe(460)
+        expect(got.omitted).toBeGreaterThan(0)
+        expect(got.notes.length + got.more.length + got.omitted).toBe(460)
+        expect(got.hint).toContain('narrow')
+        expect(JSON.stringify(got, null, 2).length).toBeLessThan(20000)
+    })
+
+    test('a narrow match omits nothing and carries no hint', async () => {
+        const memDir = join(tempDir('mem-narrow-'), 'memory')
+        mkdirSync(memDir, { recursive: true })
+        await remember({ name: 'garden', content: 'Tomatoes need water daily.' }, memDir)
+        const got = await recall({ query: 'tomatoes' }, memDir)
+        expect(got.omitted).toBe(0)
+        expect(got.hint).toBeUndefined()
+    })
+})

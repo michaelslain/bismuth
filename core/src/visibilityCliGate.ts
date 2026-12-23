@@ -293,6 +293,9 @@ const FILTERED_COMMANDS = new Set([
     // `links list|accept|ignore|restore` drop restricted notes through `agentDenyEntries`; `links base`
     // fails without naming a base hidden from the caller; `links suggest` sends nothing hidden to the ai.
     'links',
+    // `history` leaves out every past chat whose log names or quotes a hidden note
+    // (core/src/hiddenInChats.ts), and refuses when it cannot check.
+    'history',
 ])
 
 /**
@@ -343,7 +346,7 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
  * the vault restricts anything, because nothing filters their output per file: `api` (a passthrough
  * to ANY server route, including the exact `GET /file?path=…` ambient-oracle read this feature
  * exists to close — it must never be in another tier), `serve` (a second core), `export`
- * (follows embeds and base sources through readers that were never audited), `chat` and `history`
+ * (follows embeds and base sources through readers that were never audited), `chat`
  * (transcripts have no single path), `settings status-bar` (runs shell
  * output), `update`, and whatever the CLI grows next.
  *
@@ -379,7 +382,7 @@ export function commandTier(args: string[]): CommandTier {
 
 /** Named in the refuse-tier message so an agent knows which commands that tier means. */
 const REFUSED_COMMAND_NAMES =
-    '`api`, `serve`, `export`, `chat`, `history`, `settings status-bar`, `settings set`, `folder-visibility` and `update`'
+    '`api`, `serve`, `export`, `chat`, `settings status-bar`, `settings set`, `folder-visibility` and `update`'
 
 export interface GateDecision {
     /** True when the CLI may run. */
@@ -503,15 +506,7 @@ export function decideCliGate(
         return { allowed: true }
 
     if (tier === 'refuse-when-restricted') {
-        // `history` drops chats hidden from the session's channel itself (cli/src/commands/history.ts),
-        // so hidden chats alone do not refuse it. A hidden NOTE still does: any transcript may quote one.
         const notes = restricted.filter(isNoteEntry).length
-        if (
-            (args[0] ?? '').toLowerCase() === 'history' &&
-            notes === 0 &&
-            !opts.folderRulesRestrict
-        )
-            return { allowed: true }
         const chats = restricted.filter(e => e.kind === 'chat').length
         return {
             allowed: false,
@@ -522,6 +517,10 @@ export function decideCliGate(
                 `ask the user to unhide the notes, or read a specific visible file by path.`,
         }
     }
+
+    // What follows `history` is words to look for or a session id, never a path: a hidden `journal.md`
+    // must not refuse `history journal`.
+    if ((args[0] ?? '').toLowerCase() === 'history') return { allowed: true }
 
     // 'path-scoped' and 'filtered' share the argv path scan below; the filtered commands then
     // filter their own listings (see FILTERED_COMMANDS), so the gate only has to refuse a named path.
@@ -717,6 +716,14 @@ function candidateRoots(
             if (existsSync(r.vault)) all.push(r.vault)
         }
     return [...new Set(all.filter((v): v is string => !!v))]
+}
+
+/** Every vault an agent's command could be answering for: the roots the gate checks, and the vault the
+ *  working directory sits in. A command that reads what other sessions wrote filters by all of them, so that
+ *  naming another folder does not drop the session's own rules. */
+export function agentVaults(args: string[], env: Record<string, string | undefined> = process.env): string[] {
+    const here = findVaultRoot(process.cwd())
+    return [...new Set([...candidateRoots(args, env), ...(here ? [here] : [])].map(realOrResolved))]
 }
 
 function realOrResolved(p: string): string {

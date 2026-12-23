@@ -94,7 +94,7 @@ The tools print JSON. This is `bismuth memory recall "type:person tag:climbing" 
 }
 ```
 
-A `recall` result fits one tool result: `notes` holds the best matches whole, up to about 9,000 characters, and `more` lists every other match as `{name, type, description, path}`. Read a pointer's `path` for the full note. `count` is the number of matches, shown and pointed to. Matches are ordered by how well they fit the query's words, or by most recently updated for a query of filters only.
+A `recall` result fits one tool result: `notes` holds the best matches whole, up to about 9,000 characters, and `more` lists the next matches as `{name, type, description, path}`, up to about 6,000 characters or 40 pointers. Read a pointer's `path` for the full note. `count` is the number of matches; `omitted` is how many of them are neither whole nor pointed to. When `omitted` is above zero, a `hint` says to narrow the query: fewer words, a `tag:` or `type:` filter, or the note's exact name. Matches are ordered by how well they fit the query's words, or by most recently updated for a query of filters only.
 
 ## Query syntax
 
@@ -181,7 +181,7 @@ The memory folder is its own git repository, separate from the vault's. While th
 | `digests.ts` | Digest note names (`day-…`, `week-…`, `month-…`), `isDigestNote` and `isNowNote`, `digestsCovering` for time routing and `rollupPlan` for the `rollup` health item |
 | `health.ts` | `brainHealth` computes the health report items and `formatBrainHealth` renders them as a numbered list capped at 3,000 characters under a header carrying the item total; the daemon fills `{{brainReport}}` in a cron prompt with it (`daemon/src/daemon/brainReport.ts`) |
 | `transcript.ts` | Turn a finished conversation into an `auto-*` note; `relay/lib/memory.ts` and `core/src/chat/memoryCapture.ts` call it only when `daemon.saveSessions` is `true` |
-| `resultBudget.ts` | Order `recall` matches and split them into whole notes and pointers at the result budget |
+| `resultBudget.ts` | Order `recall` matches and split them into whole notes, pointers and an omitted count at the result and pointer budgets |
 | `sessionHistory.ts` | Parse a Claude Code session log for `bismuth history`, and apply the same budget to its sessions |
 | `search.ts` | `searchMemory`, a ranked search that returns whole notes (up to 10) above the prompt-mode score floor |
 

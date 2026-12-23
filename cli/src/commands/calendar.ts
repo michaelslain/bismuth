@@ -110,10 +110,18 @@ function eventFieldsFromArgs(args: string[]): Record<string, unknown> {
     return fields
 }
 
+/** What `calendar bases` says about a `mode: tasks` calendar, which draws checkbox tasks, not events. */
+export const TASK_CALENDAR_HINT =
+    'this calendar draws the vault\'s checkbox tasks, not events; a task appears on it once it has a `[scheduled YYYY-MM-DD]` or `[due YYYY-MM-DD]` date; add one by appending `- [ ] <text> [scheduled YYYY-MM-DD]` to the taskFile note; `bismuth calendar add` does not apply'
+
+/** The same for a tasks calendar that stores its tasks as its own rows, which no checkbox reaches. */
+export const TASK_ROWS_HINT =
+    'this calendar draws its own rows as tasks, not events; add one with `bismuth row add <this base> --json \'{"description":"<text>","status":"todo","scheduled":"YYYY-MM-DD"}\'`; `bismuth calendar add` does not apply'
+
 export const commands: CommandMap = {
     'calendar bases': {
         summary:
-            'Discover calendar base files in the vault (path, title, event/category counts)',
+            'Discover calendar base files in the vault (path, title, event/category counts; a tasks calendar adds mode, taskFile and a hint)',
         usage: '',
         run: async args => {
             const vault = requireVault(args)
@@ -122,6 +130,9 @@ export const commands: CommandMap = {
                 title: string
                 events: number
                 categories: string[]
+                mode?: 'tasks'
+                taskFile?: string
+                hint?: string
                 error?: 'unparseable'
             }[] = []
             // Agents: a restricted base is dropped at the enumeration, before it is read, so
@@ -146,6 +157,17 @@ export const commands: CommandMap = {
                         ? data.title
                         : baseNameOf(path)
                 const categories = categoriesOf(data).map(c => c.name)
+                // A tasks calendar has no events of its own: say so, or it reads as an empty one.
+                const tasks =
+                    data.mode === 'tasks'
+                        ? {
+                              mode: 'tasks' as const,
+                              ...(typeof data.taskFile === 'string' && data.taskFile
+                                  ? { taskFile: data.taskFile }
+                                  : {}),
+                              hint: data.source === undefined ? TASK_ROWS_HINT : TASK_CALENDAR_HINT,
+                          }
+                        : {}
                 // A calendar with a broken line is still a calendar: list it, flagged, and
                 // carry on with the rest.
                 let events: CalendarEvent[]
@@ -157,11 +179,12 @@ export const commands: CommandMap = {
                         title,
                         events: 0,
                         categories,
+                        ...tasks,
                         error: 'unparseable',
                     })
                     continue
                 }
-                result.push({ path, title, events: events.length, categories })
+                result.push({ path, title, events: events.length, categories, ...tasks })
             }
             out(result, args)
         },

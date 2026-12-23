@@ -153,7 +153,7 @@ Possibly related, unverified. Open one only if it helps; ignore the rest.
 
 A hook is the item's title, else the first sentence of its best match, cut at a word to at most 160 characters and ended with `…` when cut. An item is sent once per session until its content changes, like a memory note. Tool-batch recall never injects sources.
 
-Visibility applies to every source. A hidden file is never injected, and a chat-only file is never injected into a daemon session. Past chats follow `chatVisibility`, the session asking is never in its own results, and a vault that restricts any note injects no past chats at all, the rule `bismuth history` keeps for agents.
+Visibility applies to every source. A hidden file is never injected, and a chat-only file is never injected into a daemon session. Past chats follow `chatVisibility`, the session asking is never in its own results, and a vault that restricts any note injects no past chats at all. An agent there can still search them with [`bismuth history`](../vault/visibility.md#which-past-chats-can-an-agent-search).
 
 ## Time words in a prompt
 

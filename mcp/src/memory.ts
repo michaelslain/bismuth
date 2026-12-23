@@ -149,6 +149,10 @@ export async function remember(
     return { ok: true, name: folder ? `${folder}/${args.name}` : args.name }
 }
 
+/** What a recall says when matches were left out of both the whole notes and the pointers. */
+export const RECALL_NARROW_HINT =
+    'more notes matched than fit one result; narrow the query: fewer words, a `tag:` or `type:` filter, or the note\'s exact name; to go through every note, list the folder the `path`s are in'
+
 /** What an empty recall says: memory holds distilled facts, so a note in the vault is found by search. */
 export const RECALL_EMPTY_HINT =
     'recall searches the memory graph only; to find notes in the vault, run `bismuth search "<words>"` (keyword and meaning ranking)'
@@ -163,7 +167,10 @@ export async function recall(
     count: number
     /** Present when no note held every word and these hold at least one of them. */
     matched?: 'any word'
-    /** Present when nothing matched: recall reads memory only, not the vault's notes. */
+    /** Matches neither returned whole nor listed in `more`. */
+    omitted: number
+    /** Present when nothing matched (recall reads memory only, not the vault's notes), or when
+     *  matches were omitted (narrow the query). */
     hint?: string
     notes: MemoryNote[]
     more: { name: string; type: string; description: string; path: string }[]
@@ -171,17 +178,23 @@ export async function recall(
     const { notes: results, anyWord } = await queryAnyWordFallback(args.query, dir, args.folder || undefined, n => visible(n.name))
     // Best matches whole, the rest as pointers, so a broad query fits one tool result.
     const ordered = orderMatches(results, parseQuery(args.query).keywords)
-    const { notes, more } = budgetNotes(ordered)
+    const pathOf = (name: string) => {
+        const ref = parseNoteRef(name)
+        return memoryNotePath(ref.name, dir, ref.folder)
+    }
+    const { notes, more, omitted } = budgetNotes(ordered, undefined, { pathOf })
     return {
         ok: true,
         count: results.length,
         ...(anyWord ? { matched: 'any word' as const } : {}),
-        ...(results.length === 0 ? { hint: RECALL_EMPTY_HINT } : {}),
+        omitted,
+        ...(results.length === 0
+            ? { hint: RECALL_EMPTY_HINT }
+            : omitted > 0
+              ? { hint: RECALL_NARROW_HINT }
+              : {}),
         notes,
-        more: more.map(p => {
-            const ref = parseNoteRef(p.name)
-            return { ...p, path: memoryNotePath(ref.name, dir, ref.folder) }
-        }),
+        more: more.map(p => ({ ...p, path: pathOf(p.name) })),
     }
 }
 

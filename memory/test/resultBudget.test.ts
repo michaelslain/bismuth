@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { budgetNotes, orderMatches } from '../src/resultBudget'
+import { budgetNotes, orderMatches, POINTER_BUDGET_CHARS, MAX_POINTERS } from '../src/resultBudget'
 import type { MemoryNote } from '../src/graph'
 
 const note = (name: string, content: string, extra: Partial<MemoryNote['frontmatter']> = {}): MemoryNote => ({
@@ -16,7 +16,7 @@ const note = (name: string, content: string, extra: Partial<MemoryNote['frontmat
     } as MemoryNote['frontmatter'],
 })
 
-test('budgetNotes returns notes whole until the budget, then pointers for every later one', () => {
+test('budgetNotes returns notes whole until the budget, then pointers up to the pointer cap', () => {
     const notes = [note('a', 'x'.repeat(600)), note('b', 'y'.repeat(600)), note('c', 'z')]
     const r = budgetNotes(notes, 1000)
     expect(r.notes.map(n => n.name)).toEqual(['a'])
@@ -25,7 +25,29 @@ test('budgetNotes returns notes whole until the budget, then pointers for every 
         { name: 'b', type: 'fact', description: 'about b' },
         { name: 'c', type: 'fact', description: 'about c' },
     ])
+    expect(r.omitted).toBe(0)
     expect(budgetNotes(notes, 100_000).more).toEqual([])
+    // A cap of one pointer leaves the rest counted, not listed.
+    const capped = budgetNotes(notes, 1000, { maxPointers: 1 })
+    expect(capped.more.map(p => p.name)).toEqual(['b'])
+    expect(capped.omitted).toBe(1)
+})
+
+test('budgetNotes keeps 460 matches pointers within the pointer budget, path included', () => {
+    const notes = Array.from({ length: 460 }, (_, i) =>
+        note(`note-${i}`, 'michael '.repeat(200), { description: 'd'.repeat(150) }),
+    )
+    const pathOf = (name: string) => `/Users/someone/vault/.daemon/memory/${name}.md`
+    const r = budgetNotes(notes, undefined, { pathOf })
+    const pointerChars = r.more.reduce(
+        (sum, p) => sum + p.name.length + p.type.length + p.description.length + pathOf(p.name).length,
+        0,
+    )
+    expect(r.more.length).toBeGreaterThan(0)
+    expect(r.more.length).toBeLessThanOrEqual(MAX_POINTERS)
+    expect(pointerChars).toBeLessThanOrEqual(POINTER_BUDGET_CHARS)
+    expect(r.notes.length + r.more.length + r.omitted).toBe(460)
+    expect(r.omitted).toBeGreaterThan(0)
 })
 
 test('budgetNotes always returns the first note, cut when it alone is over budget', () => {

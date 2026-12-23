@@ -6,7 +6,7 @@
 // and terminal tabs alike) to `<config>/projects/<encoded cwd>/<session-id>.jsonl`. This module
 // parses one of those files into dated turns and matches a query against them; the CLI command does
 // the directory walk.
-import { extractTurns, trimToBudget, CRON_PREFIX, type TranscriptEntry, type Turn } from './transcript'
+import { extractText, extractTurns, trimToBudget, CRON_PREFIX, type TranscriptEntry, type Turn } from './transcript'
 import { todayISO } from './dates'
 
 /** Claude Code's project-dir name for a cwd: every character that is not a letter or digit
@@ -25,11 +25,11 @@ export interface SessionRecord {
     turns: Turn[]
 }
 
-/** Parse one JSONL session log. Subagent (sidechain) entries and unparseable lines are skipped.
+/** Parse one JSONL session log, given whole or line by line. Subagent (sidechain) entries and unparseable lines are skipped.
  *  Returns null for a cron-fired session or one with no real prompt. */
-export function parseSession(id: string, jsonl: string): SessionRecord | null {
+export function parseSession(id: string, jsonl: string | Iterable<string>): SessionRecord | null {
     const entries: TranscriptEntry[] = []
-    for (const line of jsonl.split('\n')) {
+    for (const line of typeof jsonl === 'string' ? jsonl.split('\n') : jsonl) {
         if (!line) continue
         let d: TranscriptEntry & { isSidechain?: boolean }
         try {
@@ -38,7 +38,10 @@ export function parseSession(id: string, jsonl: string): SessionRecord | null {
             continue
         }
         if (d.isSidechain) continue
-        if (d.type === 'user' || d.type === 'assistant') entries.push(d)
+        if (d.type !== 'user' && d.type !== 'assistant') continue
+        // Only the text is kept: a log's pictures and tool results are most of its size.
+        const text = extractText(d.message)
+        if (text) entries.push({ type: d.type, timestamp: d.timestamp, message: { role: d.message?.role, content: text } })
     }
     const turns = extractTurns(entries).filter(t => t.user || t.claude)
     if (!turns.some(t => t.user)) return null

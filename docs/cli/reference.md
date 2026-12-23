@@ -239,7 +239,7 @@ Edits a calendar base (`type: base`, `view: calendar`) without hand-editing YAML
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `calendar bases` | none | Lists calendar bases: path, title, event count, category names. A calendar with an unparseable line is listed with `events` `0` and `error` `unparseable`, and the listing continues. | no |
+| `calendar bases` | none | Lists calendar bases: path, title, event count, category names. A calendar with an unparseable line is listed with `events` `0` and `error` `unparseable`, and the listing continues. A calendar with `mode: tasks` draws the vault's checkbox tasks rather than events: its entry adds `mode` `tasks`, its `taskFile` when set, and a `hint` that a task shows on it once it carries a `[scheduled …]` or `[due …]` date and that `calendar add` does not apply. When the calendar stores its own rows, the `hint` gives the `row add` command instead. | no |
 | `calendar create` | `<basePath> [--title '...']` | Creates an empty calendar. A path with no `.md` or `.base.jsonl` extension gets `.base.jsonl` appended; an explicit `.md` path writes a markdown calendar. Fails if the path exists. | no |
 | `calendar list` | `<basePath> [--from YYYY-MM-DD --to YYYY-MM-DD]` | Lists stored events, recurring masters unexpanded, with real ids. | no |
 | `calendar range` | `<basePath> <from> <to>` | Lists concrete instances in a date range, recurrences expanded. | no |
@@ -540,6 +540,8 @@ Memory holds the facts the `dream` cron distilled from a conversation; `history`
 | `history show` | `<session-id> [--vault <dir>]` | Prints one session turn by turn. | no |
 
 Run by an AI session, `history` leaves out the chats [hidden](../vault/visibility.md#how-do-i-hide-a-past-chat) from that session's channel, and `history show` refuses one.
+In a vault that hides notes it also leaves out each chat that [names or quotes a hidden note](../vault/visibility.md#which-past-chats-can-an-agent-search), and `leftOut` says how many of those fall in the date range.
+In a shell that Claude Code sandboxes, the command is refused in such a vault and points the session at the `bismuth_cli` tool, which answers.
 
 A date is `YYYY-MM-DD`, `today` or `yesterday`, in local time. With no date flag and no `--all`, the range is the last 30 days; `--limit` defaults to 10 sessions.
 Each turn is `{at, you, claude}`: the prompt, its timestamp, and Claude's prose reply; tool calls and their output are left out, and so are subagent and cron sessions.
@@ -640,7 +642,7 @@ Saves, searches and removes notes in the vault's memory graph (the 3rd brain). T
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `memory remember` | `--name <n> --content <md> [--type <t>] [--tags a,b] [--folder <f>] [--description <text>] [--memory <dir>] [--vault <dir>]` | Saves a note. Overwrites any note with the same name. | no |
-| `memory recall` | `<query…> [--folder <f>] [--memory <dir>] [--vault <dir>]` | Searches the graph. Queries accept `tag:`, `type:`, `keyword:`, `link:`, `after:` and `before:` filters. Prints the best matches whole and the rest under `more` as pointers. When no note holds every word, returns notes holding any of them, marked `matched: any word`; an empty result carries a `hint` naming `bismuth search`. | no |
+| `memory recall` | `<query…> [--folder <f>] [--memory <dir>] [--vault <dir>]` | Searches the graph. Queries accept `tag:`, `type:`, `keyword:`, `link:`, `after:` and `before:` filters. Prints the best matches whole and the next ones under `more` as pointers, up to about 6,000 characters or 40 pointers. `omitted` counts the matches in neither; when it is above zero a `hint` says to narrow the query. When no note holds every word, returns notes holding any of them, marked `matched: any word`; an empty result carries a `hint` naming `bismuth search`. | no |
 | `memory forget` | `<name> [--memory <dir>] [--vault <dir>]` | Removes a note. The name may be folder-prefixed. | no |
 
 The memory directory is `--memory`, else `BISMUTH_MEMORY_DIR` (set inside the app's terminal tabs), else `<vault>/.daemon/memory`. That last fallback applies only when the vault has the daemon enabled; otherwise the command fails with the same message the MCP server gives.
