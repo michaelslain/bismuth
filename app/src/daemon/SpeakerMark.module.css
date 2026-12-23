@@ -1,0 +1,11 @@
+/* app/src/daemon/SpeakerMark.module.css — SpeakerMark.tsx is the ONLY importer.
+   As wide as its glyphs; the host sets the row it stands on. */
+.speaker-mark {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    white-space: nowrap;
+}
+.prompt {
+    font-family: var(--ui-font-stack);
+}

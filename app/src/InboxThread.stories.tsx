@@ -1,5 +1,5 @@
 // Visual spec for <InboxThread> — the replies after an inbox page's draft: your replies and the
-// daemon's questions, oldest first, each opening with a hairline, then the sender line, then the
+// daemon's questions, oldest first, each under its sender's mark and time, then the
 // words in the draft's own type. 760px wide, the note column it sits in.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'

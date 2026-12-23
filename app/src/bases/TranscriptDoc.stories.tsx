@@ -1,6 +1,6 @@
 // Visual spec for <TranscriptDoc> — text mode: every page's section in one scrolling column.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { createSignal, onMount } from 'solid-js'
+import { createSignal, onMount, Show } from 'solid-js'
 import { expect, userEvent, waitFor } from 'storybook/test'
 import TranscriptDoc, { type TranscriptDocPage } from './TranscriptDoc'
 import Text from '../ui/Text'
@@ -175,5 +175,39 @@ export const FillInAboveKeepsPlace: Story = {
         await waitFor(() => expect(scroller.scrollHeight).toBeGreaterThan(before + 500), { timeout: 5000 })
         await new Promise(r => setTimeout(r, 1500))
         expect(Math.abs(top())).toBeLessThan(2)
+    },
+}
+
+/** Taken off the page right after a scroll: the browser still fires that scroll, at 0. Nothing is
+ *  reported then, or a switch of reading mode would open the next one at page 1. */
+export const LeavingReportsNothing: Story = {
+    name: 'Leaving reports nothing',
+    render: () => {
+        const [open, setOpen] = createSignal(true)
+        const [seen, setSeen] = createSignal('')
+        return (
+            <>
+                <div data-testid="seen" data-seen={seen()} onClick={() => setOpen(false)} />
+                <Show when={open()}>
+                    <Frame pages={SIX} height="300px" onAt={setSeen} />
+                </Show>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const mark = canvasElement.querySelector<HTMLElement>('[data-testid="seen"]')!
+        const scroller = canvasElement.querySelector<HTMLElement>('[data-transcript-doc]')!
+        const to = () => canvasElement.querySelector<HTMLElement>('[data-page-key="p4"]')!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 4
+        await waitFor(() => {
+            if (Math.abs(to() - 8) > 1) scroller.scrollTop += to()
+            expect(mark.dataset.seen).toBe('p4')
+        })
+        await frames()
+        scroller.scrollTop += 5
+        mark.click()
+        await frames()
+        await expect(scroller.isConnected).toBe(false)
+        await expect(mark.dataset.seen).toBe('p4')
     },
 }

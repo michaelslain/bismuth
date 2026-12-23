@@ -29,7 +29,7 @@ Pressing **send** makes the daemon run the action's `prompt` followed by the pag
 
 | Key | Type | Effect |
 |---|---|---|
-| `type` | `daemon-page` | Marks the note as a page, so it opens as a transcript with a reply prompt |
+| `type` | `daemon-page` | Marks the note as a page, so it opens as a message with a reply box |
 | `title` | text | The inbox row and the page heading; defaults to the file name |
 | `createdAt` | ISO instant | When the page was written |
 | `deliverAt` | ISO instant | Hold the page until then; omit it to show the page at once |
@@ -66,7 +66,7 @@ It prints `{"path":".daemon/pages/reply-drafts.md","slug":"reply-drafts"}`. The 
 |---|---|
 | `bismuth page list --vault <vault>` | Every page with its status |
 | `bismuth page resolve <path> <actionId> --vault <vault>` | Press a button |
-| `bismuth page reply <path> <text...> --vault <vault>` | Answer in plain words, as the reply prompt does |
+| `bismuth page reply <path> <text...> --vault <vault>` | Answer in plain words, as the reply box does |
 | `bismuth page mark-failed <path> --vault <vault>` | Force a stuck page to `failed` |
 
 An agent with only the MCP server runs these through `bismuth_cli`, for example with the arguments `["page","list"]`; the [CLI reference](../cli/reference.md#page) lists every flag.
@@ -102,23 +102,23 @@ The daemon reads the key each time it would post, so the change applies to the n
 
 ## Approve, dismiss or retry
 
-Open a page from the inbox. It reads as a transcript in one scrolling column: the title as the subject, then the body as the first message under a ruled head line (`── daemon // <source> ──── 2h ago`), then each reply and question as a message of the same shape. Under the last message come the page's buttons as bracket chips and a `>` reply prompt. The draft is read-only like every message; to change it, say so at the prompt. Then press a button, or let the daemon press the one your reply means.
+Open a page from the inbox. It reads like an email in one scrolling column: the title as the subject with the time beside it (hover the time for the job that sent it), then the body, then each reply and question under the mark of who wrote it (the daemon's face, `>` for you, as in [comments](../editor/comments.md)) and when. Under the last message come the page's buttons and a reply box. The draft is read-only like every message; to change it, say so in a reply. Then press a button, or let the daemon press the one your reply means.
 
 1. A dismiss button marks the page `dismissed`. Nothing else happens.
 2. An approve button marks it `working`, and the daemon runs the action within 5 seconds in a fresh session with the model and timeout from the action. The prompt is the action's `prompt`, a blank line, `---`, then the page body.
-3. When the session ends, the daemon writes `done` or `failed` with a note of up to 500 characters. A page that takes no reply ends with one status line instead of the chips and prompt: `working…`, `done // <note>` or `dismissed // 5m ago`. Why a page failed sits on a line above the chips.
+3. When the session ends, the daemon writes `done` or `failed` with a note of up to 500 characters. A page that takes no reply ends with one status line instead of the buttons and reply box: `working…`, `done // <note>` or `dismissed // 5m ago`. Why a page failed sits on a line above the buttons.
 
 Pressing a button on a page that is `working`, `done` or `dismissed` does nothing and shows "Already resolved". The daemon, never the model, writes the final status.
 
 ## Answer a page in your own words
 
-A pending page's `>` prompt takes your answer in your own words. Type what you want, as you would say it: "yes, but tell Jane Q3 is fine", "no", "make it shorter first". Enter sends and Shift+Enter starts a new line, as the hint under the prompt says (it names the `ui-confirm` binding); a **send** button also appears once you type. Your reply joins the thread as the newest message, the conversation so far with each reply marked `by email` when it came by mail, and the status line shows `reading your reply…` while the daemon reads it. Then one of these happens:
+A pending page's reply box takes your answer in your own words. Type what you want, as you would say it: "yes, but tell Jane Q3 is fine", "no", "make it shorter first". Enter (the `ui-confirm` binding) or the send button sends it, and Shift+Enter starts a new line. Your reply joins the thread as the newest message, the conversation so far with each reply marked `by email` when it came by mail, and the status line shows `reading your reply…` while the daemon reads it. Then one of these happens:
 
 - The button you meant is pressed, exactly as if you clicked it.
 - The draft is rewritten with the changes you asked for, then the button is pressed.
-- A question from the daemon joins the thread as the newest message, and the page waits on you again. Answer it at the same prompt.
+- A question from the daemon joins the thread as the newest message, and the page waits on you again. Answer it in the same box.
 
-A reply that could not be sent stays in the prompt, and unsent text is kept per page while the app is open.
+The box keeps its caret and text while the page updates around it, and has the caret again when the page waits on you after a question. A reply that could not be sent stays in the box, and unsent text is kept per page while the app is open.
 
 A reply that is exactly a button's id or label is pressed at once, with no model call. Otherwise one short model call decides which button you mean; it acts on nothing itself, and a decision naming a button the page does not have becomes a question. A failed page takes a reply too, which retries it. The same reply arrives from `bismuth page reply` and from [email](email.md).
 
@@ -130,7 +130,7 @@ A `failed` page keeps its buttons. Pressing one again runs the approval again fr
 
 When the daemon boots on the owner device, a page or button whose run died with the previous daemon is marked failed, and a reply that was still being read is read again.
 
-A page that has read `working` for more than 10 minutes means the daemon probably died mid-run. The status line then offers **mark failed**, which sets `failed` without the daemon, and a stuck page's buttons stay hidden until you use it. If this device is not the owner, a line above the buttons warns that approving here will not fire, and the reply box is hidden: only the owner device's daemon acts. See [communication](communication.md#which-device-runs-the-daemon).
+A page that has read `working` for more than 10 minutes means the daemon probably died mid-run. When the daemon is not running at all, 20 seconds are enough. The status line then reads `no response — daemon may be offline` and offers **mark failed**, which sets `failed` without the daemon, and a stuck page's buttons stay hidden until you use it. If this device is not the owner, a line above the buttons warns that approving here will not fire, and the reply box is hidden: only the owner device's daemon acts. See [communication](communication.md#which-device-runs-the-daemon).
 
 If the daemon had already written `done` or `failed` by the time you mark it, the daemon's result stands.
 
@@ -171,6 +171,6 @@ The helper exits `0` once posted, `2` when the user denied Bismuth, and `1` on a
 
 ### Where the inbox shows
 
-A `type: daemon-page` note opens in `InboxPageView` (`app/src/InboxPageView.tsx`), one scrolling column holding the subject, `InboxMessageHeader` (the `InboxMessageHead` ruled line `InboxThread` uses per message), the standard editor with `fitContent`, `hideTitle` and `readOnly` so it grows to its text and scrolls with the replies (a read-only `fitContent` editor also hides an empty last line, `hideTrailingBlankLineTheme` in `noteProseTheme.ts`, so what follows the draft sits the same gap below its last line of text whether or not the file ends in a newline), `InboxThread`, and `InboxActionBar` (the chips, then `InboxReplyField`, the prompt). The inbox box on the daemon page is `DaemonInbox`, a flat list of due pages, then failed, then scheduled. The sidebar toolbar button `open-inbox` is hidden while the daemon is off.
+A `type: daemon-page` note opens in `InboxPageView` (`app/src/InboxPageView.tsx`), one scrolling column holding `InboxMessageHeader` (the subject and its time), the standard editor with `fitContent`, `hideTitle` and `readOnly` so it grows to its text and scrolls with the replies (a read-only `fitContent` editor also hides an empty last line, `hideTrailingBlankLineTheme` in `noteProseTheme.ts`, so what follows the draft sits the same gap below its last line of text whether or not the file ends in a newline), `InboxThread` (each message under its `InboxMessageHead`, whose mark is the `SpeakerMark` that comments use), and `InboxActionBar` (the buttons, then `InboxReplyField`, built on `ui/MessageBox` like the chat's composer). The inbox box on the daemon page is `DaemonInbox`, a flat list of due pages, then failed, then scheduled. The sidebar toolbar button `open-inbox` is hidden while the daemon is off.
 
 Source: `core/src/daemonPages.ts`, `core/src/routes/daemon.ts`, `core/src/notifierPointer.ts`, `daemon/src/daemon/{pages,pageNotices,pageReply,pagesGuide,cron,fileWatch,triggers}.ts`, `daemon/src/lib/platform.ts`, `app/src-tauri/notifier/main.swift`, `cli/src/commands/page.ts`, `app/src/editor/noteProseTheme.ts`, `app/src/{InboxPageView,InboxMessageHeader,InboxMessageHead,InboxActionBar,InboxThread,InboxReplyField,inboxPageMeta}.ts*`, `app/src/daemon/{DaemonInbox,InboxRow,daemonInboxApi,daemonInboxLogic}.ts*`

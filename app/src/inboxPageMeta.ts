@@ -1,6 +1,6 @@
 // app/src/inboxPageMeta.ts
 // Pure text for an inbox page's chrome: the ViewBar readout, the draft's sender, and the transcript
-// tail's status phrases and reply hint.
+// status phrases.
 import type { DaemonPage } from '../../core/src/daemonPages'
 import { STATUS_WORD } from './daemon/daemonInboxLogic'
 import { relTimeISO } from './relTime'
@@ -39,17 +39,8 @@ export function canReply(page: Pick<DaemonPage, 'status'>): boolean {
 /** The reply field's placeholder: what typing does in this state. */
 export function replyPlaceholder(page: Pick<DaemonPage, 'status'>): string {
     return page.status === 'failed'
-        ? 'reply to retry, or say what to change'
-        : 'reply in your own words'
-}
-
-/** The hint under the reply prompt, from the `ui-confirm` binding (its first combo, lowercase):
- *  `enter sends // shift+enter new line`. An empty binding has no send key, so no hint. */
-export function replyHint(confirm: string | undefined): string {
-    const key = confirm?.split(',')[0]?.trim().toLowerCase()
-    if (!key) return ''
-    // Shift+Enter is the field's own new line; with another send key, Enter already is.
-    return key === 'enter' ? 'enter sends // shift+enter new line' : `${key} sends`
+        ? 'reply to try again'
+        : 'reply'
 }
 
 /** The line above the chips: why the page failed. (The daemon's questions are in the thread.) */
@@ -60,7 +51,7 @@ export function actionBarNote(
     return null
 }
 
-/** Who sent the page, after `daemon`: its source without the `cron:` prefix. */
+/** What sent the page: its source without the `cron:` prefix. */
 export function pageSender(page: Pick<DaemonPage, 'source'>): string | null {
     return page.source ? page.source.replace(/^cron:/, '') : null
 }

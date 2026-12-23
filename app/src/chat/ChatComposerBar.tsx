@@ -24,6 +24,7 @@ import styles from './ChatComposerBar.module.css'
 import type { ChatSession } from './chatSession'
 import { ChatComposer, type ComposerHandle } from './ChatComposer'
 import IconButton from '../ui/IconButton'
+import MessageBox from '../ui/MessageBox'
 import PopoverList, { type PopoverRow } from '../ui/popover/PopoverList'
 import { createMenuNav } from '../ui/popover/createMenuNav'
 import { classifyComposerKey } from './chatComposerKeys'
@@ -311,7 +312,38 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
 
     return (
         <div class={`${styles.bar} ${props.class ?? ''}`}>
-            <div class={styles.box} onPointerDown={onBoxPointerDown} onFocusIn={onGesture}>
+            <MessageBox
+                class={styles.box}
+                onPointerDown={onBoxPointerDown}
+                onFocusIn={onGesture}
+                action={
+                    <Show
+                        when={streaming()}
+                        fallback={
+                            <IconButton
+                                icon="Send"
+                                label="Send message"
+                                keybinding="chat-send"
+                                onClick={doSend}
+                                disabled={
+                                    !props.session ||
+                                    (!draftValue().trim() &&
+                                        attachments().length === 0)
+                                }
+                            />
+                        }
+                    >
+                        <IconButton
+                            // design-system-ignore shapeSource: the stop-generating mark (a media stop square), not a task checkbox
+                            icon="Square"
+                            label="Stop generating"
+                            keybinding="chat-stop"
+                            danger
+                            onClick={() => props.session?.stop()}
+                        />
+                    </Show>
+                }
+            >
                 <Show when={slashOpen()}>
                     <div
                         class={styles['slash-popover']}
@@ -377,34 +409,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                         />
                     </div>
                 </div>
-                <Show
-                    when={streaming()}
-                    fallback={
-                        <IconButton
-                            icon="Send"
-                            label="Send message"
-                            keybinding="chat-send"
-                            class={styles.send}
-                            onClick={doSend}
-                            disabled={
-                                !props.session ||
-                                (!draftValue().trim() &&
-                                    attachments().length === 0)
-                            }
-                        />
-                    }
-                >
-                    <IconButton
-                        // design-system-ignore shapeSource: the stop-generating mark (a media stop square), not a task checkbox
-                        icon="Square"
-                        label="Stop generating"
-                        keybinding="chat-stop"
-                        danger
-                        class={styles.send}
-                        onClick={() => props.session?.stop()}
-                    />
-                </Show>
-            </div>
+            </MessageBox>
             <Show when={below()}>
                 {/* The controls row is `inert` until the daemon chat is armed, so a press on it
                     would land on nothing. A trusted pointer entering the row arms it first

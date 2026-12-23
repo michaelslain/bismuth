@@ -1,10 +1,10 @@
 /* app/src/InboxActionBar.module.css
-   The transcript's tail: the chips, then the prompt, a message's gap apart. The space above the
-   chips is the host's (InboxPageView), kept tight so they read as answers to the last message. */
+   The conversation's tail: the page's buttons, then the reply box. The space above the
+   buttons is the host's (InboxPageView), kept tight so they read as answers to the last message. */
 .inbox-action-bar {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-6);
+  gap: var(--sp-5);
 }
 .chips {
   display: flex;

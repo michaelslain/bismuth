@@ -1,6 +1,6 @@
 // Cases of DrawingPage.test.ts.
 import { expect, test } from 'bun:test'
-import { changed, disk, files, reads, sleep } from './_dom'
+import { changed, disk, files, reads, replace, sleep, swap } from './_dom'
 import { emptyDoc, parseDoc, serializeDoc } from '../../../core/src/drawing/model'
 
 const { createComponent } = await import('solid-js')
@@ -174,4 +174,184 @@ test('a file opened again while its save is failing shows the unsaved ink', asyn
     await sleep(3000)
     expect(pages('n.draw')).toBe(3)
     again.dispose()
+})
+
+/** A drawing of `n` pages, the first with one stroke that begins at `x`. */
+const drawing = (n: number, x: number) => {
+    const d = emptyDoc()
+    d.pages[0].strokes.push({ t: 'pen', c: 'fg', w: 4, pts: [x, 1, 255, 9, 9, 255] })
+    while (d.pages.length < n) d.pages.push({ strokes: [] })
+    return serializeDoc(d)
+}
+const strokes = (path: string) => parseDoc(files.get(path)!).pages.flatMap(p => p.strokes.map(s => s.pts[0]))
+/** The moves told to the app while `run` runs. */
+async function movesDuring(run: () => Promise<void>) {
+    const heard: unknown[] = []
+    const hear = (e: Event) => void heard.push((e as CustomEvent).detail)
+    window.addEventListener('bismuth-moved', hear)
+    await run()
+    window.removeEventListener('bismuth-moved', hear)
+    return heard
+}
+
+test('ink waiting to be saved goes to its drawing, not to the one that took its name in Finder', async () => {
+    files.set('p.draw', drawing(1, 10))
+    const other = drawing(3, 20)
+    const page = await open('p.draw')
+    const moves = await movesDuring(async () => {
+        page.addPage()
+        swap('p.draw', 'q.draw', other)
+        await sleep(900)
+    })
+    expect(files.get('p.draw')).toBe(other)
+    expect(pages('q.draw')).toBe(2)
+    expect(strokes('q.draw')).toEqual([10])
+    expect(moves).toEqual([{ from: 'p.draw', to: 'q.draw', outside: true }])
+    page.addPage()
+    await sleep(900)
+    expect(files.get('p.draw')).toBe(other)
+    expect(pages('q.draw')).toBe(3)
+    page.dispose()
+})
+
+test('the same when the change is noticed before the save', async () => {
+    files.set('r.draw', drawing(1, 10))
+    const other = drawing(3, 20)
+    const page = await open('r.draw')
+    const moves = await movesDuring(async () => {
+        page.addPage()
+        swap('r.draw', 's.draw', other)
+        changed('r.draw', 's.draw')
+        await sleep(100)
+        expect(page.shown()).toBe(2)
+        await sleep(900)
+    })
+    expect(files.get('r.draw')).toBe(other)
+    expect(pages('s.draw')).toBe(2)
+    expect(strokes('s.draw')).toEqual([10])
+    expect(moves).toEqual([{ from: 'r.draw', to: 's.draw', outside: true }])
+    page.dispose()
+})
+
+test('unsaved ink of a closed drawing goes to it when another took its name', async () => {
+    files.set('t.draw', drawing(1, 10))
+    const other = drawing(3, 20)
+    const first = await open('t.draw')
+    disk.failWrites = true
+    first.addPage()
+    first.dispose()
+    await sleep(100)
+    swap('t.draw', 'u.draw', other)
+    const again = await open('t.draw')
+    disk.failWrites = false
+    await sleep(3000)
+    expect(files.get('t.draw')).toBe(other)
+    expect(pages('u.draw')).toBe(2)
+    expect(strokes('u.draw')).toEqual([10])
+    again.dispose()
+})
+
+test('a drawing another program replaced under its name is still taken in', async () => {
+    files.set('v.draw', drawing(1, 10))
+    const page = await open('v.draw')
+    replace('v.draw', drawing(2, 20))
+    changed('v.draw')
+    await sleep(100)
+    expect(page.shown()).toBe(2)
+    page.addPage()
+    await sleep(900)
+    expect(pages('v.draw')).toBe(3)
+    expect(strokes('v.draw')).toEqual([20])
+    page.dispose()
+})
+
+test('an open drawing nobody edits is never written, also when its file is replaced by a copy of itself', async () => {
+    files.set('w.draw', drawing(1, 10))
+    const page = await open('w.draw')
+    const before = disk.writes
+    replace('w.draw', drawing(1, 10))
+    changed('w.draw')
+    await sleep(300)
+    expect(disk.writes).toBe(before)
+    page.addPage()
+    await sleep(900)
+    expect(disk.writes).toBe(before + 1)
+    expect(pages('w.draw')).toBe(2)
+    page.dispose()
+})
+
+test('ink of a drawing whose file came after it was opened follows a rename too', async () => {
+    const page = await open('x.draw')
+    files.set('x.draw', drawing(1, 10))
+    changed('x.draw')
+    await sleep(100)
+    const other = drawing(1, 20)
+    swap('x.draw', 'x2.draw', other)
+    page.addPage()
+    await sleep(900)
+    expect(files.get('x.draw')).toBe(other)
+    expect(strokes('x2.draw')).toEqual([10])
+    expect(pages('x2.draw')).toBe(2)
+    page.dispose()
+})
+
+test('a new, still empty drawing takes no ink from the one that took its name', async () => {
+    files.set('y.draw', '')
+    const page = await open('y.draw')
+    const other = drawing(1, 20)
+    swap('y.draw', 'y2.draw', other)
+    changed('y.draw', 'y2.draw')
+    page.addPage()
+    await sleep(900)
+    expect(files.get('y.draw')).toBe(other)
+    expect(strokes('y2.draw')).toEqual([])
+    expect(pages('y2.draw')).toBe(2)
+    page.dispose()
+})
+
+test('the tab follows a renamed drawing after a read that failed', async () => {
+    files.set('z.draw', drawing(1, 10))
+    const page = await open('z.draw')
+    const moves = await movesDuring(async () => {
+        page.addPage()
+        swap('z.draw', 'z2.draw', drawing(1, 20))
+        disk.failReads = true
+        await sleep(900)
+        disk.failReads = false
+        await sleep(2500)
+    })
+    expect(pages('z2.draw')).toBe(2)
+    expect(moves).toEqual([{ from: 'z.draw', to: 'z2.draw', outside: true }])
+    page.dispose()
+})
+
+test('two empty drawings: the tab goes with the renamed one, and ink goes where the tab is', async () => {
+    files.set('aa.draw', '')
+    const page = await open('aa.draw')
+    const moves = await movesDuring(async () => {
+        swap('aa.draw', 'ab.draw', '')
+        changed('aa.draw', 'ab.draw')
+        await sleep(100)
+    })
+    expect(moves).toEqual([{ from: 'aa.draw', to: 'ab.draw', outside: true }])
+    page.addPage()
+    await sleep(900)
+    expect(files.get('aa.draw')).toBe('')
+    expect(pages('ab.draw')).toBe(2)
+    page.dispose()
+})
+
+test('a drawing replaced by a copy of itself is still found when it is renamed later', async () => {
+    files.set('ac.draw', drawing(1, 10))
+    const page = await open('ac.draw')
+    replace('ac.draw', drawing(1, 10))
+    changed('ac.draw')
+    await sleep(100)
+    const other = drawing(1, 20)
+    swap('ac.draw', 'ad.draw', other)
+    page.addPage()
+    await sleep(900)
+    expect(files.get('ac.draw')).toBe(other)
+    expect(strokes('ad.draw')).toEqual([10])
+    page.dispose()
 })

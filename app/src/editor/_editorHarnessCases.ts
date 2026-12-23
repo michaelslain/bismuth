@@ -232,6 +232,141 @@ describe('a write in flight', () => {
         }
     })
 
+    test('the caret, and letters typed meanwhile, stay in a note renamed in Finder', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'one\ntwo\n' } })
+        await h.until(() => h!.text() === 'one\ntwo\n', 'the note')
+        const win = document.defaultView!
+        const key = (k: string) =>
+            void document.body.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }) as never)
+        let heard = 0
+        const follow = (e: Event) => {
+            const d = (e as unknown as CustomEvent<{ from: string; to: string }>).detail
+            // the save and the change notice may both report it
+            if (d.from !== 'a.md' || heard++) return
+            h!.setPath(d.to)
+            key('X')
+            key('Enter')
+            key('Y')
+        }
+        win.addEventListener('bismuth-moved', follow as never)
+        try {
+            const old = h.view()
+            old.focus()
+            old.dispatch({ changes: { from: 3, insert: '!' }, selection: { anchor: 4 }, userEvent: 'input.type' })
+            h.backend.swap('a.md', 'b.md', 'another note\n')
+            h.echo('a.md', 'b.md')
+            await h.until(() => h!.view() !== old && h!.text() === 'one!X\nY\ntwo\n', 'the letters in the renamed note')
+            expect(document.activeElement).toBe(h.view().contentDOM as never)
+            expect(h.view().state.selection.main.head).toBe(7)
+            await h.until(() => h!.backend.files.get('b.md') === 'one!X\nY\ntwo\n', 'the letters on disk')
+            expect(h.backend.files.get('a.md')).toBe('another note\n')
+        } finally {
+            win.removeEventListener('bismuth-moved', follow as never)
+        }
+    })
+
+    /** Rename a.md to b.md in Finder with the caret after `one!`, and run `then` as soon as the app hears of it. */
+    async function renameUnderCaret(then: (key: (k: string) => void) => void): Promise<void> {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'one\ntwo\n' } })
+        await h.until(() => h!.text() === 'one\ntwo\n', 'the note')
+        const win = document.defaultView!
+        const key = (k: string) =>
+            void document.activeElement!.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }) as never)
+        const follow = () => {
+            win.removeEventListener('bismuth-moved', follow as never)
+            h!.setPath('b.md')
+            then(key)
+        }
+        win.addEventListener('bismuth-moved', follow as never)
+        h.view().focus()
+        h.view().dispatch({ changes: { from: 3, insert: '!' }, selection: { anchor: 4 }, userEvent: 'input.type' })
+        h.backend.swap('a.md', 'b.md', 'another note\n')
+        await h.until(() => h!.backend.files.get('b.md') === 'one!\ntwo\n', 'the save')
+    }
+
+    test('Backspace typed while the renamed note opens again takes back a letter', async () => {
+        await renameUnderCaret(key => ['t', 'e', 'Backspace', 'Backspace', 'Backspace', 'h'].forEach(key))
+        await h!.until(() => h!.text() === 'oneh\ntwo\n', 'the keys in order')
+        await h!.until(() => h!.backend.files.get('b.md') === 'oneh\ntwo\n', 'the keys on disk')
+    })
+
+    test('letters typed before the focus went elsewhere still land, and the focus stays there', async () => {
+        const field = document.createElement('input')
+        try {
+            await renameUnderCaret(key => {
+                key('X')
+                document.body.appendChild(field)
+                field.focus()
+            })
+            await h!.until(() => h!.text() === 'one!X\ntwo\n', 'the letter')
+            expect(document.activeElement).toBe(field as never)
+        } finally {
+            field.remove()
+        }
+    })
+
+    test('a note renamed twice before it opens again keeps the caret and the letters', async () => {
+        await renameUnderCaret(key => {
+            key('X')
+            h!.backend.swap('b.md', 'c.md', '')
+            h!.backend.files.delete('b.md')
+            const win = document.defaultView!
+            win.dispatchEvent(new win.CustomEvent('bismuth-moved', { detail: { from: 'b.md', to: 'c.md', outside: true } }) as never)
+            h!.setPath('c.md')
+        }).catch(() => {}) // b.md is gone again before the save is looked for
+        await h!.until(() => h!.text() === 'one!X\ntwo\n', 'the letter in c.md')
+        expect(document.activeElement).toBe(h!.view().contentDOM as never)
+    })
+
+    test('another note opened while the renamed one is on its way gets no key and no caret', async () => {
+        await renameUnderCaret(key => {
+            h!.backend.files.set('d.md', 'other\n')
+            key('X')
+            h!.setPath('d.md')
+        })
+        await h!.until(() => h!.text() === 'other\n', 'the other note')
+        await h!.settle()
+        expect(h!.text()).toBe('other\n')
+        expect(document.activeElement).not.toBe(h!.view().contentDOM as never)
+    })
+
+    test('a pane that goes to something else than a note keeps no key', async () => {
+        await renameUnderCaret(() => h!.setPath(null))
+        await new Promise(resolve => setTimeout(resolve, 1200))
+        const win = document.defaultView!
+        const e = new win.KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true })
+        document.body.dispatchEvent(e as never)
+        expect(e.defaultPrevented).toBe(false)
+    })
+
+    test('a setting changed while the renamed note opens again leaves one editor', async () => {
+        await renameUnderCaret(() => h!.setEditorSetting('lineNumbers', !h!.editorSetting('lineNumbers')))
+        await h!.until(() => h!.text() === 'one!\ntwo\n', 'the note')
+        await h!.settle()
+        expect(document.querySelectorAll('.cm-editor')).toHaveLength(1)
+        expect(h!.view().state.selection.main.head).toBe(4)
+    })
+
+    test('a note moved by the app or a shell keeps the text handed down, as the move comes after the notice', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'one\n' }, initialText: 'one\n' })
+        h.view().focus()
+        const win = document.defaultView!
+        win.dispatchEvent(new win.CustomEvent('bismuth-moved', { detail: { from: 'a.md', to: 'b.md' } }) as never)
+        h.setPath('b.md')
+        await h.settle()
+        expect(h.text()).toBe('one\n')
+    })
+
+    test('another note opened in the pane does not take the caret', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'one\n', 'b.md': 'two\n' } })
+        await h.until(() => h!.text() === 'one\n', 'the note')
+        h.view().focus()
+        h.setPath('b.md')
+        await h.until(() => h!.text() === 'two\n', 'the other note')
+        await h.settle()
+        expect(document.activeElement).not.toBe(h.view().contentDOM as never)
+    })
+
     test('typing left by a closed window goes to its note when another file took the name meanwhile', async () => {
         h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello\n' } })
         await h.until(() => h!.text() === 'hello\n', 'the note')

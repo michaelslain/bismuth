@@ -85,6 +85,7 @@ import type { MemoryCandidate } from '../../core/src/memoryRef'
 import { takePendingAnchor, clearPendingAnchor } from './pendingAnchor'
 import { clampLineAnchor, parseLineAnchor } from './editor/lineAnchor'
 import { takePendingCursor } from './pendingCursor'
+import { awaitedCaret, holdsCaret, leaveCaret, restoreCaret } from './editor/caretCarry'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
 import {
     basename,
@@ -141,7 +142,7 @@ import {
 } from './editor/tableWidget'
 import { baseAfterSave, threeWayMerge } from './editor/saveReconcile'
 import { createBufferSaver } from './editor/bufferSaver'
-import { followMoves, moveMark } from './editor/moveTrail'
+import { followMoves, moveMark, renamedSince } from './editor/moveTrail'
 import { originOf } from './fileOrigin'
 import {
     clearPendingEdit,
@@ -1085,6 +1086,8 @@ export function Editor(props: {
     // The path the view was last BUILT for — distinguishes a real note switch from a
     // settings-driven same-path rebuild inside the view effect (see pathChanged there).
     let prevBuiltPath: string | null = null
+    // Counts the runs of the view effect: one that waited for text while a later one started builds nothing.
+    let runs = 0
     // `props.initialText` as it stood at that build, so the rebuild can tell "the caller handed
     // me new content" from "the caller handed me the same stale snapshot it always does".
     let builtInitialText: string | undefined
@@ -1497,11 +1500,24 @@ export function Editor(props: {
             // the destroy, tagged with `path` so another note's text can never seed this one.
             carriedDoc =
                 view && path ? { path, text: view.state.doc.toString() } : null
+            const [carriedBase, carriedFile] = [saver.base(), saver.baseFile()]
             flushSave(false)
+            // Renamed in Finder under the caret: the editor built at the note's new path takes it over.
+            const now = path ? renamedSince(path, bufferMoveMark) : null
+            if (view && now && holdsCaret(view))
+                leaveCaret(now, {
+                    pane: runLeaf,
+                    text: view.state.doc.toString(),
+                    base: carriedBase,
+                    file: carriedFile,
+                    selection: view.state.selection,
+                    saved: saver.idle(),
+                })
             autosaveNow = undefined
             clearTimeout(reorderTimer) // drop any pending B12 reorder for the buffer being torn down
             if (view) unregisterEditor(view)
             view?.destroy()
+            if (!view) prevBuiltPath = null // still waiting for its text: the next run opens the note afresh
             // Null it after destroy so any in-flight rAF closures (e.g. the heading-reveal re-assert,
             // which dispatches) become no-ops on full unmount — `view === v` would otherwise still hold
             // for the destroyed instance and dispatch on a destroyed view throws.
@@ -1512,6 +1528,7 @@ export function Editor(props: {
         // settings.editor change (it reads those leaves to build the extensions), and a
         // settings-driven same-path rebuild must NOT silently kick the user out of draw mode
         // (the compartment seed below preserves the non-editable state instead).
+        const run = ++runs
         const pathChanged = path !== prevBuiltPath
         prevBuiltPath = path
         // Claimed and SPENT here, before any of the early returns below: a snapshot that
@@ -1545,7 +1562,12 @@ export function Editor(props: {
         const seed = rebuildSeed(carried, props.initialText, builtInitialText)
         builtInitialText = props.initialText
         let text = ''
-        if (seed.from !== 'fetch') {
+        // A note renamed while it was typed in: the body handed down may be older than the typing,
+        // whose save lands about now.
+        const waited = pathChanged ? awaitedCaret(path, runLeaf) : null
+        if (waited) onCleanup(waited.release)
+        const caret = waited && (await waited.ready) ? waited : null // no await without one: the build is synchronous
+        if (!caret && seed.from !== 'fetch') {
             text = seed.text
         } else {
             try {
@@ -1553,9 +1575,15 @@ export function Editor(props: {
             } catch {
                 text = ''
             }
+            // Gone again already: what was typed stays on screen, and the next look at the disk follows it.
+            const gone = !!caret && !text
+            if (gone && path === currentPath() && run === runs) {
+                text = caret.text
+                saver.setBase(caret.base, caret.file)
+            }
         }
-        // Guard: if the path changed while we were awaiting, discard this run.
-        if (path !== currentPath()) return
+        // Guard: if the path changed, or another run started, while we were awaiting, discard this run.
+        if (path !== currentPath() || run !== runs) return
         // A note's text is in: tell the mods that hook note-open. Once per opened note, not per
         // rebuild (a settings change rebuilds the view of the same note).
         if (openEmittedFor !== path) {
@@ -2168,6 +2196,7 @@ export function Editor(props: {
         // same-note rebuild already holds its own live edits. It runs once the view stands, outside
         // this effect's tracking: Solid tracks only up to the first await.
         if (pathChanged) void recoverStash(path, text, view)
+        if (caret) restoreCaret(view, caret)
         setEditorFlush(view, flushSaveAsync) // so a rename can persist this buffer before moving (B6)
         setCmView(view) // the ink overlay (Solid-side) reacts to view rebuilds through this
         // #46 blur release (defined above the constructor); dies with the view's DOM on rebuild.

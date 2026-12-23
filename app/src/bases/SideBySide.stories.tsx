@@ -2,7 +2,7 @@
 // div (the row's aspect) holding a LocateLayer, beside a plain text block; the component itself
 // knows neither. `data-row-key` marks each row for the scroll-follow assertions.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { createSignal } from 'solid-js'
+import { createSignal, Show } from 'solid-js'
 import { expect, waitFor } from 'storybook/test'
 import { PDF_PAGE_PAPER } from '../../../core/src/theme/tokens'
 import LocateLayer, { type LocateBox } from './LocateLayer'
@@ -132,5 +132,42 @@ export const FollowsRow: Story = {
         await waitFor(() => expect(seen()).toBe('p1'))
         scroller.scrollTop = row('p4').offsetTop + 4
         await waitFor(() => expect(seen()).toBe('p4'))
+    },
+}
+
+/** Taken off the page right after a scroll: the browser still fires that scroll, at 0. Nothing is
+ *  reported then, or a switch of reading mode would open the next one at the last page. */
+export const LeavingReportsNothing: Story = {
+    name: 'Leaving reports nothing',
+    args: { rows: [] },
+    render: () => {
+        const [open, setOpen] = createSignal(true)
+        const [seen, setSeen] = createSignal('')
+        return (
+            <>
+                <div data-testid="seen" data-seen={seen()} onClick={() => setOpen(false)} />
+                <Show when={open()}>
+                    <Frame>
+                        <SideBySide rows={rowsOf(6)} onAt={a => setSeen(a.key)} />
+                    </Frame>
+                </Show>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const mark = canvasElement.querySelector<HTMLElement>('[data-testid="seen"]')!
+        const scroller = canvasElement.querySelector<HTMLElement>('[data-side-by-side]')!
+        const to = () => canvasElement.querySelector<HTMLElement>('[data-row-key="p4"]')!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 4
+        await waitFor(() => {
+            if (Math.abs(to() - 8) > 1) scroller.scrollTop += to()
+            expect(mark.dataset.seen).toBe('p4')
+        })
+        await frames()
+        scroller.scrollTop += 5
+        mark.click()
+        await frames()
+        await expect(scroller.isConnected).toBe(false)
+        await expect(mark.dataset.seen).toBe('p4')
     },
 }

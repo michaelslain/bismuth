@@ -1,8 +1,8 @@
 /* app/src/InboxPageView.module.css
-   Chrome for a `type: daemon-page` note, read like a terminal transcript: the ViewBar on top, then
-   ONE scrolling column — the subject, the draft as the first message, the replies, the chips and
-   the `>` prompt. Every block is centred in the note column so the subject, every ruled head,
-   every body and the prompt start at one x. */
+   Chrome for a `type: daemon-page` note, read like a mail client's message: the ViewBar on top, then
+   ONE scrolling column — the subject with its time, the message, the replies, the buttons and
+   the reply box. Every block is centred in the note column so the subject, every sender line,
+   every body and the box start at one x. */
 .inbox-page-host {
   display: flex;
   flex-direction: column;
@@ -15,7 +15,6 @@
   overflow: auto;
   background: var(--editor);
 }
-.subject,
 .column {
   box-sizing: border-box;
   width: 100%;
@@ -24,10 +23,7 @@
   padding-left: var(--sp-6);
   padding-right: var(--sp-6);
 }
-.subject {
-  padding-top: var(--sp-7);
-}
-/* The chips hang close under the last message; room under the prompt, so the last line never
+/* The buttons hang close under the last message; room under the box, so it never
    sits on the pane's bottom edge. */
 .tail {
   padding-top: var(--sp-4);

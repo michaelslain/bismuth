@@ -1,7 +1,7 @@
 /* app/src/chat/ChatComposerBar.module.css — the outlined message box shared by the chat tab and
    the daemon page. Restyled per the daemon-chat plan's Acceptance: a 1px --border-soft OUTLINE on
    the page background (no filled surface, no hairline above it) that turns --accent on
-   focus-within. Classes below are adapted from the old (shared) ChatComposer.module.css — this
+   focus-within, drawn by ui/MessageBox. Classes below are adapted from the old (shared) ChatComposer.module.css — this
    file is ChatComposerBar's OWN, colocated module; ChatComposer.tsx/.module.css are never modified
    or imported here (T5 deletes the bar classes that used to live there once ChatView.tsx stops
    importing them). */
@@ -13,39 +13,10 @@
     box-sizing: border-box;
 }
 
-/* The message box: attachment chips + the CodeMirror field + send/stop inside ONE outlined
-   surface, capped to the reading column (`--chat-column`) — no fill, radius 3, a hairline border that turns
-   --accent on focus. Layout the send/stop button and the attachment-remove button need is handed
-   to IconButton via its own `class` prop (`.send`, `.attachment-remove`), placement only — see
-   each class's own comment — rather than reached into via `:global()`. */
+/* The message box (ui/MessageBox draws the outline), capped to the reading column. */
 .box {
-    /* The composer's one vertical rhythm value — the padding above/below the draft text inside the
-       CodeMirror content box (ChatComposer.tsx's composerTheme reads it as
-       var(--chat-composer-line-pad)) and the amount the send button lifts by to sit level with it. */
-    --chat-composer-line-pad: var(--sp-2);
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    gap: var(--sp-3);
-    width: 100%;
     max-width: var(--chat-column);
     margin: 0 auto;
-    padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-5);
-    background: none;
-    /* The `--chat-*` borders carry a tinted chat's colour (ChatView.module.css); outside a chat host
-       (the daemon page) the plain tokens apply. */
-    border: 1px solid var(--chat-border-soft, var(--border-soft));
-    border-radius: var(--r-0);
-    transition: border-color var(--dur) var(--ease);
-}
-.send {
-    margin-bottom: var(--chat-composer-line-pad);
-}
-.box:hover:not(:focus-within) {
-    border-color: var(--chat-border, var(--border));
-}
-.box:focus-within {
-    border-color: var(--accent);
 }
 
 /* No row gap: the attachment row always sits in its Collapsible (closed at 0 height when empty),

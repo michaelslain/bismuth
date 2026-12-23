@@ -153,6 +153,8 @@ export function createBufferSaver(io: SaveIO) {
             baseFile = undefined
             chain = Promise.resolve()
         },
+        /** Resolves once every save asked for so far is over, landed or not. */
+        idle: (): Promise<unknown> => chain,
         base: (): string | undefined => base,
         baseFile: (): string | undefined => baseFile,
         /** `file`: which file `text` was read from. */

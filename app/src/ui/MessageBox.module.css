@@ -1,0 +1,32 @@
+/* app/src/ui/MessageBox.module.css — MessageBox.tsx is the ONLY importer.
+   A hairline outline on the page's own background, no fill, that turns --accent while you write. */
+.message-box {
+    /* The box's one vertical rhythm value: the padding above and below the text inside the field
+       (the chat's CodeMirror theme and InboxReplyField read it) and the amount the send control
+       lifts by to sit level with the last line. */
+    --chat-composer-line-pad: var(--sp-2);
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--sp-3);
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-5);
+    background: none;
+    /* The `--chat-*` borders carry a tinted chat's colour (ChatView.module.css); outside a chat the
+       plain tokens apply. */
+    border: 1px solid var(--chat-border-soft, var(--border-soft));
+    border-radius: var(--r-0);
+    transition: border-color var(--dur) var(--ease);
+}
+.message-box:hover:not(:focus-within) {
+    border-color: var(--chat-border, var(--border));
+}
+.message-box:focus-within {
+    border-color: var(--accent);
+}
+.action {
+    display: flex;
+    flex: 0 0 auto;
+    margin-bottom: var(--chat-composer-line-pad);
+}

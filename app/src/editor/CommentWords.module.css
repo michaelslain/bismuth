@@ -24,10 +24,6 @@
     white-space: nowrap;
 }
 
-.prompt {
-    font-family: var(--ui-font-stack);
-}
-
 .prose {
     min-width: 0;
 }

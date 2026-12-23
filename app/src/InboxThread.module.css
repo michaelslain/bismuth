@@ -1,6 +1,6 @@
 /* app/src/InboxThread.module.css
-   The replies after a page's draft: each message is its ruled head line (the separator) over the
-   words, with the same space between messages as between the draft and the first reply. */
+   The replies after a page's draft: each message is its sender line over the words, with the same
+   space between messages as between the draft and the first reply. */
 .inbox-thread {
   display: flex;
   flex-direction: column;

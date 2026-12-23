@@ -54,6 +54,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `ListRow`: One row of a RowList: an optional leading control (a swatch, a mark), the main content, and an
 - `LoadingDots`: Three muted dots that light one after another: the quiet "still loading" mark for a block whose
 - `MarkdownField`: Theme: transparent, gutterless, prose-flow — so the field reads as rendered-yet-editable
+- `MessageBox`: The outlined box you write a message in: the field, and its send control at the trailing edge on
 - `MilkdownField`: A standalone TRUE-WYSIWYG rich-text field bound to a plain markdown string (bold renders
 - `Modal`: Class for the inner panel (e.g. "event-modal", "recurrence-dialog").
 - `ModalBody`: A tighter cap than the panel's own, e.g. the query builder's `min(72vh, 720px)`.

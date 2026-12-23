@@ -2,6 +2,7 @@
 // (typeset book pages from _bookPages.ts, each with its page number) so every story is
 // deterministic and touches no network.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { createSignal, Show } from 'solid-js'
 import { expect, fn, waitFor } from 'storybook/test'
 import type { BookLeaf } from '../../../core/src/bases/bookPages'
 import type { Face } from './bookFaces'
@@ -94,5 +95,34 @@ export const Target: Story = {
     play: async ({ canvasElement }) => {
         await settle()
         await waitFor(() => expect(Math.abs(offsetFromTop(canvasElement, 3))).toBeLessThan(2))
+    },
+}
+
+/** Taken off the page right after a scroll: the browser still fires that scroll, at 0. Nothing is
+ *  reported then, or a switch of reading mode would open the next one at page 1. */
+export const LeavingReportsNothing: Story = {
+    name: 'Leaving reports nothing',
+    render: args => {
+        const [open, setOpen] = createSignal(true)
+        return (
+            <>
+                <div data-testid="leave" onClick={() => setOpen(false)} />
+                <Show when={open()}>
+                    <BookScroll {...args} />
+                </Show>
+            </>
+        )
+    },
+    play: async ({ canvasElement, args }) => {
+        await settle()
+        const root = scrollRoot(canvasElement)
+        root.scrollTop += offsetFromTop(canvasElement, 2)
+        await waitFor(() => expect(args.onPage).toHaveBeenLastCalledWith(2))
+        await settle()
+        root.scrollTop += 20
+        canvasElement.querySelector<HTMLElement>('[data-testid="leave"]')!.click()
+        await settle()
+        await expect(root.isConnected).toBe(false)
+        await expect(args.onPage).toHaveBeenLastCalledWith(2)
     },
 }

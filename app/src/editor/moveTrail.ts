@@ -9,7 +9,7 @@
 // Only moves made after a mark count, so a save follows the moves of its own buffer's lifetime and
 // never a move of an older note that happened to have the same name.
 
-type Move = { seq: number; from: string; to: string }
+type Move = { seq: number; from: string; to: string; outside: boolean }
 
 const moves: Move[] = []
 let seq = 0
@@ -19,10 +19,11 @@ export function moveMark(): number {
     return seq
 }
 
-/** Record that `from` (a note, or a folder and everything under it) now lives at `to`. */
-export function recordMove(from: string, to: string): void {
+/** Record that `from` (a note, or a folder and everything under it) now lives at `to`. `outside`: renamed
+ *  outside the app, so the file is there already; a move the app or a shell asks for is told before it is made. */
+export function recordMove(from: string, to: string, outside = false): void {
     if (!from || !to || from === to) return
-    moves.push({ seq: ++seq, from, to })
+    moves.push({ seq: ++seq, from, to, outside })
 }
 
 /** Where `path` is now, after every move recorded since `mark`, in order. */
@@ -36,6 +37,13 @@ export function followMoves(path: string, mark: number): string {
     return at
 }
 
+/** Where `path` is now when it was renamed outside the app since `mark`, else null. */
+export function renamedSince(path: string, mark: number): string | null {
+    const to = followMoves(path, mark)
+    const last = moves.findLast(m => m.seq > mark && (m.to === to || to.startsWith(m.to + '/')))
+    return to !== path && last?.outside ? to : null
+}
+
 /** Tests only: forget every move. */
 export function resetMoveTrail(): void {
     moves.length = 0
@@ -44,7 +52,7 @@ export function resetMoveTrail(): void {
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('bismuth-moved', e => {
-        const d = (e as CustomEvent<{ from?: unknown; to?: unknown }>).detail
-        if (typeof d?.from === 'string' && typeof d?.to === 'string') recordMove(d.from, d.to)
+        const d = (e as CustomEvent<{ from?: unknown; to?: unknown; outside?: unknown }>).detail
+        if (typeof d?.from === 'string' && typeof d?.to === 'string') recordMove(d.from, d.to, d.outside === true)
     })
 }

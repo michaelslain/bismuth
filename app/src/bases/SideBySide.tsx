@@ -35,7 +35,8 @@ const SideBySide: Component<SideBySideProps> = props => {
     const rowEls = () => [...scroller.querySelectorAll<HTMLElement>('[data-row-key]')]
 
     const onScroll = () => {
-        if (programmatic) return
+        // A scroll that fires once the column has left the page measures nothing.
+        if (programmatic || !scroller.isConnected) return
         const top = scroller.getBoundingClientRect().top
         const els = rowEls()
         let cur: HTMLElement | undefined
@@ -101,7 +102,7 @@ const SideBySide: Component<SideBySideProps> = props => {
                     }
                     let textEl!: HTMLDivElement
                     const onTextScroll = () => {
-                        if (!props.flip || row.hidden || programmatic) return
+                        if (!props.flip || row.hidden || programmatic || !textEl.isConnected) return
                         const h = textEl.scrollHeight
                         props.onAt?.({ key: row.key, frac: h > 0 ? Math.min(1, textEl.scrollTop / h) : 0 })
                     }

@@ -635,6 +635,10 @@ the accent. An outline appears only when it means something.
   always is, would otherwise read as a permanent coloured divider). Placeholder is always
   `--faint`, height `--h-control`. `Select` composes the identical trigger and reads `value ▾` on
   the same underline.
+- **Message box (`MessageBox`):** the one boxed field, for writing a message to the ai: the chat's
+  composer and an inbox page's reply. A `--border-soft` hairline outline on the page's own ground,
+  `--accent` while you write, the send icon at the trailing edge on the last line. How to send is
+  the icon's hover name, never a line of hint text under the box.
 - **Search field (`SearchBar`):** the one variant that also carries a leading prompt glyph — a
   typed terminal prompt line, not a boxed input. A `/` glyph (`>` for the command palette) in
   `--accent` leads the input by one monospace cell and turns bold on focus (the glyph is the only

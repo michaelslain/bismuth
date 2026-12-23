@@ -22,29 +22,67 @@ const noop: unknown = new Proxy(() => noop, { get: (_, k) => (k === Symbol.toPri
 export const files = new Map<string, string>()
 /** Every text read asked of the server, as its URL. */
 export const reads: string[] = []
-export const disk = { failWrites: false, renamed: new Map<string, string>() }
+/** Which file is at a path, apart from its name, as core's `X-Bismuth-File`. */
+const ids = new Map<string, string>()
+let made = 0
+const idOf = (path: string): string | undefined => {
+    if (files.has(path) && !ids.has(path)) ids.set(path, `file-${++made}`)
+    return files.has(path) ? ids.get(path) : undefined
+}
+/** A write replaces the file, and core knows the new one is the old one. */
+const became = new Map<string, string>()
+const nowId = (id: string): string => (became.has(id) ? nowId(became.get(id)!) : id)
+const written = (path: string, contents: string) => {
+    const old = idOf(path)
+    files.set(path, contents)
+    ids.delete(path)
+    if (old) became.set(old, idOf(path)!)
+    disk.writes++
+    setTimeout(() => changed(path), 5) // every window hears of it, the writer too
+}
+/** In Finder: `from` is renamed to `to` and another file, holding `text`, takes its old name. */
+export const swap = (from: string, to: string, text: string) => {
+    ids.set(to, idOf(from)!)
+    ids.delete(from)
+    files.set(to, files.get(from)!)
+    files.set(from, text)
+}
+/** Another program replaces the file at `path` with a new one of the same name. */
+export const replace = (path: string, text: string) => {
+    ids.delete(path)
+    files.set(path, text)
+}
+export const disk = { writes: 0, failReads: false, failWrites: false, renamed: new Map<string, string>() }
 export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 const api = await import('../api')
+const { keepOrigin } = await import('../fileOrigin')
 const serverVersion = await import('../serverVersion')
 api.setTransport({
     getText: async (url: string) => {
         reads.push(url)
-        return files.get(new URL(url, 'http://x').searchParams.get('path') ?? '') ?? ''
+        if (disk.failReads) throw new Error('offline')
+        const path = new URL(url, 'http://x').searchParams.get('path') ?? ''
+        keepOrigin(path, files.get(path) ?? '', idOf(path))
+        return files.get(path) ?? ''
     },
     getJson: async () => ({ themes: [] }),
     put: async (_: string, body: { path: string; contents: string }) => {
         files.set(body.path, body.contents)
         return new Response('{}')
     },
-    writeFileChecked: async (path: string, contents: string, baseText: string) => {
+    writeFileChecked: async (path: string, contents: string, baseText: string, opts?: { from?: string }) => {
         if (disk.failWrites) throw new Error('disk full')
         const current = files.get(path) ?? ''
         // the real server says where a file renamed outside the app went
-        const movedTo = current === '' ? disk.renamed.get(path) : undefined
-        if (current !== baseText || movedTo !== undefined) return { conflict: true as const, current, movedTo }
-        files.set(path, contents)
-        return { conflict: false as const }
+        const from = opts?.from && nowId(opts.from)
+        const movedTo =
+            (current === '' ? disk.renamed.get(path) : undefined) ??
+            (from && idOf(path) !== from ? [...files.keys()].find(p => idOf(p) === from) : undefined)
+        if (current !== baseText || movedTo !== undefined) return { conflict: true as const, current, movedTo, file: idOf(path) }
+        written(path, contents)
+        keepOrigin(path, contents, idOf(path))
+        return { conflict: false as const, file: idOf(path) }
     },
     assetUrl: (p: string) => p,
     eventsUrl: () => 'http://localhost/events',

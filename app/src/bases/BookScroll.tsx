@@ -45,6 +45,9 @@ const BookScroll: Component<BookScrollProps> = props => {
         return best
     }
     const onScroll = () => {
+        // The browser still fires a scroll on a column just taken off the page, where every page
+        // measures 0: that is not the reader at page 1.
+        if (!root.isConnected) return
         const p = topPage()
         if (p !== reported) {
             reported = p

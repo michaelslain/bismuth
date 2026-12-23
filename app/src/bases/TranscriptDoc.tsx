@@ -120,6 +120,8 @@ const TranscriptDoc: Component<TranscriptDocProps> = props => {
 
     let frame = 0
     const onScroll = () => {
+        // A scroll that fires once the column has left the page reads 0, which is not the reader at the top.
+        if (!scroller.isConnected) return
         reconcile()
         if (frame) return
         frame = requestAnimationFrame(() => {

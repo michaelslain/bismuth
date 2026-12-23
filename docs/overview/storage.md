@@ -53,7 +53,7 @@ A synced Google Calendar base keeps its sync state through a delete and a restor
 
 A save replaces the whole file at once: the new text goes to a temporary file beside the note, which then takes its name. A full disk, a crash or a power cut in the middle leaves the note as it was. On a Mac the note keeps its Finder tags and created date.
 
-If you rename a note in Finder or with `mv` while it is open, the next save goes to the renamed note, and the open tab follows it, also when another file has already taken the old name. If the note was moved out of the vault or to the trash, the save makes it again at its old path.
+If you rename a note in Finder or with `mv` while it is open, the next save goes to the renamed note, and the open tab follows it, also when another file has already taken the old name. The caret stays where you were typing. A drawing works the same way: its ink goes to the renamed drawing. If the note was moved out of the vault or to the trash, the save makes it again at its old path.
 
 ### What happens when two programs write one note?
 

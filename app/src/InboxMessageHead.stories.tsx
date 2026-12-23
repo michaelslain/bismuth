@@ -1,5 +1,5 @@
-// Visual spec for <InboxMessageHead> — the sender line on every message of an inbox page: the
-// daemon in sage, you in ink, an optional `// detail`, the time at the trailing edge.
+// Visual spec for <InboxMessageHead>: the line over each message of an inbox page's conversation,
+// the daemon's face or your `>`, then the time.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect } from 'storybook/test'
 import InboxMessageHead from './InboxMessageHead'
@@ -20,28 +20,27 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** The daemon, with the cron it came from. */
+/** The daemon. */
 export const Daemon: Story = {
-    args: { from: 'daemon', detail: 'answer-emails', at: ago(120) },
+    args: { from: 'daemon', at: ago(120) },
     play: async ({ canvasElement }) => {
-        await expect(canvasElement.textContent || '').toMatch(/daemon\s*\/\/ answer-emails\s*2h ago/)
+        await expect(canvasElement.textContent || '').toMatch(/2h ago$/)
+        await expect(canvasElement.querySelector('[data-testid="daemon-face"]')).not.toBeNull()
     },
 }
 
-/** You, by email. The time stays at the trailing edge. */
+/** You, by email. */
 export const YouByEmail: Story = {
     args: { from: 'you', detail: 'by email', at: ago(3) },
     play: async ({ canvasElement }) => {
-        const spans = canvasElement.querySelectorAll('span')
-        const last = spans[spans.length - 1].getBoundingClientRect()
-        await expect(last.right).toBeGreaterThan(canvasElement.querySelector('div')!.getBoundingClientRect().left + 700)
+        await expect(canvasElement.textContent || '').toMatch(/^>\s*3m ago by email/)
     },
 }
 
-/** You, in the app: no detail. */
+/** You, in the app. */
 export const You: Story = {
     args: { from: 'you', at: ago(1) },
     play: async ({ canvasElement }) => {
-        await expect(canvasElement.textContent || '').not.toMatch(/\/\//)
+        await expect(canvasElement.textContent || '').not.toMatch(/by email/)
     },
 }

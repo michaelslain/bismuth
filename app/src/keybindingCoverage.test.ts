@@ -27,6 +27,10 @@ type AllowEntry = {
 // report it (see docs/settings/keybindings.md + the task-12 report) instead of allow-listing it.
 const ALLOWED_FILES: AllowEntry[] = [
     {
+        file: 'editor/caretCarry.ts',
+        reason: 'Enter and Backspace typed while a renamed note opens again are held as the edits they make, like the letters around them — text, not a command',
+    },
+    {
         file: 'mods/frameBoot.ts',
         reason: "runs inside a mod view's sandboxed frame, which has no keybindings and cannot import the app: Enter sends a form's values there, because submit is blocked without allow-forms",
     },

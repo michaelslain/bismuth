@@ -64,6 +64,7 @@ import type {
 import { pushFailureToast } from '../ui/ToastHost'
 import { registerSidecarFlush } from '../editorRegistry'
 import { followMoves, moveMark } from '../editor/moveTrail'
+import { originOf } from '../fileOrigin'
 import { isUnder } from '../fileTreeOps'
 import { onServerChange } from '../serverVersion'
 import { mergeDoc, mergeInk } from './mergeInk'
@@ -251,6 +252,11 @@ type Session = {
     sidecarKey: string | null
     /** The sidecar's text as this session last read or wrote it, '' for none. */
     onDisk: string
+    /** A standalone drawing (`sidecar` and `binary` are one path): which file its ink was read from,
+     *  apart from the name, so a save finds it after a rename in Finder (fileOrigin.ts). */
+    file?: string
+    /** Where the app thinks a standalone drawing is, while `sidecar` already names where it was renamed to. */
+    toldAt?: string
     /** The pages were rearranged under it: nothing it holds may be saved. */
     stale?: boolean
     /** What this store held when it last agreed with `onDisk`; the same text unless another writer's
@@ -273,6 +279,9 @@ type Session = {
     failed?: boolean
     retryDelay?: number
 }
+
+/** A `.draw` page rather than the ink of a picture or PDF. */
+const standalone = (sess: Session): boolean => sess.sidecar === sess.binary
 
 /** Unsaved ink of files no store shows any more, each waiting to be sent again. */
 type Held = { sess: Session; d: DrawingDoc; timer: ReturnType<typeof setTimeout>; send: () => void }
@@ -374,11 +383,10 @@ export default function createAnnotationStore(
                 continue
             }
             const put = merged.text
-            const r = await api.writeChecked(sess.sidecar, put, sess.onDisk)
+            const r = await api.writeChecked(sess.sidecar, put, sess.onDisk, sess.file ? { from: sess.file } : undefined)
             if (r.conflict && r.movedTo !== undefined) {
                 // renamed outside the app: merge into the file where it is now
-                sess.sidecar = r.movedTo
-                sess.onDisk = await api.read(r.movedTo)
+                goTo(sess, r.movedTo, await api.read(r.movedTo))
                 continue
             }
             // gone with no new place: a save being sent again never recreates it
@@ -386,12 +394,34 @@ export default function createAnnotationStore(
             if (!r.conflict || r.current === put) {
                 sess.base = text
                 sess.onDisk = put
+                if (standalone(sess)) sess.file = r.file ?? sess.file
                 if (merged.lost) dropped(sess)
+                renamedOutside(sess)
                 return
             }
             sess.onDisk = r.current
+            // not renamed: the drawing was rewritten where it lies, and is this file now
+            if (standalone(sess)) sess.file = r.file ?? sess.file
         }
         throw new Error('its file keeps changing')
+    }
+    /** The file is at `path` now, holding `onDisk`. */
+    const goTo = (sess: Session, path: string, onDisk: string) => {
+        if (standalone(sess)) {
+            sess.toldAt ??= sess.sidecar
+            sess.binary = path
+        }
+        sess.sidecar = path
+        sess.onDisk = onDisk
+    }
+    /** A standalone drawing found renamed outside the app is told like any other move, so its tab follows
+     *  it. Only once nothing is on its way to the file: the tab opens it again. */
+    const renamedOutside = (sess: Session) => {
+        const from = sess.toldAt
+        sess.toldAt = undefined
+        if (!from || from === sess.sidecar || sess !== session || sess.left) return
+        window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from, to: sess.sidecar, outside: true } }))
+        sess.moveMark = moveMark() // `sidecar` is there already
     }
     /** The PDF's pages were rearranged, so what this store holds names other pages: it saves nothing more and
      *  takes no edits until the PDF is shown anew (`setPdfHighlights`), which opens the sidecar again. */
@@ -435,6 +465,32 @@ export default function createAnnotationStore(
                 behind = true
                 return
             }
+            const file = originOf(sess.sidecar, text)
+            // Another file has the name now, or none: ask core whether the drawing was renamed outside the
+            // app, and go with it, instead of taking the other file's ink in. It names a
+            // text the file cannot hold, so core refuses it and nothing is written, also when both files
+            // hold the same (two new, empty drawings).
+            if (sess.file && file !== sess.file && ready() && seen === saves) {
+                const probe = await api.writeChecked(sess.sidecar, sess.onDisk, `${text} `, { from: sess.file }).catch(() => null)
+                const to = probe?.conflict ? probe.movedTo : undefined
+                const moved = to === undefined ? undefined : await api.read(to).catch(() => null)
+                if (sess !== session || read !== reads) return
+                if (!probe || moved === null) {
+                    behind = true
+                    return
+                }
+                if (!ready() || seen !== saves) {
+                    behind = true // a save began meanwhile: look once more
+                    continue
+                }
+                if (to !== undefined && moved !== undefined) {
+                    goTo(sess, to, moved)
+                    return renamedOutside(sess)
+                }
+                sess.file = file ?? sess.file
+            }
+            // a drawing that had no file when it opened has one now
+            if (standalone(sess)) sess.file ??= file
             if (!ready() || seen !== saves) behind = true
             else sess.onDisk = text
         }
@@ -878,6 +934,7 @@ export default function createAnnotationStore(
             const finishLoad = async (text: string) => {
                 if (token !== loadToken) return
                 sess.base = sess.onDisk = text
+                if (standalone(sess)) sess.file = originOf(path, text)
                 let parsed: DrawingDoc | null = null
                 if (text.trim()) {
                     try {
@@ -899,6 +956,12 @@ export default function createAnnotationStore(
                     if (settle(kept.sess)) {
                         const { base, mode, saved, fileIds, pdfOnly } = kept.sess
                         Object.assign(sess, { base, saved, fileIds, pdfOnly })
+                        // the file at this name may be another one than the ink was drawn in
+                        if (standalone(sess) && kept.sess.file && kept.sess.file !== sess.file) {
+                            sess.file = kept.sess.file
+                            sess.onDisk = kept.sess.onDisk
+                            behind = true
+                        }
                         setMode(sess, mode)
                         setDoc(kept.d)
                         dirty = true

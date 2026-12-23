@@ -4504,17 +4504,23 @@ export const SmoothScroll: Story = {
         const frame = () => new Promise(r => requestAnimationFrame(() => r(null)))
         const content = scroller.querySelector('.cm-content') as HTMLElement
 
-        // One wheel notch (three lines): it moves, but not all at once.
+        // The editor corrects its guessed line heights first: a correction mid-glide moves the glide.
+        let height = 0
+        await waitFor(async () => {
+            const was = height
+            await frame()
+            height = scroller.scrollHeight
+            expect(height).toBe(was)
+        }, { timeout: 5000 })
+
+        // One wheel notch (three lines): a glide starts, with nothing moved yet, and goes the whole
+        // way. What it covers by a given frame is the frame rate's business, not asserted.
         const from = scroller.scrollTop
         content.dispatchEvent(
             new WheelEvent('wheel', { deltaY: 3, deltaMode: 1, bubbles: true, cancelable: true }),
         )
-        await frame()
-        await frame()
-        const mid = scroller.scrollTop - from
-        await expect(mid).toBeGreaterThan(0)
-        await expect(mid).toBeLessThan(120)
-        await waitFor(() => expect(scroller.scrollTop - from).toBeCloseTo(120, 0))
+        await expect(isGliding(scroller)).toBe(true)
+        await waitFor(() => expect(scroller.scrollTop - from).toBeCloseTo(120, 0), { timeout: 5000 })
 
         // A jump to a heading glides there and lands with the heading at the top.
         ;(canvasElement.querySelector('[data-testid="go-Evening"]') as HTMLElement).click()

@@ -1,7 +1,7 @@
 // app/src/InboxActionBar.tsx
-// The end of an inbox page's transcript, right under the last message (no dock, no dead space):
-// the page's buttons as bracket chips, then the `>` reply prompt. A failure note or a stuck /
-// not-owner warning sits above the chips. A page that takes no reply right now (working, done,
+// The end of an inbox page's conversation, right under the last message (no dock, no dead space):
+// the page's buttons, then the reply box. A failure note or a stuck /
+// not-owner warning sits above the buttons. A page that takes no reply right now (working, done,
 // dismissed) ends instead with one status line: a dot and a phrase. Owns no fetch; the host passes
 // everything in.
 import { For, Show, type Component } from 'solid-js'
@@ -11,11 +11,9 @@ import {
     actionBarNote,
     actionBarPhrase,
     canReply,
-    replyHint,
     replyPlaceholder,
 } from './inboxPageMeta'
 import InboxReplyField, { type InboxReplyFieldProps } from './InboxReplyField'
-import { settings } from './settings'
 import StatusDot from './ui/StatusDot'
 import Text from './ui/Text'
 import TextButton from './ui/TextButton'
@@ -56,27 +54,38 @@ const InboxActionBar: Component<InboxActionBarProps> = props => {
               ? NOT_OWNER_LIVE
               : null
 
+    // The field leaves the page while the daemon reads a reply; when it comes back with a question,
+    // whoever just typed goes on typing. Holds the page that was answered: another one shown here
+    // later takes no focus.
+    let answered: string | undefined
+    const send: InboxReplyFieldProps['onSubmit'] = async text => {
+        answered = props.page?.path
+        const sent = await props.onReply(text)
+        if (sent === false) answered = undefined
+        return sent
+    }
+
     return (
         <div
             class={`${styles['inbox-action-bar']} ${props.class ?? ''}`}
             data-testid="inbox-page-actions"
         >
-            <Show when={props.page} keyed>
+            <Show when={props.page}>
                 {p => (
                     <>
-                        <Show when={warning(p) ?? (props.stuck ? null : actionBarNote(p))}>
+                        <Show when={warning(p()) ?? (props.stuck ? null : actionBarNote(p()))}>
                             {note => (
                                 <Text
                                     as="div"
                                     size="ui"
-                                    tone={warning(p) ? 'warning' : 'danger'}
+                                    tone={warning(p()) ? 'warning' : 'danger'}
                                     data-testid="inbox-page-note"
                                 >
                                     {note()}
                                 </Text>
                             )}
                         </Show>
-                        <Show when={pressable(p) || props.stuck}>
+                        <Show when={pressable(p()) || props.stuck}>
                             <div class={styles.chips}>
                                 <Show
                                     when={!props.stuck}
@@ -86,16 +95,16 @@ const InboxActionBar: Component<InboxActionBarProps> = props => {
                                         </TextButton>
                                     }
                                 >
-                                    <For each={actions(p)}>
+                                    <For each={actions(p())}>
                                         {a => (
                                             <TextButton
                                                 primary={
                                                     a.kind === 'primary' &&
-                                                    p.status !== 'failed'
+                                                    p().status !== 'failed'
                                                 }
                                                 danger={
                                                     a.kind === 'danger' &&
-                                                    p.status !== 'failed'
+                                                    p().status !== 'failed'
                                                 }
                                                 disabled={props.pressingId !== null}
                                                 onClick={() => props.onPress(a.id)}
@@ -108,29 +117,29 @@ const InboxActionBar: Component<InboxActionBarProps> = props => {
                             </div>
                         </Show>
                         <Show
-                            when={composing(p)}
+                            when={composing(p())}
                             fallback={
-                                <Show when={!pressable(p) && !props.stuck}>
+                                <Show when={!pressable(p()) && !props.stuck}>
                                     <div class={styles.status} data-testid="inbox-page-status">
-                                        <StatusDot color={STATUS_COLOR[p.status]} />
+                                        <StatusDot color={STATUS_COLOR[p().status]} />
                                         <Text
                                             as="span"
                                             size="ui"
                                             tone="muted"
                                             class={styles.phrase}
                                         >
-                                            {actionBarPhrase(p)}
+                                            {actionBarPhrase(p())}
                                         </Text>
                                     </div>
                                 </Show>
                             }
                         >
                             <InboxReplyField
-                                draftKey={p.path}
-                                placeholder={replyPlaceholder(p)}
-                                hint={replyHint(settings.keybindings['ui-confirm'])}
+                                draftKey={p().path}
+                                placeholder={replyPlaceholder(p())}
                                 disabled={props.pressingId !== null}
-                                onSubmit={props.onReply}
+                                autofocus={answered === p().path}
+                                onSubmit={send}
                             />
                         </Show>
                     </>

@@ -2,11 +2,10 @@
 // One comment entry's words: its author's mark at the start of the first line, then the text as
 // markdown through NoteProse (the note's own reading stack). The first line starts past the mark;
 // every wrapped line runs back under it, so a mark of any width never sets an indent.
-import { createSignal, onCleanup, Show, type Component } from 'solid-js'
+import { createSignal, onCleanup, type Component } from 'solid-js'
 import type { CommentAuthor } from '../../../core/src/noteComments'
-import DaemonFace from '../daemon/DaemonFace'
+import SpeakerMark from '../daemon/SpeakerMark'
 import NoteProse from '../ui/NoteProse'
-import Text from '../ui/Text'
 import type { NoteCandidate } from './wikilink'
 import styles from './CommentWords.module.css'
 
@@ -38,16 +37,7 @@ const CommentWords: Component<CommentWordsProps> = props => {
             data-comment-author={props.author}
         >
             <div class={styles.mark} ref={el => observer.observe(el)} aria-hidden="true">
-                <Show
-                    when={props.author === 'ai'}
-                    fallback={
-                        <Text as="span" size="ui" tone="accent" class={styles.prompt}>
-                            {'>'}
-                        </Text>
-                    }
-                >
-                    <DaemonFace mood="idle" size="inline" />
-                </Show>
+                <SpeakerMark from={props.author === 'ai' ? 'daemon' : 'you'} />
             </div>
             <NoteProse
                 text={props.text}

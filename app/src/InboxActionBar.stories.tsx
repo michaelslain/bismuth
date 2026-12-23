@@ -1,9 +1,10 @@
 // Visual spec for <InboxActionBar> — the end of an inbox page's transcript: the page's buttons as
-// bracket chips (the primary one, `primary` tone, LAST), then the `>` reply prompt. A page that takes
+// bracket chips (the primary one, `primary` tone, LAST), then the reply box. A page that takes
 // no reply right now ends with one status line instead. Warnings and a failure note sit above the
 // chips. Each story is a 1300px pane with a 760px note column.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, fn, userEvent } from 'storybook/test'
+import { createSignal } from 'solid-js'
+import { expect, fn, userEvent, waitFor } from 'storybook/test'
 import InboxActionBar from './InboxActionBar'
 import type { InboxActionBarProps } from './InboxActionBar'
 import { sampleDaemonPages } from './ui/_daemonFixtures'
@@ -63,14 +64,15 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const text = (el: HTMLElement) => el.textContent || ''
-const buttons = (el: HTMLElement) => [...el.querySelectorAll('button')]
+// the page's own buttons, without the reply box's send
+const buttons = (el: HTMLElement) =>
+    [...el.querySelectorAll('button')].filter(b => !b.closest('[data-testid="message-box"]'))
 
-/** Pending: the chips — dismiss, then the primary approve — then the prompt with its hint. */
+/** Pending: the chips — dismiss, then the primary approve — then the reply box. */
 export const Pending: Story = {
     args: base,
     play: async ({ canvasElement }) => {
-        await expect(text(canvasElement)).toMatch(/enter sends/)
-        await expect(field(canvasElement)?.placeholder).toBe('reply in your own words')
+        await expect(field(canvasElement)?.placeholder).toBe('reply')
         await expect(field(canvasElement)?.tagName).toBe('TEXTAREA')
         const b = buttons(canvasElement)
         await expect(b.length).toBe(2)
@@ -85,7 +87,7 @@ export const Pending: Story = {
     },
 }
 
-/** Typing adds a `send` button beside the prompt; the confirm key sends and clears, and
+/** The confirm key sends and clears, and
  *  Shift+Enter is a new line. */
 export const ReplyTyped: Story = {
     args: { ...base, onReply: fn() },
@@ -96,7 +98,6 @@ export const ReplyTyped: Story = {
         await expect(buttons(canvasElement).map(b => b.textContent)).toEqual([
             'dismiss',
             'submit',
-            'send',
         ])
         await userEvent.keyboard('{Enter}')
         await expect(args.onReply).toHaveBeenCalledWith('send them\nbut keep the one to Sam')
@@ -172,7 +173,7 @@ export const Failed: Story = {
         await expect(
             canvasElement.querySelector('[data-testid="inbox-page-note"]')?.textContent,
         ).toMatch(/^failed \/\//)
-        await expect(field(canvasElement)?.placeholder).toBe('reply to retry, or say what to change')
+        await expect(field(canvasElement)?.placeholder).toBe('reply to try again')
         await expect(buttons(canvasElement).length).toBe(1)
         // a failed page's retry chip reads plain: neither the primary nor the danger tone
         const retry = buttons(canvasElement)[0]
@@ -207,5 +208,49 @@ export const NoPage: Story = {
             canvasElement.querySelector('[data-testid="inbox-page-actions"]'),
         ).not.toBeNull()
         await expect(buttons(canvasElement).length).toBe(0)
+    },
+}
+
+/** The page's record changes while you type (a poll brings a new copy): same field, same caret. */
+export const RecordChangesWhileTyping: Story = {
+    name: 'Record changes while typing',
+    args: base,
+    render: args => {
+        const [page, setPage] = createSignal(PENDING)
+        return (
+            <div data-poll onClick={() => setPage(p => ({ ...p, title: `${p.title}.` }))}>
+                <InboxActionBar {...args} page={page()} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const el = field(canvasElement)!
+        await userEvent.type(el, 'yes but ')
+        canvasElement.querySelector<HTMLElement>('[data-poll]')!.click()
+        await expect(field(canvasElement)).toBe(el)
+        await expect(document.activeElement).toBe(el)
+        await userEvent.clear(el)
+        el.blur()
+    },
+}
+
+/** A reply the daemon answers with a question: the field comes back with the caret in it. */
+export const AskedBackKeepsCaret: Story = {
+    name: 'Asked back keeps the caret',
+    args: base,
+    render: args => {
+        const [page, setPage] = createSignal(PENDING)
+        const reply = async () => {
+            setPage(READING)
+            setTimeout(() => setPage(ASKING), 100)
+        }
+        return <InboxActionBar {...args} page={page()} onReply={reply} />
+    },
+    play: async ({ canvasElement }) => {
+        await userEvent.type(field(canvasElement)!, 'maybe hold the one to Sam{Enter}')
+        await waitFor(() => expect(field(canvasElement)).toBeNull())
+        await waitFor(() => expect(field(canvasElement)).not.toBeNull())
+        await expect(document.activeElement).toBe(field(canvasElement))
+        field(canvasElement)!.blur()
     },
 }

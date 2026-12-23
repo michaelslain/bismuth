@@ -1,3 +1,6 @@
+// Loaded before the listeners below exist, so a move is on the trail before a tab goes to its new path and
+// the editor it leaves asks where its note went (editor/caretCarry.ts). The editor's own chunk loads later.
+import '../editor/moveTrail'
 import { onCleanup } from 'solid-js'
 import { CHAT_PREFIX } from '../tabIds'
 import { setChatName } from '../chat/chatNames'

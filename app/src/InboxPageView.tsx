@@ -1,16 +1,15 @@
 // app/src/InboxPageView.tsx
-// Chrome for a `type: daemon-page` note (core/src/daemonPages.ts), read like a terminal
-// transcript: a ViewBar on top, then ONE scrolling column — the page title as the subject, the
-// page's draft as the first message (a ruled head line over the read-only Editor, which grows to
-// fit instead of scrolling itself), every reply and question after it as messages of the same
-// shape, then the page's buttons as chips and the `>` reply prompt right under the last message.
-// Chrome, not inline markdown: keeps the daemon-authored controls apart from the draft.
+// A `type: daemon-page` note (core/src/daemonPages.ts), read like a mail client's message: a ViewBar
+// on top, then ONE scrolling column: the subject and its time, the daemon's draft (the read-only
+// Editor, which grows to fit instead of scrolling itself), every reply and question after it, then
+// the page's buttons and the reply box right under the last message. The controls are chrome, not
+// inline markdown, which keeps them apart from the draft.
 import {
     createEffect,
     createMemo,
-    createResource,
     createSignal,
     on,
+    onMount,
     Show,
 } from 'solid-js'
 import { Editor } from './Editor'
@@ -21,7 +20,6 @@ import Readout from './ui/Readout'
 import InboxActionBar from './InboxActionBar'
 import InboxMessageHeader from './InboxMessageHeader'
 import InboxThread from './InboxThread'
-import Heading from './ui/Heading'
 import { inboxPageReadouts } from './inboxPageMeta'
 import { inboxPages, refreshDaemonPages } from './daemon/daemonInboxApi'
 import { now } from './daemon/clock'
@@ -33,6 +31,8 @@ import styles from './InboxPageView.module.css'
 // A page reading "working" for longer than this is presumed stuck (the daemon process itself
 // died mid-run, no writer left to ever settle it) — plan §5's belt-and-suspenders client check.
 const STUCK_WORKING_MS = 10 * 60 * 1000
+// Sooner when no daemon is running at all; long enough for one restarting to come back.
+const OFFLINE_WORKING_MS = 20 * 1000
 
 export function InboxPageView(props: {
     path: string
@@ -49,11 +49,17 @@ export function InboxPageView(props: {
 
     // Am I the owner device? Approving a page on a non-owner device would silently do nothing
     // (the daemon consumes the trigger without firing) — surface that instead of letting the user
-    // wonder why "Send" appeared to work. Fetched once per mount, like DaemonSetupModal does.
-    // A failed fetch is "owner unknown": reading an errored resource throws in the render.
-    const [status] = createResource(() =>
-        api.daemonStatus().catch(() => undefined),
-    )
+    // wonder why "Send" appeared to work. A failed fetch keeps what was known ("owner unknown" at
+    // first). A plain signal, not a resource: the page never waits on it.
+    const [status, setStatus] = createSignal<Awaited<ReturnType<typeof api.daemonStatus>>>()
+    const readStatus = () => void api.daemonStatus().then(setStatus, () => {})
+    onMount(readStatus)
+    // While the daemon owes an answer, each inbox poll asks again whether it is running.
+    createEffect(() => {
+        if (page()?.status !== 'working') return
+        now()
+        readStatus()
+    })
     const notOwner = () => {
         const s = status()
         // `!= null` (loose) ON PURPOSE: it catches BOTH null and undefined. The strict `!== null`
@@ -67,7 +73,9 @@ export function InboxPageView(props: {
     const stuck = createMemo(() => {
         const p = page()
         if (!p || p.status !== 'working' || !p.pressedAt) return false
-        return now() - Date.parse(p.pressedAt) > STUCK_WORKING_MS
+        // this device's daemon: on another device than the owner it says nothing about the run
+        const offline = status()?.running === false && !notOwner()
+        return now() - Date.parse(p.pressedAt) > (offline ? OFFLINE_WORKING_MS : STUCK_WORKING_MS)
     })
 
     async function press(actionId: string): Promise<void> {
@@ -143,13 +151,6 @@ export function InboxPageView(props: {
                 }
             />
             <div class={styles['inbox-page-body']} ref={scroller}>
-                <Show when={page()?.title}>
-                    {t => (
-                        <Heading level={1} register="chrome" class={styles.subject}>
-                            {t()}
-                        </Heading>
-                    )}
-                </Show>
                 <Show when={page()} keyed>
                     {p => <InboxMessageHeader page={p} />}
                 </Show>
@@ -170,10 +171,7 @@ export function InboxPageView(props: {
                     hideFrontmatter
                 />
                 <Show when={page()?.thread?.length}>
-                    <InboxThread
-                        class={styles.column}
-                        entries={page()?.thread ?? []}
-                    />
+                    <InboxThread class={styles.column} entries={page()?.thread ?? []} />
                 </Show>
                 <InboxActionBar
                     class={`${styles.column} ${styles.tail}`}

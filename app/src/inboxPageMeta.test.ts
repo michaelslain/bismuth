@@ -3,7 +3,6 @@ import {
     actionBarNote,
     actionBarPhrase,
     canReply,
-    replyHint,
     inboxPageReadouts,
     pageSender,
     replyPlaceholder,
@@ -36,16 +35,10 @@ test('replies are accepted where a press is', () => {
     expect(canReply({ status: 'failed' })).toBe(true)
     expect(canReply({ status: 'working' })).toBe(false)
     expect(canReply({ status: 'done' })).toBe(false)
-    expect(replyPlaceholder({ status: 'pending' })).toBe('reply in your own words')
+    expect(replyPlaceholder({ status: 'pending' })).toBe('reply')
 })
 test('the note line is only a failure; questions live in the thread', () => {
     expect(actionBarNote({ status: 'pending' })).toBeNull()
     expect(actionBarNote({ status: 'failed', daemonNote: 'token expired' })).toBe('failed // token expired')
     expect(actionBarNote({ status: 'done' })).toBeNull()
-})
-test('the reply hint names the live send key', () => {
-    expect(replyHint('Enter')).toBe('enter sends // shift+enter new line')
-    expect(replyHint('Mod+Enter, Enter')).toBe('mod+enter sends')
-    expect(replyHint('')).toBe('')
-    expect(replyHint(undefined)).toBe('')
 })

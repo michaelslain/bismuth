@@ -11,6 +11,7 @@
 // own default stub, which carries `owner: null` — the "no owner assigned" state `notOwner()`
 // is meant to handle.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { onCleanup, onMount } from 'solid-js'
 import { expect, userEvent, waitFor } from 'storybook/test'
 import { InboxPageView } from './InboxPageView'
 import { refreshDaemonPages } from './daemon/daemonInboxApi'
@@ -18,6 +19,7 @@ import { setTransport } from './api'
 import { fakeTransport } from './ui/_fakeTransport'
 import { sampleDaemonPages } from './ui/_daemonFixtures'
 import type { Transport } from './api'
+import { exactAction } from '../../daemon/src/daemon/pageReply'
 
 /** The two page bodies, hoisted so the fakeTransport SEED and the `initialText` prop are the
  *  same string. They must match: Editor's mount-time SSE-reconcile effect re-reads
@@ -116,11 +118,41 @@ function statusWithoutOwnerTransport(): Transport {
  *  /daemon/pages/reply puts the reply in the page's thread and the page reads `working` +
  *  `replying` until the daemon answers. Storybook has no daemon, so the page stays there — which is
  *  exactly what the app shows while the daemon reads. `thread` seeds an earlier exchange. */
-function replyTransport(thread: unknown[] = []): Transport {
-    const base = fakeTransport({ files: PAGE_FILES })
+function replyTransport(
+    thread: unknown[] = [],
+    opts: { answers?: boolean; daemonStatus?: unknown; agoMs?: number } = {},
+): Transport {
+    const base = fakeTransport({ files: PAGE_FILES, daemonStatus: opts.daemonStatus })
     const pages = sampleDaemonPages().map(p =>
         p.path === REPLY_DRAFTS_PATH ? { ...p, thread: thread as never[] } : p,
     )
+    // The daemon's part, after two seconds: a reply naming a button presses it, one that agrees or
+    // refuses presses the button it means, and anything else is asked about.
+    const answer = (page: (typeof pages)[number], text: string) => {
+        const named = exactAction(page.actions, text)
+        const pressed =
+            named ??
+            (/^(yes|ok|sure|send|submit|go)\b/i.test(text.trim())
+                ? page.actions.find(a => a.prompt)
+                : /^(no|don.?t|discard|dismiss|skip)\b/i.test(text.trim())
+                  ? page.actions.find(a => !a.prompt)
+                  : undefined)
+        page.replying = false
+        if (!pressed) {
+            page.status = 'pending'
+            page.thread = [
+                ...(page.thread ?? []),
+                {
+                    from: 'daemon',
+                    text: `Should I ${page.actions.map(a => a.label.toLowerCase()).join(' or ')}?`,
+                    at: new Date().toISOString(),
+                },
+            ]
+        } else if (pressed.prompt) {
+            page.status = 'done'
+            page.daemonNote = 'sent all three replies.'
+        } else page.status = 'dismissed'
+    }
     return {
         ...base,
         getJson: async <T,>(path: string): Promise<T> => {
@@ -131,11 +163,12 @@ function replyTransport(thread: unknown[] = []): Transport {
             if (path === '/daemon/pages/reply') {
                 const { path: pagePath, text } = body as { path: string; text: string }
                 const page = pages.find(p => p.path === pagePath)!
-                const at = new Date().toISOString()
+                const at = new Date(Date.now() - (opts.agoMs ?? 0)).toISOString()
                 page.status = 'working'
                 page.replying = true
                 page.pressedAt = at
                 page.thread = [...(page.thread ?? []), { from: 'you', text, at, via: 'app' }]
+                if (opts.answers) setTimeout(() => answer(page, text), 2000)
                 return { status: 'working', alreadyResolved: false } as unknown as T
             }
             return base.postJson<T>(path, body)
@@ -392,7 +425,7 @@ export const ReplyInWords: Story = {
             expect(f).not.toBeNull()
             return f!
         })
-        await expect(field.placeholder).toBe('reply in your own words')
+        await expect(field.placeholder).toBe('reply')
     },
 }
 
@@ -413,6 +446,67 @@ export const ReplySent: Story = {
                 canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent,
             ).toMatch(/reading your reply…/),
         )
+    },
+}
+
+/** The whole exchange, with a stand-in daemon that answers after two seconds: `yes` or a button's name
+ *  presses it, `no` dismisses, anything else is asked about. */
+export const ReplyAndAnswer: Story = {
+    name: 'Reply and answer',
+    render: () => {
+        setTransport(replyTransport([], { answers: true }))
+        void refreshDaemonPages()
+        onMount(() => {
+            const poll = setInterval(() => void refreshDaemonPages(), 1000)
+            onCleanup(() => clearInterval(poll))
+        })
+        return (
+            <InboxPageView
+                path={REPLY_DRAFTS_PATH}
+                initialText={REPLY_DRAFTS_TEXT}
+                onSaved={noop}
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        )
+    },
+}
+
+/** A reply sent while no daemon is running: the page says so instead of reading on for minutes. */
+export const ReplyWithDaemonOff: Story = {
+    name: 'Reply with daemon off',
+    render: () => {
+        setTransport(
+            replyTransport([], {
+                agoMs: 30_000,
+                daemonStatus: { enabled: true, running: false, crons: [], processes: [], owner: null, thisDeviceId: 'story-device' },
+            }),
+        )
+        void refreshDaemonPages()
+        return (
+            <InboxPageView
+                path={REPLY_DRAFTS_PATH}
+                initialText={REPLY_DRAFTS_TEXT}
+                onSaved={noop}
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const field = await waitFor(() => {
+            const f = canvasElement.querySelector<HTMLTextAreaElement>('[data-testid="inbox-reply-input"]')
+            expect(f).not.toBeNull()
+            return f!
+        })
+        await userEvent.type(field, 'yes, send them{Enter}')
+        await waitFor(() => {
+            const bar = canvasElement.querySelector('[data-testid="inbox-page-actions"]')!
+            expect(bar.textContent).toContain('no response — daemon may be offline')
+            expect(bar.querySelector('button')?.textContent).toBe('mark failed')
+        })
     },
 }
 
