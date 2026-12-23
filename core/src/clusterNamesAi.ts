@@ -23,7 +23,7 @@ import { packTurns, turnConcurrency, TURN_CHARS, TURN_NOTES } from './noteSummar
 /** Membership key → ai-written name. */
 export type AiClusterNames = Record<string, string>
 
-export const clusterNamesFile = (vault: string, home: (...p: string[]) => string = bismuthHome): string =>
+const clusterNamesFile = (vault: string, home: (...p: string[]) => string = bismuthHome): string =>
     home('cache', 'cluster-names', `${vaultCacheKey(vault)}.json`)
 
 export async function loadAiClusterNames(vault: string, file = clusterNamesFile(vault)): Promise<AiClusterNames> {
@@ -91,7 +91,7 @@ export function unnamedClusters(g: GraphData, names: AiClusterNames): GraphClust
 
 type PromptCluster = { id: string; titles: string[]; text: string; size: number }
 
-export function buildClusterNamesPrompt(clusters: { id: string; titles: string[] }[]): string {
+function buildClusterNamesPrompt(clusters: { id: string; titles: string[] }[]): string {
     return [
         'Each group below is a cluster of notes from one knowledge vault, listed by their titles.',
         'Name each cluster for what its notes have in common: one to three words, at most 20',

@@ -34,6 +34,7 @@ import {
     storedNote,
 } from './taskWrite'
 import { writableKey } from './kanbanMeta'
+import { bareKey } from './columnKinds'
 import {
     groupUpdatesByPath,
     rollbackPending,
@@ -180,86 +181,92 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         const others = deps.sortedRows(group).filter(r => rowId(r) !== id)
         const i = clamp(insertAt, 0, others.length)
         const newList = [...others.slice(0, i), dragged, ...others.slice(i)]
-        deps.drag().snapshotRects()
-        o.setPending(prev => {
-            const next = { ...prev }
-            newList.forEach((r, k) => {
-                next[rowId(r)] = { key: targetKey, order: k }
-            })
-            return next
+        // The exact entries this drop writes into `pending`, so a failed write undoes only these.
+        const written: Record<string, PendingMove> = {}
+        newList.forEach((r, k) => {
+            written[rowId(r)] = { key: targetKey, order: k }
         })
+        deps.drag().snapshotRects()
+        o.setPending(prev => ({ ...prev, ...written }))
         requestAnimationFrame(deps.drag().playFlip)
 
-        // Two boards, two write APIs. A NOTE board writes frontmatter keys on N different
-        // files, which is what `setProperties` batches. An OWN-ROWS board writes N rows of
-        // ONE file, which is what `rowUpdateMany` batches — and `setProperty(row.file.path,
-        // …)` there would write the key onto the BASE's frontmatter instead of onto the row,
-        // silently corrupting the board's own config. The discriminator is the row's write-back
-        // handle, exactly as it is for a task tick: `canWriteStoredRow`, never "this looks like
-        // an own-rows base".
-        //
-        // `storedNote(r)` and not `r.note`: the view is holding NORMALIZED rows, and
-        // `serializeRows` does not strip. Writing `r.note` back would bake all seven
-        // computed task columns into the user's file as stale stored data.
-        if (canWriteStoredRow(dragged)) {
-            // The row's OWN file, not deps.basePath(): a `source:` base's rows carry
-            // `syntheticBaseFile(<that base's path>)`, so deps.basePath() would silently write
-            // this board's own file instead of the board it actually sources from.
-            // Placeholder SIBLINGS (another pending add sharing this column, dragged around
-            // only in the optimistic `pending` overlay above) are left out here — they have no
-            // real server index yet, so writing one into a batch by its negative `r.index!`
-            // would either 400 or, worse, collide with whatever real index the add eventually
-            // resolves to. Their order stays whatever the `pending` overlay says until their
-            // own add lands; only rows the server already knows about get written.
-            const items = newList
-                .filter(r => !isStoredPlaceholder(r))
-                .map((r, k) => {
-                    // Every card written here belongs to the target column, so each gets its
-                    // status: a card moved a moment ago still holds its old one until the
-                    // refetch lands, and writing that stale note back would move it back.
-                    const stored = storedNote(r)
-                    const moved =
-                        statusKey !== null &&
-                        ((r === dragged && from !== targetKey) ||
-                            String(stored[statusKey] ?? '') !== targetKey)
-                    return {
-                        path: r.file.path,
-                        index: r.index!,
-                        note: {
-                            ...stored,
-                            ...(moved && statusKey !== null
-                                ? { [statusKey]: targetKey }
-                                : {}),
-                            [ORDER_KEY]: k,
-                        },
-                    }
-                })
-            for (const [path, group] of groupUpdatesByPath(items))
-                await api.rowUpdateMany(
-                    path,
-                    group.map(g => ({ index: g.index, note: g.note })),
-                )
-            return
-        }
+        try {
+            // Two boards, two write APIs. A NOTE board writes frontmatter keys on N different
+            // files, which is what `setProperties` batches. An OWN-ROWS board writes N rows of
+            // ONE file, which is what `rowUpdateMany` batches — and `setProperty(row.file.path,
+            // …)` there would write the key onto the BASE's frontmatter instead of onto the row,
+            // silently corrupting the board's own config. The discriminator is the row's write-back
+            // handle, exactly as it is for a task tick: `canWriteStoredRow`, never "this looks like
+            // an own-rows base".
+            //
+            // `storedNote(r)` and not `r.note`: the view is holding NORMALIZED rows, and
+            // `serializeRows` does not strip. Writing `r.note` back would bake all seven
+            // computed task columns into the user's file as stale stored data.
+            if (canWriteStoredRow(dragged)) {
+                // The row's OWN file, not deps.basePath(): a `source:` base's rows carry
+                // `syntheticBaseFile(<that base's path>)`, so deps.basePath() would silently write
+                // this board's own file instead of the board it actually sources from.
+                // Placeholder SIBLINGS (another pending add sharing this column, dragged around
+                // only in the optimistic `pending` overlay above) are left out here — they have no
+                // real server index yet, so writing one into a batch by its negative `r.index!`
+                // would either 400 or, worse, collide with whatever real index the add eventually
+                // resolves to. Their order stays whatever the `pending` overlay says until their
+                // own add lands; only rows the server already knows about get written.
+                const items = newList
+                    .filter(r => !isStoredPlaceholder(r))
+                    .map((r, k) => {
+                        // Every card written here belongs to the target column, so each gets its
+                        // status: a card moved a moment ago still holds its old one until the
+                        // refetch lands, and writing that stale note back would move it back.
+                        const stored = storedNote(r)
+                        const moved =
+                            statusKey !== null &&
+                            ((r === dragged && from !== targetKey) ||
+                                String(stored[statusKey] ?? '') !== targetKey)
+                        return {
+                            path: r.file.path,
+                            index: r.index!,
+                            note: {
+                                ...stored,
+                                ...(moved && statusKey !== null
+                                    ? { [statusKey]: targetKey }
+                                    : {}),
+                                [ORDER_KEY]: k,
+                            },
+                        }
+                    })
+                for (const [path, group] of groupUpdatesByPath(items))
+                    await api.rowUpdateMany(
+                        path,
+                        group.map(g => ({ index: g.index, note: g.note })),
+                    )
+                return
+            }
 
-        // ONE batched request → ONE invalidation → ONE refetch (separate writes stormed the view). The
-        // status change + the dragged card's order + the reindex of shifted siblings are all folded in.
-        const writes: Array<{ path: string; key: string; value: unknown }> = []
-        if (statusKey !== null && from !== targetKey)
-            writes.push({
-                path: dragged.file.path,
-                key: statusKey,
-                value: targetKey,
-            })
-        writes.push({ path: dragged.file.path, key: ORDER_KEY, value: i })
-        for (let k = 0; k < newList.length; k++) {
-            const row = newList[k]
-            if (rowId(row) === id) continue
-            if (isProblemRow(row)) continue
-            if ((row.note as Record<string, unknown>)[ORDER_KEY] !== k)
-                writes.push({ path: row.file.path, key: ORDER_KEY, value: k })
+            // ONE batched request → ONE invalidation → ONE refetch (separate writes stormed the view). The
+            // status change + the dragged card's order + the reindex of shifted siblings are all folded in.
+            const writes: Array<{ path: string; key: string; value: unknown }> = []
+            if (statusKey !== null && from !== targetKey)
+                writes.push({
+                    path: dragged.file.path,
+                    key: statusKey,
+                    value: targetKey,
+                })
+            writes.push({ path: dragged.file.path, key: ORDER_KEY, value: i })
+            for (let k = 0; k < newList.length; k++) {
+                const row = newList[k]
+                if (rowId(row) === id) continue
+                if (isProblemRow(row)) continue
+                if ((row.note as Record<string, unknown>)[ORDER_KEY] !== k)
+                    writes.push({ path: row.file.path, key: ORDER_KEY, value: k })
+            }
+            await api.setProperties(writes)
+        } catch (e) {
+            o.setPending(prev => rollbackPending(prev, written))
+            // Part of the batch may have landed: show what the server holds.
+            deps.onChange()
+            pushFailureToast(`Move card failed: ${(e as Error).message}`, e)
         }
-        await api.setProperties(writes)
     }
 
     // ── Card rename / meta / delete: the file writes are rowWrites'; the optimistic hide is ours. ──
@@ -288,14 +295,15 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         return commitRename(row, deps.result().view, title, deps.onChange)
     }
 
+    /** False when the card does not hold the value: see rowWrites' `commitMeta`. */
     async function setMetaProperty(
         row: Row,
         id: string,
         value: unknown,
-    ): Promise<void> {
-        if (writableKey(id) === null) return
-        if (isStoredPlaceholder(row) || isProblemRow(row)) return
-        await commitMeta(row, id, value)
+    ): Promise<boolean> {
+        if (writableKey(id) === null) return false
+        if (isStoredPlaceholder(row) || isProblemRow(row)) return false
+        return commitMeta(row, id, value)
     }
 
     /** Hide the card at once (FLIP the survivors up), then delete through rowWrites. Its
@@ -337,10 +345,16 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         // Optimistic: reorder instantly (FLIP the columns) so they don't snap back during the write's
         // refetch. The single `columns` write's SSE drives one refetch; the clear-effect then drops the
         // overlay (no props.onChange — a second refetch is unnecessary).
+        const prevOrder = o.pendingColOrder()
         deps.drag().snapshotColRects()
         o.setPendingColOrder(keys)
         requestAnimationFrame(deps.drag().playColFlip)
-        await api.setProperty(basePath, 'columns', keys)
+        try {
+            await api.setProperty(basePath, 'columns', keys)
+        } catch (e) {
+            rollbackColOrder(keys, prevOrder)
+            pushFailureToast(`Move column failed: ${(e as Error).message}`, e)
+        }
     }
 
     // The exact declared name (as it appears in `properties:`) that `propertyType` matched for
@@ -349,7 +363,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
     function declaredPropertyName(property: string): string | null {
         const declared = deps.config().properties
         if (!declared) return null
-        const bare = property.startsWith('note.') ? property.slice(5) : property
+        const bare = bareKey(property)
         for (const candidate of [property, bare, `note.${bare}`])
             if (declared[candidate]) return candidate
         return null
@@ -758,9 +772,14 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         const next = { ...deps.groupColors() }
         if (color === null) delete next[key]
         else next[key] = color
-        if (Object.keys(next).length === 0)
-            await api.deleteProperty(basePath, 'groupColors')
-        else await api.setProperty(basePath, 'groupColors', next)
+        try {
+            if (Object.keys(next).length === 0)
+                await api.deleteProperty(basePath, 'groupColors')
+            else await api.setProperty(basePath, 'groupColors', next)
+        } catch (e) {
+            pushFailureToast(`Column color failed: ${(e as Error).message}`, e)
+            return
+        }
         deps.onChange()
     }
 
@@ -778,21 +797,17 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
     // longer special-cased (#103), so a fresh card only "inherits" one when every existing card
     // happens to share the identical text (the normal constProps rule for any property).
     function constProps(exclude: Set<string>): Record<string, unknown> {
-        const rows = deps.result().groups.flatMap(g => g.rows)
-        if (rows.length === 0) return {}
+        // Stored keys only: a task board's rows also hold computed columns, never to be saved.
+        const notes: Record<string, unknown>[] = deps
+            .result()
+            .groups.flatMap(g => g.rows)
+            .map(storedNote)
+        if (notes.length === 0) return {}
         const out: Record<string, unknown> = {}
-        for (const [k, v] of Object.entries(rows[0].note)) {
+        for (const [k, v] of Object.entries(notes[0])) {
             if (exclude.has(k) || v == null) continue
             const s = JSON.stringify(v)
-            if (
-                rows.every(
-                    r =>
-                        JSON.stringify(
-                            (r.note as Record<string, unknown>)[k],
-                        ) === s,
-                )
-            )
-                out[k] = v
+            if (notes.every(n => JSON.stringify(n[k]) === s)) out[k] = v
         }
         return out
     }
@@ -949,7 +964,13 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         created.add(path)
         deps.setDraft('')
         o.setPendingAdds(prev => [...prev, { row: optimistic, col: colKey }])
-        await api.write(path, content)
+        try {
+            await api.write(path, content)
+        } catch (e) {
+            created.delete(path)
+            o.setPendingAdds(prev => prev.filter(a => a.row !== optimistic))
+            pushFailureToast(`Add card failed: ${(e as Error).message}`, e)
+        }
     }
     return {
         dropCard,

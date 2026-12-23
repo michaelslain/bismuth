@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import {
     answerColumn,
     promptColumn,
-    GRADES,
     resetKeys,
     scheduleColumns,
     stripSchedule,
@@ -25,12 +24,6 @@ describe('scheduleColumns', () => {
         expect(
             scheduleColumns('rev', { due: 'next', ease: 'e', interval: 'i' }),
         ).toEqual({ due: 'nextBack', ease: 'eBack', interval: 'iBack' })
-    })
-})
-
-describe('GRADES', () => {
-    it('offers again first, then hard, good and easy', () => {
-        expect(GRADES).toEqual(['again', 'hard', 'good', 'easy'])
     })
 })
 

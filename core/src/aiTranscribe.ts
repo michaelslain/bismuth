@@ -14,12 +14,25 @@ import {
     type BackendId,
 } from './agentBackends/catalog'
 import { AppError } from './error'
+import { companionPathFor } from './fileKinds'
 import { installedBackendIds } from './freeAgent'
+import { readDeniedIn } from './readDenied'
 import { runHeadlessTurn, type HeadlessTurn } from './chatProviders/headlessTurn'
 import type { PageText } from './transcript'
 import { aiChecks } from './transcriptChecks'
 
 export type AiTarget = { provider: string; model?: string }
+
+/** Refuse a vault file hidden from ai chat, or whose companion is: its pages are as hidden as its text.
+ *  Rules that cannot be read refuse too. */
+export async function refuseHiddenPage(root: string, file: string): Promise<void> {
+    const { buildDenyPaths } = await import('./visibility')
+    const deny = await buildDenyPaths(root, 'chat').catch(() => {
+        throw new AppError('FORBIDDEN', 'cannot tell what is hidden from ai, so ai cannot read this file', 403)
+    })
+    if (readDeniedIn(root, deny, file) || readDeniedIn(root, deny, companionPathFor(file)))
+        throw new AppError('FORBIDDEN', `${file} is hidden from ai; another engine can read it`, 403)
+}
 
 export const TRANSCRIBE_PROMPT = [
     'Transcribe the text on the attached page image.',

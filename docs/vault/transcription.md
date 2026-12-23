@@ -80,7 +80,7 @@ uv tool install --reinstall 'marker-pdf>=2,<3'
 | `transcription.provider` | `auto` | The backend that runs `ai`; `auto` follows `chat.provider` |
 | `transcription.model` | empty | The model `ai` asks for; empty is the backend's own default |
 
-The `ai` turn runs in an empty temporary folder and receives only the rendered page image. The vault is never its working folder, the backend's own session record is erased afterwards, and a turn that asks for a tool or permission is stopped. See [settings](../settings/reference.md).
+`ai` never gets a page of a file that is [hidden from ai chat](visibility.md), or whose companion note is: asking for `ai` answers that the file is hidden, and `auto` keeps the on-device text. The `ai` turn runs in an empty temporary folder and receives only the rendered page image. The vault is never its working folder, the backend's own session record is erased afterwards, and a turn that asks for a tool or permission is stopped. See [settings](../settings/reference.md).
 
 ## Where the text lands
 
@@ -123,7 +123,7 @@ Each engine flags lines its own way:
 | `ai` | a line where the reader marked a guessed word | a line with a word the reader could not read, kept in the text as `[?]` |
 | `marker` (the math reader) | never | a page it returned empty while on-device recognition found lines on it |
 
-The on-device cut-offs come from 2,379 lines of real notes, handwriting and printed pages alike, each compared with a reference reading. On pages held out of the fit, 84% of red lines were mostly wrong, against 23% of the lines left unflagged. A transcript written before flagging existed carries no warnings until it is transcribed again.
+The on-device cut-offs are fitted on real notes, handwriting and printed pages alike, each compared with a reference reading, so a red line is far more likely to be wrong than an unflagged one. A transcript written without warnings shows none until you transcribe the page again.
 
 The warnings live in the companion's transcript block, on a hidden comment line after the start marker, so search, embeddings and the note view skip them:
 
@@ -179,7 +179,7 @@ bismuth transcript set scans/notes.pdf --page 2 --text "Dear diary, the integral
 { "pages": [{ "page": 1, "lines": [{ "text": "buy milk", "x": 0.12, "y": 0.2, "w": 0.4, "h": 0.04 }] }] }
 ```
 
-`x`, `y`, `w` and `h` are fractions of the page, with the origin at the top left. Boxes are never stored in the companion. A line belongs to a region when the box overlaps it by at least 30% of the line's height. Where on-device recognition is absent (no Mac helper, or the iPad) the route answers 503 `VISION_UNAVAILABLE`.
+`x`, `y`, `w` and `h` are fractions of the page, with the origin at the top left. Boxes are never stored in the companion. A line belongs to a region when the box overlaps it by at least 30% of the line's height. Where on-device recognition is absent (no Mac helper, or the in-process (mobile) backend) the route answers 503 `VISION_UNAVAILABLE`.
 
 ## Transcribe in the background
 
@@ -202,7 +202,7 @@ The job lives in the running server, so a restart forgets it; the finished pages
 | `--math careful\|fast\|ai` | What `auto` does with a page that looks like math; the `transcription.math` setting when omitted |
 | `--pages <spec>` | 1-based PDF pages or epub chapters, such as `3`, `1-4` or `1-3,7`. Default all |
 | `--book <base>` | Add `[[<base>]]` to the companion's `books` list |
-| `--missing` | Skip a file whose companion already has `transcribed:`; the result carries `"skipped": true` |
+| `--missing` | On a PDF, read only the pages with no text yet. An image whose companion has `transcribed:`, or a PDF with text on every page, is skipped and the result carries `"skipped": true` |
 | `--progress` | Write one JSON line to stderr per page state change, such as `{"page":3,"status":"done","engine":"on-device","ms":1840}`; stdout is unchanged. Ctrl-C stops the run after the page being read |
 
 `bismuth book pages <base>` prints a book base's page files in the view's sorted order, one per line; `--json` prints each as `{ file, kind, rowIndex }`. Pipe it into `transcribe` to do a whole book:
@@ -224,7 +224,7 @@ bismuth transcribe b.epub --missing --vault ~/vault
 - Without `--missing`, every chapter the run covers is replaced by the book's text, marks and hand edits included.
 - The epub file is read and never written.
 - The reader does not offer `read again` for a chapter, and `POST /transcript/lines` and the math re-read answer status 422 for an epub, because it has no page pictures.
-- On the iPad the same extraction runs in process.
+- The in-process (mobile) backend runs the same extraction.
 
 ## Transcripts follow rewritten pages
 
@@ -239,11 +239,11 @@ An agent runs `bismuth transcribe` from its shell with the flags in the table ab
 ## Failure modes
 
 - If the engine is `on-device` and the helper is absent (the app is not installed, or the machine is not a Mac), the call fails with `VISION_UNAVAILABLE` and status 503, and no companion is written. Retry with `--engine marker` or `--engine ai`.
+- If the companion note's frontmatter does not parse, the call fails with `PARSE_ERROR`, naming the companion and the line, before any page is read.
 - If the engine is `marker` and `marker_single` or `llama-server` is missing, the call fails with `MARKER_UNAVAILABLE` and status 503, naming the install command, and no companion is written. Under `auto` the math pages go to `ai` instead and the result carries `markerSkipped`.
 - If the engine is `ai` and the resolved backend is not installed or cannot read images, the call fails with `AI_UNAVAILABLE` and status 503, naming the backend. Under `auto` the on-device text is kept instead.
 - An unknown `engine`, or a `math` other than `careful`, `fast`, `ai` or `ask`, fails with status 400.
 - If a job's every page fails, the job ends `failed` with the reason in `error`.
-- If you start a job on the iPad, the call fails with `VISION_UNAVAILABLE` and status 503; `GET /transcribe/job` answers `null`.
 - If the file is a note or any other kind, the call fails with status 422. If it does not exist, status 404.
 - If a page is blank or unreadable, the block is written with empty text for that page. Re-run it with another engine, or with `auto`.
 - If you delete the marker comments, the next run appends a new block after your text instead of replacing the old one.
@@ -264,6 +264,6 @@ An agent runs `bismuth transcribe` from its shell with the flags in the table ab
 
 `core/src/bookMarks.ts` finds a page's text inside the block and wraps or unwraps its spans, and `linesInRegion` picks the lines under a region. `core/src/transcript.ts` renders, merges and reads the marked block and stamps the frontmatter through `mutateFrontmatter`; `setTranscriptPage` and `writeTranscriptPage` there set one page without stamping, and `remapTranscriptPages` renumbers the pages after a PDF rewrite. `core/src/visionOcr.ts` runs the `bismuth-vision` helper, which is found through `BISMUTH_VISION_PATH`, then the app bundle, then the development build in `app/src-tauri/binaries`, then, on a Mac with `swiftc`, a build of `main.swift` compiled once and cached in `~/.bismuth/cache/vision`. `core/src/aiTranscribe.ts` runs one headless turn per page image on the resolved backend, in an empty temp folder.
 
-The engines load through dynamic `import()`, so the iPad's in-process core, which has no child processes, still loads the module. Its backend in `core/src/localBackend.ts` answers `POST /transcribe` with 503 `AI_UNAVAILABLE` for `ai` and 503 `VISION_UNAVAILABLE` otherwise, answers `POST /transcript/lines` and the three `POST /transcribe/job` routes with 503 `VISION_UNAVAILABLE`, answers `GET /transcribe/job` with `null`, and serves `GET /transcript`, `POST /transcript/mark` and `POST /transcript/page`. `transcribe` and `transcript` are in `PATH_SCOPED_COMMANDS` in `core/src/visibilityCliGate.ts`.
+The engines load through dynamic `import()`, so the in-process (mobile) backend, which has no child processes, still loads the module. Its backend in `core/src/localBackend.ts` answers `POST /transcribe` with 503 `AI_UNAVAILABLE` for `ai` and 503 `VISION_UNAVAILABLE` otherwise, answers `POST /transcript/lines` and the three `POST /transcribe/job` routes with 503 `VISION_UNAVAILABLE`, answers `GET /transcribe/job` with `null`, and serves `GET /transcript`, `POST /transcript/mark` and `POST /transcript/page`. `transcribe` and `transcript` are in `PATH_SCOPED_COMMANDS` in `core/src/visibilityCliGate.ts`.
 
 Source: `core/src/transcriptChecks.ts`, `app/src/bases/transcriptCheckMarks.ts`, `core/src/markerSetup.ts`, `core/src/transcribe.ts`, `core/src/transcript.ts`, `core/src/mathDetect.ts`, `core/src/marker.ts`, `core/src/bookMarks.ts`, `core/src/visionOcr.ts`, `core/src/aiTranscribe.ts`, `core/src/transcribeJob.ts`, `core/src/transcribeJobTypes.ts`, `core/src/routes/transcribe.ts`, `core/src/localBackend.ts`, `cli/src/commands/transcribe.ts`, `mcp/src/cli.ts`

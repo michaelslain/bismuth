@@ -5,7 +5,7 @@ import { SETTINGS_FILE } from './settings'
 
 type SettingsDoc = {
     embeddings?: { enabled?: unknown; describeImages?: unknown }
-    daemon?: { recall?: { enabled?: unknown; files?: unknown; chats?: unknown; docs?: unknown } }
+    daemon?: { recall?: { enabled?: unknown; midTurn?: unknown; files?: unknown; chats?: unknown; docs?: unknown } }
 } | null
 
 /** Parse count, for tests: the cache below must parse an unchanged `.settings` once. */
@@ -62,6 +62,11 @@ export function readRecallSourcesSync(vault: string): RecallSourceSwitches {
 /** `daemon.recall.enabled`: `true` only when set to `true` (its default is off). */
 export function readRecallEnabledSync(vault: string): boolean {
     return readSettingsDoc(vault)?.daemon?.recall?.enabled === true
+}
+
+/** `daemon.recall.midTurn`: `true` only when set to `true` (its default is off). */
+export function readRecallMidTurnSync(vault: string): boolean {
+    return readSettingsDoc(vault)?.daemon?.recall?.midTurn === true
 }
 
 /** Whether the boot builds the docs index: only when recall can inject docs, since

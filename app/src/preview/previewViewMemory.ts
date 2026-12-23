@@ -100,7 +100,7 @@ export function attachPreviewViewStorage(backing: PreviewViewStorage): void {
 }
 
 /** localStorage key prefix; `persistPreviewViewFor` scopes it to one vault backend. */
-export const PREVIEW_VIEW_KEY = 'bismuth-preview-view'
+const PREVIEW_VIEW_KEY = 'bismuth-preview-view'
 let persistedFor: string | undefined
 
 /** Back the memory with localStorage under this window's vault (`apiBase`). Called on every

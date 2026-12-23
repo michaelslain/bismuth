@@ -7,7 +7,7 @@ import { buildVaultRows } from '../basesData'
 import { parseBaseFile } from '../bases/parse'
 import { baseNameOf } from '../bases/baseFile'
 import { resolveSource } from '../bases/source'
-import { readSettings } from '../settings'
+import { chatProviderOf } from '../chatProviderSetting'
 import { isDeniedPath, type DenyEntry } from '../visibility'
 import type { LinkFix, LinkProblem } from './types'
 import { findLinkProblems } from './problems'
@@ -122,7 +122,7 @@ export async function suggestFor(
     const chatProvider =
         'chatProvider' in o
             ? o.chatProvider
-            : ((await readSettings(root))?.data?.chat as { provider?: unknown } | undefined)?.provider
+            : await chatProviderOf(root)
     const base = defaultCandidates(root, visible, denyList)
     const usable = fixChecker(allPaths, denied)
     const byId = new Map(problems.map(p => [p.id, p] as const))

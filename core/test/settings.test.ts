@@ -4,10 +4,12 @@ import { test, expect, describe, it, afterEach } from 'bun:test'
 import { writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeNote } from '../src/files'
+import { holdNote } from '../src/noteWriteLock'
 import {
     readSettings,
     getVaultSchema,
     reconcileSettings,
+    unsetSettingInFile,
     readDaemonEnabledSync,
 } from '../src/settings'
 import { keySuggestions } from '../src/schema/suggest'
@@ -1424,4 +1426,33 @@ test('merging a newer pdf defaults to the algorithm, auto provider and no model'
 
 test('the transcription section defaults to auto engine, asking about math, auto provider and no model', () => {
     expect((DEFAULTS as any).transcription).toEqual({ auto: true, engine: 'auto', math: 'ask', provider: 'auto', model: '' })
+})
+
+test('every .settings writer waits for the hold on the file', async () => {
+    const vault = tempDir('settings-hold-')
+    const file = join(vault, '.settings')
+    const before = 'appearance:\n  theme: ink\ndaemon:\n  dream: false\n'
+    writeFileSync(file, before)
+    let release!: () => void
+    let taken!: () => void
+    const holding = new Promise<void>(r => (taken = r))
+    const held = holdNote(vault, '.settings', () => {
+        taken()
+        return new Promise<void>(r => (release = r))
+    })
+    await holding
+    const writes = [
+        setSettingInFile(vault, ['graph', 'nodeSize'], 12),
+        unsetSettingInFile(vault, ['appearance', 'theme']),
+        setFolderVisibility(vault, 'Private', 'hidden'),
+        reconcileSettings(vault),
+    ]
+    await Bun.sleep(100)
+    expect(readFileSync(file, 'utf8')).toBe(before)
+    release()
+    await Promise.all([held, ...writes])
+    const after = readFileSync(file, 'utf8')
+    expect(after).toContain('nodeSize: 12')
+    expect(after).toContain('Private: hidden')
+    expect(after).not.toContain('theme:')
 })

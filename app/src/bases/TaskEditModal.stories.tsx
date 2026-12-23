@@ -386,8 +386,8 @@ export const StoredStatusRecurrence: Story = {
     },
     play: async () => {
         const canvas = body()
-        await userEvent.click(await canvas.findByText('To do'))
-        await userEvent.click(await canvas.findByText('Done'))
+        await userEvent.click(await canvas.findByText('to do'))
+        await userEvent.click(await canvas.findByText('done'))
         await userEvent.click(canvas.getByText('save'))
         await waitFor(() => expect(closes).toBe(1))
         const rows = calls.filter(c => c.path === '/row/update')

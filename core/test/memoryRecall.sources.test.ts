@@ -28,7 +28,7 @@ const fakeEngine = {
     formatSessionStart: () => '',
     noteHash: (n: MemoryNote) => n.content,
     contextFromTranscript: () => '',
-    queryFromToolCalls: () => '',
+    toolQuery: () => ({ primary: '', context: '', location: '' }),
     lastAgentPrompt: () => 'alpha',
 } as unknown as RecallEngine
 

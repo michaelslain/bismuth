@@ -1,6 +1,6 @@
-// Meaning queries for the CLI: the blended `search` (hybridQuery) and `map --around`'s `similar:`.
-// A reachable running core for this vault answers over POST /search/semantic; otherwise, when this
-// build can run the embedding worker, the query runs in-process.
+// Meaning queries for the CLI: the blended `search` (hybridQuery) and `map --around`'s `similar:`
+// (semanticNeighbours). A reachable running core for this vault answers; otherwise, when this build
+// can run the embedding worker, the query runs in-process.
 import { resolve } from 'node:path'
 import { fail, flag, optionalVault } from './args'
 import { tryCall, usesAgentKey } from './http'
@@ -9,13 +9,10 @@ import { workerAvailable } from '../../core/src/memoryEmbed'
 import { readEmbeddingsEnabledSync } from '../../core/src/embeddingsSetting'
 import {
     DEFAULT_WAIT_MS,
-    isSemanticUnavailable,
     vaultSemanticNeighbours,
-    vaultSemanticSearch,
     type SemanticHit,
     type SemanticUnavailable,
 } from '../../core/src/vaultEmbed'
-import { chatSemanticSearch } from '../../core/src/chatEmbed'
 import { cliGateChannel } from '../../core/src/visibilityCliGate'
 import { filterByPath } from '../../core/src/visibilityFilter'
 import { hybridSearch, type HybridResult } from '../../core/src/hybridSearch'
@@ -70,22 +67,18 @@ const WARMING: SemanticUnavailable = {
 
 const agentChannel = (): 'chat' | 'daemon' | null => cliGateChannel() as 'chat' | 'daemon' | null
 
-/** An agent in a vault that restricts anything gets no chat hits (the rule `bismuth history` keeps). */
-const withoutChats = (hits: SearchHit[], deny: DenyEntry[]): SearchHit[] =>
-    deny.length > 0 ? hits.filter(h => h.kind !== 'chat') : hits
-
 /** Test seam: replaces `workerAvailable` for one call. */
 export type SemanticDeps = { workerAvailable?: () => boolean }
 
-/** One semantic query (`query` or `around`). Hits are filtered by `deny` here as well, so an agent
- *  never sees a denied note whichever side answered. `timeoutMs` is ONE budget for the whole call,
- *  server attempt and in-process fallback together; without it the server gets the route's own
- *  wait plus a margin. A server that did not answer in time yields `warming`, never an in-process
- *  run: it is likely still loading the model against the same cache. */
-export async function semanticQuery(
+/** The notes closest to `around`, what `map --around` lists as similar. Hits are filtered by `deny`
+ *  here as well, so an agent never sees a denied note whichever side answered. `timeoutMs` is ONE
+ *  budget for the whole call, server attempt and in-process fallback together; without it the server
+ *  gets the route's own wait plus a margin. A server that did not answer in time yields `warming`,
+ *  never an in-process run: it is likely still loading the model against the same cache. */
+export async function semanticNeighbours(
     args: string[],
     vault: string,
-    q: { query?: string; around?: string },
+    around: string,
     deny: DenyEntry[],
     k: number,
     timeoutMs?: number,
@@ -98,12 +91,12 @@ export async function semanticQuery(
         // "owner", so it returns the unfiltered top k. Ask for k + deny.length, then filter and cut
         // back to k: buildDenyPaths emits one entry per restricted file, so deny.length bounds the
         // notes the filter can remove.
-        const r = await tryCall(base, 'POST', '/search/semantic', { ...q, k: k + deny.length, ...(deny.length > 0 ? { chats: false } : {}), ...(agentChannel() === 'daemon' ? { channel: 'daemon' } : {}) }, timeoutMs ?? DEFAULT_WAIT_MS + 5000)
+        const r = await tryCall(base, 'POST', '/search/semantic', { around, k: k + deny.length }, timeoutMs ?? DEFAULT_WAIT_MS + 5000)
         if ('timeout' in r) return WARMING
         // A live core that answered with a failure is not an absent one: never load a model here.
         if ('error' in r) return fail(`POST /search/semantic → ${r.error}: ${r.message || 'the running server failed the request'}`)
         if ('value' in r) {
-            if (isHits(r.value)) return withoutChats(filterByPath(r.value.hits, deny, h => h.path), deny).slice(0, k)
+            if (isHits(r.value)) return filterByPath(r.value.hits, deny, h => h.path).slice(0, k)
             if (isUnavailable(r.value)) return r.value
         }
     }
@@ -113,37 +106,7 @@ export async function semanticQuery(
     if (remaining !== undefined && remaining <= 0)
         return { unavailable: 'warming', message: 'the semantic index did not answer in time' }
     // No core will ever embed this vault for us, so the query builds the index itself.
-    const opts = { k, deny, waitMs: remaining, build: true }
-    const wantChats = q.around === undefined && deny.length === 0
-    const run: Promise<SemanticResult> =
-        q.around !== undefined
-            ? vaultSemanticNeighbours(vault, q.around, opts)
-            : Promise.all([
-                  vaultSemanticSearch(vault, q.query ?? '', opts),
-                  wantChats
-                      ? chatSemanticSearch(vault, q.query ?? '', {
-                            k,
-                            channel: agentChannel() === 'daemon' ? 'daemon' : 'chat',
-                            waitMs: remaining,
-                            build: true,
-                        })
-                      : Promise.resolve([]),
-              ]).then(([files, chats]) => {
-                  if (isSemanticUnavailable(files)) return files
-                  // The chat source being unavailable leaves the files alone.
-                  const chatHits: SearchHit[] = Array.isArray(chats)
-                      ? chats.map(c => ({
-                            path: `chat ${c.id}`,
-                            score: c.score,
-                            excerpt: c.excerpt,
-                            kind: 'chat' as const,
-                            date: c.date,
-                            session: c.id,
-                        }))
-                      : []
-                  const fileHits: SearchHit[] = files.map(h => ({ ...h, kind: h.kind ?? 'note' }))
-                  return [...fileHits, ...chatHits].sort((a, b) => b.score - a.score).slice(0, k)
-              })
+    const run: Promise<SemanticResult> = vaultSemanticNeighbours(vault, around, { k, deny, waitMs: remaining, build: true })
     let timer: ReturnType<typeof setTimeout> | undefined
     const r = remaining !== undefined
         ? await Promise.race([
@@ -157,7 +120,7 @@ export async function semanticQuery(
           ])
         : await run
     clearTimeout(timer)
-    return !Array.isArray(r) ? r : withoutChats(filterByPath(r, deny, h => h.path), deny)
+    return !Array.isArray(r) ? r : filterByPath(r, deny, h => h.path)
 }
 
 /** The stderr line `bismuth search` prints when the meaning side did not answer. A sandboxed chat

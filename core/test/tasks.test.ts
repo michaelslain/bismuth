@@ -761,3 +761,20 @@ test('a bad task line is a 400 EINVAL, not a bare Error', () => {
         }
     }
 })
+
+test('marking a done recurring task done again changes nothing', () => {
+    const line = '- [x] a [every week] [due 2026-01-01] [done 2026-01-01]'
+    expect(setTaskLineStatus(line, 'x', '2026-02-02')).toBe(line)
+    expect(setTaskLineStatus(line, 'X', '2026-02-02')).toBe(
+        line.replace('[x]', '[X]'),
+    )
+})
+
+test('the next occurrence of a recurring task carries no done date', () => {
+    const open = '- [ ] a [every week] [due 2026-01-01] [done 2025-12-25]'
+    for (const out of [
+        setTaskLineStatus(open, 'x', '2026-01-01'),
+        toggleTaskLine(open, '2026-01-01'),
+    ])
+        expect(out.split('\n')[0]).toBe('- [ ] a [every week] [due 2026-01-08]')
+})

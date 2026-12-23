@@ -237,6 +237,26 @@ exit 0
         }
     }, 30_000)
 
+    test('the retry titles the tab from the message, not the condensed seed', async () => {
+        const saved = process.env.PATH
+        process.env.PATH = path
+        try {
+            const c = await open()
+            codex.setModel(c.id, 'small-model')
+            // A first turn with no text to name the tab from, so the retried turn names it.
+            codex.sendMessage(c.id, '', vault, c.sink)
+            await c.waitFor(f => f.type === 'done')
+            c.frames.length = 0
+            codex.sendMessage(c.id, 'TRIGGER the retry', vault, c.sink)
+            const title = await c.waitFor(f => f.type === 'title', 20_000)
+            expect(c.frames.some(f => f.type === 'retry')).toBe(true)
+            expect(title).toEqual({ type: 'title', title: 'TRIGGER the retry' })
+            codex.closeChat(c.id)
+        } finally {
+            process.env.PATH = saved
+        }
+    }, 30_000)
+
     test('a resumed chat seeds the retry with the thread it resumed', async () => {
         rmSync(promptLog, { force: true })
         const THREAD = '01a1dc64-89e7-7f30-b617-6462d33e0464'

@@ -56,13 +56,10 @@ import { usePaneChrome } from '../ui/paneChrome'
 import { easeFromCss, glideMs, glideTop } from './chatJump'
 import type { SlashCommandState } from './chatSlashCommands'
 import styles from './ChatTranscript.module.css'
+import { reducedMotion } from '../reducedMotion'
 
 /** Input that means the person is scrolling the transcript themselves. */
 const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
-
-const reducedMotion = () =>
-    typeof window !== 'undefined' &&
-    !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 export type ChatTranscriptProps = {
     items: readonly TurnItem[]

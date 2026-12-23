@@ -1,19 +1,17 @@
 // app/src/drawing/DrawingPage.tsx
-import { createResource, createSignal, Index, onCleanup, Show } from 'solid-js'
-import { api } from '../api'
-import { debounce } from '../debounce'
+import { createMemo, createSignal, Index, onCleanup, Show } from 'solid-js'
 import { clamp } from '../math'
 import {
     emptyDoc,
-    parseDoc,
     PAGE_W,
     PAGE_H,
-    type DrawingDoc,
     type ImageEl,
+    type Page,
     type PaperBg,
 } from '../../../core/src/drawing/model'
 import { fitImage } from '../../../core/src/drawing/pageInk'
-import { createDrawingStore } from './store'
+import createAnnotationStore from '../preview/createAnnotationStore'
+import { registerSidecarFlush } from '../editorRegistry'
 import { DrawingCanvas, type ToolState } from './DrawingCanvas'
 import { Toolbar } from './Toolbar'
 import IconTextButton from '../ui/IconTextButton'
@@ -75,71 +73,44 @@ const DEFAULT_TOOLS: ToolState = {
 export const ZOOM_MIN = 0.25,
     ZOOM_MAX = 4
 
-// A drawing either loaded (`doc`) or did not (`error`). Never conflate the two: a doc built from a
-// FAILED read is saved over the real file by the next autosave, destroying it.
-// `path` rides with the result so a write can only ever target the file the doc was read FROM — the
-// page is reused across a pane navigation, so props.path may already name a different file by the
-// time a debounced save fires.
-type LoadResult =
-    | { path: string; doc: DrawingDoc }
-    | { path: string; error: string }
-
-async function loadDrawing(path: string): Promise<LoadResult> {
-    let text: string
-    try {
-        text = await api.read(path)
-    } catch (e) {
-        recordError(`drawing: read ${path}`, e)
-        return { path, error: (e as Error).message || 'read failed' }
-    }
-    // GET /file answers a path that does not exist yet with an empty body, so a blank file is a
-    // brand-new drawing (nothing on disk to lose). Anything else that will not parse is NOT empty —
-    // it is someone's file, and we refuse to open (and so to overwrite) it.
-    if (text.trim() === '') return { path, doc: emptyDoc() }
-    try {
-        return { path, doc: parseDoc(text) }
-    } catch (e) {
-        recordError(`drawing: open ${path}`, e)
-        return {
-            path,
-            error: (e as Error).message || 'unreadable drawing file',
-        }
-    }
-}
-
 export function DrawingPage(props: { path: string }) {
-    const [loaded, { refetch }] = createResource(() => props.path, loadDrawing)
+    // The page is reused across a pane navigation: each file, and each retry, gets an editor of its
+    // own, so a pending save can only land on the file its strokes were drawn on.
+    const path = createMemo(() => props.path)
+    const [attempt, setAttempt] = createSignal(0)
+    const target = createMemo(() => ({ path: path(), attempt: attempt() }))
     return (
-        <Show
-            when={loaded()}
-            keyed
-            fallback={<Loading>Loading drawing…</Loading>}
-        >
-            {result =>
-                'doc' in result ? (
-                    <DrawingEditor path={result.path} initial={result.doc} />
-                ) : (
-                    // No editor is mounted, so nothing can autosave: the file on disk stays exactly
-                    // as it was until a read succeeds.
-                    <div class={styles['draw-load-error']} role="alert">
-                        <EmptyState title="couldn't open this drawing">
-                            {`${result.path} did not load (${result.error}). The file has not been touched and saving is off until it loads.`}
-                        </EmptyState>
-                        <TextButton onClick={() => void refetch()}>
-                            retry
-                        </TextButton>
-                    </div>
-                )
-            }
+        <Show when={target()} keyed>
+            {t => <DrawingEditor path={t.path} onRetry={() => setAttempt(n => n + 1)} />}
         </Show>
     )
 }
 
-function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
-    const save = debounce((d: DrawingDoc) => {
-        void api.saveDrawing(props.path, d)
-    }, 600)
-    const store = createDrawingStore(props.initial, save)
+function DrawingEditor(props: { path: string; onRetry: () => void }) {
+    const path = props.path
+    const [loadError, setLoadError] = createSignal('')
+    // The annotation store owns the file: it flushes before a move or unload, retries a failed
+    // save and merges what was written outside. It takes no edits, so writes nothing, until the
+    // file has loaded: a doc built from a failed read would be saved over the real file.
+    const store = createAnnotationStore(
+        () => path,
+        () => path,
+        {
+            fresh: emptyDoc,
+            onLoadError: e => {
+                recordError(`drawing: open ${path}`, e)
+                setLoadError((e as Error).message || 'read failed')
+            },
+        },
+    )
+    // `<file>.<ext>.draw` is also the ink of `<file>.<ext>`, which a move carries along with it.
+    if (/\.[^./]+\.draw$/.test(path)) {
+        onCleanup(registerSidecarFlush(path.slice(0, -'.draw'.length), () => store.flush()))
+    }
+    const blank = emptyDoc()
+    const doc = () => store.doc() ?? blank
+    const editPage = (i: number, fn: (p: Page) => Page) =>
+        store.edit(d => ({ ...d, pages: d.pages.map((p, k) => (k === i ? fn(p) : p)) }))
     const [tools, setToolsSig] = createSignal<ToolState>(DEFAULT_TOOLS)
     const setTools = (patch: Partial<ToolState>) =>
         setToolsSig(t => ({ ...t, ...patch }))
@@ -147,14 +118,12 @@ function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
     // --- Image import: toolbar button (hidden file input), plus paste + drag-drop onto the
     // stage (mirrors Editor.tsx's attachment intake, filtered to images). Each image is placed
     // page-fit + centered, capped at natural size (no upscaling an import). Whole-doc undo covers
-    // an insert (selection/move/delete of a placed image is a tracked followup — see store.removeImage).
+    // an insert (a placed image cannot be selected, moved or deleted on its own).
     let fileInput!: HTMLInputElement
     async function importOne(file: File, pageIndex: number) {
         try {
-            store.addImage(
-                pageIndex,
-                await imageElFromSrc(await blobToDataUrl(file), 1),
-            )
+            const image = await imageElFromSrc(await blobToDataUrl(file), 1)
+            editPage(pageIndex, p => ({ ...p, images: [...(p.images ?? []), image] }))
         } catch (e) {
             pushFailureToast(`Couldn't import image: ${(e as Error).message}`, e)
         }
@@ -243,52 +212,81 @@ function DrawingEditor(props: { path: string; initial: DrawingDoc }) {
     }
 
     return (
-        <div class={styles['draw-app']}>
-            <Toolbar
-                tools={tools}
-                setTools={setTools}
-                bg={() => store.doc().paper.bg}
-                setBackground={(bg: PaperBg) => store.setBackground(bg)}
-                onUndo={() => store.undo()}
-                onRedo={() => store.redo()}
-                zoom={zoom}
-                onZoomIn={() => zoomStep(0.05)}
-                onZoomOut={() => zoomStep(-0.05)}
-                onResetZoom={() => setZoom(1)}
-                onImportImage={() => fileInput.click()}
-            />
-            <div class={styles['draw-stage']} tabindex={-1} data-tab-home="" ref={attachStage}>
-                <Index each={store.doc().pages}>
-                    {(_page, i) => (
-                        <div
-                            class={styles['draw-page-zoom']}
-                            data-page-index={i}
-                            style={{
-                                width: `${zoom() * 100}%`,
-                                'max-width': `${zoom() * 1400}px`,
-                            }}
-                        >
-                            <DrawingCanvas
-                                doc={store.doc}
-                                pageIndex={i}
-                                tools={tools}
-                                theme={theme}
-                                onCommit={s => store.commitStroke(i, s)}
-                                onEraseStroke={idx => store.eraseStroke(i, idx)}
-                            />
-                        </div>
-                    )}
-                </Index>
-                <IconTextButton icon="Plus" onClick={() => store.addPage()}>
-                    add page
-                </IconTextButton>
+        <Show
+            when={store.loadState() === 'ready'}
+            fallback={
+                <Show
+                    when={store.loadState() === 'failed'}
+                    fallback={<Loading>Loading drawing…</Loading>}
+                >
+                    {/* No canvas is mounted and the store refuses edits, so the file on disk stays
+                        as it is until a read succeeds. */}
+                    <div class={styles['draw-load-error']} role="alert">
+                        <EmptyState title="couldn't open this drawing">
+                            {`${path} did not load (${loadError()}). The file has not been touched and saving is off until it loads.`}
+                        </EmptyState>
+                        <TextButton onClick={() => props.onRetry()}>
+                            retry
+                        </TextButton>
+                    </div>
+                </Show>
+            }
+        >
+            <div class={styles['draw-app']}>
+                <Toolbar
+                    tools={tools}
+                    setTools={setTools}
+                    bg={() => doc().paper.bg}
+                    setBackground={(bg: PaperBg) =>
+                        store.edit(d => ({ ...d, paper: { ...d.paper, bg } }))
+                    }
+                    onUndo={() => store.undo()}
+                    onRedo={() => store.redo()}
+                    zoom={zoom}
+                    onZoomIn={() => zoomStep(0.05)}
+                    onZoomOut={() => zoomStep(-0.05)}
+                    onResetZoom={() => setZoom(1)}
+                    onImportImage={() => fileInput.click()}
+                />
+                <div class={styles['draw-stage']} tabindex={-1} data-tab-home="" ref={attachStage}>
+                    <Index each={doc().pages}>
+                        {(_page, i) => (
+                            <div
+                                class={styles['draw-page-zoom']}
+                                data-page-index={i}
+                                style={{
+                                    width: `${zoom() * 100}%`,
+                                    'max-width': `${zoom() * 1400}px`,
+                                }}
+                            >
+                                <DrawingCanvas
+                                    doc={doc}
+                                    pageIndex={i}
+                                    tools={tools}
+                                    theme={theme}
+                                    onCommit={s =>
+                                        editPage(i, p => ({ ...p, strokes: [...p.strokes, s] }))
+                                    }
+                                    onEraseStroke={idx =>
+                                        editPage(i, p => ({ ...p, strokes: p.strokes.filter((_, k) => k !== idx) }))
+                                    }
+                                />
+                            </div>
+                        )}
+                    </Index>
+                    <IconTextButton icon="Plus" onClick={() =>
+                            store.edit(d => ({ ...d, pages: [...d.pages, { strokes: [] }] }))
+                        }>
+                        add page
+                    </IconTextButton>
+                </div>
+                {/* Hidden picker backing the toolbar's Import-image button. */}
+                <FilePicker
+                    ref={el => (fileInput = el)}
+                    accept="image/*"
+                    onPick={onPickFile}
+                />
             </div>
-            {/* Hidden picker backing the toolbar's Import-image button. */}
-            <FilePicker
-                ref={el => (fileInput = el)}
-                accept="image/*"
-                onPick={onPickFile}
-            />
-        </div>
+        </Show>
     )
 }

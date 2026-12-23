@@ -44,6 +44,7 @@ import {
     viewFade,
 } from './takeoverMotion'
 import styles from './DaemonPage.module.css'
+import { reducedMotion } from '../reducedMotion'
 
 export type DaemonPageProps = {
     name: string
@@ -76,10 +77,6 @@ export type DaemonPageProps = {
 }
 
 const GROW_FALLBACK_MS = 140
-
-const reducedMotion = () =>
-    typeof window !== 'undefined' &&
-    !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 function DaemonPage(props: DaemonPageProps) {
     let body!: HTMLDivElement

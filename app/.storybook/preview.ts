@@ -105,16 +105,19 @@ import TooltipHost from '../src/ui/TooltipHost'
 // element, which for document.body would wipe #storybook-root. The bubble portals to body itself.
 const tooltipRoot = document.body.appendChild(document.createElement('div'))
 const disposeTooltipHost = render(() => createComponent(TooltipHost, {}), tooltipRoot)
-import.meta.hot?.dispose(() => {
-    disposeTooltipHost()
-    tooltipRoot.remove()
-})
 
 // The app glides every mouse-wheel notch through one window listener (index.tsx); every story
 // gets the same, so a scrolling surface feels here as it does in the app.
 import { installSmoothWheel } from '../src/smoothScroll'
 const uninstallSmoothWheel = installSmoothWheel()
-import.meta.hot?.dispose(uninstallSmoothWheel)
+
+// Vite keeps ONE dispose callback per module (a second call replaces the first), so every
+// cleanup of this file goes in this one.
+import.meta.hot?.dispose(() => {
+    disposeTooltipHost()
+    tooltipRoot.remove()
+    uninstallSmoothWheel()
+})
 
 const preview: Preview = {
     // ── Theme axis ────────────────────────────────────────────────────────────────────────────

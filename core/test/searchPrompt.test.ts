@@ -645,3 +645,41 @@ describe('raceWithTimeout', () => {
         ).rejects.toThrow('real failure')
     })
 })
+
+describe('promptSearch in a vault that hides notes from ai', () => {
+    const ask = async (files: Record<string, string>) => {
+        const root = makeVault(files)
+        const realWhich = searchPromptDeps.whichClaude
+        const realRun = searchPromptDeps.runModel
+        let sawContext: string | undefined
+        searchPromptDeps.whichClaude = () => '/fake/claude'
+        searchPromptDeps.runModel = async ({ context }) => {
+            sawContext = context
+            return { structured: { results: [] }, resultText: undefined }
+        }
+        try {
+            await promptSearch(root, 'kyoto')
+            return sawContext
+        } finally {
+            searchPromptDeps.whichClaude = realWhich
+            searchPromptDeps.runModel = realRun
+            invalidateSearchIndex(root)
+        }
+    }
+
+    test('a hidden note, and a note in a hidden folder, never reach the model', async () => {
+        const context = await ask({
+            'open.md': 'kyoto OPENBODY',
+            'secret.md': '---\nvisibility: hidden\n---\nkyoto kyoto kyoto SECRETBODY',
+            'Box/in.md': 'kyoto kyoto FOLDERBODY',
+            '.settings': 'folderVisibility:\n  Box: hidden\n',
+        })
+        expect(context).toContain('OPENBODY')
+        expect(context).not.toContain('SECRETBODY')
+        expect(context).not.toContain('FOLDERBODY')
+    })
+
+    test('rules that cannot be read send nothing', async () => {
+        await expect(ask({ 'open.md': 'kyoto', '.settings': 'folderVisibility: [unclosed\n' })).rejects.toMatchObject({ statusCode: 403 })
+    })
+})

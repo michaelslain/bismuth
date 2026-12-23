@@ -2,7 +2,6 @@
 // same core path as POST /transcribe in this process, so it needs no running app.
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
-import { fileExists } from '../../../core/src/files'
 import { companionPathFor } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
 import { writeTranscriptPage } from '../../../core/src/transcript'
@@ -16,7 +15,8 @@ import {
     type MathChoice,
 } from '../../../core/src/transcribe'
 import type { TranscribeEngine } from '../../../core/src/transcript'
-import { agentDenyEntries, isDeniedPath } from '../../../core/src/visibilityFilter'
+import { agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { requireVisibleFile } from '../requireVisibleFile'
 import { parsePages } from '../ocr'
 import { markerStatus, startMarkerSetup, toolsDir } from '../../../core/src/markerSetup'
 
@@ -89,12 +89,7 @@ export const commands: CommandMap = {
             const pagesSpec = flag(args, 'pages')
             // A hidden page reads exactly like a missing one for an agent.
             const entries = await agentDenyEntries(vault)
-            if (
-                !fileExists(vault, file) ||
-                isDeniedPath(entries, file) ||
-                isDeniedPath(entries, companionPathFor(file))
-            )
-                throw createError('ENOENT', `transcribe: no such file: ${file}`)
+            requireVisibleFile(vault, entries, file, 'transcribe')
             // --progress: one JSON line per page state change on stderr; Ctrl-C stops the run.
             const progress = bool(args, 'progress')
             const ctrl = new AbortController()
@@ -137,8 +132,7 @@ export const commands: CommandMap = {
             if (text === undefined && !bool(args, 'stdin')) fail('give the text with --text "..." or --stdin')
             const entries = await agentDenyEntries(vault)
             const companion = companionPathFor(file)
-            if (!fileExists(vault, file) || isDeniedPath(entries, file) || isDeniedPath(entries, companion))
-                throw createError('ENOENT', `transcript set: no such file: ${file}`)
+            requireVisibleFile(vault, entries, file, 'transcript set')
             const words = text ?? (await Bun.stdin.text())
             await editCompanion(vault, file, () => writeTranscriptPage(vault, companion, page, words, kind))
             out({ ok: true, companion, page }, args)
@@ -155,8 +149,7 @@ export const commands: CommandMap = {
             if (!file) fail(`usage: transcript checks ${commands['transcript checks'].usage}`)
             checkPageFile(file)
             const entries = await agentDenyEntries(vault)
-            if (!fileExists(vault, file) || isDeniedPath(entries, file) || isDeniedPath(entries, companionPathFor(file)))
-                throw createError('ENOENT', `transcript checks: no such file: ${file}`)
+            requireVisibleFile(vault, entries, file, 'transcript checks')
             const stored = await readStoredTranscript(vault, file)
             const checks = stored.pages.flatMap(p => (p.checks ?? []).map(c => ({ page: p.page, ...c })))
             out({ ok: true, companion: companionPathFor(file), checks }, args)
@@ -180,8 +173,7 @@ export const commands: CommandMap = {
             if (pageSpec === undefined || !Number.isInteger(page) || page < 1)
                 fail(`--page takes a page number from 1: ${pageSpec ?? ''}`)
             const entries = await agentDenyEntries(vault)
-            if (!fileExists(vault, file) || isDeniedPath(entries, file) || isDeniedPath(entries, companionPathFor(file)))
-                throw createError('ENOENT', `transcript approve: no such file: ${file}`)
+            requireVisibleFile(vault, entries, file, 'transcript approve')
             out(await approveTranscriptCheck(vault, { file, page, line: flag(args, 'line') ?? '' }), args)
         },
     },

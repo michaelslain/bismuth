@@ -9,7 +9,7 @@
 export const GLIDE_TAU_MS = 63
 
 /** Below this many pixels from its target a glide snaps there and ends. */
-export const GLIDE_DONE_PX = 0.5
+const GLIDE_DONE_PX = 0.5
 
 /** Pixels per line for a `deltaMode` 1 (line) wheel event: WebKit's own line step
  *  (`Scrollbar::pixelsPerLineStep`), the distance a notch moves in the app's own engine. */

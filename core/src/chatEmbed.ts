@@ -10,13 +10,16 @@ import {
     type ChatVisibilityRules,
     type MemoryNote,
 } from '@bismuth/memory'
+import { withDeadline } from './deadline'
 import { bismuthHome } from './bismuthHome'
 import { readEmbeddingsEnabledSync } from './embeddingsSetting'
+import { clearedChats } from './clearedChats'
 import { realpathLoose } from './realPath'
-import { createVectorStore, hashOf, noteChunks, QUERY_PREFIX, sharedSemanticChannel } from './memoryEmbed'
+import { chunkBodies, createVectorStore, hashOf, QUERY_PREFIX, sharedSemanticChannel } from './memoryEmbed'
 import type { SemanticChannel, VectorStore } from './memoryEmbed'
 import { SOURCE_EXCERPT_CHARS, type SourceHit, type SourceQuery } from './semanticSources'
 import type { SemanticUnavailable } from './vaultEmbed'
+import type { DenyEntry } from './visibility'
 
 /** Semantic index over this vault's past chats: the Claude Code session logs `bismuth history`
  *  reads, one note per session, embedded in the background and answered from what is embedded so far.
@@ -27,6 +30,8 @@ export type ChatSearchOpts = {
     k?: number
     channel: 'chat' | 'daemon'
     excludeSessionId?: string
+    /** What the vault hides from `channel`: a chat whose log quotes any of it is left out. */
+    deny?: DenyEntry[]
     waitMs?: number
     build?: boolean
 }
@@ -187,24 +192,12 @@ function ready(vault: string): { st: ChatState; emb: NonNullable<ReturnType<Sema
     return { st: stateFor(vault, emb), emb }
 }
 
-const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> => {
-    let t: ReturnType<typeof setTimeout>
-    return Promise.race([
-        p,
-        new Promise<'timeout'>(res => {
-            t = setTimeout(() => res('timeout'), ms)
-        }),
-    ]).finally(() => clearTimeout(t))
-}
-
 const notesOf = (st: ChatState): MemoryNote[] => [...st.sessions.values()].map(s => s.note)
 
 /** The best-matching turn of a session, `you: … claude: …`, cut to the excerpt size. */
 function excerptOf(s: Session, chunkIndex: number): string {
-    const chunks = noteChunks(s.note)
-    const chunk = chunks[Math.max(0, Math.min(chunkIndex, chunks.length - 1))] ?? ''
-    const header = [s.note.name, s.note.frontmatter.description].filter(Boolean).join('\n') + '\n'
-    const body = chunk.startsWith(header) ? chunk.slice(header.length) : chunk
+    const chunks = chunkBodies(s.note)
+    const body = chunks[Math.max(0, Math.min(chunkIndex, chunks.length - 1))] ?? ''
     // Locate the chunk in the session text, then take the turn that holds its start.
     const at = s.note.content.indexOf(body.slice(0, 60))
     let turn = 0
@@ -219,16 +212,21 @@ async function rank(
     k: number,
     channelName: 'chat' | 'daemon',
     exclude?: string,
+    hides?: { deny: DenyEntry[]; waitMs: number },
 ): Promise<SourceHit[]> {
     const vis = await readChatVisibility(vault)
     if (!vis.ok) return [] // an invalid .settings hides every chat
     const rules: ChatVisibilityRules = vis.rules
+    // Asked after the logs were read, so a verdict covers every turn an excerpt can come from.
+    const cleared = hides?.deny.some(e => e.kind !== 'chat')
+        ? await clearedChats(vault, channelName, hides.deny, { waitMs: hides.waitMs, skip: exclude })
+        : () => true
     const notes = notesOf(st)
     const scores = await st.store.scores(vec, notes, notes.length)
     const hits: SourceHit[] = []
     for (const [id, score] of scores) {
         if (hits.length >= k) break
-        if (id === exclude) continue
+        if (id === exclude || !cleared(id)) continue
         const s = st.sessions.get(id)
         if (!s) continue
         if (!isChatVisibleTo(resolveChatVisibility(id, rules), channelName)) continue
@@ -245,14 +243,15 @@ async function rank(
 }
 
 /** Past chats ranked against a query vector the caller embedded; [] when embeddings are off, the
- *  model is unavailable or nothing is embedded yet. */
-export async function chatSourceHits(vault: string, q: SourceQuery): Promise<SourceHit[]> {
+ *  model is unavailable or nothing is embedded yet. Never waits: with a `deny`, a chat not yet checked
+ *  against what the vault hides is left out, and the check runs for the next call. */
+export async function chatSourceHits(vault: string, q: SourceQuery & { deny?: DenyEntry[] }): Promise<SourceHit[]> {
     const r = ready(vault)
     if ('unavailable' in r) return []
     const { st } = r
     await refresh(vault, st, q.excludeSessionId)
     st.store.sync(notesOf(st)) // arms the background pass; the query answers from what is embedded
-    return rank(st, vault, q.vec, q.k, q.channel, q.excludeSessionId)
+    return rank(st, vault, q.vec, q.k, q.channel, q.excludeSessionId, { deny: q.deny ?? [], waitMs: 0 })
 }
 
 export async function chatSemanticSearch(
@@ -270,20 +269,23 @@ export async function chatSemanticSearch(
     const q = emb.embed([QUERY_PREFIX + query])
     q.catch(() => {})
     if (opts.build) {
-        const done = await withTimeout(st.store.flush(), Math.max(0, deadline - Date.now()))
+        const done = await withDeadline(st.store.flush(), Math.max(0, deadline - Date.now()), 'timeout')
         if (done === 'timeout')
             return warming(`indexing chats: ${st.store.size()} of ${notes.length} sessions embedded`)
     }
     let qv: Float32Array | undefined
     try {
-        const got = await withTimeout(q, Math.max(0, deadline - Date.now()))
+        const got = await withDeadline(q, Math.max(0, deadline - Date.now()), 'timeout')
         if (got === 'timeout') return warming('the model is loading')
         qv = got[0]
     } catch (e) {
         return { unavailable: 'failed', message: `the embedding model failed: ${(e as Error).message}` }
     }
     if (!qv) return warming('no query vector')
-    const hits = await rank(st, vault, qv, opts.k ?? DEFAULT_K, opts.channel, opts.excludeSessionId)
+    const hits = await rank(st, vault, qv, opts.k ?? DEFAULT_K, opts.channel, opts.excludeSessionId, {
+        deny: opts.deny ?? [],
+        waitMs: Math.max(0, deadline - Date.now()),
+    })
     if (hits.length === 0 && st.store.size() === 0 && notes.length > 0) return warming('nothing is embedded yet')
     return hits
 }

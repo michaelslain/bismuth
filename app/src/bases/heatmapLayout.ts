@@ -10,13 +10,13 @@ import { parseLocalDate } from '../calendar/dates'
 // no-data glyph, which is what made the legend meaningless (a low day looked identical to an
 // empty one, in the same colour).
 export const GLYPHS = ['-', '+', '#'] as const
-export const LEVEL_CLASS = ['lv0', 'lv1', 'lv2', 'lv3'] // index 0 = no data
+const LEVEL_CLASS = ['lv0', 'lv1', 'lv2', 'lv3'] // index 0 = no data
 
 /** The two thresholds that split a data range into the three non-zero tiers: a value below the
  *  first is tier 1, from the first up to (not including) the second is tier 2, from the second up
  *  is tier 3. `levelOf` buckets with exactly these and `legendRanges` prints exactly these, so the
  *  legend cannot describe a different split than the grid paints. */
-export function levelEdges(min: number, max: number): [number, number] {
+function levelEdges(min: number, max: number): [number, number] {
     const span = max - min
     return [min + span / 3, min + (2 * span) / 3]
 }

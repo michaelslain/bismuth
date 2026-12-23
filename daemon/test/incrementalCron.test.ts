@@ -260,7 +260,7 @@ test('resolveIncrementalRun respects checkpointDir: "memory" checks ctx.memoryDi
         name: 'dream',
         file: 'dream',
         prompt: CHANGED_SINCE_PLACEHOLDER,
-        checkpointDir: 'memory',
+        checkpointDirs: ['memory'],
     })
     expect(plan.skip).toBe(true)
 })
@@ -447,7 +447,7 @@ test('legacy single checkpointDir: memory keeps ref cron-<name>', async () => {
         name: 'dream',
         file: 'dream',
         prompt: CHANGED_SINCE_PLACEHOLDER,
-        checkpointDir: 'memory',
+        checkpointDirs: ['memory'],
     })
     expect(plan.areas).toHaveLength(1)
     expect(plan.areas[0]).toMatchObject({ kind: 'memory', ref: 'cron-dream' })

@@ -54,15 +54,12 @@ Line 3`
             expect(result).toContain('Line 1\n  Indented line\nLine 3')
         })
 
-        it('handles malformed YAML gracefully in setFrontmatterKey', () => {
+        it('refuses a note whose YAML is broken and names the line', () => {
             const md = `---
 tags: [broken, [nested
 ---
 Body`
-            // Should fall back to clean rewrite without crashing
-            const result = setFrontmatterKey(md, 'key', 'value')
-            expect(result).toContain('key: value')
-            expect(result).toContain('Body')
+            expect(() => setFrontmatterKey(md, 'key', 'value')).toThrow('error on line 2')
         })
 
         it('preserves remaining keys on deleteFrontmatterKey', () => {

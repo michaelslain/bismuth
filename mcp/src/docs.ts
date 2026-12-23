@@ -2,11 +2,12 @@
 //
 // Token-frugal surface for the MCP server: list docs, search them returning
 // only short snippets (never whole docs), and read a single doc or one of its
-// heading-delimited sections. No external deps — node:fs + node:path only.
+// heading-delimited sections. Reads the file system only.
 
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs'
-import { join, resolve, relative, sep, basename } from 'node:path'
+import { join, resolve, relative, basename } from 'node:path'
 import { resolveWithin } from './paths'
+import { toPosix } from '@bismuth/memory'
 
 export interface DocHit {
     path: string
@@ -42,11 +43,6 @@ function walkMarkdown(root: string): string[] {
         }
     }
     return out
-}
-
-/** Normalize a filesystem-relative path to posix separators. */
-function toPosix(p: string): string {
-    return sep === '/' ? p : p.split(sep).join('/')
 }
 
 /** First markdown "# " heading in `text`, else null. */
@@ -246,21 +242,14 @@ export function searchDocs(
     return hits.slice(0, limit)
 }
 
-/** Above this, an MCP read of a whole page returns its intro plus a section outline instead: a
- *  client caps tool output (Claude Code spills anything past ~25K tokens to a file the agent then
- *  has to page through), and vault/visibility.md alone is 75K characters. */
-export const DOC_READ_MAX_CHARS = 20_000
-const OUTLINE_INTRO_CHARS = 3_000
-
 export function readDoc(
     docsRoot: string,
     relPath: string,
     section?: string,
-    opts: { maxChars?: number; full?: boolean } = {},
 ): string {
     const root = resolve(docsRoot)
 
-    // A trailing #anchor (the shape bismuth_docs_search returns) selects that section.
+    // A trailing #anchor (the shape a docs search hit has) selects that section.
     const anchor = /#(.+)$/.exec(relPath)?.[1]
     const cleanRel = relPath.replace(/#.*$/, '')
 
@@ -276,10 +265,7 @@ export function readDoc(
     const sections = splitSections(text, title)
     const wantedSection = section?.toLowerCase().trim()
     const wantedAnchor = anchor?.toLowerCase().trim()
-    if (wantedSection === undefined && wantedAnchor === undefined) {
-        if (opts.full || opts.maxChars === undefined || text.length <= opts.maxChars) return text
-        return outline(cleanRel, title, sections, text.length)
-    }
+    if (wantedSection === undefined && wantedAnchor === undefined) return text
 
     // An explicit section matches heading text OR anchor; a #anchor matches the anchor only.
     const hit =
@@ -295,29 +281,4 @@ export function readDoc(
         return (prefix + hit.text).trim()
     }
     throw new Error(`Section not found in ${cleanRel}: ${section ?? `#${anchor}`}`)
-}
-
-/** A too-long page as its intro plus every heading with its size, so the next call can ask for
- *  exactly the section it needs. */
-function outline(rel: string, title: string, sections: Section[], total: number): string {
-    const [intro, ...rest] = sections
-    const lines = [
-        `# ${title}`,
-        '',
-        intro && intro.text.length > OUTLINE_INTRO_CHARS
-            ? `${intro.text.slice(0, OUTLINE_INTRO_CHARS).trimEnd()}…`
-            : (intro?.text ?? ''),
-        '',
-        `---`,
-        `This page is ${total.toLocaleString('en-US')} characters, too long to return whole. Call ` +
-            `bismuth_docs_read again with path "${rel}" and section set to one heading (or an anchor) ` +
-            `below, or path "${rel}#anchor" (the text before the next heading of any depth comes back). ` +
-            `Pass full: true to get the whole page.`,
-        '',
-        ...rest.map(s => {
-            const dup = /-\d+$/.test(s.anchor) && s.anchor !== slugify(s.heading)
-            return `${'  '.repeat(Math.max(0, s.level - 2))}- ${s.heading} (${dup ? `#${s.anchor}, ` : ''}${s.text.length} chars)`
-        }),
-    ]
-    return lines.join('\n')
 }

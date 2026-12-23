@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** The file Bismuth writes into, at the vault root. */
-export const AGENTS_MD_FILENAME = 'AGENTS.md'
+const AGENTS_MD_FILENAME = 'AGENTS.md'
 
 const START_MARKER =
     '<!-- bismuth:managed:start -- do not edit below, this block is regenerated automatically -->'

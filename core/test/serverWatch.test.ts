@@ -593,11 +593,8 @@ test('an EXTERNAL write inside the suppression window is still reported', async 
     }
 }, WATCH_TEST_TIMEOUT_MS)
 
-test('a non-throwing rejection (404 on a stale path) does not leave its path falsely armed', async () => {
-    // Guards the blanket `res.status >= 400` check in mutatingHandler: several routes reject via
-    // `return error(...)` instead of throwing (set-property/delete-property's 404 on a stale
-    // path, set-setting's 400, others) — run() resolves normally, so mutatingHandler's catch
-    // never fires for these, and only inspecting the response status catches them.
+test('a rejected property write (404 on a stale path) does not leave its path falsely armed', async () => {
+    // A write to a path with no note must take its self-write mark back off.
     const { vault, memory } = await makeSampleVault()
     const server = createServer({ vault, memory, port: 0 })
     const base = `http://localhost:${server.port}`
@@ -605,7 +602,7 @@ test('a non-throwing rejection (404 on a stale path) does not leave its path fal
         const events = await openVaultEvents(base, vault, memory)
         const from = await events.quiesce()
 
-        // ghost.md never existed — set-property 404s via `return error(...)`, not a throw.
+        // ghost.md never existed — set-property answers 404 and writes nothing.
         const setRes = await ownerFetch(`${base}/set-property`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -626,12 +623,9 @@ test('a non-throwing rejection (404 on a stale path) does not leave its path fal
             .slice(from, to)
             .filter(f => f.paths.includes('ghost.md'))
 
-        // The rejected request's own inline invalidate() still runs (out of scope — see the
-        // "silent no-op writes" deferral) and always publishes one wave for ghost.md regardless
-        // of status. What this test guards is the SECOND wave: the external write's own echo.
-        // Pre-fix that echo is swallowed — ghost.md stays falsely armed from the 404 request,
-        // which never threw — so pre-fix waves.length stays at 1, not 2.
-        expect(waves.length).toBe(2)
+        // The rejected request publishes nothing, so the only wave is the external write's own. It is
+        // 0 when ghost.md stays falsely armed and the watcher swallows the external write.
+        expect(waves.length).toBe(1)
     } finally {
         server.stop(true)
     }

@@ -33,11 +33,11 @@ import { autoCloseBrackets } from './autoCloseBrackets'
 import { nextMathField, previousMathField } from './mathFields'
 import { wrapSelection } from './wrapSelection'
 import { settings } from '../settings'
-import { api } from '../api'
 import { cellSourceToBlockMarkdown } from './cellBlockRender'
 import type { NoteCandidate } from './wikilink'
 import { cursor } from './cursorTheme'
 import { longRunMarks } from './longRunMarks'
+import { readNoteCached } from '../noteCache'
 
 /** Callbacks the table widget wires the in-cell editor to. The editor owns text + live preview +
  *  autocomplete; the widget owns everything structural (commit, cell-to-cell navigation, blur). */
@@ -209,7 +209,7 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                         getSchema: () => ({}),
                         getIconNames: () => [],
                         inFrontmatter: () => false,
-                        readNote: p => api.read(p),
+                        readNote: async p => readNoteCached(p),
                     },
                     livePreview: settings.editor.livePreview,
                 }),

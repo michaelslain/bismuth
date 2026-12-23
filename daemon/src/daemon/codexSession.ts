@@ -1,6 +1,17 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { VaultContext } from '../lib/config.ts'
+import {
+    readFile,
+    writeFile,
+    mkdir,
+    lstat,
+    readlink,
+    symlink,
+    unlink,
+} from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { MACHINE_DIR, type VaultContext } from '../lib/config.ts'
 import { whichBinary } from '../../../core/src/claudeWhich.ts'
 import { augmentPath } from '../lib/childEnv.ts'
 import { writeAgentsMdBlock } from '../../../core/src/agentBackends/agentsMd.ts'
@@ -8,7 +19,7 @@ import { parseFrontmatter } from '../lib/frontmatter.ts'
 import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
 import type { DenyEntry } from '../../../core/src/visibility.ts'
 import type { BotResponse, SendOptions } from './session.ts'
-import { startAwakeTimeout } from './awakeTimeout.ts'
+import { armSessionTimeout } from './awakeTimeout.ts'
 import { codexItemTracker, type CodexItemTracker } from './runHooks.ts'
 
 /**
@@ -34,13 +45,11 @@ import { codexItemTracker, type CodexItemTracker } from './runHooks.ts'
  *    <vault>/.daemon/codex-session-id (a SEPARATE file from Claude's session-id, so switching
  *    settings.daemon.backend back and forth never corrupts either backend's own continuity).
  *  - Per-call cwd: `--cd <vault root>`.
- *  - Per-call env: CODEX_HOME scoped to <vault>/.daemon/codex, so this vault's Codex session state
- *    (auth cache aside — Codex's login is machine-wide either way) never collides with another
- *    enabled vault's, or with the operator's own personal `~/.codex`. NOTE: pointing CODEX_HOME at
- *    a per-vault directory is NOT documented by OpenAI for multi-tenant use — it is an inference
- *    from CODEX_HOME's documented purpose (config/session root), not a live smoke test (no `codex`
- *    binary is installed in this sandbox). Verify this actually isolates auth/session state per
- *    vault before relying on it in production.
+ *  - Per-call env: CODEX_HOME is a per-vault directory under the machine daemon dir (codexHomeDir),
+ *    so this vault's Codex session state never collides with another enabled vault's or with the
+ *    user's own `~/.codex`, and their config.toml (with its MCP servers) stays out of an
+ *    unattended run. Codex keeps its login under CODEX_HOME, so linkCodexLogin points that one
+ *    file at the user's own.
  *  - Persona: `--config developer_instructions=<persona>` on EVERY `codex exec` call (new and
  *    `resume`), built by persona.ts's buildDaemonPersona — the SAME text the Claude path appends to
  *    its system prompt, so a Codex brain has an identity by default. The AGENTS.md managed block
@@ -60,8 +69,45 @@ function codexThreadIdFile(ctx: VaultContext): string {
     return join(ctx.daemonDir, 'codex-session-id')
 }
 
-function codexHomeDir(ctx: VaultContext): string {
-    return join(ctx.daemonDir, 'codex')
+/** Codex's home for one vault's daemon. Machine-level, never in the vault: it holds the link to the
+ *  user's login, and people sync and snapshot their vaults. */
+export function codexHomeDir(
+    root: string,
+    machineDir: string = MACHINE_DIR,
+): string {
+    const id = createHash('sha256').update(root).digest('hex').slice(0, 16)
+    return join(machineDir, 'codex', id)
+}
+
+/** The home `codex` itself reads for the user: where their `codex login` went. */
+function userCodexHome(): string {
+    return resolve(process.env.CODEX_HOME || join(homedir(), '.codex'))
+}
+
+/**
+ * Codex reads its login from `$CODEX_HOME/auth.json`, so the daemon's home links that one file to
+ * the user's own. A link, never a copy: a refreshed token is written through it. A real file
+ * already there is a login made for this home and is left alone. A login kept in the OS keyring
+ * has no file to link.
+ */
+export async function linkCodexLogin(
+    home: string,
+    userHome: string,
+): Promise<void> {
+    await mkdir(home, { recursive: true, mode: 0o700 })
+    const source = join(userHome, 'auth.json')
+    const link = join(home, 'auth.json')
+    if (!existsSync(source)) return
+    const current = await lstat(link).catch(() => null)
+    if (current) {
+        if (!current.isSymbolicLink() || (await readlink(link)) === source)
+            return
+        await unlink(link)
+    }
+    await symlink(source, link).catch(err => {
+        // Another run of this vault linked it first.
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    })
 }
 
 /**
@@ -159,6 +205,13 @@ let codexBinPath: string | null | undefined
 function codexBin(): string | null {
     if (codexBinPath === undefined) codexBinPath = whichBinary('codex')
     return codexBinPath
+}
+
+/** What a send reaches outside its vault; tests point these at temp dirs and a fake binary. */
+export const codexSeams = {
+    bin: codexBin,
+    machineDir: MACHINE_DIR,
+    userHome: userCodexHome,
 }
 
 type ModelReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
@@ -326,7 +379,7 @@ export async function sendCodexMessage(
     denyEntries: DenyEntry[],
     opts?: SendOptions,
 ): Promise<BotResponse> {
-    const bin = codexBin()
+    const bin = codexSeams.bin()
     if (!bin) {
         throw new Error(
             'daemon backend "codex" is selected but the `codex` CLI was not found on PATH — install it ' +
@@ -341,21 +394,19 @@ export async function sendCodexMessage(
         ? undefined
         : await getCodexThreadId(ctx)
 
-    const codexHome = codexHomeDir(ctx)
-    await mkdir(codexHome, { recursive: true }).catch(() => {})
+    const codexHome = codexHomeDir(ctx.root, codexSeams.machineDir)
+    await linkCodexLogin(codexHome, codexSeams.userHome()).catch(err =>
+        console.warn(
+            `[codexSession:${ctx.name}] Could not link the Codex login: ${err}`,
+        ),
+    )
     const env = buildCodexEnv(ctx, codexHome)
 
-    const ac = opts?.abortController
     // Awake time, not wall time: a run the machine slept through is not killed on wake.
-    let stopTimeout: (() => void) | undefined
-    if (ac && opts?.timeoutSecs && opts.timeoutSecs > 0) {
-        stopTimeout = startAwakeTimeout(opts.timeoutSecs * 1000, () => {
-            console.log(
-                `[codexSession:${ctx.name}] Timeout reached (${opts.timeoutSecs}s), aborting session`,
-            )
-            ac.abort()
-        })
-    }
+    const { ac, stop: stopTimeout } = armSessionTimeout(
+        `codexSession:${ctx.name}`,
+        opts,
+    )
 
     const tracker = opts?.recorder ? codexItemTracker(opts.recorder) : undefined
 
@@ -421,11 +472,22 @@ export async function sendCodexMessage(
             result = retryResult
         }
 
-        if (result.exitCode !== 0 && !ac?.signal?.aborted) {
-            throw new Error(`codex exec exited with code ${result.exitCode}`)
+        // A killed run has partial or no text; returning it would read as a finished run.
+        if (ac?.signal?.aborted) throw new Error('codex exec was aborted')
+        if (result.exitCode !== 0) {
+            const noLogin =
+                !existsSync(join(codexHome, 'auth.json')) &&
+                !env.OPENAI_API_KEY &&
+                !env.CODEX_API_KEY
+            throw new Error(
+                `codex exec exited with code ${result.exitCode}` +
+                    (noLogin
+                        ? '. The daemon found no Codex login file to use: set cli_auth_credentials_store = "file" in ~/.codex/config.toml, then run `codex login`.'
+                        : ''),
+            )
         }
         return { result: result.resultText, sessionId: latestThreadId }
     } finally {
-        stopTimeout?.()
+        stopTimeout()
     }
 }

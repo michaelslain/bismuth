@@ -73,7 +73,7 @@ typography:
     lineHeight: 1.6
   code:
     fontFamily: "Monaspace Xenon, ui-monospace, monospace"
-    fontSize: "calc(var(--prose-font-size) * 0.89)"
+    fontSize: "calc(var(--prose-font-size) * 0.95)"
     fontWeight: 400
     lineHeight: 1.6
 rounded:
@@ -309,8 +309,8 @@ five metric-compatible Monaspace variants (`appearance.uiFont`), so the grid nev
 Lora Variable stay selectable.
 **Icons:** drawn as inline SVG, not set in a font (see Shapes).
 
-**Character:** a slab mono doing the work of a terminal, and an engineered, academic serif —
-Plex, drawn beside a mono — for the part a person actually wrote. The two never mix within one register.
+**Character:** a slab mono doing the work of a terminal, and a reading serif,
+Libron, for the part a person actually wrote. The two never mix within one register.
 
 ### Hierarchy
 - **Hero** (40px `--fs-hero`, 48px `--fs-hero-xl`, via `Heading size`; line-height `--lh-display`): the vault intro and the wordmark only; never in app chrome.
@@ -331,14 +331,14 @@ Plex, drawn beside a mono — for the part a person actually wrote. The two neve
   words inside chrome, such as a calendar chip title or a card title, with line-height `--lh-snug`. The prose face at the chrome
   step, set 6% over x-height parity with the `--fs-ui` mono beside it, because a serif at matched
   x-height reads smaller than the mono.
-- **Prose** (`--prose-font-size` = the user's editor size × the face's `--prose-scale`: 1.00 for Plex,
-  1.04 for Lora): note body, note headings,
+- **Prose** (`--prose-font-size` = the user's editor size × the face's `--prose-scale`: 0.97 for
+  Libron, 1.00 for Plex, 1.04 for Lora): note body, note headings,
   note tables, chat messages and the chat composer.
-- **Code** (`--code-font-size` = prose × `--code-scale` 0.89, × the user's `monoScale`): every mono
+- **Code** (`--code-font-size` = prose × `--code-scale`, 0.95 for Libron and 0.89 for Plex and Lora, × the user's `monoScale`): every mono
   run inside a note or a chat message — code blocks and both fence rows, frontmatter, inline code
   (`--fs-rel-code`, the same ratio off `1em`), `#tags`, task checkboxes and fields, list and syntax
   marks. One step below prose because Monaspace at prose x-height is 24% wider and carries 16% more
-  ink than Lora; 0.89 is ink parity, and holds for Plex too (code/prose ink 1.10 vs Lora's 1.11). KaTeX output is not code and keeps its own size.
+  ink than Lora; 0.89 is ink parity for Lora and Plex (code/prose ink 1.10 vs Lora's 1.11). Libron's 0.95 is picked by eye between x-height parity, which reads oversized inline, and 0.89, which reads small in a fence. KaTeX output is not code and keeps its own size.
 
 A heading or title reads its line-height from a `--lh-*` token (`--lh-display`, `--lh-tight`, `--lh-snug`), never the row's. Three exceptions: note-body headings h3–h6 take the editor's line, CardCover's title band sits on the character grid (`--cell-h`), and a compact in-grid event chip title keeps 1.25 so its time and title share one line.
 

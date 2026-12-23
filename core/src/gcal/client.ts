@@ -41,6 +41,7 @@ export interface GEvent {
     summary?: string
     description?: string
     location?: string
+    colorId?: string
     updated?: string // RFC3339 last-modified
     recurrence?: string[] // RRULE/RDATE/EXDATE on a recurring master
     recurringEventId?: string // set on a modified/exception INSTANCE of a series

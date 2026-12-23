@@ -1,9 +1,10 @@
 import {
-    loadAllNotes,
     getMemoryDir,
     isMemoryNoteVisibleToDaemon,
+    resolveFolder,
 } from './graph'
 import type { MemoryNote } from './graph'
+import { loadAllNotesCached } from './noteCache'
 import { tokenize } from './rank'
 
 export interface ParsedQuery {
@@ -140,6 +141,20 @@ function noteMatchesQuery(note: MemoryNote, query: ParsedQuery): boolean {
     return true
 }
 
+/** Every note a query over `dir` (or one folder of it) may return. */
+async function loadQueryable(dir: string, folder?: string): Promise<MemoryNote[]> {
+    const safeFolder = resolveFolder(dir, folder)
+    if (folder !== undefined && !safeFolder) return []
+    const notes = await loadAllNotesCached(dir)
+    // Visibility gate (docs/vault/visibility.md): a "chat-only"/"hidden" memory note never
+    // surfaces via recall — memory notes are flat, so this is a per-note check, not a cascade.
+    return notes.filter(
+        note =>
+            (!safeFolder || note.name.startsWith(`${safeFolder}/`)) &&
+            isMemoryNoteVisibleToDaemon(note),
+    )
+}
+
 /**
  * Execute a parsed query against the memory graph directory.
  * Loads all notes and applies all filters (AND semantics within each filter type).
@@ -150,13 +165,8 @@ export async function executeQuery(
     dir: string = getMemoryDir(),
     folder?: string,
 ): Promise<MemoryNote[]> {
-    const notes = await loadAllNotes(dir, folder)
-    // Visibility gate (docs/vault/visibility.md): a "chat-only"/"hidden" memory note never
-    // surfaces via recall — memory notes are flat, so this is a per-note check, not a cascade.
-    return notes.filter(
-        note =>
-            isMemoryNoteVisibleToDaemon(note) && noteMatchesQuery(note, query),
-    )
+    const notes = await loadQueryable(dir, folder)
+    return notes.filter(note => noteMatchesQuery(note, query))
 }
 
 /**
@@ -184,12 +194,13 @@ export async function queryAnyWordFallback(
     keep: (note: MemoryNote) => boolean = () => true,
 ): Promise<{ notes: MemoryNote[]; anyWord: boolean }> {
     const parsed = parseQuery(queryString)
-    const notes = (await executeQuery(parsed, dir, folder)).filter(keep)
+    const all = (await loadQueryable(dir, folder)).filter(keep)
+    const notes = all.filter(note => noteMatchesQuery(note, parsed))
     if (notes.length > 0 || parsed.keywords.length < 2) return { notes, anyWord: false }
     // `tokenize` strips the punctuation a sentence leaves on its words ("rent?", "what's") and drops
     // stop words.
     const words = [...new Set(parsed.keywords.flatMap(tokenize))].filter(w => w.length >= 3)
     if (words.length === 0) return { notes, anyWord: false }
-    const loose = (await executeQuery({ ...parsed, keywords: words, keywordMode: 'or' }, dir, folder)).filter(keep)
+    const loose = all.filter(note => noteMatchesQuery(note, { ...parsed, keywords: words, keywordMode: 'or' }))
     return { notes: loose, anyWord: loose.length > 0 }
 }

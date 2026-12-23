@@ -23,7 +23,7 @@ export type WorkerLoader = (cacheDir: string) => Promise<WorkerExtractor>
 /** The argv marker the compiled sidecar is re-executed with (see `embedWorkerBoot`). */
 export const WORKER_ARG = '--bismuth-embed-worker'
 
-export async function loadTransformers(cacheDir: string): Promise<WorkerExtractor> {
+async function loadTransformers(cacheDir: string): Promise<WorkerExtractor> {
     const tf = await import('@huggingface/transformers')
     tf.env.cacheDir = cacheDir
     const pipe = await tf.pipeline('feature-extraction', EMBED_SPEC.id, {

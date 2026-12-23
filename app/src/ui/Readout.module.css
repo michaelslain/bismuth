@@ -12,3 +12,8 @@
 .active {
     color: var(--fg);
 }
+
+/* A part is inline: a `Text` in one is a `<p>` unless told otherwise, which would break the line. */
+.readout p {
+    display: inline;
+}

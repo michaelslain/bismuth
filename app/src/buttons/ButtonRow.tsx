@@ -27,8 +27,6 @@ export type ButtonRowProps = {
     class?: string
 }
 
-const confirmBody = (a: ButtonSpec['action']): string =>
-    a.type === 'prompt' ? a.prompt : a.type === 'send' ? a.text : ''
 const confirmMeta = (a: ButtonSpec['action']): string | null =>
     a.type === 'prompt' ? `${a.model} // ${a.timeoutSecs}s` : null
 
@@ -135,7 +133,7 @@ const ButtonRow: Component<ButtonRowProps> = props => {
                                 {action().type === 'send' ? 'send this?' : 'run this?'}
                             </Text>
                             <Text as="div" size="ui" tone="muted" class={styles.body} data-confirm-text>
-                                {confirmBody(action())}
+                                {trustText(action())}
                             </Text>
                             <Show when={confirmMeta(action())}>
                                 {meta => (

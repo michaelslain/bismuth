@@ -183,7 +183,7 @@ dailyNotes:
 | `id` | string | yes | none | Stable id; forms the command id `daily-note:<id>` |
 | `fileName` | string | yes | none | File name without `.md`, written with `{{...}}` tokens |
 | `label` | string | no | the `id` | Palette label and button tooltip |
-| `icon` | Lucide icon name or emoji | no | `CalendarDays` | Toolbar icon |
+| `icon` | An icon name (any Phosphor icon) or an emoji | no | `CalendarDays` | Toolbar icon |
 | `folder` | vault folder | no | `""` (vault root) | Where the notes go; a trailing slash is ignored |
 | `template` | vault path | no | `""` | Template file used to fill a new note |
 

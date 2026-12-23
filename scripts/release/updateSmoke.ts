@@ -29,6 +29,8 @@ import {
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { mintOwnerToken } from '../../core/src/ownerToken'
+import { currentPlatform, versionInName } from './assets'
 import {
     LINUX,
     MAC,
@@ -46,29 +48,13 @@ import {
 
 export const TEST_VERSION = '999.0.0'
 
-/** The update file of each OS (what the updater downloads), as a name pattern with the version captured. */
-function updatePattern(): RegExp {
-    if (MAC) {
-        return process.arch === 'arm64'
-            ? /^Bismuth_([^_]+)_macos_arm64\.app\.tar\.gz$/
-            : /^Bismuth_([^_]+)_macos_intel\.app\.tar\.gz$/
-    }
-    if (WIN) return /^Bismuth_([^_]+)_windows_x64_setup\.exe$/
-    return /^Bismuth_([^_]+)_linux_x64\.AppImage$/
-}
-
-function platformKey(): string {
-    if (MAC) return process.arch === 'arm64' ? 'darwin-aarch64' : 'darwin-x86_64'
-    return WIN ? 'windows-x86_64' : 'linux-x86_64'
-}
-
 function updateFileIn(dir: string, notVersion?: string): { path: string; version: string } {
-    const pat = updatePattern()
+    const { update } = currentPlatform()
     for (const f of readdirSync(dir)) {
-        const m = pat.exec(f)
-        if (m && m[1] !== notVersion) return { path: join(dir, f), version: m[1]! }
+        const version = versionInName(f)
+        if (version !== null && version !== notVersion && f === update(version)) return { path: join(dir, f), version }
     }
-    throw new Error(`no update file for this machine in ${dir} (wanted ${pat})`)
+    throw new Error(`no update file for this machine in ${dir} (wanted ${update('<version>')})`)
 }
 
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
@@ -233,7 +219,7 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
                         notes: '',
                         pub_date: new Date().toISOString(),
                         platforms: {
-                            [platformKey()]: {
+                            [currentPlatform().key]: {
                                 signature: readFileSync(sig, 'utf8'),
                                 url: `http://127.0.0.1:${port}/${encodeURIComponent(basename(next.path))}`,
                             },
@@ -251,7 +237,7 @@ export async function updateTest(bundleDir: string, signedDir: string): Promise<
         env.BISMUTH_UPDATE_MANIFEST_URL = `http://127.0.0.1:${server.port}/latest.json`
 
         const corePort = await freePort()
-        const token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
+        const token = mintOwnerToken()
         env.BISMUTH_OWNER_TOKEN = token
         let log = ''
         core = spawn(parts.sidecar, ['--vault', sb.vault, '--memory', sb.memory, '--port', String(corePort)], {

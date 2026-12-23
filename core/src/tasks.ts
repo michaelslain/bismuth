@@ -17,7 +17,12 @@ import {
 } from './taskReorder'
 import { AppError, createError } from './error'
 import { readAllNotes } from './readAllNotes'
-import { formatDateField, advanceDateByRecurrence } from './taskFields'
+import {
+    DATE_KEYS,
+    formatDateField,
+    advanceDateByRecurrence,
+    type FieldKey,
+} from './taskFields'
 import { TASK_LINE, parseTaskLine, extractTasks } from './taskParse'
 import { readFences } from './codeFences'
 import type { Task } from './taskParse'
@@ -35,17 +40,8 @@ export type Priority = 'highest' | 'high' | 'medium' | 'low' | 'lowest' | 'none'
 export { TASK_LINE, parseTaskLine, extractTasks }
 export type { Task }
 
-// Canonical list of date-field names, single-sourced here so taskDsl.ts and taskLegacy.ts
-// import it instead of re-declaring the same strings.
-export const DATE_FIELD_NAMES = [
-    'due',
-    'scheduled',
-    'start',
-    'done',
-    'created',
-    'cancelled',
-] as const
-export type DateField = (typeof DATE_FIELD_NAMES)[number]
+export { DATE_KEYS as DATE_FIELD_NAMES }
+export type DateField = FieldKey
 
 // Advance every schedulable date field present in a task body by one recurrence
 // period. Returns the rewritten body plus a flag for whether any date was actually
@@ -121,7 +117,7 @@ function spawnNextOccurrence(
     const task = parseTaskLine(bare, '', 0)
     if (task?.recurrence) {
         const { body: nextBody, advanced } = advanceRecurringBody(
-            body.trimEnd(),
+            stripDone(body),
             task.recurrence,
         )
         if (advanced) {
@@ -191,6 +187,7 @@ export function setTaskLineDate(
 /**
  * Set a task line's checkbox to a SPECIFIC status char (`" "`, `"x"`, `"/"`, `"-"`, …),
  * rather than the binary flip `toggleTaskLine` does.
+ * - Target `x`/`X` on a line that is already done: only the box char is set.
  * - Target `x`/`X` (done): same as completing in `toggleTaskLine` — append `[done <today>]`
  *   (unless a done date is already present, either spelling) and spawn the next occurrence
  *   of a recurring task above it.
@@ -218,8 +215,10 @@ export function setTaskLineStatus(
     const bare = cr ? line.slice(0, -1) : line
     const m = TASK_LINE.exec(bare)
     if (!m) throw createError('EINVAL', 'not a task line', 400)
-    const [, indent, , body] = m
+    const [, indent, statusChar, body] = m
     const isDone = status === 'x' || status === 'X'
+    if (isDone && (statusChar === 'x' || statusChar === 'X'))
+        return `${indent}- [${status}] ${body}${cr}`
     if (!isDone) {
         return `${indent}- [${status}] ${stripDone(body)}${cr}`
     }

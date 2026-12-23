@@ -9,10 +9,11 @@
 // buildPaletteOverride below), so a note's typography matches the app; colour and body font
 // still fall back to DEFAULT_PALETTE, since there is no DOM here to resolve the live theme from.
 import { writeFileSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import type { CommandMap } from '../types'
 import { flag, bool, positionals, requireVault, fail, out } from '../args'
 import { todayISO } from '../../../core/src/dates'
-import { readNote } from '../../../core/src/files'
+import { readNote, resolveInVault } from '../../../core/src/files'
 import { resolveSource } from '../../../core/src/bases/source'
 import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { parseDocOrEmpty } from '../../../core/src/drawing/model'
@@ -58,7 +59,7 @@ const ROW_H_PX = 18
 // these two keys unset. Not imported from DEFAULTS there: it's derived as a generic
 // Record<string, unknown>, so every field read off it is untyped — a literal fallback here is
 // both simpler and doesn't need widening back to number at every use.
-const DEFAULT_LINE_HEIGHT = 1.5 // editor.lineHeight
+const DEFAULT_LINE_HEIGHT = 1.25 // editor.lineHeight
 const DEFAULT_EDITOR_FONT_SIZE = 13.5 // appearance.editorFontSize
 
 // Read the vault's editor.lineHeight + appearance.editorFontSize (falling back to the schema
@@ -155,7 +156,9 @@ async function run(args: string[]): Promise<void> {
     if (file.endsWith('.draw')) {
         if (fmt !== 'png' && fmt !== 'pdf')
             fail('a .draw file exports to png or pdf')
-        await renderDrawFile(file, args, fmt === 'pdf')
+        // A drawing needs no vault, but a named `--vault` is what its path is relative to.
+        const named = flag(args, 'vault')
+        await renderDrawFile(named && !isAbsolute(file) ? resolveInVault(named, file) : file, args, fmt === 'pdf')
         return
     }
 

@@ -57,6 +57,7 @@ import {
     type Pt,
 } from './layoutmetrics'
 import { argRaw } from './args'
+import { realVault } from './realVault'
 
 
 const VAULT = argRaw('vault', '')
@@ -76,9 +77,9 @@ try {
     )
     process.exit(1)
 }
-if (resolvedVault.toLowerCase().includes('library of alexandria')) {
+if (resolvedVault === realVault()) {
     console.error(
-        "refusing to run against the user's real vault — use the sandbox copy",
+        'refusing to run against the vault BISMUTH_VAULT names: use a copy',
     )
     process.exit(1)
 }

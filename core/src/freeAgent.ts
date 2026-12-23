@@ -21,7 +21,7 @@ import { tmpFilesDir } from './tmpFiles'
 import { AUTO_ORDER, BACKENDS, type BackendId } from './agentBackends/catalog'
 
 export { FREE_AGENT_BIN_DIR }
-export const OPENCODE_REPO = 'anomalyco/opencode'
+const OPENCODE_REPO = 'anomalyco/opencode'
 
 export type FreeAgentPhase =
     | 'idle'

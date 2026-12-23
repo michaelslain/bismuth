@@ -145,6 +145,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
             try {
                 checkPageFile(body.file)
                 if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
+                if ((await ctx.writeRefusedFor(req))(companionPathFor(body.file))) return error('forbidden', 403)
                 const asUser = ctx.requestChannel(req) === 'owner'
                 return ok(startTranscribeJob(ctx.cfg.vault, body, { asUser }))
             } catch (e) {

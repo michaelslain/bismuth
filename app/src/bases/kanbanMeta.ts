@@ -4,7 +4,7 @@ import type { Row } from '../../../core/src/bases/types'
 import type { Schema } from '../../../core/src/schema/types'
 import { resolveProperty } from '../../../core/src/bases/query'
 import { isLink, type Link } from '../../../core/src/bases/values'
-import { bareName } from './columnKinds'
+import { bareKey, bareName } from './columnKinds'
 
 /** Clean display label for a Link: explicit display text, else the basename of the path with
  * the .md extension stripped. */
@@ -73,9 +73,8 @@ export function metaSource(
         if (!groupByProperty) return columns
         // Compare in bare-frontmatter form so `status`, `note.status` and a `note.status`
         // column id all line up regardless of which spelling the config used.
-        const bare = (id: string) => (id.startsWith('note.') ? id.slice(5) : id)
-        const gb = bare(groupByProperty)
-        return columns.filter(c => bare(c) !== gb)
+        const gb = bareKey(groupByProperty)
+        return columns.filter(c => bareKey(c) !== gb)
     }
     return undefined
 }
@@ -169,6 +168,5 @@ export function writableKey(property: string): string | null {
     ) {
         return null
     }
-    if (property.startsWith('note.')) return property.slice(5)
-    return property // bare property name
+    return bareKey(property)
 }

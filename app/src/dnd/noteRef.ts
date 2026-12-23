@@ -104,7 +104,7 @@ export function isChatReferenceDrop(
 
 /** The path a drop of `descriptor` onto a chat pane showing `content` would mention, or null when
  *  `content` is not a chat or the payload names no path. */
-export function chatReferencePath(
+function chatReferencePath(
     content: string | undefined,
     descriptor: DragDescriptor | null,
 ): string | null {

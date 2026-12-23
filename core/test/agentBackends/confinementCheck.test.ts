@@ -94,7 +94,8 @@ describe('the check of hidden paths', () => {
         const codex = recordingCodex(vault)
         expect((await resolveConfinement('codex', vault, codex.bin)).kind).toBe('codex')
         expect(codex.runs()).toBe(1)
-        expect(codex.stdin()[0]).toBe('0')
+        // no file of the vault to try; folders of this machine may be there
+        expect(codex.stdin().filter(p => p.startsWith(vault))).toEqual([])
     })
 
     test('a check whose stdin never reaches the probe is not a pass', async () => {

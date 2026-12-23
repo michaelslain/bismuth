@@ -1,7 +1,6 @@
-// The `docs` command group: the CLI twin of the MCP's bismuth_docs_{list,search,read} tools. Both
-// surfaces call the same pure listDocs/searchDocs/readDoc (mcp/src/docs.ts), so a page found one
-// way reads identically the other. List and read are headless; search asks a running core for the
-// meaning side and keeps keyword results on this process's own docs root.
+// The `docs` command group, over the pure listDocs/searchDocs/readDoc (mcp/src/docs.ts). List and
+// read are headless; search asks a running core for the meaning side and keeps keyword results on
+// this process's own docs root.
 import { existsSync } from 'node:fs'
 import { bismuthHome } from '../../../core/src/bismuthHome'
 import { resolve } from 'node:path'

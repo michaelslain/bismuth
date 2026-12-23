@@ -2,6 +2,8 @@ import type { JSX } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import Readout from './Readout'
 import NoteLink from './NoteLink'
+import Text from './Text'
+import { expect } from 'storybook/test'
 
 const narrowDecorator = (Story: () => JSX.Element) => (
     <div style={{ width: '220px' }}>
@@ -41,6 +43,19 @@ export const WithElementPart: Story = {
             <NoteLink path="projects/Roadmap.md">Roadmap</NoteLink>,
             '3 notes',
         ],
+    },
+}
+
+/** A part holding a plain `Text` (a `<p>`, with no `as="span"`) stays on the one line. */
+export const WithTextPart: Story = {
+    args: {
+        parts: [<Text inherit tone="default">what is a monad?</Text>, '3 misses'],
+    },
+    play: async ({ canvasElement }) => {
+        const line = canvasElement.querySelector('p')!.parentElement!
+        await expect(line.getBoundingClientRect().height).toBeLessThan(
+            parseFloat(getComputedStyle(line).lineHeight) * 1.5,
+        )
     },
 }
 

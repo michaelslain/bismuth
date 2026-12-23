@@ -60,7 +60,7 @@ export function popClosedSession(
 }
 
 /** When a layout blob was saved (its `savedAt`), 0 when unstamped or unreadable. */
-export function savedAtOf(blob: string): number {
+function savedAtOf(blob: string): number {
     try {
         const at = (JSON.parse(blob) as { savedAt?: unknown }).savedAt
         return typeof at === 'number' ? at : 0

@@ -38,7 +38,7 @@ export const argAll = (n: string): string[] => {
     return out.map(s => s.trim()).filter(Boolean)
 }
 
-export const BASE = arg('base', 'http://localhost:6006')
+export const BASE = arg('base', `http://localhost:${arg('port', '6006')}`)
 
 /** A story filter: empty matches everything; otherwise an exact id or a prefix of any listed value. */
 export const storyMatcher = (only: string | string[] = '') => {

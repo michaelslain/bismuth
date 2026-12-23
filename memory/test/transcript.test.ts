@@ -6,6 +6,7 @@ import {
     extractTurns,
     trimToBudget,
     buildAutoNoteBody,
+    stripInjectedBlocks,
     writeAutoNote,
     PER_MESSAGE_CHARS,
     MAX_BODY_CHARS,
@@ -104,19 +105,6 @@ describe('extractTurns', () => {
         expect(turns[0].user).not.toContain('bismuth-memory')
         expect(turns[0].user).not.toContain('JWT tokens')
     })
-
-    test("back-compat: still fires the legacy BARE '# Memories' guard (best-effort, pre-envelope transcripts)", () => {
-        // The legacy bare-block guard is inherently PARTIAL — a pre-envelope `# Memories` block had no
-        // closing delimiter, so there's no robust way to tell where recalled memory ends and the user's
-        // prompt begins (exactly the ambiguity the <bismuth-memory> envelope now removes). We keep the
-        // guard for transcripts recorded before this change: it still drops the `# Memories` marker and
-        // preserves the human's real prompt. New sessions use the envelope, fully stripped above.
-        const legacy =
-            '# Memories\n\n## n (fact) []\nold recalled fact\n\nthe actual question'
-        const turns = extractTurns([user(legacy), assistant('ok')])
-        expect(turns[0].user).not.toContain('# Memories')
-        expect(turns[0].user).toContain('the actual question')
-    })
 })
 
 describe('trimToBudget', () => {
@@ -211,5 +199,12 @@ describe('writeAutoNote', () => {
         expect(text).toContain('type: auto')
         expect(text).toContain('session')
         expect(text).toContain('the body')
+    })
+})
+
+describe('stripInjectedBlocks', () => {
+    test('a heading the person typed survives, the tagged envelope does not', () => {
+        const typed = 'Please fix this doc:\n# Memories\n## Summer\nwe went'
+        expect(stripInjectedBlocks(`<bismuth-memory>\n# Memories\n- a\n</bismuth-memory>\n${typed}`)).toBe(typed)
     })
 })

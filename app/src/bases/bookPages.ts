@@ -2,6 +2,7 @@
 // The types and constants are fixed here so the reader's other pieces build against them; the
 // functions sit below them.
 
+import { clamp } from '../math'
 export const BOOK_TEXT_PX = 16 // body size at reader.textScale 1
 export const BOOK_LINE_PX = 24 // body line at reader.textScale 1
 export const BOOK_MEASURE_PX = 430 // widest text column at reader.textScale 1
@@ -28,7 +29,6 @@ export type PagedSide = PageRef & { global: number; folio: number; opener: boole
 
 export type PagedSpread = { start: number; left?: PagedSide; right?: PagedSide; endPage: boolean }
 
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 
 export function pageGeometry(i: {
     pane: { w: number; h: number }

@@ -88,8 +88,8 @@ import {
     thoughtLevels,
 } from './openclawModels'
 import type { FileSink } from 'bun'
-import { titleFromPrompt } from '../titleFromPrompt'
-import { PRIVATE_ERASERS } from '../privateErase'
+import { emitPromptTitle } from '../titleFromPrompt'
+import { PRIVATE_ERASERS, privateChats } from '../privateErase'
 import {
     AcpRpcError,
     choosePermissionOption,
@@ -465,6 +465,34 @@ interface AcpSession {
     storeChatId: string
 }
 
+/** A chat whose session is still being set up: what arrives meanwhile waits here, so one chat has
+ *  one creation and a close cancels it. */
+interface AcpOpening {
+    /** The newest socket: the session takes it once it exists. */
+    sink: ChatSink
+    cwd: string
+    resumeId?: string
+    /** Messages sent while the chat opens, run in order once it is ready. */
+    waiting: { text: string; images?: ChatImage[] }[]
+    /** Settles once setup has ended, however it ended. */
+    done: Promise<void>
+    /** The mode the session is created in, when the chat asked for one. */
+    permissionMode?: string
+    /** A model picked while the chat opens, put on the session before its first turn. */
+    model?: string
+    /** The socket dropped, and the grace its close asked for: the session takes both on. */
+    detached?: boolean
+    graceMs?: number
+}
+
+/** A newer socket, and the mode it asks for, take over a chat that is still opening. */
+function takeSink(o: AcpOpening, sink: ChatSink, permissionMode?: string): void {
+    o.sink = sink
+    if (permissionMode) o.permissionMode = permissionMode
+    o.detached = false
+    o.graceMs = undefined
+}
+
 function blankManifest(
     mcpServers: { name: string; status: string }[],
 ): AcpManifestBaseline {
@@ -497,6 +525,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
     const agent: AcpAgentSpec = found
 
     const sessions = new Map<string, AcpSession>()
+    const opening = new Map<string, AcpOpening>()
 
     /** The env an agent process runs with, before the cline hub values (those depend on the confinement
      *  this env is resolved for). */
@@ -773,6 +802,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
     ): void {
         proc.exited
             .then(code => {
+                // Its helpers share its process group (Windows has none) and outlive a crash of it.
+                if (process.platform !== 'win32') killProcessTree(proc.pid)
                 if (s.proc !== proc) return // superseded — the fallbackArgs respawn owns teardown now
                 if (sessions.get(s.id) !== s) return // already closed deliberately via closeChat
                 const unsandboxed =
@@ -788,6 +819,11 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 }
                 if (s.deciding === proc) return // the handshake decides: retry with fallbackArgs or fail
                 sessions.delete(s.id)
+                // A private conversation is erased however it ends.
+                if (s.private) {
+                    s.proc = null
+                    void closePrivate(s)
+                }
                 const message = unsandboxed
                     ? sandboxFailedMessage
                     : `${agent.label} exited unexpectedly.`
@@ -916,17 +952,60 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         return second.ok
     }
 
+    /** Start the chat's one creation, then run the messages that waited for it. */
+    function startSession(
+        ctx: ChatTurnContext,
+        resumeId?: string,
+    ): AcpOpening {
+        const o: AcpOpening = {
+            permissionMode: ctx.permissionMode,
+            sink: ctx.sink,
+            cwd: ctx.cwd,
+            resumeId,
+            waiting: [],
+            done: Promise.resolve(),
+        }
+        opening.set(ctx.chatId, o)
+        o.done = (async () => {
+            try {
+                const s = await createSession(ctx.chatId, o, ctx.memoryDir)
+                // Stopped while the session started: the message ended and nothing is sent.
+                if (!s?.startingMessage) return
+                s.startingMessage = false
+                for (const m of o.waiting) runOrQueue(s, m.text, m.images)
+            } catch {
+                failOpening(ctx.chatId, o, {
+                    type: 'error',
+                    code: 'spawn',
+                    message: `Failed to start ${agent.label}.`,
+                })
+            } finally {
+                if (opening.get(ctx.chatId) === o) opening.delete(ctx.chatId)
+            }
+        })()
+        return o
+    }
+
+    /** A creation that ended before its session existed. A closed or stopped one says nothing. */
+    function failOpening(
+        chatId: string,
+        o: AcpOpening,
+        frame: ChatFrame,
+    ): void {
+        if (opening.get(chatId) !== o) return
+        opening.delete(chatId)
+        o.sink(frame)
+    }
+
     async function createSession(
         chatId: string,
-        cwd: string,
-        sink: ChatSink,
+        o: AcpOpening,
         memoryDir: string | undefined,
-        resumeId?: string,
-        hasMessage = false,
     ): Promise<AcpSession | null> {
+        const { cwd, resumeId } = o
         const bin = whichBinary(agent.binary)
         if (!bin) {
-            sink({
+            failOpening(chatId, o, {
                 type: 'error',
                 code: 'no-binary',
                 binary: agent.binary,
@@ -948,7 +1027,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         const resolution = await resolveLocalSpawn(agentId, cwd)
         const confinement = await resolveHeld(cwd, bin, resolution.kind === 'ready' ? resolution.local : null)
         if (confinement.kind === 'refused') {
-            sink({
+            failOpening(chatId, o, {
                 type: 'error',
                 code: 'visibility-refused',
                 binary: agentId,
@@ -957,7 +1036,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             return null
         }
         if (resolution.kind === 'unreachable') {
-            sink({
+            failOpening(chatId, o, {
                 type: 'error',
                 code: 'local-model-unreachable',
                 message: localUnreachableMessage(resolution.url),
@@ -976,7 +1055,11 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 confinement,
             })
             if (sized.kind === 'too-small') {
-                sink({ type: 'error', code: 'error', message: sized.message })
+                failOpening(chatId, o, {
+                    type: 'error',
+                    code: 'error',
+                    message: sized.message,
+                })
                 return null
             }
             local = sized.local
@@ -1005,9 +1088,11 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             ...agent.args,
             ...(agent.sessionKeyArgs?.(chatId, sessionKey) ?? []),
         ]
+        // Closed or stopped while the setup above ran: start no process.
+        if (opening.get(chatId) !== o) return null
         const proc = spawnAcpProcess(bin, spawnArgs, cwd, local, confinement)
         if (!proc) {
-            sink({
+            failOpening(chatId, o, {
                 type: 'error',
                 code: 'spawn',
                 message: `Failed to start ${agent.label}.`,
@@ -1027,7 +1112,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         const s: AcpSession = {
             id: chatId,
             cwd,
-            sink,
+            sink: o.sink,
             proc: null,
             nextId: createIdMinter(),
             pendingCalls: new Map(),
@@ -1052,12 +1137,13 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             turnActive: false,
             aborting: false,
             queue: [],
-            detached: false,
+            detached: !!o.detached,
             buffer: [],
             log: [],
             titleSent: false,
             lastActivityAt: Date.now(),
             startedAt: Date.now(),
+            private: privateChats.has(chatId),
             stdoutPending: '',
             usedFallbackArgs: false,
             local,
@@ -1077,7 +1163,12 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 ? sessionKey.slice(OPENCLAW_KEY_PREFIX.length)
                 : chatId,
         }
+        // Put on the agent once its session exists, ahead of every turn (applyMode).
+        if (o.permissionMode && (agent.askMode || agent.passModeNames))
+            s.translateState.manifest.permissionMode = o.permissionMode
         sessions.set(chatId, s)
+        if (o.graceMs !== undefined)
+            scheduleSessionClose(s, o.graceMs, () => closeChat(chatId))
         attachProc(s, proc)
         // An agent whose session lists no models: its own command lists them, started now so it runs
         // beside the handshake.
@@ -1094,7 +1185,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
               )
             : null
 
-        s.startingMessage = hasMessage
+        s.startingMessage = o.waiting.length > 0
         const handshakeOk = await handshake(s)
         if (sessions.get(chatId) !== s) return null // closed while we awaited
         if (!handshakeOk) {
@@ -1192,6 +1283,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         const reported = s.sessionKey ?? s.sessionId
         if (reported)
             emit(s, { type: 'session', sessionId: reported, origin: 'user' })
+        // Queued ahead of every turn: they wait on `ready`, then on the config chain.
+        if (o.model) pickModel(s, o.model)
         s.settleReady(true)
         return s
     }
@@ -1400,6 +1493,30 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
     }
 
     /** End a turn that could not start, sending nothing to the agent. */
+    /** Put a model pick on the session, or tell the app it was refused. */
+    function pickModel(s: AcpSession, model: string): void {
+        if (!s.sessionId) return
+        const refuse = () => {
+            if (model === s.modelShape.currentModelId) return
+            emit(s, {
+                type: 'model-refused',
+                model,
+                current: s.modelShape.currentModelId ?? s.local?.model ?? '',
+            })
+        }
+        if (!acceptsModelPick(s.local, model)) return refuse()
+        const shape = s.modelShape.shape
+        const configId = s.modelShape.modelConfigId
+        if (!(shape === 'old' || (shape === 'new' && configId))) {
+            // openclaw lists models its bridge cannot switch to.
+            if (agent.modelListCommand) refuse()
+            return
+        }
+        s.pickedModel = model
+        // The swap puts the pick on the new process once it has loaded the session.
+        if (!s.swapping) switchModel(s, model)
+    }
+
     function failTurn(
         s: AcpSession,
         code: 'visibility-refused' | 'error',
@@ -1499,11 +1616,12 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // Stopped while the hidden files were checked or the process was replaced.
         if (s.aborting) return endUnsentTurn(s, false)
         recordUserMessage(s, text, images)
-        const prompt: AcpOutboundContentBlock[] = acpInstructionBlocks(
-            s.cwd,
-            !s.instructed,
-            await chatLineRefNoteFor(s.cwd),
-        )
+        const prompt: AcpOutboundContentBlock[] = s.instructed
+            ? []
+            : acpInstructionBlocks(s.cwd, true, await chatLineRefNoteFor(s.cwd))
+        if (sessions.get(s.id) !== s) return
+        // Stopped while the settings were read: nothing is sent.
+        if (s.aborting) return endUnsentTurn(s, false)
         s.instructed = true
         if (text) prompt.push({ type: 'text', text })
         for (const im of images ?? [])
@@ -1582,13 +1700,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             })
         }
         emit(s, { type: 'done' })
-        if (!s.titleSent) {
-            const title = titleFromPrompt(text)
-            if (title) {
-                s.titleSent = true
-                emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
-            }
-        }
+        emitPromptTitle(s, text)
         // A Stop mid-permission must not leave a dead card for a reload to re-show. The agent's own
         // request stays in pendingPermissions, so a late answer still reaches it.
         s.prompts?.clear()
@@ -1599,6 +1711,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
     }
 
     function closeChat(chatId: string): void {
+        opening.delete(chatId)
         const s = sessions.get(chatId)
         if (!s) return
         sessions.delete(chatId)
@@ -1626,6 +1739,18 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
      *  runs (when it offers one), then stop the process, wait for it to exit so it cannot write again,
      *  and run the agent's eraser over what it left on disk. */
     async function closePrivate(s: AcpSession): Promise<void> {
+        // The process that would take the delete is gone: one more agent takes it.
+        const bin = whichBinary(agent.binary)
+        if (agent.privateDeleteRpc && !s.proc && s.sessionId && bin) {
+            const again = spawnAcpProcess(bin, agent.args, s.cwd, s.local, s.confinement)
+            if (again) {
+                attachProc(s, again)
+                await Promise.race([
+                    call(s, 'initialize', INITIALIZE_PARAMS).catch(() => {}),
+                    new Promise(r => setTimeout(r, PRIVATE_DELETE_TIMEOUT_MS)),
+                ])
+            }
+        }
         const proc = s.proc
         if (agent.privateDeleteRpc && proc && s.sessionId)
             await Promise.race([
@@ -1651,16 +1776,20 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // A group does not get this process's own signal, and the escalation timers never run while
         // the process exits: stop each agent's tree at once.
         for (const s of sessions.values()) if (s.proc) killProcessTree(s.proc.pid)
+        opening.clear()
         for (const id of Array.from(sessions.keys())) closeChat(id)
     })
 
     return {
         id: agentId,
 
-        hasSession: chatId => sessions.has(chatId),
+        // A chat still opening counts, so a close, a Stop or a send from the router reaches it.
+        hasSession: chatId => sessions.has(chatId) || opening.has(chatId),
 
-        whenReady: (chatId: string) =>
-            sessions.get(chatId)?.ready ?? Promise.resolve(false),
+        whenReady: async (chatId: string) => {
+            await opening.get(chatId)?.done
+            return sessions.get(chatId)?.ready ?? false
+        },
 
         setPrivate: (chatId: string, on: boolean) => {
             const s = sessions.get(chatId)
@@ -1669,34 +1798,20 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
         openSession: (ctx: ChatTurnContext) => {
             if (sessions.has(ctx.chatId)) return
-            void createSession(ctx.chatId, ctx.cwd, ctx.sink, ctx.memoryDir)
+            const o = opening.get(ctx.chatId)
+            if (o) takeSink(o, ctx.sink, ctx.permissionMode)
+            else startSession(ctx)
         },
 
         sendMessage: (ctx: ChatTurnContext & { text: string }) => {
             const existing = sessions.get(ctx.chatId)
-            if (!existing) {
-                // PRE-EXISTING GAP, out of scope here: createSession is async, so the session isn't
-                // registered in `sessions` until this await resolves. A WS close landing in that window
-                // finds no session yet (detachSink no-ops) and, once creation DOES complete, the now-dead
-                // sink is never detached and no grace-close timer is ever armed for it — an attached session
-                // with nowhere to send frames and no teardown scheduled. Not reachable via the identity-guard
-                // work in this file (that guards an EXISTING session's re-detach, not a session that doesn't
-                // exist yet); would need its own fix (e.g. a placeholder session registered before the await).
-                void (async () => {
-                    const created = await createSession(
-                        ctx.chatId,
-                        ctx.cwd,
-                        ctx.sink,
-                        ctx.memoryDir,
-                        undefined,
-                        true,
-                    )
-                    if (!created) return
-                    // Stopped while the session started: the message ended and nothing is sent.
-                    if (!created.startingMessage) return
-                    created.startingMessage = false
-                    runOrQueue(created, ctx.text, ctx.images)
-                })()
+            const o = opening.get(ctx.chatId)
+            // A chat still opening holds its messages, so they run in order on its one session.
+            if (!existing || o?.waiting.length) {
+                const held = o ?? startSession(ctx)
+                held.waiting.push({ text: ctx.text, images: ctx.images })
+                if (existing) reattachSessionSink(existing, ctx.sink)
+                else takeSink(held, ctx.sink, ctx.permissionMode)
                 return
             }
             reattachSessionSink(existing, ctx.sink)
@@ -1705,14 +1820,14 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         },
 
         resumeSession: (ctx: ChatTurnContext & { sessionId: string }) => {
-            if (sessions.has(ctx.chatId)) closeChat(ctx.chatId)
-            void createSession(
-                ctx.chatId,
-                ctx.cwd,
-                ctx.sink,
-                ctx.memoryDir,
-                ctx.sessionId,
-            )
+            const o = opening.get(ctx.chatId)
+            // A reconnect repeats the resume being set up: it joins it.
+            if (o?.resumeId === ctx.sessionId && !sessions.has(ctx.chatId)) {
+                takeSink(o, ctx.sink, ctx.permissionMode)
+                return
+            }
+            if (o || sessions.has(ctx.chatId)) closeChat(ctx.chatId)
+            startSession(ctx, ctx.sessionId)
         },
 
         // ACP has no transcript-export method — historyReplay
@@ -1726,8 +1841,11 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
         transcriptLog: (chatId: string) => {
             const s = sessions.get(chatId)
-            if (!s) return undefined
             // A message waiting on session setup is a turn in progress: a Stop ends it once.
+            if (!s)
+                return opening.get(chatId)?.waiting.length
+                    ? { frames: [], turnActive: true, prompts: [], header: [] }
+                    : undefined
             return {
                 ...liveTranscript(s, { model: s.modelShape.currentModelId }),
                 turnActive: s.turnActive || !!s.startingMessage,
@@ -1741,6 +1859,19 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
         abortTurn: (chatId: string) => {
             const s = sessions.get(chatId)
+            const o = opening.get(chatId)
+            if (!s && o?.waiting.length) {
+                // Stop before the session exists: the message ends and nothing starts.
+                opening.delete(chatId)
+                o.sink({
+                    type: 'result',
+                    isError: false,
+                    numTurns: 0,
+                    costUsd: null,
+                })
+                o.sink({ type: 'done' })
+                return
+            }
             if (s?.startingMessage) {
                 // Stop while the agent is still starting: the message ends and whichever process is alive stops.
                 endStartingMessage(s)
@@ -1777,48 +1908,44 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         },
 
         setModel: (chatId: string, model: string) => {
-            const s = sessions.get(chatId)
-            if (!s || !s.sessionId) return
-            const refuse = () => {
-                if (model === s.modelShape.currentModelId) return
-                emit(s, {
-                    type: 'model-refused',
-                    model,
-                    current: s.modelShape.currentModelId ?? s.local?.model ?? '',
-                })
-            }
-            if (!acceptsModelPick(s.local, model)) return refuse()
-            const shape = s.modelShape.shape
-            const configId = s.modelShape.modelConfigId
-            if (!(shape === 'old' || (shape === 'new' && configId))) {
-                // openclaw lists models its bridge cannot switch to.
-                if (agent.modelListCommand) refuse()
+            const o = opening.get(chatId)
+            if (o) {
+                o.model = model
                 return
             }
-            s.pickedModel = model
-            // The swap puts the pick on the new process once it has loaded the session.
-            if (!s.swapping) switchModel(s, model)
+            const s = sessions.get(chatId)
+            if (s) pickModel(s, model)
         },
 
         closeChat,
 
         scheduleClose: (chatId: string, ms: number) => {
             const s = sessions.get(chatId)
-            if (!s) return
-            scheduleSessionClose(s, ms, () => closeChat(chatId))
+            const o = opening.get(chatId)
+            if (s) scheduleSessionClose(s, ms, () => closeChat(chatId))
+            else if (o) o.graceMs = ms
         },
 
         rebindSink: (chatId: string, sink: ChatSink, replayed?: boolean) => {
             const s = sessions.get(chatId)
-            if (!s) return false
-            rebindSessionSink(s, sink, replayed)
+            if (s) {
+                rebindSessionSink(s, sink, replayed)
+                return true
+            }
+            const o = opening.get(chatId)
+            if (!o) return false
+            takeSink(o, sink)
+            if (!o.waiting.length) sink({ type: 'done', idle: true })
             return true
         },
 
         detachSink: (chatId: string, sink: ChatSink) => {
             const s = sessions.get(chatId)
-            if (!s) return false
-            return detachSessionSink(s, sink)
+            if (s) return detachSessionSink(s, sink)
+            const o = opening.get(chatId)
+            if (!o || o.sink !== sink) return false
+            o.detached = true
+            return true
         },
 
         respondPermission: (
@@ -1854,6 +1981,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         ...(agent.askMode || agent.passModeNames
             ? {
                   setPermissionMode: (chatId: string, mode: string) => {
+                      const o = opening.get(chatId)
+                      if (o) o.permissionMode = mode
                       const s = sessions.get(chatId)
                       if (!s) return
                       s.translateState.manifest.permissionMode = mode

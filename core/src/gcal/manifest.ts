@@ -21,6 +21,7 @@ import {
     realpathSync,
 } from 'node:fs'
 import { createError } from '../error'
+import { closedToThisShell } from '../visibility'
 import { withSyncLock } from './lock'
 import { claimsLegacySyncKey } from './sync'
 
@@ -61,6 +62,17 @@ export function gcalDir(home?: string): string {
 }
 function manifestPath(home?: string): string {
     return join(gcalDir(home), 'sync.json')
+}
+
+/** Throws when the sync state is there and this process may not open it (an agent's sandbox): read as
+ *  empty, it would say a calendar was never synced, and a moved calendar would lose its links. */
+export function requireOpenManifest(home?: string): void {
+    if (closedToThisShell(manifestPath(home)))
+        throw createError(
+            'EACCES',
+            'this shell cannot open the Google sync state, so nothing was done: run the same command through the bismuth_cli tool',
+            403,
+        )
 }
 
 /**

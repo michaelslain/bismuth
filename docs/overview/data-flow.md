@@ -116,7 +116,7 @@ A burst of writes never defers the update forever: a batch flushes at the latest
 | Tasks | Any vault change; patched in place when the paths are known | `POST /rows` with a tasks source |
 | Search index | Any vault change; patched in place when the paths are known | `POST /search` |
 
-`GET /daemon/snapshot` has no cache: each request reads the daemon's definition files and pid again. `GET /graph` filters the cached graph per request by the caller's visibility rules, so the cache holds the unfiltered graph. A change that touches only the memory directory skips the rows, tasks and search work, so a daemon memory write does not force the next base render to re-read the vault.
+`GET /daemon/snapshot` has no cache: each request reads the daemon's definition files and pid again. `GET /graph` filters the cached graph per request by the caller's visibility rules, so the cache holds the unfiltered graph. A batch that moves or deletes a folder rebuilds the rows, tasks and search caches and the embeddings instead of patching them, because the watcher names only the folder. A change that touches only the memory directory skips the rows, tasks and search work, so a daemon memory write does not force the next base render to re-read the vault.
 
 ## What goes wrong silently?
 
@@ -162,7 +162,7 @@ Without suppression, each API write would trigger two event waves: one from the 
 - `consume(path)` swallows an echo while the stamp still matches what the write left, however many echoes arrive, because one write can produce several watcher deliveries. When the stamp has changed, it deletes the mark and lets the event through, so a genuine external write (the CLI, an agent, `git checkout`, the daemon) is never swallowed.
 - `unmark(paths)` runs when a handler throws or returns a status of 400 or above. Several routes reject by returning an error response, so both shapes unmark; otherwise a failed request leaves the path armed and swallows the next external edit.
 
-Marked writes are the `mutatingRoutes` entries (only the paths their `pathOf` returns), `PUT /file`, and the boot-time `.settings` reconcile. `POST /daily-note` and the inline `.settings` reconcile in `GET /file` write without marking, so each can produce an extra event.
+Marked writes are the `mutatingRoutes` entries (only the paths their `pathOf` returns), `PUT /file`, the boot-time `.settings` reconcile, and any handler or job that calls `markSelfWritten` itself because its paths are known only while it runs: `POST /clip`, the Anki import, `/jot`, `/links/base`, the transcription routes and the AI image description pass. `POST /daily-note` and the inline `.settings` reconcile in `GET /file` write without marking, so each can produce an extra event.
 
 ## How it works: SSE endpoint
 

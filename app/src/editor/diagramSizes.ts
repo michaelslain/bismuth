@@ -44,7 +44,7 @@ const load = (): Map<string, DiagramSize> => {
 }
 
 /** `<length>:<hash>` of the diagram's source. */
-export const diagramSizeKey = (source: string): string =>
+const diagramSizeKey = (source: string): string =>
     `${source.length}:${hashSource(source)}`
 
 /** The size `source` drew at last time, or null. */

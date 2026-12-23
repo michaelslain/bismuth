@@ -29,7 +29,17 @@ import {
     writeRaw,
     scopedKey,
 } from './viewCache'
-import { vaultTree } from './treeStore'
+import { refreshVaultTree, vaultTree } from './treeStore'
+import { createBlankDoc, type BlankDocKind } from './blankDoc'
+import {
+    pruneClosedEntry,
+    pruneHistory,
+    remapClosedEntry,
+    remapHistory,
+    remapTree,
+    showsPath,
+    type NavHistory,
+} from './tabPaths'
 import { dedupeInflight } from './inflight'
 import { decideGraphRefresh } from './graphRefreshGate'
 import { FileTree } from './FileTree'
@@ -181,7 +191,7 @@ import {
 } from './paneScroll'
 import {
     type Tab,
-    type PaneNode,
+    type Leaf,
     type Dir,
     type Rect,
     makeTab,
@@ -702,7 +712,7 @@ export default function App() {
     // walk the FOCUSED pane's stack. Back/forward call setContent directly (never
     // openFile), so they move through history without re-recording.
     const HISTORY_CAP = 100
-    const histories = new Map<string, { stack: string[]; idx: number }>()
+    const histories = new Map<string, NavHistory>()
     const recordNav = (leafId: string, content: string) => {
         const h = histories.get(leafId)
         if (!h) {
@@ -1160,14 +1170,11 @@ export default function App() {
             pushFailureToast(`couldn't open broken and lonely notes: ${(e as Error).message}`, e)
         }
     }
-    // Export the current tab: open the export tab for the focused file. Falls back to the
-    // active tab's content for single-pane tabs, so "export" acts on whatever you're on.
+    // Export the current tab: open the export tab for the focused file.
     // Only real, exportable documents (note/base/sheet/drawing) qualify — sentinels like the
     // graph/calendar/terminal can't be exported, so we nudge instead.
     const exportActive = () => {
-        const at = activeTab()
-        const fallback = at && at.root.kind === 'leaf' ? at.root.content : null
-        const c = focusedContent() ?? fallback
+        const c = focusedContent()
         if (c && !isSentinel(c) && isExportable(c)) {
             openExport(c)
             return
@@ -1177,9 +1184,7 @@ export default function App() {
     // Resolve the active note's path, then hand the detection (toast progress included) to
     // ai/detectAiActive.ts, which stays out of the boot bundle's detector import.
     const detectAiActive = () => {
-        const at = activeTab()
-        const fallback = at && at.root.kind === 'leaf' ? at.root.content : null
-        const c = focusedContent() ?? fallback
+        const c = focusedContent()
         const path = c && !isSentinel(c) && c.endsWith('.md') ? c : null
         return detectAi({
             path,
@@ -1279,7 +1284,7 @@ export default function App() {
     // "Update daemon" command — POST /daemon/update (re-registers the launchd/systemd service;
     // idempotent, no git pull — the daemon binary updates WITH the app). Reports via a toast.
     const updateDaemon = async () => {
-        const id = pushToast('Re-registering the daemon service…', undefined, 0)
+        const id = pushToast('Re-registering the daemon service…', { ttl: 0 })
         try {
             const r = await api.daemonUpdate()
             updateToast(
@@ -1305,7 +1310,7 @@ export default function App() {
     // there's nothing to pull (incl. dev).
     const updateApp = async () => {
         if (updateRun()) return showUpdateToast()
-        const id = pushToast('Checking for a Bismuth update…', undefined, 0)
+        const id = pushToast('Checking for a Bismuth update…', { ttl: 0 })
         let status
         try {
             status = await api.updateStatus({ fresh: true })
@@ -1362,7 +1367,7 @@ export default function App() {
     // otherwise the shared run's toast reports the download and the relaunch.
     const switchToRelease = () => {
         if (updateRun()) return showUpdateToast()
-        const id = pushToast('Switching Bismuth to release updates…', undefined, 0)
+        const id = pushToast('Switching Bismuth to release updates…', { ttl: 0 })
         void applyUpdateAndRelaunch({ toastId: id, toRelease: true })
     }
     // "Cancel Bismuth update" — the same cancel as the banner's and the progress toast's.
@@ -1397,7 +1402,7 @@ export default function App() {
     const openGcalConnect = () => openModal('gcal-connect')
     // "Sync Google Calendar" command — two-way sync with the configured base.
     const gcalSync = async () => {
-        const id = pushToast('Syncing Google Calendar…', undefined, 0)
+        const id = pushToast('Syncing Google Calendar…', { ttl: 0 })
         try {
             updateToast(id, summarizeSync(await api.gcalSync()), 4000)
         } catch (e) {
@@ -1413,19 +1418,18 @@ export default function App() {
             pushFailureToast(`Disconnect failed: ${(e as Error).message}`, e)
         }
     }
-    // Create a blank document (.draw / .sheet) and open it. Falls back to a unique name on collision.
-    const newDoc = async (base: string, ext: string) => {
-        let path = `${base}.${ext}`
-        try {
-            await api.create(path, 'file')
-        } catch {
-            path = `${base}-${crypto.randomUUID().slice(0, 6)}.${ext}`
-            await api.create(path, 'file')
-        }
-        openFile(path)
-    }
-    const newSpreadsheet = () => void newDoc('Spreadsheet', 'sheet')
-    const newDrawing = () => void newDoc('Drawing', 'draw')
+    // Create a blank document (.draw / .sheet) and open it. Not through `bismuth-new`: the file
+    // tree is unmounted when `layout.sidebar` leaves `files` out.
+    const newDoc = (kind: BlankDocKind) =>
+        createBlankDoc(kind, {
+            entries: () => refreshVaultTree().catch(() => vaultTree()),
+            create: path => api.create(path, 'file'),
+            open: openFile,
+            failed: e =>
+                pushFailureToast(`Create failed: ${(e as Error).message}`, e),
+        })
+    const newSpreadsheet = () => void newDoc('sheet')
+    const newDrawing = () => void newDoc('draw')
     // The "+" create chooser: one menu listing every creatable artifact (note, folder,
     // base, spreadsheet, drawing) plus each configured daily-note type. Items reuse the
     // bound create commands so there's a single source of truth for labels/icons/actions.
@@ -1542,9 +1546,7 @@ export default function App() {
     const archiveError = (e: unknown) =>
         pushFailureToast(`Archive failed: ${(e as Error).message}`, e)
     const archiveTasks = async () => {
-        const at = activeTab()
-        const fallback = at && at.root.kind === 'leaf' ? at.root.content : null
-        const c = focusedContent() ?? fallback
+        const c = focusedContent()
         if (!c || isSentinel(c) || !c.endsWith('.md')) {
             pushToast('Open a note to archive its completed tasks')
             return
@@ -1907,6 +1909,25 @@ export default function App() {
         ),
     )
 
+    // The pane an app-control call targets. Only the active tab's panes are mounted, so a
+    // background tab has nothing to act on: say so rather than silently focusing it.
+    const resolveActivePane = (
+        tabId: string | undefined,
+        leafId: string | undefined,
+    ): { leaf: Leaf } | { error: string } => {
+        const tab = activeTab()
+        if (!tab) return { error: 'no tab is open' }
+        if (tabId && tabId !== tab.id)
+            return {
+                error: tabs().some(t => t.id === tabId)
+                    ? `tab "${tabId}" is not the active tab — run \`bismuth app focus ${tabId}\` first`
+                    : `no tab "${tabId}"`,
+            }
+        const id = leafId ?? tab.focusId
+        const leaf = leaves(tab.root).find(l => l.id === id)
+        return leaf ? { leaf } : { error: `no pane "${id}" in the active tab` }
+    }
+
     onMount(() => {
         const handle = connectUiControl(resolveWindowId(), {
             listTabs: () => listTabsSnapshot(),
@@ -2012,24 +2033,9 @@ export default function App() {
                 }
             },
             scrollPane: ({ tabId, leafId, op }) => {
-                // Only the active tab's panes are mounted, so a background tab has nothing to
-                // scroll: say so rather than silently focusing it.
-                const tab = activeTab()
-                if (!tab) return { ok: false, error: 'no tab is open' }
-                if (tabId && tabId !== tab.id)
-                    return {
-                        ok: false,
-                        error: tabs().some(t => t.id === tabId)
-                            ? `tab "${tabId}" is not the active tab — run \`bismuth app focus ${tabId}\` first`
-                            : `no tab "${tabId}"`,
-                    }
-                const id = leafId ?? tab.focusId
-                const leaf = leaves(tab.root).find(l => l.id === id)
-                if (!leaf)
-                    return {
-                        ok: false,
-                        error: `no pane "${id}" in the active tab`,
-                    }
+                const target = resolveActivePane(tabId, leafId)
+                if ('error' in target) return { ok: false, error: target.error }
+                const { leaf } = target
                 const root = document.querySelector<HTMLElement>(
                     leaf.content.startsWith(TERMINAL_PREFIX)
                         ? `[data-terminal-overlay="${CSS.escape(leaf.content)}"]`
@@ -2052,23 +2058,9 @@ export default function App() {
                 }
             },
             zoomPane: ({ tabId, leafId, op }) => {
-                // Same target resolution as scrollPane: only the active tab's panes are mounted.
-                const tab = activeTab()
-                if (!tab) return { ok: false, error: 'no tab is open' }
-                if (tabId && tabId !== tab.id)
-                    return {
-                        ok: false,
-                        error: tabs().some(t => t.id === tabId)
-                            ? `tab "${tabId}" is not the active tab — run \`bismuth app focus ${tabId}\` first`
-                            : `no tab "${tabId}"`,
-                    }
-                const id = leafId ?? tab.focusId
-                const leaf = leaves(tab.root).find(l => l.id === id)
-                if (!leaf)
-                    return {
-                        ok: false,
-                        error: `no pane "${id}" in the active tab`,
-                    }
+                const target = resolveActivePane(tabId, leafId)
+                if ('error' in target) return { ok: false, error: target.error }
+                const { leaf } = target
                 const pane = previewPane(leaf.id)
                 if (!pane)
                     return {
@@ -2518,14 +2510,35 @@ export default function App() {
         tabs,
     )
 
-    // Delete: drop any leaf whose content is the deleted path (or a file beneath a deleted
-    // folder), collapsing splits; remove a tab if its tree empties.
+    // Edit every stored entry of the reopen stack; null drops one.
+    const editClosed = (edit: (e: ClosedEntry) => ClosedEntry | null) =>
+        setClosedStack(
+            closedStack.flatMap(e => {
+                const next = edit(e)
+                if (!next) return []
+                if (
+                    e.kind === 'tab' &&
+                    next.kind === 'tab' &&
+                    closedWithDaemonChat.has(e.tab)
+                )
+                    closedWithDaemonChat.add(next.tab)
+                return [next]
+            }),
+        )
+
+    // Delete: drop every pane showing the deleted path (or a file beneath a deleted folder),
+    // collapsing splits; remove a tab if its tree empties. Back/Forward and reopen forget it too.
     const closeDeleted = (path: string) => {
-        const hit = (c: string) => c === path || c.startsWith(path + '/')
+        for (const [leafId, h] of histories) {
+            const next = pruneHistory(h, path)
+            if (next) histories.set(leafId, next)
+            else histories.delete(leafId)
+        }
+        editClosed(e => pruneClosedEntry(e, path))
         setTabs(ts => {
             const next: Tab[] = []
             for (const t of ts) {
-                const root = pruneMissing(t.root, c => !hit(c))
+                const root = pruneMissing(t.root, c => !showsPath(c, path))
                 if (!root) continue
                 next.push({
                     ...t,
@@ -2539,19 +2552,12 @@ export default function App() {
         })
     }
 
-    // Rename/move: rewrite matching leaf contents in every tab's tree.
+    // Rename/move: rewrite the path in every tab's tree, pane history and reopen entry.
     const renamePath = (from: string, to: string) => {
-        const remap = (c: string) =>
-            c === from
-                ? to
-                : c.startsWith(from + '/')
-                  ? to + c.slice(from.length)
-                  : c
-        const walk = (node: PaneNode): PaneNode =>
-            node.kind === 'leaf'
-                ? { ...node, content: remap(node.content) }
-                : { ...node, a: walk(node.a), b: walk(node.b) }
-        setTabs(ts => ts.map(t => ({ ...t, root: walk(t.root) })))
+        for (const [leafId, h] of histories)
+            histories.set(leafId, remapHistory(h, from, to))
+        editClosed(e => remapClosedEntry(e, from, to))
+        setTabs(ts => ts.map(t => ({ ...t, root: remapTree(t.root, from, to) })))
     }
 
     const statusFeed = createStatusBarFeed({
@@ -2769,29 +2775,20 @@ export default function App() {
             return
         }
 
-        const at = activeTab()
-        if (!at) return
+        if (!activeTab()) return
 
         // Split right (default Mod+D) / split down (default Mod+Shift+D). New pane empty.
         const splitDown = matchesKeybinding(e, kb['split-down'])
         if (splitDown || matchesKeybinding(e, kb['split-right'])) {
             e.preventDefault()
-            const dir = splitDown ? 'col' : 'row'
-            updateActiveTab(t => {
-                const { root, newLeafId } = splitLeaf(
-                    t.root,
-                    t.focusId,
-                    dir,
-                    EMPTY_PANE,
-                )
-                return { ...t, root, focusId: newLeafId }
-            })
+            if (splitDown) splitPaneDown()
+            else splitPaneRight()
             return
         }
         // Equalize panes (default Mod+Alt+=).
         if (matchesKeybinding(e, kb['equalize-panes'])) {
             e.preventDefault()
-            updateActiveTab(t => ({ ...t, root: equalize(t.root) }))
+            equalizePanes()
             return
         }
         // Close pane (default Mod+W).
@@ -2810,8 +2807,7 @@ export default function App() {
         for (const [id, dir] of focusDirs) {
             if (!matchesKeybinding(e, kb[id])) continue
             e.preventDefault()
-            const next = focusNeighbor(at.root, at.focusId, dir)
-            if (next) updateActiveTab(t => ({ ...t, focusId: next }))
+            focusPaneDir(dir)
             return
         }
     }

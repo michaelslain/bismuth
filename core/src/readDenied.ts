@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { resolveInVault } from './files'
 import { toPosix } from './posixPath'
 import { isDeniedPath, type DenyEntry } from './visibility'
+import { normalizeVaultRel } from './writeGate'
 
 /** A segment in 8.3 short-name form (`PRIVAT~1`), which Windows expands to a long name. */
 export function hasShortName(rel: string): boolean {
@@ -27,6 +28,29 @@ export function readDeniedPath(
     const real = realRel(rel)
     if (real === null) return hasShortName(rel)
     return isDeniedPath(denied, real, platform)
+}
+
+/** Is a denied vault file inside folder `rel`? Case and Unicode form are ignored on every disk: the
+ *  safe side. */
+function holdsDenied(denied: DenyEntry[], rel: string): boolean {
+    const fold = (p: string) => p.normalize('NFC').toLowerCase()
+    const folder = `${fold(rel)}/`
+    return denied.some(d => d.kind === undefined && fold(d.rel).startsWith(folder))
+}
+
+/** Whether a write to `rel` would change a file hidden from the caller, or a folder that holds one, as
+ *  the path is given or as it resolves through symlinks. On Windows an 8.3 short name that does not resolve is refused. */
+export function writeDeniedPath(
+    denied: DenyEntry[],
+    rel: string,
+    realRel: (rel: string) => string | null,
+    platform: NodeJS.Platform = process.platform,
+): boolean {
+    const given = normalizeVaultRel(rel, platform)
+    if (isDeniedPath(denied, given, platform) || holdsDenied(denied, given)) return true
+    const real = realRel(rel)
+    if (real === null) return platform === 'win32' && hasShortName(rel)
+    return isDeniedPath(denied, real, platform) || holdsDenied(denied, real)
 }
 
 /** The vault-relative path `rel` really writes to once symlinks resolve: the realpath of its

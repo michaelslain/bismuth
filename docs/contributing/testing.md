@@ -45,7 +45,7 @@ These tests skip without failing.
 
 | Skipped when | Why | Applies to |
 |---|---|---|
-| `BISMUTH_FAST_TESTS=1` | The suite is slow: it spawns real agent binaries, PTYs or websockets, or runs the layout benchmark | The pre-commit gate sets it; plain `bun test` and CI leave it unset, so everything runs |
+| `BISMUTH_FAST_TESTS=1` | The suite is slow: it spawns real agent binaries, PTYs or websockets, or runs the layout benchmark | The pre-commit gate sets it; plain `bun test` leaves it unset, so everything runs |
 | The agent binary is not installed | A mocked-CLI test has nothing to drive | `claude`, `opencode`, `codex`, `goose`, `gemini`, `cline`, `openclaw` |
 | `BISMUTH_LIVE_TESTS` is not `1` | The test spends a real account's quota | The live block in `core/test/chat.test.ts` |
 | `OPENCODE_CHAT_LIVE` is not `1` | The benchmark needs opencode 2 and LM Studio serving `qwen/qwen3.5-9b` at an 8192-token window, and takes minutes | `bench/opencodeChat.test.ts` |
@@ -61,12 +61,12 @@ Both hooks live in `.githooks/`. A fresh clone enables them with `bun run hooks:
 | `pre-commit` | `scripts/gate.ts` | Typecheck of every workspace and the fast tests your change can reach, then the design-system steps; less for [one piece of a larger change](#commit-one-piece-of-a-larger-change) |
 | `pre-push` | `scripts/check-docs.ts --pre-push`, then `bun run gate:tree --full` | Docs check (links, anchors, history lint, cited commands, workspace parity), then the typecheck and every test the push can reach, slow suites included; a tree that already passed the fast tier runs only its slow suites |
 
-A push that moves only `gate/<branch>` refs skips the local test run: that ref asks CI to run the gate on a merge (`.github/workflows/gate.yml` runs `bun run gate:tree` on a macOS runner and removes the ref when it ends), so the suite runs there. A push that also moves any other ref is tested as usual.
+A push that moves only `gate/<branch>` refs skips the local test run: that ref asks CI to run the gate on a merge (`.github/workflows/gate.yml` runs `bun run gate:tree` on a macOS runner and removes the ref when it ends), so the suite runs there. That run has no `--full`, so CI's gate runs the fast tier. A push that also moves any other ref is tested as usual.
 
 The commit gate runs these steps and stops at the first failure:
 
 1. **Typecheck** across all workspaces and the root tooling folders (`scripts/`, `bench/`, `services/`), whenever a code, config or stylesheet file changed. The workspaces import each other's source, so it is the step that catches a change in one breaking another's types. Each one's typecheck includes its test files, and `scripts/tsconfigCoversTests.test.ts` fails when a `tsconfig.json` leaves one out. It runs at the same time as step 2, and a failed typecheck stops the tests so the next run gets the test lock.
-2. **Fast tests** (`BISMUTH_FAST_TESTS=1`) the change can reach, in any workspace: see [Which tests does a change run?](#which-tests-does-a-change-run). Touching `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/` or `.githooks/` runs every test.
+2. **Fast tests** (`BISMUTH_FAST_TESTS=1`) the change can reach, in any workspace: see [Which tests does a change run?](#which-tests-does-a-change-run). Touching `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/`, `.githooks/` or `patches/` runs every test.
 3. **Design-system gate and `tokenLint`** when a staged path is under `app/src/`, `design/` or `scripts/designSystem/`, or is `DESIGN.md`. See [Visual checks](visual-checks.md#how-do-the-design-system-gate-and-tokenlint-work).
 4. **`bench/moduleClassCheck.ts`** when a staged path is an `app/src/**/*.css` file. It builds the app, so it is the slowest step. A change to a `.tsx` file alone does not trigger it, so run it by hand after editing class names in TSX.
 
@@ -117,7 +117,7 @@ The selection widens where the dependency cannot be read from the code:
 
 | Change | Runs |
 |---|---|
-| A shared root file: `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/`, `.githooks/` | Every test |
+| A shared root file: `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/`, `.githooks/`, `patches/` | Every test |
 | A file inside a workspace that no file loads, names or reads, such as a fixture read through a computed path | Every test in that workspace |
 | Anything | The always-run tests: those that read a repo file through a path the graph cannot evaluate |
 

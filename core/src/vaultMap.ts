@@ -2,13 +2,13 @@
 // and the local neighbourhood of one note, for agents that need orientation before searching.
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { getFileAccess } from './fileAccess'
+import { getParsedNotes } from './parsedNotes'
 import { readAllNotes } from './readAllNotes'
-import { mapWithConcurrency } from './concurrency'
+import { MIN_NODES_FOR_CLUSTERING } from './engine'
 import { buildVaultGraph } from './vault'
 import { detectCommunityHierarchy } from './community'
 import { clusterNameNode } from './clusterNames'
 import { parseFrontmatter } from './frontmatter'
-import { extractTags } from './tags'
 import { extractWikilinks } from './wikilinks'
 import { extractTasks } from './taskParse'
 import { isBasePath } from './bases/baseFile'
@@ -32,8 +32,6 @@ export type VaultMap = {
 const DAY_MS = 86_400_000
 const RECENT_DAYS = 14
 const MIN_CLUSTER_NOTES = 3
-// Mirrors stampCommunities (engine.ts): a graph under this many nodes is left unclustered.
-const MIN_NODES_FOR_CLUSTERING = 30
 const MAX_HUBS = 10
 const MAX_RECENT = 10
 const DATE_NAME = /^\d{4}-\d{2}-\d{2}(?:\b|_|\s|$)/
@@ -106,18 +104,10 @@ async function load(
     const noteNodes = nodes.filter(n => n.kind === 'note')
     const notes = new Map<string, NoteInfo>()
     const rels = noteNodes.map(n => `${n.id}.md`)
-    const { statNote } = await getFileAccess()
-    const contents = withMeta
-        ? await readAllNotes(root, rels)
-        : []
-    const mtimes = new Map<string, number>()
-    if (withMeta) {
-        await mapWithConcurrency(rels, 32, async rel => {
-            const st = await statNote(root, rel).catch(() => null)
-            if (st) mtimes.set(rel, st.mtimeMs)
-        })
-    }
-    const contentOf = new Map(contents.map(c => [c.rel, c.content]))
+    const parsed = new Map(
+        (withMeta ? await getParsedNotes(root, rels) : []).map(p => [p.rel, p]),
+    )
+    const { readNote } = await getFileAccess()
     for (const n of noteNodes) {
         const rel = `${n.id}.md`
         const slash = rel.lastIndexOf('/')
@@ -127,17 +117,20 @@ async function load(
             folder: slash >= 0 ? rel.slice(0, slash) : '',
             keys: [],
             tags: [],
-            mtime: mtimes.get(rel) ?? 0,
+            mtime: parsed.get(rel)?.stat.mtimeMs ?? 0,
             openTasks: false,
             isBase: false,
         }
-        const content = contentOf.get(rel)
-        if (content !== undefined) {
-            const { data, body } = parseFrontmatter(content)
+        const note = parsed.get(rel)
+        if (note) {
+            const { data } = note
             info.keys = Object.keys(data)
             if (typeof data.type === 'string') info.kind = data.type
             info.isBase = data.type === 'base'
-            info.tags = extractTags(data, body)
+            info.tags = [...note.tags]
+            // The cache drops a note's text past its budget: only then is the file read again.
+            const content =
+                note.raw ?? (await readNote(root, rel).catch(() => ''))
             if (content.includes('[ ]') || content.includes('[/]'))
                 info.openTasks = extractTasks(content, rel).some(
                     t => t.status === 'todo' || t.status === 'in-progress',

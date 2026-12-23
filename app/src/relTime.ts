@@ -57,11 +57,11 @@ export function relTimeMs(ms: number, now: number = Date.now()): string {
  * Relative "last seen" from an ISO string (best-effort): "Ns / Nm / Nh / Nd ago".
  * Returns "never seen" for empty input and echoes back an unparseable string.
  */
-export function relTimeISO(iso: string): string {
+export function relTimeISO(iso: string, now: number = Date.now()): string {
     if (!iso) return 'never seen'
     const t = Date.parse(iso)
     if (Number.isNaN(t)) return iso
-    return format(Date.now() - t, {
+    return format(now - t, {
         seconds: true,
         justNow: 'just now',
         round: Math.round,

@@ -127,7 +127,7 @@ export async function completeAuth(
 }
 
 /** A valid access token, refreshing from the stored refresh token when near expiry. */
-export async function getAccessToken(): Promise<string> {
+async function getAccessToken(): Promise<string> {
     if (accessCache && Date.now() < accessCache.expiresAt - 60_000)
         return accessCache.token
     const s = readGcalState()

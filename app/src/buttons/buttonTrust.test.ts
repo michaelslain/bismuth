@@ -1,4 +1,4 @@
-import { test, expect, beforeEach } from 'bun:test'
+import { test, expect, beforeEach, afterAll } from 'bun:test'
 import { isTrusted, trust, TRUST_CAP } from './buttonTrust'
 
 function installMemoryStorage(): Map<string, string> {
@@ -15,8 +15,16 @@ function installMemoryStorage(): Map<string, string> {
     return map
 }
 
+const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+
 beforeEach(() => {
     installMemoryStorage()
+})
+
+// The stubs must not outlive this file.
+afterAll(() => {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before)
+    else delete (globalThis as { localStorage?: unknown }).localStorage
 })
 
 test('untrusted until trusted, then trusted', () => {

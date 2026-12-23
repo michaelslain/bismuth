@@ -21,15 +21,15 @@ export type Deps = {
 }
 
 export const MAX_BODY_BYTES = 64 * 1024
-export const RATE_LIMIT = 5
-export const RATE_WINDOW_MS = 60 * 60 * 1000
+const RATE_LIMIT = 5
+const RATE_WINDOW_MS = 60 * 60 * 1000
 const DEFAULT_FROM = 'Bismuth Feedback <onboarding@resend.dev>'
 
 const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /** Default sender: Resend's HTTP API via plain fetch. */
-export function resendSender(apiKey: string) {
+function resendSender(apiKey: string) {
     return async (msg: EmailMessage): Promise<{ id: string }> => {
         const res = await fetch('https://api.resend.com/emails', {
             method: 'POST',

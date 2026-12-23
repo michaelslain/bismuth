@@ -1,8 +1,9 @@
 import type { MemoryNote } from '@bismuth/memory'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { withDeadline } from './deadline'
 import { bismuthHome } from './bismuthHome'
-import { QUERY_PREFIX, createVectorStore, hashOf, noteChunks, sharedSemanticChannel } from './memoryEmbed'
+import { QUERY_PREFIX, chunkBodies, createVectorStore, hashOf, sharedSemanticChannel } from './memoryEmbed'
 import type { SemanticChannel, VectorStore } from './memoryEmbed'
 import { SOURCE_EXCERPT_CHARS } from './semanticSources'
 import type { SourceHit, SourceQuery } from './semanticSources'
@@ -139,10 +140,9 @@ function scan(root: string): MemoryNote[] {
 }
 
 function excerptOf(note: MemoryNote, chunk: number): string {
-    const chunks = noteChunks(note)
-    const raw = chunks[Math.max(0, Math.min(chunk, chunks.length - 1))] ?? ''
-    const header = [note.name, note.frontmatter.description].filter(Boolean).join('\n') + '\n'
-    return (raw.startsWith(header) ? raw.slice(header.length) : raw).replace(/\s+/g, ' ').trim().slice(0, SOURCE_EXCERPT_CHARS)
+    const chunks = chunkBodies(note)
+    const body = chunks[Math.max(0, Math.min(chunk, chunks.length - 1))] ?? ''
+    return body.replace(/\s+/g, ' ').trim().slice(0, SOURCE_EXCERPT_CHARS)
 }
 
 /** Sections per `embed()` call in a pass. The whole tree is thousands of chunks (over a minute on
@@ -228,13 +228,6 @@ export const DOCS_WAIT_MS = 20_000
 
 export type DocsMeaning = { hits: SourceHit[] } | { unavailable: string }
 
-const within = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> => {
-    let t: ReturnType<typeof setTimeout>
-    return Promise.race([p, new Promise<'timeout'>(res => (t = setTimeout(() => res('timeout'), ms)))]).finally(() =>
-        clearTimeout(t),
-    )
-}
-
 /** Docs sections nearest a query this function embeds itself: `docsSourceHits` plus the ways the
  *  meaning side can be missing, each as an `unavailable` reason (`no-docs`, `no-worker`, `indexing`,
  *  `warming`, `failed`). `build` waits for the index pass (a one-shot CLI with no core to embed for
@@ -254,10 +247,10 @@ export async function docsQueryHits(
     o.st.sync(o.notes)
     const embedded = emb.embed([QUERY_PREFIX + query])
     embedded.catch(() => {})
-    if (opts.build && (await within(o.st.flush(), left())) === 'timeout') return { unavailable: 'indexing' }
+    if (opts.build && (await withDeadline(o.st.flush(), left(), 'timeout')) === 'timeout') return { unavailable: 'indexing' }
     let vec: Float32Array | undefined
     try {
-        const got = await within(embedded, left())
+        const got = await withDeadline(embedded, left(), 'timeout')
         if (got === 'timeout') return { unavailable: 'warming' }
         vec = got[0]
     } catch {

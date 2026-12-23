@@ -80,14 +80,14 @@ const aiPassageField = StateField.define<AiPassages>({
 })
 
 /** The passages shown, or null when none. */
-export function aiPassages(state: EditorState): AiPassages | null {
+function aiPassages(state: EditorState): AiPassages | null {
     const v = state.field(aiPassageField, false)
     return v && v.ranges.length ? v : null
 }
 
 /** Mark `ranges` (any order) and select + reveal the one at `best` of the given order. Returns the
  *  selected range, or null when there is none to show. */
-export function showAiPassages(view: EditorView, ranges: AiRange[], best = 0): AiRange | null {
+function showAiPassages(view: EditorView, ranges: AiRange[], best = 0): AiRange | null {
     const len = view.state.doc.length
     const valid = ranges.filter(r => r.from < r.to && r.to <= len)
     const sorted = [...valid].sort((a, b) => a.from - b.from)
@@ -96,13 +96,13 @@ export function showAiPassages(view: EditorView, ranges: AiRange[], best = 0): A
 }
 
 /** Step to the next (1) or previous (-1) passage shown. */
-export function stepAiPassage(view: EditorView, dir: 1 | -1): AiRange | null {
+function stepAiPassage(view: EditorView, dir: 1 | -1): AiRange | null {
     const v = aiPassages(view.state)
     return v ? selectPassage(view, v.ranges, stepAiIndex(v.current, v.ranges.length, dir)) : null
 }
 
 /** Drop the passages shown. */
-export function clearAiPassages(view: EditorView): void {
+function clearAiPassages(view: EditorView): void {
     if (aiPassages(view.state)) view.dispatch({ effects: setAiPassages.of(NO_PASSAGES) })
 }
 
@@ -188,7 +188,7 @@ function iconButton(svgPath: string, label: string): HTMLButtonElement {
 
 /** Build the find bar for a view. Conforms to CodeMirror's `Panel` contract so
  *  openSearchPanel/closeSearchPanel manage its lifecycle. */
-export function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Panel {
+function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Panel {
     const onAskNow = () => askFor?.()
     const dom = document.createElement('div')
     dom.className = 'bismuth-find'

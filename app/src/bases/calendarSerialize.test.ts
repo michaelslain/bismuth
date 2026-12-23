@@ -155,3 +155,19 @@ test('editing one event of a JSONL calendar changes exactly its line', () => {
     expect(JSON.parse(out[2]).title).toBe('B!')
     expect(out[3]).toBe(lines[3])
 })
+
+test('broken frontmatter or an unreadable row list is refused, not read as an empty calendar', () => {
+    for (const text of [
+        '---\ntype: base\ntags: [a\n---\n\n- id: a\n',
+        '---\ntype: base\nview: calendar\n---\n\n- id: a\n  title: "half\n',
+    ])
+        expect(() => parseCalendarFile(text)).toThrow(expect.objectContaining({ code: 'PARSE_ERROR' }))
+})
+
+test('a column the app does not model travels to the copies of its event', () => {
+    const text = '{"type":"base","view":"calendar"}\n{"id":"a","title":"A","date":"2026-05-30","room":"B2"}\n'
+    const { frontmatter, events } = parseCalendarFile(text)
+    const copy = { ...events[0], id: 'b' } // as a split series makes its new segments
+    const out = serializeCalendarFile(frontmatter, [...events, copy], 'jsonl', text)
+    expect(out.match(/"room":"B2"/g)).toHaveLength(2)
+})

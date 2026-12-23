@@ -38,10 +38,10 @@ export type TextMeasure =
     | { text: (s: string, bold?: boolean) => number; math?: (tex: string, display: boolean) => MathBox }
 
 /** The widest a justified line's word gap may stretch, in spaces; past it the line is set ragged. */
-export const MAX_STRETCH = 4
+const MAX_STRETCH = 4
 
 /** The space between paragraphs, in lines. */
-export const PARAGRAPH_GAP = 0.5
+const PARAGRAPH_GAP = 0.5
 
 export const TEXT_FONT_FAMILY = "Georgia, 'Iowan Old Style', 'Times New Roman', serif"
 

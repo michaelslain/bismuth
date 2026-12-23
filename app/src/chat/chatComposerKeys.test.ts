@@ -4,6 +4,7 @@ import {
     classifyComposerKey,
     DEFAULT_COMPOSER_KEY_COMBOS,
 } from './chatComposerKeys'
+import { DEFAULTS, setSettings, settings } from '../settings'
 
 const idle = { slashOpen: false, streaming: false }
 
@@ -312,5 +313,35 @@ describe('chat-cycle-agent', () => {
                 { ...idle, canCycleAgent: true },
             ),
         ).toBe('pass')
+    })
+})
+
+describe('the open slash popover follows the menu keys', () => {
+    const slash = { slashOpen: true, streaming: false }
+    const press = (key: string, metaKey = false) =>
+        classifyComposerKey({ key, code: key === '.' ? 'Period' : key, shiftKey: false, metaKey }, slash)
+
+    it('a rebound ui-dismiss closes it, and Escape no longer does', () => {
+        const was = settings.keybindings['ui-dismiss']
+        setSettings('keybindings', 'ui-dismiss', 'Mod+.')
+        try {
+            expect(press('.', true)).toBe('slash-nav')
+            expect(press('Escape')).toBe('pass')
+        } finally {
+            setSettings('keybindings', 'ui-dismiss', was ?? DEFAULTS.keybindings['ui-dismiss'])
+        }
+    })
+
+    it('a rebound ui-confirm picks the row, and plain Enter no longer does', () => {
+        const was = settings.keybindings['ui-confirm']
+        setSettings('keybindings', 'ui-confirm', 'Mod+Enter')
+        try {
+            expect(press('Enter', true)).toBe('slash-select')
+            // plain Enter is still chat-send
+            expect(press('Enter')).toBe('send')
+            expect(press('Tab')).toBe('slash-select')
+        } finally {
+            setSettings('keybindings', 'ui-confirm', was ?? DEFAULTS.keybindings['ui-confirm'])
+        }
     })
 })

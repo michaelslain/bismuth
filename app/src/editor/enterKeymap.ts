@@ -149,7 +149,7 @@ const continueMarkup = insertNewlineContinueMarkupCommand({
     nonTightLists: false,
 })
 
-export const continueMarkupTight: StateCommand = ({ state, dispatch }) =>
+const continueMarkupTight: StateCommand = ({ state, dispatch }) =>
     continueMarkup({
         state,
         dispatch: tr => {

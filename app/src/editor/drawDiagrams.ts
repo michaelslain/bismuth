@@ -10,7 +10,7 @@ import Diagram from './Diagram'
 import { isDiagramLang } from './diagramInks'
 
 /** The marker renderMarkdown puts on a diagram fence's `<pre>`; its value is the language. */
-export const DIAGRAM_PRE_SELECTOR = 'pre[data-bismuth-diagram]'
+const DIAGRAM_PRE_SELECTOR = 'pre[data-bismuth-diagram]'
 
 /** Mount a Diagram onto every marked block under `host`. Returns a disposer. */
 export function drawDiagrams(host: HTMLElement): () => void {

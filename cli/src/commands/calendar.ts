@@ -2,9 +2,9 @@
 // calendar base file BY API instead of hand-editing raw YAML (which the app rewrites:
 // strips quotes, adds localUpdated, and can't remove one recurring occurrence).
 //
-// A calendar is a `type: base` + `view: calendar` markdown file: events in the base's
-// row table, categories in frontmatter. Every write preserves the WHOLE frontmatter and
-// touches only events + categories (core/src/calendar.ts, ported from BaseBackend). All
+// A calendar is a `type: base` + `view: calendar` file: events in the base's rows,
+// categories in its config. Every write preserves the WHOLE config and every column, and
+// touches only events + categories (core/src/calendar.ts, which the app writes through too). All
 // commands are headless — the app's vault watcher picks up the writes live.
 //
 // Reached from MCP through `bismuth_cli` (no MCP tool of its own), like every CLI command.
@@ -54,22 +54,23 @@ import {
 async function readCalendar(vault: string, given: string) {
     const path = resolveBasePath(vault, given)
     const text = await readNote(vault, path)
-    return { ...parseCalendarFile(text), path }
+    return { ...parseCalendarFile(text), path, text }
 }
 
-/** Re-serialize (frontmatter preserved) + write the calendar back to disk, in the format it was
- *  read in (`format` comes from `readCalendar`). */
+/** Re-serialize + write the calendar back to disk, in the format it was read in. `prior` is the
+ *  text `readCalendar` read: what an event does not model is carried over from it. */
 async function writeCalendar(
     vault: string,
     path: string,
     frontmatter: Record<string, unknown>,
     events: CalendarEvent[],
     format: BaseFormat,
+    prior: string,
 ) {
     await writeNote(
         vault,
         path,
-        serializeCalendarFile(frontmatter, events, format),
+        serializeCalendarFile(frontmatter, events, format, prior),
     )
 }
 
@@ -322,8 +323,12 @@ export const commands: CommandMap = {
                 fields.recurrence = rec
                 fields.date = rec.startDate // normalized to the first valid occurrence (BYDAY off-day starts)
             }
+            // A tasks calendar never draws an event row: say how a task is added instead.
+            const { frontmatter } = await readCalendar(vault, path)
+            if (frontmatter.mode === 'tasks')
+                fail(frontmatter.source === undefined ? TASK_ROWS_HINT : TASK_CALENDAR_HINT)
             const { event } = await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
@@ -331,7 +336,7 @@ export const commands: CommandMap = {
                     events,
                     fields as Omit<CalendarEvent, 'id' | 'localUpdated'>,
                 )
-                await writeCalendar(vault, file, frontmatter, next, format)
+                await writeCalendar(vault, file, frontmatter, next, format, text)
                 return { event }
             })
             out({ ok: true, event }, args)
@@ -351,7 +356,7 @@ export const commands: CommandMap = {
             if (Object.keys(updates).length === 0)
                 fail('nothing to update — pass --date/--start/--end/--json …')
             const next = await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
@@ -360,7 +365,7 @@ export const commands: CommandMap = {
                     id,
                     updates as Partial<CalendarEvent>,
                 )
-                await writeCalendar(vault, file, frontmatter, next, format)
+                await writeCalendar(vault, file, frontmatter, next, format, text)
                 return next
             })
             out({ ok: true, event: findEvent(next, id) }, args)
@@ -376,12 +381,12 @@ export const commands: CommandMap = {
             if (!path) fail('<basePath> required')
             if (!id) fail('<id> required')
             await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
                 const next = deleteEvent(events, id)
-                await writeCalendar(vault, file, frontmatter, next, format)
+                await writeCalendar(vault, file, frontmatter, next, format, text)
             })
             out({ ok: true }, args)
         },
@@ -400,7 +405,7 @@ export const commands: CommandMap = {
             const updates = eventFieldsFromArgs(args)
             delete updates.date // the occurrence date is the positional; a --date flag would be ambiguous
             await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
@@ -410,7 +415,7 @@ export const commands: CommandMap = {
                     date,
                     updates as Partial<CalendarEvent>,
                 )
-                await writeCalendar(vault, file, frontmatter, next, format)
+                await writeCalendar(vault, file, frontmatter, next, format, text)
             })
             out({ ok: true }, args)
         },
@@ -427,12 +432,12 @@ export const commands: CommandMap = {
             if (!id) fail('<id> (recurring event) required')
             if (!date) fail('<date> (YYYY-MM-DD occurrence) required')
             await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
                 const next = deleteOccurrence(events, id, date)
-                await writeCalendar(vault, file, frontmatter, next, format)
+                await writeCalendar(vault, file, frontmatter, next, format, text)
             })
             out({ ok: true }, args)
         },
@@ -460,7 +465,7 @@ export const commands: CommandMap = {
             if (!path) fail('<basePath> required')
             if (!name) fail('<name> required')
             const next = await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
@@ -468,7 +473,7 @@ export const commands: CommandMap = {
                     name,
                     color: flag(args, 'color') ?? 'accent',
                 })
-                await writeCalendar(vault, file, next, events, format)
+                await writeCalendar(vault, file, next, events, format, text)
                 return next
             })
             out({ ok: true, categories: categoriesOf(next) }, args)
@@ -489,7 +494,7 @@ export const commands: CommandMap = {
             if (rename === undefined && color === undefined)
                 fail('nothing to update — pass --rename and/or --color')
             const next = await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
@@ -497,7 +502,7 @@ export const commands: CommandMap = {
                     ...(rename !== undefined ? { name: rename } : {}),
                     ...(color !== undefined ? { color } : {}),
                 })
-                await writeCalendar(vault, file, next.frontmatter, next.events, format)
+                await writeCalendar(vault, file, next.frontmatter, next.events, format, text)
                 return next
             })
             out({ ok: true, categories: categoriesOf(next.frontmatter) }, args)
@@ -514,7 +519,7 @@ export const commands: CommandMap = {
             if (!path) fail('<basePath> required')
             if (!name) fail('<name> required')
             const next = await holdNote(vault, resolveBasePath(vault, path), async () => {
-                const { frontmatter, events, format, path: file } = await readCalendar(
+                const { frontmatter, events, format, path: file, text } = await readCalendar(
                     vault,
                     path,
                 )
@@ -524,7 +529,7 @@ export const commands: CommandMap = {
                     name,
                     flag(args, 'reassign'),
                 )
-                await writeCalendar(vault, file, next.frontmatter, next.events, format)
+                await writeCalendar(vault, file, next.frontmatter, next.events, format, text)
                 return next
             })
             out({ ok: true, categories: categoriesOf(next.frontmatter) }, args)

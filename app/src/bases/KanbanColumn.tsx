@@ -50,7 +50,7 @@ export type KanbanColumnProps = KanbanColumnHeaderProps & {
     onFileDragLeave: (e: DragEvent, id: string) => void
     onFileDrop: (e: DragEvent, row: Row) => void
     onRenameCard: (row: Row, title: string) => Promise<string | undefined>
-    onSetMeta: (row: Row, id: string, value: unknown) => Promise<void> | void
+    onSetMeta: (row: Row, id: string, value: unknown) => Promise<boolean | void> | boolean | void
     onDeleteCard: (row: Row) => void
     siblingValues: (id: string) => unknown[]
     /** The card dialog's column picker (the grouping property's name + every column), or
@@ -152,21 +152,21 @@ const KanbanColumn: Component<KanbanColumnProps> = props => (
                                                         props.hideLabels
                                                     }
                                                     onEditingChange={setEditing}
-                                                    onRename={t =>
+                                                    onRename={(t, row) =>
                                                         props.onRenameCard(
-                                                            r(),
+                                                            row,
                                                             t,
                                                         )
                                                     }
-                                                    onSetMeta={(metaId, v) =>
+                                                    onSetMeta={(metaId, v, row) =>
                                                         props.onSetMeta(
-                                                            r(),
+                                                            row,
                                                             metaId,
                                                             v,
                                                         )
                                                     }
-                                                    onDelete={() =>
-                                                        props.onDeleteCard(r())
+                                                    onDelete={row =>
+                                                        props.onDeleteCard(row)
                                                     }
                                                     siblingValues={
                                                         props.siblingValues

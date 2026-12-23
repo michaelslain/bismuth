@@ -22,6 +22,7 @@ import { Glob } from 'bun'
 import { encodeProjectDir } from '../memory/src/sessionHistory'
 import { fileKey, parseReplaySession, rankMetrics, type ReplayCase } from './recallReplayCases'
 import { bestConfig, fitFusion, foldsBySession, rankPool, type FusionConfig, type PoolRow } from './fitSourceGate'
+import { readJsonl } from './jsonl'
 import { argRaw } from './args'
 
 /** One pooled case: what `fitSourceGate`'s `PoolRow` holds, plus the prompt time and the head excerpts. */
@@ -117,12 +118,6 @@ export function pairedDiff(
         mrr: { diff: all.mrr, lo: q(mrr, 0.025), hi: q(mrr, 0.975) },
     }
 }
-
-export const readJsonl = <T,>(path: string): T[] =>
-    readFileSync(path, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(l => JSON.parse(l) as T)
 
 /** Pools joined with a reranker's logits (absent: no logits, so the fit can only choose rerank off). */
 export function withLogits(pools: SearchPool[], logits: { id: number; logit: Record<string, number> }[] | null): PoolRow[] {

@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // release.yml is the one file that can publish and the one that holds the update key, so its
 // safety properties are pinned here: permissions, pinned actions, triggers, draft-only release,
 // the key's confinement to the sign job, and no event-payload expression inside a script.
 
-const FILE = join(import.meta.dir, '..', '..', '.github', 'workflows', 'release.yml')
+const ROOT = join(import.meta.dir, '..', '..')
+const WORKFLOWS = join(ROOT, '.github', 'workflows')
+const FILE = join(WORKFLOWS, 'release.yml')
 const RAW = readFileSync(FILE, 'utf8')
 
 // the pins the plan names, by action
@@ -18,15 +20,17 @@ const PINS: Record<string, string> = {
     'actions/cache': '55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
 }
 
-type Step = { name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: Record<string, unknown> }
+type Defaults = { run?: { shell?: string } }
+type Step = { name?: string; uses?: string; run?: string; if?: string; shell?: string; env?: Record<string, string>; with?: Record<string, unknown> }
 type Job = {
     needs?: string | string[]
     if?: string
     permissions?: Record<string, string>
+    defaults?: Defaults
     strategy?: { 'fail-fast'?: boolean; matrix?: { include?: { name: string; runner: string }[] } }
     steps: Step[]
 }
-type Workflow = { on: Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, Job> }
+type Workflow = { on: Record<string, unknown>; permissions?: Record<string, string>; defaults?: Defaults; jobs: Record<string, Job> }
 
 const parse = (text: string) => Bun.YAML.parse(text) as Workflow
 const needsOf = (j: Job) => (Array.isArray(j.needs) ? j.needs : j.needs ? [j.needs] : [])
@@ -98,6 +102,37 @@ export function violations(text: string): string[] {
     return out
 }
 
+/** Steps whose pipe hides a failure. GitHub's default shell is `bash -e` without pipefail, so a
+ *  piped step takes the last command's status; `shell: bash` adds `-eo pipefail`. */
+export function unguardedPipes(text: string): string[] {
+    const wf = parse(text)
+    const out: string[] = []
+    for (const [name, job] of Object.entries(wf.jobs))
+        for (const s of job.steps) {
+            if (!s.run || (s.shell ?? job.defaults?.run?.shell ?? wf.defaults?.run?.shell) === 'bash') continue
+            // heredoc bodies and comment lines are text, not commands
+            const script = s.run.replace(/<<-?\s*'?(\w+)'?[\s\S]*?\n\1(?=\n|$)/g, '').replace(/^\s*#.*$/gm, '')
+            if (/(?<!\|)\|(?!\|)/.test(script) && !/set -[a-z]*o pipefail/.test(script))
+                out.push(`job ${name}: a pipe without pipefail in ${s.name ?? script.split('\n')[0]}`)
+        }
+    return out
+}
+
+describe('every workflow', () => {
+    const files = readdirSync(WORKFLOWS).filter(f => /\.ya?ml$/.test(f))
+    test('no piped step can swallow a failure', () => {
+        expect(files).toContain('gate.yml')
+        for (const f of files) expect(unguardedPipes(readFileSync(join(WORKFLOWS, f), 'utf8'))).toEqual([])
+    })
+    test('a gate piped into tee under the default shell is caught', () => {
+        const step = 'jobs:\n  gate:\n    steps:\n      - name: gate\n        run: bun run gate:tree 2>&1 | tee gate.log\n'
+        expect(unguardedPipes(step)).toEqual(['job gate: a pipe without pipefail in gate'])
+        expect(unguardedPipes(step.replace('        run:', '        shell: bash\n        run:'))).toEqual([])
+        expect(unguardedPipes(step.replace('run: bun', 'run: set -eo pipefail; bun'))).toEqual([])
+        expect(unguardedPipes(step.replace('| tee gate.log', '|| exit 1'))).toEqual([])
+    })
+})
+
 describe('release.yml', () => {
     test('keeps every rule', () => {
         expect(violations(RAW)).toEqual([])
@@ -142,6 +177,17 @@ describe('release.yml', () => {
             expect(crlf).toBeGreaterThan(-1)
             expect(crlf).toBeLessThan(steps.findIndex(s => s.uses?.startsWith('actions/checkout')))
         }
+    })
+    test('the Windows build runs the tests only Windows can prove, and every file they name exists', () => {
+        const steps = parse(RAW).jobs.build!.steps
+        const step = steps.find(s => s.name === 'Windows tests')
+        expect(step?.if).toBe("runner.os == 'Windows'")
+        const files = step!.run!.split(/\s+/).filter(a => a.endsWith('.test.ts'))
+        expect(files.length).toBeGreaterThan(0)
+        for (const f of files) expect(existsSync(join(ROOT, f))).toBe(true)
+        // among several paths bun skips one that matches nothing and passes: one run per file
+        expect(step!.run).toContain('bun test --timeout 30000 "$file"')
+        expect(steps.indexOf(step!)).toBeLessThan(steps.findIndex(s => s.run?.includes('tauri build')))
     })
     test('the mac signature check runs before the update test', () => {
         const steps = parse(RAW).jobs['update-test']!.steps

@@ -264,7 +264,7 @@ function dropDoc(file: string): void {
 }
 
 /** Where a picture of `w` x `h` sits when contained in a `boxW` x `boxH` box. */
-export function containedRect(
+function containedRect(
     w: number,
     h: number,
     boxW: number,

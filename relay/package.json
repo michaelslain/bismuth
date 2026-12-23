@@ -2,7 +2,7 @@
   "name": "@bismuth/relay",
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
-  "description": "Bismuth agent-graph plugin: hooks + types for app-terminal Claude Code sessions",
+  "description": "Bismuth hooks-only plugin: hooks + types for app-terminal Claude Code sessions",
   "type": "module",
   "private": true,
   "dependencies": {

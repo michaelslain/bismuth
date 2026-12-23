@@ -10,7 +10,7 @@ import {
     For,
 } from 'solid-js'
 import { api, cacheScope } from '../api'
-import { pushFailureToast } from '../ui/ToastHost'
+import { pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
 import { restoreRowAt } from './restoreRow'
 import { storedNote } from './taskWrite'
@@ -33,7 +33,6 @@ import FlashcardsSummary from './FlashcardsSummary'
 import FlashcardsProgress from './FlashcardsProgress'
 import {
     answerColumn,
-    GRADES,
     promptColumn,
     resetKeys,
     scheduleColumns,
@@ -47,6 +46,9 @@ import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
 import type { KeybindingId } from '../../../core/src/keybindings'
 import { publishFlashcard } from '../chat/chatContext'
+import { isTypingTarget } from '../editableTarget'
+import { usePaneChrome } from '../ui/paneChrome'
+import { paneTakesKey } from './paneKeys'
 import type { ReviewResponse } from '../../../core/src/srs/types'
 
 // Pure review-queue logic lives in its own module so it can be unit-tested headlessly
@@ -124,8 +126,6 @@ export type FlashcardsBarState = {
     cram: () => boolean
     shuffled: () => boolean
     again: () => number
-    /** Whether the tally has an `again` count. */
-    showAgain: () => boolean
     hard: () => number
     good: () => number
     easy: () => number
@@ -201,19 +201,17 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
                 data-bar-menu-label="tally"
                 data-testid="fc-tally"
             >
-                <Show when={state.showAgain()}>
-                    <Text as="span" inherit class={styles['r']}>
-                        <BarLabel long="AGAIN" short="A" />{' '}
-                        <Text
-                            as="span"
-                            inherit
-                            weight="bold"
-                            class={styles['tally-n']}
-                        >
-                            {state.again()}
-                        </Text>
+                <Text as="span" inherit class={styles['r']}>
+                    <BarLabel long="AGAIN" short="A" />{' '}
+                    <Text
+                        as="span"
+                        inherit
+                        weight="bold"
+                        class={styles['tally-n']}
+                    >
+                        {state.again()}
                     </Text>
-                </Show>
+                </Text>
                 <Text as="span" inherit class={styles['a']}>
                     <BarLabel long="HARD" short="H" />{' '}
                     <Text
@@ -303,6 +301,9 @@ export function FlashcardsView(props: {
     rows: Row[]
     config: BaseConfig
     basePath?: string
+    /** The cards are another base's or the vault's: `basePath` holds no row to write, so the deck
+     *  only practises. No grade is saved, and no card is edited, reset or deleted. */
+    readOnly?: boolean
     /** Refetch the deck after a write. Resolves once the new rows are on screen, which is what lets
      *  edit and delete hold their write lock until the card they acted on is really gone. */
     onReviewed: () => void | Promise<void>
@@ -323,6 +324,8 @@ export function FlashcardsView(props: {
     const easeField = () => view().easeField ?? 'ease'
     const intervalField = () => view().intervalField ?? 'interval'
     const bidirectional = () => !!view().bidirectional
+    // The base file whose rows a card's index names, or none for a practice-only deck.
+    const writePath = () => (props.readOnly ? undefined : props.basePath)
 
     // Restore any in-flight session for this deck: switching AWAY from the flashcards
     // tab unmounts this component, so without a restore the cram flag, queue position,
@@ -534,7 +537,9 @@ export function FlashcardsView(props: {
     createEffect(() => {
         const len = queue().length // reactive: re-anchors when a new session repopulates the queue
         if (sessionTotal() === null && len > 0) {
-            setSessionTotal(progressTotal(len, untrack(graded), untrack(cram)))
+            // A practice-only deck's graded cards stay in the queue, so its length is the total.
+            const counted = props.readOnly ? 0 : untrack(graded)
+            setSessionTotal(progressTotal(len, counted, untrack(cram)))
         }
     })
     // Cram counts its own: the cards learned plus the cards still to learn, which a grade only moves
@@ -601,11 +606,6 @@ export function FlashcardsView(props: {
         const answer = answerSide(c).sounds
         return answer.length > 0 ? answer : prompt
     }
-    // Every grade the review row draws and the keys answer to.
-    const grades = () => GRADES
-    const gradeKeys = () =>
-        GRADE_KEYS.filter(g => grades().includes(g.response))
-
     // Which scheduling columns a direction advances (see flashcardsActions.ts).
     const baseSchedule = () => ({
         due: dueField(),
@@ -625,7 +625,8 @@ export function FlashcardsView(props: {
             return
         setGrading(true)
         // Cram mode never writes scheduling — it's practice, not review.
-        const persisted = !cram() && !!props.basePath
+        const path = writePath()
+        const persisted = !cram() && !!path
         const key = itemKey(c)
         // One batch, so the graded card leaves the queue in the same update that un-reveals it:
         // the keyed mount below swaps to the next card at rest, instead of the SAME card turning
@@ -634,10 +635,13 @@ export function FlashcardsView(props: {
             if (persisted) setPending(p => new Map(p).set(key, pendingDue(c)))
             setRevealed(false)
         })
-        if (response === 'again') setAgainCount(n => n + 1)
-        else if (response === 'hard') setHardCount(n => n + 1)
-        else if (response === 'easy') setEasyCount(n => n + 1)
-        else setGoodCount(n => n + 1)
+        const count = {
+            again: setAgainCount,
+            hard: setHardCount,
+            good: setGoodCount,
+            easy: setEasyCount,
+        }[response]
+        count(n => n + 1)
         try {
             if (cram()) {
                 // The card goes back into the order by how it went (`cramRequeue`): a miss comes
@@ -657,19 +661,23 @@ export function FlashcardsView(props: {
                 if (persisted) {
                     try {
                         await api.reviewCardRow(
-                            props.basePath!,
+                            path!,
                             c.index,
                             response,
                             scheduleColumns(c.dir, baseSchedule()),
                         )
                     } catch (e) {
-                        // Nothing was scheduled: put the card back where it was.
-                        setPending(p => {
-                            const next = new Map(p)
-                            next.delete(key)
-                            return next
+                        // Nothing was scheduled: the card goes back and the grade is not counted.
+                        batch(() => {
+                            count(n => n - 1)
+                            setPending(p => {
+                                const next = new Map(p)
+                                next.delete(key)
+                                return next
+                            })
                         })
-                        throw e
+                        pushFailureToast(`Could not save the review: ${(e as Error).message}`, e)
+                        return
                     }
                 }
                 setPos(nextPosAfterGrade(pos(), { cram: false, persisted }))
@@ -758,9 +766,10 @@ export function FlashcardsView(props: {
     const saveCardEdit = (front: string, back: string) =>
         withWriteLock(async () => {
             const c = current()
-            if (!c || !props.basePath) return
+            const path = writePath()
+            if (!c || !path) return
             try {
-                await api.rowUpdate(props.basePath, c.index, {
+                await api.rowUpdate(path, c.index, {
                     ...c.r.note,
                     [frontField()]: front,
                     [backField()]: back,
@@ -779,12 +788,18 @@ export function FlashcardsView(props: {
     const resetCurrentCard = () =>
         withWriteLock(async () => {
             const c = current()
-            if (!c || !props.basePath) return
+            const path = writePath()
+            if (!c || !path) return
             const next = stripSchedule(
                 c.r.note,
                 resetKeys(baseSchedule(), bidirectional()),
             )
-            await api.rowUpdate(props.basePath, c.index, next)
+            try {
+                await api.rowUpdate(path, c.index, next)
+            } catch (e) {
+                pushFailureToast(`Could not reset the card: ${(e as Error).message}`, e)
+                return
+            }
             await props.onReviewed()
         })
 
@@ -802,10 +817,10 @@ export function FlashcardsView(props: {
     const deleteCurrent = () =>
         withWriteLock(async () => {
             const c = current()
-            if (!c || !props.basePath) return
+            const basePath = writePath()
+            if (!c || !basePath) return
             // Delete first: the counters below only move once the row is really gone, so a failed
             // delete leaves the session exactly as it was.
-            const basePath = props.basePath
             const row = props.rows[c.index]
             if (!row) return
             const note = storedNote(row)
@@ -899,39 +914,40 @@ export function FlashcardsView(props: {
     const cardActions = () => (
         <IconBar label="Card actions">
             <PlaySoundButton sounds={currentSounds()} />
-            <IconButton
-                icon="Pencil"
-                label="Edit this card"
-                onClick={openCardEdit}
-                size="sm"
-            />
-            <IconButton
-                icon="RotateCcw"
-                label="Reset this card's progress"
-                onClick={resetCurrentCard}
-                size="sm"
-            />
-            <RemoveRowButton label="Delete this card" onClick={deleteCurrent} />
+            <Show when={writePath()}>
+                <IconButton
+                    icon="Pencil"
+                    label="Edit this card"
+                    onClick={openCardEdit}
+                    size="sm"
+                />
+                <IconButton
+                    icon="RotateCcw"
+                    label="Reset this card's progress"
+                    onClick={resetCurrentCard}
+                    size="sm"
+                />
+                <RemoveRowButton label="Delete this card" onClick={deleteCurrent} />
+            </Show>
         </IconBar>
     )
 
     // ── Keyboard: flashcard-flip reveals, flashcard-hard/good/easy grade — all
     // rebindable via settings.keybindings (core/src/keybindings.ts), matched via
     // matchesKeybinding. Ignored while the edit modal is open or focus is in a
-    // text field, so it never fights typing. ──────────────────────────────────
+    // text field, so it never fights typing, and in a deck that is not the one
+    // in front (paneKeys.ts). ─────────────────────────────────────────────────
+    const chrome = usePaneChrome()
+    let hostEl: HTMLDivElement | undefined
     const onKey = (e: KeyboardEvent) => {
         if (editing() || editingCard()) return
+        if (!paneTakesKey(e, hostEl, chrome?.focused)) return
+        if (isTypingTarget(e.target)) return
         const el = e.target as HTMLElement | null
-        if (
-            el &&
-            (el.isContentEditable ||
-                /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
-        )
-            return
         // A focused action button keeps Space/Enter (they activate it) and only the flip card
         // flips; every other grade key still reaches the grade row, so grading works right after a
         // click on the play button. A grade rebound to Space or Enter stays with the button.
-        const gradeKey = gradeKeys().find(x =>
+        const gradeKey = GRADE_KEYS.find(x =>
             matchesKeybinding(e, settings.keybindings[x.id]),
         )
         if (
@@ -978,13 +994,12 @@ export function FlashcardsView(props: {
                 cram,
                 shuffled: () => shuffleSeed() !== null,
                 again: againCount,
-                showAgain: () => grades().includes('again') || againCount() > 0,
                 hard: hardCount,
                 good: goodCount,
                 easy: easyCount,
                 // A deck with no base file has nothing to write edits back to, so CARDS has
                 // nothing to open — the same `<Show when={props.basePath}>` the header used.
-                canEditCards: () => !!props.basePath,
+                canEditCards: () => !!writePath(),
                 onCards: () => setEditing(true),
                 onToggleCram: toggleCram,
                 onToggleShuffle: toggleShuffle,
@@ -1021,14 +1036,14 @@ export function FlashcardsView(props: {
     })
 
     return (
-        <div class={styles['flashcards-host']}>
+        <div class={styles['flashcards-host']} ref={hostEl}>
             <FlashcardsProgress percent={progressPct()} />
 
-            <Show when={editing() && props.basePath}>
+            <Show when={editing() && writePath()}>
                 <EditCardsModal
                     rows={props.rows}
-                    basePath={props.basePath!}
-                    deckName={fileBasename(props.basePath!)}
+                    basePath={writePath()!}
+                    deckName={fileBasename(writePath()!)}
                     frontField={frontField()}
                     backField={backField()}
                     dueField={dueField()}
@@ -1098,7 +1113,7 @@ export function FlashcardsView(props: {
 
                         <Show when={revealed()}>
                             <div class={styles['grade-row']}>
-                                <For each={gradeKeys()}>
+                                <For each={GRADE_KEYS}>
                                     {g => (
                                         <GradeButton
                                             label={g.response}
@@ -1116,7 +1131,7 @@ export function FlashcardsView(props: {
                 </Show>
             </div>
 
-            <Show when={editingCard() && props.basePath}>
+            <Show when={editingCard() && writePath()}>
                 <FlashcardEditModal
                     front={cardFront()}
                     back={cardBack()}

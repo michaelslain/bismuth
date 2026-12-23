@@ -1,6 +1,6 @@
 # Calendar events, recurrence and categories
 
-A calendar is a base drawn with the calendar layout, so it is a collection: a `type: base` file with `view: calendar` stores its events as rows and its categories in its config. An event is a row with a date, optional times, an optional repeat rule and optional categories. The grid, column bindings and tasks register are configured in [the calendar layout](../bases/views/calendar.md); two-way sync with Google is in [Google Calendar sync](../gcal/overview.md).
+A calendar is a base drawn with the calendar layout. An events calendar is a collection: a `type: base` file with `view: calendar` stores its events as rows and its categories in its config. A tasks calendar (`mode: tasks`) draws tasks instead, and the [tasks register](../bases/views/calendar.md#tasks-register) covers it. An event is a row with a date, optional times, an optional repeat rule and optional categories. The grid, column bindings and tasks register are configured in [the calendar layout](../bases/views/calendar.md); two-way sync with Google is in [Google Calendar sync](../gcal/overview.md).
 
 A calendar is a `<name>.base.jsonl` file. Line 1 is the config object; every later line is one event. `Calendar.base.jsonl`:
 
@@ -104,6 +104,10 @@ Editing one day does the same cut and adds a standalone single event for that da
 
 A move shifts the new segment's `startDate`, `endDate` and weekdays by the same number of days. When "this and following" moves a series earlier, the old segment still ends the day before the moved occurrence, so its earlier days stay; an old day the moved series also falls on is taken out, so no day shows both. Starting "this and following" on a day a monthly series clamps (February 28 of a series on the 31st) keeps that day as a one-day segment and starts the new segment on the next month that has the 31st, so the series stays on the 31st. Dragging that day to another day of the month puts every later month of the series on the day it was dragged to.
 
+Changing the end date in the event form ends or extends the series there, for all events or for this and following; days deleted earlier stay deleted.
+Choosing repeat none leaves a single event on the opened day, and with this and following the earlier days stay.
+An end date before the series (or before the edited event) is refused.
+
 Changing the type or weekdays of a cut series for "all events" lays the new rule over the series' whole span, from its first remaining day (for a biweekly series, from the start of that day's fortnight) to its end. The one-day segments kept apart on the replaced weekdays go, and a day the replaced rule fell on that the series does not hold, a deleted day or one edited apart, stays out.
 
 Deleting "this and following" just sets `endDate` to the day before.
@@ -133,7 +137,7 @@ Every command keeps the calendar in the format it is in: a `.base.jsonl` calenda
 
 | Command | Does |
 |---|---|
-| `calendar bases` | lists every calendar base in the vault, JSON Lines and markdown, with its event count and category names |
+| `calendar bases` | lists every calendar base in the vault, JSON Lines and markdown, with its event count and category names; a tasks calendar also carries `mode`, `taskFile` when set, and a `hint` on where its tasks live |
 | `calendar create <basePath> [--title '...']` | creates an empty `.base.jsonl` calendar, adding `.base.jsonl` unless the path already ends in it; a path ending in `.md` creates a markdown calendar; fails if the path exists |
 | `calendar list <basePath> [--from D --to D]` | lists stored events, with repeating events unexpanded and their real ids |
 | `calendar range <basePath> <from> <to>` | lists concrete occurrences in the range, with repeats expanded |
@@ -141,7 +145,7 @@ Every command keeps the calendar in the format it is in: a `.base.jsonl` calenda
 | `calendar get <basePath> <id>` | prints one event as stored |
 | `calendar search <basePath> <text> [--from D --to D]` | searches title, description, location and category |
 | `calendar overlaps <basePath> <date>` | lists pairs of timed events that overlap that day |
-| `calendar add <basePath> --date D --title '...'` | adds an event |
+| `calendar add <basePath> --date D --title '...'` | adds an event; refused on a tasks calendar, with a hint on how to add a task there |
 | `calendar move <basePath> <id> [--date D --start T --end T]` | changes an event's date or times |
 | `calendar delete <basePath> <id>` | deletes an event |
 | `calendar override <basePath> <id> <date> [fields]` | changes one occurrence of a repeating event |
@@ -151,9 +155,9 @@ Every command keeps the calendar in the format it is in: a `.base.jsonl` calenda
 | `calendar category update <basePath> <name> [--rename N] [--color C]` | renames or recolours, cascading a rename into events |
 | `calendar category remove <basePath> <name> [--reassign OTHER]` | removes a category, clearing or reassigning it on events |
 
-`calendar add` takes its fields as `--title`, `--date`, `--start`, `--end`, `--location`, `--link`, `--description`, `--category`, `--recurrence '<json>'`, or all at once as `--json '{...}'`; flags override `--json`. In `--json`, `categories` is a JSON array of names (`{"categories":["Work","Health"]}`) and every other field is a string; `calendar add`, `move` and `override` refuse any other shape with `EINVAL` and write nothing, because a single string would be stored as one category whose name keeps its quotes and matches none. `--rrule 'FREQ=WEEKLY;BYDAY=MO'` takes an iCalendar rule instead of `--recurrence` and moves the event's date to the first matching day. The rule subset is `FREQ=DAILY|WEEKLY|MONTHLY`, `INTERVAL=2` with weekly (biweekly), `BYDAY` and `UNTIL`; anything else, including `COUNT` and `YEARLY`, is refused with `CALENDAR_RRULE_FORMAT_ERROR`.
+`calendar add` takes its fields as `--title`, `--date`, `--start`, `--end`, `--location`, `--link`, `--description`, `--category`, `--recurrence '<json>'`, or all at once as `--json '{...}'`; flags override `--json`. In `--json`, `categories` is a JSON array of names (`{"categories":["Work","Health"]}`) and every other field is a string; `calendar add`, `move` and `override` refuse any other shape with `EINVAL` and write nothing, because a single string would be stored as one category whose name keeps its quotes and matches none. `--rrule 'FREQ=WEEKLY;BYDAY=MO'` takes an iCalendar rule instead of `--recurrence` and moves the event's date to the first matching day. The rule subset is `FREQ=DAILY|WEEKLY|MONTHLY`, `INTERVAL=2` with weekly (biweekly), `BYDAY` (daily or weekly only, no ordinals like `2TU`), `UNTIL`, `WKST`, and a monthly `BYMONTHDAY` naming the start day; anything else, including `COUNT`, `YEARLY` and a biweekly weekday that falls before the start within its week, is refused with `CALENDAR_RRULE_FORMAT_ERROR`.
 
-Use `calendar list` to find an id, because `calendar range` and `calendar day` return occurrences of repeating events rather than the stored master. Changing a repeating master's `--start` or `--end` with `calendar move` changes every occurrence. The CLI has no "this and following" command; use `calendar override` and `calendar delete-occurrence` for single days. Every command is listed with its flags in the [CLI reference](../cli/reference.md).
+Use `calendar list` to find an id, because `calendar range` and `calendar day` return occurrences of repeating events rather than the stored master. Changing a repeating master's `--start` or `--end` with `calendar move` changes every occurrence, and a new `--date` moves the whole series so its first occurrence lands on that date. The CLI has no "this and following" command; use `calendar override` and `calendar delete-occurrence` for single days. Every command is listed with its flags in the [CLI reference](../cli/reference.md).
 
 ## How do I find one day's events without opening the app?
 
@@ -165,9 +169,9 @@ grep '"date":"2026-05-04"' Calendar.base.jsonl
 
 On the example calendar this prints the dentist line and the standup line. A repeating event is stored once, so it matches only on its anchor `date`; to list the occurrences that fall on a day, run `bismuth calendar day <basePath> <date>`.
 
-## What happens when a line is not valid JSON?
+## What happens when a calendar does not read in full?
 
-A `.base.jsonl` calendar with a line that is not a JSON object refuses to be rewritten, so a hand-edit typo never loses an event. The CLI fails every `calendar` command on that file with `PARSE_ERROR`, and the app opens it empty and refuses to save, showing a toast. Fix or remove the bad line, then run the command again. An open calendar reloads when the file changes on disk, so a repaired file saves normally. A reload that overlaps one of your edits waits for that edit to save, so the edit is neither lost nor reverted.
+A calendar that does not read in full (a bad JSON line, or frontmatter or a row list that does not parse) refuses to be rewritten, so a hand-edit typo never loses an event. The CLI fails the `calendar` commands on that file with `PARSE_ERROR`, and the app opens it empty and refuses to save, showing a toast. Fix or remove the bad text, then run the command again. An open calendar reloads when the file changes on disk, so a repaired file saves normally. A reload that overlaps one of your edits waits for that edit to save, so the edit is neither lost nor reverted.
 
 ## What does the app keep when it saves a calendar?
 
@@ -188,9 +192,9 @@ The app edits events through `EventStore` (`app/src/calendar/EventStore.ts`), wh
 
 Each save is a three-way merge. `BaseBackend` remembers the events and categories as of its last read or write, re-reads the file just before writing, and applies only what the app changed since: an event the app did not touch follows the file, so an event a CLI command or a Google sync added meanwhile survives, and an event the app deleted stays deleted. A category list the app did not change follows the file. Saves run in order through one promise chain; the write itself is not awaited by the caller. `reloadIfChanged` waits for queued saves and re-reads if another save was queued during the read, so it never adopts a read that predates an app edit.
 
-`BaseBackend` refuses to write in two cases and shows a toast instead. The file cannot be parsed (a JSON Lines calendar with an invalid line), because writing would drop that line. The file was moved or deleted after it loaded, because writing would recreate it at the old path.
+`BaseBackend` refuses to write in two cases and shows a toast instead. The file does not read in full, because writing would drop what did not read. The file was moved or deleted after it loaded, because writing would recreate it at the old path.
 
-A `.base.jsonl` calendar is read and written through `parseBaseJsonl` and `serializeBaseJsonl` (`core/src/bases/baseFile.ts`); a markdown calendar's rows go through `parseRows` and `serializeRows` (`core/src/bases/rows.ts`). `app/src/bases/calendarSerialize.ts` maps rows to events and holds the merge (`mergeEvents`). `serializeCalendarFile` takes the file as it is on disk (`prior`): it copies the keys the app does not model from the event's prior row by event id, and `reassembleBaseJsonl` keeps the line of every unchanged event as written. `recurrence` and `categories` are `JSON.stringify`d into their cells.
+A `.base.jsonl` calendar is read and written through `parseBaseJsonl` and `serializeBaseJsonl` (`core/src/bases/baseFile.ts`); a markdown calendar's rows go through `parseRows` and `serializeRows` (`core/src/bases/rows.ts`). The app parses and writes calendars with `parseCalendarFile` and `serializeCalendarFile` from `core/src/calendar.ts`, the functions the CLI uses; `app/src/bases/calendarSerialize.ts` re-exports them and holds the merge (`mergeEvents`). `serializeCalendarFile` takes the file as it is on disk (`prior`): it copies the keys the app does not model from the event's prior row by event id, and `reassembleBaseJsonl` keeps the line of every unchanged event as written. `recurrence` and `categories` are `JSON.stringify`d into their cells.
 
 ### The headless module
 
@@ -203,7 +207,7 @@ A `.base.jsonl` calendar is read and written through `parseBaseJsonl` and `seria
 | Change events | `addEvent`, `moveEvent`, `deleteEvent`, `overrideOccurrence`, `deleteOccurrence`, `recurrenceFromRRule` |
 | Change categories | `addCategory`, `updateCategory`, `removeCategory` |
 
-`parseCalendarFile` sniffs the format from the text (a first non-whitespace character of `{` is JSON Lines) and returns the config object, the events and the `format`; it throws `PARSE_ERROR` for a JSON Lines file with an invalid line. `serializeCalendarFile(config, events, format)` writes that format back, defaulting to markdown, and `emptyCalendarFile` returns a JSON Lines calendar. Serialization keeps every config key. `eventsForRange` expands repeats and sorts by date then start time; `eventsInWindow` returns stored events without expanding, matching a series by whether its `startDate` to `endDate` window overlaps the range. `detectOverlaps` compares only events that have both a start and an end, using half-open intervals, so back-to-back events do not overlap.
+`parseCalendarFile` sniffs the format from the text (a first non-whitespace character of `{` is JSON Lines) and returns the config object, the events and the `format`; it throws `PARSE_ERROR` for a file that does not read in full. `serializeCalendarFile(config, events, format, prior)` writes that format back, defaulting to markdown and keeping the columns the calendar does not model, and `emptyCalendarFile` returns a JSON Lines calendar. Serialization keeps every config key. `eventsForRange` expands repeats and sorts by date then start time; `eventsInWindow` returns stored events without expanding, matching a series by whether its `startDate` to `endDate` window overlaps the range. `detectOverlaps` compares only events that have both a start and an end, using half-open intervals, so back-to-back events do not overlap.
 
 `overrideOccurrence` and `deleteOccurrence` implement the same series cut as the app; `tailAfter` in `core/src/bases/recurrence.ts` picks where the second segment starts and which days stay as single events. Category renames cascade into events and re-stamp `localUpdated` on each event they change, because category is part of the Google sync signature. Failures use `createError` with `CALENDAR_EVENT_NOT_FOUND`, `CALENDAR_NOT_RECURRING`, `CALENDAR_CATEGORY_EXISTS`, `CALENDAR_CATEGORY_NOT_FOUND`, `CALENDAR_CATEGORY_FORMAT_ERROR` or `CALENDAR_RRULE_FORMAT_ERROR`.
 

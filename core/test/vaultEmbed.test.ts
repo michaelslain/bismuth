@@ -526,3 +526,21 @@ test('an epub is indexed through its companion note, never read for text itself'
     expect(extract).not.toHaveBeenCalled()
     extract.mockRestore()
 })
+
+test('the excerpt of a PDF with no text of its own is its description, never its header', async () => {
+    const f = fixture()
+    f.put('scan.pdf', 'not really a pdf')
+    f.put('scan.pdf.md', '---\ndescription: beta lab scan\ntags: [physics]\n---\n')
+    const r = await settled(() => vaultSemanticSearch(f.vault, 'beta', { waitMs: 2000 }))
+    expect(r.find(h => h.path === 'scan.pdf')?.excerpt).toBe('beta lab scan')
+})
+
+test('an epub source hit names the book, as search does', async () => {
+    const f = fixture()
+    f.put('book.epub', 'PK not really an epub')
+    f.put('book.epub.md', 'beta chapter text')
+    await settled(() => vaultSemanticSearch(f.vault, 'beta', { waitMs: 2000 }))
+    const r = await vaultSourceHits(f.vault, { vec: Float32Array.from([0, 1, 0]), k: 10, channel: 'chat' })
+    expect(r.map(h => h.id)).toEqual(['book.epub'])
+    expect(r[0]!.hash).toBeTruthy()
+})

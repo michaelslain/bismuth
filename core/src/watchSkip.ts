@@ -47,6 +47,7 @@ export const isModPath = (p: string): boolean => {
  * must be caught up like any note.
  */
 export const skipWatchWalk = (rel: string): boolean =>
+    rel === '.daemon/locks' || // a lock file made while the watch starts is no lost note
     isDaemonMemoryNoise(rel) ||
     (isWatchIgnored(rel) &&
         !isSystemFolderPath(`${rel}/`) &&

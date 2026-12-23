@@ -29,7 +29,7 @@ A page number can appear twice; the second copy carries its own copy of the page
 
 ## What an added page looks like
 
-An image becomes a page as wide as the page before it in the new order (the first page, when it comes first), as tall as the image's shape needs, with the image filling it. An empty page has the size of the page before it. JPEG and PNG images are added as they are, and a HEIC photo is converted to JPEG first on the desktop. Any other image type is refused with `415 only jpeg and png images can be added to a pdf`; the iPad also refuses HEIC.
+An image becomes a page as wide as the page before it in the new order (the first page, when it comes first), as tall as the image's shape needs, with the image filling it. An empty page has the size of the page before it. JPEG and PNG images are added as they are, and a HEIC photo is converted to JPEG first on the desktop. Any other image type is refused with `415 only jpeg and png images can be added to a pdf`.
 
 ## What follows a page
 
@@ -48,7 +48,7 @@ The document outline and form fields stay behind, because the new file is built 
 - If the order is empty or keeps no page, the call fails with `400 a pdf needs at least one page`.
 - If a page number is outside the PDF, or outside another PDF named in the order, the call fails with `400` naming the count, and nothing is written.
 - If the pages on disk are not the ones `--expect` names, the call fails with `409 PDF_CHANGED` and nothing is written. Read the pages again and make the order from those. The page sorter always sends it: the message reads `notes.pdf has other pages now than when they were read, so nothing was saved; read its pages again`, and the sorter starts over from the pages on disk.
-- A save replaces the PDF, its `.draw` file and, when a transcript moves, its companion note with new files: their created date is the time of the save, and Finder tags on them are dropped.
+- A save replaces the PDF, its `.draw` file and, when a transcript moves, its companion note with new files. On a Mac they keep their created date and Finder tags; elsewhere the created date is the time of the save.
 - If Bismuth quits or crashes halfway through a save, the next time the PDF or its ink is opened the save is finished, or undone when the PDF itself was not replaced yet. Until then a small file named `notes.pdf.pages-save` sits beside the PDF; leave it there.
 - If the PDF was written but its ink or transcript could not be, the call fails with `500 PAGES_HALF_SAVED`. Open the PDF again to finish the save.
 - If the PDF is encrypted or signed, the call fails with `409 PDF_NOT_WRITABLE` and nothing is written, because a rewrite would drop the encryption or break the signature.
@@ -77,6 +77,6 @@ The printed `pages` is the count after the rewrite.
 
 `finishSavedPages` settles a record that was left behind. When the PDF is the new one, each side file that still hashes to its old state is moved; one that changed since is left as it is, with a warning in the log. When the PDF is the old one, the record is deleted. A record whose process still runs is waited for and then left alone, until it is a minute old. `settlePagesFor` runs it before every write to the sidecar over `PUT /file` and to the transcript, before the PDF's ink, highlights or transcript are read, `rewritePdfPages` before every rewrite, and `settleAllPages` when the server starts. `holdPages` lets one save or recovery of a PDF run at a time in a process, and `withCompanion` one change of its transcript.
 
-The routes are `GET /pdf/pages`, which answers `{pages, of}`, and `POST /pdf/pages` in `core/src/routes/transcribe.ts` ([HTTP reference](../api/http-reference.md)), both also answered by the iPad's in-process backend in `core/src/localBackend.ts`. The command grammar is in `cli/src/pageOrder.ts` and the command in `cli/src/commands/pdf.ts` ([CLI reference](../cli/reference.md#pdf)).
+The routes are `GET /pdf/pages`, which answers `{pages, of}`, and `POST /pdf/pages` in `core/src/routes/transcribe.ts` ([HTTP reference](../api/http-reference.md)), both also answered by the in-process (mobile) backend in `core/src/localBackend.ts`. The command grammar is in `cli/src/pageOrder.ts` and the command in `cli/src/commands/pdf.ts` ([CLI reference](../cli/reference.md#pdf)).
 
 Source: `core/src/pdfPages.ts`, `core/src/pdfPagesSave.ts`, `core/src/pdfFingerprint.ts`, `core/src/transcript.ts`, `core/src/routes/transcribe.ts`, `core/src/localBackend.ts`, `cli/src/pageOrder.ts`, `cli/src/commands/pdf.ts`

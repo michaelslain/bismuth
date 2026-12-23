@@ -81,7 +81,9 @@ A table always fits the page: when its columns cannot fit even with whole words 
 Column widths, the `∞` setting and merged cells have no markdown syntax, so they are not in the note. They are saved in the browser's local storage on that device, per note and per table (the table is identified by its header row). Consequences:
 
 - They do not travel with the file to another computer or into an export.
-- Changing a header cell's text or the number of columns starts that table from default widths. The `∞` setting follows a reshape; widths and merges follow only a header rename.
+- Changing a header cell's text keeps that table's widths, `∞` setting and merged cells.
+- Row and column changes move merged cells with their cells, and drop a merge that a move would split.
+- Adding or removing a column starts from default widths.
 - Another editor shows the table without them.
 
 ## Search inside a table

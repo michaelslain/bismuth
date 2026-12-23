@@ -11,7 +11,7 @@ export type PhraseTuning = {
 }
 
 /** Fitted with `bench/dictationPauses.ts`; its header holds the measurement. */
-export const PHRASE_TUNING: PhraseTuning = { pauseSeconds: 0.8, marginDb: 9 }
+const PHRASE_TUNING: PhraseTuning = { pauseSeconds: 0.8, marginDb: 9 }
 
 const FRAME = VOICE_SAMPLE_RATE / 50
 /** The background is the quietest frame of this many seconds. */

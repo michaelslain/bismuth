@@ -4,7 +4,6 @@ import {
     contextFromTranscript,
     lastAgentPrompt,
     pathWords,
-    queryFromToolCalls,
     semanticQueryText,
     toolQuery,
 } from '../src/queryContext.ts'
@@ -67,24 +66,6 @@ describe('lastAgentPrompt', () => {
     })
     test('null when there is none', () => {
         expect(lastAgentPrompt(fixture)).toBeNull()
-    })
-})
-
-describe('queryFromToolCalls', () => {
-    test('a Read of a calendar path carries the topic', () => {
-        const q = queryFromToolCalls([
-            { tool_name: 'Read', tool_input: { file_path: 'app/src/calendar/MonthGrid.tsx' } },
-        ])
-        expect(q).toContain('calendar')
-    })
-    test('patterns, commands and a capped response head are included', () => {
-        const q = queryFromToolCalls([
-            { tool_name: 'Grep', tool_input: { pattern: 'flashcards' }, tool_response: 'x'.repeat(2000) },
-            { tool_name: 'Bash', tool_input: { command: 'bun test core' } },
-        ])
-        expect(q).toContain('flashcards')
-        expect(q).toContain('bun test core')
-        expect(q.length).toBeLessThanOrEqual(1500)
     })
 })
 

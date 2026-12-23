@@ -75,6 +75,8 @@ Bismuth compares each event with its state at the last sync. If only one side ch
 
 The policy is global to the connection and applies to every synced calendar.
 
+An event deleted here and changed on Google since the last sync is also a conflict: `googleWins` brings it back, and the other two policies delete it.
+
 ## What syncs and what is skipped?
 
 An event syncs through these fields.
@@ -99,12 +101,17 @@ A Google event is skipped on pull, silently except for the `skipped` count, when
 
 An event you cannot find in Bismuth after a sync is usually one of these.
 
-Repeating events map to a subset of iCalendar rules. A series syncs only if it uses `FREQ=DAILY`, `FREQ=WEEKLY` or `FREQ=MONTHLY`, an `INTERVAL` of 1 (or 2 with weekly, which is a biweekly series), and optionally `BYDAY` and `UNTIL`. A series with `COUNT`, `YEARLY`, `RDATE`, `EXDATE`, another interval or several rules is skipped entirely.
+Repeating events map to a subset of iCalendar rules. A series syncs only if it uses `FREQ=DAILY`, `WEEKLY` or `MONTHLY`, an `INTERVAL` of 1 (or 2 with weekly, which is a biweekly series), and optionally `UNTIL` and, for daily or weekly, `BYDAY` with plain weekdays.
+`BYMONTHDAY` is accepted only on a monthly series, and only when it names the start's day. A biweekly series counts its weeks from `WKST`, Monday unless given, and is skipped when that puts its weekdays on other dates than counting from its start would. A linked series is not skipped when its rule is the one this calendar writes for the event with only `WKST` missing, and it starts on the same day: it syncs as the event's own, and the next push of the event writes `WKST`. Until then Google shows its fortnights counted from Monday.
+Anything else, such as "the second Tuesday", `BYSETPOS`, `COUNT`, `YEARLY`, `RDATE`, `EXDATE` or several rules, is skipped entirely.
 
 ## What can go wrong?
 
 - **Deleting a row deletes the event in Google.** A synced event removed from the base file, by you, by the CLI, or by replacing the file with one that lacks it, is deleted from Google on the next sync. Delete in either place on purpose.
 - **A deleted event in Google deletes the row.** A cancelled Google event removes the linked row on the next pull.
+- **Restoring a deleted row brings its Google event back.**
+- **A local edit is never written over a Google version Bismuth cannot represent.** The event counts as skipped.
+- **A calendar that does not read in full is not synced.** The sync fails with `PARSE_ERROR`, and nothing is sent to or deleted from Google.
 - **The Sync Google Calendar palette command names no calendar.** It only works when `googleCalendar.basePath` names a base; otherwise it fails with "no calendar base to sync". Use **sync now** in the calendar's settings, or `bismuth gcal sync <basePath>`.
 - **A revoked or expired Google grant needs a reconnect.** Bismuth reports "Google access was revoked or expired — reconnect Google Calendar", clears the dead token and keeps your client credentials, so reconnecting needs only consent.
 - **One bad event does not stop a sync.** An event Google rejects, such as a malformed recurrence, is counted as `failed` and logged, and the rest still sync.
@@ -183,21 +190,27 @@ The manifest key is `<realpath of the vault>::<base path>`, so a copy of a vault
 
 | Phase | Does |
 |---|---|
-| A, pull | cancelled linked events delete their rows; unmappable events count as skipped; unlinked events carrying a known `bismuthId` re-link; new events become rows with a fresh UUID; linked events apply the remote change, or the conflict policy if both sides changed |
-| B, push | rows with no link are inserted with a deterministic Google ID; rows whose content signature changed are patched with the stored etag, and a `412` re-reads the event and applies the policy |
-| C, delete | links whose row is missing from the base delete the Google event; a `404` or `410` counts as success |
+| A, pull | applies Google's changes, deletions and new events to the rows |
+| B, push | inserts rows with no link and patches rows whose content signature changed |
+| C, delete | deletes the Google event of each link whose row is missing from the base |
 
-Change detection is timestamp-free where possible: a remote change is `updated` differing from the stored value, and a local change is the row's content signature differing from the stored `sig`. The signature covers title, date, times, location, description, recurrence without its `seriesId`, and category.
+In phase A, a cancelled linked event deletes its row, an unmappable event counts as skipped, and a new event becomes a row with a fresh UUID. A linked event applies the remote change, or the conflict policy when both sides changed. An unlinked event carrying a known `bismuthId` re-links; when it is the event the row was inserted as and its content differs, that is a conflict.
+
+In phase B, inserts use a deterministic Google ID. A `409` on a cancelled event patches it back, and a `409` on a live one links it when the content matches, applies the conflict policy when it differs, and skips it when no row can hold it. A patch carries the stored etag; a `412` re-reads the event and applies the policy. A repeating event that Google holds in a form no row can hold is counted as skipped, not patched. A patch clears by name the time kind, repeat rule or category colour the row has dropped since the last sync.
+
+In phase C, a `404` or `410` counts as success. A `412` takes the new etag, so the next sync deletes the event; under `googleWins` the next listing restores the row instead.
+
+Change detection is timestamp-free where possible: a remote change is `updated` differing from the stored value, and a local change is the row's content signature differing from the stored `sig`. A pull keeps the row's local `seriesId`, which ties a series to its split segments. The signature covers title, date, times, location, description, recurrence without its `seriesId`, and category.
 
 Inserts use `googleEventId(bismuthId)`, a base32hex ID derived from the row ID, so a repeated insert hits Google's `409 duplicate` and re-links instead of duplicating. Every event also carries a private `bismuthId` extended property, so a lost manifest self-heals by re-attaching events in phase A.
 
-A push error on one event is caught per event, counted in `failed`, and the batch continues. `buildRRule` and `parseRRule` in `recurrence.ts` translate recurrence; an `UNTIL` for a timed series is 23:59:59 local on the end date, expressed in UTC. Reading one back converts that instant to a date in the event's `start.timeZone` (or the offset of its `start.dateTime`), so a series cut short in the app keeps its end date through a round trip. `colors.ts` snaps a category colour (a palette token resolved against the active theme, or a hex) to the nearest of Google's 11 event colours by squared RGB distance.
+A push error on one event is caught per event, counted in `failed`, and the batch continues. `buildRRule` and `parseRRule` in `recurrence.ts` translate recurrence; a biweekly rule with weekdays is written with `WKST` set to the start date's weekday; an `UNTIL` for a timed series is 23:59:59 local on the end date, expressed in UTC. Reading one back converts that instant to a date in the event's `start.timeZone` (or the offset of its `start.dateTime`), so a series cut short in the app keeps its end date through a round trip. `colors.ts` snaps a category colour (a palette token resolved against the active theme, or a hex) to the nearest of Google's 11 event colours by squared RGB distance.
 
 ### Serialization and the ticker
 
 Moves go through `moveEntrySynced` in `moveSynced.ts`: it holds the moved note (`holdNote`), so a write of it already under way lands first, normalises both paths, finds every synced base under the moved entry with `movedSyncPairs`, and re-keys them with `rekeyPairsUnlocked` and the file move under one `withSyncLock`. With nothing synced under the entry it is a plain move that takes no lock. `POST /move` maps `SyncLocked` to a `409`; `bismuth move` prints it as a CLI error. `POST /delete` goes through `deleteEntrySynced` in the same file, which moves the sync state of every synced base under the entry to its `.trash/` path, so the state survives in the trash; `POST /restore` is a `moveEntrySynced` from the trash path, which re-keys that state to wherever the base lands. Both map `SyncLocked` to a `409`, so a deleted and restored base keeps its events instead of duplicating them.
 
-Within a process, `index.ts` queues every `sync` behind the previous one, and each run takes the cross-process lock `withSyncLock`. A sync talks to Google with the base unlocked, then writes its result under the base's note hold (`holdNote`, `core/src/noteWriteLock.ts`): it reads the base again, applies the pulled changes and the new event ids to the rows as they are then, and writes, so an edit made in the app or the CLI while the sync ran is kept. A base deleted meanwhile is not written back. The background ticker (`startGcalTicker` in `core/src/server/gcalTicker.ts`) runs every 60 seconds (override with `BISMUTH_GCAL_TICK_MS`), and only when `gcalAutoSyncEnabled()` is true, meaning `BISMUTH_APP_PATH` is set or `BISMUTH_GCAL_AUTOSYNC` is `1`. On each tick, if connected and `syncIntervalMinutes` has passed, it lists targets with `listGcalSyncTargets`, which finds every markdown and `.base.jsonl` calendar with sync on, and syncs each in turn, logging per-calendar failures. The interval handle is cleared by the server's `stop()` and `Symbol.dispose`.
+Within a process, `index.ts` queues every `sync` behind the previous one, and each run takes the cross-process lock `withSyncLock`. A sync talks to Google with the base unlocked, then writes its result under the base's note hold (`holdNote`, `core/src/noteWriteLock.ts`): it reads the base again, applies the pulled changes and the new event ids to the rows as they are then, and writes, so an edit made in the app or the CLI while the sync ran is kept. A base deleted meanwhile is not written back. When the base is not written, the links of pulled changes are put back and the sync token stays, so the next sync lists those changes again. The background ticker (`startGcalTicker` in `core/src/server/gcalTicker.ts`) runs every 60 seconds (override with `BISMUTH_GCAL_TICK_MS`), and only when `gcalAutoSyncEnabled()` is true, meaning `BISMUTH_APP_PATH` is set or `BISMUTH_GCAL_AUTOSYNC` is `1`. On each tick, if connected and `syncIntervalMinutes` has passed, it lists targets with `listGcalSyncTargets`, which finds every markdown and `.base.jsonl` calendar with sync on, and syncs each in turn, logging per-calendar failures. The interval handle is cleared by the server's `stop()` and `Symbol.dispose`.
 
 ### Routes
 

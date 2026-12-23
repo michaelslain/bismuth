@@ -1,7 +1,9 @@
-import { join, resolve, sep } from 'path'
+import { existsSync } from 'fs'
+import { join, relative, resolve, sep } from 'path'
 import { toPosix } from './posixPath'
-import { mkdir as fsMkdir, unlink } from 'fs/promises'
+import { mkdir as fsMkdir, readFile, unlink } from 'fs/promises'
 import { todayISO } from './dates'
+import { replaceFile } from './replaceFile'
 
 // The memory dir is always supplied explicitly: the daemon passes the active vault's
 // .daemon/memory, and the per-session MCP + relay hooks set BISMUTH_MEMORY_DIR. There is
@@ -88,19 +90,35 @@ export function parseNoteRef(ref: string): { folder?: string; name: string } {
     return { folder, name }
 }
 
-function notePath(dir: string, name: string, folder?: string): string {
-    const safeName = sanitizeName(name)
-    if (!safeName) throw new Error('Invalid note name')
-    const fileName = safeName.endsWith('.md') ? safeName : `${safeName}.md`
+/** Whether `segment` is one plain path segment with something on disk at `path`: a file or folder
+ *  made by hand can carry a name that sanitising would change. */
+function isOnDisk(segment: string, path: string): boolean {
+    return !/[\/\\]/.test(segment) && !segment.startsWith('.') && existsSync(path)
+}
 
-    let full: string
+/** The folder under `dir` that `folder` names, for reads and writes alike: the one already on disk
+ *  under exactly that name, else the sanitised one. '' when nothing is left of it. */
+export function resolveFolder(dir: string, folder?: string): string {
+    if (!folder) return ''
+    return isOnDisk(folder, join(dir, folder)) ? folder : sanitizeFolder(folder)
+}
+
+/** The file for `name`: the one already on disk under exactly that name, else the sanitised one. */
+function notePath(dir: string, name: string, folder?: string): string {
+    let parent = dir
     if (folder) {
-        const safeFolder = sanitizeFolder(folder)
+        const safeFolder = resolveFolder(dir, folder)
         if (!safeFolder) throw new Error('Invalid folder name')
-        full = join(dir, safeFolder, fileName)
-    } else {
-        full = join(dir, fileName)
+        parent = join(dir, safeFolder)
     }
+    const bare = name.replace(/\.md$/, '')
+    let fileName = `${bare}.md`
+    if (!isOnDisk(bare, join(parent, fileName))) {
+        const safeName = sanitizeName(name)
+        if (!safeName) throw new Error('Invalid note name')
+        fileName = safeName.endsWith('.md') ? safeName : `${safeName}.md`
+    }
+    const full = join(parent, fileName)
     // Final check: resolved path must be inside the directory
     const resolvedFull = resolve(full)
     const resolvedDir = resolve(dir)
@@ -123,18 +141,18 @@ function extractBacklinks(content: string): string[] {
     return [...new Set(backlinks)]
 }
 
+/** One item of an inline `[a, b]` list: a quoted string, which may hold a comma, or a plain one. */
+const FLOW_ITEM = /\s*(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*(?=,|$)|[^,]+/g
+
 function parseFrontmatterValue(value: string): string | string[] {
     const trimmed = value.trim()
     // Array syntax: [a, b, c]
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-        const inner = trimmed.slice(1, -1)
-        if (inner.trim() === '') return []
-        return inner
-            .split(',')
-            .map(s => s.trim())
+        return (trimmed.slice(1, -1).match(FLOW_ITEM) ?? [])
+            .map(unquoteScalar)
             .filter(s => s.length > 0)
     }
-    return trimmed
+    return unquoteScalar(trimmed)
 }
 
 type ParsedVisibility = 'all' | 'chat-only' | 'hidden'
@@ -146,9 +164,9 @@ const VISIBILITY_STRICTNESS: Record<ParsedVisibility, number> = {
 }
 
 /**
- * Read one `visibility:` value, FAILING CLOSED. This parser is hand-rolled (the memory package takes
- * no YAML dependency) while core reads the same files with real YAML, so every spelling YAML would
- * accept has to land on the same side of the line or an agent sees a note core would hide. Strips a
+ * Read one `visibility:` value, FAILING CLOSED. This parser is line-based while core reads the same
+ * files with real YAML, so every spelling YAML would accept has to land on the same side of the line
+ * or an agent sees a note core would hide. Strips a
  * trailing ` # comment` and one pair of surrounding quotes, then matches `all|chat-only|hidden`
  * case-insensitively. ANYTHING else (an empty value whose real value sits on the next line, a flow
  * `[hidden]` / `{...}` form, a typo) is `hidden`.
@@ -161,9 +179,9 @@ function parseVisibilityValue(raw: string): ParsedVisibility {
     return v === 'all' || v === 'chat-only' || v === 'hidden' ? v : 'hidden'
 }
 
-/** Read a `description:` value: one pair of surrounding quotes is removed (JSON escapes honoured
- *  for the double-quoted form `serializeFrontmatter` writes). */
-function parseDescriptionValue(raw: string): string {
+/** Read a scalar value: one pair of surrounding quotes is removed (JSON escapes honoured for the
+ *  double-quoted form `serializeFrontmatter` writes). */
+function unquoteScalar(raw: string): string {
     const v = raw.trim()
     if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
         try {
@@ -186,8 +204,17 @@ function parseFrontmatter(raw: string): NoteFrontmatter {
     // a block) can only ever tighten the note, never relax it.
     let visibility: ParsedVisibility = 'all'
     let description = ''
+    // Set under a `tags:` key with no value: the `- item` lines that follow are its list.
+    let tagList: string[] | null = null
 
     for (const line of lines) {
+        const item = tagList && /^\s*-(?:\s+(.*))?$/.exec(line.trimEnd())
+        if (item) {
+            const tag = unquoteScalar(item[1] ?? '')
+            if (tag) tagList!.push(tag)
+            continue
+        }
+        if (line.trim() && !line.trim().startsWith('#')) tagList = null
         const colonIdx = line.indexOf(':')
         if (colonIdx === -1) continue
         const key = line
@@ -201,13 +228,14 @@ function parseFrontmatter(raw: string): NoteFrontmatter {
                 visibility = v
             continue
         }
+        // Any other indented line belongs to the key above it.
+        if (/^\s/.test(line)) continue
         if (key === 'description') {
-            description = parseDescriptionValue(value)
+            description = unquoteScalar(value)
             continue
         }
-        if (key) {
-            data[key] = parseFrontmatterValue(value)
-        }
+        if (key === 'tags' && !value) data[key] = tagList = []
+        else if (key) data[key] = parseFrontmatterValue(value)
     }
 
     return {
@@ -234,13 +262,40 @@ function serializeDescription(description: string): string {
     return `\ndescription: ${needsQuote ? JSON.stringify(one) : one}`
 }
 
-function serializeFrontmatter(fm: NoteFrontmatter): string {
-    const tagsStr = fm.tags.length > 0 ? `[${fm.tags.join(', ')}]` : '[]'
+/** A tag is quoted when written plain it would split in two or stop being valid YAML. */
+function serializeTag(tag: string): string {
+    return /^[\[\]{}"'&*!|>%@`#]|^[?:-](\s|$)|[,\[\]{}\n]|:(\s|$)|\s#/.test(tag) ? JSON.stringify(tag) : tag
+}
+
+function serializeFrontmatter(fm: NoteFrontmatter, unknown: string): string {
+    const tagsStr = `[${fm.tags.map(serializeTag).join(', ')}]`
     const visibilityLine = fm.visibility ? `\nvisibility: ${fm.visibility}` : ''
     const descriptionLine = fm.description
         ? serializeDescription(fm.description)
         : ''
-    return `---\ntype: ${fm.type}\ntags: ${tagsStr}\ncreated: ${fm.created}\nupdated: ${fm.updated}${descriptionLine}${visibilityLine}\n---`
+    return `---\ntype: ${fm.type}\ntags: ${tagsStr}\ncreated: ${fm.created}\nupdated: ${fm.updated}${descriptionLine}${visibilityLine}${unknown ? `\n${unknown}` : ''}\n---`
+}
+
+const OWN_KEYS = new Set(['type', 'tags', 'created', 'updated', 'description', 'visibility'])
+
+/** The frontmatter block of a note file, or null when it has none. */
+function frontmatterBlock(raw: string): string | null {
+    const parts = raw.split(/^---\s*$/m)
+    return parts.length >= 3 && parts[0]!.trim() === '' ? parts[1]! : null
+}
+
+/** The lines of a note file's frontmatter that a rewrite carries over as they stand: every key this
+ *  module does not write, with the lines under it, and top-level comments. */
+function unknownFrontmatter(raw: string): string {
+    const kept: string[] = []
+    let own = false
+    for (const line of (frontmatterBlock(raw) ?? '').split(/\r?\n/)) {
+        const comment = line.startsWith('#')
+        const key = /^(?![\s#\]}]|-(?:\s|$))([^:]*):/.exec(line)?.[1]
+        if (key !== undefined) own = OWN_KEYS.has(key.trim().replace(/^(['"])(.*)\1$/, '$2'))
+        if (comment || (!own && line.trim())) kept.push(line)
+    }
+    return kept.join('\n')
 }
 
 /** Memory notes are flat under `.daemon/memory` (no folder cascade) — a note is restricted from
@@ -253,6 +308,12 @@ export function isMemoryNoteVisibleToDaemon(note: MemoryNote): boolean {
 }
 
 const DESCRIPTION_MAX = 160
+
+/** The note that describes the person, whatever its `type`. */
+export const PROFILE_NOTE = 'user-profile'
+
+export const isProfileNote = (n: MemoryNote): boolean =>
+    n.frontmatter.type === 'profile' || n.name === PROFILE_NOTE
 
 /** The note's one-line description: its frontmatter `description`, else its first prose sentence
  *  (headings, fences, tables and inline markup skipped), at most 160 chars. */
@@ -365,7 +426,7 @@ export async function listNotes(
     await ensureDir(dir)
 
     if (folder !== undefined) {
-        const safeFolder = sanitizeFolder(folder)
+        const safeFolder = resolveFolder(dir, folder)
         if (!safeFolder) return []
         const folderPath = join(dir, safeFolder)
         const resolvedFolderPath = resolve(folderPath)
@@ -427,16 +488,13 @@ export async function readNote(
     const file = Bun.file(path)
     if (!(await file.exists())) return null
     const raw = await file.text()
-    const baseName = ref.name.replace(/\.md$/, '')
-    const finalName = ref.folder
-        ? `${sanitizeFolder(ref.folder)}/${sanitizeName(baseName)}`
-        : sanitizeName(baseName)
-    return parseNoteFile(finalName, raw)
+    return parseNoteFile(toPosix(relative(dir, path)).replace(/\.md$/, ''), raw)
 }
 
 /**
  * Write (create or overwrite) a note. `name` may be folder-prefixed; pass
- * `folder` explicitly to override.
+ * `folder` explicitly to override. An overwrite keeps the frontmatter keys `NoteFrontmatter`
+ * does not hold, and a write that fails leaves the old file whole.
  */
 export async function writeNote(
     name: string,
@@ -448,8 +506,12 @@ export async function writeNote(
     await ensureDir(dir)
     const ref = resolveRef(name, folder)
     const path = notePath(dir, ref.name, ref.folder)
-    const serialized = `${serializeFrontmatter(frontmatter)}\n\n${content}\n`
-    await Bun.write(path, serialized)
+    const old = await readFile(path, 'utf8').catch(e => {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''
+        throw e
+    })
+    const serialized = `${serializeFrontmatter(frontmatter, unknownFrontmatter(old))}\n\n${content}\n`
+    await replaceFile(path, serialized)
 }
 
 /**

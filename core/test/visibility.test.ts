@@ -256,6 +256,30 @@ test('buildManagedSettingsDeny: denies the file-writing tools Write and Notebook
     expect(deny).toContain('NotebookEdit(/vault/secret.md)')
 })
 
+test('buildManagedSettingsDeny: a character a pattern reads otherwise matches any one character', () => {
+    for (const [name, pattern] of [
+        ['br [v2].md', 'br ?v2?.md'],
+        ['star*.md', 'star?.md'],
+        ['!top.md', '?top.md'],
+        ['#hash.md', '?hash.md'],
+        ['back\\slash.md', 'back?slash.md'],
+        ['why?.md', 'why?.md'],
+        ['par (1) {a,b}.md', 'par (1) {a,b}.md'],
+    ]) {
+        const deny = buildManagedSettingsDeny([{ rel: name!, abs: `/vault/${name}` }])
+        expect(deny).toContain(`Read(${pattern})`)
+        expect(deny).toContain(`Write(/vault/${pattern})`)
+    }
+})
+
+test('buildManagedSettingsDeny: a name is denied in both Unicode forms', () => {
+    for (const name of ['Caf\u00e9.md', 'Cafe\u0301.md']) {
+        const deny = buildManagedSettingsDeny([{ rel: name, abs: `/vault/${name}` }])
+        expect(deny).toContain('Read(Caf\u00e9.md)')
+        expect(deny).toContain('Read(Cafe\u0301.md)')
+    }
+})
+
 test('buildManagedSettingsDeny: empty entries → empty deny list', () => {
     expect(buildManagedSettingsDeny([])).toEqual([])
 })

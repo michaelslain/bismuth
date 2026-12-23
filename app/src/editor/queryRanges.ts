@@ -6,8 +6,9 @@
 // finder to stay pure and unit-tested (TransactionSpec math, no Solid, no DOM), so the finder
 // itself lives here; queryBlock.ts re-exports it for its own callers (reveal(), buildDecorations()).
 import type { EditorState } from '@codemirror/state'
+import { scanFences } from './fences'
 
-// One embedded-block fence kind per `lang` (query, graph). The regex is built once per lang.
+// One embedded-block fence kind per `lang` (query, graph).
 const QUERY_FENCE = 'query'
 
 export interface QueryRange {
@@ -17,24 +18,26 @@ export interface QueryRange {
     body: string
 }
 
-const fenceRegexes = new Map<string, RegExp>()
-
-/** All ```<lang> fences in the document, in order. Allocates a FRESH array of fresh objects
- *  on every call: never compare results across two calls by identity. */
+/** All closed ```<lang> fences in the document, in order. One nested inside a longer fence is that
+ *  fence's text. Allocates a FRESH array of fresh objects on every call: never compare results
+ *  across two calls by identity. */
 export function fenceRanges(state: EditorState, lang: string): QueryRange[] {
-    let re = fenceRegexes.get(lang)
-    if (!re) {
-        re = new RegExp('^```' + lang + '[ \\t]*\\n([\\s\\S]*?)\\n```', 'gm')
-        fenceRegexes.set(lang, re)
-    }
-    const text = state.doc.toString()
+    const doc = state.doc
+    const opener = '```' + lang
     const out: QueryRange[] = []
-    re.lastIndex = 0
-    let m: RegExpExecArray | null
-    while ((m = re.exec(text))) {
-        const from = m.index
-        const bodyFrom = from + m[0].indexOf('\n') + 1 // first char after the fence line
-        out.push({ from, to: from + m[0].length, bodyFrom, body: m[1] })
+    for (const fence of scanFences(doc)) {
+        // Closed, with at least one line between the fences.
+        if (fence.close > doc.lines || fence.close === fence.open + 1) continue
+        const open = doc.line(fence.open)
+        if (open.text.trimEnd() !== opener) continue
+        const close = doc.line(fence.close)
+        const bodyFrom = open.to + 1
+        out.push({
+            from: open.from,
+            to: close.from + close.text.trimEnd().length,
+            bodyFrom,
+            body: doc.sliceString(bodyFrom, close.from - 1),
+        })
     }
     return out
 }

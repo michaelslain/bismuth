@@ -160,16 +160,6 @@ test('readDoc follows a search hit\'s #anchor to that section', () => {
     expect(section).not.toContain('bun install')
 })
 
-test('readDoc with maxChars returns a too-long page as intro + outline, and a short one whole', () => {
-    expect(readDoc(root, 'getting-started.md', undefined, { maxChars: 10_000 })).toBe(GETTING_STARTED)
-    const out = readDoc(root, 'getting-started.md', undefined, { maxChars: 50 })
-    expect(out).toContain('Welcome to Bismuth')
-    expect(out).toContain('- Installation (')
-    expect(out).toContain('- Configuration (')
-    expect(out).not.toContain('flux-capacitor')
-    expect(out).toContain('section')
-})
-
 test('readDoc resolves slug-only and duplicate anchors, and throws for an unknown one', () => {
     writeFileSync(
         join(root, 'anchors.md'),
@@ -182,10 +172,6 @@ test('readDoc resolves slug-only and duplicate anchors, and throws for an unknow
     expect(() => readDoc(root, 'anchors.md#nope')).toThrow(/Section not found/)
     // the anchor selects by slug only, not by heading text
     expect(() => readDoc(root, 'anchors.md#Setup & Config (v2)')).toThrow()
-    const out = readDoc(root, 'anchors.md', undefined, { maxChars: 10 })
-    expect(out).toContain('- Lifecycle (#lifecycle-1,')
-    expect(out).toContain('full: true')
-    expect(readDoc(root, 'anchors.md', undefined, { maxChars: 10, full: true })).toContain('third life')
 })
 
 test('readDoc rejects a path-traversal attempt', () => {

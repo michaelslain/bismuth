@@ -23,15 +23,15 @@ import type { Stroke } from './model'
 // backticks or tildes, and only closes on a line whose marker is the SAME character with a
 // run at least as long. A shorter or differently-charactered run inside the body is just
 // content. This is what makes "```draw fenced inside an outer ````-fenced example" legal
-// markdown and NOT a live draw block — see app/src/editor/blockRegions.ts (FENCE_OPEN_RE) and
+// markdown and NOT a live draw block — see app/src/editor/blockRegions.ts and
 // core/src/wikilinks.ts, which both already blank/skip fence bodies by the same rule.
 
 // Matches ANY fence marker line (open, with optional info string, or bare close).
 const FENCE_MARKER_RE = /^(\s*)(`{3,}|~{3,})(.*)$/
 
 /** The info string of an attached draw fence, and of a standalone one. */
-export const DRAW_INFO = 'draw'
-export const DRAW_BLOCK_INFO = 'draw block'
+const DRAW_INFO = 'draw'
+const DRAW_BLOCK_INFO = 'draw block'
 
 /** Is this fence info string a draw fence, and if so which kind? `null` for anything else, so
  *  an unrecognised `draw whatever` stays an ordinary code fence rather than being guessed at.

@@ -32,7 +32,7 @@ import { execFile } from 'node:child_process'
 export const DAEMON_UNAVAILABLE_ON_WINDOWS = 'the daemon is not available on Windows yet'
 
 /** Why the daemon cannot be installed on this platform, or null when it can. */
-export function daemonUnavailable(
+function daemonUnavailable(
     platform: NodeJS.Platform = process.platform,
 ): string | null {
     return platform === 'win32' ? DAEMON_UNAVAILABLE_ON_WINDOWS : null

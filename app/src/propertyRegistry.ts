@@ -71,7 +71,7 @@ export function noteSchemaForText(path: string, doc: string): Schema {
 }
 
 /** Fetch /property-schemas and replace the set. Swallows network errors (keeps last good). */
-export async function refreshPropertyRegistry(): Promise<void> {
+async function refreshPropertyRegistry(): Promise<void> {
     try {
         const set = await api.propertySchemas()
         if (set && typeof set.properties === 'object') setSchemaSet(set)

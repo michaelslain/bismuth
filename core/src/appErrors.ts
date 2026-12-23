@@ -56,7 +56,7 @@ const MAX_WHERE = 200
 export const MAX_BYTES = 512 * 1024
 export const KEEP_ENTRIES = 500
 
-export function appErrorsPath(): string {
+function appErrorsPath(): string {
     return bismuthHome('logs', 'app-errors.jsonl')
 }
 
@@ -112,9 +112,9 @@ export function recordAppError(
         // Newest first, keep what fits in half the cap, so the next appends do not trim again.
         let bytes = 0
         let from = lines.length
-        while (from > 0 && bytes + Buffer.byteLength(lines[from - 1]) + 1 <= MAX_BYTES / 2) {
+        while (from > 0 && bytes + Buffer.byteLength(lines[from - 1]!) + 1 <= MAX_BYTES / 2) {
             from--
-            bytes += Buffer.byteLength(lines[from]) + 1
+            bytes += Buffer.byteLength(lines[from]!) + 1
         }
         writeFileSync(file, lines.slice(from).join('\n') + '\n')
     }

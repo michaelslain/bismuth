@@ -1,6 +1,10 @@
 import { expect, test, describe, beforeEach, afterEach } from 'bun:test'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
-import { removeTaskItem } from '../../../core/src/taskEdit'
+import {
+    removeTaskItem,
+    updateTaskLineFields,
+} from '../../../core/src/taskEdit'
+import { applyTaskToggle } from '../../../core/src/tasks'
 import { parseBaseFile } from '../../../core/src/bases/parse'
 import {
     upsertRow,
@@ -146,6 +150,86 @@ describe('saveTaskEdit', () => {
         )
         expect(posts.map(p => p.path)).toEqual(['/row/update', '/row/update'])
         expect(posts[1].body.index).toBeNull()
+    })
+})
+
+describe('saveTaskEdit on a line task changes the task that was opened', () => {
+    // A stateful fake vault whose task routes edit it with the real core ops.
+    let files: Record<string, string>
+    beforeEach(() => {
+        setTransport({
+            post: async (path: string, body: any) => {
+                const lines = files[body.path]?.split('\n')
+                if (path === '/tasks/toggle')
+                    files[body.path] = applyTaskToggle(
+                        files[body.path],
+                        body.line,
+                        body.status,
+                        '2026-10-02',
+                    )
+                if (path === '/tasks/update') {
+                    lines[body.line] = updateTaskLineFields(
+                        lines[body.line],
+                        body.patch,
+                    )
+                    files[body.path] = lines.join('\n')
+                }
+                return new Response('ok')
+            },
+            postJson: async (_path: string, body: any) => {
+                const { content, removed } = removeTaskItem(
+                    files[body.path],
+                    body.line,
+                )
+                files[body.to] = `${files[body.to]}${removed.join('\n')}\n`
+                files[body.path] = content
+                return { path: body.to }
+            },
+            getText: async (path: string) =>
+                files[decodeURIComponent(path.split('path=')[1])],
+        } as unknown as Transport)
+    })
+    const first = (extra = '') =>
+        ({
+            file,
+            note: {
+                line: 0,
+                description: 'A',
+                statusChar: ' ',
+                due: extra ? '2026-10-01' : undefined,
+            },
+            formula: {},
+        }) as unknown as Row
+    const save = (row: Row, change: Partial<Record<string, string>>) => {
+        const f = initialTaskFields(row, 'category')
+        return saveTaskEdit(row, f, { ...f, ...change } as typeof f, {
+            categoryField: 'category',
+        })
+    }
+
+    test('done and a new due date', async () => {
+        files = { [file.path]: '- [ ] A\n- [ ] B\n' }
+        await save(first(), { statusChar: 'x', due: '2026-11-01' })
+        expect(files[file.path]).toBe(
+            '- [ ] B\n- [x] A [due 2026-11-01] [done 2026-10-02]\n',
+        )
+    })
+    test('done and a move to another note', async () => {
+        files = { [file.path]: '- [ ] A\n- [ ] B\n', 'Inbox.md': '- [ ] C\n' }
+        await save(first(), { statusChar: 'x', destPath: 'Inbox.md' })
+        expect(files[file.path]).toBe('- [ ] B\n')
+        expect(files['Inbox.md']).toBe('- [ ] C\n- [x] A [done 2026-10-02]\n')
+    })
+    test('a recurring task done and moved takes its next occurrence along', async () => {
+        files = {
+            [file.path]: '- [ ] A [due 2026-10-01] [every week]\n- [ ] B\n',
+            'Inbox.md': '',
+        }
+        await save(first('due'), { statusChar: 'x', destPath: 'Inbox.md' })
+        expect(files[file.path]).toBe('- [ ] B\n')
+        expect(files['Inbox.md']).toBe(
+            '- [ ] A [due 2026-10-08] [every week]\n- [x] A [due 2026-10-01] [every week] [done 2026-10-02]\n',
+        )
     })
 })
 

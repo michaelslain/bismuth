@@ -139,14 +139,19 @@ export class BaseBackend implements CalendarStorage {
         const mineCats: Category[] = JSON.parse(JSON.stringify(data.categories))
         this.writeChain = this.writeChain
             .then(() => this.flush(mine, mineCats))
-            .catch(() => {})
+            // a write that threw: say so, and keep the chain alive for the next save
+            .catch(e => this.report(e as Error, e))
     }
 
     /** Block a write and tell the user once per refusal. */
     private refuse(err: Error): void {
         this.parseError = err
+        this.report(err)
+    }
+
+    private report(err: Error, cause?: unknown): void {
         if (err.message !== this.refusedMsg)
-            pushFailureToast(`Calendar not saved: ${err.message}`, undefined, { tone: 'danger' })
+            pushFailureToast(`Calendar not saved: ${err.message}`, cause, { tone: 'danger' })
         this.refusedMsg = err.message
     }
 

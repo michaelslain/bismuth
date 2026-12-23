@@ -41,6 +41,8 @@ import { buildChartData } from '../../../core/src/bases/chart'
 import { todayISO } from '../../../core/src/dates'
 import { appendTaskLine } from './taskCreate'
 import { createTaskWrites } from './baseTaskWrites'
+import { runOps, writeConfig } from './baseSettingsIO'
+import type { WriteOp } from './baseSettingsPlan'
 import { openTaskStatusMenu } from '../taskStatusMenu'
 import { pushToast } from '../ui/toastStore'
 import {
@@ -625,13 +627,14 @@ export function BaseView(props: {
         ) => {
             const path = data()?.basePath
             if (!path) return
-            void (async () => {
-                for (const [key, value] of Object.entries(changes)) {
-                    if (value === undefined) await api.deleteProperty(path, key)
-                    else await api.setProperty(path, key, value)
-                }
-                await refetchAll()
-            })().catch(writeFailed('update the chart axes'))
+            const ops = Object.entries(changes).map(([key, value]): WriteOp =>
+                value === undefined
+                    ? { op: 'delete', key }
+                    : { op: 'set', key, value },
+            )
+            void runOps(path, ops)
+                .then(refetchAll)
+                .catch(writeFailed('update the chart axes'))
         }
         return {
             config: (
@@ -730,7 +733,7 @@ export function BaseView(props: {
         }
 
         const onSetDay = async (date: string, entered: number | undefined) => {
-            if (!yKey) return
+            if (!yKey) return false
             const row = dayRow(origin, rowsFor(date), () => storedFor(date))
             const intent = planSetValue({
                 origin,
@@ -744,7 +747,7 @@ export function BaseView(props: {
             try {
                 switch (intent.kind) {
                     case 'none':
-                        return
+                        return false
                     case 'create':
                         await api.rowCreate(path, intent.note)
                         break
@@ -759,8 +762,10 @@ export function BaseView(props: {
                         break
                 }
                 await refetchAll()
+                return true
             } catch (err) {
                 writeFailed('log the day')(err)
+                return false
             }
         }
 
@@ -769,7 +774,7 @@ export function BaseView(props: {
             try {
                 switch (intent.kind) {
                     case 'none':
-                        return
+                        return false
                     case 'create':
                         await api.rowCreate(path, intent.note)
                         break
@@ -778,8 +783,12 @@ export function BaseView(props: {
                         break
                 }
                 await refetchAll()
+                return true
             } catch (err) {
                 writeFailed('toggle the day')(err)
+                // Some of a day's rows may be gone already, which moves the indices after them.
+                await refetchAll()
+                return false
             }
         }
 
@@ -959,26 +968,23 @@ export function BaseView(props: {
                                                 heatmapWrites={heatmapWrites()}
                                                 onReorder={
                                                     data()!.basePath
-                                                        ? c => {
-                                                              void api
-                                                                  .setProperty(
-                                                                      data()!.basePath!,
-                                                                      'order',
-                                                                      c,
-                                                                  )
-                                                                  .then(refetchAll)
-                                                          }
+                                                        ? c =>
+                                                              void writeConfig(
+                                                                  data()!.basePath!,
+                                                                  'order',
+                                                                  c,
+                                                                  refetchAll,
+                                                              )
                                                         : undefined
                                                 }
                                                 onWidthsChange={
                                                     data()!.basePath
-                                                        ? cw => {
-                                                              void api.setProperty(
+                                                        ? cw =>
+                                                              void writeConfig(
                                                                   data()!.basePath!,
                                                                   'columnWidths',
                                                                   cw,
                                                               )
-                                                          }
                                                         : undefined
                                                 }
                                             />
@@ -992,6 +998,9 @@ export function BaseView(props: {
                                     rows={data()!.rows}
                                     config={data()!.config}
                                     basePath={data()!.basePath}
+                                    // A card's write names a row of this file by position, so a
+                                    // deck over another base or the vault only practises.
+                                    readOnly={!ownsRows()}
                                     // Deliberately the combined refetch: this callback fires for a
                                     // reviewed markdown card (a write to another note) AND for a
                                     // reviewed row card (a write to the base file's stored row),

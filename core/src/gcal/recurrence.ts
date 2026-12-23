@@ -1,21 +1,14 @@
 // core/src/gcal/recurrence.ts
 // Pure translation between Bismuth's recurrence model and Google's RRULE. Phase 3 supports
 // the common frequencies (daily / weekly / biweekly / monthly, with an optional weekday set
-// and an end date). Unsupported rules (YEARLY, COUNT-bounded, multi-rule, RDATE/EXDATE,
-// arbitrary INTERVAL) return null from parsing → the caller skips the event. `seriesId` is a
-// local grouping id, NOT synced content, so it's excluded from change-detection signatures.
-
-export type RecurrenceType = 'daily' | 'weekly' | 'biweekly' | 'monthly'
-
-export interface BismuthRecurrence {
-    type: RecurrenceType
-    daysOfWeek?: number[] // 0=Sun .. 6=Sat, sorted
-    startDate: string // YYYY-MM-DD
-    endDate?: string // YYYY-MM-DD (inclusive)
-    seriesId: string
-}
+// and an end date). A rule the model cannot express (YEARLY, COUNT-bounded, multi-rule,
+// RDATE/EXDATE, arbitrary INTERVAL, "the second Tuesday") returns null from parsing → the caller
+// skips the event, never flattens it. `seriesId` is a local grouping id, NOT synced content, so
+// it's excluded from change-detection signatures.
+import { weekdayOf, type Recurrence, type RecurrenceType } from '../bases/recurrence'
 
 const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+const RULE_PARTS = ['FREQ', 'INTERVAL', 'BYDAY', 'BYMONTHDAY', 'UNTIL', 'WKST']
 const compact = (d: string) => d.replace(/-/g, '')
 
 /** The timezone's UTC offset (ms) at a given instant, via Intl. 0 if the tz is unknown. */
@@ -63,7 +56,7 @@ function timedUntil(endDate: string, timeZone: string): string {
 
 /** Build a Google `recurrence` array (a single RRULE) from a Bismuth recurrence. */
 export function buildRRule(
-    rec: BismuthRecurrence,
+    rec: Recurrence,
     allDay: boolean,
     timeZone = 'UTC',
 ): string[] {
@@ -79,6 +72,10 @@ export function buildRRule(
                 .map(d => DAY_CODES[d])
                 .join(',')
             parts.push(`BYDAY=${days}`)
+            // The model counts fortnights in 7-day blocks from the start date: RRULE weeks that
+            // begin on that weekday.
+            if (rec.type === 'biweekly')
+                parts.push(`WKST=${DAY_CODES[weekdayOf(rec.startDate)]}`)
         }
     }
     if (rec.endDate)
@@ -86,6 +83,17 @@ export function buildRRule(
             `UNTIL=${allDay ? compact(rec.endDate) : timedUntil(rec.endDate, timeZone)}`,
         )
     return [`RRULE:${parts.join(';')}`]
+}
+
+/** Whether `recurrence` is the rule `buildRRule` writes for `rec` with only its `WKST` left out, which
+ *  is how this calendar once pushed a fortnightly series. Google reads such a rule's weeks as beginning
+ *  Monday, so `parseRRule` refuses it where that gives other days than the model's. */
+export function lacksOnlyWkst(recurrence: string[], rec: Recurrence, allDay: boolean, timeZone: string): boolean {
+    if (recurrence.length !== 1 || !recurrence[0].startsWith('RRULE:') || recurrence[0].includes('WKST=')) return false
+    if (rec.type !== 'biweekly') return false
+    const parts = (rule: string) =>
+        rule.slice('RRULE:'.length).split(';').filter(p => !p.startsWith('WKST=')).sort().join(';')
+    return parts(recurrence[0]) === parts(buildRRule(rec, allDay, timeZone)[0])
 }
 
 /**
@@ -117,7 +125,7 @@ export function parseRRule(
     seriesId: string,
     timeZone?: string,
     startDateTime?: string,
-): BismuthRecurrence | null {
+): Recurrence | null {
     if (!recurrence) return null
     if (recurrence.some(r => r.startsWith('RDATE') || r.startsWith('EXDATE')))
         return null
@@ -129,7 +137,9 @@ export function parseRRule(
         const [k, v] = kv.split('=')
         if (k && v) fields.set(k.toUpperCase(), v.toUpperCase())
     }
-    if (fields.has('COUNT')) return null // count-bounded series unsupported
+    // Any other part (COUNT, BYSETPOS, BYMONTH, …) changes which days the series falls on.
+    for (const key of fields.keys())
+        if (!RULE_PARTS.includes(key)) return null
 
     const freq = fields.get('FREQ')
     const interval = fields.get('INTERVAL')
@@ -146,20 +156,32 @@ export function parseRRule(
     )
         return null
 
-    const rec: BismuthRecurrence = { type, startDate, seriesId }
+    const rec: Recurrence = { type, startDate, seriesId }
+    // A monthly series falls on its start's day of the month: BYMONTHDAY may only say the same.
+    const monthDay = fields.get('BYMONTHDAY')
+    if (monthDay && !(type === 'monthly' && Number(monthDay) === Number(startDate.slice(8, 10))))
+        return null
     const byday = fields.get('BYDAY')
     if (byday) {
-        const days = byday
-            .split(',')
-            .map(c => DAY_CODES.indexOf(c))
-            .filter(i => i >= 0)
-            .sort((a, b) => a - b)
-        if (days.length) rec.daysOfWeek = days
+        if (type === 'monthly') return null // "the second Tuesday" has no form here
+        const days = byday.split(',').map(c => DAY_CODES.indexOf(c))
+        if (days.some(i => i < 0)) return null
+        rec.daysOfWeek = days.sort((a, b) => a - b)
+        if (type === 'daily') rec.type = 'weekly' // every day, but only on these weekdays
+        // RRULE counts fortnights in weeks that begin on WKST, the model in 7-day blocks from the
+        // start: the dates agree only when no listed day comes before the start in its WKST week.
+        if (type === 'biweekly') {
+            const wkst = DAY_CODES.indexOf(fields.get('WKST') ?? 'MO')
+            if (wkst < 0) return null
+            const into = (day: number) => (day - wkst + 7) % 7
+            if (days.some(d => into(d) < into(weekdayOf(startDate)))) return null
+        }
     }
     const until = fields.get('UNTIL')
     if (until) {
         const end = untilDate(until, timeZone, startDateTime)
-        if (end) rec.endDate = end
+        if (!end) return null // an end we cannot read must not become "never ends"
+        rec.endDate = end
     }
     return rec
 }
@@ -170,7 +192,7 @@ export function parseRRule(
  * lands on an off-day: Google always treats DTSTART as an occurrence, so an off-day start would
  * spuriously appear on the wrong weekday. (daily/monthly have no weekday set → startDate as-is.)
  */
-export function firstOccurrence(rec: BismuthRecurrence): string {
+export function firstOccurrence(rec: Recurrence): string {
     if (
         (rec.type === 'weekly' || rec.type === 'biweekly') &&
         rec.daysOfWeek &&
@@ -189,9 +211,16 @@ export function firstOccurrence(rec: BismuthRecurrence): string {
     return rec.startDate
 }
 
+/** The recurrence a `recurrenceSignature` was made from, without its seriesId. Undefined for none. */
+export function recurrenceOfSignature(signature: string): Recurrence | undefined {
+    if (!signature) return undefined
+    const [type, daysOfWeek, startDate, endDate] = JSON.parse(signature) as [RecurrenceType, number[] | null, string, string | null]
+    return { type, startDate, seriesId: '', daysOfWeek: daysOfWeek ?? undefined, endDate: endDate ?? undefined }
+}
+
 /** The synced part of a recurrence (excludes seriesId) for change-detection signatures. */
 export function recurrenceSignature(
-    rec: BismuthRecurrence | undefined,
+    rec: Recurrence | undefined,
 ): string {
     if (!rec) return ''
     return JSON.stringify([

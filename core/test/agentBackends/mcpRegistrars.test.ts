@@ -10,6 +10,7 @@ import { tempDir } from '../helpers'
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import { rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parse as parseYaml } from 'yaml'
 import {
     createCodexRegistrar,
     createClineRegistrar,
@@ -160,74 +161,100 @@ test('upsertJsonMcpServer refuses to clobber a foreign entry', () => {
 })
 
 // ------------------------------------------------------------------------------------------------
-// Group 2: pure YAML helpers (Goose's `extensions:` LIST — array-of-objects, not name-keyed).
+// Group 2: pure YAML helpers (Goose's `extensions:` map, keyed by extension name).
 // ------------------------------------------------------------------------------------------------
 
-const gooseIsOurs = (e: unknown) =>
-    (e as any)?.transport?.command?.startsWith?.('/home/.bismuth')
+const gooseIsOurs = (e: unknown) => {
+    const c = (e as any)?.cmd ?? (e as any)?.transport?.command
+    return !!c?.startsWith?.('/home/.bismuth')
+}
 
-test('upsertYamlExtension appends a new entry, preserving unrelated top-level keys, comments, and other extensions', () => {
+const OUR_ENTRY = {
+    name: 'bismuth',
+    type: 'stdio',
+    enabled: true,
+    cmd: '/home/.bismuth/bin/bismuth-mcp',
+    args: [],
+}
+
+/** A list item as earlier Bismuth versions wrote it. */
+const OUR_ITEM =
+    '  - name: bismuth\n    enabled: true\n    transport:\n      type: stdio\n      command: /home/.bismuth/bin/bismuth-mcp\n'
+
+const extensionsOf = (text: string | null) => parseYaml(text ?? '').extensions
+
+test('upsertYamlExtension adds a key to the extensions map, preserving comments and other entries', () => {
     const before =
-        'provider: anthropic\nmodel: claude\n# a comment worth keeping\nextensions:\n  - name: other\n    enabled: true\n    transport:\n      type: stdio\n      command: npx\n      args: [foo]\n'
-    const result = upsertYamlExtension(
-        before,
-        'bismuth',
-        {
-            name: 'bismuth',
-            enabled: true,
-            transport: {
-                type: 'stdio',
-                command: '/home/.bismuth/bin/bismuth-mcp',
-                args: [],
-            },
-            env: {},
-        },
-        gooseIsOurs,
-    )
-    expect(result.text).not.toBeNull()
+        'GOOSE_MODEL: claude\n# a comment worth keeping\nextensions:\n  developer:\n    type: builtin\n    name: developer\n    enabled: true\n'
+    const result = upsertYamlExtension(before, 'bismuth', OUR_ENTRY, gooseIsOurs)
     expect(result.text).toContain('# a comment worth keeping')
-    expect(result.text).toContain('provider: anthropic')
-    expect(result.text).toContain('command: npx') // the other extension survives verbatim
-    expect(result.text).toContain('command: /home/.bismuth/bin/bismuth-mcp')
+    expect(result.text).toContain('GOOSE_MODEL: claude')
+    expect(result.text).not.toContain('? ')
+    expect(extensionsOf(result.text)).toEqual({
+        developer: { type: 'builtin', name: 'developer', enabled: true },
+        bismuth: OUR_ENTRY,
+    })
+    const again = upsertYamlExtension(result.text, 'bismuth', OUR_ENTRY, gooseIsOurs)
+    expect(again.text).toBe(result.text)
 })
 
-test('upsertYamlExtension creates the extensions: list fresh when absent (including a null/missing file)', () => {
-    const result = upsertYamlExtension(
-        null,
-        'bismuth',
-        { name: 'bismuth', enabled: true },
-        gooseIsOurs,
-    )
-    expect(result.text).toContain('extensions:')
-    expect(result.text).toContain('name: bismuth')
+test('upsertYamlExtension creates the extensions map when absent, empty or a missing file', () => {
+    for (const before of [null, 'extensions:\n', 'extensions: {}\n', 'extensions: []\n']) {
+        const result = upsertYamlExtension(before, 'bismuth', OUR_ENTRY, gooseIsOurs)
+        expect(extensionsOf(result.text)).toEqual({ bismuth: OUR_ENTRY })
+        expect(result.text).toContain('extensions:\n  bismuth:')
+    }
 })
 
 test('upsertYamlExtension refuses to clobber a foreign extension entry', () => {
-    const before =
-        'extensions:\n  - name: bismuth\n    transport:\n      command: /somewhere/else\n'
-    const result = upsertYamlExtension(
-        before,
-        'bismuth',
-        { name: 'bismuth' },
-        gooseIsOurs,
-    )
+    const before = 'extensions:\n  bismuth:\n    type: stdio\n    cmd: /somewhere/else\n'
+    const result = upsertYamlExtension(before, 'bismuth', OUR_ENTRY, gooseIsOurs)
     expect(result.text).toBeNull()
     expect(result.warning).toMatch(/wasn't created by Bismuth/)
 })
 
+test('upsertYamlExtension turns a list holding only our entry into the map goose reads', () => {
+    const result = upsertYamlExtension(`extensions:\n${OUR_ITEM}`, 'bismuth', OUR_ENTRY, gooseIsOurs)
+    expect(extensionsOf(result.text)).toEqual({ bismuth: OUR_ENTRY })
+})
+
+test('upsertYamlExtension leaves a list with someone else\'s entries, and a scalar, untouched', () => {
+    for (const before of [`extensions:\n  - name: other\n${OUR_ITEM}`, 'extensions: nope\n']) {
+        const result = upsertYamlExtension(before, 'bismuth', OUR_ENTRY, gooseIsOurs)
+        expect(result.text).toBeNull()
+        expect(result.warning).toMatch(/skipped/)
+    }
+})
+
+test('upsertYamlExtension removes the mapping-as-key entry an earlier version wrote into a map', () => {
+    const before =
+        'extensions:\n  developer:\n    enabled: true\n  ? name: bismuth\n    transport:\n      command: /home/.bismuth/bin/bismuth-mcp\n'
+    const result = upsertYamlExtension(before, 'bismuth', OUR_ENTRY, gooseIsOurs)
+    expect(result.text).not.toContain('? ')
+    expect(Object.keys(extensionsOf(result.text))).toEqual(['developer', 'bismuth'])
+    const removed = removeYamlExtension(before, 'bismuth', gooseIsOurs)
+    expect(removed.removed).toBe(true)
+    expect(extensionsOf(removed.text)).toEqual({ developer: { enabled: true } })
+})
+
 test('removeYamlExtension removes only OUR entry, leaving a foreign one + siblings untouched', () => {
     const before =
-        'extensions:\n  - name: other\n    transport:\n      command: npx\n  - name: bismuth\n    transport:\n      command: /home/.bismuth/bin/bismuth-mcp\n'
+        'extensions:\n  other:\n    cmd: npx\n  bismuth:\n    cmd: /home/.bismuth/bin/bismuth-mcp\n'
     const ours = removeYamlExtension(before, 'bismuth', gooseIsOurs)
     expect(ours.removed).toBe(true)
-    expect(ours.text).toContain('name: other')
-    expect(ours.text).not.toContain('bismuth')
+    expect(extensionsOf(ours.text)).toEqual({ other: { cmd: 'npx' } })
 
-    const foreignBefore =
-        'extensions:\n  - name: bismuth\n    transport:\n      command: /somewhere/else\n'
+    const foreignBefore = 'extensions:\n  bismuth:\n    cmd: /somewhere/else\n'
     const foreign = removeYamlExtension(foreignBefore, 'bismuth', gooseIsOurs)
     expect(foreign.removed).toBe(false)
     expect(foreign.text).toBe(foreignBefore)
+})
+
+test('removeYamlExtension takes our item out of a list and keeps the rest', () => {
+    const result = removeYamlExtension(`extensions:\n  - name: other\n${OUR_ITEM}`, 'bismuth', gooseIsOurs)
+    expect(extensionsOf(result.text)).toEqual([{ name: 'other' }])
+    const only = removeYamlExtension(`GOOSE_MODEL: x\nextensions:\n${OUR_ITEM}`, 'bismuth', gooseIsOurs)
+    expect(parseYaml(only.text!)).toEqual({ GOOSE_MODEL: 'x' })
 })
 
 // ------------------------------------------------------------------------------------------------
@@ -472,11 +499,11 @@ test('Crush: a foreign mcp.bismuth entry survives register() untouched', async (
     expect(readFileSync(configPath, 'utf8')).toBe(before)
 })
 
-test('Goose: registers by writing extensions[] directly (no non-interactive add exists), idempotently, preserving other keys', async () => {
+test('Goose: registers by writing the extensions map directly (no non-interactive add exists), idempotently, preserving other keys', async () => {
     const configPath = join(home, '.config', 'goose', 'config.yaml')
     defaultRegistrarIO.writeFile(
         configPath,
-        'provider: anthropic\nmodel: claude\nextensions:\n  - name: other\n    enabled: true\n',
+        'provider: anthropic\nmodel: claude\nextensions:\n  other:\n    enabled: true\n',
     )
     const io = makeIO()
     const registrar = createGooseRegistrar(io)
@@ -486,8 +513,15 @@ test('Goose: registers by writing extensions[] directly (no non-interactive add 
     expect(runCalls).toEqual([]) // goose is never spawned — file-only
     const afterFirst = readFileSync(configPath, 'utf8')
     expect(afterFirst).toContain('provider: anthropic')
-    expect(afterFirst).toContain('name: other')
-    expect(afterFirst).toContain(spec.mcpBin)
+    expect(parseYaml(afterFirst).extensions.other).toEqual({ enabled: true })
+    expect(parseYaml(afterFirst).extensions.bismuth).toMatchObject({
+        name: 'bismuth',
+        type: 'stdio',
+        enabled: true,
+        cmd: spec.mcpBin,
+        args: [],
+        envs: { BISMUTH_CLI: spec.cliBin },
+    })
 
     const r2 = await registrar.register(spec)
     expect(r2.ok).toBe(true)
@@ -496,13 +530,13 @@ test('Goose: registers by writing extensions[] directly (no non-interactive add 
     expect(await registrar.isRegistered()).toBe(true)
     await registrar.unregister()
     expect(await registrar.isRegistered()).toBe(false)
-    expect(readFileSync(configPath, 'utf8')).toContain('name: other') // sibling extension survives
+    expect(readFileSync(configPath, 'utf8')).toContain('other:') // sibling extension survives
 })
 
 test('Goose: a foreign bismuth extension entry survives register() untouched', async () => {
     const configPath = join(home, '.config', 'goose', 'config.yaml')
     const before =
-        'extensions:\n  - name: bismuth\n    transport:\n      command: /foreign\n'
+        'extensions:\n  bismuth:\n    cmd: /foreign\n'
     defaultRegistrarIO.writeFile(configPath, before)
     const registrar = createGooseRegistrar(makeIO())
     const result = await registrar.register(specFor(home))
@@ -553,12 +587,12 @@ test('Crush: /opt/other/bismuth-mcp stays foreign (a lookalike basename is not o
     expect(readFileSync(configPath, 'utf8')).toBe(before)
 })
 
-test('Goose: an old-home bismuth-mcp transport command is ours (register replaces it, unregister removes it, sibling survives)', async () => {
+test('Goose: an old-home bismuth-mcp command is ours (register replaces it, unregister removes it, sibling survives)', async () => {
     const configPath = join(home, '.config', 'goose', 'config.yaml')
     const seed = () =>
         defaultRegistrarIO.writeFile(
             configPath,
-            `extensions:\n  - name: other\n    enabled: true\n  - name: bismuth\n    transport:\n      type: stdio\n      command: ${OLD_HOME_MCP}\n`,
+            `extensions:\n  other:\n    enabled: true\n  bismuth:\n    type: stdio\n    cmd: ${OLD_HOME_MCP}\n`,
         )
     seed()
     const registrar = createGooseRegistrar(makeIO())
@@ -570,7 +604,7 @@ test('Goose: an old-home bismuth-mcp transport command is ours (register replace
     seed() // unregister is ledger-gated, and register just wrote the ledger
     await registrar.unregister()
     const text = readFileSync(configPath, 'utf8')
-    expect(text).toContain('name: other')
+    expect(text).toContain('other:')
     expect(text).not.toContain('bismuth')
 })
 

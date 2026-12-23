@@ -27,6 +27,8 @@ import {
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { mintOwnerToken } from '../../core/src/ownerToken'
+import { currentPlatform, versionInName } from './assets'
 
 export const WIN = process.platform === 'win32'
 export const MAC = process.platform === 'darwin'
@@ -151,15 +153,13 @@ function resourcesAround(root: string): string {
 }
 
 export function installerFor(dir: string): string {
-    const pat = MAC
-        ? process.arch === 'arm64'
-            ? /^Bismuth_[^_]+_macos_arm64\.dmg$/
-            : /^Bismuth_[^_]+_macos_intel\.dmg$/
-        : WIN
-          ? /^Bismuth_[^_]+_windows_x64_setup\.exe$/
-          : /^Bismuth_[^_]+_linux_x64\.AppImage$/
-    const hit = readdirSync(dir).find(f => pat.test(f))
-    if (!hit) throw new Error(`no installer for this machine in ${dir} (wanted ${pat})`)
+    const { installers } = currentPlatform()
+    // the first installer of a platform is the one that is tested (the AppImage on Linux)
+    const hit = readdirSync(dir).find(f => {
+        const v = versionInName(f)
+        return v !== null && f === installers(v)[0]
+    })
+    if (!hit) throw new Error(`no installer for this machine in ${dir} (wanted ${installers('<version>')[0]})`)
     return join(dir, hit)
 }
 
@@ -285,7 +285,7 @@ export async function smoke(argv: string[]): Promise<number> {
             return 1
         }
 
-        const token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
+        const token = mintOwnerToken()
         const port = await freePort()
         const base = `http://127.0.0.1:${port}`
         const ort = join(parts.resources, 'ort')

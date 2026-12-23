@@ -5,6 +5,7 @@
 
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { cpus } from 'node:os'
 import { join } from 'node:path'
 import { gitEnv } from '../backup'
 import { recordingActive } from './userWrites'
@@ -299,3 +300,6 @@ export async function pruneRuns(vault: string, keepDays: number): Promise<void> 
         }
     }
 }
+
+/** How many files a run's view or undo reads at once. */
+export const poolSize = (): number => Math.max(2, Math.min(6, cpus().length - 1))

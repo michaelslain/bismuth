@@ -21,12 +21,12 @@ Alice climbs with me on weekends. See [[spring-trip]].
 | Key | Values | Effect |
 |---|---|---|
 | `type` | `person`, `project`, `workflow`, `fact`, `preference`, `daily`, `auto`, `profile`, `hub`, `now`; other text is accepted | Groups notes; recall ranks `preference` and `workflow` slightly higher and `daily` and `auto` lower. `profile`, `hub` and `now` have their own roles, below. Defaults to `fact` |
-| `tags` | inline list `[a, b]` | Matched by `tag:` queries and ranked as a title field |
+| `tags` | a list, inline `[a, b]` or one `- item` per line | Matched by `tag:` queries and ranked as a title field |
 | `created`, `updated` | `YYYY-MM-DD`, local date | `updated` drives `after:` and `before:` filters. Missing values default to today |
 | `description` | one line | Says when the note matters. The session-start index shows only this line for each note, clipped to 160 characters. Without one, the index uses the note's first prose sentence, which skips headings, lines ending in `:` and short `Label:` prefixes such as `Status:` |
 | `visibility` | `chat-only` or `hidden` | Keeps the note away from agents; see below |
 
-Keep frontmatter simple: the parser is not YAML. It splits each line at the first colon, reads only the inline `[a, b]` list form for `tags`, and ignores a line with no colon.
+Keep frontmatter simple: the parser is not YAML. It splits each line at the first colon, drops one pair of quotes around a value, reads `tags` as an inline `[a, b]` list or as `- item` lines, and ignores a line with no colon or an indented line (except `visibility`). Rewriting a note keeps the keys it does not know.
 
 Notes sit at the top of the memory folder or one folder down (`trips/spring-trip.md`). A file two folders down is invisible to every tool. Note names have `/`, `\` and `..` replaced or stripped so a name cannot leave the folder. A `[[link]]` matches a note by its bare name in any folder, so `[[spring-trip]]` links to `trips/spring-trip`.
 

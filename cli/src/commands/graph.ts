@@ -1,5 +1,5 @@
 import type { CommandMap } from '../types'
-import { requireVault, memoryDir, out, fail, bool, flag } from '../args'
+import { requireVault, memoryDir, out, fail, bool, flag, positive } from '../args'
 import { buildGraph } from '../../../core/src/engine'
 import {
     agentChannel,
@@ -46,9 +46,7 @@ export const commands: CommandMap = {
             const settings = await readClusterNamesSettings(vault)
             if (bool(args, 'ai')) {
                 const model = flag(args, 'model')
-                const limitRaw = flag(args, 'limit')
-                const limit = limitRaw === undefined ? undefined : Number(limitRaw)
-                if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) fail('--limit must be a positive whole number')
+                const limit = positive(args, 'limit')
                 const r = await nameClustersWithAi({
                     vault,
                     graph,

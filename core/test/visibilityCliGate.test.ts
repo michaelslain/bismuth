@@ -1232,3 +1232,36 @@ describe('R1/R2: stale run records + percent-encoded paths', () => {
         expect(d.allowed).toBe(true)
     })
 })
+
+describe('the always-safe tier needs no walk', () => {
+    const AGENT = { BISMUTH_AGENT_CHANNEL: 'daemon' }
+
+    test.each([
+        [['docs', 'search', 'bases']],
+        [['doctor']],
+        [['settings', 'deny-list']],
+    ])('%j runs in a vault whose settings do not parse', async args => {
+        const root = tempDir('vis-gate-broken-')
+        writeFileSync(join(root, '.settings'), 'folderVisibility: [\n')
+        expect((await gateCliInvocation([...args, '--vault', root], AGENT)).allowed).toBe(true)
+        expect((await gateCliArgs([...args, '--vault', root], {})).allowed).toBe(true)
+        expect((await gateCliInvocation(['read', 'a.md', '--vault', root], AGENT)).allowed).toBe(false)
+    })
+})
+
+describe('summary show is filtered, the commands that ask ai are not', () => {
+    test('tiers', () => {
+        expect(commandTier(['summary', 'show', 'a.md'])).toBe('filtered')
+        for (const args of [['summary', 'build'], ['summary'], ['ask', 'q'], ['find', 'a.md', 'q']])
+            expect(commandTier(args)).toBe('refuse-when-restricted')
+    })
+})
+
+test('a hidden chat with a subagent folder counts as one chat in the refusal', () => {
+    const chat = [
+        { rel: '/c/s1.jsonl', abs: '/c/s1.jsonl', kind: 'chat' as const },
+        { rel: '/c/s1', abs: '/c/s1', kind: 'chat' as const },
+    ]
+    const d = decideWithOpts(['serve'], chat, { vaultRoot: '/vaults/v' })
+    expect(d.reason).toContain('1 chat file(s)')
+})

@@ -11,6 +11,8 @@ import {
     setTranscribeEngines,
     type AiPageDeps,
 } from '../src/transcribe'
+import { PDFDocument } from 'pdf-lib'
+import { withCompanion } from '../src/transcript'
 import { sampleEpub } from './epubFixture'
 import { tempDir } from './tempDirs'
 
@@ -145,4 +147,119 @@ test('a file that is not an image, pdf or epub is unsupported', async () => {
     const root = tempDir('bismuth-zip-')
     writeFileSync(join(root, 'a.zip'), 'x')
     await expect(transcribe(root, { file: 'a.zip' })).rejects.toMatchObject({ code: 'UNSUPPORTED_FILE' })
+})
+
+async function pdfVault(pages: number, stored: string): Promise<string> {
+    const root = tempDir('bismuth-missing-')
+    const doc = await PDFDocument.create()
+    for (let i = 0; i < pages; i++) doc.addPage([100, 100])
+    writeFileSync(join(root, 'a.pdf'), await doc.save())
+    writeFileSync(join(root, 'a.pdf.md'), stored)
+    return root
+}
+
+const block = (...texts: string[]) =>
+    `---\ntranscribed: ai\n---\n<!-- bismuth:transcript:start -->\n${texts.map((t, i) => `### Page ${i + 1}\n\n${t}\n`).join('\n')}<!-- bismuth:transcript:end -->\n`
+
+test('onlyMissing on a partly read pdf reads the pages with no text, without onPage too', async () => {
+    const root = await pdfVault(3, block('typed ==by hand=='))
+    const asked: (number[] | undefined)[] = []
+    setTranscribeEngines({
+        ai: async (_a, _k, pages) => {
+            asked.push(pages)
+            return pages!.map(page => ({ page, text: `read ${page}` }))
+        },
+    })
+    const r = await transcribe(root, { file: 'a.pdf', engine: 'ai', onlyMissing: true })
+    expect(asked).toEqual([[2, 3]])
+    expect(r.pages.map(p => p.page)).toEqual([2, 3])
+    const md = readFileSync(join(root, 'a.pdf.md'), 'utf8')
+    expect(md).toContain('typed ==by hand==')
+    expect(md).toContain('read 3')
+    expect((await transcribe(root, { file: 'a.pdf', engine: 'ai', onlyMissing: true })).skipped).toBe(true)
+    expect(asked).toHaveLength(1)
+    setTranscribeEngines(null)
+})
+
+test('a paged marker run with onlyMissing hands marker only the missing pages', async () => {
+    const root = await pdfVault(3, block('one'))
+    const asked: (number[] | undefined)[] = []
+    setTranscribeEngines({
+        marker: async (_a, _k, pages) => {
+            asked.push(pages)
+            return (pages ?? [1, 2, 3]).map(page => ({ page, text: `read ${page}` }))
+        },
+    })
+    await transcribe(root, { file: 'a.pdf', engine: 'marker', onlyMissing: true }, { onPage: () => {} })
+    expect(asked).toEqual([[2, 3]])
+    setTranscribeEngines(null)
+})
+
+test('an epub run of some chapters waits for an edit of the companion and keeps it', async () => {
+    const root = epubVault()
+    await transcribe(root, { file: 'book.epub' })
+    const path = join(root, 'book.epub.md')
+    writeFileSync(path, readFileSync(path, 'utf8').replace('Epsilon zeta eta.', 'stale chapter two'))
+    let run: Promise<unknown> | undefined
+    await withCompanion('book.epub.md', async () => {
+        const seen = readFileSync(path, 'utf8')
+        run = transcribe(root, { file: 'book.epub', pages: [2] })
+        await new Promise(r => setTimeout(r, 100))
+        writeFileSync(path, seen.replace('Alpha beta', 'typed by hand'))
+    })
+    await run
+    const md = readFileSync(path, 'utf8')
+    expect(md).toContain('typed by hand')
+    expect(md).toContain('Epsilon zeta eta.')
+})
+
+test('a companion whose frontmatter does not parse is refused before any page is read', async () => {
+    const root = await pdfVault(2, '')
+    const md = '---\ntitle: a: b\n---\nmine\n'
+    writeFileSync(join(root, 'a.pdf.md'), md)
+    const asked: unknown[] = []
+    setTranscribeEngines({
+        ai: async (_a, _k, pages) => {
+            asked.push(pages)
+            return [{ page: 1, text: 'read' }]
+        },
+    })
+    for (const run of [
+        () => transcribe(root, { file: 'a.pdf', engine: 'ai' }),
+        () => transcribe(root, { file: 'a.pdf', engine: 'ai' }, { onPage: () => {} }),
+        () => transcribeMathPages(root, { file: 'a.pdf' }, [1], {}, true),
+    ])
+        await expect(run()).rejects.toThrow(/^a\.pdf\.md: the frontmatter has an error on line 2/)
+    expect(asked).toEqual([])
+    expect(readFileSync(join(root, 'a.pdf.md'), 'utf8')).toBe(md)
+    setTranscribeEngines(null)
+})
+
+test('the ai engine never gets a page of a file hidden from ai; the on-device text stays', async () => {
+    const { registerAiTranscriber, setTranscribeEngines, transcribe } = await import('../src/transcribe')
+    const { makeVault } = await import('./helpers')
+    const vault = makeVault({ 'secret.png': 'png', '.settings': 'folderVisibility:\n  Box: hidden\n', 'Box/in.png': 'png', 'open.png': 'png' })
+    writeFileSync(join(vault, 'secret.png.md'), '---\nvisibility: hidden\n---\n')
+    const sent: string[] = []
+    registerAiTranscriber(() => import('../src/aiTranscribe'))
+    setTranscribeEngines({
+        onDevice: async () => [{ page: 1, text: 'faint', confidence: 0.01 }],
+        ai: async abs => {
+            sent.push(abs.slice(vault.length + 1))
+            return [{ page: 1, text: 'read by ai' }]
+        },
+    })
+    try {
+        for (const file of ['secret.png', 'Box/in.png']) {
+            await expect(transcribe(vault, { file, engine: 'ai' })).rejects.toMatchObject({ statusCode: 403 })
+            const auto = await transcribe(vault, { file, engine: 'auto', math: 'careful' })
+            expect(auto).toMatchObject({ engine: 'on-device' })
+        }
+        expect(sent).toEqual([])
+        await transcribe(vault, { file: 'open.png', engine: 'ai' })
+        expect(sent).toEqual(['open.png'])
+    } finally {
+        setTranscribeEngines(null)
+        registerAiTranscriber(undefined)
+    }
 })

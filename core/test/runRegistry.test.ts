@@ -1,7 +1,8 @@
 import { tempDir } from './helpers'
-import { test, expect, beforeEach, afterEach } from 'bun:test'
+import { test, expect, beforeEach, afterEach, spyOn } from 'bun:test'
 import {
     rmSync,
+    existsSync,
     writeFileSync,
     mkdirSync,
     readdirSync,
@@ -21,6 +22,7 @@ import {
     runRecordPath,
     tokenForPort,
 } from '../src/runRegistry'
+import { pidAlive } from '../src/daemonState'
 
 // A pid that's essentially guaranteed to be free (mirrors core/test/daemon.test.ts's convention).
 const DEAD_PID = 2147483646
@@ -427,4 +429,23 @@ test('a record whose owner and others are all dead is removed', () => {
     )
     expect(readRunRecords().some(r => r.vault === vault)).toBe(false)
     expect(readdirSync(dir).length).toBe(0)
+})
+
+test('a pid this user may not signal is alive, so its record is kept', () => {
+    const file = join(dir, 'other-user.json')
+    writeFileSync(file, JSON.stringify({ port: 4325, vault: '/v/other', pid: 424242 }))
+    const kill = spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+    })
+    try {
+        expect(pidAlive(424242)).toBe(true)
+        expect(readRunRecords().map(r => r.port)).toEqual([4325])
+        expect(existsSync(file)).toBe(true)
+    } finally {
+        kill.mockRestore()
+    }
+})
+
+test('a pid that is no positive integer is dead, without a signal', () => {
+    for (const pid of [0, -1, 1.5, NaN]) expect(pidAlive(pid)).toBe(false)
 })

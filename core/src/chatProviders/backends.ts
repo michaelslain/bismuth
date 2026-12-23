@@ -38,6 +38,9 @@ export interface ChatTurnContext {
     images?: ChatImage[]
     /** The client's id for this message (sendMessage only), echoed in a `delivered` frame. */
     messageId?: string
+    /** The mode to create the chat's session in; a running session ignores it, and so does a backend
+     *  without modes. */
+    permissionMode?: string
     /** The backend's own durable session id (resumeSession only). */
     sessionId?: string
 }
@@ -67,6 +70,8 @@ export interface ChatBackend {
     /** Switch the model for future turns. */
     setModel(chatId: string, model: string): void
     closeChat(chatId: string): void
+    /** Drop a session still being created, which `hasSession` does not show yet (claude). */
+    cancelOpening?(chatId: string): void
     scheduleClose(chatId: string, ms: number): void
     /** `replayed`: a `history` frame just carried the transcript, so buffered copies are dropped. */
     rebindSink(chatId: string, sink: ChatSink, replayed?: boolean): boolean
@@ -124,6 +129,7 @@ type BackendModule = {
         cwd: string,
         sink: ChatSink,
         memoryDir?: string,
+        permissionMode?: string,
     ): unknown
     sendMessage(
         chatId: string,
@@ -133,6 +139,7 @@ type BackendModule = {
         images?: ChatImage[],
         memoryDir?: string,
         messageId?: string,
+        permissionMode?: string,
     ): unknown
     resumeSession(
         chatId: string,
@@ -140,6 +147,7 @@ type BackendModule = {
         cwd: string,
         sink: ChatSink,
         memoryDir?: string,
+        permissionMode?: string,
     ): unknown
     sessionHistoryFrames: ChatBackend['sessionHistoryFrames']
     abortTurn: ChatBackend['abortTurn']
@@ -158,6 +166,7 @@ type BackendExtras = Pick<
     | 'setPermissionMode'
     | 'setEffort'
     | 'setAgent'
+    | 'cancelOpening'
     | 'liveSessionId'
     | 'transcriptLog'
     | 'whenReady'
@@ -175,7 +184,13 @@ const moduleBackend = (
     id,
     hasSession: mod.hasSession,
     openSession: c =>
-        void mod.openSession(c.chatId, c.cwd, c.sink, c.memoryDir),
+        void mod.openSession(
+            c.chatId,
+            c.cwd,
+            c.sink,
+            c.memoryDir,
+            c.permissionMode,
+        ),
     sendMessage: c =>
         void mod.sendMessage(
             c.chatId,
@@ -185,6 +200,7 @@ const moduleBackend = (
             c.images,
             c.memoryDir,
             c.messageId,
+            c.permissionMode,
         ),
     resumeSession: c =>
         void mod.resumeSession(
@@ -193,6 +209,7 @@ const moduleBackend = (
             c.cwd,
             c.sink,
             c.memoryDir,
+            c.permissionMode,
         ),
     sessionHistoryFrames: mod.sessionHistoryFrames,
     abortTurn: mod.abortTurn,
@@ -207,6 +224,7 @@ const moduleBackend = (
 
 /** Claude Code — core/src/chat.ts (one long-lived Agent-SDK `query()` per chat). */
 const claudeBackend = moduleBackend('claude', claude, {
+    cancelOpening: claude.cancelOpening,
     liveSessionId: claude.liveSessionId,
     transcriptLog: claude.transcriptLog,
     seedTranscript: claude.seedTranscript,

@@ -19,6 +19,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { SwitcherBar } from './SwitcherBar'
 import { setTransport, type Transport } from '../api'
+import { settings, setSettings } from '../settings'
 import { fakeTransport } from '../ui/_fakeTransport'
 import { assertListboxStructure } from '../ui/_listboxAssertions'
 import type { TreeEntry } from '../../../core/src/graph'
@@ -489,5 +490,29 @@ export const ClickFileRowOpensIt: Story = {
             ),
         )
         expect(pickOnClose).toHaveBeenCalledTimes(1)
+    },
+}
+
+/** A rebound `ui-confirm` replaces Enter: Enter does nothing, the bound chord asks the AI. */
+export const ReboundConfirmKey: Story = {
+    render: () => {
+        setTransport(withSearch({ search: [], searchPrompt: 'pending' }))
+        return <SwitcherBar onClose={noop} openFile={noop} />
+    },
+    play: async ({ canvasElement }) => {
+        const original = settings.keybindings['ui-confirm']
+        setSettings('keybindings', 'ui-confirm', 'Alt+Enter')
+        try {
+            const canvas = within(canvasElement)
+            const asking = () => canvas.queryByText('Searching your vault with Bismuth AI…')
+            await typeQuery(canvasElement, 'zzzz qqqq')
+            await canvas.findByTestId('switcher-ask-ai-cta')
+            await userEvent.keyboard('{Enter}')
+            await expect(asking()).toBeNull()
+            await userEvent.keyboard('{Alt>}{Enter}{/Alt}')
+            await waitFor(() => expect(asking()).not.toBeNull())
+        } finally {
+            setSettings('keybindings', 'ui-confirm', original)
+        }
     },
 }

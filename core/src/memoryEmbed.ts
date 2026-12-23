@@ -16,7 +16,9 @@ import { basename, join } from 'node:path'
 import { noteHash } from '@bismuth/memory'
 import type { MemoryNote } from '@bismuth/memory'
 import { bismuthHome } from './bismuthHome'
+import { withDeadline } from './deadline'
 import { EMBED_MODEL, EMBED_SPEC } from './embedModel'
+import { DEFAULT_IDLE_MS, insideCompiledBinary, lazyWorker, recallIdleMs, workerCommandFor } from './lazyWorker'
 import { WORKER_ARG } from './embedWorker'
 import type { Embedder, RecallDeps } from './memoryRecall'
 
@@ -28,11 +30,11 @@ import type { Embedder, RecallDeps } from './memoryRecall'
  *  `memoryEmbed.test.ts` pins both. */
 
 export { EMBED_MODEL }
+export { backoffFor } from './lazyWorker'
 /** The embedder's query instruction (`EMBED_SPEC`): queries only, never documents. */
 export const QUERY_PREFIX = EMBED_SPEC.query
-export const DEFAULT_IDLE_MS = 10 * 60 * 1000
 export const QUERY_TIMEOUT_MS = 250
-export const REEMBED_DEBOUNCE_MS = 2000
+const REEMBED_DEBOUNCE_MS = 2000
 /** Cosines kept per query: rankNotes only reads the top 10, so a bigger map is dead weight. */
 export const SCORES_KEPT = 10
 /** One embedded window of a note: the model reads ~512 tokens, so a long note is split rather than
@@ -69,13 +71,6 @@ export type LiveEmbedder = Embedder & { loaded(): boolean }
 
 const READY_TIMEOUT_MS = 180_000 // first run downloads the model
 const RUN_TIMEOUT_MS = 30_000
-export const FAILURE_BACKOFF_MS = 30_000
-export const FAILURE_BACKOFF_CAP_MS = 60 * 60 * 1000
-/** 30 s, 60 s, 120 s ... capped at 1 h, for the nth consecutive failure (n >= 1). */
-export const backoffFor = (consecutive: number) =>
-    Math.min(FAILURE_BACKOFF_MS * 2 ** Math.max(0, consecutive - 1), FAILURE_BACKOFF_CAP_MS)
-
-const insideCompiledBinary = () => /\$bunfs|~BUN/.test(import.meta.dir)
 /** The compiled `bismuth` CLI also imports server.ts (`bismuth serve`), and re-executing it with the
  *  worker argument prints `unknown command` and exits. Only the core sidecar understands the worker
  *  argument: its launcher (app/src-tauri/src/lib.rs) sets BISMUTH_CORE_SIDECAR=1, and the flag only
@@ -88,10 +83,7 @@ export function workerAvailable(
     if (!compiled) return true
     return env.BISMUTH_CORE_SIDECAR === '1' && /^bismuth-core/.test(basename(execPath))
 }
-const defaultWorkerCommand = () =>
-    insideCompiledBinary()
-        ? [process.execPath, WORKER_ARG]
-        : [process.execPath, 'run', join(import.meta.dir, 'embedWorker.ts'), WORKER_ARG]
+const defaultWorkerCommand = () => workerCommandFor('embedWorker.ts', WORKER_ARG)
 
 const liveChildren = new Set<{ kill(): void }>()
 let exitHook = false
@@ -239,95 +231,27 @@ export default function createEmbedder(opts: EmbedderOptions): LiveEmbedder {
         opts.load ??
         ((dir: string) =>
             loadWorkerExtractor(dir, { command: opts.workerCommand, runTimeoutMs: opts.runTimeoutMs }))
-    let extractor: Extractor | null = null
-    let loading: Promise<Extractor> | null = null
-    let idle: ReturnType<typeof setTimeout> | null = null
-    const now = opts.now ?? Date.now
-    let failedAt = 0
-    let failures = 0 // consecutive, drives the exponential backoff
-    let crashes = 0
-    // One embed at a time: ort threads are the machine cost, and nothing here is latency-critical
-    // enough to deserve a second concurrent run.
-    let chain: Promise<unknown> = Promise.resolve()
-
-    const arm = () => {
-        if (idle) clearTimeout(idle)
-        idle = setTimeout(() => dispose(), idleMs)
-        // A pending idle timer must never keep core alive.
-        ;(idle as { unref?: () => void }).unref?.()
-    }
-
-    const ensure = async (): Promise<Extractor> => {
-        if (extractor) return extractor
-        // After a failed load (offline, first run) do not hammer the network on every prompt.
-        if (failedAt && now() - failedAt < backoffFor(failures))
-            throw new Error('embedder load failed recently')
-        loading ??= load(opts.cacheDir).then(
-            e => {
-                extractor = e
-                failedAt = 0
-                loading = null
-                return e
-            },
-            err => {
-                loading = null
-                failedAt = now()
-                failures++
-                throw err
-            },
-        )
-        return loading
-    }
-
-    function dispose() {
-        if (idle) clearTimeout(idle)
-        idle = null
-        const e = extractor
-        extractor = null
-        if (e) void Promise.resolve(e.dispose()).catch(() => {})
-    }
+    const worker = lazyWorker({
+        name: 'embedder',
+        load: () => load(opts.cacheDir),
+        idleMs,
+        ...(opts.now ? { now: opts.now } : {}),
+    })
 
     return {
-        loaded: () => extractor !== null,
-        dispose,
-        embed(texts) {
-            const run = async () => {
-                const e = await ensure()
-                // The idle clock only runs between embeds: a long batch must not be unloaded under itself.
-                if (idle) clearTimeout(idle)
-                idle = null
-                try {
-                    const out: Float32Array[] = []
-                    for (let i = 0; i < texts.length; i += BATCH) {
-                        const { data, dims } = await e.run(texts.slice(i, i + BATCH))
-                        const dim = dims[dims.length - 1]!
-                        for (let r = 0; r < dims[0]!; r++)
-                            out.push(data.slice(r * dim, (r + 1) * dim))
-                    }
-                    crashes = 0
-                    failures = 0
-                    failedAt = 0
-                    return out
-                } catch (err) {
-                    // A dead child cannot be reused: forget it so the next request respawns. A second
-                    // death in a row is not retried at once, so a child that crashes on load costs one
-                    // spawn per backoff window, not one per prompt.
-                    if (e.alive?.() === false) {
-                        if (extractor === e) extractor = null
-                        if (++crashes >= 2) {
-                            failedAt = now()
-                            failures++
-                        }
-                    }
-                    throw err
-                } finally {
-                    arm()
+        loaded: worker.loaded,
+        dispose: worker.dispose,
+        embed: texts =>
+            worker.use(async e => {
+                const out: Float32Array[] = []
+                for (let i = 0; i < texts.length; i += BATCH) {
+                    const { data, dims } = await e.run(texts.slice(i, i + BATCH))
+                    const dim = dims[dims.length - 1]!
+                    for (let r = 0; r < dims[0]!; r++)
+                        out.push(data.slice(r * dim, (r + 1) * dim))
                 }
-            }
-            const p = chain.then(run, run)
-            chain = p.catch(() => {})
-            return p
-        },
+                return out
+            }),
     }
 }
 
@@ -360,6 +284,11 @@ function chunkWindows(note: MemoryNote): { header: string; text: string; start: 
  *  window knows what it belongs to. Capped at `MAX_CHUNKS_PER_NOTE`. Pure. */
 export function noteChunks(note: MemoryNote): string[] {
     return chunkWindows(note).map(w => w.header + w.text)
+}
+
+/** `noteChunks` without the header each leads with; '' for a note with no content. Pure. */
+export function chunkBodies(note: MemoryNote): string[] {
+    return chunkWindows(note).map(w => w.text)
 }
 
 /** `BISMUTH_CHUNK_CONTEXT` (a bench switch): `headings` makes each embedded window also name the
@@ -968,11 +897,10 @@ export type SemanticChannel = {
  *  throws yields `undefined`, which recall reads as "BM25 for this request"; the work itself keeps
  *  going in the background, so the next query finds the model warm. */
 export function createSemanticChannel(opts: SemanticChannelOptions = {}): SemanticChannel {
-    const idleEnv = Number(process.env.BISMUTH_RECALL_IDLE_MS)
     const make = opts.makeEmbedder ?? createEmbedder
     const embedder = make({
         cacheDir: opts.modelsDir ?? bismuthHome('models'),
-        idleMs: opts.idleMs ?? (Number.isFinite(idleEnv) && idleEnv > 0 ? idleEnv : DEFAULT_IDLE_MS),
+        idleMs: opts.idleMs ?? recallIdleMs(),
     })
     const vectorsDir = opts.vectorsDir ?? bismuthHome('cache', 'recall')
     const timeoutMs = opts.timeoutMs ?? QUERY_TIMEOUT_MS
@@ -1000,16 +928,7 @@ export function createSemanticChannel(opts: SemanticChannelOptions = {}): Semant
             const work = emb
                 .embed([QUERY_PREFIX + query])
                 .then(([qv]) => store!.scores(qv!, notes))
-            work.catch(() => {})
-            let timer: ReturnType<typeof setTimeout> | undefined
-            const late = new Promise<undefined>(res => {
-                timer = setTimeout(() => res(undefined), timeoutMs)
-            })
-            try {
-                return await Promise.race([work, late])
-            } finally {
-                clearTimeout(timer)
-            }
+            return withDeadline(work, timeoutMs)
         },
     }
 }

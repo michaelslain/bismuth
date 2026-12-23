@@ -12,9 +12,10 @@
 // the merge: the pick must win, be kept in the pdf's own sidecar and leave `.settings` alone.
 // Without `--provider`, an algorithm run never starts a backend: `pdfMerge.provider` names one that is
 // not installed.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { mintToken, pageHelpers, startCore, startVite, stopAll, waitFor } from './appHarness'
 import { arg, has } from './args'
 import { launchChrome } from './chromeSession'
 import { pageCountOf, pdfOfBars } from '../core/test/pdfFixtures'
@@ -26,7 +27,7 @@ const CORE = Number(arg('core', '6302'))
 const VITE = Number(arg('vite', '6303'))
 const OUT = arg('out', join(ROOT, '.claude', 'run', 'pdf-merge-e2e'))
 const VAULT = join(ROOT, '.claude', 'e2e-merge-vault')
-const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
+const TOKEN = mintToken()
 const OLD = arg('old', '')
 const NEW = arg('new', '')
 const COMPANION = arg('companion', '')
@@ -45,7 +46,6 @@ const step = (name: string, pass: boolean, note = '') => {
     results.push({ step: name, pass, note })
     console.log(`${pass ? 'PASS' : 'FAIL'} ${name} ${note}`)
 }
-const procs: ChildProcess[] = []
 let closeChrome = () => {}
 const barsPdf = pdfOfBars
 const pageCount = pageCountOf
@@ -55,9 +55,8 @@ async function main() {
     const dog = setTimeout(() => {
         console.log(`FAIL watchdog: no finish in ${WATCHDOG_S} s`)
         closeChrome()
-        procs.forEach(p => p.kill('SIGTERM'))
         rmSync(VAULT, { recursive: true, force: true })
-        process.exit(1)
+        void stopAll().then(() => process.exit(1))
     }, WATCHDOG_S * 1000)
     dog.unref()
     rmSync(VAULT, { recursive: true, force: true })
@@ -80,14 +79,8 @@ async function main() {
     const planned = JSON.parse(plan.stdout || 'null') as { kept: number; updated: number; added: number; pages: number; steps: { kind: string; page?: number; from?: number }[] } | null
 
     const env = { ...process.env, BROWSER: 'none', BISMUTH_OWNER_TOKEN: TOKEN, BISMUTH_VAULT: VAULT, BISMUTH_MEMORY: join(VAULT, '.daemon/memory') }
-    procs.push(spawn('bun', [join(ROOT, 'core/src/server.ts'), '--port', String(CORE), '--vault', VAULT, '--memory', join(VAULT, '.daemon/memory')], { env, stdio: ['ignore', 'ignore', 'inherit'] }))
-    procs.push(
-        spawn('bun', ['x', 'vite', '--port', String(VITE), '--strictPort'], {
-            cwd: join(ROOT, 'app'),
-            env: { ...env, VITE_OWNER_TOKEN: TOKEN, VITE_API_BASE: `http://localhost:${CORE}` },
-            stdio: ['ignore', 'ignore', 'inherit'],
-        }),
-    )
+    startCore({ port: CORE, vault: VAULT, memory: join(VAULT, '.daemon/memory'), env })
+    startVite(VITE, { ...env, VITE_OWNER_TOKEN: TOKEN, VITE_API_BASE: `http://localhost:${CORE}` })
     for (let i = 0; i < 90; i++) {
         try {
             if ((await fetch(`http://localhost:${CORE}/tree`, { headers: { 'X-Bismuth-Token': TOKEN } })).ok && (await fetch(`http://localhost:${VITE}/`)).ok) break
@@ -98,25 +91,7 @@ async function main() {
     const chrome = await launchChrome({ label: 'pdfMergeE2E', width: 1400, height: 900 })
     closeChrome = () => chrome.close()
     const cdp = chrome.page
-    const ev = async (expr: string) => {
-        const r = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })
-        if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 400))
-        return r.result.value
-    }
-    const shot = async (name: string) => {
-        const r = await cdp('Page.captureScreenshot', { format: 'png' })
-        writeFileSync(join(OUT, `${name}.png`), Buffer.from(r.data, 'base64'))
-    }
-    const waitFor = async (fn: () => Promise<any>, ms = 30_000) => {
-        const end = Date.now() + ms
-        let v
-        while (Date.now() < end) {
-            v = await fn().catch(() => null)
-            if (v) return v
-            await Bun.sleep(300)
-        }
-        return v
-    }
+    const { ev, shot } = pageHelpers(cdp, OUT)
     const pressButton = (name: string) =>
         ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(name)} || b.textContent.trim() === ${JSON.stringify(name)}); if (!b) return false; b.click(); return true })()`)
     const clickButton = async (name: string) => {
@@ -147,8 +122,8 @@ async function main() {
         const before = await waitFor(row)
         step(`2a display panel starts on the setting, ${OTHER}`, !!before?.includes(OTHER), JSON.stringify(before))
         await ev(`[...document.querySelectorAll('[data-bar-settings-panel] button')].find(b => b.textContent.trim() === ${JSON.stringify(METHOD)}).click()`)
-        step(`2b picking ${METHOD} shows it`, !!(await waitFor(async () => ((await row())?.includes(METHOD) ? true : null), 5_000)))
-        const kept = await waitFor(async () => (existsSync(`${pdf}.draw`) && readFileSync(`${pdf}.draw`, 'utf8').includes(`"mergeMethod":"${METHOD}"`) ? true : null), 10_000)
+        step(`2b picking ${METHOD} shows it`, !!(await waitFor(async () => ((await row())?.includes(METHOD) ? true : null), 5_000, 300)))
+        const kept = await waitFor(async () => (existsSync(`${pdf}.draw`) && readFileSync(`${pdf}.draw`, 'utf8').includes(`"mergeMethod":"${METHOD}"`) ? true : null), 10_000, 300)
         step("2c it is kept in the pdf's own sidecar, the setting untouched", !!kept && readFileSync(join(VAULT, '.settings'), 'utf8').includes(`method: ${OTHER}`))
         if (await row()) await pressButton('display')
     }
@@ -162,10 +137,10 @@ async function main() {
     const input = await cdp('DOM.querySelector', { nodeId: doc.root.nodeId, selector: 'input[type=file][accept="application/pdf,.pdf"]' })
     await cdp('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [newer] })
     const want = EXPECT || (planned ? `merging ${basename(newer)}${planned.kept + planned.updated ? '' : ' // no page matched, added at the end'} // ${planned.updated} updated // ${planned.added} new` : '')
-    const summary = await waitFor(async () => ((await bodyText()).includes(want) ? want : null), 60_000)
+    const summary = await waitFor(async () => ((await bodyText()).includes(want) ? want : null), 60_000, 300)
     step('5 head shows the merge summary', !!summary && !!want, want)
     const total = planned?.pages ?? 0
-    const allDrawn = await waitFor(() => ev(`document.querySelectorAll('[data-book-edit-tile] canvas').length === ${total}`), 30_000)
+    const allDrawn = await waitFor(() => ev(`document.querySelectorAll('[data-book-edit-tile] canvas').length === ${total}`), 30_000, 300)
     step('6 every merged tile is drawn, the newer ones from the picked file', !!allDrawn, `${total} tiles`)
     const captions = (await ev(`[...document.querySelectorAll('[data-book-edit-tile]')].map(t => t.innerText.trim().split('\\n').pop())`)) as string[]
     const tagged = planned?.steps.map((s, i) => (s.kind === 'update' ? `${i + 1} // updated` : s.kind === 'add' ? `${i + 1} // new` : `${i + 1}`))
@@ -173,9 +148,9 @@ async function main() {
     await shot('2-merged')
 
     await clickButton('save')
-    const closed = await waitFor(() => ev(`!document.querySelector('[data-book-page-editor]')`), 60_000)
+    const closed = await waitFor(() => ev(`!document.querySelector('[data-book-page-editor]')`), 60_000, 300)
     step('8 save closes the sorter', !!closed)
-    const after = await waitFor(async () => ((await pageCount(pdf)) === total ? total : null), 30_000)
+    const after = await waitFor(async () => ((await pageCount(pdf)) === total ? total : null), 30_000, 300)
     step('9 pdf on disk has the merged page count', after === total, `${before.pages} -> ${await pageCount(pdf)}`)
     const kept = planned?.steps.flatMap((s, i) => ((s.kind === 'keep' || s.kind === 'only') && before.text.includes((s.page ?? -1) + 1) ? [i + 1] : [])) ?? []
     const text = existsSync(`${pdf}.md`) ? transcriptPages(readFileSync(`${pdf}.md`, 'utf8')) : []
@@ -196,6 +171,6 @@ async function main() {
 try {
     await main()
 } finally {
-    procs.forEach(p => p.kill('SIGTERM'))
+    await stopAll()
     rmSync(VAULT, { recursive: true, force: true })
 }

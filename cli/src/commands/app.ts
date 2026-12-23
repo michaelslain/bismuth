@@ -19,7 +19,14 @@ import {
     optionalVault,
     BOOLEAN_FLAGS,
 } from '../args'
-import { call, resolveCore } from '../http'
+import { call, resolveCore, usesAgentKey } from '../http'
+import { agentVaults } from '../../../core/src/visibilityCliGate'
+import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { hidesAnything } from '../../../core/src/visibility'
+import { readDeniedIn } from '../../../core/src/readDenied'
+import { fileOfContent, redactReply, redactWindows, type HiddenContent } from '../../../core/src/uiControlRedact'
+import { readRunRecords } from '../../../core/src/runRegistry'
+import type { UiReply, UiWindowInfo } from '../../../core/src/uiControl'
 import { uiControlAllowedIds } from '../../../core/src/commands'
 import { listMods } from '../../../core/src/mods/modStore'
 import { modCommandId } from '../../../core/src/mods/types'
@@ -27,6 +34,26 @@ import { modCommandId } from '../../../core/src/mods/types'
 /** Wording shown when no running app is reachable at `base`. */
 const unreachable = (base: string) =>
     `could not reach a running Bismuth app at ${base} — open the app, or pass --api <url>`
+
+/** What this caller may not see of the app's panes, or undefined when it sees them all: the owner, and a
+ *  chat's sandboxed shell, which the app filters by its key. The app answers the owner token in full, so
+ *  an agent that holds it is filtered here. Fails when the rules, or the vault the app shows, are unknown. */
+async function hiddenFromCaller(args: string[], base: string): Promise<HiddenContent | undefined> {
+    const channel = agentChannel()
+    if (!channel || (channel === 'chat' && usesAgentKey(base))) return undefined
+    const port = Number(URL.parse(base)?.port)
+    const served = readRunRecords().find(r => r.port === port || r.others?.some(o => o.port === port))?.vault
+    if (!served) fail(`cannot tell which vault the app at ${base} shows, so an ai session is not told its panes`)
+    const lists = await Promise.all(
+        Array.from(new Set([served, ...agentVaults(args)]), async vault => ({ vault, entries: await agentDenyEntries(vault) })),
+    )
+    const hiding = lists.filter(l => hidesAnything(l.entries))
+    if (!hiding.length) return undefined
+    return content => {
+        const file = fileOfContent(content)
+        return file !== undefined && hiding.some(l => readDeniedIn(l.vault, l.entries, file))
+    }
+}
 
 /** Send one /ui/command and return its reply.result, or fail with reply.error. `--window` targets a
  *  specific window (else the single open one). */
@@ -36,17 +63,16 @@ async function command(
     cmdArgs: Record<string, unknown>,
 ): Promise<unknown> {
     const windowId = flag(args, 'window')
-    const reply = (await call(
-        resolveCore(args),
+    const base = resolveCore(args)
+    const hidden = await hiddenFromCaller(args, base)
+    const answer = (await call(
+        base,
         'POST',
         '/ui/command',
         { windowId, action, args: cmdArgs },
         unreachable,
-    )) as {
-        ok?: boolean
-        result?: unknown
-        error?: string
-    }
+    )) as UiReply
+    const reply = hidden && answer ? redactReply(action, answer, hidden) : answer
     if (!reply || reply.ok !== true)
         fail(reply?.error ?? 'app control command failed')
     return reply.result
@@ -60,17 +86,13 @@ export const commands: CommandMap = {
         summary:
             'List open Bismuth windows (id, label, active tab, tab count) from a running app',
         usage: '[--api <url>] [--pretty]',
-        run: async args =>
-            out(
-                await call(
-                    resolveCore(args),
-                    'GET',
-                    '/ui/windows',
-                    undefined,
-                    unreachable,
-                ),
-                args,
-            ),
+        run: async args => {
+            const base = resolveCore(args)
+            const hidden = await hiddenFromCaller(args, base)
+            const windows = await call(base, 'GET', '/ui/windows', undefined, unreachable)
+            // a window's label names its active tab, which may be hidden
+            out(hidden ? redactWindows(windows as UiWindowInfo[]) : windows, args)
+        },
     },
     'app tabs': {
         summary: 'List the open tabs + panes in a window',

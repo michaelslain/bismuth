@@ -108,3 +108,11 @@ test('layoutGiven is set only when the block writes a valid view', () => {
     expect(parseQueryBlock('of: [[x]]\nas: list').layoutGiven).toBe(true)
     expect(parseQueryBlock('of: [[x]]\nview: bogus').layoutGiven).toBeUndefined()
 })
+
+test('a quoted sort key holds a property name with spaces or commas', () => {
+    expect(parseQueryBlock('tasks:\nsort: "date read" desc, "a, b", due').sort).toEqual([
+        { property: 'date read', direction: 'DESC' },
+        { property: 'a, b', direction: 'ASC' },
+        { property: 'due', direction: 'ASC' },
+    ])
+})

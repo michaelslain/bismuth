@@ -20,7 +20,7 @@ An empty `.sheet` file is a valid, blank workbook. A small one looks like this:
 
 ## Create and open a sheet
 
-Right-click a folder in the file tree and choose **New Spreadsheet** to make `Untitled.sheet` there, ready to rename. The **New spreadsheet** command (command palette, the `+` menu or a toolbar button) makes `Spreadsheet.sheet` at the vault root and opens it. If that name is taken the command adds a six-character suffix, as in `Spreadsheet-1a2b3c.sheet`. Click any `.sheet` file in the tree to open it. Its tab shows the file name without the extension, with a table icon.
+Right-click a folder in the file tree and choose **New Spreadsheet** to make `Untitled.sheet` there, ready to rename. The **New spreadsheet** command (command palette, the `+` menu or a toolbar button) makes `Untitled.sheet` at the vault root and opens it. If that name is taken it adds a number, as in `Untitled 1.sheet`. Click any `.sheet` file in the tree to open it. Its tab shows the file name without the extension, with a table icon.
 
 ## Edit a sheet
 
@@ -85,10 +85,10 @@ After `createWorkbook`, every sheet gets the default cell style `{ ff: "Monaspac
 
 The Univer theme is a section of `app/src/global.css`, scoped to `.bismuth-sheet`; it is global because Univer builds its own DOM. Univer's chrome reads `var(--univer-*)` properties with `!important`, so the theme overrides those variables and maps them onto Bismuth's tokens instead of fighting specificity: `--univer-primary-*` to `--accent` and mixes of it, `--univer-red-*` to `--danger`, and in dark mode (`.bismuth-sheet .univer-dark`) the gray ramp to `--rail`, `--surface-1`, `--surface-2`, `--border` and `--border-soft`. All chrome is forced to Monaspace Xenon. Cell text is drawn on Univer's canvas, so the font reaches it only through the default cell style above.
 
-The toolbar icons are re-skinned with Lucide glyphs through a second, generated section of `global.css`: each rule masks a stable `univerjs-icon-*-icon` class with an SVG data URI and sets `background-color: currentColor`. `scripts/gen-univer-icons.ts` generates it; do not edit it by hand.
+The toolbar icons are re-skinned with Lucide glyphs through a second, generated section of `global.css`: each rule masks a stable `univerjs-icon-*-icon` class with an SVG data URI and sets `background-color: currentColor`. The section has no generator: edit an icon's rule in place.
 
 ### HTML export
 
 `snapshotToHtmlTable()` in `export/sheetHtml.ts` picks the first id in `sheetOrder` that exists in `sheets` (falling back to key order), finds the largest populated row and column, and writes a `<table>` whose empty cells are empty `<td>`. Each value goes through `renderCellHtml` (inline markdown and math, sanitised).
 
-Source: `app/src/SheetView.tsx`, `app/src/sheet/snapshot.ts`, `app/src/sheet/sync.ts`, `app/src/sheet/univerSheet.ts`, `app/src/global.css`, `app/src/export/sheetHtml.ts`, `app/src/export/formats.ts`, `app/src/PaneContent.tsx`, `app/src/FileTree.tsx`, `app/src/App.tsx`, `scripts/gen-univer-icons.ts`
+Source: `app/src/SheetView.tsx`, `app/src/sheet/snapshot.ts`, `app/src/sheet/sync.ts`, `app/src/sheet/univerSheet.ts`, `app/src/global.css`, `app/src/export/sheetHtml.ts`, `app/src/export/formats.ts`, `app/src/PaneContent.tsx`, `app/src/FileTree.tsx`, `app/src/App.tsx`

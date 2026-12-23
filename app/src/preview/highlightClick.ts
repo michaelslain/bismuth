@@ -6,7 +6,7 @@
 // word, and a drag selects text, never deleting.
 
 /** How long a click waits for a second press before it deletes. */
-export const DOUBLE_CLICK_MS = 300
+const DOUBLE_CLICK_MS = 300
 
 /** Pointer travel under which a press and release are a click, not a drag. */
 export const CLICK_SLOP = 4

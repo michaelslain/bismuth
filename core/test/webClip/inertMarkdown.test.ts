@@ -8,7 +8,7 @@ import { extractTags } from '../../src/tags'
 import { parseComments } from '../../src/noteComments'
 import { extractTasks, parseTaskLine } from '../../src/taskParse'
 import { MEMORY_REF_RE } from '../../src/memoryRef'
-import { FENCE_OPEN_RE } from '../../../app/src/editor/blockRegions'
+import { opensFence } from '../../../app/src/editor/fences'
 import { isDiagramLang } from '../../../app/src/editor/diagramInks'
 
 /** Both steps a clipped body goes through. */
@@ -20,14 +20,11 @@ const PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*/
  *  the draw reader, after peeling a quote or list marker (a rendered reader peels those too). */
 function liveFence(line: string): boolean {
     const rest = line.replace(PREFIX, '')
-    const info = /^(?:`{3,}|~{3,})(.*)$/.exec(rest)?.[1].trim() ?? ''
-    const backtick = FENCE_OPEN_RE.exec(rest)?.[1].trim() ?? info
-    for (const lang of [info, backtick]) {
-        if (lang === 'query' || lang === 'graph' || lang === BUTTON_FENCE_LANG) return true
-        if (lang !== 'mermaid' && isDiagramLang(lang)) return true
-        if (drawFenceKind(lang) !== null) return true
-    }
-    return false
+    if (!opensFence(rest)) return false
+    const lang = rest.replace(/^(`+|~+)/, '').trim()
+    if (lang === 'query' || lang === 'graph' || lang === BUTTON_FENCE_LANG) return true
+    if (lang !== 'mermaid' && isDiagramLang(lang)) return true
+    return drawFenceKind(lang) !== null
 }
 
 const hasLiveFence = (md: string) => md.split('\n').some(liveFence)

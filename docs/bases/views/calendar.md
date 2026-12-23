@@ -88,7 +88,7 @@ The interactive grid reads events from the standard column names `id`, `title`, 
 
 A press that moves less than 4 pixels is a click, not a drag. A drag that ends shorter than 30 minutes is stretched to 30. Editing or deleting one occurrence of a recurring event asks whether the change applies to this one, this and following, or all.
 
-Every change rewrites the base file: the `categories` config key and the event rows change, and every other config key is kept. Before each save the calendar re-reads the file and merges its own changes into what is on disk, so an event that a CLI command or a Google sync added while the calendar was open is kept. A calendar whose file was moved or deleted after it loaded does not save; a toast says so, because writing would recreate the file at its old path.
+Every change rewrites the base file: the `categories` config key and the event rows change, and every other config key is kept. Before each save the calendar re-reads the file and merges its own changes into what is on disk, so an event that a CLI command or a Google sync added while the calendar was open is kept. A calendar whose file was moved or deleted after it loaded does not save; a toast says so, because writing would recreate the file at its old path. If writing the file fails, a toast says the calendar was not saved, and the next change saves both.
 
 A `.base.jsonl` calendar with a line that is not valid JSON refuses to save as well: the calendar opens empty, and an edit shows a toast instead of dropping the line. Fix the line in a text editor and the open calendar reloads.
 
@@ -207,7 +207,7 @@ These `.settings` keys under `calendar:` change how every calendar looks. They a
 - A calendar base with only a config line has no events, even when the config looks complete. Add one event object per line below line 1 (in a markdown calendar, below the closing `---`).
 - `bismuth base create --view calendar` writes `source: notes` into the config, which makes the base read vault notes instead of stored rows. For a collection calendar, remove the `source` key before adding event rows, or scaffold with `bismuth calendar create` instead.
 - A `.base.jsonl` calendar with a line that is not a JSON object cannot be rewritten: `bismuth calendar` commands fail with `PARSE_ERROR` and the app refuses to save. Fix the line; nothing is dropped meanwhile.
-- Only one calendar renders at a time. Two calendar panes visible together share the same date and grid.
+- Two events calendars visible together share the loaded events, categories and open dialogs. Each base keeps its own date and grid.
 - A tasks calendar stored in a collection whose rows lack `description` or the `scheduled` and `due` names draws nothing.
 - `taskFile` naming a note outside the base's `from:` scope writes tasks that never appear in the calendar. `bismuth base validate` reports it.
 - A palette-token category colour (`teal`) follows the app theme. A tool outside Bismuth that reads the file sees the word, not a colour.

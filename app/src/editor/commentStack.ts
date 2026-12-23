@@ -9,7 +9,7 @@ export const CARD_WIDTH = 280
 /** Space between the prose column and a margin thread, and between the thread and the pane edge. */
 export const CARD_GAP = 16
 /** Vertical space between two stacked cards. */
-export const CARD_STACK_GAP = 8
+const CARD_STACK_GAP = 8
 
 export type StackItem = {
     key: string

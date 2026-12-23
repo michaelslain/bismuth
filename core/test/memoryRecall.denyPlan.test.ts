@@ -5,7 +5,14 @@ import { tempDir } from './tempDirs'
 
 const chatHit = { kind: 'chat', id: 'c1', score: 0.9, excerpt: 'you: x claude: y', title: 'chat', hash: 'h' }
 const realChatEmbed = { ...(await import('../src/chatEmbed')) }
-mock.module('../src/chatEmbed', () => ({ ...realChatEmbed, chatSourceHits: async () => [chatHit] }))
+let deny: string[] = []
+mock.module('../src/chatEmbed', () => ({
+    ...realChatEmbed,
+    chatSourceHits: async (_: string, q: { deny: { rel: string }[] }) => {
+        deny = q.deny.map(e => e.rel)
+        return [chatHit]
+    },
+}))
 afterAll(() => {
     mock.module('../src/chatEmbed', () => realChatEmbed)
 })
@@ -25,8 +32,15 @@ const q = {
     switches: { files: false, chats: true, docs: false },
 }
 
-test('a vault that hides a note recalls no past chats', async () => {
+test('a vault that hides a note hands it to the past chat search to check against', async () => {
     const v = vaultWith('hidden')
+    await sourcesFor(v, q as any)
+    expect(deny).toEqual(['notes/a.md'])
+})
+
+test('a vault that cannot say what it hides recalls no past chats', async () => {
+    const v = vaultWith(null)
+    writeFileSync(join(v, '.settings'), 'folderVisibility: [broken\n')
     expect(await sourcesFor(v, q as any)).toEqual([])
 })
 
@@ -37,9 +51,11 @@ test('a vault that restricts nothing recalls past chats', async () => {
 
 test('invalidateRecallDenyPlans makes the next call re-resolve', async () => {
     const v = vaultWith(null)
-    expect(await sourcesFor(v, q as any)).toHaveLength(1)
+    await sourcesFor(v, q as any)
     writeFileSync(join(v, 'notes', 'a.md'), '---\nvisibility: hidden\n---\nbody\n')
-    expect(await sourcesFor(v, q as any)).toHaveLength(1) // cached plan
+    await sourcesFor(v, q as any)
+    expect(deny).toEqual([]) // cached plan
     invalidateRecallDenyPlans(v)
-    expect(await sourcesFor(v, q as any)).toEqual([])
+    await sourcesFor(v, q as any)
+    expect(deny).toEqual(['notes/a.md'])
 })

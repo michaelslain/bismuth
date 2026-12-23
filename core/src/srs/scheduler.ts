@@ -92,7 +92,7 @@ const FSRS_BODY = String.raw`(?:${MEMORY_PAIR}|x)(?:;(?:${MEMORY_PAIR}|x))*`
 /** Matches the memory comment that follows the SR comment on the same line, e.g.
  *  <!--FSRS:8.2956,1-->: one `stability,difficulty` per SR entry in order, `;` between them and
  *  `x` for an entry with none. */
-export const FSRS_COMMENT_RE = new RegExp(`<!--FSRS:${FSRS_BODY}-->`)
+const FSRS_COMMENT_RE = new RegExp(`<!--FSRS:${FSRS_BODY}-->`)
 
 const FSRS_COMMENT_G = new RegExp(FSRS_COMMENT_RE.source, 'g')
 const SR_COMMENT_G = new RegExp(SR_COMMENT_RE.source, 'g')

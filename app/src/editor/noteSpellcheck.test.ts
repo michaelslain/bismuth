@@ -54,3 +54,7 @@ describe('spellcheckKeyChange', () => {
         expect(spellcheckKeyChange('---\nspellcheck: false\n---\nx', false)).toBeNull()
     })
 })
+
+test('spellcheckKeyChange changes nothing on frontmatter that does not parse', () => {
+    expect(spellcheckKeyChange('---\ntitle: a: b\n---\nBody\n', false)).toBeNull()
+})

@@ -2,6 +2,7 @@ import { createEffect, onCleanup, onMount, type Component } from 'solid-js'
 import { cssToken } from '../cssToken'
 import styles from './PageTurnLayer.module.css'
 import { axisDistance, backClipX, curlAt, curlFromPointer, deform, settle, type CurlState, turnEase } from './pageCurl'
+import { reducedMotion } from '../reducedMotion'
 
 export type PageFace = CanvasImageSource | null
 export type SpreadFaces = { left: PageFace; right: PageFace }
@@ -140,14 +141,6 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
     return p
 }
 
-function prefersReducedMotion(): boolean {
-    try {
-        return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    } catch {
-        return false
-    }
-}
-
 /** How long a full turn takes, in ms. */
 export const TURN_MS = 220
 
@@ -167,7 +160,7 @@ const PageTurnLayer: Component<PageTurnLayerProps> = props => {
         const setTurn = (s: TurnState) => root.setAttribute('data-turn-state', s)
         setTurn('idle')
 
-        if (prefersReducedMotion()) {
+        if (reducedMotion()) {
             const id = requestAnimationFrame(() => {
                 setTurn('settled')
                 props.onSettled(true)

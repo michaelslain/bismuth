@@ -12,7 +12,13 @@ import { randomUUID } from 'node:crypto'
 import { readNote, writeNote } from '../files'
 import { holdNote } from '../noteWriteLock'
 import { parseBaseFile } from '../bases/parse'
-import { readBaseConfigRaw } from '../bases/baseFile'
+import {
+    readBaseConfigRaw,
+    unreadableRows,
+    unreadMarkdownBody,
+} from '../bases/baseFile'
+import { createError } from '../error'
+import { readRecurrence } from '../bases/recurrence'
 import { reassemble } from '../bases/rowOps'
 import { categoryColorId } from './colors'
 import { isBuiltinTheme } from '../theme/tokens'
@@ -39,8 +45,12 @@ import {
     eventFieldsOf,
     signature,
     toGoogle,
+    toGooglePatch,
+    lastSynced,
     googleEventId,
+    type MappedEvent,
 } from './map'
+import { buildRRule, firstOccurrence, lacksOnlyWkst } from './recurrence'
 
 /** Extended-property key under which we stamp each Google event with its Bismuth row id, so
  *  links can be rebuilt from Google alone if the manifest is ever lost. */
@@ -141,7 +151,8 @@ function localUpdatedOf(note: Record<string, unknown>): string {
  * signature covers (incl. recurrence) so the stored sig recomputed via sigOfNote matches —
  * otherwise the unwritten field (e.g. recurrence) is mis-detected as a local edit and
  * re-pushed, reverting the remote change. `category` is intentionally preserved: Google
- * carries no Bismuth category, so a pull must not blank it.
+ * carries no Bismuth category, so a pull must not blank it. Columns the event does not model stay
+ * on the note, and a series keeps its local `seriesId`, which ties it to its split segments.
  */
 function applyRemoteToNote(note: Record<string, unknown>, ev: GEvent): void {
     const mapped = fromGoogle(ev)
@@ -152,8 +163,12 @@ function applyRemoteToNote(note: Record<string, unknown>, ev: GEvent): void {
     note.endTime = mapped.endTime
     note.location = mapped.location
     note.description = mapped.description
+    const seriesId = readRecurrence(note.recurrence)?.seriesId
     note.recurrence = mapped.recurrence
-        ? JSON.stringify(mapped.recurrence)
+        ? JSON.stringify({
+              ...mapped.recurrence,
+              seriesId: seriesId ?? mapped.recurrence.seriesId,
+          })
         : undefined
     note.localUpdated = ev.updated // mark as synced state, not a fresh local edit
 }
@@ -168,6 +183,36 @@ function resolveConflict(
     if (policy === 'bismuthWins') return 'local'
     if (!localUpdated) return 'local' // no local timestamp → keep local rather than silently discard it
     return localUpdated > remoteUpdated ? 'local' : 'remote'
+}
+
+/** Whether a live event already says what a push of the row (`body`) would. Both are compared as
+ *  they read back from Google, so a missing end or an off-day start is no difference. */
+function holdsSame(
+    ev: GEvent,
+    mapped: MappedEvent,
+    body: Record<string, unknown>,
+): boolean {
+    const sent = fromGoogle({ ...body, id: ev.id } as GEvent)
+    return (
+        !!sent &&
+        signature(sent) === signature(mapped) &&
+        (!body.colorId || body.colorId === ev.colorId) // Google holds a category only as a colour
+    )
+}
+
+/** Refuse a base that does not read in full: a row that does not parse looks like an event deleted
+ *  here, which Phase C would delete on Google, and a base with no readable config may be a file
+ *  emptied or half written. */
+function assertSyncable(text: string, path: string): void {
+    const lost = unreadableRows(text)
+    if (!lost && readBaseConfigRaw(text)) return
+    const what = !lost
+        ? 'its config does not parse'
+        : (unreadMarkdownBody(text)?.what ?? `${lost} of its lines are not valid JSON`)
+    throw createError(
+        'PARSE_ERROR',
+        `${path}: ${what}, so it was not synced; fix it first`,
+    )
 }
 
 /** The base as it is now, with each remote event this sync pulled applied again to its row. A row
@@ -198,6 +243,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         manifestHome,
     } = opts
     const text = await readNote(vault, basePath) // throws if the base file is missing
+    assertSyncable(text, basePath) // before anything is sent to Google
     const meta = { name: basePath.split('/').pop() ?? basePath, path: basePath }
     const { rows, config } = parseBaseFile(text, meta)
     // A custom theme's `accent` token resolves the `accent` category color.
@@ -236,6 +282,9 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         delete bs.syncToken
     }
     bs.calendarId = calendarId
+    const linksBefore = structuredClone(bs.links)
+    // Google ids whose pulled change is only in memory until the base is written
+    const unwritten = new Set<string>()
 
     const byBid = new Map<string, Row>()
     rows.forEach(r => {
@@ -287,13 +336,79 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     const toStamp: Array<{ gcalId: string; bid: string }> = [] // pulled events to tag with their bismuthId
     const baseFile = rows[0]?.file ?? placeholderFile(meta.name, meta.path)
 
+    const addRow = (ev: GEvent, bid: string, mapped: MappedEvent) => {
+        const row: Row = {
+            file: baseFile,
+            note: buildNote(bid, mapped, ev.updated),
+            formula: {},
+        }
+        newRows.push(row)
+        byBid.set(bid, row)
+        bs.links[ev.id] = {
+            bismuthId: bid,
+            etag: ev.etag,
+            updated: ev.updated,
+            sig: signature(mapped),
+        }
+        toStamp.push({ gcalId: ev.id, bid }) // tag the remote event so the self-heal can re-link it
+        unwritten.add(ev.id)
+        res.pulledNew++
+    }
+
+    // A live event holding a row's own id with no link here (a lost manifest, a sync that died):
+    // equal content is in sync, different content is a conflict like any other.
+    const adopt = (ev: GEvent, row: Row, mapped: MappedEvent) => {
+        const bid = String(row.note.id)
+        const fields = eventFieldsOf(row.note)
+        const link = {
+            bismuthId: bid,
+            etag: ev.etag,
+            updated: ev.updated,
+            sig: signature(fields),
+        }
+        bs.links[ev.id] = link
+        res.relinked++
+        if (holdsSame(ev, mapped, toGoogle(fields, timeZone, colorMap))) return
+        res.conflicts++
+        const winner = resolveConflict(
+            policy,
+            localUpdatedOf(row.note),
+            ev.updated ?? '',
+        )
+        if (winner === 'local') {
+            link.sig = signature(mapped) // what Google holds, so the row reads as edited: pushed
+            return
+        }
+        applyRemoteToNote(row.note, ev)
+        pulled.set(bid, ev)
+        unwritten.add(ev.id)
+        link.sig = sigOfNote(row.note)
+        res.pulledUpdate++
+    }
+
+    // `ev`, the event of a linked row. A series this calendar pushed without WKST, on the same first day
+    // and otherwise exactly as it writes the row (now, or at the last sync), is its own: it reads as the
+    // rule written now, which the next push of the row sends.
+    const asOurs = (ev: GEvent, link: { bismuthId: string; sig?: string }): GEvent => {
+        if (!ev.recurrence || fromGoogle(ev)) return ev
+        const row = byBid.get(link.bismuthId)
+        const allDay = !ev.start?.dateTime
+        const first = ev.start?.dateTime?.slice(0, 10) ?? ev.start?.date
+        for (const rec of [row && eventFieldsOf(row.note).recurrence, lastSynced(link.sig).recurrence])
+            if (rec && first === firstOccurrence(rec) && lacksOnlyWkst(ev.recurrence, rec, allDay, timeZone))
+                return { ...ev, recurrence: buildRRule(rec, allDay, timeZone) }
+        return ev
+    }
+
     // ---- Phase A: reconcile remote → local ----
-    for (const ev of events) {
-        let link = bs.links[ev.id]
+    for (const listed of events) {
+        const link = bs.links[listed.id]
+        const ev = link ? asOurs(listed, link) : listed
         if (ev.status === 'cancelled') {
             if (link) {
                 if (byBid.has(link.bismuthId)) {
                     deleteBids.add(link.bismuthId)
+                    unwritten.add(ev.id)
                     res.deletedLocal++
                 }
                 delete bs.links[ev.id]
@@ -301,6 +416,17 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             continue
         }
         const mapped = fromGoogle(ev)
+        // Deleted here AND changed on Google since the last sync: a conflict like any other. A
+        // deletion carries no time, so only `googleWins` brings the event back.
+        if (link && !byBid.has(link.bismuthId) && ev.updated !== link.updated) {
+            res.conflicts++
+            if (resolveConflict(policy, '', ev.updated ?? '') === 'local') {
+                link.etag = ev.etag // Phase C deletes what Google holds now
+                link.updated = ev.updated
+            } else if (mapped) addRow(ev, link.bismuthId, mapped)
+            else delete bs.links[ev.id] // no row can hold it: keep it on Google, forget the link
+            continue
+        }
         if (!mapped) {
             res.skipped++
             continue
@@ -311,34 +437,24 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         if (!link) {
             const bid = readBid(ev)
             if (bid && byBid.has(bid)) {
-                link = {
-                    bismuthId: bid,
-                    etag: ev.etag,
-                    updated: ev.updated,
-                    sig: sigOfNote(byBid.get(bid)!.note),
+                const row = byBid.get(bid)!
+                // Only the event this row was inserted as is compared: another one with its stamp
+                // may be a copy made on Google, whose content must not replace the row's.
+                if (ev.id === googleEventId(bid)) adopt(ev, row, mapped)
+                else {
+                    bs.links[ev.id] = {
+                        bismuthId: bid,
+                        etag: ev.etag,
+                        updated: ev.updated,
+                        sig: sigOfNote(row.note),
+                    }
+                    res.relinked++
                 }
-                bs.links[ev.id] = link
-                res.relinked++
                 continue
             }
         }
         if (!link) {
-            const bid = randomUUID()
-            const row: Row = {
-                file: baseFile,
-                note: buildNote(bid, mapped, ev.updated),
-                formula: {},
-            }
-            newRows.push(row)
-            byBid.set(bid, row)
-            bs.links[ev.id] = {
-                bismuthId: bid,
-                etag: ev.etag,
-                updated: ev.updated,
-                sig: signature(mapped),
-            }
-            toStamp.push({ gcalId: ev.id, bid }) // tag the remote event so the self-heal can re-link it
-            res.pulledNew++
+            addRow(ev, randomUUID(), mapped)
             continue
         }
         const row = byBid.get(link.bismuthId)
@@ -355,6 +471,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             if (winner === 'remote') {
                 applyRemoteToNote(row.note, ev)
                 pulled.set(link.bismuthId, ev)
+                unwritten.add(ev.id)
                 // sig from the WRITTEN note (not `mapped`) so the next sync's sigOfNote matches and
                 // doesn't mis-read a preserved category / applied recurrence as a fresh local edit.
                 bs.links[ev.id] = {
@@ -377,6 +494,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         } else if (remoteChanged) {
             applyRemoteToNote(row.note, ev)
             pulled.set(link.bismuthId, ev)
+            unwritten.add(ev.id)
             bs.links[ev.id] = {
                 bismuthId: link.bismuthId,
                 etag: ev.etag,
@@ -404,10 +522,14 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         const bid = String(row.note.id ?? '')
         if (!bid || deleteBids.has(bid)) continue
         const fields = eventFieldsOf(row.note)
-        const entry = bidToEntry.get(bid)
+        let entry = bidToEntry.get(bid)
         // One malformed event (bad recurrence, rejected by Google, etc.) must NOT abort the
         // whole batch — count it and move on. The base file + remaining events still sync.
         try {
+            if (entry && sigOfNote(row.note) === entry.sig) continue // unchanged (or already pulled-over)
+            // Sent as it reads, this would be a single event, and would end the series on Google.
+            if (row.note.recurrence && !fields.recurrence?.type)
+                throw createError('PARSE_ERROR', 'its recurrence does not read')
             if (!entry) {
                 // Insert with a deterministic id + bismuthId stamp. If the event already exists on
                 // Google (lost link / crash), Google returns 409 → re-link instead of duplicating.
@@ -425,27 +547,67 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                         sig: signature(fields),
                     }
                     res.pushedNew++
+                    continue
                 } catch (e) {
                     if (!(e instanceof DuplicateId)) throw e
                     const gid = googleEventId(bid)
-                    const ev = await getEvent(accessToken, calendarId, gid)
-                    bs.links[gid] = {
-                        bismuthId: bid,
-                        etag: ev.etag,
-                        updated: ev.updated,
-                        sig: sigOfNote(row.note),
+                    let ev = await getEvent(accessToken, calendarId, gid)
+                    if (ev.status === 'cancelled') {
+                        // Google keeps a deleted event's id: a restored row is brought back under it.
+                        const body = toGooglePatch(fields, timeZone, colorMap)
+                        ev = await patchEvent(
+                            accessToken,
+                            calendarId,
+                            gid,
+                            {
+                                ...stamped(body, bid),
+                                recurrence: body.recurrence ?? [],
+                                status: 'confirmed',
+                            },
+                            ev.etag,
+                        )
+                        bs.links[gid] = {
+                            bismuthId: bid,
+                            etag: ev.etag,
+                            updated: ev.updated,
+                            sig: signature(fields),
+                        }
+                        res.pushedNew++
+                        continue
                     }
-                    res.relinked++
+                    const mapped = fromGoogle(ev)
+                    if (!mapped) {
+                        res.skipped++ // no row can hold it: neither written over nor linked
+                        continue
+                    }
+                    adopt(ev, row, mapped)
+                    entry = { gcalId: gid, etag: ev.etag, sig: bs.links[gid].sig }
                 }
-                continue
+                if (sigOfNote(row.note) === entry.sig) continue // in sync, or Google's was taken
             }
-            if (sigOfNote(row.note) === entry.sig) continue // unchanged (or already pulled-over)
+            // A series imported before its rule was refused holds a flattened copy of it: read
+            // what Google has before writing over a repeat.
+            if (fields.recurrence || lastSynced(entry.sig).repeated) {
+                const held = await getEvent(
+                    accessToken,
+                    calendarId,
+                    entry.gcalId,
+                )
+                if (held.status !== 'cancelled' && !fromGoogle(asOurs(held, { bismuthId: bid, sig: entry.sig }))) {
+                    res.skipped++
+                    continue
+                }
+            }
+            const patch = stamped(
+                toGooglePatch(fields, timeZone, colorMap, entry.sig),
+                bid,
+            )
             try {
                 const ev = await patchEvent(
                     accessToken,
                     calendarId,
                     entry.gcalId,
-                    stamped(toGoogle(fields, timeZone, colorMap), bid),
+                    patch,
                     entry.etag,
                 )
                 bs.links[entry.gcalId] = {
@@ -459,11 +621,15 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                 if (!(e instanceof PreconditionFailed)) throw e
                 // Remote moved under us → re-read and resolve.
                 res.conflicts++
-                const fresh = await getEvent(
-                    accessToken,
-                    calendarId,
-                    entry.gcalId,
+                const fresh = asOurs(
+                    await getEvent(accessToken, calendarId, entry.gcalId),
+                    { bismuthId: bid, sig: entry.sig },
                 )
+                // A version no row can hold (several days, an ordinal rule) is never written over.
+                if (fresh.status !== 'cancelled' && !fromGoogle(fresh)) {
+                    res.skipped++
+                    continue
+                }
                 const winner = resolveConflict(
                     policy,
                     localUpdatedOf(row.note),
@@ -474,7 +640,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                         accessToken,
                         calendarId,
                         entry.gcalId,
-                        stamped(toGoogle(fields, timeZone, colorMap), bid),
+                        patch,
                         fresh.etag,
                     )
                     bs.links[entry.gcalId] = {
@@ -487,6 +653,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                 } else {
                     applyRemoteToNote(row.note, fresh)
                     pulled.set(bid, fresh)
+                    unwritten.add(entry.gcalId)
                     bs.links[entry.gcalId] = {
                         bismuthId: bid,
                         etag: fresh.etag,
@@ -519,12 +686,24 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         } catch (e) {
             // Precondition failure → remote changed; leave it for the next sync. Any other error
             // → count + continue (one bad delete must not abort the batch).
-            if (!(e instanceof PreconditionFailed)) {
-                res.failed++
-                console.error(
-                    `[gcal] delete failed for ${gcalId}: ${(e as Error).message}`,
-                )
+            let failure = e
+            if (e instanceof PreconditionFailed) {
+                // A change the listing no longer repeats would leave the etag stale for good. Take
+                // the new one when a deletion wins; under `googleWins` the listing restores the row.
+                if (resolveConflict(policy, '', '') === 'remote') continue
+                try {
+                    const fresh = await getEvent(accessToken, calendarId, gcalId)
+                    link.etag = fresh.etag
+                    link.updated = fresh.updated
+                    continue
+                } catch (again) {
+                    failure = again
+                }
             }
+            res.failed++
+            console.error(
+                `[gcal] delete failed for ${gcalId}: ${(failure as Error).message}`,
+            )
         }
     }
 
@@ -555,21 +734,38 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     // must NOT rewrite a byte-identical file — that would trip the vault watcher (SSE re-render +
     // git churn) every interval and widen the window to clobber a concurrent in-app edit.
     // pulledUpdate counts every applyRemoteToNote, so it covers all in-place row mutations.
-    if (newRows.length || deleteBids.size || res.pulledUpdate) {
-        // Read again and write under the base's hold, which the app's base edits take too: the
-        // sync talked to Google for a while, and an edit made meanwhile must not be overwritten.
-        await holdNote(vault, basePath, async () => {
+    // Read again and write under the base's hold, which the app's base edits take too: the
+    // sync talked to Google for a while, and an edit made meanwhile must not be overwritten.
+    // False when the base was deleted while syncing: there is nothing to write back into.
+    const writeBack = (): Promise<boolean> =>
+        holdNote(vault, basePath, async () => {
             const now = await readNote(vault, basePath).catch(() => null)
-            if (now === null) return // deleted while syncing: nothing to write back into
+            if (now === null) return false
+            assertSyncable(now, basePath) // broken meanwhile: rebuilding it from its rows would drop some
             const merged = now === text ? { text, rows, config } : mergeInto(now, meta, pulled)
             const finalRows = merged.rows
                 .filter(r => !deleteBids.has(String(r.note.id ?? '')))
                 .concat(newRows.filter(r => !merged.rows.some(m => String(m.note.id ?? '') === String(r.note.id))))
             await writeNote(vault, basePath, reassemble(merged.text, finalRows, merged.config))
+            return true
         })
+    let written = false
+    try {
+        written = !(newRows.length || deleteBids.size || res.pulledUpdate) || (await writeBack())
+    } finally {
+        // What was pushed stays linked whatever happens. What was pulled and is not in the file
+        // goes back as it was, or the next sync takes it for rows deleted here and deletes them
+        // on Google; the old sync token lists those changes again.
+        if (!written) {
+            for (const id of unwritten) {
+                if (linksBefore[id]) bs.links[id] = linksBefore[id]
+                else delete bs.links[id]
+            }
+        } else {
+            if (listed.nextSyncToken) bs.syncToken = listed.nextSyncToken // enable next incremental sync
+            bs.lastSyncAt = new Date().toISOString()
+        }
+        writeManifest(manifest, manifestHome)
     }
-    if (listed.nextSyncToken) bs.syncToken = listed.nextSyncToken // enable next incremental sync
-    bs.lastSyncAt = new Date().toISOString()
-    writeManifest(manifest, manifestHome)
     return res
 }

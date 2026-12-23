@@ -7,13 +7,14 @@
 // naive-local model stores.
 import { createHash } from 'node:crypto'
 import { addDaysISO } from '../dates'
+import { readRecurrence, type Recurrence } from '../bases/recurrence'
 import type { GEvent } from './client'
 import {
     parseRRule,
     buildRRule,
     recurrenceSignature,
+    recurrenceOfSignature,
     firstOccurrence,
-    type BismuthRecurrence,
 } from './recurrence'
 
 /**
@@ -39,7 +40,7 @@ export interface MappedEvent {
     endTime?: string // HH:MM
     location?: string
     description?: string
-    recurrence?: BismuthRecurrence // present for a recurring master
+    recurrence?: Recurrence // present for a recurring master
     category?: string // category name (→ Google event colorId on push)
 }
 
@@ -76,7 +77,7 @@ export function fromGoogle(ev: GEvent): MappedEvent | null {
     } else {
         return null // no usable start
     }
-    let recurrence: BismuthRecurrence | undefined
+    let recurrence: Recurrence | undefined
     if (ev.recurrence && ev.recurrence.length > 0) {
         // seriesId derives from the master's id → stable across syncs, no randomness needed.
         const parsed = parseRRule(
@@ -131,18 +132,6 @@ export function buildNote(
 export function eventFieldsOf(note: Record<string, unknown>): MappedEvent {
     const s = (v: unknown): string | undefined =>
         v === undefined || v === null || v === '' ? undefined : String(v)
-    let recurrence: BismuthRecurrence | undefined
-    const raw = note.recurrence
-    if (raw) {
-        try {
-            recurrence =
-                typeof raw === 'string'
-                    ? (JSON.parse(raw) as BismuthRecurrence)
-                    : (raw as BismuthRecurrence)
-        } catch {
-            recurrence = undefined
-        }
-    }
     return {
         title: s(note.title) ?? '(no title)',
         date: s(note.date) ?? '',
@@ -150,7 +139,7 @@ export function eventFieldsOf(note: Record<string, unknown>): MappedEvent {
         endTime: s(note.endTime),
         location: s(note.location),
         description: s(note.description),
-        recurrence,
+        recurrence: readRecurrence(note.recurrence),
         category: s(note.category),
     }
 }
@@ -203,5 +192,39 @@ export function toGoogle(
         body.recurrence = buildRRule(m.recurrence, !m.startTime, timeZone)
     const colorId = m.category ? colorMap?.[m.category] : undefined
     if (colorId) body.colorId = colorId
+    return body
+}
+
+/** What of the last synced state is read back from its signature: the series it had, and what a patch
+ *  has to remove by name. */
+export function lastSynced(sig: string | undefined): { repeated: boolean; category: string; recurrence?: Recurrence } {
+    try {
+        const s = JSON.parse(sig ?? '') as unknown[]
+        const recurrence = recurrenceOfSignature(String(s[6] ?? ''))
+        return { repeated: !!s[6], category: String(s[7] ?? ''), recurrence }
+    } catch {
+        return { repeated: false, category: '' }
+    }
+}
+
+/**
+ * `toGoogle` as a PATCH body. Google leaves a member a patch omits as it was, and merges `start`
+ * and `end` member by member, so what is gone here is cleared by name: the other kind of time when
+ * an event turns all-day or timed, and the rule and colour the event had at `lastSig`. Only those,
+ * so a colour or series set on Google that this calendar never held stays.
+ */
+export function toGooglePatch(
+    m: MappedEvent,
+    timeZone: string,
+    colorMap?: Record<string, string>,
+    lastSig?: string,
+): Record<string, unknown> {
+    const body = toGoogle(m, timeZone, colorMap)
+    const unused = m.startTime ? { date: null } : { dateTime: null, timeZone: null }
+    body.start = { ...unused, ...(body.start as object) }
+    body.end = { ...unused, ...(body.end as object) }
+    const last = lastSynced(lastSig)
+    if (!m.recurrence && last.repeated) body.recurrence = []
+    if (body.colorId === undefined && last.category) body.colorId = null
     return body
 }

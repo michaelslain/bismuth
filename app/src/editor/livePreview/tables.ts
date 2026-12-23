@@ -35,7 +35,7 @@ export function tableInSelection(
  *  A drag whose end lands on the edge it came toward takes in the whole table instead, so the
  *  table shows its source with all of it selected, and the drag goes on through the source
  *  lines from there. */
-export function dragIntoTable(tr: Transaction): Transaction | TransactionSpec[] {
+function dragIntoTable(tr: Transaction): Transaction | TransactionSpec[] {
     if (!tr.selection || !tr.isUserEvent('select.pointer')) return tr
     const tables = tr.startState.field(tableWidgetField, false)
     if (!tables) return tr

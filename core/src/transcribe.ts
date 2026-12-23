@@ -9,7 +9,7 @@ import { companionPathFor, inkSidecarFor, isEpubPath, isImagePath, isPdfPath } f
 import { arrangedIn } from './drawing/model'
 import { getFileAccess } from './fileAccess'
 import { holdNote } from './noteWriteLock'
-import { parseFrontmatter } from './frontmatter'
+import { mutateFrontmatter, parseFrontmatter } from './frontmatter'
 import { emptyPageChecks, onDeviceChecks, type ScoredLine } from './transcriptChecks'
 import {
     readTranscript,
@@ -173,7 +173,10 @@ export async function aiOnRenderedPages(
     }
 }
 
-type AiModule = { aiTranscribe: AiPageDeps['aiTranscribe'] }
+type AiModule = {
+    aiTranscribe: AiPageDeps['aiTranscribe']
+    refuseHiddenPage: (root: string, file: string) => Promise<void>
+}
 let loadAi: (() => Promise<AiModule>) | undefined
 
 /** Desktop entry points register the ai transcriber with a literal import(), so a compiled
@@ -218,6 +221,16 @@ function engineFor<K extends keyof TranscribeEngines>(engine: K): TranscribeEngi
     return (override?.[engine] ?? realEngines[engine]) as TranscribeEngines[K]
 }
 
+/** Pages of one vault file through the ai engine, refused for a file hidden from ai. */
+async function readWithAi(
+    root: string,
+    file: string,
+    ...page: Parameters<TranscribeEngines['ai']>
+): Promise<PageText[]> {
+    if (loadAi) await (await loadAi()).refuseHiddenPage(root, file)
+    return engineFor('ai')(...page)
+}
+
 /** A vault-relative page path, or a throw: no traversal, no absolute path, an image, a pdf or an epub. */
 export function checkPageFile(file: unknown): PageFileKind {
     if (typeof file !== 'string' || file === '' || file.startsWith('/') || file.split('/').includes('..'))
@@ -256,6 +269,18 @@ export async function readTranscriptionSettings(root: string): Promise<Transcrip
     }
 }
 
+/** A transcript is stamped into the companion's frontmatter, so a companion whose frontmatter does
+ *  not parse is refused before any page is read. */
+async function checkCompanion(root: string, companion: string): Promise<void> {
+    const current = await (await getFileAccess()).readNote(root, companion).catch(() => '')
+    try {
+        mutateFrontmatter(current, () => ({ keep: true, result: current }))
+    } catch (e) {
+        if (!(e instanceof AppError)) throw e
+        throw new AppError(e.code, `${companion}: ${e.message}`, e.statusCode)
+    }
+}
+
 export async function transcribe(
     root: string,
     req: TranscribeRequest,
@@ -276,8 +301,9 @@ export async function transcribe(
     const files = await getFileAccess()
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const companion = companionPathFor(req.file)
+    await checkCompanion(root, companion)
     if (kind === 'epub') return transcribeEpub(root, req, companion, opts)
-    if (req.onlyMissing && !opts.onPage) {
+    if (req.onlyMissing && !opts.onPage && kind === 'image') {
         const current = await files.readNote(root, companion).catch(() => '')
         if (current && parseFrontmatter(current).data.transcribed)
             return { ok: true, companion, engine: requested === 'auto' ? 'on-device' : requested, skipped: true, pages: [] }
@@ -289,23 +315,35 @@ export async function transcribe(
         return pager.run()
     }
     const stillThere = samePages(root, req.file)
+    // `onlyMissing` on a PDF: only the pages with no stored text are read and replaced
+    let wanted = req.pages
+    if (req.onlyMissing && kind === 'pdf') {
+        const current = await files.readNote(root, companion).catch(() => '')
+        if (readTranscript(current).some(p => p.text.trim())) {
+            const all = req.pages?.length ? req.pages : await pdfPageNumbers(root, req.file)
+            wanted = await pagesWithoutText(root, companion, all)
+            if (!wanted.length)
+                return { ok: true, companion, engine: requested === 'auto' ? 'on-device' : requested, skipped: true, pages: [] }
+        }
+    }
     let pages: PageText[]
     let engine: TranscriptEngine
     let auto: AutoRun | undefined
     if (requested === 'ai') {
         engine = 'ai'
-        pages = await engineFor('ai')(abs, kind, req.pages, target)
+        pages = await readWithAi(root, req.file, abs, kind, wanted, target)
     } else if (requested === 'marker') {
         engine = 'marker'
-        pages = await engineFor('marker')(abs, kind, req.pages, opts.signal)
+        pages = await engineFor('marker')(abs, kind, wanted, opts.signal)
         throwIfCancelled(opts.signal)
     } else if (requested === 'on-device') {
         engine = 'on-device'
-        pages = (await engineFor('onDevice')(abs, kind, req.pages)).map(onDevicePage)
+        pages = (await engineFor('onDevice')(abs, kind, wanted)).map(onDevicePage)
     } else {
         const chosen = req.math ?? settings.math
         const math: MathChoice = chosen === 'fast' || chosen === 'ai' ? chosen : 'careful'
-        auto = await transcribeAuto(abs, kind, req.pages, target, math, opts.signal)
+        const ai = (only?: number[]) => readWithAi(root, req.file, abs, kind, only, target)
+        auto = await transcribeAuto(abs, kind, wanted, ai, math, opts.signal)
         pages = auto.pages
         engine = auto.engine
     }
@@ -313,7 +351,7 @@ export async function transcribe(
     await editCompanion(root, req.file, async () => {
         await stillThere()
         let out = pages
-        if (req.pages?.length) {
+        if (wanted?.length) {
             const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
             const got = new Set(pages.map(p => p.page))
             out = [...prev.filter(p => !got.has(p.page)), ...pages].sort((a, b) => a.page - b.page)
@@ -344,26 +382,29 @@ async function transcribeEpub(
     throwIfCancelled(opts.signal)
     const { epubChapterTexts } = await import('./epub')
     const all = epubChapterTexts(await files.readBinary(root, req.file))
-    let wanted = req.pages?.length ? new Set(req.pages) : null
-    if (req.onlyMissing) {
-        // A chapter that already has text is never rewritten (its marks live there): only the empty ones are read.
-        const current = await files.readNote(root, companion).catch(() => '')
-        if (current && parseFrontmatter(current).data.transcribed) {
-            const have = new Set(readTranscript(current).filter(p => p.text.trim()).map(p => p.page))
-            const missing = all.filter(p => p.text.trim() && !have.has(p.page) && (!wanted || wanted.has(p.page)))
-            if (!missing.length) return { ok: true, companion, engine: 'epub', skipped: true, pages: [] }
-            wanted = new Set(missing.map(p => p.page))
+    // the merge reads the stored transcript, so no other edit of it may run between that read and the write
+    return editCompanion(root, req.file, async () => {
+        let wanted = req.pages?.length ? new Set(req.pages) : null
+        if (req.onlyMissing) {
+            // A chapter that already has text is never rewritten (its marks live there): only the empty ones are read.
+            const current = await files.readNote(root, companion).catch(() => '')
+            if (current && parseFrontmatter(current).data.transcribed) {
+                const have = new Set(readTranscript(current).filter(p => p.text.trim()).map(p => p.page))
+                const missing = all.filter(p => p.text.trim() && !have.has(p.page) && (!wanted || wanted.has(p.page)))
+                if (!missing.length) return { ok: true as const, companion, engine: 'epub' as const, skipped: true as const, pages: [] }
+                wanted = new Set(missing.map(p => p.page))
+            }
         }
-    }
-    const pages = wanted ? all.filter(p => wanted.has(p.page)) : all
-    let out = pages
-    if (wanted) {
-        const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
-        const got = new Set(pages.map(p => p.page))
-        out = [...prev.filter(p => !got.has(p.page)), ...pages].sort((a, b) => a.page - b.page)
-    }
-    await writeTranscript(root, companion, out, 'epub', 'epub', { book: req.book, mark: opts.mark })
-    return { ok: true, companion, engine: 'epub', pages: pages.map(p => ({ page: p.page, chars: p.text.length })) }
+        const pages = wanted ? all.filter(p => wanted.has(p.page)) : all
+        let out = pages
+        if (wanted) {
+            const prev = readTranscript(await files.readNote(root, companion).catch(() => ''))
+            const got = new Set(pages.map(p => p.page))
+            out = [...prev.filter(p => !got.has(p.page)), ...pages].sort((a, b) => a.page - b.page)
+        }
+        await writeTranscript(root, companion, out, 'epub', 'epub', { book: req.book, mark: opts.mark })
+        return { ok: true as const, companion, engine: 'epub' as const, pages: pages.map(p => ({ page: p.page, chars: p.text.length })) }
+    })
 }
 
 type AutoRun = {
@@ -389,7 +430,7 @@ async function transcribeAuto(
     abs: string,
     kind: 'image' | 'pdf',
     wanted: number[] | undefined,
-    target: AiTarget,
+    ai: (pages?: number[]) => Promise<PageText[]>,
     math: MathChoice,
     signal?: AbortSignal,
 ): Promise<AutoRun> {
@@ -403,7 +444,7 @@ async function transcribeAuto(
             return { pages, engine: 'marker', escalated: pages.map(p => p.page), math: [] }
         } catch (m) {
             if (!(m instanceof AppError) || m.code !== 'MARKER_UNAVAILABLE') throw m
-            const pages = await engineFor('ai')(abs, kind, wanted, target)
+            const pages = await ai(wanted)
             return { pages, engine: 'ai', escalated: pages.map(p => p.page), math: [] }
         }
     }
@@ -428,7 +469,7 @@ async function transcribeAuto(
     } else if (math === 'ai') hard.push(...mathPages)
     if (hard.length) {
         try {
-            for (const p of await engineFor('ai')(abs, kind, hard, target))
+            for (const p of await ai(hard))
                 if (hard.includes(p.page)) redone.set(p.page, { page: p, by: 'ai' })
         } catch (e) {
             aiSkipped = why(e)
@@ -589,7 +630,14 @@ type PagerCtx = {
 const isUnavailable = (e: unknown) =>
     e instanceof AppError && (e.code === 'VISION_UNAVAILABLE' || e.code === 'AI_UNAVAILABLE')
 
-/** `pages` minus those the companion already holds text for (what `onlyMissing` means for a paged run). */
+/** Every page number of a PDF. */
+async function pdfPageNumbers(root: string, file: string): Promise<number[]> {
+    const { pdfPageCount } = await import('./pdfPages')
+    const count = (await pdfPageCount(root, file)).pages
+    return Array.from({ length: count }, (_, i) => i + 1)
+}
+
+/** `pages` minus those the companion already holds text for (what `onlyMissing` means for a PDF). */
 export async function pagesWithoutText(root: string, companion: string, pages: number[]): Promise<number[]> {
     const have = new Set(
         readTranscript(await (await getFileAccess()).readNote(root, companion).catch(() => ''))
@@ -656,7 +704,7 @@ function createPager(root: string, req: TranscribeRequest, opts: TranscribeOpts,
         return r.find(p => p.page === n) ?? r[0] ?? { page: n, text: '' }
     }
     const readAi = async (n: number): Promise<PageText> => {
-        const r = await engineFor('ai')(abs, kind, kind === 'pdf' ? [n] : undefined, target)
+        const r = await readWithAi(root, req.file, abs, kind, kind === 'pdf' ? [n] : undefined, target)
         const got = r.find(p => p.page === n) ?? r[0]
         return got ? { ...got, page: n } : { page: n, text: '' }
     }
@@ -717,9 +765,7 @@ function createPager(root: string, req: TranscribeRequest, opts: TranscribeOpts,
     const pageList = async (): Promise<number[]> => {
         if (kind === 'image') return [1]
         if (req.pages?.length) return [...new Set(req.pages)].sort((a, b) => a - b)
-        const { pdfPageCount } = await import('./pdfPages')
-        const count = (await pdfPageCount(root, req.file)).pages
-        return Array.from({ length: count }, (_, i) => i + 1)
+        return pdfPageNumbers(root, req.file)
     }
 
     const finish = (pages: number[]): TranscribeResult => ({
@@ -757,7 +803,7 @@ function createPager(root: string, req: TranscribeRequest, opts: TranscribeOpts,
         for (const n of pages) emit(n, { status: 'reading', engine: 'marker' })
         let got: PageText[]
         try {
-            got = await engineFor('marker')(abs, kind, req.pages?.length ? pages : undefined, opts.signal)
+            got = await engineFor('marker')(abs, kind, kind === 'pdf' ? pages : undefined, opts.signal)
         } catch (e) {
             check()
             for (const n of pages) emit(n, { status: 'failed', error: why(e) })
@@ -881,10 +927,12 @@ export async function transcribeMathPages(
         ...(settings.model ? { model: settings.model } : {}),
         chatProvider: settings.chatProvider,
     }
+    const companion = companionPathFor(req.file)
+    await checkCompanion(root, companion)
     const pager = createPager(root, req, opts, {
         kind,
         abs: `${root.replace(/\/+$/, '')}/${req.file}`,
-        companion: companionPathFor(req.file),
+        companion,
         target,
         settings,
         requested: 'auto',

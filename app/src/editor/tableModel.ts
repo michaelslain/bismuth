@@ -273,6 +273,47 @@ function padCell(text: string, width: number, align: Align): string {
 export interface TableGrid {
     cells: string[][]
     aligns: Align[]
+    /** The merged regions over `cells`; the ops below carry them along with the cells. */
+    merges?: MergeRegion[]
+    /** Dragged column widths in px, null for an automatic one; only `moveColumn` carries them. */
+    widths?: (number | null)[]
+}
+
+/** The index `i` lands on when the entry at `from` moves to `to`. */
+function movedIndex(i: number, from: number, to: number): number {
+    if (i === from) return to
+    if (from < to) return i > from && i <= to ? i - 1 : i
+    return i >= to && i < from ? i + 1 : i
+}
+
+/** `merges` after one axis is reshaped, `map` giving each old index its new one (null when it is
+ *  deleted). A region grows over a line inserted inside it and shrinks with a deleted one; a move
+ *  that would split or reorder it drops it. */
+function remapMerges(
+    merges: MergeRegion[] | undefined,
+    axis: 'row' | 'col',
+    map: (i: number) => number | null,
+    moved = false,
+): MergeRegion[] | undefined {
+    if (!merges) return undefined
+    return merges.flatMap(m => {
+        const start = axis === 'row' ? m.r : m.c
+        const span = axis === 'row' ? m.rowSpan : m.colSpan
+        const at: number[] = []
+        for (let i = start; i < start + span; i++) {
+            const next = map(i)
+            if (next !== null) at.push(next)
+        }
+        if (!at.length) return []
+        if (moved && at.some((v, k) => k > 0 && v !== at[k - 1]! + 1)) return []
+        const first = at[0]!
+        const length = at[at.length - 1]! - first + 1
+        const region =
+            axis === 'row'
+                ? { ...m, r: first, rowSpan: length }
+                : { ...m, c: first, colSpan: length }
+        return region.rowSpan > 1 || region.colSpan > 1 ? [region] : []
+    })
 }
 
 /** Column count of a grid (header row width, falling back to aligns / widest row). */
@@ -301,7 +342,8 @@ export function insertRow(g: TableGrid, at: number): TableGrid {
     const idx = Math.min(Math.max(at, 1), rows)
     const cells = g.cells.map(r => r.slice())
     cells.splice(idx, 0, blankRow(gridCols(g)))
-    return { cells, aligns: g.aligns.slice() }
+    const merges = remapMerges(g.merges, 'row', i => (i >= idx ? i + 1 : i))
+    return { cells, aligns: g.aligns.slice(), merges }
 }
 
 /** Delete body row `at`. The header (0) is never deletable and the last body row is
@@ -312,9 +354,12 @@ export function deleteRow(g: TableGrid, at: number): TableGrid {
     // Refuse to delete the header (0), an out-of-range row, or the LAST body row
     // (`length <= 2` = header + one body) — a table keeps ≥1 body row.
     if (at <= 0 || at >= cells.length || cells.length <= 2)
-        return { cells, aligns: g.aligns.slice() }
+        return { cells, aligns: g.aligns.slice(), merges: g.merges }
     cells.splice(at, 1)
-    return { cells, aligns: g.aligns.slice() }
+    const merges = remapMerges(g.merges, 'row', i =>
+        i === at ? null : i > at ? i - 1 : i,
+    )
+    return { cells, aligns: g.aligns.slice(), merges }
 }
 
 /** Insert a blank column at index `at` (clamped to `[0, cols]`) in every row, with a
@@ -331,7 +376,8 @@ export function insertColumn(g: TableGrid, at: number): TableGrid {
     const aligns = g.aligns.slice()
     while (aligns.length < cols) aligns.push('none')
     aligns.splice(idx, 0, 'none')
-    return { cells, aligns }
+    const merges = remapMerges(g.merges, 'col', i => (i >= idx ? i + 1 : i))
+    return { cells, aligns, merges }
 }
 
 /** Delete column `at` from every row and its alignment. The last column is kept (a
@@ -341,11 +387,14 @@ export function deleteColumn(g: TableGrid, at: number): TableGrid {
     const cols = gridCols(g)
     const cells = g.cells.map(r => r.slice())
     if (at < 0 || at >= cols || cols <= 1)
-        return { cells, aligns: g.aligns.slice() }
+        return { cells, aligns: g.aligns.slice(), merges: g.merges }
     for (const row of cells) if (at < row.length) row.splice(at, 1)
     const aligns = g.aligns.slice()
     if (at < aligns.length) aligns.splice(at, 1)
-    return { cells, aligns }
+    const merges = remapMerges(g.merges, 'col', i =>
+        i === at ? null : i > at ? i - 1 : i,
+    )
+    return { cells, aligns, merges }
 }
 
 /** Move a BODY row from index `from` to index `to` (both 1-based over `cells`; the header at
@@ -356,11 +405,12 @@ export function moveRow(g: TableGrid, from: number, to: number): TableGrid {
     const cells = g.cells.map(r => r.slice())
     const rows = cells.length
     if (from <= 0 || from >= rows || to <= 0 || to >= rows || from === to) {
-        return { cells, aligns: g.aligns.slice() }
+        return { cells, aligns: g.aligns.slice(), merges: g.merges }
     }
     const [row] = cells.splice(from, 1)
     cells.splice(to, 0, row)
-    return { cells, aligns: g.aligns.slice() }
+    const merges = remapMerges(g.merges, 'row', i => movedIndex(i, from, to), true)
+    return { cells, aligns: g.aligns.slice(), merges }
 }
 
 /** Move a column (its header + every body cell + its alignment) from index `from` to index `to`.
@@ -368,7 +418,12 @@ export function moveRow(g: TableGrid, from: number, to: number): TableGrid {
 export function moveColumn(g: TableGrid, from: number, to: number): TableGrid {
     const cols = gridCols(g)
     if (from < 0 || from >= cols || to < 0 || to >= cols || from === to) {
-        return { cells: g.cells.map(r => r.slice()), aligns: g.aligns.slice() }
+        return {
+            cells: g.cells.map(r => r.slice()),
+            aligns: g.aligns.slice(),
+            merges: g.merges,
+            widths: g.widths,
+        }
     }
     const cells = g.cells.map(r => {
         const row = r.slice()
@@ -381,7 +436,15 @@ export function moveColumn(g: TableGrid, from: number, to: number): TableGrid {
     while (aligns.length < cols) aligns.push('none')
     const [a] = aligns.splice(from, 1)
     aligns.splice(to, 0, a)
-    return { cells, aligns }
+    const merges = remapMerges(g.merges, 'col', i => movedIndex(i, from, to), true)
+    const widths =
+        g.widths &&
+        moveInArray(
+            Array.from({ length: cols }, (_, c) => g.widths![c] ?? null),
+            from,
+            to,
+        )
+    return { cells, aligns, merges, widths }
 }
 
 /** Given the cumulative boundary coordinates of a track (columns' x-edges or rows' y-edges —

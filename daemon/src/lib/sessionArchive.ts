@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import type { VaultContext } from './config.ts'
 
 /** `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when the SDK was pointed elsewhere. */
-export function claudeProjectsDir(
+function claudeProjectsDir(
     env: NodeJS.ProcessEnv = process.env,
 ): string {
     return join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')

@@ -112,7 +112,10 @@ function parseProcessFrontmatter(
     const env = parseEnv(frontmatter.env)
     const restart = (frontmatter.restart ??
         'on-failure') as ProcessDef['restart']
-    const restartDelay = parseInt(frontmatter.restartDelay ?? '1000', 10)
+    // Zero and junk take the default: the backoff doubles from here, and a 0ms or NaN delay is a
+    // hot restart loop.
+    const delay = parseInt(frontmatter.restartDelay ?? '', 10)
+    const restartDelay = delay > 0 ? delay : 1000
     const enabled = frontmatter.enabled !== 'false'
 
     return {
@@ -203,6 +206,10 @@ interface ManagedProcess {
     backoff: number
     stopping: boolean
     lastError: string | null
+    /** The pending crash restart, cancelled by anything that starts or stops the process. */
+    restartTimer?: ReturnType<typeof setTimeout>
+    /** A spawn is under way: `proc` is still unset. */
+    spawning?: boolean
     // The vault this process belongs to. Remembered so spawnProcess (called from
     // the exit-handler restart path) and stopProcess can locate the right
     // .pids/<name>.pid file + log dir without the caller threading the ctx through,
@@ -215,21 +222,76 @@ const managed = new Map<string, ManagedProcess>()
 
 // ── PID files ───────────────────────────────────────────────────────────────
 //
-// Each spawned child writes its pid to <ctx.processesDir>/.pids/<name>.pid. The
+// Each spawned child writes its pid and start time to <ctx.processesDir>/.pids/<name>.pid. The
 // file is the link between a previous daemon's children and a fresh daemon
 // boot — without it, a daemon that crashes (or is SIGKILLed by launchctl
 // before its own shutdown handler runs) leaves orphans that the next daemon
 // has no way to identify. Removed on confirmed exit.
+//
+// The record is the only thing that lets the daemon kill a process it does not hold a handle to:
+// a command line that looks like a definition may well be the user's own program.
 
 function pidsDirFor(ctx: VaultContext): string {
     return join(ctx.processesDir, PIDS_SUBDIR)
 }
 
+/** When the OS says `pid` started, as an opaque string; null when it cannot say. A reused pid has
+ *  another start time, so the two together name one process. */
+export async function processStart(pid: number): Promise<string | null> {
+    try {
+        if (process.platform === 'linux') {
+            const stat = await readFile(`/proc/${pid}/stat`, 'utf-8')
+            const boot = await readFile(
+                '/proc/sys/kernel/random/boot_id',
+                'utf-8',
+            )
+            // Field 22. The command name (field 2) may hold spaces, so count from its paren.
+            const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]
+            return `${boot.trim()}:${ticks}`
+        }
+        // Fixed locale and zone, so the same process always reads the same.
+        const proc = Bun.spawn(['ps', '-o', 'lstart=', '-p', String(pid)], {
+            stdout: 'pipe',
+            stderr: 'ignore',
+            env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+        })
+        const text = (await new Response(proc.stdout).text()).trim()
+        await proc.exited
+        return text || null
+    } catch {
+        return null
+    }
+}
+
+/** The command line `ps` shows for `pid`; null when it cannot say. */
+async function commandLine(pid: number): Promise<string | null> {
+    try {
+        const proc = Bun.spawn(['ps', '-ww', '-o', 'command=', '-p', String(pid)], {
+            stdout: 'pipe',
+            stderr: 'ignore',
+        })
+        const text = (await new Response(proc.stdout).text()).trim()
+        await proc.exited
+        return text || null
+    } catch {
+        return null
+    }
+}
+
+interface PidRecord {
+    pid: number
+    start: string | null
+}
+
 async function readPidFile(
     ctx: VaultContext,
     name: string,
-): Promise<number | null> {
-    return readDaemonPid(join(pidsDirFor(ctx), `${name}.pid`))
+): Promise<PidRecord | null> {
+    const file = join(pidsDirFor(ctx), `${name}.pid`)
+    const pid = readDaemonPid(file)
+    if (!pid) return null
+    const text = await readFile(file, 'utf-8').catch(() => '')
+    return { pid, start: text.split('\n')[1]?.trim() || null }
 }
 
 async function writePidFile(
@@ -237,9 +299,14 @@ async function writePidFile(
     name: string,
     pid: number,
 ): Promise<void> {
+    const start = await processStart(pid)
     const dir = pidsDirFor(ctx)
     await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, `${name}.pid`), String(pid), 'utf-8')
+    await writeFile(
+        join(dir, `${name}.pid`),
+        start ? `${pid}\n${start}` : String(pid),
+        'utf-8',
+    )
 }
 
 async function removePidFile(ctx: VaultContext, name: string): Promise<void> {
@@ -248,14 +315,43 @@ async function removePidFile(ctx: VaultContext, name: string): Promise<void> {
     } catch {}
 }
 
+/** Kill the child an earlier run of `def` left behind, when its pid file shows the daemon started
+ *  it: the pid's start time matches the record, or, for a record with no start time, its command
+ *  line is exactly the definition's. Returns the pid it killed. */
+async function reapRecorded(
+    ctx: VaultContext,
+    def: ProcessDef,
+): Promise<number | null> {
+    const record = await readPidFile(ctx, def.file)
+    if (!record || !pidAlive(record.pid)) return null
+    const { pid, start } = record
+    if (managedPids().has(pid)) {
+        // A copied vault carries its source's pid file; that pid is the source vault's live child.
+        console.warn(
+            `[process:${ctx.name}] Stale pid ${pid} for "${def.name}" belongs to another vault's supervised child, not killing`,
+        )
+        return null
+    }
+    const ours = start
+        ? (await processStart(pid)) === start
+        : (await commandLine(pid)) === [def.command, ...def.args].join(' ')
+    if (!ours) {
+        console.warn(
+            `[process:${ctx.name}] Pid ${pid} recorded for "${def.name}" cannot be shown to be the daemon's child, not killing`,
+        )
+        return null
+    }
+    console.warn(
+        `[process:${ctx.name}] Killing orphan pid ${pid} of "${def.name}"`,
+    )
+    await killAndConfirm(pid)
+    return pid
+}
+
 // ── ps argv scanning ────────────────────────────────────────────────────────
 //
-// PID files are the primary mechanism, but they go stale if the daemon dies
-// uncleanly without removing them, or if a process is spawned outside the
-// supervisor. argv-matching is the defensive fallback: scan `ps` for any
-// process whose command line matches a managed def, regardless of pid file
-// state. Used for unmanaged_orphan surfacing in process_list and as a
-// belt-and-suspenders check in spawnProcess.
+// Only for unmanaged_orphan surfacing in process_list: `ps` rows whose command line matches a
+// managed def. A match is a likeness, never proof of who started it, so nothing is killed on one.
 
 interface PsRow {
     pid: number
@@ -332,7 +428,7 @@ function matchOrphans(
         r =>
             r.pid !== knownPid &&
             r.pid !== process.pid &&
-            !owned.has(r.pid) && // never kill another vault's supervised child
+            !owned.has(r.pid) && // another vault's supervised child is not an orphan
             defMatchesCommand(def, r.command),
     )
 }
@@ -469,37 +565,30 @@ function markSpawnFailed(mp: ManagedProcess, err: unknown): void {
     )
 }
 
+function cancelRestart(mp: ManagedProcess): void {
+    clearTimeout(mp.restartTimer)
+    mp.restartTimer = undefined
+}
+
 async function spawnProcess(mp: ManagedProcess): Promise<void> {
+    if (mp.spawning) return
+    mp.spawning = true
+    try {
+        await spawnChild(mp)
+    } finally {
+        mp.spawning = false
+    }
+}
+
+async function spawnChild(mp: ManagedProcess): Promise<void> {
     const { def, ctx } = mp
 
-    // Defensive orphan reap before forking: a stale pid file or an argv-match
-    // in `ps` means a previous instance of this def is still running. Kill it
-    // first — otherwise we'd create a duplicate.
-    const stalePid = await readPidFile(ctx, def.file)
-    if (stalePid && stalePid !== mp.proc?.pid && pidAlive(stalePid)) {
-        if (managedPids().has(stalePid)) {
-            // A copied vault carries its source's pid file; that pid is the source vault's live child.
-            console.warn(
-                `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" belongs to another vault's supervised child — not killing`,
-            )
-        } else {
-            console.warn(
-                `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" — killing before spawn`,
-            )
-            await killAndConfirm(stalePid)
-        }
-    }
+    // Before forking: a previous daemon's child of this def may still be running, and a second
+    // copy would run beside it.
+    await reapRecorded(ctx, def)
     await removePidFile(ctx, def.file)
-
-    const psRows = await scanPs()
-    const orphans = matchOrphans(def, mp.proc?.pid ?? null, psRows)
-    for (const o of orphans) {
-        if (!pidAlive(o.pid)) continue
-        console.warn(
-            `[process:${ctx.name}] Orphan pid ${o.pid} matches "${def.name}" (${o.command}) — killing before spawn`,
-        )
-        await killAndConfirm(o.pid)
-    }
+    // Stopped while the above was awaited.
+    if (mp.stopping) return
 
     const stdoutPath = join(ctx.logsDir, `${def.file}.stdout.log`)
     const stderrPath = join(ctx.logsDir, `${def.file}.stderr.log`)
@@ -586,8 +675,9 @@ async function spawnProcess(mp: ManagedProcess): Promise<void> {
                 restarts: mp.restarts,
             }),
         )
-        setTimeout(() => {
-            if (!mp.stopping) void spawnProcess(mp)
+        mp.restartTimer = setTimeout(() => {
+            mp.restartTimer = undefined
+            if (!mp.stopping && !mp.proc) void spawnProcess(mp)
         }, mp.backoff)
     })
 }
@@ -630,57 +720,21 @@ export async function startProcesses(ctx: VaultContext): Promise<void> {
  * Reap a vault's processes left behind by a previous daemon instance. Run on
  * daemon boot BEFORE startProcesses(): the new daemon's `managed` map is empty,
  * so if we don't reap first, startProcesses() forks fresh children alongside
- * the orphans and we end up supervising one while three actually run.
- *
- * Two-pass: (1) trust pid files for fast common case, (2) argv-scan ps as a
- * safety net for the case where the pid file was lost or the orphan was
- * spawned outside the supervisor.
+ * the orphans. Only what a pid file proves the daemon started is killed.
  */
 export async function reapOrphans(ctx: VaultContext): Promise<void> {
-    const defs = await loadProcessDefs(ctx)
-    if (defs.length === 0) return
-
-    for (const def of defs) {
-        const stalePid = await readPidFile(ctx, def.file)
-        if (stalePid && pidAlive(stalePid) && managedPids().has(stalePid)) {
-            console.warn(
-                `[process:${ctx.name}] Stale pid ${stalePid} for "${def.name}" belongs to another vault's supervised child — not reaping`,
-            )
-        } else if (stalePid && pidAlive(stalePid)) {
-            console.warn(
-                `[process:${ctx.name}] Reaping orphan pid ${stalePid} for "${def.name}" (stale pid file)`,
-            )
+    for (const def of await loadProcessDefs(ctx)) {
+        const pid = await reapRecorded(ctx, def)
+        if (pid)
             void logActivity(
                 ctx,
                 processActivityEvent(def.name, {
                     event: 'reaped',
-                    pid: stalePid,
+                    pid,
                     detail: 'stale pid file',
                 }),
             )
-            await killAndConfirm(stalePid)
-        }
         await removePidFile(ctx, def.file)
-    }
-
-    const psRows = await scanPs()
-    for (const def of defs) {
-        const orphans = matchOrphans(def, null, psRows)
-        for (const o of orphans) {
-            if (!pidAlive(o.pid)) continue
-            console.warn(
-                `[process:${ctx.name}] Reaping orphan pid ${o.pid} for "${def.name}" (argv match: ${o.command})`,
-            )
-            void logActivity(
-                ctx,
-                processActivityEvent(def.name, {
-                    event: 'reaped',
-                    pid: o.pid,
-                    detail: `argv match: ${o.command}`,
-                }),
-            )
-            await killAndConfirm(o.pid)
-        }
     }
 }
 
@@ -699,7 +753,10 @@ async function stopAndClear(
     // backoff. Their pending restart timer guards on `!mp.stopping`, so without this a disabled
     // or deregistered vault's crash-looping process would re-spawn AFTER we delete it from
     // `managed` (line below) and run forever as an untracked orphan.
-    for (const [, mp] of entries) mp.stopping = true
+    for (const [, mp] of entries) {
+        mp.stopping = true
+        cancelRestart(mp)
+    }
 
     const active = entries.filter(([, mp]) => mp.proc?.pid)
 
@@ -774,6 +831,7 @@ export function startProcess(
         return { ok: false, error: `No process definition found for "${name}"` }
     if (mp.proc) return { ok: false, error: `"${name}" is already running` }
 
+    cancelRestart(mp)
     mp.stopping = false
     mp.backoff = mp.def.restartDelay
     void spawnProcess(mp)
@@ -797,6 +855,7 @@ export async function stopProcess(
     const mp = managed.get(procKey(ctx, name))
     if (!mp)
         return { ok: false, error: `No process definition found for "${name}"` }
+    cancelRestart(mp)
     const proc = mp.proc
     if (!proc) return { ok: false, error: `"${name}" is not running` }
     const pid = proc.pid
@@ -977,7 +1036,10 @@ export async function disableProcess(
     const mp = managed.get(procKey(ctx, def.file))
     // Mark stopping even when there's no live proc — a process mid restart-backoff has a pending
     // timer that re-spawns it unless `stopping` is set (stopProcess only covers the live case).
-    if (mp) mp.stopping = true
+    if (mp) {
+        mp.stopping = true
+        cancelRestart(mp)
+    }
     if (mp?.proc) await stopProcess(def.file, ctx)
 
     const isDisabled = frontmatter.enabled === 'false'
@@ -1044,6 +1106,7 @@ export async function processProcessTriggers(ctx: VaultContext): Promise<void> {
             const mp = managed.get(procKey(ctx, name))
             if (mp) {
                 mp.stopping = true
+                cancelRestart(mp)
                 if (mp.proc) await stopProcess(name, ctx)
                 console.log(
                     `[process:${ctx.name}] Trigger for deleted process "${name}" — stopped`,

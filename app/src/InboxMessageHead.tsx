@@ -5,6 +5,7 @@
 // the line, and the time. The rule is what separates one message from the next.
 import { Show, type Component } from 'solid-js'
 import { relTimeISO } from './relTime'
+import { now } from './daemon/clock'
 import Text from './ui/Text'
 import styles from './InboxMessageHead.module.css'
 
@@ -34,7 +35,7 @@ const InboxMessageHead: Component<InboxMessageHeadProps> = props => (
             )}
         </Show>
         <Text as="span" size="ui" tone="faint" class={styles.when}>
-            {relTimeISO(props.at)}
+            {relTimeISO(props.at, now())}
         </Text>
     </div>
 )

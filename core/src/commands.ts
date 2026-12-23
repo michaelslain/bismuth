@@ -10,7 +10,7 @@ export interface CommandSpec {
     id: string
     /** Human label shown in the palette and as a button's default tooltip. */
     label: string
-    /** Default Lucide icon name (the palette icon; toolbar buttons may override). */
+    /** Default Phosphor icon name (the palette icon; toolbar buttons may override). */
     icon: string
     /**
      * True for a command whose action only OPENS A MODAL and then waits on a person to finish it

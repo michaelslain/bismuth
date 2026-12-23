@@ -4,7 +4,7 @@
 // person already scrolls. Shared by the note editor's table widget and chat's table frame.
 
 /** Recompute the scroller's `data-more-*` marks. Call on scroll and on resize. */
-export function markScrollFade(scroller: HTMLElement) {
+function markScrollFade(scroller: HTMLElement) {
     const left = scroller.scrollLeft > 1
     const right =
         scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1

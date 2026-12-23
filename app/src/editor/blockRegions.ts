@@ -17,6 +17,7 @@ import { extractFrontmatterBoundary } from './frontmatterUtils'
 import { type TableBlock, groupTableBlocks } from './tableModel'
 import { scanHtmlBlocks } from './htmlPreview'
 import { scanCallouts, type CalloutHeader } from './callout'
+import { scanFences } from './fences'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
 import { isDiagramLang } from './diagramInks'
 import { collectFootnotes } from './livePreview/footnotes'
@@ -80,11 +81,6 @@ export interface BlockRegions {
     footnotes: Map<string, string>
 }
 
-// Fenced-code-fence detection, shared by computeBlockRegions() (open + close) and
-// livePreview.ts's findCodeBlock() (double-click / active-block tracking).
-export const FENCE_OPEN_RE = /^\s*```(.*)$/
-export const FENCE_RE = /^\s*```/
-
 /** Every line (1-based) of each fenced block, both fences included, mapped to that block's
  *  opening and last line: the lines live preview draws as code (whatever the fence's language),
  *  which are never markdown structure. A fence with no closer runs to the end of the document, as
@@ -93,15 +89,9 @@ export function fencedLines(
     doc: Text,
 ): Map<number, { open: number; close: number }> {
     const lines = new Map<number, { open: number; close: number }>()
-    if (doc.toString().indexOf('```') === -1) return lines
-    for (let i = 1; i <= doc.lines; i++) {
-        if (!FENCE_OPEN_RE.test(doc.line(i).text)) continue
-        let j = i + 1
-        while (j <= doc.lines && !FENCE_RE.test(doc.line(j).text)) j++
-        if (j > doc.lines) j = doc.lines
-        const block = { open: i, close: j }
-        for (let k = i; k <= j; k++) lines.set(k, block)
-        i = j
+    for (const fence of scanFences(doc)) {
+        const block = { open: fence.open, close: Math.min(fence.close, doc.lines) }
+        for (let k = block.open; k <= block.close; k++) lines.set(k, block)
     }
     return lines
 }
@@ -177,64 +167,44 @@ export function computeBlockRegions(doc: Text): BlockRegions {
     // Materialize the doc once; reused for the fence/HTML fast-path checks and the frontmatter
     // boundary below (which previously did its own doc.toString()).
     const full = doc.toString()
-    // Fast path: without "```" anywhere there are no fenced code blocks, so skip the per-line fence
-    // scan — the dominant cost of this per-keystroke function on a large note — leaving the three
-    // code sets empty exactly as the loop would. (Absence of the substring is a sound guarantee;
-    // its presence still runs the precise line-by-line matcher.)
-    if (full.indexOf('```') !== -1) {
-        let i = 1
-        while (i <= doc.lines) {
-            const m = doc.line(i).text.match(FENCE_OPEN_RE)
-            if (m) {
-                const open = i
-                const bodyLines: string[] = []
-                let j = i + 1
-                while (j <= doc.lines && !FENCE_RE.test(doc.line(j).text)) {
-                    bodyLines.push(doc.line(j).text)
-                    j++
-                }
-                // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts, ```button by buttonBlock.ts,
-                // ```mermaid and ```vega-lite by diagramBlock.ts, and ```draw
-                // by drawBlock.ts — each replaces its whole fence with the rendered view. Skip
-                // them here so livePreview doesn't ALSO render them as code blocks (which would
-                // collide with that block replace and leak the raw source).
-                // Still advance past their lines so the body isn't re-processed as markdown.
-                // Unclosed, none of them renders yet, so the fence reads as code until it closes.
-                const lang = m[1].trim()
-                if (
-                    j <= doc.lines &&
-                    (lang === 'query' ||
-                        lang === 'graph' ||
-                        lang === BUTTON_FENCE_LANG ||
-                        // diagramBlock.ts draws only an opener at column 0, so an indented one
-                        // stays a code block here
-                        (isDiagramLang(lang) &&
-                            doc.line(open).text.startsWith('```')) ||
-                        drawFenceKind(lang) !== null)
-                ) {
-                    i = j + 1
-                    continue
-                }
-                // Record the block and mark all its lines. With no closing fence (j is past
-                // the last line) the block runs to the end: markdown reads it so, and a
-                // reply streaming a code block in would otherwise show its `# comments` as
-                // headings until the closer arrives.
-                const block: CodeBlock = {
-                    open,
-                    close: j,
-                    lang: m[1].trim(),
-                    body: bodyLines.join('\n'),
-                }
-                fenceLines.add(open)
-                if (j <= doc.lines) fenceLines.add(j)
-                for (let k = open + 1; k < j; k++) codeLines.add(k)
-                for (let k = open; k <= Math.min(j, doc.lines); k++)
-                    codeBlockByLine.set(k, block)
-                i = j + 1
-                continue
-            }
-            i++
+    for (const { open, close: j, marker, info: lang } of scanFences(doc)) {
+        // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts, ```button by buttonBlock.ts,
+        // ```mermaid and ```vega-lite by diagramBlock.ts, and ```draw
+        // by drawBlock.ts — each replaces its whole fence with the rendered view. Skip
+        // them here so livePreview doesn't ALSO render them as code blocks (which would
+        // collide with that block replace and leak the raw source).
+        // Unclosed, none of them renders yet, so the fence reads as code until it closes.
+        // Each draws only a three-backtick fence.
+        if (
+            j <= doc.lines &&
+            marker === '```' &&
+            (lang === 'query' ||
+                lang === 'graph' ||
+                lang === BUTTON_FENCE_LANG ||
+                // diagramBlock.ts draws only an opener at column 0, so an indented one
+                // stays a code block here
+                (isDiagramLang(lang) && doc.line(open).text.startsWith('```')) ||
+                drawFenceKind(lang) !== null)
+        )
+            continue
+        // Record the block and mark all its lines. With no closing fence (j is past
+        // the last line) the block runs to the end: markdown reads it so, and a
+        // reply streaming a code block in would otherwise show its `# comments` as
+        // headings until the closer arrives.
+        const block: CodeBlock = {
+            open,
+            close: j,
+            lang,
+            body:
+                j - 1 > open
+                    ? doc.sliceString(doc.line(open + 1).from, doc.line(j - 1).to)
+                    : '',
         }
+        fenceLines.add(open)
+        if (j <= doc.lines) fenceLines.add(j)
+        for (let k = open + 1; k < j; k++) codeLines.add(k)
+        for (let k = open; k <= Math.min(j, doc.lines); k++)
+            codeBlockByLine.set(k, block)
     }
 
     // precompute YAML frontmatter lines from the shared boundary helper (single source

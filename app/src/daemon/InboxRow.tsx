@@ -10,6 +10,7 @@ import { STATUS_COLOR, STATUS_WORD } from './daemonInboxLogic'
 import { api } from '../api'
 import { pushFailureToast } from '../ui/ToastHost'
 import { relTimeISO } from '../relTime'
+import { now } from './clock'
 import TextButton from '../ui/TextButton'
 import PlainButton from '../ui/PlainButton'
 import StatusDot from '../ui/StatusDot'
@@ -29,7 +30,7 @@ function InboxRow(props: InboxRowProps) {
     // A resolved row reads quieter than an open one: same weight, muted ink.
     const settled = () =>
         props.page.status === 'done' || props.page.status === 'dismissed'
-    const time = () => relTimeISO(props.page.createdAt)
+    const time = () => relTimeISO(props.page.createdAt, now())
 
     // The dot is colour only, so the button carries the words a screen reader needs, in the
     // order a sighted reader scans them — instead of one run-on string of every span inside.

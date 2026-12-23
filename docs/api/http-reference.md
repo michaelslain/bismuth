@@ -23,7 +23,7 @@ This page covers server basics, who is calling, then the routes by area:
 - [Server basics](#server-basics): dispatch, access, errors, CORS, change events
 - [Who is calling](#who-is-calling-channels-and-visibility-gating): the credential, and the owner, chat and daemon channels
 - Routes by area:
-  [files and notes](#files-and-notes), [attachments](#attachments-and-uploads), [dictation](#dictation), [search](#search), [graph](#graph), [bases and rows](#bases-and-rows), [tasks](#tasks), [flashcards](#flashcards),
+  [files and notes](#files-and-notes), [attachments](#attachments-and-uploads), [dictation](#dictation), [search](#search), [graph](#graph), [bases and rows](#bases-and-rows), [links](#links), [tasks](#tasks), [flashcards](#flashcards),
   [settings and themes](#settings-and-themes), [daemon](#daemon), [memory recall](#memory-recall), [chat history and agents](#chat-history-and-agents), [Google Calendar](#google-calendar),
   [relay and app control](#relay-and-app-control), [install, doctor and update](#install-doctor-and-update), [server state and change events](#server-state-and-change-events)
 - [WebSockets](#websockets): `/chat`, `/ui`, `/terminal`
@@ -122,7 +122,7 @@ A second core, or a script that calls core by hand, takes the token from that re
 An app terminal tab gets `BISMUTH_RUN_RECORD`, the path of its core's record, and never the token itself.
 Notes are restricted by a `visibility` frontmatter value or a folder rule in `.settings`; see [visibility](../vault/visibility.md).
 
-Routes use four access rules. The tables below name the rule in the access column.
+The tables below name a route's access rule in the access column.
 
 | Access | Behaviour for a request on the `chat` or `daemon` channel |
 |---|---|
@@ -130,11 +130,13 @@ Routes use four access rules. The tables below name the rule in the access colum
 | filtered | `200`, with restricted notes dropped from the result. Nothing in the response says a note was left out. |
 | path-gated | `403` with the body `forbidden` when the requested path (or its resolved path) is restricted. |
 | owner only | `403` for every request lowered to `chat` or `daemon`, because the route runs commands, changes credentials, deletes data or returns content with no single path to check. |
-| write-gated | `403` with the body `forbidden`, and nothing written, when the path (as given or as it resolves through symlinks) is restricted for the channel or sits in `.settings`, `.daemon/` or `.mods/`. |
+| write-gated | `403` with the body `forbidden`, and nothing written, when the path (as given or as it resolves through symlinks) is restricted for the channel, sits in `.settings`, `.daemon/` or `.mods/`, or would be a new file or folder inside a folder hidden from the channel. |
 
 `GET /relay/snapshot` is the one route that redacts a field instead of refusing: it drops each subagent's `lastMessage` for a lowered channel.
 
-An owner-only refusal is the plain body `forbidden`, except for the opencode and free-agent routes, which answer `{"error":"forbidden"}`. `GET /tree` annotates every entry with its resolved visibility but never hides one, because a file's existence is not treated as secret. `PUT /file` is the one write-gated route; the other writes are not filtered.
+An owner-only refusal is the plain body `forbidden`, except for the opencode routes, which answer `{"error":"forbidden"}`. `GET /tree` annotates every entry with its resolved visibility but never hides one, because a file's existence is not treated as secret. The write-gated routes are `PUT /file`, `POST /links/accept`, `POST /links/ignore` and `POST /links/undo`.
+
+Every other route that changes a file named in its body, whatever its row says, is write-gated on that file: a lowered channel gets `403 forbidden` and nothing is written. `POST /restore` and `POST /move` are checked at both ends, so nothing leaves `.trash/` while the vault hides something from the channel.
 
 If the server cannot determine what is restricted (an unreadable folder, a `.settings` that fails to parse), a gated route returns `500` instead of an unfiltered result.
 
@@ -144,8 +146,8 @@ These routes read, write and organise notes. Paths are vault-relative.
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /file` | `?path=` required | The file's raw text. A missing file is an empty body with `200`. | path-gated; none |
-| `PUT /file` | `{path, contents, baseText?}` | `ok`. | write-gated; invalidates `path` |
+| `GET /file` | `?path=` required, `fresh=<window id>` | The file's raw text. A missing file is an empty body with `200`. | path-gated; none |
+| `PUT /file` | `{path, contents, baseText?, window?, fresh?}` | `ok`. | write-gated; invalidates `path` |
 | `GET /meta` | `?path=` required | The note's parsed frontmatter object. `{}` when the file is missing. | path-gated; none |
 | `GET /tree` | none | `TreeEntry[]`: `{path, kind, icon?, visibility?, ownVisibility?, isSystemFolder?, label?}`. | open; none |
 | `GET /vault-data` | none | `Row[]`, one `{file, note}` row per note. | filtered; none |
@@ -156,21 +158,23 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `POST /move` | `{from, to}` | `ok`. | invalidates both paths |
 | `POST /delete` | `{path}` | `{trashPath}` under `.trash/`. `409` while a Google Calendar sync holds the lock and a synced base is under `path`. | invalidates `path` |
 | `POST /restore` | `{trashPath, to}` | `ok`. `409` while a Google Calendar sync holds the lock and a synced base is under `trashPath`. | invalidates `to` |
-| `POST /replace` | `{query, replacement, opts, scope}` | `{replaced, files}`. An invalid regex is `400` with the message. | invalidates `scope` for one note, full for the vault |
-| `POST /daily-note` | `{id}` | `{path, created}`. `400 unknown daily note: <id>`. | invalidates the new path only when `created` is true |
+| `POST /replace` | `{query, replacement, opts, scope}` | `{replaced, files}`. `400` with the message for an invalid regex or a [snapshot that fails or misses a note](#frontmatter-and-rename-side-effects). | invalidates `scope` for one note, full for the vault |
+| `POST /daily-note` | `{id}` | `{path, created}`. `400 unknown daily note: <id>`. | write-gated on the note, and `403` on a lowered channel when the template is hidden from it; invalidates the new path only when `created` is true |
 | `POST /clip` | `{url}` | `{path, title, words}` of the new note for that web page. `400` for a missing or unusable address; other failures answer with the message. See [Save web pages](../vault/web-clips.md). | owner only; invalidates the new path |
-| `POST /set-property` | `{path, key, value}` | `ok`. `404 note not found` when the note is missing. | invalidates `path` |
-| `POST /delete-property` | `{path, key}` | `ok`. `404 note not found`. | invalidates `path` |
-| `POST /set-properties` | `{writes: [{path, key, value}]}` | `{skipped: string[]}`: paths that did not exist. | invalidates every written path |
+| `POST /set-property` | `{path, key, value}` | `ok`. `404 note not found` when the note is missing. An image, PDF or epub keeps its properties in its companion note, made on the first write; `400` for a file that has none, such as a drawing. | invalidates the note written |
+| `POST /delete-property` | `{path, key}` | `ok`. `404 note not found`, `400` as above. | invalidates the note written |
+| `POST /set-properties` | `{writes: [{path, key, value}]}` | `{skipped: string[]}`: paths that did not exist or hold no properties. A write that fails leaves the others applied, and the route answers its error. | invalidates every written path |
 | `POST /backup` | none | `{scheduled: true}`. | none |
 | `POST /open-folder` | `{folder, memory?}` | `{url, vault}` of a new core for that folder, which answers to the same owner token. `400` when no memory directory is configured. | owner only; none |
-| `POST /list-dir` | `{path?, only?: "dir"\|"file"}` | `{entries: [{path, kind}]}` for a partial filesystem path, used for path-valued settings. | none |
+| `POST /list-dir` | `{path?, only?: "dir"\|"file"}` | `{entries: [{path, kind}]}` for a partial filesystem path, used for path-valued settings. | owner only; none |
 
 ### PUT /file and the `baseText` guard
 
 `PUT /file` writes `contents` to `path`.
 When the body also carries `baseText`, the write proceeds only if the file still holds exactly that text.
 On a mismatch nothing is written and the response is `409` with the JSON body `{current}`, the file's text on disk, so the caller can merge.
+When the note was renamed outside the app since the server last read or saved it, the same `409` also carries `movedTo`, its path now: write there instead. `current` is the text at the old path, empty unless another file has taken the name. A caller is not told of a path hidden from its channel.
+After a move made through the server, or announced by a `path-moved` app command, a save under the old name is answered the same way, because another window may still hold the note under it. A new note at that name says so: a view that opens on a name sends `GET /file?fresh=<window id>` and repeats the id as `window` in its save, and a caller making a note sends `fresh: true`. With an empty `baseText`, neither is sent on to the older note. A file made at the name through the server, or read there, also ends the redirect. The ink file or companion note of an image or PDF is also not followed when another file has taken the image's or PDF's name and `baseText` is empty.
 Without `baseText` the write is unconditional.
 
 A request on a lowered channel is refused `403` before anything is read or written when its path is restricted for its channel, or when it sits in `.settings`, `.daemon/` or `.mods/`, the areas the owner-only settings, daemon and mods routes guard.
@@ -189,6 +193,7 @@ A write to the `visibility` key also re-gates open chat sessions.
 `POST /move` also remaps the cached graph layout positions of the moved note or folder, so a rename does not cold-start the layout.
 
 `POST /replace` commits a git snapshot of the vault before it rewrites any file, so the change can be undone.
+With `vault.backupOnSave` on (the default), it changes nothing and answers `400`, naming the files, when a note it would rewrite is not in that snapshot.
 
 `POST /backup` schedules a debounced snapshot commit: it runs after 30 seconds without another call, or after 5 minutes of continuous calls (tunable with `BISMUTH_BACKUP_DEBOUNCE_MS` and `BISMUTH_BACKUP_MAX_WAIT_MS`).
 
@@ -202,25 +207,26 @@ These routes move binary data. None of them invalidates caches, because attachme
 | `GET /epub/info` | `?path=` required, an `.epub` | The book's table of contents: `{title, chapters: [{index, title}]}` with `index` 1-based in reading order and `title` empty for a chapter with none. `400` for a path that is not an epub or not a readable one (`EPUB_INVALID`), `404 epub not found`. | path-gated; none |
 | `GET /epub/resource` | `?path=` and `?entry=` required, `entry` a path inside the epub's zip; a browser element carries `sig` | One image entry's bytes with a `Content-Type` from its extension, `Cache-Control: private, max-age=60`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; an entry that is not an image answers `404`; a chapter's `![alt](epub:<entry>)` image reads from here. `404 entry not found`, otherwise errors as `GET /epub/info`. | path-gated; none |
 | `GET /pdf/highlights` | `?path=` the PDF | `{writable, pages}`, the highlights the PDF file holds per page, read without pdf.js; `writable: false` carries a `reason`. `404 pdf not found`. | path-gated on both the resolved and raw path; none |
-| `POST /pdf/highlights` | `{path, edits, arranged?, pages?}`: the PDF, `{add, remove}` highlight edits by page, the sidecar's `arranged` mark the edits were made beside, and the `of` of `GET /pdf/pages` for the PDF they were drawn on | Applies the edits to the PDF as it is on disk: `{ok, rewrote}`, `rewrote: true` when the whole file was saved again rather than appended to. `409 PDF_CHANGED` when the pages were rearranged since (`arranged` differs, or the pages on disk are not the ones `pages` names), `409 PDF_NOT_WRITABLE` for an encrypted or signed PDF. | path-gated; writes the PDF |
-| `POST /asset` | `?path=` target, raw bytes as the body | `{path}` actually used; a name clash gets a unique suffix. | open; none |
+| `POST /pdf/highlights` | `{path, edits, arranged?, pages?}`: the PDF, `{add, remove}` highlight edits by page, the sidecar's `arranged` mark the edits were made beside, and the `of` of `GET /pdf/pages` for the PDF they were drawn on | Applies the edits to the PDF as it is on disk: `{ok, rewrote}`, `rewrote: true` when the whole file was saved again rather than appended to. `409 PDF_CHANGED` when the pages were rearranged since (`arranged` differs, or the pages on disk are not the ones `pages` names), `409 PDF_NOT_WRITABLE` for an encrypted or signed PDF. | open; writes the PDF |
+| `POST /pdf/highlights/migrate` | `{path}`, the PDF | Moves the highlights in the PDF's `.draw` sidecar into the PDF: `{moved, writable, rewrote?}`. An encrypted or signed PDF answers `writable: false` and keeps them in the sidecar. `404` for a missing file. | open; writes the PDF and `<file>.draw` |
+| `POST /asset` | `?path=` target, raw bytes as the body | `{path}` actually used; a name clash gets a unique suffix. | write-gated; none |
 | `POST /asset/fetch` | `{url, path}` | `{path}` actually used. | owner only; none |
 | `POST /convert/heic` | raw HEIC or HEIF bytes | JPEG bytes, `Content-Type: image/jpeg`. `400` when undecodable. | open; none |
 | `GET /transcribe/setup` | none | `{installed, missing, job}`: whether Marker (the local math reader) is installed, the programs it lacks, and the install job, `{state: 'idle' \| 'running' \| 'done' \| 'failed', step?, error?}`. See [Install Marker](../vault/transcription.md#install-marker) | owner only (`403 forbidden`) |
 | `POST /transcribe/setup` | none | Starts installing Marker in the background and answers the job's state at once; poll `GET /transcribe/setup`. An installed Marker answers `{state: 'done'}` | owner only (`403 forbidden`); writes `~/.bismuth/tools`, never the vault |
-| `POST /transcribe/job` | `{file, engine?, pages?, book?, onlyMissing?, math?}` as `POST /transcribe`, with `math` also `ask` | Starts the transcription in the background and answers the job at once: `{file, state: 'running' \| 'done' \| 'failed' \| 'cancelled', pages: [{page, status: 'queued' \| 'reading' \| 'done' \| 'failed', engine?, error?, ms?}], startedAt, etaMs?, mathPending, markerMissing?, error?}`. A start while the file's job runs answers that job. With `onlyMissing` the job reads only the pages that hold no text yet, so it fills the gaps after a cancel. Errors as `POST /transcribe` for a bad file. See [Transcribe in the background](../vault/transcription.md#transcribe-in-the-background) | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` as pages finish |
+| `POST /transcribe/job` | `{file, engine?, pages?, book?, onlyMissing?, math?}` as `POST /transcribe`, with `math` also `ask` | Starts the transcription in the background and answers the job at once: `{file, state: 'running' \| 'done' \| 'failed' \| 'cancelled', pages: [{page, status: 'queued' \| 'reading' \| 'done' \| 'failed', engine?, error?, ms?}], startedAt, etaMs?, mathPending, markerMissing?, error?}`. A start while the file's job runs answers that job. With `onlyMissing` the job reads only the pages that hold no text yet, so it fills the gaps after a cancel. Errors as `POST /transcribe` for a bad file. See [Transcribe in the background](../vault/transcription.md#transcribe-in-the-background) | path-gated on the file and its companion, write-gated on the companion (`403 forbidden`); writes `<file>.md` as pages finish |
 | `GET /transcribe/job?file=` | none | The file's current or last job, `null` when this server run has none | path-gated on the file and its companion (`403 forbidden`) |
 | `POST /transcribe/job/cancel` | `{file}` | Stops the job and answers it with `state: 'cancelled'`; finished pages keep their text. `404` when the file has no job | path-gated on the file and its companion (`403 forbidden`) |
 | `POST /transcribe/job/math` | `{file, choice: 'careful' \| 'fast' \| 'ai'}` | Answers the math question: `careful` re-reads every page in `mathPending` and every later math page with the math reader, `ai` re-reads them with the ai backend, `fast` keeps them and clears `mathPending`. Answers the job; `404` when the file has no job | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` |
-| `POST /transcribe` | `{file, engine?, pages?, book?, onlyMissing?, math?}`, a vault image, PDF or epub; `engine` is `auto`, `on-device`, `marker` or `ai` and defaults to the `transcription.engine` setting, `pages` are 1-based PDF pages or epub chapters, and an epub ignores `engine` and `math` (its text is read from the chapters, engine `epub`), `book` is a base name or path, filed under the companion's `books`, `math` is `careful`, `fast` or `ai` and decides what `auto` does with a page that looks like math | Reads the page file and writes the transcript into its companion note: `{ok, companion, engine, pages: [{page, chars}], escalated?, math?, markerSkipped?, aiSkipped?}`; `engine` is the transcriber whose text was written, `escalated` the pages `auto` re-read, `math` the math pages that kept their on-device text, and `markerSkipped` and `aiSkipped` why marker or ai could not run. With `onlyMissing` and a companion that already has `transcribed:`, answers `{ok, companion, skipped: true, pages: []}`. `400` for a path outside the vault, an unknown engine or an unknown `math`, `404 no such file`, `422` for a file that is not an image, PDF or epub, `503 VISION_UNAVAILABLE`, `503 MARKER_UNAVAILABLE` or `503 AI_UNAVAILABLE` when the engine is absent. See [Transcribe pages and handwritten scans](../vault/transcription.md) | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` |
+| `POST /transcribe` | `{file, engine?, pages?, book?, onlyMissing?, math?}`, a vault image, PDF or epub; `engine` is `auto`, `on-device`, `marker` or `ai` and defaults to the `transcription.engine` setting, `pages` are 1-based PDF pages or epub chapters, and an epub ignores `engine` and `math` (its text is read from the chapters, engine `epub`), `book` is a base name or path, filed under the companion's `books`, `math` is `careful`, `fast` or `ai` and decides what `auto` does with a page that looks like math | Reads the page file and writes the transcript into its companion note: `{ok, companion, engine, pages: [{page, chars}], escalated?, math?, markerSkipped?, aiSkipped?}`; `engine` is the transcriber whose text was written, `escalated` the pages `auto` re-read, `math` the math pages that kept their on-device text, and `markerSkipped` and `aiSkipped` why marker or ai could not run. With `onlyMissing`, a PDF or epub run reads only the pages that hold no text yet; an image whose companion already has `transcribed:`, or a file with no page left to read, answers `{ok, companion, skipped: true, pages: []}`. `400` for a path outside the vault, an unknown engine or an unknown `math`, `404 no such file`, `422` for a file that is not an image, PDF or epub, `503 VISION_UNAVAILABLE`, `503 MARKER_UNAVAILABLE` or `503 AI_UNAVAILABLE` when the engine is absent. See [Transcribe pages and handwritten scans](../vault/transcription.md) | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` |
 | `GET /transcript` | `?file=` the page file | The stored transcript: `{engine?, at?, pages: [{page, text}]}`, or `{pages: []}` when the companion has none. For a PDF also `arranged`, the mark of its page order (null when its pages were never rearranged): send it back with an edit of one page. | path-gated on the file and its companion; none |
 | `POST /transcript/mark` | `{file, page?, add?, remove?, arranged?}`; `page` is 1-based and defaults to 1, `add` and `remove` are lists of quotes | Wraps the first unmarked occurrence of each `add` quote in `==…==` on that page of the transcript and unwraps each `remove` quote. A quote not found is skipped. Answers `{ok, companion, marks}` with the page's marked spans in order. `404` when the file has no transcript, `409` as in `POST /transcript/page`. See [Transcribe pages and handwritten scans](../vault/transcription.md) | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` |
-| `POST /transcript/lines` | `{file, pages?}`, a vault image or PDF | Recognises the page again on this machine and answers `{pages: [{page, lines: [{text, x, y, w, h}]}]}`, boxes as fractions of the page with the origin at the top left. Nothing is stored. `404 no such file`, `422` for an epub (it has no page pictures to find lines on), `503 VISION_UNAVAILABLE` where on-device recognition is absent, including the iPad | path-gated on the file and its companion; none |
+| `POST /transcript/lines` | `{file, pages?}`, a vault image or PDF | Recognises the page again on this machine and answers `{pages: [{page, lines: [{text, x, y, w, h}]}]}`, boxes as fractions of the page with the origin at the top left. Nothing is stored. `404 no such file`, `422` for an epub (it has no page pictures to find lines on), `503 VISION_UNAVAILABLE` where on-device recognition is absent, including on the in-process (mobile) backend | path-gated on the file and its companion; none |
 | `POST /transcript/check` | `{file, page?, line?, arranged?}`; `page` is 1-based and defaults to 1, `line` is the flagged line's text and an empty or missing one names the whole-page check | Clears one review check on that page and keeps the text. Answers `{ok, companion, checks}` with the page's checks left; a line that matches no check changes nothing. `404` for a missing file, `409` as in `POST /transcript/page`. See [Review flagged lines](../vault/transcription.md#review-flagged-lines) | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` |
 | `POST /transcript/page` | `{file, page, text, arranged?}`; `page` is 1-based, `text` is the page's whole new text, `arranged` is the one `GET /transcript` gave with the text being edited | Sets one page's transcript text as written, `==marks==` included, keeping the other pages and the frontmatter. Empty text removes that page's text. Answers `{ok: true}`. `400` for a bad page or a non-string text, `409` when a PDF's pages were rearranged since `arranged` was read (left out, it is not checked), `422` for a file that is not an image, PDF or epub (an epub's page is a chapter). See [Edit a page's transcript by hand](../vault/transcription.md#edit-a-pages-transcript-by-hand) | path-gated on the file and its companion (`403 forbidden`); writes `<file>.md` |
 | `GET /pdf/pages` | `?path=` the PDF | `{pages, of}`, the page count and the fingerprint of the pages, which `POST /pdf/pages` takes as `expect`. `400` for a path that is not a PDF, `404` for a missing file. | path-gated on the PDF and its companion; none |
 | `POST /pdf/pages` | `{file, order, with?, expect?}`, a vault PDF and a list of `{page}` (1-based page of this PDF), `{file, page?}` (a vault image, or a PDF with one page or all), `{data, name}` (base64 bytes of a dropped image or PDF), `{blank: true}` and `{with, marksOf?}` (page of the `with` PDF, `{file}` or `{data, name}`, taking old page `marksOf`'s highlights, ink and bookmarks but not its text); `expect` is the `of` of `GET /pdf/pages` or of a merge plan | Rewrites the PDF to hold exactly those pages in that order; highlights, ink, bookmarks and transcript follow their page. Answers `{pages, of}` of the rewritten PDF. `400` for an empty order or a page out of range, `404` for a missing file, `409 PDF_NOT_WRITABLE` for an encrypted or signed PDF, `409 PDF_CHANGED` when `expect` is given and the pages on disk are not the ones it names, `409 PAGES_BUSY` while another program saves them, `415` for an image that is not JPEG or PNG, `500 PAGES_HALF_SAVED` when the PDF was written but not yet its ink and transcript. See [Rewrite a PDF's pages](../vault/pdf-pages.md) | path-gated on the PDF, its companion and every `file` in the order (`403 forbidden`); writes the PDF, `<file>.draw` and `<file>.md` |
-| `POST /pdf/merge/plan` | `{file, with, id?, method?}`, a vault PDF and its newer version as `{file}` or `{data, name}`; `method` is `algorithm` or `ai` (default: the PDF's own, else the `pdfMerge.method` setting); `id` is any string the caller picks, to follow and stop the run | Writes nothing. Answers `{method, of, steps, pages, kept, updated, added, only}`: what matched the pages, the fingerprint of the old pages to save with, and each merged page as `keep`, `update`, `add` or `only`. With no page in common the newer pages are added after the old ones. `ai` answers `403` for a PDF hidden from ai, `400 MERGE_TOO_LONG`, `502 AI_FAILED` or `AI_UNREADABLE`, and `503 AI_UNAVAILABLE` without its backend. A run stopped through `POST /pdf/merge/stop` answers `409 MERGE_STOPPED`; the iPad answers `503 MERGE_UNAVAILABLE`. See [Merge a newer version of a PDF](../vault/pdf-merge.md) | path-gated on both PDFs (`403 forbidden`); read-only |
+| `POST /pdf/merge/plan` | `{file, with, id?, method?}`, a vault PDF and its newer version as `{file}` or `{data, name}`; `method` is `algorithm` or `ai` (default: the PDF's own, else the `pdfMerge.method` setting); `id` is any string the caller picks, to follow and stop the run | Writes nothing. Answers `{method, of, steps, pages, kept, updated, added, only}`: what matched the pages, the fingerprint of the old pages to save with, and each merged page as `keep`, `update`, `add` or `only`. With no page in common the newer pages are added after the old ones. `ai` answers `403` for a PDF hidden from ai, `400 MERGE_TOO_LONG`, `502 AI_FAILED` or `AI_UNREADABLE`, and `503 AI_UNAVAILABLE` without its backend. A run stopped through `POST /pdf/merge/stop` answers `409 MERGE_STOPPED`; the in-process (mobile) backend answers `503 MERGE_UNAVAILABLE`. See [Merge a newer version of a PDF](../vault/pdf-merge.md) | path-gated on both PDFs (`403 forbidden`); read-only |
 | `POST /pdf/merge/progress` | `{id}`, the `id` of a running plan | `{done, total}`: steps done and steps in all (each page of both PDFs drawn, then each page of the vault's PDF matched). `total` is 0 until both PDFs are open, and for the whole of an `ai` plan; an unknown or finished `id` answers `{done: 0, total: 0}`. `400` without a string `id` | open; read-only |
 | `POST /pdf/merge/stop` | `{id}`, the `id` of a running plan | Stops the plan at its next step, or ends the ai turn it waits on, so it answers `409 MERGE_STOPPED`. Answers `{ok: true}`, also for an unknown `id`. `400` without a string `id` | open; none |
 | `POST /import/anki` | `{file, into?, dryRun?}`; `file` is the absolute or `~/` path of an `.apkg` or `.colpkg` | What was imported, the same object [`bismuth import anki`](../cli/reference.md#import-anki) prints. `dryRun: true` answers it and writes nothing. A refused import is `400` with the reason, and writes nothing; one that fails while writing is `500` | owner only (`403 forbidden`); writes the decks and their media into the vault |
@@ -253,7 +259,7 @@ If the extension in `path` disagrees with the content type, the extension is cor
 | `POST /search` | `{query, opts: {caseSensitive, wholeWord, regex}, snippetLimit?, path?}` | `[{path, matchCount, snippets}]`, every matching note, or only `path` when given. `400` on an invalid regex. | filtered; none |
 | `POST /search-prompt` | `{query}`, a natural-language question | The `/search` shape plus a `reason` per hit. | filtered; none |
 | `POST /find-ai` | `{path, query, text, ask?}`; `text` is the note's text as the editor holds it, `ask: true` asks `query` as a question | `{matches: [{from, to, text}], backend, answer?}`, ranges into `text`; `answer` only with `ask`. `400` on a missing field, `403` when the caller cannot read `path` or it is hidden from ai, `413` on a text over the limit; a refusal's text calls a `.md` path a note and any other path a file (`this file is hidden from ai`), `503` when the backend is not installed. | path-gated; none |
-| `POST /search/semantic` | `{query?, around?, k?, chats?}`; `query` is a text, `around` a note path | `{hits: [{path, score, excerpt}]}` or `{unavailable, message}`, always `200`. `400` when neither `query` nor `around` is a string. | filtered; none |
+| `POST /search/semantic` | `{query?, around?, k?, chats?, channel?}`; `query` is a text, `around` a note path | `{hits: [{path, score, excerpt}]}` or `{unavailable, message}`, always `200`. `400` when neither `query` nor `around` is a string. | filtered; none |
 | `POST /search/hybrid` | `{query, limit?, channel?, rerank?, agent?, vault?}` | `{hits: [{path, kind, score, excerpt}], mode, reason?}`. `400` when `query` is missing or blank; `409` when `vault` names a folder other than the one this app serves. | filtered; none |
 | `POST /docs/search` | `{query, limit?}` | `{hits: [{path, heading, snippet, score}], mode, reason?}`. `400` when `query` is missing or blank. | open; none |
 
@@ -261,7 +267,7 @@ If the extension in `path` disagrees with the content type, the extension is cor
 Without `regex`, results are ranked in three tiers: full-text matches, then literal matches the index missed, then typo matches when `caseSensitive` is false.
 With `regex`, every note is scanned and results sort by match count.
 
-`POST /search/semantic` ranks notes by meaning rather than by words. With `query` it returns the notes closest to that text; with `around` it returns the notes closest to that note, the note itself excluded, and `around` wins when both are sent. `k` is the number of hits (default `10`; a value that is not a positive number falls back to the default). `chats: false` leaves past chats out of the hits, so a caller that must drop them gets `k` files and receives no chat excerpts. `excerpt` is the best-matching passage of the note, up to 300 characters, and `score` is higher for a closer match.
+`POST /search/semantic` ranks notes by meaning rather than by words. With `query` it returns the notes closest to that text; with `around` it returns the notes closest to that note, the note itself excluded, and `around` wins when both are sent. `k` is the number of hits (default `10`; a value that is not a positive number falls back to the default). `chats: false` leaves past chats out of the hits. On an `owner` request, `channel: "daemon"` narrows the chat hits to what the daemon sees; on any other channel the field is ignored. For an agent, a chat [that holds something hidden from it](../vault/visibility.md#which-past-chats-can-an-agent-search) is left out as well. `excerpt` is the best-matching passage of the note, up to 300 characters, and `score` is higher for a closer match.
 The route reads `embeddings.enabled` from the vault's `.settings` on every call. When the answer is not a hit list, the body is `{unavailable, message}` with HTTP `200`:
 
 | `unavailable` | Meaning |
@@ -275,7 +281,7 @@ Notes on the deny list are dropped before `k` is applied, so a hidden best match
 
 `POST /search/hybrid` is the route behind `bismuth search`. It blends the keyword ranking of the vault's notes with the meaning ranking of its notes, PDF pages, images and past chats into one list, and answers `200` for any query it serves, with keyword hits alone when the meaning side is missing. `limit` is the number of hits (default `10`; a value that is not a positive number falls back to it). `score` runs from 0 to 1 and the best hit is `1`. A hit carries `kind` (`note`, `pdf`, `image` or `chat`), an `excerpt` of at most 300 characters, and `page` for a PDF page; a chat hit has `path` `chat <session-id>` and also `session` and `date`.
 
-`mode` is `hybrid` when both rankings were fused and `keyword` when only the keyword ranking answered. A `keyword` answer carries a `reason`: `off` (`embeddings.enabled` is not `true`), `blend model missing`, or one of the `unavailable` values in the table above. `rerank: false` skips the reordering of the top hits by the reranking model; any other value follows the fitted blend, so the field cannot turn reranking on. Denied files are dropped before the two rankings are fused and before `limit` is applied. A vault that restricts any note or folder for the caller returns no chat hits. [Semantic search](../vault/semantic-search.md) explains the blend.
+`mode` is `hybrid` when both rankings were fused and `keyword` when only the keyword ranking answered. A `keyword` answer carries a `reason`: `off` (`embeddings.enabled` is not `true`), `blend model missing`, or one of the `unavailable` values in the table above. `rerank: false` skips the reordering of the top hits by the reranking model; any other value follows the fitted blend, so the field cannot turn reranking on. Denied files are dropped before the two rankings are fused and before `limit` is applied. When the deny list hides notes, a chat [that holds something hidden](../vault/visibility.md#which-past-chats-can-an-agent-search) is left out of the hits, and where the hidden notes cannot be opened no chat is returned. [Semantic search](../vault/semantic-search.md) explains the blend.
 
 Two optional body fields apply only to an `owner` request, which sees everything by default. `channel` (`daemon` or anything else, read as `chat`) picks whose chat view the hits follow. `agent` (`chat` or `daemon`) picks whose deny list is applied before fusion, so a caller acting for an agent gets that agent's view. On any other channel both fields are ignored and the request's own channel decides.
 
@@ -295,7 +301,7 @@ curl -s -X POST http://localhost:4321/search/hybrid \
 
 `POST /find-ai` returns the passages of a note, or of a code or text file, that a search is about, or, with `ask`, an answer drawn from the note plus the passages it rests on (the find bar's `no results ↵ ask`). It runs one headless turn on the backend `chat.provider` picks, with no tools, in an empty temp dir, and returns only passages it locates in `text`, at most five.
 
-`POST /search-prompt` re-ranks candidates with one Haiku turn through the user's own `claude` binary. It returns `400` when `claude` is not on the path and `500` when the model call fails. The model may read restricted notes while ranking; only the returned list is filtered.
+`POST /search-prompt` re-ranks candidates with one Haiku turn through the user's own `claude` binary. It returns `400` when `claude` is not on the path and `500` when the model call fails. A note hidden from ai chat is left out before the model sees the candidates, the answer is filtered again for the caller's channel, and rules that cannot be read answer `403`.
 
 ## Graph
 
@@ -322,12 +328,6 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 | `POST /row/delete` | `{file, index}` | `ok` | invalidates `file` |
 | `POST /row/reorder` | `{file, from, to}` | `ok` | invalidates `file` |
 
-| `POST /links/accept` | `{id, path, fix}` | `{undo}` | write-gated, a note hidden from the channel is `404`; `409` when the note does not have that problem, or when the fix cannot be checked; writes `path` |
-| `POST /links/ignore` | `{id, path, ignored}` | `{}` | write-gated; writes `.daemon/link-fixes.jsonl` |
-| `POST /links/undo` | `{undo}` | `{}` | write-gated; `409` when the file changed since the fix |
-| `POST /links/suggest` | `{ids}` (1 to 20) | `{suggested, failed}` | owner only; writes `.daemon/link-fixes.jsonl` |
-| `POST /links/base` | `{}` | `{path, created}` | owner only; may create `broken and lonely notes.base.jsonl` |
-
 `spec` in `POST /rows` is a source, one of:
 
 | Shape | Resolves to |
@@ -341,6 +341,18 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 `POST /rows/update` applies a batch to one file in a single parse and write: replacements apply in order, then appends in order, and any non-integer or out-of-range index fails the whole batch with `400` before anything is written.
 `POST /row/delete` and `POST /row/reorder` read the file first, so a missing file is `404`.
 Base format and sources are in the [bases overview](../bases/overview.md).
+
+## Links
+
+These routes act on the broken links and lonely notes of the [`links` source](../vault/broken-links.md).
+
+| Route | Request | Response | Access and effects |
+|---|---|---|---|
+| `POST /links/accept` | `{id, path, fix}` | `{undo}` | write-gated, and a fix that names a hidden note is `404`; `409` when the note does not have that problem, or when the fix cannot be checked; writes `path` |
+| `POST /links/ignore` | `{id, path, ignored}` | `{}` | write-gated on `path`; writes `.daemon/link-fixes.jsonl` |
+| `POST /links/undo` | `{undo}` | `{}` | write-gated; `409` when the file changed since the fix |
+| `POST /links/suggest` | `{ids}` (1 to 20) | `{suggested, failed}` | owner only; writes `.daemon/link-fixes.jsonl` |
+| `POST /links/base` | `{}` | `{path, created}` | owner only; may create `broken and lonely notes.base.jsonl` |
 
 ## Tasks
 
@@ -364,9 +376,9 @@ A task line outside the file is `400 line out of range`; a line that is not a ch
 
 `patch` in `/tasks/update` is `{description?, due?, scheduled?, start?, priority?}`. A key set to `null` clears that field and an absent key is untouched. `priority` is `highest`, `high`, `medium`, `low` or `lowest`. Edited lines re-emit their fields in canonical order.
 
-`/tasks/delete` removes the task line and its deeper-indented continuation lines. `/tasks/move` does the same and appends them to the destination note, creating it if needed; `to` is a note reference (a wikilink, a bare name or a path). Moving a task into its own note is a no-op that succeeds.
+`/tasks/delete` removes the task line and its deeper-indented continuation lines. `/tasks/move` appends that block to the destination note first, creating it if needed, then removes it from the source; `to` is a note reference (a wikilink, a bare name or a path). Moving a task into its own note is a no-op that succeeds.
 
-`/tasks/create` takes `file` as a note reference, never a literal path, and appends `- [ ] <body>`; `body` is the text after the checkbox. `/tasks/archive` permanently removes done and cancelled tasks, from one note or the whole vault.
+`/tasks/create` takes `file` as a note reference, never a literal path, and appends `- [ ] <body>`; `body` is the text after the checkbox. `/tasks/archive` takes a git snapshot first, then permanently removes done and cancelled tasks, from one note or the whole vault. A snapshot that fails, or no git installed, is `409` with the reason, whether or not `vault.backupOnSave` is on. With `vault.backupOnSave` on, a snapshot that does not hold a note it would change is `409`. Either way nothing is removed.
 
 `GET /tasks/migration` reports what the boot-time bracket-syntax migration did: `{ran, blocked, snapshotError?, changed, files, flagged, skipped, snapshot}`.
 `blocked` means the pre-migration snapshot failed and nothing was rewritten.
@@ -412,8 +424,8 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | `GET /property-schemas` | none | `{properties, schemas, folderSchemas}`: the registry over the built-ins, the named schemas, and each bound folder's schema names. | open; none |
 | `GET /status-bar` | none | `{segments}` from the `statusBar:` setting. | owner only; none |
 | `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. | owner only; invalidates `.settings` |
-| `POST /folder-icon` | `{path, icon?}` | `ok`. An empty or null `icon` clears it. | invalidates `.settings` |
-| `POST /folder-visibility` | `{path, visibility?}` | `ok`. | invalidates `.settings` |
+| `POST /folder-icon` | `{path, icon?}` | `ok`. An empty or null `icon` clears it. | owner only; invalidates `.settings` |
+| `POST /folder-visibility` | `{path, visibility?}` | `ok`. | owner only; invalidates `.settings` |
 | `POST /status-bar/trust` | `{command}` | `{ok: true}` | owner only; none |
 
 `GET /settings` omits the `properties` registry and the `schemas` and `folderSchemas` maps (read them from `GET /schema` and `GET /property-schemas`). `appearance.tokens` is the vault's token overrides as a flat map of token key to value, containing only keys the file sets. Settings keys and defaults are in the [settings reference](../settings/reference.md).
@@ -501,9 +513,9 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 | `POST /daemon/logs/delete` | `{file, ts, kind, name, event, outcome?}` | `{ok: true, line}`, the removed line. `404` when no line matches. | owner only; rewrites one day file under `.daemon/logs/` |
 | `POST /daemon/logs/restore` | `{file, line}` | `{ok: true}`; `400` when `line` is not an event or `file` is not a day file. | owner only; writes the line back into its day file in time order (the undo) |
 | `GET /daemon/install` | none | `{installed, running, binPath}` | open; none |
-| `POST /daemon/setup` | none | `{ok, binPath, error?}` | open; none |
-| `POST /daemon/update` | none | `{ok, binPath, error?}`, the same action as setup. | open; none |
-| `POST /daemon/owner` | `{deviceId}` | The new owner `{ownerDeviceId, ownerLabel, updatedAt}`. `400` for an unknown device. | open; writes `owner.json` outside the vault and publishes an event with a non-vault sentinel path |
+| `POST /daemon/setup` | none | `{ok, binPath, error?}` | owner only; none |
+| `POST /daemon/update` | none | `{ok, binPath, error?}`, the same action as setup. | owner only; none |
+| `POST /daemon/owner` | `{deviceId}` | The new owner `{ownerDeviceId, ownerLabel, updatedAt}`. `400` for an unknown device. | owner only; writes `owner.json` outside the vault and publishes an event with a non-vault sentinel path |
 | `POST /daemon/cron/toggle` | `{name, enabled}` | `{ok: true}` | owner only; none |
 | `POST /daemon/cron/template` | `{id}` | `{file, name}` of the added cron, switched on. `400` without an id, `404` for an unknown template, `409` when the cron exists. | owner only; writes the cron file under `.daemon/crons/` |
 | `GET /daemon/run` | `?id=<run>` | `RunView`: the files one daemon run changed with diffs, and what changed beside it. `400` without an id, `404` for an unknown run. | owner only; none |
@@ -514,10 +526,10 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 | `POST /daemon/process/toggle` | `{name, enabled}` | `{ok: true}` | owner only; none |
 | `POST /daemon/process/delete` | `{name}` | `{ok: true}` | owner only; none |
 | `GET /daemon/pages` | none | `DaemonPage[]` | open; none |
-| `POST /daemon/pages` | `{slug, title?, body?, actions?, source?, deliverAt?}` | `{path, slug}` | invalidates the new page path |
-| `POST /daemon/pages/resolve` | `{path, actionId}` | `{status, alreadyResolved}` | open; none |
-| `POST /daemon/pages/reply` | `{path, text}` | `{status, alreadyResolved}` | open; none |
-| `POST /daemon/pages/mark-failed` | `{path}` | `{ok: true}` | open; none |
+| `POST /daemon/pages` | `{slug, title?, body?, actions?, source?, deliverAt?}` | `{path, slug}` | owner only; invalidates the new page path |
+| `POST /daemon/pages/resolve` | `{path, actionId}` | `{status, alreadyResolved}` | owner only; none |
+| `POST /daemon/pages/reply` | `{path, text}` | `{status, alreadyResolved}` | owner only; none |
+| `POST /daemon/pages/mark-failed` | `{path}` | `{ok: true}` | owner only; none |
 | `POST /daemon/pages/archive` | `{path}` | `{ok: true}` | owner only; none |
 | `POST /buttons/press` | `{host, body, index}` | `{ok: true, key, state}`, or `{ok: false, reason, message}` with `reason` one of `running`, `not-found`, `invalid`, `daemon-off` | owner only; writes the button's state file and a trigger under `.daemon/buttons/` |
 | `POST /buttons/states` | `{keys}` | An object of `ButtonState` by key; a key with no stored state is absent | owner only; none |
@@ -585,7 +597,8 @@ Recall ranks the vault's memory graph and keeps a per-session ledger so a note a
 The ledger clears on `session-start` with source `compact` or `clear` and expires after 6 hours idle.
 `transcriptPath` only widens the ranking query.
 
-The settings `daemon.recall.enabled` and `daemon.recall.midTurn` are read on each call (absent means true), `embeddings.enabled` is read on each call (absent means false), and the memory directory is read only when `daemon.enabled` is true.
+The settings `daemon.recall.enabled`, `daemon.recall.midTurn` and `embeddings.enabled` are read on each call, and an absent key means false.
+The memory directory is read only when `daemon.enabled` is true.
 Any request carrying an `Origin` header is refused with `403 cross-origin recall refused`, since relay hooks send none.
 Recall returns only notes visible to the daemon channel, and, like every route, needs the credential.
 
@@ -636,7 +649,7 @@ These routes share these errors, as JSON:
 
 ### Free agent (`/agents/free`)
 
-Two owner-only routes manage the one-click opencode install, which downloads opencode's official release into `~/.bismuth/agents/bin/opencode` so chat can use free models. A lowered channel gets `403 {error: "forbidden"}`.
+Two owner-only routes manage the one-click opencode install, which downloads opencode's official release into `~/.bismuth/agents/bin/opencode` so chat can use free models. A lowered channel gets `403` with the plain body `forbidden`.
 
 | Route | Request | Response |
 |---|---|---|
@@ -661,11 +674,11 @@ The model is in [Google Calendar sync](../gcal/overview.md).
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /gcal/status` | none | `{connected, needsCredentials, account?, timeZone?, connectedAt?}` | open; none |
-| `POST /gcal/credentials` | `{clientId, clientSecret}` | `{ok: true}`. `400 missing clientId/clientSecret`. | app only; none |
-| `POST /gcal/auth/start` | none | `{url}`, the Google consent URL. `400` when credentials are not set. | app only; none |
+| `POST /gcal/credentials` | `{clientId, clientSecret}` | `{ok: true}`. `400 missing clientId/clientSecret`. | owner only, app only; none |
+| `POST /gcal/auth/start` | none | `{url}`, the Google consent URL. `400` when credentials are not set. | owner only, app only; none |
 | `GET /gcal/callback` | `?code=&state=` or `?error=` | An HTML page, never JSON. | app only; none |
-| `POST /gcal/disconnect` | none | `{ok: true}` | app only; none |
-| `POST /gcal/sync` | `{basePath?}` | The sync result with pulled, pushed, deleted and conflict counts. | app only; invalidates the base |
+| `POST /gcal/disconnect` | none | `{ok: true}` | owner only, app only; none |
+| `POST /gcal/sync` | `{basePath?}` | The sync result with pulled, pushed, deleted and conflict counts. | owner only, app only; invalidates the base |
 
 The sign-in uses authorisation code with PKCE and the single scope `calendar.events`.
 `POST /gcal/auth/start` builds the redirect `http://127.0.0.1:<port>/gcal/callback`, so Google's redirect lands on the core that started the flow.
@@ -714,14 +727,14 @@ These routes act on the machine rather than the vault. They never invalidate vau
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /bismuth/install` | none | `{installed, version, cliPath, cliLinked, mcpRegistered}` | open; none |
-| `POST /bismuth/install` | none | `{action, status, warnings}` | open; installs |
+| `POST /bismuth/install` | none | `{action, status, warnings}` | owner only; installs |
 | `GET /doctor` | none | A `DoctorReport` from a dry run. | owner only; none |
 | `POST /doctor/fix` | `{only?: string[]}` | The `DoctorReport` after repairs. | owner only; applies repairs |
 | `POST /feedback` | `{kind, title, body, contact?, meta?, errors?}` | `{id}` | owner only; sends the feedback to the hosted relay. `errors` are saved errors as `GET /feedback/errors` returns them |
 | `GET /feedback/errors` | | `{errors: [{ts, kind, message, stack?, source?, where?, build?}]}` | owner only; this machine's newest saved errors, newest first, without their vault, clipped to what a report may attach |
 | `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault and this build. An invalid body is `400` |
-| `GET /update/status` | `?fresh=1` skips a downloaded copy's 30-minute release cache | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?, release?}` | open; none |
-| `POST /update/apply` | `{reset?: true, toRelease?: true}` | The initial `UpdateProgress`. | open; starts an update. `reset` and `toRelease` are owner only |
+| `GET /update/status` | `?fresh=1` skips a downloaded copy's 30-minute release cache | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?, release?, auto, busy}` | open; none |
+| `POST /update/apply` | `{reset?: true, toRelease?: true, notice?: number}` | The initial `UpdateProgress`. | open; starts an update. `reset` and `toRelease` are owner only |
 | `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?, percent?}` | open; none |
 | `POST /update/cancel` | none | The `UpdateProgress` once the run has stopped. | open; stops a running update |
 
@@ -735,6 +748,8 @@ See [install](../overview/install.md).
 
 `GET /update/status` answers for the kind of build that serves it. A downloaded copy (a release build) gets a `release` object `{current, latest, page, manual?}`: `latest` is the newest published release's version or `null`, `page` is the release page, and `manual` is `package` (installed from the `.deb`) or `read-only` (the copy's folder cannot be replaced) when the copy cannot update itself. `available` is true when `latest` is newer and carries a file for this OS and CPU, `behind` is `0`, and `reason` is `offline` when GitHub could not be read; no published release is `available: false` with no reason. A build from source has no `release`; it fetches `origin/main` and compares it with `HEAD`.
 It reports `available: false` with a `reason` when this is not a source build (`not-a-source-build`), `not-a-git-repo`, `access-denied`, `repo-missing`, `git-not-found` or `no-upstream`.
+`auto` says whether this build applies updates by itself, and `busy` that an agent session is open in an app terminal or a chat is answering, which [holds an automatic update](../overview/self-update.md#automatic-updates). `notice` in `POST /update/apply` is a countdown in seconds, at most 60, before the app quits to relaunch.
+
 `POST /update/apply` starts the update in the background and returns at once; poll `GET /update/progress`, whose `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`. A source build pulls and rebuilds; a downloaded copy downloads, verifies and installs the release, and `percent` is a whole 0 to 100 while it downloads with a known size.
 It answers with an error phase for a dev run, a dirty working tree or a copy that cannot update itself (`this copy can't update itself`), and `idle` when already up to date.
 When the clone and `origin/main` have diverged, the run ends in an error phase carrying `diverged: {ahead, behind}`; `POST /update/apply` with `{reset: true}` then saves the clone's HEAD on a `backup/pre-update-<stamp>` branch, resets to `origin/main` and rebuilds, and `backupBranch` names that branch in later progress. `reset` from any caller but the owner is `403`.
@@ -780,14 +795,14 @@ A failed upgrade is `400 upgrade failed`; success is the Bun-managed `101`.
 
 `GET /chat` drives the chat driver over JSON text frames.
 `chatId` is a stable id that lets a reconnect resume the same conversation; if absent the server generates one.
-`rebind=1` marks a reconnect. When the session it expects has already been torn down, the server sends `{type: "error", code: "session-gone"}` instead of silently starting fresh.
+`rebind=1` marks a reconnect. The server first sends `{type: "received", ids}`, the ids of the latest `user` frames it took from this chat. When the session it expects has already been torn down, the server sends `{type: "error", code: "session-gone"}` instead of silently starting fresh.
 
 Client to server frames, discriminated by `type`:
 
 | Frame | Effect |
 |---|---|
 | `{type: "open", provider?}` | Starts the session without a turn, so the header manifest, models and permission mode stream back first. A no-op when a session exists. |
-| `{type: "user", text, images?, provider?}` | Runs a turn. `images` is `[{media_type, data}]` in base64; only `image/png`, `image/jpeg`, `image/gif` and `image/webp` with non-empty data are kept. |
+| `{type: "user", text, images?, id?, provider?}` | Runs a turn. `id` is the client's own name for the message, which `received` answers with after a reconnect. `images` is `[{media_type, data}]` in base64; only `image/png`, `image/jpeg`, `image/gif` and `image/webp` with non-empty data are kept. |
 | `{type: "resume", sessionId, provider?}` | Binds the socket to an existing session; the next `user` frame continues it. The server answers with exactly one `{type: "history", frames, turnActive}` frame holding the conversation so far. |
 | `{type: "permission_response", id, behavior, always?}` | Answers a permission frame. `behavior` is `allow` or `deny`. |
 | `{type: "question_response", id, answers?, cancelled?}` | Answers a question frame. `answers` maps each question's text to the chosen string. |
@@ -832,7 +847,7 @@ A clean close kills the PTY. Any other close keeps it for 30 seconds (`BISMUTH_T
 `createServer` in `core/src/server.ts` builds one `Bun.serve` instance.
 It owns the state: the graph, tree, rows and tasks caches, the file watcher, the SSE registry, the owner token, `version` and the self-write marks.
 It builds a single `RouteContext` and merges per-area route factories from `core/src/routes/`.
-Each area exports a read factory (`vault`, `graph`, `settings`, `bases`, `book`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `system`, `memory`, `mods`) and, where it writes the vault, a mutating factory.
+Each module in `core/src/routes/` exports a read factory, a mutating one or both, and `createServer` merges them into the two route tables.
 `core/src/server/` holds the pieces `createServer` composes: `access.ts` (the access gate), `dispatch.ts` (request routing), `websocket.ts`, `watchers.ts`, `invalidation.ts`, `mutatingHandler.ts`, `denyMemo.ts` and `gcalTicker.ts`.
 
 `refuseAccess` (`core/src/server/access.ts`) runs first in `createServer`'s `fetch`, before the WebSocket upgrade and the route tables. It checks the `Host` and `Origin` allow-lists, then `credentialOf`, which accepts the `X-Bismuth-Token` header or, on a `GET` of one of the six paths in `SIGNED_PATHS`, a `sig` that matches the HMAC of `signaturePayload(url)` (`core/src/urlSignature.ts`). The app signs an address with `signUrl` (`app/src/signedUrl.ts`). A route added to the tables is covered by the gate; a new address a browser requests without headers is added to `SIGNED_PATHS` and signed in the app.

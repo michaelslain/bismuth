@@ -33,7 +33,7 @@ describe('sendText', () => {
         expect(b).toContain('buildEditorContext(')
         expect(b).toContain('if (streaming())')
         expect(b).toContain('setQueuedTurns(')
-        expect(b).toContain("type: 'user'")
+        expect(b).toContain('sendUser(turn)')
     })
     test('delivery leaves draft and attachments to the caller', () => {
         expect(body('deliver')).not.toMatch(/setDraft|setAttachments/)

@@ -86,7 +86,7 @@ The same palette colours status words in table, cards and kanban.
 
 A row renders as a task line, not as the layout's normal markup, when it is a task. A row is a task when the base declares `mode: tasks`, whatever the row looks like. `list` also treats a row as a task when it has the shape a task query produces, even in `normal` mode, so a `source: tasks` list with no `mode:` key still shows checkboxes. `bullets` obeys the declared mode only: a `source: tasks` bullets base without `mode: tasks` shows plain items.
 
-A task line shows a checkbox, the description, and a chip for each field the task carries. The same task line is used by the cards and kanban layouts in tasks mode.
+A task line shows a checkbox, the description, and a chip for each field the task carries. The cards layout uses the same task line in tasks mode, and the kanban layout uses it without the checkbox.
 
 | Field | Shown as |
 |---|---|
@@ -165,6 +165,6 @@ A `tasks:` block with a missing or unrecognised `view:` renders as `list`. Any o
 
 `TaskRow.tsx` is the shared task line, built from `TaskCheck`, `TaskText` (inline Markdown through `taskInline.ts`) and `TaskFieldChips`. It reads only the `note.*` keys that both row producers emit: `taskToRow` for a scanned line and `normalizeStoredTaskRow` for a stored row, both in `core/src/bases/taskRow.ts`. Overdue uses `note.resolved`, the derived done-or-cancelled flag, falling back to the raw status for rows that never passed through a producer.
 
-`BaseView.tsx` owns the one pair of write handlers, `toggleTaskRow` and `setTaskRowStatus` from `baseTaskWrites.ts`, and passes it to every layout. A scanned line goes through `POST /tasks/toggle`; a stored row goes through `POST /row/update` (`taskWrite.ts`, gated by `canWriteStoredRow`). `toggleTaskRow` stops propagation itself, and `TaskCheck` stops the pointer events, which matters for kanban cards that arm a drag on pointerdown.
+`BaseView.tsx` owns the one pair of write handlers, `toggleTaskRow` and `setTaskRowStatus` from `baseTaskWrites.ts`, and passes it to every layout. A scanned line goes through `POST /tasks/toggle`; a stored row goes through `POST /row/update` (`taskWrite.ts`, gated by `canWriteStoredRow`). `toggleTaskRow` stops propagation itself, and `TaskCheck` stops the pointer events, so a press on the checkbox reaches nothing around it.
 
 Source: `app/src/bases/ListView.tsx`, `app/src/bases/BulletsView.tsx`, `app/src/bases/TaskRow.tsx`, `app/src/bases/TaskCheck.tsx`, `app/src/bases/TaskText.tsx`, `app/src/bases/TaskFieldChips.tsx`, `app/src/bases/taskDisplay.ts`, `app/src/bases/taskWrite.ts`, `app/src/bases/baseTaskWrites.ts`, `app/src/bases/columnKinds.ts`, `app/src/bases/renderValue.tsx`, `app/src/bases/useRowEditor.ts`, `app/src/ui/GroupHeader.tsx`, `app/src/ui/StatusDot.tsx`, `core/src/bases/taskRow.ts`, `core/src/bases/queryBlock.ts`

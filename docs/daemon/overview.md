@@ -46,7 +46,7 @@ Edit the file like any note, or hover the daemon's name on the daemon page and c
 
 `daemon.backend` picks the agent CLI that runs a vault's daemon sessions: `claude` (the default) or `codex`. The key is a request, not a guarantee. Only Claude Code can enforce [the vault's visibility settings](../vault/visibility.md) on an unattended session, so a vault with any `hidden` or `chat-only` note runs on Claude whatever the key says. The daemon logs the downgrade, and it appears in the result note of an approved page and in the notification of a cron with `notify: true`. The refusal does not stop crons. Clear the vault's hidden notes to run Codex.
 
-Codex runs through your own installed `codex` command. If you opt in with `codex.writeAgentsMd`, the daemon also keeps a managed block in the vault's `AGENTS.md`.
+Codex runs through your own installed `codex` command. The daemon gives Codex its own home in `~/.bismuth/daemon/codex/<id>`, outside the vault, whose `auth.json` links to yours. A login kept in the OS keyring is not used: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login`. If you opt in with `codex.writeAgentsMd`, the daemon also keeps a managed block in the vault's `AGENTS.md`.
 
 ## Let daemon sessions use your own MCP servers
 
@@ -147,7 +147,7 @@ Codex tiers set only the effort; the model stays whatever your Codex configurati
 
 `resolveDaemonBackend` is the one place a backend is chosen. Only `claude` is in `DAEMON_BACKENDS_WITH_VISIBILITY_GATE`, so any other request with a restricted note count above zero returns `claude` plus a refusal string. `sendMessage` returns that string as `backendRefusal` for callers to show.
 
-The Codex path (`daemon/src/daemon/codexSession.ts`) spawns `codex exec` directly, with `--sandbox workspace-write`, `--cd <vault root>`, `approval_policy="never"` and `developer_instructions` set to the same persona text, on every call. Thread continuity is `<vault>/.daemon/codex-session-id`, separate from Claude's `session-id`. `CODEX_HOME` points at `<vault>/.daemon/codex`, and `buildCodexEnv` always sets `BISMUTH_MEMORY_DIR`, `BISMUTH_VAULT` and `BISMUTH_AGENT_CHANNEL`. The effort values are `minimal`, `low`, `medium`, `high` and `xhigh`.
+The Codex path (`daemon/src/daemon/codexSession.ts`) spawns `codex exec` directly, with `--sandbox workspace-write`, `--cd <vault root>`, `approval_policy="never"` and `developer_instructions` set to the same persona text, on every call. Thread continuity is `<vault>/.daemon/codex-session-id`, separate from Claude's `session-id`. `CODEX_HOME` is `codexHomeDir`, a per-vault folder in the machine directory, where `linkCodexLogin` links `auth.json` to your own, and `buildCodexEnv` always sets `BISMUTH_MEMORY_DIR`, `BISMUTH_VAULT` and `BISMUTH_AGENT_CHANNEL`. The effort values are `minimal`, `low`, `medium`, `high` and `xhigh`.
 
 ### How the app reads the daemon
 
@@ -157,6 +157,6 @@ Core reads and lightly writes the daemon's files; it never calls the daemon proc
 
 ### Install and update
 
-The bundled app ships the compiled daemon. On every launch it links `~/.bismuth/bin/bismuth-daemon` to that build (a copy on Linux or outside `/Applications`), and deleting the app removes the daemon's service and runs `--ensure-installed` (`core/src/daemonInstall.ts`). The daemon updates with the app. [Lifecycle](lifecycle.md#install) has the details.
+The bundled app ships the compiled daemon. On every launch it links `~/.bismuth/bin/bismuth-daemon` to that build (a copy on Linux or outside `/Applications`) and runs it with `--ensure-installed` (`core/src/daemonInstall.ts`). Deleting the app removes the daemon's service (`daemon/src/lib/appRemoval.ts`). The daemon updates with the app. [Lifecycle](lifecycle.md#install) has the details.
 
-Source: `daemon/src/daemon/{index,session,codexSession,persona,tier,fileWatch,cron,cronPrompt,seeds}.ts`, `daemon/src/lib/{config,registry,owner,childEnv,coreBrain}.ts`, `core/src/brain.ts`, `core/src/{daemon,daemonGraph,daemonInstall,agentEnvFile,agentCliNote,installedTools,claudeWhich}.ts`, `core/src/schema/settingsSchema.ts`, `app/src/daemon/{DaemonPage,DaemonPageHost,DaemonHub,DaemonLog,DaemonLogRow,logDetail,activityLine,daemonFaceModel,daemonPageModel}.ts*`, `app/src/chat/{chatHandoff,chatSessions}.ts`
+Source: `daemon/src/daemon/{index,session,codexSession,persona,tier,fileWatch,cron,cronPrompt,seeds}.ts`, `daemon/src/lib/{config,registry,owner,childEnv,appRemoval}.ts`, `daemon/src/lib/coreBrain.js`, `core/src/brain.ts`, `core/src/{daemon,daemonGraph,daemonInstall,agentEnvFile,agentCliNote,installedTools,claudeWhich}.ts`, `core/src/schema/settingsSchema.ts`, `app/src/daemon/{DaemonPage,DaemonPageHost,DaemonHub,DaemonLog,DaemonLogRow,logDetail,activityLine,daemonFaceModel,daemonPageModel}.ts*`, `app/src/chat/{chatHandoff,chatSessions}.ts`

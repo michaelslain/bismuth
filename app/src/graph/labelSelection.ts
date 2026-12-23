@@ -101,7 +101,7 @@ export const FILE_LABEL_FULL_T = 0.94
 /** Shape of the budget ramp: `u ** power`, power > 1 → slow-then-fast. Right after the reveal
  *  point only the highest-ranked (hub) candidates clear a budget of 1–2; the ramp only opens up
  *  approaching `FILE_LABEL_FULL_T`. */
-export const FILE_LABEL_BUDGET_POWER = 2.6
+const FILE_LABEL_BUDGET_POWER = 2.6
 
 /**
  * How many non-forced file labels the field may draw at zoom fraction `t`, out of

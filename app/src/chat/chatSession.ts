@@ -41,6 +41,8 @@ import { createStore, produce } from 'solid-js/store'
 import type { ChatFrame } from '../../../core/src/chat'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 import {
+    dropBubbles,
+    lostMessages,
     reconnectResumeId,
     resumableSessionId,
     sessionGoneAction,
@@ -405,7 +407,19 @@ type QueuedTurn = {
     wire: string
     text: string
     images: ChatAttachment[]
+    /** It already went out a second time after a reconnect: not a third. */
+    resent?: boolean
+    /** Stop was pressed after it went out: if lost, it is not sent again by itself. */
+    stopped?: boolean
 }
+
+/** The errors that mean no session starts for this backend. */
+const SETUP_CODES: readonly string[] = [
+    'no-claude',
+    'no-opencode',
+    'no-binary',
+    'visibility-refused',
+]
 
 /**
  * Create one chat's session. Call inside a reactive owner (the registry's `createRoot`); the session
@@ -602,7 +616,11 @@ export function createChatSession(
     const [searchTick, setSearchTick] = createSignal(0)
     // Debounced content search while the panel is open; clears when the query empties or it closes.
     let searchTimer: ReturnType<typeof setTimeout> | undefined
+    // The newest search and list request: an older response that arrives late is dropped.
+    let searchSeq = 0
+    let loadSeq = 0
     createEffect(() => {
+        const seq = ++searchSeq
         const open = historyOpen()
         const q = historyQuery().trim()
         const scope = historyScope() // tracked: flipping the filter re-searches within the new scope
@@ -617,11 +635,12 @@ export function createChatSession(
         searchTimer = setTimeout(() => {
             void (async () => {
                 try {
-                    setSearchHits(await api.chatSearch(q, scope))
+                    const hits = await api.chatSearch(q, scope)
+                    if (seq === searchSeq) setSearchHits(hits)
                 } catch {
-                    setSearchHits([])
+                    if (seq === searchSeq) setSearchHits([])
                 } finally {
-                    setSearchLoading(false)
+                    if (seq === searchSeq) setSearchLoading(false)
                 }
             })()
         }, 200)
@@ -696,6 +715,72 @@ export function createChatSession(
         return true
     }
 
+    // Sent, and no frame has shown the server has it: a socket that died in a sleep takes what is
+    // written to it and says nothing.
+    let unconfirmed: QueuedTurn[] = []
+    // Those sent before a reconnect that asks for no history: the server's `received` and
+    // `session-gone` say what became of them.
+    let inDoubt: string[] = []
+    const sendUser = (turn: QueuedTurn): boolean => {
+        if (
+            !sendJson({
+                type: 'user',
+                id: turn.id,
+                text: turn.wire,
+                provider: provider(),
+                permissionMode: permMode(),
+                ...(turn.images.length
+                    ? {
+                          images: turn.images.map(a => ({
+                              media_type: a.mediaType,
+                              data: a.data,
+                          })),
+                      }
+                    : {}),
+            })
+        )
+            return false
+        unconfirmed.push(turn)
+        if (midTurn()) undelivered = [...undelivered, turn.id]
+        return true
+    }
+    /** A session this socket asks for starts in the picked mode, so no turn runs in a wider one. */
+    const sendOpen = () =>
+        sendJson({
+            type: 'open',
+            provider: provider(),
+            permissionMode: permMode(),
+        })
+    const sendResume = (sessionId: string | null) =>
+        sendJson({
+            type: 'resume',
+            sessionId,
+            provider: provider(),
+            permissionMode: permMode(),
+        })
+
+    const pushUserBubble = (
+        text: string,
+        atts: readonly ChatAttachment[],
+        extra: Partial<UserItem> = {},
+    ) =>
+        setTranscript(
+            produce(
+                m =>
+                    void m.push({
+                        role: 'user',
+                        text,
+                        sentAt: Date.now(),
+                        images: atts.length
+                            ? atts.map(
+                                  a => `data:${a.mediaType};base64,${a.data}`,
+                              )
+                            : undefined,
+                        ...extra,
+                    }),
+            ),
+        )
+
     // Every streamed token lands here. `setTranscript(produce(fn))` hands Solid back the RAW array,
     // and setStore deep-unwraps whatever it is given — a walk over every turn and part of the chat,
     // per token. Returning the store proxy instead ends that walk at once (it unwraps to the very
@@ -711,7 +796,47 @@ export function createChatSession(
         if (touched) emitAppend()
     }
 
+    /** A frame only a turn can cause. A backend that echoes no ids has one message out at a time, so
+     *  it shows the server has it. */
+    const confirmsSend = (frame: ChatFrame) =>
+        (frame.type === 'done' && !frame.idle) ||
+        [
+            'assistant-text',
+            'thinking',
+            'tool-use',
+            'tool-result',
+            'permission',
+            'question',
+            'result',
+        ].includes(frame.type)
+
+    /** Put messages back in the composer, text and images. */
+    const toComposer = (turns: readonly QueuedTurn[]) => {
+        if (!turns.length) return
+        const restored = restoreQueuedComposerState(turns, {
+            text: draft(),
+            images: attachments(),
+        })
+        setDraft(restored.text)
+        setAttachments(restored.images)
+    }
+
+    /** What the server does not have, or cannot be checked against a history: give it back. */
+    const giveBackUnconfirmed = (
+        lost: (turn: QueuedTurn) => boolean = () => true,
+    ) => {
+        const turns = unconfirmed.filter(lost)
+        if (!turns.length) return
+        unconfirmed = unconfirmed.filter(t => !turns.includes(t))
+        undelivered = undelivered.filter(id => !turns.some(t => t.id === id))
+        setTranscript(produce(m => dropBubbles(m, turns)))
+        toComposer(turns)
+    }
+
     const onFrame = (frame: ChatFrame) => {
+        // While a history is on its way it alone says what the server holds.
+        if (!awaitingHistory && !midTurn() && confirmsSend(frame))
+            unconfirmed = []
         switch (frame.type) {
             case 'manifest': {
                 setManifest(frame.manifest)
@@ -820,10 +945,18 @@ export function createChatSession(
                 if (!gate.finished) break // the stopped turn's done — a newer turn may be running
                 setRetryNote(null)
                 setStreaming(false)
-                dispatchQueued()
+                // The history a reconnect asked for would wipe a bubble sent now; it sends it.
+                if (!awaitingHistory) dispatchQueued()
                 break
             }
+            case 'received':
+                // A session still alive keeps what reached it: the bubble stays for its answer.
+                giveBackUnconfirmed(
+                    t => inDoubt.includes(t.id) && !frame.ids.includes(t.id),
+                )
+                break
             case 'delivered':
+                unconfirmed = unconfirmed.filter(t => !frame.ids.includes(t.id))
                 undelivered = settleDelivered(undelivered, frame.ids)
                 applyFrameToTranscript(frame)
                 // A turn now runs on it — after a Stop, the message sent mid-turn still gets its answer.
@@ -880,12 +1013,36 @@ export function createChatSession(
                 // The server's answer to `resume`: the whole conversation so far. It supersedes
                 // anything already streamed to this socket, so the transcript is rebuilt from it (an empty history keeps a held transcript)
                 // (manifest, model, mode and provider stay), through the same applier live frames use.
+                // What was sent into a dead socket goes out once more, unless it did already or Stop
+                // was pressed since: then it goes back to the composer.
+                const lost = lostMessages(unconfirmed, transcript, frame.frames)
+                unconfirmed = []
+                const again = lost.filter(t => !t.resent && !t.stopped)
+                toComposer(lost.filter(t => t.resent || t.stopped))
                 setTranscript(prev =>
                     transcriptAfterHistory(prev, frame.frames),
                 )
+                // A kept transcript still shows them as sent.
+                if (!frame.frames.length)
+                    setTranscript(produce(m => dropBubbles(m, lost)))
+                setQueuedTurns(q => [
+                    ...again.map(t => ({ ...t, resent: true })),
+                    ...q,
+                ])
                 // The strip is rebuilt from the subagent frames the history carries.
                 setSubagents(subagentsFromHistory(frame.frames))
-                setQueuedTurns([])
+                // A turn held here never reached the server, so no history carries it.
+                for (const t of queuedTurns()) {
+                    if (
+                        !transcript.some(
+                            i => i.role === 'user' && i.queueId === t.id,
+                        )
+                    )
+                        pushUserBubble(t.text, t.images, {
+                            queued: true,
+                            queueId: t.id,
+                        })
+                }
                 if (!errorBeforeHistory) setTurnError(null)
                 errorBeforeHistory = awaitingHistory = false
                 hasTurn = true
@@ -893,6 +1050,7 @@ export function createChatSession(
                 undelivered = []
                 setRetryNote(null)
                 setStreaming(frame.turnActive)
+                if (!frame.turnActive || midTurn()) flushQueued()
                 emitAppend(true, true)
                 break
             }
@@ -901,12 +1059,25 @@ export function createChatSession(
                 staleDones = gateError() // an error ends the turn with no `done`; nothing stale can still arrive
                 releaseUndelivered()
                 setStreaming(false)
-                if (frame.ended) conversationOver = true
-                if (frame.code === 'session-gone') {
-                    // The next session this socket spawns is a fresh one: it needs mode, effort,
-                    // agent and the private flag pushed again by its first manifest.
+                // A session that cannot start sends no history to check against. Any other error,
+                // bar a gone session, is the server answering about what it was sent.
+                if (awaitingHistory && SETUP_CODES.includes(frame.code!))
+                    giveBackUnconfirmed()
+                else if (frame.code === 'session-gone')
+                    // The session took what it had with it.
+                    giveBackUnconfirmed(t => inDoubt.includes(t.id))
+                else if (!awaitingHistory) unconfirmed = []
+                if (frame.ended || frame.code === 'session-gone') {
+                    // The next session is a fresh one: it needs mode, effort, agent and the private
+                    // flag pushed again by its first manifest.
                     modeEnforced = false
                     agentEnforced = false
+                }
+                if (frame.ended) {
+                    conversationOver = true
+                    resumedSession = agentResumed = false
+                }
+                if (frame.code === 'session-gone') {
                     // The chat ended while the app was disconnected: carry on silently where possible.
                     const action = sessionGoneAction({
                         lastSessionId: resumableSessionId(
@@ -922,14 +1093,9 @@ export function createChatSession(
                     if (action.kind === 'resume') {
                         if (!alreadyResumed) {
                             awaitingHistory = true
-                            sendJson({
-                                type: 'resume',
-                                sessionId: action.sessionId,
-                                provider: provider(),
-                            })
+                            sendResume(action.sessionId)
                         }
-                    } else if (action.kind === 'open')
-                        sendJson({ type: 'open', provider: provider() })
+                    } else if (action.kind === 'open') sendOpen()
                     else setTurnError(action.message)
                 } else if (frame.code === 'no-claude') setSetupError('claude')
                 else if (frame.code === 'no-opencode') setSetupError('opencode')
@@ -963,27 +1129,12 @@ export function createChatSession(
     }
 
     /** Send the front queued turn, if any: un-dim its bubble and flip back to streaming. If the socket
-     *  is down the turn stays queued for the next turn-end (or the user's cancel). */
-    const dispatchQueued = () => {
+     *  is down the turn stays queued for the next turn-end (or the user's cancel). True = sent. */
+    const dispatchQueued = (): boolean => {
         const q = queuedTurns()
-        if (!q.length) return
+        if (!q.length) return false
         const next = q[0]
-        if (
-            !sendJson({
-                type: 'user',
-                text: next.wire,
-                provider: provider(),
-                ...(next.images.length
-                    ? {
-                          images: next.images.map(a => ({
-                              media_type: a.mediaType,
-                              data: a.data,
-                          })),
-                      }
-                    : {}),
-            })
-        )
-            return
+        if (!sendUser(next)) return false
         setQueuedTurns(q.slice(1))
         setTranscript(
             produce(m => {
@@ -997,6 +1148,13 @@ export function createChatSession(
             }),
         )
         setStreaming(true)
+        return true
+    }
+
+    /** Send what is queued with no turn running: a backend that reads mid-turn takes it all, others
+     *  one per turn. */
+    const flushQueued = () => {
+        while (dispatchQueued() && midTurn()) {}
     }
 
     /** Messages the backend will never take up (the turn errored, or a reconnect found it idle) stop
@@ -1034,17 +1192,14 @@ export function createChatSession(
             reconnectAttempt = 0
             resumeSentOnOpen = false
             awaitingHistory = errorBeforeHistory = false
+            inDoubt = []
             setTurnError(null)
             if (pendingResume) {
                 const sid = pendingResume
                 pendingResume = null
                 rememberProvider(provider())
                 awaitingHistory = true
-                sendJson({
-                    type: 'resume',
-                    sessionId: sid,
-                    provider: provider(),
-                })
+                sendResume(sid)
             } else if (
                 isReconnect &&
                 reconnectResumeId({
@@ -1057,16 +1212,12 @@ export function createChatSession(
                 // the whole conversation from the server (its `history` replaces the transcript).
                 resumeSentOnOpen = true
                 awaitingHistory = true
-                sendJson({
-                    type: 'resume',
-                    sessionId: lastSessionId,
-                    provider: provider(),
-                })
+                sendResume(lastSessionId)
             } else if (!isReconnect) {
                 // First open: eagerly spawn so manifest/models/mode land before the first message.
                 rememberProvider(provider())
-                sendJson({ type: 'open', provider: provider() })
-            }
+                sendOpen()
+            } else inDoubt = unconfirmed.map(t => t.id)
             if (pendingPermissions.length) {
                 const queued = pendingPermissions
                 pendingPermissions = []
@@ -1384,104 +1535,32 @@ export function createChatSession(
                   takeCommentSources(),
               )
         const wire = preamble ? `${preamble}\n\n${text}` : text
-        const bubbleImages = atts.map(
-            a => `data:${a.mediaType};base64,${a.data}`,
-        )
-        const images = atts.map(a => ({
-            media_type: a.mediaType,
-            data: a.data,
-        }))
-        // An id the backend echoes in `delivered` once it takes the message up (mid-turn backends).
-        const messageId = midTurn() ? crypto.randomUUID() : undefined
-        // Mid-turn on a backend that reads it: send now, shown queued until the backend takes it up.
-        if (streaming() && messageId) {
-            if (
-                !sendJson({
-                    type: 'user',
-                    id: messageId,
-                    text: wire,
-                    provider: provider(),
-                    ...(images.length ? { images } : {}),
-                })
-            ) {
-                setTurnError(
-                    'Not connected to the backend — message not sent. Reconnecting…',
-                )
-                return false
-            }
-            undelivered = [...undelivered, messageId]
-            setTranscript(
-                produce(
-                    m =>
-                        void m.push({
-                            role: 'user',
-                            text,
-                            sentAt: Date.now(),
-                            images: bubbleImages.length
-                                ? bubbleImages
-                                : undefined,
-                            queued: true,
-                            deliveryId: messageId,
-                        }),
-                ),
-            )
-            clearChatReferences(chatId)
-            emitAppend(true)
-            return true
-        }
-        // Mid-turn: STAGE the message with its context captured now; `done` dispatches it.
-        if (streaming()) {
-            const id = crypto.randomUUID()
-            setQueuedTurns(q => [...q, { id, wire, text, images: atts }])
-            setTranscript(
-                produce(
-                    m =>
-                        void m.push({
-                            role: 'user',
-                            text,
-                            sentAt: Date.now(),
-                            images: bubbleImages.length
-                                ? bubbleImages
-                                : undefined,
-                            queued: true,
-                            queueId: id,
-                        }),
-                ),
-            )
-            clearChatReferences(chatId)
-            emitAppend(true)
-            return true
-        }
-        if (
-            !sendJson({
-                type: 'user',
-                ...(messageId ? { id: messageId } : {}),
-                text: wire,
-                provider: provider(),
-                ...(images.length ? { images } : {}),
-            })
-        ) {
+        // A mid-turn backend echoes the id in `delivered` once it takes the message up.
+        const turn = { id: crypto.randomUUID(), wire, text, images: atts }
+        const notSent = () => {
             // Draft preserved so the user can retry.
             setTurnError(
                 'Not connected to the backend — message not sent. Reconnecting…',
             )
             return false
         }
-        setTurnError(null)
-        if (messageId) undelivered = [...undelivered, messageId]
-        setTranscript(
-            produce(
-                m =>
-                    void m.push({
-                        role: 'user',
-                        text,
-                        sentAt: Date.now(),
-                        images: bubbleImages.length ? bubbleImages : undefined,
-                    }),
-            ),
-        )
+        if (streaming()) {
+            if (midTurn()) {
+                // A backend that reads mid-turn: send now, shown queued until it is taken up.
+                if (!sendUser(turn)) return notSent()
+                pushUserBubble(text, atts, { queued: true, deliveryId: turn.id })
+            } else {
+                // STAGE the message with its context captured now; `done` sends it.
+                setQueuedTurns(q => [...q, turn])
+                pushUserBubble(text, atts, { queued: true, queueId: turn.id })
+            }
+        } else {
+            if (!sendUser(turn)) return notSent()
+            setTurnError(null)
+            pushUserBubble(text, atts)
+            setStreaming(true)
+        }
         clearChatReferences(chatId)
-        setStreaming(true)
         emitAppend(true) // sending always re-pins to the bottom
         return true
     }
@@ -1501,6 +1580,16 @@ export function createChatSession(
         })
     }
 
+    /** Give the queued turns back to the composer, text and images, and drop their bubbles. */
+    const restoreQueued = () => {
+        const queued = queuedTurns()
+        if (!queued.length) return
+        toComposer(queued)
+        emitFocusRequest()
+        setQueuedTurns([])
+        setTranscript(produce(m => dropBubbles(m, queued)))
+    }
+
     const stop = () => {
         // Socket down: the stop can't reach the backend — don't flip to idle while the turn runs on.
         if (!sendJson({ type: 'stop' })) {
@@ -1510,28 +1599,14 @@ export function createChatSession(
             return
         }
         const wasRunning = streaming()
-        staleDones = gateStop(staleDones, streaming())
+        staleDones = gateStop(staleDones, wasRunning)
+        unconfirmed = unconfirmed.map(t => ({ ...t, stopped: true }))
         setRetryNote(null)
         setStreaming(false)
-        // Stop cancels the queue too, restoring the queued text + images into the composer (Row 83).
-        const queued = queuedTurns()
-        if (queued.length) {
-            const restored = restoreQueuedComposerState(queued, {
-                text: draft(),
-                images: attachments(),
-            })
-            setDraft(restored.text)
-            setAttachments(restored.images)
-            emitFocusRequest()
-        }
-        setQueuedTurns([])
+        // Stop cancels the queue too; a message already sent mid-turn stays: it gets its answer.
+        restoreQueued()
         setTranscript(
             produce(m => {
-                // Held turns come out; a message already sent mid-turn stays: it still gets its answer.
-                for (let i = m.length - 1; i >= 0; i--) {
-                    const item = m[i]
-                    if (item.role === 'user' && item.queueId) m.splice(i, 1)
-                }
                 if (wasRunning) markStopped(m)
                 // The aborted turn's unanswered prompts are moot — mark them cancelled.
                 for (const item of m) {
@@ -1676,6 +1751,7 @@ export function createChatSession(
         setPermMode(readLastMode(storage))
         setEffort(readLastEffort(storage))
         setQueuedTurns([])
+        unconfirmed = []
         setContext(null)
         clearChatReferences(chatId)
         publishChatTitle(chatId, '')
@@ -1706,6 +1782,7 @@ export function createChatSession(
         bindGen++
         staleDones = 0
         undelivered = []
+        unconfirmed = []
         clearTimeout(reconnectTimer)
         reconnectAttempt = 0
         modeEnforced = false
@@ -1723,10 +1800,8 @@ export function createChatSession(
         connect()
     }
 
-    const switchProvider = (p: string) => {
-        const next = sanitizeChatProvider(p, provider())
-        // An unstarted chat's provider is only a placeholder, so naming it still opens a session.
-        if (next === provider() && started) return
+    /** Move this chat to another backend: its pick, models, sign-ins and setup screens. */
+    const adoptProvider = (next: ChatProviderChoice) => {
         // Set BEFORE rememberProvider: the latch flips the resolution, and the start effect below
         // must not open a socket that reconnectOn is about to replace.
         started = true
@@ -1736,9 +1811,16 @@ export function createChatSession(
         setLastModel(readLastModel(storage, next, chatId))
         // The old provider's conversation can't be resumed by the new one.
         forgetChatSession(chatId)
-        setHistoryOpen(false)
         setSetupError(null)
         setGateRefusal(null)
+    }
+
+    const switchProvider = (p: string) => {
+        const next = sanitizeChatProvider(p, provider())
+        // An unstarted chat's provider is only a placeholder, so naming it still opens a session.
+        if (next === provider() && started) return
+        adoptProvider(next)
+        setHistoryOpen(false)
         resetTranscript()
         reconnectOn(crypto.randomUUID())
         emitFocusRequest()
@@ -1787,18 +1869,20 @@ export function createChatSession(
     /** `quiet` keeps the current rows on screen while refetching (after an edit), instead of
      *  blanking the list to "Loading…". */
     const loadSessions = async (quiet = false) => {
+        const seq = ++loadSeq
         if (!quiet) setHistoryLoading(true)
         try {
             const [list, def] = await Promise.all([
                 api.chatSessions(historyScope()),
                 api.chatVisibilityDefault().catch(() => defaultVisibility()),
             ])
+            if (seq !== loadSeq) return
             setSessions(list)
             setDefaultVisibilityLevel(def)
         } catch {
-            if (!quiet) setSessions([])
+            if (seq === loadSeq && !quiet) setSessions([])
         } finally {
-            if (!quiet) setHistoryLoading(false)
+            if (seq === loadSeq) setHistoryLoading(false)
         }
     }
 
@@ -1841,15 +1925,8 @@ export function createChatSession(
         const owner =
             sessions().find(s => s.sessionId === sessionId)?.provider ??
             searchHits().find(h => h.sessionId === sessionId)?.provider
-        if (owner && owner !== provider()) {
-            const next = sanitizeChatProvider(owner, provider())
-            started = true
-            rememberProvider(next)
-            setModels([])
-            setAuthProviders(null)
-            setLastModel(readLastModel(storage, next, chatId))
-            forgetChatSession(chatId)
-        }
+        if (owner && owner !== provider())
+            adoptProvider(sanitizeChatProvider(owner, provider()))
         setHistoryOpen(false)
         resetTranscript()
         if (title) publishChatTitle(chatId, title)

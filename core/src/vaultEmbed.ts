@@ -1,16 +1,17 @@
 import type { MemoryNote } from '@bismuth/memory'
+import { withDeadline } from './deadline'
 import { bismuthHome } from './bismuthHome'
 import { getFileAccess } from './fileAccess'
 import { readEmbeddingsEnabledSync } from './embeddingsSetting'
 import { parseFrontmatter } from './frontmatter'
 import { getParsedNote, type ParsedNote } from './parsedNotes'
 import {
+    chunkBodies,
     CHUNK_CHARS,
     CHUNK_CONTEXT,
     createVectorStore,
     hashOf,
     MAX_CHUNKS_PER_NOTE,
-    noteChunks,
     QUERY_PREFIX,
     sharedSemanticChannel,
 } from './memoryEmbed'
@@ -423,36 +424,20 @@ function ready(vault: string): { st: VaultState; emb: NonNullable<ReturnType<Sem
     return { st: stateFor(vault, emb), emb }
 }
 
-const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> => {
-    let t: ReturnType<typeof setTimeout>
-    return Promise.race([
-        p,
-        new Promise<'timeout'>(res => {
-            t = setTimeout(() => res('timeout'), ms)
-        }),
-    ]).finally(() => clearTimeout(t))
-}
-
 /** Run the store's pending pass now; false when `deadline` came first. The pass keeps going and
  *  persists as it goes, so the next call starts where this one stopped. */
 async function built(st: VaultState, notes: MemoryNote[], deadline: number): Promise<boolean> {
     st.store.sync(notes)
-    return (await withTimeout(st.store.flush(), Math.max(0, deadline - Date.now()))) !== 'timeout'
+    return (await withDeadline(st.store.flush(), Math.max(0, deadline - Date.now()), 'timeout')) !== 'timeout'
 }
 
 const indexing = (st: VaultState, notes: MemoryNote[]) =>
     warming(`indexing the vault: ${st.store.size()} of ${notes.length} notes embedded`)
 
-/** The text of chunk `chunkIndex` without the header every chunk leads with. */
-function chunkBody(note: MemoryNote, chunks: string[], chunkIndex: number): string {
-    const chunk = chunks[Math.max(0, Math.min(chunkIndex, chunks.length - 1))] ?? ''
-    const fm = note.frontmatter
-    const header = [note.name, fm.description, fm.tags.join(' ')].filter(Boolean).join('\n') + '\n'
-    return chunk.startsWith(header) ? chunk.slice(header.length) : chunk
-}
-
 function excerptOf(note: MemoryNote, chunkIndex: number, max = EXCERPT_CHARS): string {
-    const body = chunkBody(note, noteChunks(note), chunkIndex).replace(/\s+/g, ' ').trim()
+    const chunks = chunkBodies(note)
+    const chunk = chunks[Math.max(0, Math.min(chunkIndex, chunks.length - 1))] ?? ''
+    const body = chunk.replace(/\s+/g, ' ').trim()
     // A PDF or image with no text of its own is found by its description
     return (body || note.frontmatter.description || '').slice(0, max)
 }
@@ -461,12 +446,12 @@ function excerptOf(note: MemoryNote, chunkIndex: number, max = EXCERPT_CHARS): s
 function pageOf(note: MemoryNote, chunkIndex: number): number | undefined {
     const starts = pdfStarts.get(note)
     if (!starts || starts.length === 0) return undefined
-    const chunks = noteChunks(note)
+    const chunks = chunkBodies(note)
     const last = Math.max(0, Math.min(chunkIndex, chunks.length - 1))
     let cursor = 0
     let pos = -1
     for (let i = 0; i <= last; i++) {
-        const body = chunkBody(note, chunks, i)
+        const body = chunks[i]!
         pos = note.content.indexOf(body, cursor)
         if (pos < 0) return undefined
         cursor = pos + body.length
@@ -483,7 +468,26 @@ function deniedEntry(deny: DenyEntry[] | undefined, path: string): boolean {
     return kindOf(path) !== 'note' && !!findDeniedEntry(deny, companionPathFor(path))
 }
 
-/** Rank, drop denied notes, THEN cut to k: a hidden best match never takes a slot. */
+/** The scored entries as documents, best first: each document once, keyed by the file a hit names,
+ *  denied ones dropped, so a hidden best match never takes a slot of the caller's cut. */
+function* documents(st: VaultState, scores: Map<string, number>, deny: DenyEntry[] | undefined, skip: string | null) {
+    const seen = new Set<string>()
+    // Scores come best first, so the first entry of a PDF seen is its best; the rest fold into it.
+    for (const [key, score] of scores) {
+        const entry = baseOf(key)
+        // An epub's companion `book.epub.md` is its own entry; the hit names the book, as a PDF's does.
+        const bookOf = binaryForCompanion(entry)
+        const path = bookOf && isEpubPath(bookOf) ? bookOf : entry
+        if (entry === skip || path === skip || seen.has(path)) continue
+        if (deniedEntry(deny, entry) || deniedEntry(deny, path)) continue
+        const note = st.notes.get(key)
+        if (!note) continue
+        seen.add(path)
+        yield { key, entry, path, score, note, kind: kindOf(path) }
+    }
+}
+
+/** The best `k` documents. */
 async function rank(
     st: VaultState,
     notes: MemoryNote[],
@@ -494,22 +498,10 @@ async function rank(
     const k = opts.k ?? DEFAULT_K
     const scores = await st.store.scores(queryVec, notes, notes.length)
     const hits: SemanticHit[] = []
-    const seen = new Set<string>()
-    // Scores come best first, so the first entry of a PDF seen is its best; the rest fold into it.
-    for (const [key, score] of scores) {
+    for (const { key, path, score, note, kind } of documents(st, scores, opts.deny, skip)) {
         if (hits.length >= k) break
-        const entry = baseOf(key)
-        // An epub's companion `book.epub.md` is its own entry; the hit names the book, as a PDF's does.
-        const bookOf = binaryForCompanion(entry)
-        const path = bookOf && isEpubPath(bookOf) ? bookOf : entry
-        if (entry === skip || path === skip || seen.has(path)) continue
-        if (deniedEntry(opts.deny, entry) || deniedEntry(opts.deny, path)) continue
-        const note = st.notes.get(key)
-        if (!note) continue
-        seen.add(path)
         const chunk = st.store.bestChunk(queryVec, key)
         const hit: SemanticHit = { path, score, excerpt: excerptOf(note, chunk) }
-        const kind = kindOf(path)
         if (kind !== 'note') hit.kind = kind
         if (kind === 'pdf') {
             const page = pageOf(note, chunk)
@@ -536,7 +528,7 @@ export async function vaultSemanticSearch(
     if (opts.build && !(await built(st, notes, deadline))) return indexing(st, notes)
     let qv: Float32Array | undefined
     try {
-        const got = await withTimeout(q, deadline - Date.now())
+        const got = await withDeadline(q, deadline - Date.now(), 'timeout')
         if (got === 'timeout') return warming('the model is loading')
         qv = got[0]
     } catch (e) {
@@ -639,16 +631,8 @@ export async function vaultSourceHits(vault: string, q: SourceQuery): Promise<So
         else groups.set(baseOf(n.name), [n])
     }
     const hits: SourceHit[] = []
-    const seen = new Set<string>()
-    for (const [key, score] of scores) {
+    for (const { key, entry, path, score, note, kind } of documents(st, scores, q.deny, null)) {
         if (hits.length >= q.k) break
-        const path = baseOf(key)
-        if (seen.has(path)) continue
-        if (deniedEntry(q.deny, path)) continue
-        const note = st.notes.get(key)
-        if (!note) continue
-        seen.add(path)
-        const kind = kindOf(path)
         const chunk = st.store.bestChunk(q.vec, key)
         const hit: SourceHit = {
             kind,
@@ -656,7 +640,7 @@ export async function vaultSourceHits(vault: string, q: SourceQuery): Promise<So
             score,
             excerpt: excerptOf(note, chunk, SOURCE_EXCERPT_CHARS),
             // a PDF changes when any of its entries does
-            hash: (groups.get(path) ?? [note]).map(hashOf).join('+'),
+            hash: (groups.get(entry) ?? [note]).map(hashOf).join('+'),
         }
         if (kind === 'pdf') {
             const page = pageOf(note, chunk)

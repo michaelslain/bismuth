@@ -3,18 +3,24 @@
 // rewrites: strips quotes, adds localUpdated, and can't remove a single recurring
 // occurrence). Ported from app/src/bases/calendarSerialize.ts + app/src/calendar/{dates,EventStore}.ts.
 //
-// A calendar lives in a `type: base` + `view: calendar` markdown file: events are the
-// base's row table (YAML list), categories are a frontmatter key. Every write preserves
-// the WHOLE frontmatter and only touches events + categories (matching BaseBackend).
+// A calendar lives in a `type: base` + `view: calendar` file, JSON Lines or markdown: events
+// are the base's rows, categories a config key. The app parses and writes through this module
+// too (app/src/bases/calendarSerialize.ts), so it stays pure. Every write preserves the WHOLE
+// config and every column of every row, and a file that does not read in full is refused.
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { parseRows, serializeRows } from './bases/rows'
+import { isRecord } from './isRecord'
 import type { Row } from './bases/types'
 import { isValidType } from './bases/types'
 import { legacyView } from './bases/parse'
 import {
     baseFormatOf,
+    mutateBaseConfig,
     parseBaseJsonl,
+    reassembleBaseJsonl,
     serializeBaseJsonl,
+    unreadMarkdownBody,
+    FRONTMATTER_RE,
     type BaseFormat,
 } from './bases/baseFile'
 import { addDaysISO } from './dates'
@@ -25,7 +31,13 @@ import { parseRRule, firstOccurrence } from './gcal/recurrence'
 // This module used to carry a byte-identical second copy; it now re-exports that one so the two
 // can't drift. `addDays` + `expandRecurrence` stay on calendar.ts's public surface for cli/src/commands;
 // date formatting is `todayISO` from ./dates (the old `toDateStr` alias was folded into it).
-import { expandRecurrence, tailAfter } from './bases/recurrence'
+import {
+    daysBetween,
+    expandRecurrence,
+    readRecurrence,
+    shiftRecurrence,
+    tailAfter,
+} from './bases/recurrence'
 export { addDays, expandRecurrence } from './bases/recurrence'
 export type { Recurrence, RecurrenceType } from './bases/recurrence'
 import type { Recurrence } from './bases/recurrence'
@@ -48,6 +60,8 @@ export interface CalendarEvent {
     categories?: string[]
     recurrence?: Recurrence
     localUpdated?: string // ISO timestamp stamped on every local create/edit
+    /** The row's columns the calendar does not model, carried through every edit and split. */
+    extra?: Record<string, unknown>
 }
 
 export interface ParsedCalendar {
@@ -67,20 +81,49 @@ function str(v: unknown): string | undefined {
     return v === undefined || v === null || v === '' ? undefined : String(v)
 }
 
-export function rowToEvent(row: Row, i: number): CalendarEvent {
+// Which row columns carry each event field. Mirrors the calendar ViewConfig field
+// overrides (dateField/startTimeField/…); when no view is passed every field falls
+// back to its standard key.
+export interface EventFieldMap {
+    dateField?: string
+    startTimeField?: string
+    endTimeField?: string
+    recurrenceField?: string
+    categoryField?: string
+}
+
+// The row keys an event models; every other key on a row is carried through edits untouched.
+const MODELED = new Set([
+    'id',
+    'title',
+    'date',
+    'startTime',
+    'endTime',
+    'location',
+    'link',
+    'description',
+    'category',
+    'categories',
+    'recurrence',
+    'localUpdated',
+])
+
+function extraOf(note: Record<string, unknown>): Record<string, unknown> {
+    return Object.fromEntries(
+        Object.entries(note).filter(([k]) => !MODELED.has(k)),
+    )
+}
+
+/** Map a base Row to a CalendarEvent. `view` lets a calendar view override the date/time/
+ *  recurrence/category columns; title/location/link/description always read their own keys. */
+export function rowToEvent(
+    row: Row,
+    i: number,
+    view?: EventFieldMap,
+): CalendarEvent {
     const n = row.note
-    const rawRec = n.recurrence
-    let recurrence: Recurrence | undefined
-    if (rawRec) {
-        try {
-            recurrence =
-                typeof rawRec === 'string'
-                    ? (JSON.parse(rawRec) as Recurrence)
-                    : (rawRec as Recurrence)
-        } catch {
-            recurrence = undefined
-        }
-    }
+    // Multiple categories are stored as a JSON array string (same convention as
+    // recurrence). Tolerate an already-parsed array or a bare single string too.
     const rawCats = n.categories
     let categories: string[] | undefined
     if (Array.isArray(rawCats)) {
@@ -93,23 +136,25 @@ export function rowToEvent(row: Row, i: number): CalendarEvent {
             categories = [rawCats]
         }
     }
+    const extra = extraOf(n)
     return {
         id: str(n.id) ?? `row-${i}`,
         title: String(n.title ?? ''),
-        date: String(n.date ?? ''),
-        startTime: str(n.startTime),
-        endTime: str(n.endTime),
+        date: String(n[view?.dateField || 'date'] ?? ''),
+        startTime: str(n[view?.startTimeField || 'startTime']),
+        endTime: str(n[view?.endTimeField || 'endTime']),
         location: str(n.location),
         link: str(n.link),
         description: str(n.description),
-        category: str(n.category),
+        category: str(n[view?.categoryField || 'category']),
         ...(categories && categories.length ? { categories } : {}),
-        recurrence,
+        recurrence: readRecurrence(n[view?.recurrenceField || 'recurrence']),
         localUpdated: str(n.localUpdated),
+        ...(Object.keys(extra).length ? { extra } : {}),
     }
 }
 
-function eventToRow(e: CalendarEvent): Row {
+function rowOf(note: Record<string, unknown>): Row {
     return {
         file: {
             name: '',
@@ -123,40 +168,59 @@ function eventToRow(e: CalendarEvent): Row {
             tags: [],
             links: [],
         },
-        note: {
-            id: e.id,
-            title: e.title,
-            date: e.date,
-            startTime: e.startTime,
-            endTime: e.endTime,
-            location: e.location,
-            link: e.link,
-            description: e.description,
-            category: e.category,
-            categories:
-                e.categories && e.categories.length
-                    ? JSON.stringify(e.categories)
-                    : undefined,
-            recurrence: e.recurrence ? JSON.stringify(e.recurrence) : undefined,
-            localUpdated: e.localUpdated,
-        },
+        note,
         formula: {},
     }
 }
 
-const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/
+function eventToNote(e: CalendarEvent): Record<string, unknown> {
+    return {
+        ...(isRecord(e.extra) ? extraOf(e.extra) : {}),
+        id: e.id,
+        title: e.title,
+        date: e.date,
+        startTime: e.startTime,
+        endTime: e.endTime,
+        location: e.location,
+        link: e.link,
+        description: e.description,
+        category: e.category,
+        categories:
+            e.categories && e.categories.length
+                ? JSON.stringify(e.categories)
+                : undefined,
+        recurrence: e.recurrence ? JSON.stringify(e.recurrence) : undefined,
+        localUpdated: e.localUpdated,
+    }
+}
+
+function refuse(message: string): never {
+    throw createError('PARSE_ERROR', message)
+}
+
+/** A markdown calendar's config. Frontmatter that does not read is refused, never read as empty:
+ *  the next write would replace it. */
+function readFrontmatter(yaml: string): Record<string, unknown> {
+    let data: unknown
+    try {
+        data = parseYaml(yaml) ?? {}
+    } catch {
+        data = undefined
+    }
+    return isRecord(data)
+        ? data
+        : refuse('calendar frontmatter does not parse; fix it before editing')
+}
 
 export function parseCalendarFile(text: string): ParsedCalendar {
     const format = baseFormatOf(text)
+    const meta = { name: '', path: '' }
     if (format === 'jsonl') {
-        const { raw, rows, skipped } = parseBaseJsonl(text, {
-            name: '',
-            path: '',
-        })
+        const { raw, rows, skipped } = parseBaseJsonl(text, meta)
+        // Never drop data silently: a rewrite of this file would lose the unparseable lines.
         if (skipped > 0)
-            throw createError(
-                'PARSE_ERROR',
-                `calendar has ${skipped} line(s) that are not valid JSON; fix or remove them before editing`,
+            refuse(
+                `calendar has ${skipped} unparseable line${skipped === 1 ? '' : 's'} (not valid JSON); fix or remove before editing`,
             )
         return {
             frontmatter: raw,
@@ -164,18 +228,11 @@ export function parseCalendarFile(text: string): ParsedCalendar {
             format,
         }
     }
-    const m = text.match(FM_RE)
-    let frontmatter: Record<string, unknown> = {}
-    let body = text
-    if (m) {
-        try {
-            frontmatter = (parseYaml(m[1]) as Record<string, unknown>) ?? {}
-        } catch {
-            frontmatter = {}
-        }
-        body = m[2]
-    }
-    const rows = parseRows(body, { name: '', path: '' })
+    const m = text.match(FRONTMATTER_RE)
+    const frontmatter = m ? readFrontmatter(m[2]) : {}
+    const unread = unreadMarkdownBody(text)
+    if (unread) refuse(`calendar is unparseable: ${unread.what}; fix it before editing`)
+    const rows = parseRows(m ? m[3] : text, meta)
     return { frontmatter, events: rows.map((r, i) => rowToEvent(r, i)), format }
 }
 
@@ -207,24 +264,86 @@ export function emptyCalendarFile(
     return serializeCalendarFile(fm, [], 'jsonl')
 }
 
+const same = (a: unknown, b: unknown): boolean =>
+    JSON.stringify(a) === JSON.stringify(b)
+
+/** The rows of a prior copy of the file, by event id (more than one only in a hand-edited file). */
+function priorNotes(prior: string): Map<string, Record<string, unknown>[]> {
+    const meta = { name: '', path: '' }
+    const rows =
+        baseFormatOf(prior) === 'jsonl'
+            ? parseBaseJsonl(prior, meta).rows
+            : parseRows(prior.match(FRONTMATTER_RE)?.[3] ?? prior, meta)
+    const out = new Map<string, Record<string, unknown>[]>()
+    rows.forEach((r, i) => {
+        const id = str(r.note.id) ?? `row-${i}`
+        out.set(id, [...(out.get(id) ?? []), r.note])
+    })
+    return out
+}
+
+/** Make `text`'s config read as `next`, keeping the comments and layout of what did not change. */
+function withConfig(text: string, next: Record<string, unknown>): string {
+    return mutateBaseConfig(text, raw => {
+        for (const k of Object.keys(raw)) if (!(k in next)) delete raw[k]
+        Object.assign(raw, next)
+    })
+}
+
 /**
- * Re-emit the calendar base file in `format`: markdown (canonical YAML frontmatter + the
- * events table) or JSON Lines (config line + one event per line). All original config keys
- * are preserved.
+ * Re-emit the calendar base file in `format`: markdown (YAML frontmatter + the events list) or
+ * JSON Lines (config line + one event per line). All config keys are preserved.
+ *
+ * `prior` is the file as it is on disk now. Columns an event does not model (`color`, `x-custom`)
+ * are carried over from it by event id, a markdown file keeps its frontmatter's comments and
+ * layout, and in a JSON Lines file every unchanged event keeps its original line byte for byte.
  */
 export function serializeCalendarFile(
     frontmatter: Record<string, unknown>,
     events: CalendarEvent[],
     format: BaseFormat = 'md',
+    prior?: string,
 ): string {
-    if (format === 'jsonl')
-        return serializeBaseJsonl(
-            frontmatter,
-            events.map(e => eventToRow(e).note),
+    const old = prior ? priorNotes(prior) : undefined
+    const notes = events.map(e => {
+        const note = eventToNote(e)
+        const rows = old?.get(e.id) ?? []
+        // unchanged: the original row as it was
+        const kept = rows.find(p =>
+            same(
+                { ...rowToEvent(rowOf(p), 0), id: e.id, extra: undefined },
+                { ...e, extra: undefined },
+            ),
         )
-    const fm = stringifyYaml(frontmatter).trimEnd()
-    const body = serializeRows(events.map(eventToRow))
-    return body ? `---\n${fm}\n---\n\n${body}\n` : `---\n${fm}\n---\n`
+        if (kept) return kept
+        // two rows under one id: which was this one is unknown, so its own `extra` stands
+        if (rows.length !== 1) return note
+        const extras = extraOf(rows[0])
+        return { ...extras, ...note, ...extras } // the file's own value of a column wins
+    })
+    const keeps = prior !== undefined && baseFormatOf(prior) === format
+    if (format === 'jsonl') {
+        if (!keeps) return serializeBaseJsonl(frontmatter, notes)
+        const lines = reassembleBaseJsonl(prior, notes).split('\n')
+        let unchanged = false
+        try {
+            unchanged = same(JSON.parse(lines[0]), frontmatter)
+        } catch {
+            // line 1 is rewritten below
+        }
+        if (!unchanged) lines[0] = JSON.stringify(frontmatter)
+        return lines.join('\n')
+    }
+    const was = keeps ? prior.match(FRONTMATTER_RE) : null
+    const head = !was
+        ? `---\n${stringifyYaml(frontmatter).trimEnd()}\n---\n`
+        : // an unchanged config keeps its bytes; a changed one is edited in place
+          (same(readFrontmatter(was[2]), frontmatter)
+              ? was[1]
+              : (withConfig(prior!, frontmatter).match(FRONTMATTER_RE)?.[1] ?? '')
+          ).replace(/\n*$/, '\n')
+    const body = serializeRows(notes.map(rowOf))
+    return body ? `${head}\n${body}\n` : head
 }
 
 // ── date math (ported from app/src/calendar/dates.ts, local-midnight convention) ──
@@ -350,7 +469,7 @@ export function findEvent(
 /**
  * Parse an iCalendar/Google RRULE string into a Bismuth Recurrence (same subset the gcal
  * two-way sync supports: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL=2 only as weekly→biweekly,
- * BYDAY, UNTIL — no COUNT/YEARLY/RDATE/EXDATE). The `RRULE:` prefix is optional. The
+ * BYDAY with DAILY or WEEKLY, UNTIL — no COUNT/YEARLY/RDATE/EXDATE and no ordinal days). The `RRULE:` prefix is optional. The
  * returned startDate is normalized to the first VALID occurrence on/after `startDate`
  * (Google's DTSTART semantics), so a weekly BYDAY rule never starts on an off-day.
  * Throws CALENDAR_RRULE_FORMAT_ERROR on an unsupported rule.
@@ -368,7 +487,7 @@ export function recurrenceFromRRule(
     if (!parsed) {
         throw createError(
             'CALENDAR_RRULE_FORMAT_ERROR',
-            `unsupported RRULE: ${rrule} (supported: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL=2 with FREQ=WEEKLY for biweekly, BYDAY, UNTIL)`,
+            `unsupported RRULE: ${rrule} (supported: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL=2 with FREQ=WEEKLY for biweekly, BYDAY with DAILY or WEEKLY and no ordinal like 2TU, UNTIL; a biweekly rule whose BYDAY names a day earlier in the week than the start needs WKST=<the start\'s weekday>)`,
         )
     }
     return { ...parsed, startDate: firstOccurrence(parsed) }
@@ -424,7 +543,8 @@ export function addEvent(
     return { events: [...events, created], event: created }
 }
 
-/** Update start/end/date (and any other single-instance fields) of an event by id. Throws if not found. */
+/** Update start/end/date (and any other fields) of an event by id. A new `date` on a repeating
+ *  event moves its whole series, so the first occurrence lands on it. Throws if not found. */
 export function moveEvent(
     events: CalendarEvent[],
     id: string,
@@ -434,9 +554,17 @@ export function moveEvent(
         throw createError('CALENDAR_EVENT_NOT_FOUND', `no event with id ${id}`)
     const clean = { ...updates }
     delete (clean as Partial<CalendarEvent>).id
-    return events.map(e =>
-        e.id === id ? { ...e, ...clean, localUpdated: now() } : e,
-    )
+    return events.map(e => {
+        if (e.id !== id) return e
+        const next = { ...e, ...clean, localUpdated: now() }
+        // A series falls on its rule's dates, not on `date`, so the rule is what moves.
+        const rec = e.recurrence
+        if (rec && clean.date && clean.date !== e.date && !('recurrence' in clean)) {
+            const days = daysBetween(firstOccurrence(rec), clean.date)
+            if (Number.isFinite(days)) next.recurrence = shiftRecurrence(rec, days)
+        }
+        return next
+    })
 }
 
 export function deleteEvent(

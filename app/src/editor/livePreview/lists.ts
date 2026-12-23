@@ -45,7 +45,7 @@ export function listDepth(
 
 // On the cursor line a list/task marker shows raw; render it in the mono font.
 export const listMarkerMark = Decoration.mark({ class: 'cm-list-marker' })
-export const indentLineCache = new Map<string, Decoration>()
+const indentLineCache = new Map<string, Decoration>()
 /** A line decoration giving a list line a depth-based hanging indent. A host with less room than a
  *  note (a table cell) narrows every level with `--list-step`. */
 export function indentLine(cls: string, depth: number): Decoration {

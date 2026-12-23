@@ -22,7 +22,7 @@ export type ErroredChat = {
     channel?: string
 }
 
-export const ERRORED_CHATS_FILE = '.errored-chats.jsonl'
+const ERRORED_CHATS_FILE = '.errored-chats.jsonl'
 
 export function erroredChatsPath(daemonDir: string): string {
     return join(daemonDir, 'logs', ERRORED_CHATS_FILE)

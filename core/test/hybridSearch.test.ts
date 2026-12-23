@@ -155,20 +155,21 @@ test('denied paths never appear on either side', async () => {
     expect(kw.hits.map(h => h.path)).toEqual(['open.md'])
 })
 
-test('chats blend in for the owner and are dropped when the vault restricts a note', async () => {
+test('chats blend in, and one that quotes a hidden note is dropped', async () => {
     const f = fixture()
     f.put('open.md', '# o\nplain zebra words')
     f.chat('sess-1', 'gamma gamma chat about stripes')
     const open = await hybridSearch(f.vault, 'zebra stripes', { ...base, channel: 'daemon' })
     const chat = open.hits.find(h => h.kind === 'chat')
     expect(chat).toMatchObject({ path: 'chat sess-1', session: 'sess-1', date: '2026-10-20' })
-    f.put('Private/s.md', '# s\nhidden')
+    f.put('Private/s.md', '# s\nthe merger closes on the ninth of march in lisbon')
+    f.chat('sess-2', 'gamma gamma: the merger closes on the ninth of march in lisbon')
     const restricted = await hybridSearch(f.vault, 'zebra stripes', {
         ...base,
         channel: 'daemon',
-        deny: [entry('Private/s.md')],
+        deny: [{ rel: 'Private/s.md', abs: join(f.vault, 'Private/s.md') }],
     })
-    expect(restricted.hits.some(h => h.kind === 'chat')).toBe(false)
+    expect(restricted.hits.filter(h => h.kind === 'chat').map(h => h.session)).toEqual(['sess-1'])
 })
 
 test('the route validates the query and answers a HybridResult', async () => {
@@ -232,4 +233,31 @@ test('the route with agent applies the deny list before ranking, and only for th
     expect(agent.hits.map((h: { path: string }) => h.path).sort()).toEqual(['x.md', 'y.md'])
     const forged = await (await post('chat', { query: 'zebra', limit: 5, agent: 'chat' })).json()
     expect(forged.hits.some((h: { path: string }) => h.path.startsWith('Private/'))).toBe(true)
+})
+
+test('a companion note and its binary are one hit, keyed on the binary', async () => {
+    const f = fixture()
+    f.put('pic.png', 'png-bytes')
+    f.put('pic.png.md', '---\ndescription: zebra gamma\n---\n')
+    f.put('book.epub.md', 'zebra gamma chapter')
+    const r = await hybridSearch(f.vault, 'zebra stripes', base)
+    expect(r.hits.map(h => `${h.kind}:${h.path}`).sort()).toEqual(['image:pic.png', 'note:book.epub'])
+    const keyword = await hybridSearch(f.vault, 'zebra', { ...base, keywordOnly: 'test' })
+    expect(keyword.hits.map(h => h.path).sort()).toEqual(['book.epub', 'pic.png'])
+})
+
+test('a hidden companion or binary stays out', async () => {
+    for (const hidden of ['pic.png', 'pic.png.md']) {
+        const f = fixture()
+        f.put('pic.png', 'png-bytes')
+        f.put('pic.png.md', '---\ndescription: zebra gamma\n---\n')
+        const deny = [entry(hidden)]
+        expect((await hybridSearch(f.vault, 'zebra stripes', { ...base, deny })).hits).toEqual([])
+    }
+})
+
+test('a companion whose image is gone stays a note', async () => {
+    const f = fixture({ enabled: false })
+    f.put('gone.png.md', 'zebra')
+    expect((await hybridSearch(f.vault, 'zebra', base)).hits.map(h => h.path)).toEqual(['gone.png.md'])
 })

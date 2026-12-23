@@ -47,7 +47,7 @@ A pane shows exactly one file from the vault or one page, which has no file behi
         - **code file**: `.ts`, `.json`, `.py` and other text formats
         - **unsupported file**: `.psd`, `.fig` and others; offers to open in the default app
 - **page**: no file behind it
-    - graph, terminal, chat, daemon, export, feedback
+    - graph, terminal, chat, daemon, templates, mods, export, feedback, and each mod's own page
 
 ## How the terms fit together
 
@@ -111,7 +111,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | note | A markdown (`.md`) file in the vault. | [Vault structure](../vault/structure.md) |
 | opencode agent | A primary agent opencode runs a conversation under: `build`, `plan` or one of your own; the chat shows it as a word in its controls row and `Shift+Tab` cycles it. Not the same as a backend. | [Chat overview](../chat/overview.md) |
 | owner token | A random per-launch secret sent as `X-Bismuth-Token` (or as a `sig` signature on a request a browser makes without headers) that every request to core must carry, and that marks a request as the vault's own app or CLI, exempt from visibility filtering. | [Visibility](../vault/visibility.md) |
-| page | What a pane shows when no file sits behind it: the graph, a terminal, a chat, the daemon page, export or feedback. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
+| page | What a pane shows when no file sits behind it: the graph, a terminal, a chat, the daemon page, templates, mods, export, feedback or a mod's own page. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
 | pane | One region of a tab's split layout; it shows one file or one page under its toolbar. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
 | PDF | A `.pdf` file; it opens in the preview with pages, highlights, bookmarks, an outline and dark mode. | [Drawing](../drawing/overview.md) |
 | preview | The read-only surface that opens an image, a PDF, a code file or an unsupported file; images and PDFs can be inked there. | [Drawing](../drawing/overview.md) |

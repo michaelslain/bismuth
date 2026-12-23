@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { bismuthHome } from '../bismuthHome'
 import { createError } from '../error'
+import { workerCommandFor } from '../lazyWorker'
 import { workerAvailable } from '../memoryEmbed'
 import { SPEECH_MODEL, SPEECH_WORKER_ARG, type SpeechReply } from './speechWorker'
 import { VOICE_SAMPLE_RATE, type SpeechState } from './voiceTypes'
@@ -16,8 +17,6 @@ const DEFAULT_IDLE_MS = 2 * 60 * 1000
 /** The model is loaded from disk in seconds; a download that shows no progress this long has stalled. */
 const READY_STALL_MS = 120_000
 const RUN_TIMEOUT_MS = 180_000
-
-const insideCompiledBinary = () => /\$bunfs|~BUN/.test(import.meta.dir)
 
 /** A plain answer, never a crash: Intel Macs have no onnxruntime binding, and a compiled binary that
  *  is not the core sidecar cannot host the child. */
@@ -37,10 +36,7 @@ export function speechAvailable(
     return { ok: true }
 }
 
-const defaultCommand = () =>
-    insideCompiledBinary()
-        ? [process.execPath, SPEECH_WORKER_ARG]
-        : [process.execPath, 'run', join(import.meta.dir, 'speechWorker.ts'), SPEECH_WORKER_ARG]
+const defaultCommand = () => workerCommandFor('voice/speechWorker.ts', SPEECH_WORKER_ARG)
 
 const modelCached = (cacheDir: string) =>
     existsSync(join(cacheDir, SPEECH_MODEL, 'onnx', 'decoder_model_merged_quantized.onnx')) &&

@@ -21,6 +21,7 @@ import DaemonMoreLine from './DaemonMoreLine'
 import InboxRow from './InboxRow'
 import Text from '../ui/Text'
 import type { RowLimit } from './daemonRowBudget'
+import { now } from './clock'
 import styles from './DaemonInbox.module.css'
 
 export type DaemonInboxProps = {
@@ -36,11 +37,20 @@ export type DaemonInboxProps = {
     class?: string
 }
 
+/** The same pages in the same order: a tick that moves nothing leaves the rows mounted. */
+const sameRows = (a: DaemonPage[], b: DaemonPage[]) =>
+    a.length === b.length && a.every((p, i) => p === b[i])
+
 function DaemonInbox(props: DaemonInboxProps) {
-    const now = () => Date.now()
-    const due = createMemo(() => dueSorted(props.pages, now()))
+    const due = createMemo(() => dueSorted(props.pages, now()), undefined, {
+        equals: sameRows,
+    })
     const failed = createMemo(() => failedSorted(props.pages))
-    const scheduled = createMemo(() => scheduledSorted(props.pages, now()))
+    const scheduled = createMemo(
+        () => scheduledSorted(props.pages, now()),
+        undefined,
+        { equals: sameRows },
+    )
     const resolved = createMemo(() => resolvedSorted(props.pages))
     const open = createMemo(() => [...due(), ...failed(), ...scheduled()])
     const shownOpen = createMemo(() =>

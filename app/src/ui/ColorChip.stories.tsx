@@ -194,7 +194,7 @@ export const Interactive: Story = {
 }
 
 /** No stored colour (`''`, as TaskCalendarSettings passes for an uncoloured category): the chip
- *  reads as EMPTY — a dashed, unfilled box — rather than a solid accent swatch that looks like a
+ *  reads as EMPTY (an unfilled typed box) rather than a solid accent swatch that looks like a
  *  chosen teal. */
 export const EmptyColor: Story = {
     args: {
@@ -207,7 +207,8 @@ export const EmptyColor: Story = {
         const chip = within(canvasElement).getByLabelText('Choose colour')
         const cs = getComputedStyle(chip)
         expect(cs.backgroundColor).toBe('rgba(0, 0, 0, 0)')
-        expect(cs.borderStyle).toBe('dashed')
+        const edges = chip.querySelector<HTMLElement>('[data-edges]')
+        expect(edges?.dataset.edges).toBe('top right bottom left')
         const r = chip.getBoundingClientRect()
         expect(r.width).toBeGreaterThan(0)
     },

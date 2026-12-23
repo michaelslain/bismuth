@@ -31,6 +31,8 @@ export interface CalendarEvent {
     // ISO timestamp stamped on every local create/edit (EventStore). Used by Google
     // Calendar sync as the last-write-wins tiebreaker against the remote `updated` time.
     localUpdated?: string
+    // The row's columns the calendar does not model, carried through every edit and split.
+    extra?: Record<string, unknown>
 }
 
 export interface EventsFile {

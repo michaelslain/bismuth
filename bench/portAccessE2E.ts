@@ -8,11 +8,12 @@
 // checks the binary serves with a token, refuses without one and spawns terminals with no token.
 // Every process runs on temp BISMUTH_RUN_DIR / BISMUTH_HOME / BISMUTH_GCAL_DIR and is stopped by the
 // pid this script started. It never touches :4321, :1420 or the real vault.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { mintToken, pageHelpers, startCore as bootCore, startVite, stopAll, stopGroup as stop, waitFor } from './appHarness'
 import { arg, has } from './args'
 import { launchChrome } from './chromeSession'
 import { pdfOfBars } from '../core/test/pdfFixtures'
@@ -37,8 +38,7 @@ const RUN_DIR = join(TMP, 'run')
 const HOME = join(TMP, 'home')
 const GCAL = join(TMP, 'gcal')
 const MEMORY = join(VAULT, '.daemon', 'memory')
-const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
-const TOKEN = hex()
+const TOKEN = mintToken()
 const CORE = `http://localhost:${PORT}`
 const IMAGE = 'Screenshot 2026-01-01 at 3.45 PM.png'
 const results: { step: string; pass: boolean; note: string }[] = []
@@ -53,33 +53,6 @@ const baseEnv = (token: string, extra: Record<string, string> = {}) => {
     for (const k of ['BISMUTH_API', 'CLAUDE_RELAY_URL', 'BISMUTH_RUN_RECORD', 'VITE_OWNER_TOKEN']) delete env[k]
     return env as Record<string, string>
 }
-const procs: ChildProcess[] = []
-const spawned = (cmd: string, args: string[], env: Record<string, string>, cwd = ROOT) => {
-    // its own process group, so stopping the pid we started also stops what it started
-    const p = spawn(cmd, args, { cwd, env, detached: true, stdio: ['ignore', 'ignore', 'inherit'] })
-    procs.push(p)
-    return p
-}
-const stop = async (p: ChildProcess) => {
-    if (!p.pid || p.exitCode !== null) return
-    try {
-        process.kill(-p.pid, 'SIGTERM')
-    } catch {}
-    for (let i = 0; i < 40 && p.exitCode === null && p.signalCode === null; i++) await Bun.sleep(250)
-    if (p.exitCode === null && p.signalCode === null)
-        try {
-            process.kill(-p.pid, 'SIGKILL')
-        } catch {}
-}
-const waitFor = async <T>(fn: () => Promise<T> | T, ms = 30_000, every = 250): Promise<T | undefined> => {
-    const end = Date.now() + ms
-    while (Date.now() < end) {
-        const v = await Promise.resolve(fn()).catch(() => undefined)
-        if (v) return v
-        await Bun.sleep(every)
-    }
-    return undefined
-}
 const up = (port: number, token: string) => waitFor(async () => (await fetch(`http://localhost:${port}/tree`, { headers: { 'X-Bismuth-Token': token } })).ok, 90_000, 500)
 // a MISSING backend, so opening the chat never starts a real agent
 const MISSING = BACKEND_IDS.find(id => !installedBackendIds().includes(id)) ?? ''
@@ -89,8 +62,7 @@ const signed = (url: string, token: string) => {
     u.searchParams.set('sig', createHmac('sha256', token).update(signaturePayload(u)).digest('hex'))
     return u.toString()
 }
-const startCore = (port: number, token: string, bin?: string) =>
-    spawned(bin ?? 'bun', [...(bin ? [] : [join(ROOT, 'core/src/server.ts')]), '--port', String(port), '--vault', VAULT, '--memory', MEMORY], baseEnv(token))
+const startCore = (port: number, token: string, bin?: string) => bootCore({ port, vault: VAULT, memory: MEMORY, env: baseEnv(token), bin })
 const cli = (args: string[], extra: Record<string, string> = {}) =>
     spawnSync('bun', [join(ROOT, 'cli/src/index.ts'), ...args], { cwd: TMP, encoding: 'utf8', timeout: 60_000, env: { ...baseEnv(''), ...extra, BISMUTH_OWNER_TOKEN: '' } })
 const runRecord = () => join(RUN_DIR, `${Buffer.from(VAULT).toString('base64url')}.json`)
@@ -130,7 +102,7 @@ async function compiledPhase() {
     const bin = existsSync(outDir) ? readdirSync(outDir).map(f => join(outDir, f)).find(f => f.includes('bismuth-core-')) : undefined
     line('compiled: core compiles', built.status === 0 && !!bin, `${Math.round((Date.now() - t0) / 1000)} s ${built.status === 0 ? '' : (built.stderr || built.stdout).slice(-300)}`)
     if (!bin) return
-    const token = hex()
+    const token = mintToken()
     const port = PORT + 2
     const p = startCore(port, token, bin)
     try {
@@ -149,7 +121,7 @@ async function compiledPhase() {
 async function main() {
     const dog = setTimeout(async () => {
         console.log(`FAIL watchdog: no finish in ${WATCHDOG_S} s`)
-        await Promise.all(procs.map(stop))
+        await stopAll()
         process.exit(1)
     }, WATCHDOG_S * 1000)
     dog.unref()
@@ -165,15 +137,7 @@ async function main() {
     const NOTE = join(VAULT, 'note.md')
 
     let core = startCore(PORT, TOKEN)
-    procs.push(
-        spawn('bun', ['x', 'vite', '--port', String(VITE), '--strictPort', '--host', 'localhost'], {
-            cwd: join(ROOT, 'app'),
-            env: { ...baseEnv(TOKEN), VITE_OWNER_TOKEN: TOKEN, VITE_API_BASE: CORE },
-            detached: true,
-            stdio: ['ignore', 'ignore', 'inherit'],
-        }),
-    )
-    // spawn() above pushed nothing for vite's group: it is the last entry of procs
+    startVite(VITE, { ...baseEnv(TOKEN), VITE_OWNER_TOKEN: TOKEN, VITE_API_BASE: CORE }, ['--host', 'localhost'])
     const ready = await up(PORT, TOKEN)
     const viteUp = await waitFor(async () => (await fetch(`http://localhost:${VITE}/`)).ok, 90_000, 500)
     if (!ready || !viteUp) return line('0 core and vite start', false, `core ${!!ready} vite ${!!viteUp}`)
@@ -189,12 +153,7 @@ async function main() {
         else if (m.method === 'Network.webSocketHandshakeResponseReceived') net.push({ url: sockets.get(m.params.requestId) ?? '', status: m.params.response.status, kind: 'ws' })
     })
     await cdp('Network.enable')
-    const ev = async (expression: string) => {
-        const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-        if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300))
-        return r.result.value
-    }
-    const shot = async (name: string) => writeFileSync(join(OUT, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+    const { ev, shot } = pageHelpers(cdp, OUT)
     const openTab = (content: string) =>
         fetch(`${CORE}/ui/command`, { method: 'POST', headers: { 'X-Bismuth-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'open-tab', args: { content, newTab: true } }) })
     const clickLabel = (re: string) => ev(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && new RegExp(${JSON.stringify(re)}).test(e.textContent.trim())); if (!el) return false; el.click(); return true })()`)
@@ -329,7 +288,7 @@ async function main() {
     const listed = await waitFor(() => (cli(['relay', 'list', '--vault', VAULT]).stdout.includes(sid) ? true : undefined), 10_000)
     line('24 a relay session-start hook registers a session (relay list)', !!listed, `hook exit ${hook.status}`)
     // a second core on the same vault
-    const token2 = hex()
+    const token2 = mintToken()
     const core2 = startCore(PORT + 1, token2)
     await up(PORT + 1, token2)
     const viaFirst = cli(['api', 'GET', '/tree', '--api', CORE, '--vault', VAULT])
@@ -340,7 +299,7 @@ async function main() {
     line('26 after it exits the cli finds the first core again', back.status === 0 && /note/.test(back.stdout), (back.stdout || back.stderr).slice(0, 80).replace(/\s+/g, ' '))
 
     // a second core killed hard leaves no chance to restore the record
-    const token3 = hex()
+    const token3 = mintToken()
     const core3 = startCore(PORT + 1, token3)
     await up(PORT + 1, token3)
     if (core3.pid) process.kill(core3.pid, 'SIGKILL')
@@ -363,7 +322,7 @@ async function main() {
     line('27 a restart of core on the same port and token loses no edit', !!both, `disk has one ${/SAVEONE/.test(readFileSync(NOTE, 'utf8'))}, two ${/SAVETWO/.test(readFileSync(NOTE, 'utf8'))}`)
     const log0 = net.length
     await stop(core)
-    core = startCore(PORT, hex())
+    core = startCore(PORT, mintToken())
     await waitFor(async () => (await fetch(`${CORE}/tree`)).status === 401, 60_000, 500)
     await Bun.sleep(1500)
     const bodyBefore = (await ev(`document.body.innerText`)) as string
@@ -375,7 +334,7 @@ async function main() {
     const shown = (await ev(`[...document.querySelectorAll('[role=alert], [role=status], [data-toast], [data-save-error]')].map(e => e.innerText.trim()).filter(Boolean)`)) as string[]
     const newLines = bodyAfter.split('\n').filter(l => l.trim() && !bodyBefore.includes(l.trim()))
     await shot('3-refused-save')
-    line('29 the page shows the failed save', newLines.some(l => /owner token required/i.test(l)), `alerts/status: ${JSON.stringify(shown)}; new text: ${JSON.stringify(newLines.slice(0, 8))}`)
+    line('29 the page shows the failed save', newLines.some(l => /couldn.t save/i.test(l)), `alerts/status: ${JSON.stringify(shown)}; new text: ${JSON.stringify(newLines.slice(0, 8))}`)
     // webkit: no playwright in the repo
     const playwright = existsSync(join(ROOT, 'node_modules', 'playwright')) || existsSync(join(ROOT, 'node_modules', '@playwright'))
     note('webkit', playwright ? 'playwright is installed but this bench does not drive it' : 'playwright is not installed in the repo; the image, pdf and events checks ran in Chrome only')
@@ -396,7 +355,7 @@ try {
     console.log(`FAIL bench threw: ${e instanceof Error ? e.message : e}`)
     process.exitCode = 1
 } finally {
-    for (const p of procs) await stop(p)
+    await stopAll()
     rmSync(join(ROOT, 'app/scripts', '.portAccessBuild.ts'), { force: true })
     if (process.exitCode === 0) rmSync(TMP, { recursive: true, force: true })
     else console.log(`left for inspection: ${TMP}`)

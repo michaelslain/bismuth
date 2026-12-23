@@ -29,7 +29,11 @@ import {
 const execFileAsync = promisify(execFile)
 
 /** What a cron run calls out to; tests swap these for fakes (the real session needs the Agent SDK). */
-export const cronSeams = { send: sendMessage, startRecorder: startRunRecorder }
+export const cronSeams = {
+    send: sendMessage,
+    startRecorder: startRunRecorder,
+    owner: isOwner,
+}
 
 // Moved to cronPrompt.ts; re-exported so every cron.ts export stays.
 export { buildCronPrompt, substituteNowFacts, cronMemoryInstruction }
@@ -90,11 +94,9 @@ interface CronJobBase {
      *  session that just re-reads everything. Off by default — an ordinary cron parses exactly as
      *  before. The seeded dream cron opts in — see defaultCrons.ts. */
     incremental: boolean
-    /** Which repo `incremental`'s checkpoint lives against: "vault" (ctx.root, the default) or
-     *  "memory" (ctx.memoryDir). Ignored when `incremental` is false. */
-    checkpointDir?: CheckpointDirKind
-    /** Every repo an incremental run checkpoints, from `checkpointDirs: vault, memory` (comma
-     *  list). Legacy `checkpointDir: memory|vault` -> [that]; neither -> ['vault']. */
+    /** Every repo an incremental run checkpoints: "vault" (ctx.root) and/or "memory"
+     *  (ctx.memoryDir), from `checkpointDirs: vault, memory` (comma list). Single-value
+     *  `checkpointDir: memory|vault` -> [that]; neither -> ['vault']. */
     checkpointDirs: CheckpointDirKind[]
 }
 
@@ -182,10 +184,6 @@ function parseCronFrontmatter(
         timeout: parseTimeoutSecs(frontmatter.timeout),
         waitFor: frontmatter.waitFor,
         incremental: frontmatter.incremental === 'true',
-        checkpointDir:
-            frontmatter.checkpointDir?.trim() === 'memory'
-                ? ('memory' as const)
-                : undefined,
         checkpointDirs: parseCheckpointDirs(frontmatter),
     }
 
@@ -865,14 +863,8 @@ export function shouldCatchUp(
         // Never fired. A cron added from a template waits for its first scheduled time, and
         // still catches up if the machine slept through it.
         if (job.added === undefined) return true
-        return (
-            now - job.added > getIntervalMs(job.cron) * 1.01 ||
-            missedTickSince(job.cron, job.added, now)
-        )
+        return missedTickSince(job.cron, job.added, now)
     }
-    const elapsed = now - new Date(last.timestamp).getTime()
-    const interval = getIntervalMs(job.cron)
-
     // Killed/failed = the run didn't complete. The user's invariant:
     // "if a process was killed, that means it didn't run" — so retry sooner
     // than the next scheduled tick, but on a cooldown that GROWS with the
@@ -883,23 +875,21 @@ export function shouldCatchUp(
     const w = backoffWindow(job, lastFired, now)
     if (w) return !inBackoffWindow(w)
 
-    // Successful (or unknown) runs: missed if more than 1.01x the interval
-    // has passed. Tight multiplier because this runs on a laptop that sleeps —
-    // a daily cron at midnight needs to fire on wake, not wait hours.
-    // ...or if a scheduled tick passed since the last run without firing. A run that was itself
-    // late (a catch-up, a manual trigger) would otherwise push the next catch-up a whole interval
-    // past it, so a weekly tick the machine slept through waited days.
-    return (
-        elapsed > interval * 1.01 ||
-        missedTickSince(job.cron, new Date(last.timestamp).getTime(), now)
-    )
+    // Successful (or unknown) runs: missed only when a minute the schedule names passed since the
+    // last run without firing. A length of time says nothing: a weekday-hours or yearly schedule
+    // is silent for far longer than the gap between two of its ticks.
+    return missedTickSince(job.cron, new Date(last.timestamp).getTime(), now)
 }
+
+/** How far `missedTickSince` walks. Past the longest gap a real schedule has (29 February, 8 years
+ *  across a century), so only an expression that never matches reaches it. */
+const MISSED_WALK_MS = 9 * 366 * 24 * 3600_000
 
 /**
  * Whether a minute matched by `cron` lies in `(sinceMs, nowMs - 60 s]`: a scheduled tick passed
  * after the last run and was not fired. The current minute is excluded, since `shouldFire` owns it.
- * The walk is bounded by 1.01 intervals past `since` (beyond that the elapsed rule already holds)
- * and skips whole days and hours whose fields cannot match.
+ * The walk stops at the first match and skips whole days and hours whose fields cannot match, so
+ * even a yearly schedule costs a few hundred steps.
  */
 export function missedTickSince(
     cron: CronExpression,
@@ -907,7 +897,13 @@ export function missedTickSince(
     nowMs: number,
 ): boolean {
     if (!Number.isFinite(sinceMs)) return false
-    const end = Math.min(nowMs - 60_000, sinceMs + getIntervalMs(cron) * 1.01)
+    // A minute or hour field nothing matches would be walked minute by minute to the very end.
+    const matchable = (field: string, values: number) =>
+        Array.from({ length: values }, (_, v) => v).some(v =>
+            matchesField(field, v),
+        )
+    if (!matchable(cron.minute, 60) || !matchable(cron.hour, 24)) return false
+    const end = Math.min(nowMs - 60_000, sinceMs + MISSED_WALK_MS)
     const t = new Date(sinceMs)
     t.setSeconds(0, 0)
     t.setMinutes(t.getMinutes() + 1)
@@ -924,7 +920,8 @@ export function missedTickSince(
             t.setMinutes(60, 0, 0)
             continue
         }
-        if (shouldFire(cron, t)) return true
+        // Local minutes repeat when clocks go back, so a match can lie before `since`.
+        if (shouldFire(cron, t) && t.getTime() > sinceMs) return true
         t.setMinutes(t.getMinutes() + 1, 0, 0)
     }
     return false
@@ -1585,7 +1582,8 @@ export async function fireFileChangeCron(
     job: FileChangeCronJob,
     changedPaths: string[],
 ): Promise<void> {
-    if (!job.enabled) return
+    // The watcher runs on every device, and only the owner fires.
+    if (!job.enabled || !(await cronSeams.owner())) return
     const key = jobKey(ctx, job.file)
     if (runningJobs.has(key)) {
         console.log(

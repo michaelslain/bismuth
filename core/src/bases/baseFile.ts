@@ -5,7 +5,7 @@
 import { parse as parseYaml } from 'yaml'
 import type { Row } from './types'
 import { syntheticBaseFile } from './types'
-import { parseRows } from './rows'
+import { parseRows, unreadBody, type UnreadRows } from './rows'
 import {
     mutateFrontmatter,
     setFrontmatterKey,
@@ -126,6 +126,21 @@ export function parseBaseJsonl(
         })
     }
     return { raw, rows, skipped }
+}
+
+/** What a markdown base's body holds that its rows do not, with line numbers of the file. */
+export function unreadMarkdownBody(text: string): UnreadRows | null {
+    const body = text.match(FRONTMATTER_RE)?.[3] ?? text
+    return unreadBody(body, text.slice(0, text.length - body.length).split('\n').length)
+}
+
+/** How much of a base file's rows did not parse: 0 means every row was read. JSON Lines: the
+ *  lines that are not a JSON object, line 1 included. Markdown: see `unreadBody`; a body that
+ *  does not parse counts at least 1. Anything that rebuilds a file from its rows asks this first. */
+export function unreadableRows(text: string): number {
+    if (baseFormatOf(text) === 'jsonl')
+        return parseBaseJsonl(text, { name: '', path: '' }).skipped
+    return unreadMarkdownBody(text)?.count ?? 0
 }
 
 /** One row as a compact JSON line: keys in `columnOrder` first, then the rest in stored
@@ -261,12 +276,21 @@ export function mutateBaseConfig(
     })
 }
 
-/** A markdown base (frontmatter + YAML-list or GFM-table body) as a JSONL base. */
-export function convertMdBaseToJsonl(mdText: string): string {
+/** A markdown base (frontmatter + YAML-list or GFM-table body) as a JSONL base. Throws
+ *  PARSE_ERROR, naming `path`, on a body that does not read in full. */
+export function convertMdBaseToJsonl(mdText: string, path = 'this base'): string {
     const m = mdText.match(FRONTMATTER_RE)
     const raw = (m ? safeYamlObject(m[2]) : null) ?? {}
     const body = m ? m[3] : mdText
     const rows = parseRows(body, { name: '', path: '' })
+    const unread = unreadMarkdownBody(mdText)
+    if (unread)
+        throw createError(
+            'PARSE_ERROR',
+            rows.length
+                ? `${path}: ${unread.what}, so it was not converted; fix it first`
+                : `${path} has body text but no parseable rows (${unread.what}); fix the table or list first`,
+        )
     return serializeBaseJsonl(
         raw,
         rows.map(r => r.note),

@@ -55,7 +55,7 @@ export function makeWebkitPrinter(
 /** The real printers: webkit prints natively through the `print_pdf` Tauri command (dynamic
  *  import of '@tauri-apps/api/core' so the Tauri bridge never lands in a non-desktop bundle);
  *  canvas defers to the html2canvas/jsPDF fallback, kept in its own lazy chunk. */
-export const realPrinters: PdfPrinters = {
+const realPrinters: PdfPrinters = {
     webkit: async (html, title) => {
         const { invoke } = await import('@tauri-apps/api/core')
         return makeWebkitPrinter((cmd, args) => invoke<ArrayBuffer>(cmd, args))(html, title)

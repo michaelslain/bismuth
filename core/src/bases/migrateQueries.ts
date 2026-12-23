@@ -113,7 +113,7 @@ function findTasksLineRange(
 export interface MigrateBodyOptions {
     /** The caller knows `tasks:` holds Tasks-DSL text (the Obsidian importer reads it out of a
      *  ```tasks fence), so skip the `looksLikeTaskDsl` guess. That guess rejects real DSL text
-     *  containing a `.` or opening with a word it does not know (`path includes …`). */
+     *  that opens with a word it does not know. */
     assumeDsl?: boolean
 }
 

@@ -85,3 +85,12 @@ describe('folder decks', () => {
         expect(text(run({ 'Bio/a.md': 'q::a\n' }, data), 'Bio/a.md')).toContain('flashcards/Bio')
     })
 })
+
+test('a folder-deck note with broken frontmatter is left as written, reported, and the rest converts', () => {
+    const broken = '---\ntitle: a: b\ntags: [x]\n---\nq::a\n'
+    const r = run({ 'Bio/a.md': broken, 'Bio/b.md': '---\ntags: [y]\n---\nq::a\n' }, { convertFolderToDecks: true })
+    expect(r.edits.map(e => e.path)).toEqual(['Bio/b.md'])
+    const [item] = r.items.filter(i => i.path === 'Bio/a.md')
+    expect([item.section, item.area]).toEqual(['decide', 'flashcards'])
+    expect(item.detail).toContain('#flashcards/Bio')
+})

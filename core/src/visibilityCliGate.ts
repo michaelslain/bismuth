@@ -60,7 +60,8 @@
 //  - A root that is a SUBFOLDER of a vault (the root holds no `.settings`/`settings.yaml`, an
 //    ancestor does) refuses: `folderVisibility` is read from `<root>/.settings` only, so addressing
 //    the vault by a subfolder would silently drop every folder rule. `<vault>/.daemon/memory` is
-//    exempt (memory notes ignore the folder cascade by design). Skipped for the always-safe tier.
+//    exempt (memory notes ignore the folder cascade by design). Skipped for the always-safe tier,
+//    which reads nothing of the vault at all: it runs when the vault cannot be walked.
 //  - AGENT_PROTECTED_PATHS (`.settings`, `settings.yaml`, `.daemon/processes`) are off-limits to
 //    path-taking commands even in a vault that restricts nothing: the first is the rule file, the
 //    last is code the daemon spawns outside any sandbox. Mutating `settings`/`folder-visibility`
@@ -79,7 +80,7 @@ import {
     AGENT_PROTECTED_PATHS,
     buildDenyPaths,
     findDeniedEntry,
-    isNoteEntry,
+    hiddenCounts,
     isVisibleToChat,
     isVisibleToDaemon,
     normalizeForCompare,
@@ -320,6 +321,9 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
     // `prop check` with a folder (or nothing) validates every note under it, so it filters its
     // own list through `agentDenyEntries`; the rest of `prop` stays path-scoped.
     'prop check': 'filtered',
+    // Prints one note's stored summary and checks that path against the deny list itself. `summary
+    // build` stays refused.
+    'summary show': 'filtered',
     // Both read old file contents out of git and `undo` writes files, all named by a record rather
     // than by argv. They filter and refuse by the record themselves (core/src/daemonRuns/
     // hiddenFiles.ts); this tier adds the argv checks and refuses a subfolder posing as the vault.
@@ -354,6 +358,10 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
  * are there although `note new x.md --template Secret` / a configured daily template pull a
  * TEMPLATE's body in by NAME, which the argv scan cannot see: those two commands refuse a hidden
  * template themselves, which is what keeps them out of this tier.
+ *
+ * `find` and `ask` filter what they read and are here all the same: each hands the caller's words to a
+ * headless ai turn that has tools and no deny list, which through the unsandboxed MCP tool can be told
+ * to read a hidden note.
  */
 export type CommandTier =
     | 'always-safe'
@@ -506,8 +514,7 @@ export function decideCliGate(
         return { allowed: true }
 
     if (tier === 'refuse-when-restricted') {
-        const notes = restricted.filter(isNoteEntry).length
-        const chats = restricted.filter(e => e.kind === 'chat').length
+        const { notes, chats } = hiddenCounts(restricted)
         return {
             allowed: false,
             reason:
@@ -767,20 +774,18 @@ async function resolveAndDecide(
     env: Record<string, string | undefined>,
     channel: VisibilityChannel,
 ): Promise<GateDecision> {
+    if (commandTier(args) === 'always-safe') return { allowed: true }
     const roots = candidateRoots(args, env)
     if (roots.length === 0) return { allowed: true }
     try {
-        const alwaysSafe = commandTier(args) === 'always-safe'
         for (const root of roots) {
-            if (!alwaysSafe) {
-                const vault = enclosingVault(root)
-                if (vault !== undefined) {
-                    return {
-                        allowed: false,
-                        reason:
-                            `Refused: "${root}" is inside the vault "${vault}" — pass the vault root ` +
-                            `as --vault so its folder rules apply.`,
-                    }
+            const vault = enclosingVault(root)
+            if (vault !== undefined) {
+                return {
+                    allowed: false,
+                    reason:
+                        `Refused: "${root}" is inside the vault "${vault}" — pass the vault root ` +
+                        `as --vault so its folder rules apply.`,
                 }
             }
             const restricted = await buildDenyPaths(root, channel)

@@ -82,7 +82,7 @@ function vaultSpellings(vaultDir: string): string[] {
 }
 
 /** Files agents opened in the vault's chats since `since`, from chats `channel` may see. */
-export async function fetchEvents(
+async function fetchEvents(
     vaultDir: string,
     opts: { channel: ChatVisibilityChannel; since: number; rules?: ChatVisibilityRules },
 ): Promise<Candidate[]> {
@@ -116,7 +116,7 @@ export async function fetchEvents(
 }
 
 /** Files the vault's backup history shows changing since `since`, one event per commit that touched them. */
-export async function editEvents(vaultDir: string, since: number): Promise<Candidate[]> {
+async function editEvents(vaultDir: string, since: number): Promise<Candidate[]> {
     try {
         // Without a backup repo of its own, git would answer for a repository the vault sits inside.
         const top = await $`git -C ${vaultDir} rev-parse --show-toplevel`.env(gitEnv()).nothrow().quiet()

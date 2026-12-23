@@ -60,7 +60,7 @@ const fakeEngine = {
     formatSessionStart: (notes: MemoryNote[]) => `index:${notes.length}`,
     noteHash: (n: MemoryNote) => n.content,
     contextFromTranscript: () => '',
-    queryFromToolCalls: (calls: any[]) => calls.map(c => c.tool_input).join(' '),
+    toolQuery: (calls: any[]) => ({ primary: calls.map(c => c.tool_input).join(' '), context: '', location: '' }),
     lastAgentPrompt: () => 'alpha',
 } as unknown as RecallEngine
 

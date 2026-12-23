@@ -168,7 +168,6 @@ import type { UpdateStatus, UpdateProgress } from '../../core/src/selfUpdate'
 import type { FreeAgentStatus, FreeAgentProgress } from '../../core/src/freeAgent'
 import type { GcalStatus } from '../../core/src/gcal'
 import type { SyncResult } from '../../core/src/gcal/sync'
-import { serializeDoc, type DrawingDoc } from '../../core/src/drawing/model'
 import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
 import { plural } from './plural'
@@ -285,7 +284,8 @@ export interface Transport {
         path: string,
         contents: string,
         baseText: string,
-    ): Promise<{ conflict: false } | { conflict: true; current: string }>
+        opts?: { fresh?: boolean },
+    ): Promise<{ conflict: false } | { conflict: true; current: string; movedTo?: string }>
     /** Upload attachment bytes to `targetPath`; returns the path actually written. */
     uploadAsset(targetPath: string, bytes: ArrayBuffer): Promise<string>
     /** Download a remote image at `url` into the vault at (or near) `targetPath`; returns the
@@ -297,6 +297,9 @@ export interface Transport {
     /** Stage bytes at a real filesystem path OUTSIDE the vault; returns that absolute path. Used
      *  when a chat intake has bytes but no path (a paste), since chat references files by path. */
     stageTmpFile(name: string, bytes: ArrayBuffer): Promise<string>
+    /** The words of one phrase of 16 kHz sound (POST /voice/hear); absent where there is no
+     *  speech model to ask. */
+    hearPhrase?(pcm: Int16Array, signal?: AbortSignal): Promise<string>
     /** `src`-able URL for a vault media file (image/PDF/audio/video). */
     assetUrl(target: string): string
     /** `src`-able URL of one entry inside an epub (`GET /epub/resource`); absent, the HTTP form on `base()`. */
@@ -394,6 +397,27 @@ export function httpTransport(base: string): Transport {
         if (responseType === 'text') return r.text() as Promise<string>
         return r
     }
+    /** A request with its own body: adds the owner token and throws the server's error text on
+     *  non-2xx, except the `expected` status, which the caller reads itself. */
+    async function send(
+        path: string,
+        type: string,
+        body: BodyInit,
+        opts: { method?: 'PUT'; signal?: AbortSignal; expected?: number } = {},
+    ): Promise<Response> {
+        const r = await fetch(`${base}${path}`, {
+            method: opts.method ?? 'POST',
+            headers: { 'Content-Type': type, ...ownerTokenHeaders() },
+            body,
+            signal: opts.signal,
+        })
+        if (!r.ok && r.status !== opts.expected) throw new Error(await r.text())
+        return r
+    }
+    const sendBytes = (path: string, bytes: ArrayBuffer) =>
+        send(path, 'application/octet-stream', bytes)
+    const pathOf = async (r: Response) =>
+        ((await r.json()) as { path: string }).path
     return {
         getJson: <T>(path: string) =>
             request<T>('GET', path, undefined, 'json') as Promise<T>,
@@ -409,89 +433,54 @@ export function httpTransport(base: string): Transport {
             path: string,
             contents: string,
             baseText: string,
+            opts?: { fresh?: boolean },
         ) => {
-            const r = await fetch(`${base}/file`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...ownerTokenHeaders(),
-                },
-                body: JSON.stringify({ path, contents, baseText }),
-            })
+            const r = await send(
+                '/file',
+                'application/json',
+                JSON.stringify({ path, contents, baseText, window: WINDOW_ID, ...opts }),
+                { method: 'PUT', expected: 409 },
+            )
             if (r.status === 409) {
-                const { current } = (await r.json()) as { current: string }
-                return { conflict: true as const, current }
+                const { current, movedTo } = (await r.json()) as { current: string; movedTo?: string }
+                return { conflict: true as const, current, movedTo }
             }
-            if (!r.ok) throw new Error(await r.text())
             return { conflict: false as const }
         },
-        uploadAsset: async (
-            targetPath: string,
-            bytes: ArrayBuffer,
-        ): Promise<string> => {
-            const r = await fetch(
-                `${base}/asset?path=${encodeURIComponent(targetPath)}`,
-                {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/octet-stream',
-                        ...ownerTokenHeaders(),
-                    },
-                    body: bytes,
-                },
+        uploadAsset: async (targetPath: string, bytes: ArrayBuffer) =>
+            pathOf(
+                await sendBytes(
+                    `/asset?path=${encodeURIComponent(targetPath)}`,
+                    bytes,
+                ),
+            ),
+        fetchAsset: async (url: string, targetPath: string) =>
+            pathOf(
+                await send(
+                    '/asset/fetch',
+                    'application/json',
+                    JSON.stringify({ url, path: targetPath }),
+                ),
+            ),
+        // A 400 means "not a readable photo": the caller shows the message, so a corrupt HEIC
+        // gets an explanation instead of a silently missing attachment.
+        convertHeic: async (bytes: ArrayBuffer) =>
+            (await sendBytes('/convert/heic', bytes)).arrayBuffer(),
+        stageTmpFile: async (name: string, bytes: ArrayBuffer) =>
+            pathOf(
+                await sendBytes(
+                    `/tmp-file?name=${encodeURIComponent(name)}`,
+                    bytes,
+                ),
+            ),
+        hearPhrase: async (pcm: Int16Array, signal?: AbortSignal) => {
+            const r = await send(
+                '/voice/hear',
+                'application/octet-stream',
+                pcm as unknown as BodyInit,
+                { signal },
             )
-            if (!r.ok) throw new Error(await r.text())
-            const { path } = (await r.json()) as { path: string }
-            return path
-        },
-        fetchAsset: async (
-            url: string,
-            targetPath: string,
-        ): Promise<string> => {
-            const r = await fetch(`${base}/asset/fetch`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...ownerTokenHeaders(),
-                },
-                body: JSON.stringify({ url, path: targetPath }),
-            })
-            if (!r.ok) throw new Error(await r.text())
-            const { path } = (await r.json()) as { path: string }
-            return path
-        },
-        convertHeic: async (bytes: ArrayBuffer): Promise<ArrayBuffer> => {
-            const r = await fetch(`${base}/convert/heic`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/octet-stream',
-                    ...ownerTokenHeaders(),
-                },
-                body: bytes,
-            })
-            // 400 here means "not a readable photo" — the caller surfaces the message, so a corrupt
-            // HEIC produces an explanation rather than a silently-missing attachment.
-            if (!r.ok) throw new Error(await r.text())
-            return r.arrayBuffer()
-        },
-        stageTmpFile: async (
-            name: string,
-            bytes: ArrayBuffer,
-        ): Promise<string> => {
-            const r = await fetch(
-                `${base}/tmp-file?name=${encodeURIComponent(name)}`,
-                {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/octet-stream',
-                        ...ownerTokenHeaders(),
-                    },
-                    body: bytes,
-                },
-            )
-            if (!r.ok) throw new Error(await r.text())
-            const { path } = (await r.json()) as { path: string }
-            return path
+            return ((await r.json()) as { text: string }).text
         },
         assetUrl: (target: string) =>
             buildAssetUrl(base, target, OWNER_TOKEN),
@@ -501,6 +490,9 @@ export function httpTransport(base: string): Transport {
         base: () => base,
     }
 }
+
+/** Tells this window's blank pages from another window's view of the note that had the name before. */
+const WINDOW_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
 
 // Active transport. Defaults to HTTP against the runtime-resolved `BASE`; a
 // mobile entrypoint may `setTransport(inProcessTransport())` before first use.
@@ -542,14 +534,8 @@ export const api = {
     /** The words of one phrase of 16 kHz sound (POST /voice/hear), '' when it holds none. An empty
      *  phrase only gets the speech model ready. Rejects with the server's sentence. */
     hearPhrase: async (pcm: Int16Array, signal?: AbortSignal): Promise<string> => {
-        const r = await fetch(`${apiBase()}/voice/hear`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream', ...ownerTokenHeaders() },
-            body: pcm as unknown as BodyInit,
-            signal,
-        })
-        if (!r.ok) throw new Error(await r.text())
-        return ((await r.json()) as { text: string }).text
+        if (!transport.hearPhrase) throw new Error('voice is not available here')
+        return transport.hearPhrase(pcm, signal)
     },
     /** Whether speech can be turned into words here, and how far the model's download is
      *  (GET /voice/speech). */
@@ -640,7 +626,10 @@ export const api = {
     graphViews: () =>
         getJson<{ second: ViewLayout; third: ViewLayout }>('/graph/views'),
     tree: () => getJson<TreeEntry[]>('/tree'),
-    read: (path: string) => getText(`/file?path=${encodeURIComponent(path)}`),
+    /** `fresh`: a view starting on this name, so the server sends none of its saves to a note that had the
+     *  name before. */
+    read: (path: string, opts?: { fresh?: boolean }) =>
+        getText(`/file?path=${encodeURIComponent(path)}${opts?.fresh ? `&fresh=${WINDOW_ID}` : ''}`),
     // Absolute URL to a vault file's BINARY bytes (image/PDF/audio/video), resolved
     // filename-first by the backend. Used as the `src` of an embed widget. Honors the
     // window's bound backend via the transport so multi-window/?api= previews load correctly.
@@ -672,8 +661,11 @@ export const api = {
     // mismatch resolves a conflict instead of throwing, so the note editor's autosave can merge the
     // two edits (see app/src/editor/saveReconcile.ts) rather than silently overwrite a concurrent
     // external write. Used by Editor.tsx's autosave; every other write site keeps using `write`.
-    writeChecked: (path: string, contents: string, baseText: string) =>
-        transport.writeFileChecked(path, contents, baseText),
+    // `fresh`: a note being made at a free name, never sent on to a note that had the name before.
+    writeChecked: (path: string, contents: string, baseText: string, opts?: { fresh?: boolean }) =>
+        opts
+            ? transport.writeFileChecked(path, contents, baseText, opts)
+            : transport.writeFileChecked(path, contents, baseText),
     backup: () => post('/backup', {}).then(() => {}),
     // `snippetLimit` caps snippets PER NOTE (the switcher sends 3); results themselves are
     // uncapped — every matching note comes back. Omitted when undefined so the server's own
@@ -992,10 +984,6 @@ export const api = {
     // place, preserving comments + the property registry + unknown keys).
     setSetting: (path: string[], value: unknown) =>
         post('/set-setting', { path, value }).then(() => {}),
-    // Drawings persist as plain `.draw` files (serialized JSON) via the same PUT /file
-    // write path as notes — there is no dedicated /drawing/save route.
-    saveDrawing: (path: string, doc: DrawingDoc) =>
-        put('/file', { path, contents: serializeDoc(doc) }).then(() => {}),
 
     // A PDF's highlights are annotations inside the PDF file. One call is one read-modify-write of
     // the file; a PDF Bismuth cannot rewrite rejects (409 PDF_NOT_WRITABLE).

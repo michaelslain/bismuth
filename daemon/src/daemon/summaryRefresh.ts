@@ -4,21 +4,14 @@
 // it a no-op for a vault whose summaries were never built, so nothing is spent on a vault that never
 // asked for them. The CLI owns the feature; the daemon only schedules it. The same call then refreshes
 // the vault's link fixes (linkFixRefresh.ts); a failure in either does not stop the other.
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { cliBin } from '../../../core/src/installedTools.ts'
 import { refreshLinkFixes, type LinkFixRefreshDeps } from './linkFixRefresh'
+import { runVaultCli, type VaultCliDeps } from './vaultCli'
 
-const run = promisify(execFile)
 const running = new Set<string>()
-/** A refresh outliving this is killed; the next run picks up where it stopped (each turn is saved). */
-const REFRESH_TIMEOUT_MS = 30 * 60_000
 
 export const REFRESH_ARGS = ['summary', 'build', '--if-built', '--fast', '--jobs', '1', '--json']
 
-export type SummaryRefreshDeps = {
-    cli?: () => string | undefined
-    exec?: (file: string, args: string[]) => Promise<{ stdout: string }>
+export type SummaryRefreshDeps = VaultCliDeps & {
     /** The link fixes refresh's own deps. Absent, it runs for real only when the summaries do (no
      *  injected `exec`), so a caller that fakes the summaries run never starts a real one. */
     linkFixes?: LinkFixRefreshDeps | null
@@ -30,7 +23,7 @@ export async function refreshSummaries(root: string, deps: SummaryRefreshDeps = 
     let result: string | null = null
     let failure: unknown
     try {
-        result = await refreshSummariesOnly(root, deps)
+        result = await runVaultCli(REFRESH_ARGS, running, root, deps)
     } catch (e) {
         failure = e
     }
@@ -44,17 +37,4 @@ export async function refreshSummaries(root: string, deps: SummaryRefreshDeps = 
     }
     if (failure !== undefined) throw failure
     return result
-}
-
-async function refreshSummariesOnly(root: string, deps: SummaryRefreshDeps): Promise<string | null> {
-    const cli = (deps.cli ?? cliBin)()
-    if (!cli || running.has(root)) return null
-    running.add(root)
-    try {
-        const exec = deps.exec ?? ((file, args) => run(file, args, { timeout: REFRESH_TIMEOUT_MS, maxBuffer: 1 << 20 }))
-        const { stdout } = await exec(cli, [...REFRESH_ARGS, '--vault', root])
-        return stdout.trim()
-    } finally {
-        running.delete(root)
-    }
 }

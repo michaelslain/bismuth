@@ -5,15 +5,17 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { swiftcArgs } from './buildUtils'
 
 const appDir = join(import.meta.dir, '..')
 const read = (...p: string[]) => readFileSync(join(appDir, ...p), 'utf8')
 
 test('the vision helper is marked background-only and the build embeds that', () => {
     expect(read('src-tauri', 'vision', 'Info.plist')).toMatch(/<key>LSBackgroundOnly<\/key>\s*<true\/>/)
-    const build = read('scripts', 'build-vision.ts')
-    expect(build).toContain("'__info_plist'")
-    expect(build).toContain("'vision', 'Info.plist'")
+    expect(read('scripts', 'build-vision.ts')).toContain("buildSwiftHelper('vision', 'bismuth-vision'")
+    const args = swiftcArgs('vision', 'out')
+    expect(args).toContain('__info_plist')
+    expect(args.at(-1)).toBe(join(appDir, 'src-tauri', 'vision', 'Info.plist'))
 })
 
 test('the vision helper refuses a foreground presence before it touches AppKit', () => {

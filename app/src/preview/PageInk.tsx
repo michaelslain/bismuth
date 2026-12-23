@@ -67,6 +67,8 @@ import { drawStroke, type Ctx2D } from '../../../core/src/drawing/render2d'
 import { themeColors } from '../../../core/src/drawing/theme'
 import { smoothStrokePoints } from '../../../core/src/drawing/smooth'
 import { widthFor, isRealPressure } from '../drawing/input'
+import { createContactGate } from '../drawing/contactGate'
+import { strokeHits } from '../editor/ink/inkGeometry'
 import { Toolbar } from '../drawing/Toolbar'
 import type { ToolState } from '../drawing/DrawingCanvas'
 import { pushFailureToast } from '../ui/ToastHost'
@@ -337,6 +339,7 @@ function PageInk(props: PageInkProps) {
 
     // ── Stroke capture (DrawingCanvas's state machine, in logical page coordinates) ─────────
     let drawingPage: number | null = null
+    const contact = createContactGate()
     let hasReal = false
     let holdTimer: ReturnType<typeof setTimeout> | undefined
     let lastRaw = { x: 0, y: 0, t: 0 }
@@ -347,6 +350,7 @@ function PageInk(props: PageInkProps) {
         clearTimeout(holdTimer)
         const page = drawingPage
         if (page === null) return
+        contact.release()
         drawingPage = null
         current = null
         paintLive(page)
@@ -423,21 +427,16 @@ function PageInk(props: PageInkProps) {
         if (!d || !strokes) return
         const tol = tools().size + 8
         for (let s = strokes.length - 1; s >= 0; s--) {
-            const pts = strokes[s].pts
-            for (let j = 0; j + 1 < pts.length; j += 3) {
-                if (Math.hypot(pts[j] - p.x, pts[j + 1] - p.y) < tol) {
-                    store.edit(cur => {
-                        const pages = cur.pages.slice()
-                        pages[i] = {
-                            ...pages[i],
-                            strokes: pages[i].strokes.filter(
-                                (_, k) => k !== s,
-                            ),
-                        }
-                        return { ...cur, pages }
-                    })
-                    return
-                }
+            if (strokeHits(strokes[s], 0, p, tol)) {
+                store.edit(cur => {
+                    const pages = cur.pages.slice()
+                    pages[i] = {
+                        ...pages[i],
+                        strokes: pages[i].strokes.filter((_, k) => k !== s),
+                    }
+                    return { ...cur, pages }
+                })
+                return
             }
         }
     }
@@ -459,6 +458,7 @@ function PageInk(props: PageInkProps) {
             return
         }
         const el = e.currentTarget as HTMLCanvasElement
+        if (!contact.claim(e.pointerId, el)) return
         try {
             el.setPointerCapture(e.pointerId)
         } catch {
@@ -489,7 +489,7 @@ function PageInk(props: PageInkProps) {
         armHold(i)
     }
     const onMove = (e: PointerEvent, i: number) => {
-        if (drawingPage !== i) return
+        if (drawingPage !== i || !contact.owns(e.pointerId)) return
         const el = e.currentTarget as HTMLCanvasElement
         if (tools().tool === 'eraser') {
             eraseAt(i, toLogical(e, i, el))
@@ -516,7 +516,9 @@ function PageInk(props: PageInkProps) {
         }
         paintLive(i)
     }
-    const onUp = (i: number) => {
+    const onUp = (e: PointerEvent, i: number) => {
+        if (!contact.owns(e.pointerId)) return
+        contact.release()
         if (drawingPage !== i) return
         drawingPage = null
         clearTimeout(holdTimer)
@@ -652,8 +654,9 @@ function PageInk(props: PageInkProps) {
                                     data-testid="ink-canvas-live"
                                     onPointerDown={e => onDown(e, i)}
                                     onPointerMove={e => onMove(e, i)}
-                                    onPointerUp={() => onUp(i)}
-                                    onPointerCancel={() => onUp(i)}
+                                    onPointerUp={e => onUp(e, i)}
+                                    onPointerCancel={e => onUp(e, i)}
+                                    onLostPointerCapture={e => onUp(e, i)}
                                 />
                             </Show>
                         </div>

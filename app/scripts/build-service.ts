@@ -11,45 +11,9 @@
 // requires every externalBin to exist, so a stub that exits 1 is written instead.
 //
 // Run: cd app && bun run scripts/build-service.ts   (or `bun run build:service`)
-import { spawnSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { assertBuiltBinary, exeSuffix, targetTriple } from './buildUtils'
-import { writeStub } from './stubHelper'
+//
+// service/Info.plist gives the helper the app's bundle id, as for bismuth-notify, and
+// LSBackgroundOnly keeps a run from showing up on screen as the app.
+import { buildSwiftHelper } from './buildUtils'
 
-const appDir = join(import.meta.dir, '..')
-const source = join(appDir, 'src-tauri', 'service', 'main.swift')
-// Embedded as the binary's __info_plist section: codesign takes the helper's identifier from it
-// (the app's bundle id, as for bismuth-notify), and LSBackgroundOnly keeps a run from showing up
-// on screen as the app.
-const infoPlist = join(appDir, 'src-tauri', 'service', 'Info.plist')
-const outDir = join(appDir, 'src-tauri', 'binaries')
-const outFile = join(outDir, `bismuth-service-${targetTriple()}${exeSuffix()}`)
-mkdirSync(outDir, { recursive: true })
-
-if (process.platform !== 'darwin') {
-    writeStub(outFile)
-    console.log(`wrote service stub → ${outFile}`)
-    process.exit(0)
-}
-
-console.log(`compiling service helper → ${outFile}`)
-const build = spawnSync(
-    'swiftc',
-    [
-        '-O',
-        source,
-        '-o',
-        outFile,
-        ...['-sectcreate', '__TEXT', '__info_plist', infoPlist].flatMap(a => [
-            '-Xlinker',
-            a,
-        ]),
-    ],
-    { stdio: 'inherit' },
-)
-if (build.status !== 0) {
-    console.error('swiftc failed (Xcode command line tools: xcode-select --install)')
-    process.exit(1)
-}
-assertBuiltBinary(outFile, 'service', 10_000)
+buildSwiftHelper('service', 'bismuth-service', 'service')

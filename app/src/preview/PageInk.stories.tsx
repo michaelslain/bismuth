@@ -5,8 +5,8 @@
 // DATA SEAMS, NOT /asset: the fake transport's base is `fake://storybook`, so nothing here points
 // at a vault URL. The image is a PNG generated in-story (a real `data:image/png` URL), the PDF is
 // a real 2-page jspdf document fed through PdfPages' `load()`, and the sidecar is seeded through
-// `fakeTransport({ files })` — the same map `api.read` reads and `api.saveDrawing` (PUT /file)
-// writes back into, which is what lets the drawing story read its own save.
+// `fakeTransport({ files })` — the same map `api.read` reads and the store's checked write
+// goes back into, which is what lets the drawing story read its own save.
 //
 // WHY THE PLAYS SAMPLE PIXELS: a blank canvas has the same DOM as an inked one, and the risk in
 // this component is a coordinate mapping that is off by the page box. So every play reads the

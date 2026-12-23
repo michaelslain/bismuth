@@ -65,6 +65,7 @@ import { INK_LOGICAL_W } from '../../../core/src/drawing/model'
 import { insertionIndexForY } from '../dnd/geometry'
 import { planReorder } from './inkCommit'
 import { extractFrontmatterBoundary } from './frontmatterUtils'
+import { minimalChange } from './normalizeFrontmatter'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 
 // Ink-logical px reserved above and below a standalone drawing's ink, on both sides — matches
@@ -357,7 +358,8 @@ class DrawBlockWidget extends WidgetType {
             const after = planReorder(before, block, drop.afterLine)
             if (after === before) return
             view.dispatch({
-                changes: { from: 0, to: before.length, insert: after },
+                // Only the span the move rewrote, so the caret and folds elsewhere stay put.
+                changes: minimalChange(before, after),
                 // A block reorder IS a text edit the user made, so unlike an ink commit it
                 // belongs in the editor's own undo history.
                 userEvent: 'move.drop',

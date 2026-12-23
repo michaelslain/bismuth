@@ -1,4 +1,5 @@
 import { For, Index, Show, createMemo } from 'solid-js'
+import { openNote } from '../ui/openNote'
 import type { ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
 import { resolveProperty } from '../../../core/src/bases/query'
 import { api } from '../api'
@@ -121,14 +122,8 @@ export function CardsView(props: {
     // A stored row has no note to open, so it never gets a link.
     const linkable = (row: Row) => !Number.isInteger(row.index)
     const cardActive = (row: Row) => rowEditable(row) || linkable(row)
-    // Click anywhere on a (non-body) card opens its note. `bismuth-open` always opens a
-    // fresh tab now (#56), so this needs no flag to get that.
-    const openCard = (row: Row) =>
-        window.dispatchEvent(
-            new CustomEvent('bismuth-open', {
-                detail: { path: row.file.path },
-            }),
-        )
+    // Click anywhere on a (non-body) card opens its note, in a fresh tab.
+    const openCard = (row: Row) => openNote(row.file.path)
     /** An editable card opens the row editor on click, Enter/Space or right-click; a
      *  non-editable but linkable card opens its note instead. A stored, non-linkable row is
      *  inert. */

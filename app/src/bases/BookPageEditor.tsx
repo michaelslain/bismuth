@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'
+import { createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
 import FilePicker from '../ui/FilePicker'
@@ -8,6 +8,7 @@ import RowActions from '../ui/RowActions'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import type { Face } from './bookFaces'
+import BookPageThumb from './BookPageThumb'
 import { isFileDrag } from './cardImageDrop'
 import { edgeScrollStep, ghostLabel, moveTarget, pastThreshold, slotForTile } from './pageSortDrag'
 import { isDismissKey } from '../ui/widgetKeys'
@@ -64,38 +65,6 @@ export type BookPageEditorProps = {
     onSave: () => void
     onCancel: () => void
     className?: string
-}
-
-const Thumb: Component<{ tile: EditTile; shade?: BookPageEditorProps['shade'] }> = props => {
-    let canvas: HTMLCanvasElement | undefined
-    const [face, setFace] = createSignal<Face | undefined>()
-    createEffect(() => {
-        const load = props.tile.face
-        if (load) void load().then(f => setFace(() => f))
-    })
-    createEffect(() => {
-        const f = props.shade ? props.shade(face()) : face()
-        if (!canvas || f?.kind !== 'ready') return
-        const src = f.source as { width: number; height: number }
-        canvas.width = src.width
-        canvas.height = src.height
-        canvas.getContext('2d')!.drawImage(f.source, 0, 0)
-    })
-    return (
-        <Show
-            when={face()?.kind === 'ready'}
-            fallback={
-                <div class={styles.blank}>
-                    <Text size="micro" tone="faint">
-                        {props.tile.pending ? 'new' : face()?.kind === 'missing' ? 'missing' : ''}
-                    </Text>
-                    <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} />
-                </div>
-            }
-        >
-            <canvas ref={canvas} class={styles.canvas} />
-        </Show>
-    )
 }
 
 /** The book's pages as a grid to rearrange: drag a page to move it, the hover `[x]` removes it,
@@ -306,7 +275,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
                             onDrop={e => onFileDrop(e, i())}
                         >
                             <div class={styles.sheet} data-row-actions-host>
-                                <Thumb tile={tile} shade={props.shade} />
+                                <BookPageThumb face={tile.face} pending={tile.pending} shade={props.shade} />
                                 <RowActions class={styles.remove}>
                                     <RemoveRowButton
                                         label="remove page"

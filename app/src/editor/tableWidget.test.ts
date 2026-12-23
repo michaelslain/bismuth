@@ -38,6 +38,7 @@ import {
     tableFindHighlight,
     tableSelectionGuard,
     tableMergeUndo,
+    setTableMergesEffect,
     reshapeVisual,
     hasActiveCellEdit,
     suppressRightClickWordSelect,
@@ -1527,4 +1528,116 @@ describe('web links in a table cell', () => {
         expect(opened).toEqual(['https://example.com/'])
         view.destroy()
     })
+})
+
+// ── Merged cells follow the cells they were made on ──────────────────────────────────────
+describe('merged cells across a table edit', () => {
+    const tableOf = (head: string) =>
+        `| ${head}a | ${head}b |\n| - | - |\n| x | y |\n| p | q |\n| s | t |`
+    const merged = (view: EditorView): string[] =>
+        Array.from(view.dom.querySelectorAll<HTMLTableCellElement>('[data-cell]'))
+            .filter(c => c.rowSpan > 1 || c.colSpan > 1)
+            .map(c => `${c.dataset.r},${c.dataset.c} ${c.rowSpan}x${c.colSpan}`)
+    /** A table with rows 1 and 2 of column 0 merged. */
+    const mountMerged = (head: string): EditorView => {
+        const view = mount(tableOf(head), [history(), tableMergeUndo])
+        view.dispatch({
+            effects: setTableMergesEffect.of({
+                path: 'note.md',
+                key: JSON.stringify([`${head}a`, `${head}b`]),
+                prev: [],
+                next: [{ r: 1, c: 0, rowSpan: 2, colSpan: 1 }],
+            }),
+        })
+        expect(merged(view)).toEqual(['1,0 2x1'])
+        return view
+    }
+    const choose = (view: EditorView, r: number, c: number, label: string): void => {
+        let items: { label: string; onSelect: () => void }[] = []
+        const onMenu = (e: Event): void => {
+            items = (e as CustomEvent).detail.items
+        }
+        window.addEventListener('bismuth-context-menu', onMenu)
+        view.dom
+            .querySelector<HTMLElement>(`[data-cell][data-r="${r}"][data-c="${c}"]`)!
+            .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        window.removeEventListener('bismuth-context-menu', onMenu)
+        items.find(i => i.label === label)!.onSelect()
+    }
+
+    test('a header rename keeps the merge', () => {
+        const view = mountMerged('ren')
+        const wrap = view.dom.querySelector<HTMLElement>('.cm-table-wrap')!
+        wrap.querySelector<HTMLElement>('[data-cell][data-r="0"][data-c="1"]')!.dataset.src =
+            'renamed'
+        wrap.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+        expect(view.state.doc.toString()).toContain('renamed')
+        expect(merged(view)).toEqual(['1,0 2x1'])
+        view.destroy()
+    })
+
+    test('a row inserted above moves the merge with its rows, and undo and redo follow', () => {
+        const view = mountMerged('ins')
+        choose(view, 1, 1, 'Insert row above')
+        expect(merged(view)).toEqual(['2,0 2x1'])
+        undo(view)
+        expect(view.state.doc.toString()).toBe(tableOf('ins'))
+        expect(merged(view)).toEqual(['1,0 2x1'])
+        redo(view)
+        expect(merged(view)).toEqual(['2,0 2x1'])
+        view.destroy()
+    })
+
+    test('a column inserted to the left shifts the merge onto the same column', () => {
+        const view = mountMerged('col')
+        choose(view, 1, 0, 'Insert column left')
+        expect(merged(view)).toEqual(['1,1 2x1'])
+        view.destroy()
+    })
+
+    test('deleting a merged row leaves no merge over the rows that stay', () => {
+        const view = mountMerged('del')
+        choose(view, 2, 1, 'Delete row')
+        expect(merged(view)).toEqual([])
+        view.destroy()
+    })
+})
+
+describe('widths across a column drag', () => {
+    const widths = (view: EditorView): string[] =>
+        Array.from(view.dom.querySelectorAll<HTMLElement>('colgroup > col')).map(c => c.style.width)
+    /** Drag column 0 past the last one (happy-dom lays nothing out: any x > 0 is past them all). */
+    const dragFirstToEnd = (view: EditorView): void => {
+        view.dom
+            .querySelector<HTMLElement>('.cm-col-drag')!
+            .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 }))
+        window.dispatchEvent(new MouseEvent('mouseup'))
+    }
+    const cases = [
+        ['with their own headers', ['wa', 'wb', 'wc']],
+        // The header row, which the stored widths are keyed by, reads the same after the move.
+        ['under one repeated header', ['same', 'same', 'same']],
+    ] as const
+    for (const [name, head] of cases) {
+        test(`undo and redo carry the widths of columns ${name}`, () => {
+            const storeKey = 'bismuth:table-size:note.md'
+            localStorage.setItem(
+                storeKey,
+                JSON.stringify({ [JSON.stringify(head)]: { cols: [100, 50, null], rows: [] } }),
+            )
+            const doc = `| ${head.join(' | ')} |\n| - | - | - |\n| 1 | 2 | 3 |`
+            const view = mount(doc, [history(), tableMergeUndo])
+            expect(widths(view)).toEqual(['100px', '50px', ''])
+            dragFirstToEnd(view)
+            expect(widths(view)).toEqual(['50px', '', '100px'])
+            undo(view)
+            expect(view.state.doc.toString()).toBe(doc)
+            expect(widths(view)).toEqual(['100px', '50px', ''])
+            redo(view)
+            expect(widths(view)).toEqual(['50px', '', '100px'])
+            view.destroy()
+            localStorage.setItem(storeKey, '{}')
+        })
+    }
 })

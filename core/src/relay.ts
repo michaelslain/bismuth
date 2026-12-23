@@ -93,7 +93,7 @@ export const DONE_SUBAGENT_TTL_MS = 8_000
  * So this only guarantees "no node is immortal"; SubagentStop remains the path that makes a
  * finished subagent leave promptly.
  */
-export const RUNNING_SUBAGENT_MAX_MS = 2 * 60 * 60 * 1000
+const RUNNING_SUBAGENT_MAX_MS = 2 * 60 * 60 * 1000
 
 const sessions = new Map<string, RelaySession>()
 const subagents = new Map<string, RelaySubagent>()
@@ -197,7 +197,7 @@ export function stopSubagent(
  * - it never reported one and is older than the backstop age, so its stop was lost
  *   (see RUNNING_SUBAGENT_MAX_MS) — without this a dropped SubagentStop pinned the node forever.
  */
-export function sweepDoneSubagents<
+function sweepDoneSubagents<
     T extends { done: boolean; doneAt?: number; startedAt: number },
 >(subs: Map<string, T>, now: number): void {
     for (const [agentId, sub] of subs) {

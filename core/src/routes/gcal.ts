@@ -13,6 +13,7 @@ import type { ConflictPolicy } from '../gcal/sync'
 import { resolveGcalConfig, type LegacyGcalConfig } from '../gcal/config'
 import { gcalAutoSyncEnabled } from '../gcal/manifest'
 import { ok, error, type Handler, type RouteContext } from './context'
+import { ownerOnly } from './ownerOnly'
 
 // Google Calendar state is MACHINE-WIDE and belongs to the real app: ~/.bismuth/gcal holds one refresh
 // token, one set of client credentials and one sync manifest for every core on this machine, and a sync
@@ -104,7 +105,7 @@ export default function gcalRoutes(ctx: RouteContext): Record<string, Handler> {
 
         // Store the OAuth client credentials (id + secret) outside the vault. Sent once
         // from the connect modal; the secret never enters settings.yaml/git.
-        'POST /gcal/credentials': onlyWhenGcalEnabled(
+        'POST /gcal/credentials': ownerOnly(ctx, onlyWhenGcalEnabled(
             {
                 action: 'connect',
                 message: `Connecting Google Calendar is off on this core: ${GCAL_NOT_THE_APP}, so storing client credentials here would overwrite its credentials.`,
@@ -119,12 +120,12 @@ export default function gcalRoutes(ctx: RouteContext): Record<string, Handler> {
                 gcalSetCredentials(clientId, clientSecret)
                 return ok({ ok: true })
             },
-        ),
+        )),
 
         // Begin auth: returns the Google consent URL for the frontend to open in the system
         // browser. The loopback redirect targets THIS backend's port (Google desktop clients
         // accept any 127.0.0.1 port), so the callback lands right back here.
-        'POST /gcal/auth/start': onlyWhenGcalEnabled(
+        'POST /gcal/auth/start': ownerOnly(ctx, onlyWhenGcalEnabled(
             {
                 action: 'connect',
                 message: `Connecting Google Calendar is off on this core: ${GCAL_NOT_THE_APP}, so signing in here would replace its token.`,
@@ -137,7 +138,7 @@ export default function gcalRoutes(ctx: RouteContext): Record<string, Handler> {
                     return error((e as Error).message, 400)
                 }
             },
-        ),
+        )),
 
         // The loopback redirect target Google sends the user's browser to (top-level
         // navigation, not fetch → no CORS). Exchanges the code and renders a small HTML page.
@@ -176,7 +177,7 @@ export default function gcalRoutes(ctx: RouteContext): Record<string, Handler> {
             },
         ),
 
-        'POST /gcal/disconnect': onlyWhenGcalEnabled(
+        'POST /gcal/disconnect': ownerOnly(ctx, onlyWhenGcalEnabled(
             {
                 action: 'disconnect',
                 message: `Disconnecting Google Calendar is off on this core: ${GCAL_NOT_THE_APP}, so disconnecting here would revoke its refresh token and wipe its sync state.`,
@@ -185,7 +186,7 @@ export default function gcalRoutes(ctx: RouteContext): Record<string, Handler> {
                 await gcalDisconnect()
                 return ok({ ok: true })
             },
-        ),
+        )),
     }
 }
 
@@ -196,7 +197,7 @@ export function gcalMutatingRoutes(ctx: RouteContext): Record<string, Handler> {
         // the configured calendar base in both directions (last-write-wins). A vault MUTATION (it
         // rewrites the base file), so it lives here and `pathOf` returns the base path →
         // cache-invalidate + SSE re-render of the open calendar. Config from ctx.appConfig.googleCalendar.
-        'POST /gcal/sync': onlyWhenGcalEnabled(
+        'POST /gcal/sync': ownerOnly(ctx, onlyWhenGcalEnabled(
             {
                 action: 'manual sync',
                 message:
@@ -258,6 +259,6 @@ export function gcalMutatingRoutes(ctx: RouteContext): Record<string, Handler> {
                     ctx.appConfig.googleCalendar?.basePath ||
                     undefined,
             ),
-        ),
+        )),
     }
 }

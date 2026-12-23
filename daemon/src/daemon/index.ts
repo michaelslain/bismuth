@@ -22,6 +22,8 @@ import {
     stopFileWatch,
     stopAllFileWatches,
 } from './fileWatch.ts'
+import { recoverInterruptedPages } from './pages.ts'
+import { recoverInterruptedButtons } from './buttons.ts'
 import { heartbeatDevice, isOwner } from '../lib/owner.ts'
 import { loadEnabledVaults, loadAllVaults } from '../lib/registry.ts'
 import {
@@ -189,6 +191,10 @@ async function startVault(
     if (opts.boot) {
         const closed = await closeInterruptedRuns(ctx, bootStartedAt)
         if (closed > 0) log(`Closed ${closed} interrupted run(s) for ${ctx.name}`)
+        // Pages and buttons left `working` by that daemon, so they can be pressed again. Before
+        // the trigger loop starts, which is the only other thing that runs them.
+        await recoverInterruptedPages(ctx)
+        await recoverInterruptedButtons(ctx)
     }
 
     // Deliberately no `detail: ctx.root`: this log lives INSIDE that vault and every reader

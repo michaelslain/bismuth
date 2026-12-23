@@ -9,7 +9,7 @@
 import type { Priority } from './tasks'
 import { createError } from './error'
 import { TASK_LINE } from './taskParse'
-import { parseFields, formatDateField, type FieldKey } from './taskFields'
+import { parseFields, formatDateField, DATE_KEYS } from './taskFields'
 
 export type TaskPatch = {
     description?: string
@@ -62,15 +62,7 @@ export function updateTaskLineFields(line: string, patch: TaskPatch): string {
         'priority' in patch ? (patch.priority ?? undefined) : fields.priority
 
     const parts: string[] = [description]
-    const dateOrder: FieldKey[] = [
-        'due',
-        'scheduled',
-        'start',
-        'done',
-        'created',
-        'cancelled',
-    ]
-    for (const key of dateOrder) {
+    for (const key of DATE_KEYS) {
         const iso = dates[key]
         if (iso) parts.push(formatDateField(key, iso))
     }

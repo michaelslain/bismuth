@@ -51,7 +51,7 @@ function blankDoc(): DrawingDoc {
 
 /** A pen swoop + a highlighter bar over blank paper (no grid texture, for the same reason as
  *  `blankDoc()` — isolates "did a stroke paint" from "does the paper texture paint"), serialized
- *  the way the real sidecar is (`serializeDoc`/`api.saveDrawing` write this exact JSON shape). */
+ *  the way the real sidecar is (`serializeDoc` writes this exact shape). */
 function populatedDoc(): DrawingDoc {
     return {
         v: 1,
@@ -179,7 +179,7 @@ export const Populated: Story = {
 // makes is RECORDED, then assert on the recording — an error banner alone would not prove the
 // data-loss fix, only that nothing was written does.
 
-/** Every `PUT /file` the page made, in order — what `api.saveDrawing` sends. */
+/** Every checked write the page made, in order. */
 let writes: { path: string; contents: string }[] = []
 
 /** The in-memory transport, with writes recorded and reads of `failingPath` made to misbehave:
@@ -207,14 +207,14 @@ function recordingTransport(
             }
             return base.getText(path)
         },
-        put: async (path: string, body: unknown) => {
-            if (path === '/file') writes.push(body as (typeof writes)[number])
-            return base.put(path, body)
+        writeFileChecked: async (path: string, contents: string, baseText: string) => {
+            writes.push({ path, contents })
+            return base.writeFileChecked(path, contents, baseText)
         },
     }
 }
 
-/** Longer than DrawingEditor's 600ms autosave debounce, so a write that WOULD have been scheduled
+/** Longer than the store's 600ms autosave debounce, so a write that WOULD have been scheduled
  *  has fired by the time the story reads `writes`. Waiting is the only way to assert an absence. */
 const PAST_AUTOSAVE_MS = 1000
 const settle = () =>
@@ -365,7 +365,7 @@ export const NavigateWithPendingSave: Story = {
         await settle()
         // B was never written, in whole or in part.
         expect(writes.filter(w => w.path === OTHER_PATH)).toEqual([])
-        // A's edit was not lost either: it landed on A.
+        // A's edit was not lost either: leaving A flushed it there.
         expect(writes.map(w => w.path)).toEqual([POPULATED_PATH])
     },
 }

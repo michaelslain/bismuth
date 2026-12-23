@@ -11,7 +11,8 @@ import { VIEW_TYPES } from './types'
  *   from:  [[Base]]                  -> scope the task query to that base's notes
  *   view:  table|cards|list|kanban|map|calendar|flashcards   (default table; legacy alias `as:`)
  *   where: <expr>                    -> per-view filter
- *   sort:  <property>[ desc][, <property>[ desc]...]   -> sort keys, applied in order
+ *   sort:  <property>[ desc][, <property>[ desc]...]   -> sort keys, applied in order; a name with
+ *          spaces or commas is written as a JSON string: "date read" desc
  *   group: <field>
  *   limit: <n>
  *
@@ -84,6 +85,15 @@ export function parseQueryBlock(src: string): QueryBlock {
     //   "desc"                  -> no property at all (just the direction word)
     //   "note.due desc reverse" -> two direction words; which one did the author mean?
     const parseSortKey = (part: string): SortSpec | null => {
+        const quoted = /^("(?:[^"\\]|\\.)*")(?:\s+(desc|reverse))?$/i.exec(part)
+        if (quoted) {
+            try {
+                const property = JSON.parse(quoted[1]) as string
+                return { property, direction: quoted[2] ? 'DESC' : 'ASC' }
+            } catch {
+                return null
+            }
+        }
         const words = part.split(/\s+/).filter(Boolean)
         if (words.length === 0) return null
         const isDir = (w: string) => /^(desc|reverse)$/i.test(w)
@@ -94,8 +104,8 @@ export function parseQueryBlock(src: string): QueryBlock {
         return { property: propWords[0], direction }
     }
     const parsedSort = kv.sort
-        ? kv.sort
-              .split(',')
+        ? // Commas separate keys, except inside a quoted name.
+          (kv.sort.match(/(?:"(?:[^"\\]|\\.)*"|[^,])+/g) ?? [])
               .map(part => part.trim())
               .filter(Boolean)
               .map(parseSortKey)

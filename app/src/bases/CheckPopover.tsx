@@ -22,7 +22,7 @@ export type CheckPopoverProps = {
 }
 
 /** Why the line is flagged, per level; a whole-page check says what the reader returned. */
-export const checkReason = (check: TranscriptCheck): string =>
+const checkReason = (check: TranscriptCheck): string =>
     check.line === ''
         ? 'the reader returned no text for this page, though it has writing on it'
         : check.level === 'unsure'

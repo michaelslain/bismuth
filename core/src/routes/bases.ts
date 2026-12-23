@@ -1,9 +1,8 @@
-import { readNote, writeNote } from '../files'
-import { holdNote } from '../noteWriteLock'
+import { readNote } from '../files'
 import { AppError } from '../error'
 import { parseBaseFile } from '../bases/parse'
 import { resolveSource } from '../bases/source'
-import { upsertRow, upsertRows, deleteRow, reorderRow } from '../bases/rowOps'
+import { moveRow, removeRow, reviewRow, updateRow, updateRows, type RowUpdate } from '../noteEdits'
 import { todayISO } from '../dates'
 import {
     dueCards,
@@ -12,7 +11,6 @@ import {
     applyReview,
     decksFromCards,
 } from '../srs/cards'
-import { applyReviewToRow, scheduleFieldsFrom } from '../srs/reviewRow'
 import { isReviewResponse, type ReviewResponse } from '../srs/types'
 import type { Row, SourceSpec } from '../bases/types'
 import { isDeniedPath, type DenyEntry } from '../visibility'
@@ -113,42 +111,13 @@ export default function basesRoutes(
 export function basesMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { mutatingHandler, readNoteOrEmpty, cfg } = ctx
+    const { mutatingHandler, cfg } = ctx
     return {
+        // index === null appends a row; otherwise the row at index is replaced.
         'POST /row/update': mutatingHandler(
             async req => {
-                // index === null => append a new row; otherwise replace the row at index.
-                const { file, index, note } = (await req.json()) as {
-                    file: string
-                    index?: number | null
-                    note: Record<string, unknown>
-                }
-                // A MISSING index is not an append. `JSON.stringify` DROPS an undefined
-                // value, so a client holding a row with no write-back handle (Row.index)
-                // sends no `index` key at all — and `index ?? null` used to turn that into
-                // an append, silently DUPLICATING the row the user was editing instead of
-                // updating it. Only an explicit null means append; anything else that is
-                // not an integer is a bug in the caller and must not be guessed at.
-                if (
-                    index !== null &&
-                    (typeof index !== 'number' || !Number.isInteger(index))
-                )
-                    throw new AppError(
-                        'EINVAL',
-                        `row index must be an integer or null to append, got ${JSON.stringify(index)}`,
-                        400,
-                    )
-                await holdNote(cfg.vault, file, async () => {
-                    const text = await readNoteOrEmpty(cfg.vault, file)
-                    const name = fileBasename(file)
-                    const next = upsertRow(
-                        text,
-                        { name, path: file },
-                        index ?? null,
-                        note,
-                    )
-                    await writeNote(cfg.vault, file, next)
-                })
+                const { file, index, note } = (await req.json()) as RowUpdate & { file: string }
+                await updateRow(cfg.vault, file, index, note)
                 return ok()
             },
             b => b.file,
@@ -156,46 +125,8 @@ export function basesMutatingRoutes(
 
         'POST /rows/update': mutatingHandler(
             async req => {
-                const { file, updates } = (await req.json()) as {
-                    file: string
-                    updates?: Array<{
-                        index?: number | null
-                        note: Record<string, unknown>
-                    }>
-                }
-                if (!Array.isArray(updates))
-                    throw new AppError(
-                        'EINVAL',
-                        'updates must be an array',
-                        400,
-                    )
-                // Same missing-key hazard as `POST /row/update`: `JSON.stringify` DROPS an
-                // undefined value, so a client holding a row with no write-back handle sends
-                // an entry with no `index` key at all. Only an explicit null means append.
-                for (const u of updates)
-                    if (
-                        u.index !== null &&
-                        (typeof u.index !== 'number' ||
-                            !Number.isInteger(u.index))
-                    )
-                        throw new AppError(
-                            'EINVAL',
-                            `row index must be an integer or null to append, got ${JSON.stringify(u.index)}`,
-                            400,
-                        )
-                await holdNote(cfg.vault, file, async () => {
-                    const text = await readNoteOrEmpty(cfg.vault, file)
-                    const name = fileBasename(file)
-                    const next = upsertRows(
-                        text,
-                        { name, path: file },
-                        updates.map(u => ({
-                            index: u.index ?? null,
-                            note: u.note,
-                        })),
-                    )
-                    await writeNote(cfg.vault, file, next)
-                })
+                const { file, updates } = (await req.json()) as { file: string; updates?: RowUpdate[] }
+                await updateRows(cfg.vault, file, updates)
                 return ok()
             },
             b => b.file,
@@ -203,27 +134,8 @@ export function basesMutatingRoutes(
 
         'POST /row/delete': mutatingHandler(
             async req => {
-                const { file, index } = (await req.json()) as {
-                    file: string
-                    index?: number
-                }
-                // Same missing-key hazard as /row/update, and worse here: deleteRow's bounds
-                // check `index < 0 || index >= rows.length` is FALSE for undefined (every
-                // comparison with NaN is false), so it fell straight through to
-                // `rows.splice(undefined, 1)`, which coerces to `splice(0, 1)` and removed
-                // the FIRST row whichever one the user actually meant.
-                if (typeof index !== 'number' || !Number.isInteger(index))
-                    throw new AppError(
-                        'EINVAL',
-                        `row index must be an integer, got ${JSON.stringify(index)}`,
-                        400,
-                    )
-                await holdNote(cfg.vault, file, async () => {
-                    const text = await readNote(cfg.vault, file)
-                    const name = fileBasename(file)
-                    const next = deleteRow(text, { name, path: file }, index)
-                    await writeNote(cfg.vault, file, next)
-                })
+                const { file, index } = (await req.json()) as { file: string; index?: number }
+                await removeRow(cfg.vault, file, index)
                 return ok()
             },
             b => b.file,
@@ -231,17 +143,8 @@ export function basesMutatingRoutes(
 
         'POST /row/reorder': mutatingHandler(
             async req => {
-                const { file, from, to } = (await req.json()) as {
-                    file: string
-                    from: number
-                    to: number
-                }
-                await holdNote(cfg.vault, file, async () => {
-                    const text = await readNote(cfg.vault, file)
-                    const name = fileBasename(file)
-                    const next = reorderRow(text, { name, path: file }, from, to)
-                    await writeNote(cfg.vault, file, next)
-                })
+                const { file, from, to } = (await req.json()) as { file: string; from: number; to: number }
+                await moveRow(cfg.vault, file, from, to)
                 return ok()
             },
             b => b.file,
@@ -269,43 +172,14 @@ export function basesMutatingRoutes(
                     )
                 // Row-based review (flashcard base): advance scheduling columns on the row.
                 if (body.file != null && body.index != null) {
-                    const file = body.file
-                    const index = body.index
-                    await holdNote(cfg.vault, file, async () => {
-                        const text = await readNote(cfg.vault, file)
-                        const name = fileBasename(file)
-                        const { rows } = parseBaseFile(text, {
-                            name,
-                            path: file,
-                        })
-                        const row = rows[index]
-                        if (!row)
-                            throw new AppError(
-                                'EINVAL',
-                                `row not found: ${file}#${index}`,
-                                400,
-                            )
-                        const fields = scheduleFieldsFrom(body)
-                        const note = applyReviewToRow(
-                            row.note,
-                            body.response,
-                            todayISO(),
-                            ctx.appConfig.srs,
-                            fields,
-                        )
-                        const next = upsertRow(
-                            text,
-                            { name, path: file },
-                            index,
-                            note,
-                        )
-                        await writeNote(cfg.vault, file, next)
-                    })
+                    await reviewRow(cfg.vault, body.file, body.index, body, ctx.appConfig.srs)
                     return ok()
                 }
                 // Legacy: inline note card identified by `${notePath}::${cardIndex}::${subIndex}`.
                 if (!body.id)
                     throw new AppError('EINVAL', 'missing cardId', 400)
+                if ((await ctx.writeRefusedFor(req))(body.id.split('::')[0]!))
+                    throw new AppError('EINVAL', 'forbidden', 403)
                 await applyReview(
                     cfg.vault,
                     body.id,

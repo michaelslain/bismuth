@@ -28,9 +28,9 @@ fn overlap(a: &Frame, b: &Frame) -> f64 {
 
 // A connected screen: all of it, and the part the menu bar and the Dock leave free.
 #[derive(Clone, Copy)]
-struct Screen {
-    whole: Frame,
-    usable: Frame,
+pub struct Screen {
+    pub whole: Frame,
+    pub usable: Frame,
 }
 
 // A screen's edge and a saved frame come from separate float conversions, so compare with slack.
@@ -83,16 +83,20 @@ fn state_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     Some(app.path().app_config_dir().ok()?.join(name))
 }
 
-fn screens(app: &tauri::AppHandle) -> Vec<Screen> {
+/// The connected screens, primary first, each with its scale factor. `unit` turns a scale factor into
+/// what that screen's physical pixels are divided by.
+pub fn screens(app: &tauri::AppHandle, unit: fn(f64) -> f64) -> Vec<(Screen, f64)> {
     let screen = |m: &tauri::Monitor| {
         let scale = m.scale_factor();
-        let frame = |at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>| {
-            let at = at.to_logical::<f64>(scale);
-            let size = size.to_logical::<f64>(scale);
-            Frame { x: at.x, y: at.y, width: size.width, height: size.height }
+        let unit = unit(scale);
+        let frame = |at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>| Frame {
+            x: at.x as f64 / unit,
+            y: at.y as f64 / unit,
+            width: size.width as f64 / unit,
+            height: size.height as f64 / unit,
         };
         let area = m.work_area();
-        Screen { whole: frame(*m.position(), *m.size()), usable: frame(area.position, area.size) }
+        (Screen { whole: frame(*m.position(), *m.size()), usable: frame(area.position, area.size) }, scale)
     };
     let primary = app.primary_monitor().ok().flatten();
     let all = app.available_monitors().unwrap_or_default();
@@ -102,7 +106,10 @@ fn screens(app: &tauri::AppHandle) -> Vec<Screen> {
 /// Where to open the window: its last frame, fitted to the screens connected now. None on a first
 /// launch.
 pub fn restore(app: &tauri::AppHandle) -> Option<Frame> {
-    fit(read(&state_path(app)?)?, &screens(app))
+    let saved = read(&state_path(app)?)?;
+    // Logical points: each screen's pixels over its own scale factor.
+    let screens: Vec<Screen> = screens(app, |scale| scale).into_iter().map(|(s, _)| s).collect();
+    fit(saved, &screens)
 }
 
 // None while minimized or in full screen, whose frames are not the one to come back to.

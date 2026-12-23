@@ -31,9 +31,9 @@ export type ParsedNote = {
 
 /** A note modified this recently may be rewritten inside the same timestamp tick, so it is
  *  returned but never stored (the same reasoning as git's racy-index window). */
-export const RACY_MS = 2000
+const RACY_MS = 2000
 /** Total text the cache keeps; past it entries keep their parsed fields but drop `raw`/`body`. */
-export const MAX_RAW_BYTES = 64 * 1024 * 1024
+const MAX_RAW_BYTES = 64 * 1024 * 1024
 const READ_CONCURRENCY = 32
 
 type Entry = { note: ParsedNote; counted: number }

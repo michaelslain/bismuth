@@ -10,7 +10,7 @@ import { tryCall } from './http'
 
 /** The vault-relative path the move itself acts on, the way the app's tabs hold it: an absolute
  *  path inside the vault, `./`, `..` segments and backslashes resolve exactly as the move does. */
-export const tabPath = (vault: string, p: string): string =>
+const tabPath = (vault: string, p: string): string =>
     relative(vault, resolveInVault(vault, normaliseBasePath(p))).replace(/\\/g, '/')
 
 /**

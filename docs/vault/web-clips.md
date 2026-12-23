@@ -28,7 +28,7 @@ A page that states no author, site or publish date gets no such line. The editor
 
 Open the command palette (`Mod+P`), choose **Save web page…**, paste the link and press Enter. The note opens when it is saved. If the page cannot be saved, the dialog stays open and says why. Closing the dialog while it is saving does not stop the save; a toast names the note.
 
-Bismuth downloads the page itself, so it sees what the site sends to someone who is not signed in. A page behind a login, or one drawn by scripts after it loads, fails with `this page has no readable text` or saves only what a stranger sees. The command is not available on iPad.
+Bismuth downloads the page itself, so it sees what the site sends to someone who is not signed in. A page behind a login, or one drawn by scripts after it loads, fails with `this page has no readable text` or saves only what a stranger sees.
 
 ## Save a link from the terminal
 

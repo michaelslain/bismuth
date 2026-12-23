@@ -11,7 +11,7 @@ export const SUGGEST_BATCH = 20
 export const CHANGED_SINCE = 'the note changed since, so it was left alone'
 
 /** What a problem row's `fix` column says when its base is empty. */
-export const NO_LINK_PROBLEMS = 'no broken links or lonely notes'
+const NO_LINK_PROBLEMS = 'no broken links or lonely notes'
 
 /** The empty line for a `links` base; undefined for any other base, which keeps `no matches`. */
 export function linksEmptyText(config: BaseConfig): string | undefined {

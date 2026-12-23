@@ -36,9 +36,9 @@ export type PaneScrollStorage = {
 /** The most pane spots remembered; the least recently saved one is dropped past this. */
 export const PANE_SCROLL_CAP = 400
 /** How long a burst of saves (a scroll) waits before one storage write. */
-export const PANE_SCROLL_WRITE_MS = 300
+const PANE_SCROLL_WRITE_MS = 300
 /** localStorage key prefix; `persistPaneScrollFor` scopes it to one vault backend. */
-export const PANE_SCROLL_KEY = 'bismuth-pane-scroll-v1'
+const PANE_SCROLL_KEY = 'bismuth-pane-scroll-v1'
 
 const SEP = '\u0000'
 const keyOf = (leafId: string, kind: PaneScrollKind) => `${leafId}${SEP}${kind}`
@@ -54,7 +54,7 @@ const owned = new Set<string>()
 /** Renames and moves just made (from → to), so a save that still names the old path follows. */
 const recentMoves = new Map<string, string>()
 /** How long a rename keeps redirecting saves on its old path. */
-export const PANE_SCROLL_MOVE_MS = 2000
+const PANE_SCROLL_MOVE_MS = 2000
 let storage: PaneScrollStorage | undefined
 let writeTimer: ReturnType<typeof setTimeout> | undefined
 let persistedFor: string | undefined

@@ -3,7 +3,14 @@ import type { Row } from '../../../core/src/bases/types'
 import { placeholderFile } from '../../../core/src/bases/types'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
 import { toasts } from '../ui/toastStore'
-import { commitDelete, commitMeta, commitRename, createRow, safeFilename } from './rowWrites'
+import {
+    commitDelete,
+    commitMeta,
+    commitRename,
+    createRow,
+    createRowWriter,
+    safeFilename,
+} from './rowWrites'
 
 const originalBase = apiBase()
 afterEach(() => setTransport(httpTransport(originalBase)))
@@ -203,4 +210,97 @@ test('renaming an attachment row keeps its extension', async () => {
         'img/beach.png',
         'books.base.jsonl',
     ])
+})
+
+/** A writer over one server row that never refetches, with the real write helpers. */
+const writerFor = (row: Row) =>
+    createRowWriter({
+        row: () => row,
+        titleCol: 'title',
+        rename: (r, title) => commitRename(r, { type: 'kanban', order: ['title'] }, title),
+        setMeta: (r, id, v) => commitMeta(r, id, v),
+    })
+
+const storedRow: Row = {
+    file: placeholderFile('b', 'b.md'),
+    note: { title: 'old', done: false, priority: 'none' },
+    formula: {},
+    index: 0,
+    derived: ['priority'],
+}
+
+test('two quick edits to one stored row both land', async () => {
+    const calls: Call[] = []
+    install(calls)
+    const w = writerFor(storedRow)
+    void w.setMeta('done', true)
+    void w.setMeta('priority', 'high')
+    await w.setMeta('due', '2026-01-02')
+    expect(calls.at(-1)!.body).toMatchObject({
+        note: { title: 'old', done: true, priority: 'high', due: '2026-01-02' },
+    })
+})
+
+test('a second commit of one title moves once, and later writes use the new path', async () => {
+    const calls: Call[] = []
+    install(calls)
+    const w = writerFor(noteRow)
+    void w.rename('b')
+    void w.rename('b')
+    await w.setMeta('status', 'done')
+    expect(calls.map(c => c.path)).toEqual(['/move', '/set-property'])
+    expect(calls[1]!.body).toMatchObject({ path: 'notes/b.md' })
+})
+
+test('a fresh server row replaces what the writer remembers', async () => {
+    const calls: Call[] = []
+    install(calls)
+    let server = storedRow
+    const w = createRowWriter({
+        row: () => server,
+        titleCol: 'title',
+        rename: async r => r.file.path,
+        setMeta: (r, id, v) => commitMeta(r, id, v),
+    })
+    await w.setMeta('done', true)
+    server = { ...storedRow, note: { title: 'edited elsewhere', done: true } }
+    await w.setMeta('due', 'x')
+    expect(calls.at(-1)!.body).toMatchObject({
+        note: { title: 'edited elsewhere', done: true, due: 'x' },
+    })
+})
+
+test('a failed write says so, leaves the row as it was, and the same value writes again', async () => {
+    const calls: Call[] = []
+    install(calls)
+    let failing = true
+    const w = createRowWriter({
+        row: () => storedRow,
+        titleCol: 'title',
+        rename: async r => r.file.path,
+        setMeta: async (r, id, v) => {
+            if (!failing) return commitMeta(r, id, v)
+            failing = false
+            setTransport({ ...httpTransport(originalBase), put: () => Promise.reject(new Error('boom')), post: () => Promise.reject(new Error('boom')) })
+            const landed = await commitMeta(r, id, v)
+            install(calls)
+            return landed
+        },
+    })
+    const after = await w.setMeta('done', true)
+    expect((after.note as Record<string, unknown>).done).toBe(false)
+    await w.setMeta('due', 'x')
+    expect(calls.at(-1)!.body).toMatchObject({ note: { done: false, due: 'x' } })
+    await w.setMeta('done', true)
+    expect(calls.at(-1)!.body).toMatchObject({ note: { done: true, due: 'x' } })
+})
+
+test('commitMeta resolves to whether the row holds the value', async () => {
+    const calls: Call[] = []
+    install(calls)
+    expect(await commitMeta(noteRow, 'status', 'done')).toBe(true)
+    expect(await commitMeta(noteRow, 'title', 'a')).toBe(true)
+    expect(await commitMeta(fileRow('s.draw'), 'x', 1)).toBe(false)
+    setTransport({ ...httpTransport(originalBase), put: () => Promise.reject(new Error('boom')), post: () => Promise.reject(new Error('boom')) })
+    expect(await commitMeta(noteRow, 'status', 'done')).toBe(false)
 })

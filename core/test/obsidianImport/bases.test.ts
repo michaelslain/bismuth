@@ -343,3 +343,14 @@ describe('pinned to Bismuth', () => {
         expect([...KNOWN_SUMMARIES].sort()).toEqual([...cases(s.slice(i, s.indexOf('\n}\n', i)))].sort())
     })
 })
+
+test('a base is not merged into a note whose frontmatter does not parse: its own file, the note kept', () => {
+    const note = '---\ntitle: a: b\n---\nSome prose\n\n![[Books.base]]\n'
+    const r = run({ 'P/Books.base': BOOKS, 'P/Books.md': note })
+    expect(edit(r, 'P/Books - All.base.jsonl')).toBeTruthy()
+    const md = edit(r, 'P/Books.md') as string
+    expect(md.startsWith('---\ntitle: a: b\n---\nSome prose\n')).toBe(true)
+    const [item] = r.items.filter(i => i.section === 'decide' && i.path === 'P/Books.md')
+    expect(item.area).toBe('bases')
+    expect(item.detail).toContain('P/Books - All.base.jsonl')
+})

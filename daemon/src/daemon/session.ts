@@ -14,7 +14,7 @@ import { agentShellEnv } from '../../../core/src/agentEnvFile.ts'
 import { BACKEND_LIST } from '../../../core/src/agentBackends/catalog.ts'
 import {
     buildDenyPaths,
-    buildManagedSettingsDeny,
+    buildAgentDeny,
     buildSandboxDenyPaths,
     sandboxFailIfUnavailable,
     type DenyEntry,
@@ -26,7 +26,7 @@ import { archiveSessionTranscript } from '../lib/sessionArchive.ts'
 import { sendCodexMessage } from './codexSession.ts'
 import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
-import { startAwakeTimeout } from './awakeTimeout.ts'
+import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks } from './runHooks.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
@@ -49,7 +49,7 @@ interface SdkMessage {
 
 /** Per-vault conversation continuity: each vault's brain keeps its own session id under
  *  <vault>/.daemon/session-id, so the single runtime resumes the right thread per vault. */
-export async function getSessionId(
+async function getSessionId(
     ctx: VaultContext,
 ): Promise<string | undefined> {
     try {
@@ -337,7 +337,7 @@ export function buildQueryOptions(
 
     // Visibility gate. Both path forms (relative + absolute) of every denied path — Claude Code's
     // Read tool doesn't consistently resolve a relative file_path against an absolute-only deny
-    // (see buildManagedSettingsDeny). Omitted entirely when nothing is restricted, so an
+    // (see buildAgentDeny). Omitted entirely when nothing is restricted, so an
     // unrestricted vault is unaffected.
     //
     // `denyRead` comes from `buildSandboxDenyPaths`, not `sandboxDenyRead`: the restricted files and
@@ -365,7 +365,7 @@ export function buildQueryOptions(
     // guard as everything else here, so an unrestricted vault is unaffected.
     if (hidesAnything(denyEntries)) {
         options.managedSettings = {
-            permissions: { deny: buildManagedSettingsDeny(denyEntries) },
+            permissions: { deny: buildAgentDeny(denyEntries) },
         }
         options.sandbox = {
             enabled: true,
@@ -479,21 +479,12 @@ export async function sendMessage(
         denyEntries,
     )
 
-    const needsAc = opts?.abortController || opts?.timeoutSecs
-    const ac =
-        opts?.abortController ?? (needsAc ? new AbortController() : undefined)
-    if (ac) options.abortController = ac
-
     // Awake time, not wall time: a run the machine slept through is not killed on wake.
-    let stopTimeout: (() => void) | undefined
-    if (ac && opts?.timeoutSecs && opts.timeoutSecs > 0) {
-        stopTimeout = startAwakeTimeout(opts.timeoutSecs * 1000, () => {
-            console.log(
-                `[session:${ctx.name}] Timeout reached (${opts.timeoutSecs}s), aborting session`,
-            )
-            ac.abort()
-        })
-    }
+    const { ac, stop: stopTimeout } = armSessionTimeout(
+        `session:${ctx.name}`,
+        opts,
+    )
+    if (ac) options.abortController = ac
 
     let latestSessionId = existingSessionId ?? 'unknown'
     const q = claudeQuery({ prompt: message, options })
@@ -511,7 +502,7 @@ export async function sendMessage(
             }
         }
     } finally {
-        stopTimeout?.()
+        stopTimeout()
         // In the finally so a timed-out or failed run is archived too: those are the ones to debug.
         if (latestSessionId !== 'unknown')
             await archiveSessionTranscript(ctx, latestSessionId)

@@ -23,13 +23,13 @@ export interface P {
 
 // px between control points after resampling. Larger = smoother (more jitter decimated),
 // smaller = more faithful. Tuned for the 816×1056 page.
-export const RESAMPLE_SPACING = 9
+const RESAMPLE_SPACING = 9
 // Catmull-Rom sub-samples emitted per segment. 6–12 is plenty given the curve is also
 // rendered with a quadratic-midpoint outline path.
-export const SAMPLES_PER_SEGMENT = 8
+const SAMPLES_PER_SEGMENT = 8
 // Gaussian denoise passes over the uniform points. Higher = smoother but flatter; a handful
 // on uniform spacing kills jitter with negligible shrinkage.
-export const DENOISE_PASSES = 12
+const DENOISE_PASSES = 12
 const EPS = 1e-4
 
 export const dist = (a: P, b: P) => Math.hypot(b.x - a.x, b.y - a.y)
@@ -51,7 +51,7 @@ export function eachPoint(
         cb(a[i], a[i + 1], a[i + 2] ?? 255)
 }
 
-export function toPts(a: number[]): P[] {
+function toPts(a: number[]): P[] {
     const out: P[] = []
     eachPoint(a, (x, y, p) => out.push({ x, y, p }))
     return out
@@ -125,7 +125,7 @@ export function gaussian(ps: P[], passes: number): P[] {
  * duplicated as phantom controls so the first/last real segments exist, and the exact final
  * point is re-pinned.
  */
-export function catmullRom(ps: P[], samples: number): P[] {
+function catmullRom(ps: P[], samples: number): P[] {
     const n = ps.length
     if (n < 3) return ps.slice()
     const pad = [ps[0], ...ps, ps[n - 1]]
@@ -170,7 +170,7 @@ export function catmullRom(ps: P[], samples: number): P[] {
     return out
 }
 
-export const arcLength = (ps: P[]): number => {
+const arcLength = (ps: P[]): number => {
     let len = 0
     for (let i = 1; i < ps.length; i++) len += dist(ps[i - 1], ps[i])
     return len

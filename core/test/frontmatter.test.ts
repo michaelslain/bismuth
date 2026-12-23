@@ -6,7 +6,10 @@ import {
     parseFrontmatterData,
     setFrontmatterKey,
     deleteFrontmatterKey,
+    mutateFrontmatter,
 } from '../src/frontmatter'
+import { setBaseConfigKey, deleteBaseConfigKey } from '../src/bases/baseFile'
+import { AppError } from '../src/error'
 
 test('parses YAML frontmatter and returns the body', () => {
     const md = `---\nstatus: in-progress\npriority: 1\ntags: [a, b]\n---\n# Title\nbody text`
@@ -290,15 +293,16 @@ test('the visibility reader does not warn on a collection-valued frontmatter key
     expect(deny.map(d => d.rel)).toContain('tpl.md')
 })
 
-test('editing malformed frontmatter with a collection key prints no yaml warning', () => {
+test('editing frontmatter with a collection key prints no yaml warning, malformed or not', () => {
     const warnings: unknown[] = []
     const emit = process.emitWarning
     const warn = console.warn
     process.emitWarning = ((w: unknown) => void warnings.push(w)) as typeof process.emitWarning
     console.warn = (...a: unknown[]) => void warnings.push(a)
     try {
-        const out = setFrontmatterKey('---\n{{date}}: x\nbad: [unclosed\n---\nbody\n', 'a', 1)
-        expect(out).toBe('---\na: 1\n---\nbody\n')
+        expect(() => setFrontmatterKey('---\n{{date}}: x\nbad: [unclosed\n---\nbody\n', 'a', 1)).toThrow(
+            AppError,
+        )
         setFrontmatterKey('---\n{{date}}: x\n---\nbody\n', 'a', 1)
     } finally {
         process.emitWarning = emit
@@ -311,4 +315,54 @@ test('list or scalar frontmatter reads as no keys', () => {
     expect(parseFrontmatter('---\n- a\n- b\n---\nbody').data).toEqual({})
     expect(parseFrontmatter('---\njust text\n---\nbody').data).toEqual({})
     expect(parseFrontmatter('---\n- a\n---\nbody').body).toBe('body')
+})
+
+function refusal(run: () => unknown): AppError {
+    try {
+        run()
+    } catch (e) {
+        expect(e).toBeInstanceOf(AppError)
+        return e as AppError
+    }
+    throw new Error('expected the write to be refused')
+}
+
+// Each would lose what the block holds if it were written back from a partial reading.
+const UNWRITABLE: [string, string, number][] = [
+    ['a value with a second colon', '---\ntitle: a: b\ntags: [x]\n---\nbody\n', 2],
+    ['a duplicate key', '---\ntags: [x]\nstatus: a\nstatus: b\n---\nbody\n', 4],
+    ['an alias with no anchor', '---\ntags: [x]\nref: *nowhere\n---\nbody\n', 3],
+    ['a list', '---\n- a\n- b\n---\nbody\n', 2],
+    ['plain text between rules', '---\njust a paragraph\n---\nbody\n', 2],
+]
+
+for (const [what, md, line] of UNWRITABLE)
+    test(`every frontmatter write refuses ${what}, naming the line`, () => {
+        const writes = [
+            () => setFrontmatterKey(md, 'status', 'done'),
+            () => deleteFrontmatterKey(md, 'tags'),
+            () => deleteFrontmatterKey(md, 'absent'),
+            () => mutateFrontmatter(md, () => ({ keep: true, result: '' })),
+            () => setBaseConfigKey('n.md', md, 'status', 'done'),
+            () => deleteBaseConfigKey('n.md', md, 'tags'),
+        ]
+        for (const write of writes) {
+            const error = refusal(write)
+            expect(error.code).toBe('PARSE_ERROR')
+            expect(error.statusCode).toBe(400)
+            expect(error.message).toContain('frontmatter has an error on line ' + line + ' ')
+        }
+    })
+
+test('a block that holds nothing still takes a key', () => {
+    for (const block of ['~', '# a comment', '']) {
+        const out = setFrontmatterKey(`---\n${block}\n---\nbody\n`, 'a', 1)
+        expect(parseFrontmatter(out).data).toEqual({ a: 1 })
+        expect(parseFrontmatter(out).body).toBe('body\n')
+    }
+})
+
+test('mutateFrontmatter leaves a note alone when nothing is set on a missing block', () => {
+    const md = '# Just a note\n'
+    expect(mutateFrontmatter(md, (_doc, data) => ({ keep: Object.keys(data).length === 0, result: '' }))).toBe(md)
 })

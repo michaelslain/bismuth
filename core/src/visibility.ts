@@ -30,6 +30,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
+import { bismuthHome } from './bismuthHome'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
@@ -616,6 +617,15 @@ const RUN_FOLDERS = ['.daemon/logs/runs', '.daemon/state']
 /** A note or other vault file the vault itself marks off-limits: what a count of hidden notes counts. */
 export const isNoteEntry = (e: DenyEntry): boolean => e.kind === undefined
 
+/** What a deny list hides, for a message: notes, and past chats by session file (a chat's subagent
+ *  folder is an entry of its own). */
+export function hiddenCounts(entries: DenyEntry[]): { notes: number; chats: number } {
+    return {
+        notes: entries.filter(isNoteEntry).length,
+        chats: entries.filter(e => e.kind === 'chat' && e.abs.endsWith('.jsonl')).length,
+    }
+}
+
 /** Every absolute spelling of one entry. */
 function absForms(e: DenyEntry): string[] {
     return e.aliases === undefined ? [e.abs] : [e.abs, ...e.aliases]
@@ -714,10 +724,8 @@ export function noSandboxRefusal(
     platform: NodeJS.Platform = process.platform,
 ): string | null {
     if (osSandboxAvailable(platform) || !hidesAnything(entries)) return null
-    return noSandboxRefusalMessage(
-        entries.filter(isNoteEntry).length,
-        entries.filter(e => e.kind === 'chat' && e.abs.endsWith('.jsonl')).length,
-    )
+    const { notes, chats } = hiddenCounts(entries)
+    return noSandboxRefusalMessage(notes, chats)
 }
 
 /**
@@ -988,22 +996,38 @@ async function chatDenyEntries(
  * keyed on only one form silently fails to match the other.
  */
 export function buildManagedSettingsDeny(entries: DenyEntry[]): string[] {
-    return entries.flatMap(e =>
+    return entries.flatMap(e => {
+        const paths = [e.rel, ...absForms(e)].flatMap(rulePaths)
         // a folder entry covers what is in it, too
-        (e.kind === 'runs'
-            ? [e.rel, ...absForms(e)].flatMap(p => [p, `${p}/**`])
-            : [e.rel, ...absForms(e)]
-        ).flatMap(path =>
-            ([
-                'Read',
-                'Edit',
-                'Write',
-                'NotebookEdit',
-                'Grep',
-                'Glob',
-            ] as const).map(tool => `${tool}(${path})`),
-        ),
-    )
+        return (e.kind === 'runs' ? paths.flatMap(p => [p, `${p}/**`]) : paths).flatMap(toolRules)
+    })
+}
+
+/** `path` as the text a rule names it by, one per Unicode form: the file tools match a rule in one
+ *  form against a name the disk may store in the other. Claude Code reads that text as a pattern, for
+ *  its file tools and again for the sandbox it gives Bash, and the two do not agree on a backslash
+ *  escape. So each character a pattern gives a meaning is left to `?`, any one character. */
+function rulePaths(path: string): string[] {
+    const pattern = path.replace(/[[\]*?!#\\]/g, '?')
+    return Array.from(new Set([pattern.normalize('NFC'), pattern.normalize('NFD')]))
+}
+
+const toolRules = (path: string): string[] =>
+    (['Read', 'Edit', 'Write', 'NotebookEdit', 'Grep', 'Glob'] as const).map(tool => `${tool}(${path})`)
+
+/**
+ * The `managedSettings.permissions.deny` list an agent session starts with:
+ * {@link buildManagedSettingsDeny}, plus rules for what lies outside the vault, the
+ * {@link machineDenyPaths} and the session files of hidden chats. Claude Code reads `Read(/x)` as a
+ * path under the folder the rule came from, and only `//x` as a path from the root of the disk.
+ */
+export function buildAgentDeny(entries: DenyEntry[]): string[] {
+    if (!hidesAnything(entries)) return []
+    const outside = [...machineDenyPaths(), ...entries.filter(e => e.kind === 'chat').flatMap(absForms)]
+    return [
+        ...buildManagedSettingsDeny(entries),
+        ...outside.flatMap(rulePaths).flatMap(p => [`/${p}`, `/${p}/**`]).flatMap(toolRules),
+    ]
 }
 
 /** The absolute paths only — what `sandbox.filesystem.denyRead` requires. Every spelling of every
@@ -1297,8 +1321,9 @@ export function sandboxDenyRead(
 }
 
 /**
- * THE deny-read list every agent spawn uses: {@link sandboxDenyRead} plus the folder of the owner-token
- * run records (`ownerToken.ts`'s {@link ownerTokenDenyPath}), this vault's and every other open one's.
+ * THE deny-read list every agent spawn uses: {@link sandboxDenyRead} plus {@link machineDenyPaths}.
+ * First among those is the folder of the owner-token run records (`ownerToken.ts`'s
+ * {@link ownerTokenDenyPath}), this vault's and every other open one's.
  *
  * The token is the one file whose contents defeat every other layer at once. It grants an HTTP
  * caller the `"owner"` channel — no visibility filter at all — and it lives OUTSIDE the vault
@@ -1322,7 +1347,41 @@ export function buildSandboxDenyPaths(
 ): string[] {
     const base = sandboxDenyRead(entries, vaultRoot)
     if (base.length === 0) return []
-    return [...base, ...ownerTokenDenyPaths()]
+    return [...base, ...machineDenyPaths()]
+}
+
+/**
+ * What under the machine directory holds a token, or text copied out of a vault that may have been
+ * hidden since. It lies outside every vault, so the walk finds none of it. In order: the run records,
+ * the note summaries, the PDF page texts, the meaning-search vectors of notes, chats and memory (keyed
+ * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
+ * name tags), the calendar sync state (event titles and descriptions) and the doctor's backups of the
+ * files it rewrites. The app reads them; no command in the sandboxed shell needs one.
+ */
+export function machineDenyPaths(): string[] {
+    return [
+        ...ownerTokenDenyPaths(),
+        ...[
+            bismuthHome('cache', 'summaries'),
+            bismuthHome('cache', 'pdf-text'),
+            ...['vault-vectors', 'chat-vectors', 'recall', 'cluster-names'].map(dir => bismuthHome('cache', dir)),
+            process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache'),
+            process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'),
+            bismuthHome('doctor-backups'),
+        ].flatMap(p => bothSpellings(p)),
+    ]
+}
+
+/** Whether `path` is there and this process is not let at it, as in an agent's sandbox. A store read
+ *  that way looks empty, which a command must not report as fact. */
+export function closedToThisShell(path: string): boolean {
+    try {
+        statSync(path)
+        return false
+    } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code
+        return code === 'EPERM' || code === 'EACCES'
+    }
 }
 
 /** Vault paths an AI session may never name, even in a vault that restricts nothing: the rule files

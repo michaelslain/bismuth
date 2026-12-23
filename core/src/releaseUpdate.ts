@@ -15,14 +15,14 @@ import { signedFileName, verifyMinisign } from './minisign'
 import { WAITING_FOR_IDLE, relaunchNotice } from './updateNotice'
 import type { ReleaseStatus, UpdateProgress, UpdateStatus } from './selfUpdate'
 
-export const RELEASE_PAGE = 'https://github.com/michaelslain/bismuth/releases/latest'
+const RELEASE_PAGE = 'https://github.com/michaelslain/bismuth/releases/latest'
 export const MANIFEST_URL = 'https://github.com/michaelslain/bismuth/releases/latest/download/latest.json'
 const DOWNLOAD_PREFIX = 'https://github.com/michaelslain/bismuth/releases/download/'
 /** Tauri's base64 form of the minisign public key the releases are signed with. Not secret. */
 export const RELEASE_PUBLIC_KEY =
     'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2NUNBOURERjk3NUZGOApSV1Q0WDVmZm5jcGxEVElKVXJFeHB3bW0zT3Z0bk9mQS9yb21zYmtBZzhEbXM4a0JCbEE5Q2FqWAo='
 
-export const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
+const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 const MANIFEST_TTL_MS = 30 * 60_000
 const MAX_MANIFEST_BYTES = 1024 * 1024
 export const CANT_UPDATE = "this copy can't update itself"

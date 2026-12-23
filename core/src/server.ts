@@ -2,7 +2,7 @@ import { getFileAccess } from './fileAccess'
 import { settleAllPages } from './pdfPagesSave'
 import { isEmbedWorker } from './embedWorkerBoot'
 import { join } from 'node:path'
-import { statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { createSseRegistry } from './sse'
 import { createAsyncCache, type AsyncCache } from './asyncCache'
 import { createSelfWriteMarks } from './selfWriteMarks'
@@ -47,6 +47,9 @@ import { installDaemonFromBundle } from './daemonInstall'
 import { recordNotifierPath } from './notifierPointer'
 import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
+import { vaultRealRel, writeDeniedPath } from './readDenied'
+import { folderRestricted } from './visibilityFilter'
+import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
 import ankiImportRoutes from './routes/ankiImport'
@@ -113,9 +116,9 @@ registerAiTranscriber(() => import('./aiTranscribe'))
 export { cliArg } from './server/cliArg'
 
 export function createServer(cfg: CoreConfig) {
-    // Backend runtime config (settings.yaml merged over defaults). Seeded synchronously
+    // Backend runtime config (.settings merged over defaults). Seeded synchronously
     // from DEFAULTS so timings are sane before the async load lands, then refreshed on
-    // boot and whenever settings.yaml changes (see classifyVault). Declared BEFORE
+    // boot and whenever .settings changes (see classifyVault). Declared BEFORE
     // reconcileSettings (below) so the self-write marks constructed off it can be used to mark
     // that call's own boot-time write.
     let appConfig: AppConfig = SETTINGS_DEFAULTS as unknown as AppConfig
@@ -170,7 +173,7 @@ export function createServer(cfg: CoreConfig) {
         selfWriteMarks.unmark(paths)
     }
 
-    // On boot: reconcile settings.yaml against SETTINGS_SCHEMA — write a fresh
+    // On boot: reconcile .settings against SETTINGS_SCHEMA — write a fresh
     // defaults file if absent, or fill in any keys added since the file was written
     // (preserving the user's values, comments, and unknown keys). Fire-and-forget so
     // server start stays synchronous; the write lands within ms. Swallow failures
@@ -182,9 +185,9 @@ export function createServer(cfg: CoreConfig) {
     // unmarked write here leaked a spurious version bump the moment the watcher noticed it —
     // flaking core/test/server.bootConfig.test.ts under load. Rearmed only when it actually
     // wrote (reconcileSettings's return value); on a no-op run, or a throw, the mark is taken
-    // back off instead — otherwise `.settings` stays armed for the full 2s grace window with
-    // nothing on disk to ever produce the echo that would consume it, and a real external
-    // `.settings` edit landing in that window would be silently swallowed as a phantom echo.
+    // back off instead — otherwise `.settings` stays armed until the mark's debounce backstop
+    // expires, with nothing on disk to ever produce the echo that would consume it, and a real
+    // external `.settings` edit landing in that window would be silently swallowed as a phantom echo.
     markSelfWritten([SETTINGS_FILE])
     // Kept (never rejects) so GET /settings can wait for it: serializing a fully materialized
     // legacy `.settings` BEFORE the reconcile strips its defaults folds all the legacy keys into
@@ -324,12 +327,12 @@ export function createServer(cfg: CoreConfig) {
     let version = 0
     const sse = createSseRegistry()
 
-    // Load the real settings.yaml over DEFAULTS. daemon.enabled was already read SYNCHRONOUSLY
+    // Load the real .settings over DEFAULTS. daemon.enabled was already read SYNCHRONOUSLY
     // above (readDaemonEnabledSync) before the first cache warm, so on the overwhelming majority
     // of boots this async load reconfirms a value the caches already have — invalidating and
     // bumping the version unconditionally threw away the graph/tree builds already in flight and
     // forced every already-connected client through a wasted SSE-triggered refetch. Only actually
-    // invalidate when daemon.enabled turns out to have changed since that sync read (settings.yaml
+    // invalidate when daemon.enabled turns out to have changed since that sync read (.settings
     // was edited in the instant between the sync read and this resolving, or the sync read itself
     // failed and fell back). (Defined after the caches so we can reference them here.)
     void loadAppConfig(cfg.vault)
@@ -406,11 +409,12 @@ export function createServer(cfg: CoreConfig) {
         // Single fs op on the hot open path: read directly and treat a missing file
         // as empty. The old exists()+readNote pair did two round-trips (stat then
         // open+read) per GET /file, doubling syscall latency for no benefit — and it
-        // had a TOCTOU window between the two. readNoteOrNull swallows ALL read errors, not only ENOENT.
+        // had a TOCTOU window between the two.
         return (await readNoteOrNull(vault, path)) ?? ''
     }
 
-    // Like readNote, but returns null for a missing file instead of throwing.
+    // Like readNote, but returns null for a missing file instead of throwing. Only a missing one: any
+    // other failure throws, or a caller would write its change over a note it could not read.
     // Distinguishes missing (null) from empty-but-present ("") in a single read,
     // avoiding the TOCTOU of a separate existence check.
     async function readNoteOrNull(
@@ -419,7 +423,8 @@ export function createServer(cfg: CoreConfig) {
     ): Promise<string | null> {
         try {
             return await readNote(vault, path)
-        } catch {
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
             return null
         }
     }
@@ -453,6 +458,24 @@ export function createServer(cfg: CoreConfig) {
         version: () => version,
     })
 
+    // What an agent channel may not write: a note hidden from it, a new file or folder inside a hidden
+    // folder, and the areas only the owner writes (writeGate.ts), as named and as resolved through links.
+    const writeRefusedFor = async (req: Request) => {
+        const channel = requestChannel(req)
+        if (channel === 'owner') return () => false
+        const denied = await denyEntriesForRequest(req)
+        const inHidden = await folderRestricted(cfg.vault, channel)
+        const realRel = (rel: string) => vaultRealRel(cfg.vault, rel)
+        return (rel: string) => {
+            const real = realRel(rel)
+            if (isOwnerWriteArea(rel) || (real !== null && isOwnerWriteArea(real))) return true
+            if (writeDeniedPath(denied, rel, realRel)) return true
+            // a file already there may be visible by its own frontmatter; one made now would be hidden
+            const given = normalizeVaultRel(rel)
+            return inHidden(given) && !existsSync(join(cfg.vault, given))
+        }
+    }
+
     const mutatingHandler = createMutatingHandler({
         markSelfWritten,
         rearmSelfWritten,
@@ -461,6 +484,10 @@ export function createServer(cfg: CoreConfig) {
         // What a person saves from the app is never a daemon run's change (daemonRuns/recorder.ts).
         userWrite: (req, paths) =>
             requestChannel(req) === 'owner' ? beginUserWrite(cfg.vault, paths) : undefined,
+        refuse: async (req, paths) => {
+            const refused = await writeRefusedFor(req)
+            return paths.some(refused)
+        },
     })
 
     // Retained so stop() can close them: like gcalTicker below, a watcher outlives the server that made it.
@@ -506,6 +533,7 @@ export function createServer(cfg: CoreConfig) {
         requestChannel,
         ownerToken,
         denyEntriesForRequest,
+        writeRefusedFor,
         mutatingHandler,
     }
     const routes: Record<string, Handler> = {

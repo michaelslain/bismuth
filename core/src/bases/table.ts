@@ -77,3 +77,19 @@ export function parseMarkdownTable(
     }
     return rows
 }
+
+/** The 0-based lines of `body` that `parseMarkdownTable` does not read in full: text outside the
+ *  first table, and rows with more cells than the header. */
+export function unreadTableLines(body: string): number[] {
+    const lines = body.split('\n')
+    const i = headerIndex(lines)
+    const width = i < 0 ? 0 : splitRow(lines[i]).length
+    const long: number[] = []
+    let end = i < 0 ? 0 : i + 2
+    for (; i >= 0 && end < lines.length && lines[end].includes('|'); end++)
+        if (splitRow(lines[end]).slice(width).some(c => c !== '')) long.push(end)
+    const outside = lines.flatMap((line, j) =>
+        line.trim() !== '' && (i < 0 || j < i || j >= end) ? [j] : [],
+    )
+    return [...outside, ...long].sort((a, b) => a - b)
+}

@@ -187,35 +187,22 @@ export function wikilinkSource(
 
 // `[[Note#heading]]` completion: once the caret is inside an open `[[…` that already has a
 // `#`, offer the target note's headings. ASYNC — there is no client-side heading index, so
-// it resolves the target to a real note path and fetches the body via `readNote` (cached per
-// path for the editor's lifetime so per-keystroke re-queries don't re-hit the backend), then
-// parses ATX headings. The completion engine awaits the returned Promise (same as the settings
-// editor's fs-path source). Bails when the target doesn't resolve to an existing note. We rank
-// ourselves (substring on the typed heading) so `filter: false`; no `validFor` re-queries each
-// keystroke. Apply inserts the heading text after the `#`, appending `]]` when not already ahead.
-function wikilinkHeadingSource(
+// it resolves the target to a real note path and fetches the body via `readNote`, then
+// parses ATX headings. The source holds nothing between keystrokes: `readNote` is the cache
+// (noteCache.ts, which drops a note's body when it changes). The completion engine awaits the
+// returned Promise (same as the settings editor's fs-path source). Bails when the target doesn't
+// resolve to an existing note. We rank ourselves (substring on the typed heading) so
+// `filter: false`; no `validFor` re-queries each keystroke. Apply inserts the heading text after
+// the `#`, appending `]]` when not already ahead.
+export function wikilinkHeadingSource(
     getNotes: () => NoteCandidate[],
     readNote: (path: string) => Promise<string>,
 ): CompletionSource {
-    const headingsCache = new Map<
-        string,
-        Promise<ReturnType<typeof parseHeadings>>
-    >()
-    const headingsFor = (path: string) => {
-        let p = headingsCache.get(path)
-        if (!p) {
-            // Evict on failure so a transient read error (offline blip, save/rename race) isn't cached
-            // as "no headings" for the whole session — the next keystroke retries instead.
-            p = readNote(path)
-                .then(parseHeadings)
-                .catch(() => {
-                    headingsCache.delete(path)
-                    return []
-                })
-            headingsCache.set(path, p)
-        }
-        return p
-    }
+    // A read that fails (offline blip, save/rename race) offers nothing; the next keystroke retries.
+    const headingsFor = (path: string) =>
+        readNote(path)
+            .then(parseHeadings)
+            .catch(() => [])
     return (
         context: CompletionContext,
     ): Promise<CompletionResult | null> | null => {
@@ -693,8 +680,8 @@ export function vaultCompletion(opts: {
     getSchema: () => Schema
     getIconNames: () => string[]
     inFrontmatter: (ctx: CompletionContext) => boolean
-    // Async note-body reader (api.read). Powers `[[Note#heading]]` heading completion, which
-    // has no client-side index and must fetch the target note's body to list its headings.
+    // Async note-body reader (noteCache.ts's readNoteCached). Powers `[[Note#heading]]` heading
+    // completion, which has no client-side index and must read the target's body to list them.
     readNote: (path: string) => Promise<string>
     // Composer-only (Row 79a): the FULL vault file list powering the `@file` mention switcher, and a
     // callback fired with the picked file's PATH so the chat wires it into its context. Absent in the

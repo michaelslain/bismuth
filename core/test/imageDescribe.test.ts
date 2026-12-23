@@ -179,3 +179,12 @@ describe('syncImageDescriptions', () => {
         expect(walks).toBe(1)
     })
 })
+
+test('a companion whose frontmatter does not parse is skipped before the ai is asked', async () => {
+    const md = '---\ntitle: a: b\n---\nmine\n'
+    const v = vaultWithImage({ 'board.png.md': md })
+    const r = await describeImage(v, 'board.png', { force: true })
+    expect(r.skipped).toBe('broken-frontmatter')
+    expect(calls).toEqual([])
+    expect(companion(v)).toBe(md)
+})

@@ -186,6 +186,41 @@ test('every warning from removeLegacySkills is surfaced on the result', async ()
     expect(r.warnings).toEqual(expect.arrayContaining(['w-one', 'w-two']))
 })
 
+test('without claude, unchanged binaries reinstall nothing', async () => {
+    const { io, calls } = fakeIO({ hash: 'H', marker: 'H', cli: true, mcp: false })
+    io.claudeAvailable = () => false
+    const r = await ensureBismuthInstalled('/src', io)
+    expect(r.action).toBe('up-to-date')
+    expect(calls).toEqual(['removeLegacySkills'])
+})
+
+test('a missing claude registration is added without reinstalling the files', async () => {
+    const { io, calls } = fakeIO({ hash: 'H', marker: 'H', cli: true, mcp: false })
+    const r = await ensureBismuthInstalled('/src', io)
+    expect(r.action).toBe('up-to-date')
+    expect(calls).toEqual(['removeLegacySkills', 'registerMcp'])
+})
+
+test('an up-to-date pass registers the listed CLIs that are not registered yet', async () => {
+    const asked: string[][] = []
+    const { io } = fakeIO({ hash: 'H', marker: 'H', cli: true, mcp: true })
+    const state = (registered: boolean, detected = true) => ({ label: 'x', detected, registered })
+    io.additionalMcpStatus = async () => ({
+        codex: state(false),
+        gemini: state(true),
+        cline: state(false, false),
+    })
+    io.registerAdditionalMcp = async ids => {
+        asked.push(ids)
+        return {}
+    }
+    await ensureBismuthInstalled('/src', io, { registerWith: ['codex', 'gemini'] })
+    await ensureBismuthInstalled('/src', io, { registerWith: ['all'] })
+    await ensureBismuthInstalled('/src', io, { registerWith: ['gemini'] })
+    await ensureBismuthInstalled('/src', io, { registerWith: ['codex'], dryRun: true })
+    expect(asked).toEqual([['codex'], ['codex']])
+})
+
 test('getBismuthStatus reflects marker + link + mcp', async () => {
     const s = await getBismuthStatus(
         fakeIO({ marker: 'H', cli: true, mcp: true }).io,

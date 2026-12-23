@@ -75,6 +75,22 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # Note writes held across processes and the Codex process cleanup act differently on Windows
+      # (its own file locks, no process groups), and no other run tests them there.
+      - name: Windows tests
+        if: runner.os == 'Windows'
+        # one run per file: among several paths bun skips one that matches nothing and still passes
+        run: |
+          for file in \
+            ./core/test/noteWriteLock.test.ts \
+            ./core/test/noteWriters.test.ts \
+            ./cli/test/cliNoteHold.test.ts \
+            ./core/test/linkFix/store.test.ts \
+            ./core/test/chatProviders/codexFallbackFlag.test.ts
+          do
+            bun test --timeout 30000 "$file"
+          done
+
       - name: Version
         id: version
         run: |

@@ -205,7 +205,7 @@ export function planInkPlacements(text: string): InkPlacement[] {
 /** The `.draw` document shape `ExportDeps.drawingToPng` takes, for one fence's strokes. Reusing
  *  that seam rather than adding a second rasterizer is what keeps the browser export and
  *  `bismuth export` rendering ink through the same code. */
-export function inkDocText(strokes: Stroke[]): string {
+function inkDocText(strokes: Stroke[]): string {
     return JSON.stringify({
         v: 1,
         kind: 'drawing',

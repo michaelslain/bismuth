@@ -23,7 +23,7 @@ import { createError } from './error'
  *   embedded `serverEntry` path isn't a real file and must not be passed).
  * Detected by the executable's basename ("bun" ⇒ dev; anything else ⇒ compiled).
  */
-export function coreLaunchArgv(
+function coreLaunchArgv(
     serverEntry: string,
     vault: string,
     memory: string,

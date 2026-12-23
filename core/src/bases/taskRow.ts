@@ -68,7 +68,7 @@ export function taskToRow(task: Task): Row {
  *  This is the single source the normalizer reads. The stripper does not read it — it reads
  *  the `Row.derived` list the normalizer produced FROM it, which is what makes a user column
  *  that happens to share one of these names safe. */
-export const DERIVED_TASK_ROW_KEYS = [
+const DERIVED_TASK_ROW_KEYS = [
     'status',
     'statusChar',
     'priority',

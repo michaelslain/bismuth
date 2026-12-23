@@ -14,7 +14,7 @@ import { GIT_LOCATION_VARS } from '../backup'
 import type { Exec } from '../serviceUnit'
 import type { RepairBackup } from './types'
 
-export const BACKUP_REPO_DIR = 'doctor-backups'
+const BACKUP_REPO_DIR = 'doctor-backups'
 const TAR_TIMEOUT_MS = 300_000
 
 function present(path: string): boolean {

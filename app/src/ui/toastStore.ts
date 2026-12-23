@@ -37,29 +37,14 @@ let nextId = 1
 // click / external dismiss) can cancel the pending timeout instead of leaking it.
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 
-const isAction = (v: unknown): v is ToastAction =>
-    typeof v === 'object' &&
-    v !== null &&
-    typeof (v as ToastAction).onClick === 'function'
-
 const timed = (ttl: number) => ttl > 0 && Number.isFinite(ttl)
 
 /** Add a toast; auto-dismisses after `ttl` ms. Returns its id so callers can replace/dismiss it.
- *  The second argument is the options bag — `{ ttl, tone, action }`. The legacy positional form
- *  `pushToast(msg, action?, ttl?)` is still read (an object with an `onClick` is an action), so
- *  the ~20 call sites that predate the bag keep working until their surface task moves them.
  *  Pass `ttl <= 0` (or a non-finite value) to make the toast PERSISTENT — no auto-dismiss timer.
  *  That's the mode progress toasts use: push once, mutate via updateToast, dismissToast when done.
  *  (A literal 0 would otherwise schedule setTimeout(…, 0) and the toast would vanish on the next
  *  tick, before any awaited work resolves — so guard the timer here.) */
-export function pushToast(
-    message: string,
-    opts?: PushToastOptions | ToastAction,
-    legacyTtl?: number,
-): number {
-    const o: PushToastOptions = isAction(opts)
-        ? { action: opts, ttl: legacyTtl }
-        : { ...opts, ttl: opts?.ttl ?? legacyTtl }
+export function pushToast(message: string, o: PushToastOptions = {}): number {
     const ttl = o.ttl ?? 5000
     const id = nextId++
     setToasts(prev => [

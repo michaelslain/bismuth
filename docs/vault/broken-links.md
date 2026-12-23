@@ -41,7 +41,7 @@ Each row's buttons act on that one problem:
 - `refuse` or `ignore` takes the row off the list and leaves the note alone. The refusal is remembered, so the problem is never suggested again.
 - `restore` brings an ignored row back. To see ignored rows, change the base's source to `links`.
 
-A fix is checked before anything is written. The note is left alone, with a message, when it changed while the fix was prepared, when the result would still hold the problem, when another property would change, or when the file is not plain UTF-8 text. `undo` is refused once the note has been edited after the fix, so the edit is kept. On iPad, undoing `make the note` is refused; delete the empty note instead.
+A fix is checked before anything is written. The note is left alone, with a message, when it changed while the fix was prepared, when the result would still hold the problem, when another property would change, or when the file is not plain UTF-8 text. `undo` is refused once the note has been edited after the fix, so the edit is kept.
 
 ## Use it from the command line
 
@@ -65,7 +65,7 @@ A suggestion request holds the note's path, the line around the link (or the ope
 | Symptom | Cause |
 |---|---|
 | A row stays at `no fix yet`. | The ai found no fix for it, or the note is hidden from ai. Fix the note by hand, or `ignore` the row. |
-| No `suggest fixes` button. | Every listed problem has a fix or is hidden from ai, or no ai agent is installed. On iPad there is no button. |
+| No `suggest fixes` button. | Every listed problem has a fix or is hidden from ai, or no ai agent is installed. |
 | `the note changed since, so it was left alone` | The note was edited after the fix, so `undo` would have lost the edit. |
 | A row cannot be dragged, renamed or edited. | A row is a problem, not a note. Only its buttons write. |
 
@@ -73,7 +73,7 @@ A suggestion request holds the note's path, the line around the link (or the ope
 
 `findLinkProblems` (`core/src/linkFix/problems.ts`) is pure: it takes the notes' text and the vault's file list and returns the problems. A problem's id is a hash of the note's path and the link's target. `buildLinkRows` (`rows.ts`) turns problems into rows of the [`links` source](../bases/sources.md), and sets `Row.linkFix`, which marks a row as a problem: no view writes to such a row as if it were the note it names.
 
-`acceptLinkFix` and `undoLinkFix` (`service.ts`) own every write to a note. They decode the note strictly as UTF-8, compute the new text with `rewrite.ts`, run the problem finder on the result, compare the properties, read the note once more and write it atomically. `suggestFor` (`suggestService.ts`) picks the problems to ask about and `suggestLinkFixes` (`suggest.ts`) runs the turns. Neither `service.ts` nor `rows.ts` may import them, because they run in the iPad backend, which has no agents.
+`acceptLinkFix` and `undoLinkFix` (`service.ts`) own every write to a note. They decode the note strictly as UTF-8, compute the new text with `rewrite.ts`, run the problem finder on the result, compare the properties, read the note once more and write it atomically. `suggestFor` (`suggestService.ts`) picks the problems to ask about and `suggestLinkFixes` (`suggest.ts`) runs the turns. Neither `service.ts` nor `rows.ts` may import them, because they run in the in-process (mobile) backend, which has no agents.
 
 Suggestions and refusals live in `.daemon/link-fixes.jsonl`, one line per problem. Each rewrite holds a lock shared by every process on the machine, since the app's server and the CLI both write it. Any read failure other than a missing file stops the write. Deleting the file brings every refused row back.
 

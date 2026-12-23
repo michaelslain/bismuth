@@ -27,13 +27,11 @@ import { latexTokenDecorations, texDelim, mathSrcMark } from './latexHighlight'
 import { closesMath, isFreshBackslash, opensMath } from './inlineMath'
 import { MathResult } from './mathResult'
 import { openMath } from './openMath'
+import { fenceReader, opensFence } from './fences'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 
 /** Matches a line whose entire trimmed content is exactly `$$`. */
 const MATH_FENCE = /^\s*\$\$\s*$/
-
-/** Matches the start of a fenced code block (``` or ~~~ with optional info string). */
-const CODE_FENCE = /^\s*(```|~~~)/
 
 /** Matches a blank (whitespace-only) line. */
 const BLANK_LINE = /^\s*$/
@@ -52,7 +50,7 @@ const MAX_INLINE_MATH_LINES = 10
  *  the block scan does (skipping fences inside ``` code blocks). O(caretLine) in the common case. */
 export function isInMathBlock(state: EditorState, pos: number): boolean {
     const caretLine = state.doc.lineAt(pos).number
-    let inCode = false
+    const fence = fenceReader()
     let openFence = 0 // line of a pending opening `$$`, or 0 when none is open
     for (let n = 1; n <= state.doc.lines; n++) {
         // Fast path for the common (not-in-math) case: once we're past the caret with no pending open
@@ -60,11 +58,7 @@ export function isInMathBlock(state: EditorState, pos: number): boolean {
         // close, which may sit below the caret.)
         if (openFence === 0 && n > caretLine) return false
         const text = state.doc.line(n).text
-        if (CODE_FENCE.test(text)) {
-            inCode = !inCode
-            continue
-        }
-        if (inCode || !MATH_FENCE.test(text)) continue
+        if (fence(text) || !MATH_FENCE.test(text)) continue
         if (openFence === 0) {
             openFence = n // opening fence
         } else {
@@ -80,14 +74,13 @@ export function isInMathBlock(state: EditorState, pos: number): boolean {
 /** Whether line `n` is a `$$` that opens a block nothing closes. A later block's `$$` does not count
  *  as its closer: with an odd number of them, the one just typed is the one missing its pair. */
 export function isUnpairedMathOpener(state: EditorState, n: number): boolean {
-    let inCode = false
+    const fence = fenceReader()
     let before = 0
     let total = 0
     let found = false
     for (let k = 1; k <= state.doc.lines; k++) {
         const text = state.doc.line(k).text
-        if (CODE_FENCE.test(text)) inCode = !inCode
-        else if (!inCode && MATH_FENCE.test(text)) {
+        if (!fence(text) && MATH_FENCE.test(text)) {
             if (k === n) found = true
             if (k < n) before++
             total++
@@ -248,8 +241,8 @@ export function scanMultilineInlineMath(
     const spans: MathSpan[] = []
     const lines = text.split('\n')
 
-    // Per line: absolute start offset, code-fence membership (a ``` / ~~~ delimiter line and
-    // everything between two of them — `$` inside is literal), and `$$` display-block membership
+    // Per line: absolute start offset, code-fence membership (a fence's delimiter lines and
+    // everything between them — `$` inside is literal), and `$$` display-block membership
     // (a lone `$$` line + everything up to its pair — owned by the $$ path, never inline). Both
     // regions are skipped whole so the inline scan never opens a delimiter inside them.
     const lineStart: number[] = new Array(lines.length)
@@ -257,23 +250,17 @@ export function scanMultilineInlineMath(
     const inDisplay: boolean[] = new Array(lines.length)
     {
         let off = 0
-        let inFence = false
+        const fence = fenceReader()
         let inMath = false
         for (let k = 0; k < lines.length; k++) {
             lineStart[k] = off
             off += lines[k].length + 1
-            if (CODE_FENCE.test(lines[k])) {
-                fenced[k] = true // the delimiter line itself is a boundary
-                inFence = !inFence
-                inDisplay[k] = inMath
+            fenced[k] = fence(lines[k]) !== null
+            if (!fenced[k] && MATH_FENCE.test(lines[k])) {
+                inDisplay[k] = true // the `$$` fence line itself
+                inMath = !inMath
             } else {
-                fenced[k] = inFence
-                if (!inFence && MATH_FENCE.test(lines[k])) {
-                    inDisplay[k] = true // the `$$` fence line itself
-                    inMath = !inMath
-                } else {
-                    inDisplay[k] = inMath
-                }
+                inDisplay[k] = inMath
             }
         }
     }
@@ -402,26 +389,25 @@ function build(state: EditorState): {
     // The formula open in the LaTeX box draws itself (openMath.ts).
     const open = openMath(state)
 
-    let inFence = false
+    const fence = fenceReader()
     let i = 1
     while (i <= doc.lines) {
         const line = doc.line(i)
 
         // Track fenced code blocks so $$ lines inside them are ignored.
-        if (CODE_FENCE.test(line.text)) {
-            inFence = !inFence
+        if (fence(line.text)) {
             i++
             continue
         }
 
-        if (!inFence && MATH_FENCE.test(line.text)) {
+        if (MATH_FENCE.test(line.text)) {
             // Found an opening $$. Search forward for the matching closing $$.
             let found = false
             for (let j = i + 1; j <= doc.lines; j++) {
                 const jLine = doc.line(j)
 
                 // A code fence inside the $$ search — treat opener as plain text, stop searching.
-                if (CODE_FENCE.test(jLine.text)) break
+                if (opensFence(jLine.text)) break
 
                 if (MATH_FENCE.test(jLine.text)) {
                     // Collect inner lines (between open and close, exclusive).

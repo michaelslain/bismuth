@@ -186,7 +186,7 @@ export function mergeEdgeChar(existing: string, incoming: string): string {
 
 /** Char CODES for the edge vocabulary, so the renderer's hot loop can merge junctions without
  *  allocating a string per cell (600k+ of them a frame at 2.6k edges). */
-export const CODE_PLUS = 43 // "+"
+const CODE_PLUS = 43 // "+"
 
 /**
  * mergeEdgeChar at the char-CODE level: `prevWasEdge` says whether the cell currently holds an

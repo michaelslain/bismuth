@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { spawn, type ChildProcess } from 'node:child_process'
 import {
     enableProcess,
     disableProcess,
@@ -22,6 +23,9 @@ import {
     listProcesses,
     reapOrphans,
     stopProcessesForVault,
+    startProcess,
+    loadProcessDefs,
+    processStart,
 } from '../src/daemon/process.ts'
 import { parseFrontmatter } from '../src/lib/frontmatter.ts'
 import type { VaultContext } from '../src/lib/config.ts'
@@ -176,7 +180,8 @@ test('disableProcess stops a running child keyed by the FILE slug, never the dis
 
     // pid + log files are named by the file slug, never the display name.
     expect(
-        readFileSync(join(processesDir, '.pids', 'web-search.pid'), 'utf-8'),
+        readFileSync(join(processesDir, '.pids', 'web-search.pid'), 'utf-8')
+            .split('\n')[0],
     ).toBe(String(pid))
     expect(() =>
         statSync(join(processesDir, '.pids', 'Web Search.pid')),
@@ -252,7 +257,8 @@ test("a vault whose pid file names another vault's supervised child does not kil
         expect(pidB).toBeGreaterThan(0)
         expect(pidB).not.toBe(pidA)
         expect(
-            readFileSync(join(vaultB, '.pids', 'elo-score.pid'), 'utf-8'),
+            readFileSync(join(vaultB, '.pids', 'elo-score.pid'), 'utf-8')
+                .split('\n')[0],
         ).toBe(String(pidB))
     } finally {
         await stopProcessesForVault(ctxB)
@@ -292,4 +298,164 @@ test("reapOrphans leaves another vault's supervised child alive and clears the c
         await stopProcessesForVault(ctxA)
         rmSync(vaultB, { recursive: true, force: true })
     }
+})
+
+// ── What the reaper may kill ─────────────────────────────────────────────────
+// Every duration carries this test process's pid, so no other program's `sleep` can match.
+
+const alive = (p: ChildProcess) => p.exitCode === null && p.signalCode === null
+
+function logCtx(): VaultContext {
+    mkdirSync(join(processesDir, 'logs'), { recursive: true })
+    return {
+        processesDir,
+        root: processesDir,
+        logsDir: join(processesDir, 'logs'),
+    } as unknown as VaultContext
+}
+
+async function withSleeper(
+    secs: string,
+    run: (sleeper: ChildProcess) => Promise<void>,
+): Promise<void> {
+    const sleeper = spawn('sleep', [secs], { stdio: 'ignore', detached: true })
+    try {
+        await new Promise(r => sleeper.once('spawn', r))
+        await run(sleeper)
+    } finally {
+        sleeper.kill('SIGKILL')
+    }
+}
+
+test("a program that only looks like a definition is never killed, at boot or before a start", async () => {
+    const secs = `103.${process.pid}`
+    const ctx2 = logCtx()
+    procFile('mine', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
+    await withSleeper(secs, async users => {
+        await reapOrphans(ctx2)
+        await startProcesses(ctx2)
+        await new Promise(r => setTimeout(r, 300))
+        expect(alive(users)).toBe(true)
+        await stopProcessesForVault(ctx2)
+    })
+})
+
+test('a pid file whose pid now belongs to another process kills nothing', async () => {
+    const secs = `104.${process.pid}`
+    const ctx2 = logCtx()
+    procFile('reused', `command: sleep\nargs: ["1.${process.pid}"]\nrestart: never`)
+    mkdirSync(join(processesDir, '.pids'), { recursive: true })
+    const pidFile = join(processesDir, '.pids', 'reused.pid')
+    await withSleeper(secs, async users => {
+        for (const record of [`${users.pid}`, `${users.pid}\nThu Jan  1 00:00:00 1970`]) {
+            writeFileSync(pidFile, record)
+            await reapOrphans(ctx2)
+            await new Promise(r => setTimeout(r, 100))
+            expect(alive(users)).toBe(true)
+            expect(() => statSync(pidFile)).toThrow()
+        }
+    })
+})
+
+test('an orphan the daemon recorded is reaped', async () => {
+    const secs = `105.${process.pid}`
+    const ctx2 = logCtx()
+    procFile('orphan', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
+    mkdirSync(join(processesDir, '.pids'), { recursive: true })
+    await withSleeper(secs, async orphan => {
+        writeFileSync(
+            join(processesDir, '.pids', 'orphan.pid'),
+            `${orphan.pid}\n${await processStart(orphan.pid!)}`,
+        )
+        await reapOrphans(ctx2)
+        await new Promise(r => setTimeout(r, 100))
+        expect(alive(orphan)).toBe(false)
+    })
+})
+
+test('a pid file with no start time reaps the process running exactly its command, before a start', async () => {
+    const secs = `107.${process.pid}`
+    const ctx2 = logCtx()
+    procFile('dated', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
+    mkdirSync(join(processesDir, '.pids'), { recursive: true })
+    await withSleeper(secs, async orphan => {
+        writeFileSync(join(processesDir, '.pids', 'dated.pid'), String(orphan.pid))
+        try {
+            await startProcesses(ctx2)
+            await new Promise(r => setTimeout(r, 300))
+            expect(alive(orphan)).toBe(false)
+        } finally {
+            await stopProcessesForVault(ctx2)
+        }
+    })
+})
+
+test('a pid file with no start time leaves a longer command alone and starts its own', async () => {
+    const secs = `108.${process.pid}`
+    const ctx2 = logCtx()
+    procFile('other', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
+    mkdirSync(join(processesDir, '.pids'), { recursive: true })
+    await withSleeper(`${secs}1`, async users => {
+        writeFileSync(join(processesDir, '.pids', 'other.pid'), String(users.pid))
+        try {
+            await startProcesses(ctx2)
+            await new Promise(r => setTimeout(r, 300))
+            expect(alive(users)).toBe(true)
+            const [own] = (await listProcesses(ctx2)).processes
+            expect(own!.running).toBe(true)
+            expect(own!.pid).not.toBe(users.pid)
+        } finally {
+            await stopProcessesForVault(ctx2)
+        }
+    })
+})
+
+test('a started child is recorded with its start time', async () => {
+    const ctx2 = logCtx()
+    procFile('rec', `command: sleep\nargs: ["106.${process.pid}"]\nrestart: never`)
+    await startProcesses(ctx2)
+    await new Promise(r => setTimeout(r, 300))
+    const [pid, start] = readFileSync(
+        join(processesDir, '.pids', 'rec.pid'),
+        'utf-8',
+    ).split('\n')
+    expect(start).toBe((await processStart(Number(pid)))!)
+    await stopProcessesForVault(ctx2)
+})
+
+test('starting a process that waits to restart leaves exactly one child', async () => {
+    const ctx2 = logCtx()
+    const spawns = join(processesDir, 'spawns')
+    const script = join(processesDir, 'flaky.sh')
+    // Crashes the first time, then stays up.
+    writeFileSync(
+        script,
+        `echo $$ >> "${spawns}"\nif [ $(wc -l < "${spawns}") -eq 1 ]; then exit 1; fi\nexec sleep 30\n`,
+    )
+    procFile('flaky', `command: sh\nargs: ["${script}"]\nrestartDelay: 400`)
+    const pids = () => readFileSync(spawns, 'utf-8').trim().split('\n').map(Number)
+    try {
+        await startProcesses(ctx2)
+        await new Promise(r => setTimeout(r, 300)) // crashed, restart due in 800ms
+        expect(startProcess('flaky', ctx2).ok).toBe(true)
+        await new Promise(r => setTimeout(r, 1200)) // past the cancelled restart
+        expect(pids().length).toBe(2)
+    } finally {
+        await stopProcessesForVault(ctx2)
+        // Only this script's own children.
+        for (const pid of pids().slice(1)) {
+            try {
+                process.kill(pid, 'SIGKILL')
+            } catch {}
+        }
+    }
+})
+
+test('a restartDelay that is zero or not a number falls back to the default', async () => {
+    for (const [name, value] of [['a', 'soon'], ['b', '0'], ['c', ''], ['d', '-5'], ['e', '250']])
+        procFile(name!, `command: sleep\nrestartDelay: ${value}`)
+    const delays = Object.fromEntries(
+        (await loadProcessDefs(ctx)).map(d => [d.file, d.restartDelay]),
+    )
+    expect(delays).toEqual({ a: 1000, b: 1000, c: 1000, d: 1000, e: 250 })
 })

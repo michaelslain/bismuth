@@ -118,6 +118,8 @@ A pending page's `>` prompt takes your answer in your own words. Type what you w
 - The draft is rewritten with the changes you asked for, then the button is pressed.
 - A question from the daemon joins the thread as the newest message, and the page waits on you again. Answer it at the same prompt.
 
+A reply that could not be sent stays in the prompt, and unsent text is kept per page while the app is open.
+
 A reply that is exactly a button's id or label is pressed at once, with no model call. Otherwise one short model call decides which button you mean; it acts on nothing itself, and a decision naming a button the page does not have becomes a question. A failed page takes a reply too, which retries it. The same reply arrives from `bismuth page reply` and from [email](email.md).
 
 ### Retry a failed page
@@ -125,6 +127,8 @@ A reply that is exactly a button's id or label is pressed at once, with no model
 A `failed` page keeps its buttons. Pressing one again runs the approval again from the start, with the page body as it is now.
 
 ### When a page is stuck on working
+
+When the daemon boots on the owner device, a page or button whose run died with the previous daemon is marked failed, and a reply that was still being read is read again.
 
 A page that has read `working` for more than 10 minutes means the daemon probably died mid-run. The status line then offers **mark failed**, which sets `failed` without the daemon, and a stuck page's buttons stay hidden until you use it. If this device is not the owner, a line above the buttons warns that approving here will not fire, and the reply box is hidden: only the owner device's daemon acts. See [communication](communication.md#which-device-runs-the-daemon).
 

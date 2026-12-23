@@ -11,6 +11,7 @@
 // `compileNotesRow`, reused as-is so both builders emit the same leaf for the same row.
 import type { Row } from '../../../core/src/bases/types'
 import type { NotesOp, PropType } from './queryGen'
+import { bareKey } from './columnKinds'
 
 export type OpDef = { value: NotesOp; label: string }
 
@@ -19,7 +20,7 @@ const OPS_COMMON_TAIL: OpDef[] = [
     { value: 'is_empty', label: 'is empty' },
 ]
 
-export const OPS_BY_TYPE: Record<PropType, OpDef[]> = {
+const OPS_BY_TYPE: Record<PropType, OpDef[]> = {
     string: [
         { value: 'equals', label: 'equals' },
         { value: 'not_equals', label: 'does not equal' },
@@ -127,7 +128,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ]|$)/
 export function inferType(prop: string, rows: Row[]): PropType {
     for (const p of FILE_PSEUDO) if (p.id === prop) return p.type
     if (prop === 'file.name') return 'string'
-    const key = prop.startsWith('note.') ? prop.slice(5) : prop
+    const key = bareKey(prop)
     for (const r of rows) {
         const v = r.note[key]
         if (v == null) continue

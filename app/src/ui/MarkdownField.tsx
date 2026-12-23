@@ -20,11 +20,11 @@ import { settingsKeymapCompartment } from '../editor/settingsKeymap'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings } from '../settings'
-import { api } from '../api'
 import { cursor } from '../editor/cursorTheme'
 import FormControl from './FormControl'
 import { isConfirmKey, isDismissKey } from './widgetKeys'
 import styles from './MarkdownField.module.css'
+import { readNoteCached } from '../noteCache'
 
 // Theme: transparent, gutterless, prose-flow — so the field reads as rendered-yet-editable
 // markdown (like the note editor's live-preview), not a boxed code editor. The host element owns
@@ -100,7 +100,7 @@ export type MarkdownFieldProps = {
  * `editor/cellEditorExtensions.ts`) as the note editor and the in-cell table editor: per-token
  * live preview, math, and vault `[[wikilink]]`/`#tag`/`:emoji:` autocomplete — with zero
  * vault/file coupling of its own. Unlike CardEditor it never touches the API for its own value:
- * the caller owns the value and persists it however it likes (`readNote` is wired to `api.read`
+ * the caller owns the value and persists it however it likes (`readNote` is wired to `readNoteCached`
  * only because the shared heading-completion source needs it). Use for small markdown fields
  * (e.g. a calendar event's description) that should edit exactly like the rest of the app's
  * markdown, instead of a render-on-blur textarea.
@@ -181,7 +181,7 @@ function MarkdownField(props: MarkdownFieldProps) {
                             getSchema: () => ({}),
                             getIconNames: () => [],
                             inFrontmatter: () => false,
-                            readNote: p => api.read(p),
+                            readNote: async p => readNoteCached(p),
                         },
                         livePreview: settings.editor.livePreview,
                     }),

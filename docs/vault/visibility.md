@@ -117,7 +117,8 @@ It restricts:
 - the in-app chat's tool calls and the editor-context text added to each message;
 - a `bismuth` command or HTTP request made by one of those sessions, which sees the vault minus the hidden notes;
 - the vault's git history, which holds earlier plaintext copies, because the agent's sandbox cannot read the git folder of the vault, of a repository around it, or of a repository inside it that holds a hidden file or sits in a hidden folder;
-- what the daemon's runs changed: their records are denied like a hidden note, and `bismuth daemon changes` gives an agent [names and counts only](#agents-and-what-a-daemon-run-changed).
+- what the daemon's runs changed: their records are denied like a hidden note, and `bismuth daemon changes` gives an agent [names and counts only](#agents-and-what-a-daemon-run-changed);
+- the app's own ai features, run by you included: `ask ai` search, find, `bismuth ask`, note summaries, link suggestions, cluster names, ai page matching, transcription with `ai` and image descriptions send nothing of a hidden note to a backend.
 
 It does not restrict:
 
@@ -141,7 +142,7 @@ A vault with hidden notes keeps working with most agents in the chat: the agent 
 
 The evidence for each row is in [Visibility acceptance](visibility-acceptance.md#other-backends).
 
-Hiding or unhiding a note applies from the next message in an open chat, and the conversation carries on.
+In opencode, Codex and the ACP agents, hiding or unhiding a note applies from the next message, and the conversation carries on. An open Claude chat picks up only the changes listed under [how to mark a note](#how-do-i-mark-a-note-or-folder); after any other change, start a new chat.
 
 Before an agent starts, Bismuth tries to open every hidden file the way that agent would. If one opens, or the check cannot run, the chat does not start.
 
@@ -209,10 +210,12 @@ The gate classifies every command by name into four tiers, and a command nobody 
 
 | Tier | Commands | Agent behaviour |
 |---|---|---|
-| Always safe | `backends` `doctor` `docs` `install` `uninstall` `app` (its replies leave out panes showing a hidden file) `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body. |
-| Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `plot` `ocr` `highlights` `pdf` `book` `transcribe` `button` | Runs unless an argument names a restricted path. |
-| Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
-| Refused when the vault restricts anything | `api` `serve` `export` `chat` `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar`, and anything unclassified | Refused. |
+| Always safe | `backends` `doctor` `errors` `docs` `install` `uninstall` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body. |
+| Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `plot` `ocr` `highlights` `pdf` `book` `transcribe` `transcript` `button` `import anki` | Runs unless an argument names a restricted path. |
+| Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `jot` `brain` `comment` `clip` `links` `summary show` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
+| Refused when the vault restricts anything | `api` `serve` `export` `chat` `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar` `ask` `find` `summary build`, and anything unclassified | Refused. |
+
+For an AI session, `app` replies leave out panes showing a hidden file, and the command is refused when the rules, or the vault the app shows, cannot be read.
 
 Why each refused command stays refused:
 
@@ -223,6 +226,7 @@ Why each refused command stays refused:
 - `folder-visibility`, `settings set` and `settings unset` rewrite the rules; a session that could clear a folder's `hidden` could read what it guarded.
 - `settings status-bar` runs shell output and counts notes by a filter, neither of which can be filtered.
 - `update` rebuilds the installed app with owner-level rights.
+- `find` and `ask` hand the caller's words to an AI turn that has tools and no deny list.
 
 `memory` is always allowed and protects itself: `remember` and `forget` on a hidden memory note are refused for an agent, `recall` hides memory notes marked `chat-only` or `hidden` whatever the channel, and an agent's `--memory` must be exactly `<vault>/.daemon/memory`.
 
@@ -246,6 +250,8 @@ An agent that names another folder with `--vault` is still held to the rules of 
 The check reads the hidden notes, so it needs a process that may open them. In a sandboxed shell `history` is refused and names the `bismuth_cli` tool, which runs outside the sandbox.
 It is also refused while a hidden folder is missing, such as one on a disk that is not mounted: bring the folder back or remove its rule.
 
+Some other commands read a store that the sandbox keeps closed. In such a shell `summary show`, `gcal health`, `gcal forget` and `base migrate` of a calendar are refused too and name `bismuth_cli`.
+
 A chat can still be shown in these cases:
 
 - It put a hidden note in other words, and names the note only by its title, without folder or extension.
@@ -256,6 +262,8 @@ A chat can still be shown in these cases:
 - It describes what a hidden image or PDF shows and does not name the file. Those are matched by name only.
 
 Hide such a chat [by hand](#how-do-i-hide-a-past-chat).
+
+`bismuth search` and [memory recall](../daemon/communication.md#files-past-chats-and-docs-beside-memory) apply the same check to the chats they show an agent. A search waits for it. Recall answers inside a prompt, so it shows only chats checked already and has the others checked for a later prompt. Where the hidden notes cannot be opened, both show no chats.
 
 ### What counts as a leak
 
@@ -292,7 +300,7 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
 - `bismuth api` allows only GET for an agent, because a path inside a JSON body has no boundary for the gate to scan.
 - HTTP-routed commands (`api`, `chat`, `gcal`, `relay`, `update`) are gated against the vault of every running core, not only the one named.
 - Spellings are normalised. `..`, doubled slashes, symlinks, percent-encoding and case differences collapse to the real folder before the check.
-- `.trash` follows the vault. When anything is restricted for a channel, everything under `.trash/` is too, because a trashed copy sits outside its original folder rule. A vault that restricts nothing keeps zero restricted entries, so a full trash never causes a refusal.
+- `.trash` follows the vault. When anything is restricted for a channel, everything under `.trash/` is too, because a trashed copy sits outside its original folder rule. A vault that restricts nothing keeps zero restricted entries, so a full trash never causes a refusal. `POST /restore` and `POST /move` on an agent channel therefore refuse to take anything out of `.trash/` while the vault hides something from it.
 - Channel precedence. With both variables set, the stricter wins: `chat` only if both say `chat`, otherwise `daemon`. A garbled value counts as `daemon`. An empty `BISMUTH_AGENT_CHANNEL` counts as unset, so a stray `export BISMUTH_AGENT_CHANNEL=` does not lock you out.
 
 ### Agents and what a daemon run changed
@@ -412,12 +420,14 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   A per-boot random owner token (`core/src/ownerToken.ts`), sent as `X-Bismuth-Token`, identifies the app and CLI, and core refuses every request that lacks it.
   A caller holding it can lower itself to a channel (`X-Bismuth-Channel: chat` or `daemon`), which gets the same per-path filter as Claude's own tools.
   Content routes drop restricted rows and nodes.
+  A route that changes a file answers 403 when a path it checks is hidden from that channel (`refuse` in `core/src/server/mutatingHandler.ts`). A folder that holds a hidden file is refused like the file, and a pass over the whole vault (`POST /tasks/archive` with no `path`, `POST /replace`) leaves the hidden notes out.
   `PUT /file` refuses to write a restricted path, or anything in `.settings`, `.daemon/` or `.mods/`, on a lowered channel.
   The server listens on `127.0.0.1` only, so its callers are processes on this machine.
   The transcript routes `GET /chat/sessions`, `GET /chat/session-messages` and `POST /chat/search` have no per-path filter and are owner-only.
 - The token files.
   `~/.bismuth/run/<vault>.json` holds the token of one running core at mode `0600`, which does not stop an agent running as the same user.
   `buildSandboxDenyPaths` adds the whole `run` folder, in both its spellings, to every channel's read-deny list, so the files of other open vaults are covered too.
+  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal` and `doctor-backups` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
   The CLI takes a folder it cannot open for an empty one: file commands work as usual, and a command that needs the app reports that it could not reach one.
 - The `bismuth` CLI as a subprocess.
   The gate in `core/src/visibilityCliGate.ts` is hooked at the CLI's single dispatch point (`cli/src/index.ts`) and at the MCP server (`mcp/src/cli.ts`).
@@ -455,7 +465,7 @@ The check runs on the symlink-resolved path as well as the requested one, so a s
 
 For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQueryOptions` in `daemon/src/daemon/session.ts` configure the session with all of these together.
 
-- `managedSettings.permissions.deny`: `Read`, `Edit`, `Write`, `NotebookEdit`, `Grep` and `Glob` rules for each restricted file in both its relative and absolute form, so the file-writing tools cannot overwrite a note the model cannot read. Claude Code's Read does not consistently match a relative path against an absolute rule, so both are emitted.
+- `managedSettings.permissions.deny`: `Read`, `Edit`, `Write`, `NotebookEdit`, `Grep` and `Glob` rules for each restricted file in both its relative and absolute form, so the file-writing tools cannot overwrite a note the model cannot read. Claude Code's Read does not consistently match a relative path against an absolute rule, so both are emitted. It reads a rule's path as a pattern, for the file tools and again for the sandbox, so a `[`, `]`, `*`, `?`, `!`, `#` or backslash in a name is written as `?`, any one character, and each path is written in both Unicode forms. A neighbour whose name differs only at such a character is denied too. Claude Code also gives the sandbox these rules, and the `Edit` ones are what stop a script writing to a hidden file. A path that only `sandbox.filesystem.denyRead` names, `.git` among them, is closed to a script's reads and not to its writes. It also gets rules written `//path`, a path from the root of the disk, for the session files of hidden chats, the `run` folder and the stores `machineDenyPaths` lists, because the Read and Grep tools are not sandboxed (`buildAgentDeny`).
 - `sandbox.filesystem.denyRead`: the OS-level deny for the same files, `.git` and the token files. This is what stops a Bash `cat`, `python3 -c` or `bismuth read`; `managedSettings` only covers the tool-call convention.
 - `sandbox.filesystem.allowWrite` (chat): `~/Downloads`, where an export lands by default. Files already there can be changed or deleted too. A restricted chat's shell can write to the vault, temp folders and `~/Downloads`, and nowhere else. The list never holds the home folder or `~/Library`: a file written to `~/Library/LaunchAgents` or a shell rc file runs outside the sandbox, where it could read the hidden notes.
 - `sandbox.failIfUnavailable`: `true` whenever anything is restricted, so a sandbox that cannot start refuses the session instead of running it unprotected. An unrestricted vault omits the whole sandbox block.
@@ -464,7 +474,7 @@ For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQ
 - `canUseTool` (chat): an in-process check that denies, with no prompt and no "always allow", any tool whose `file_path`, `notebook_path` or `path` is restricted.
 - Environment: `BISMUTH_AGENT_CHANNEL` and `BISMUTH_MCP_CHANNEL` set to `chat` or `daemon`.
 
-The sandbox and `managedSettings` are fixed when the session starts, so a visibility change respawns the chat's `query()` with fresh rules and resumes the same conversation (`respawnSession`).
+The sandbox and `managedSettings` are fixed when the session starts, so a visibility change respawns the chat's `query()` with fresh rules and resumes the same conversation (`respawnSession`). A change that lands while a session is being created respawns it before its first message.
 If the new rules cannot be determined, the session ends with a `visibility-refused` error rather than continuing on the old list.
 The daemon builds its deny list again for every message.
 The daemon's persona also gets an advisory note naming off-limits notes; that is never counted as enforcement.
@@ -522,14 +532,14 @@ When the backend's catalog value is `native` but the platform has no OS sandbox 
 `core/test/agentBackends/visibilityGate.test.ts` pins this.
 The refusal reaches the app as a `visibility-refused` `ChatFrame` error carrying the backend id and a count built by `visibilityRefusalMessage`; `app/src/chat/ChatSetupGate.tsx` renders it.
 
-For the daemon, `resolveDaemonBackend` in `daemon/src/daemon/session.ts` holds the matching rule: only backends in `DAEMON_BACKENDS_WITH_VISIBILITY_GATE` (a hand-kept copy of the catalog's `native` daemon column) keep their place; any other backend with a restricted vault degrades to Claude Code.
+For the daemon, `resolveDaemonBackend` in `daemon/src/daemon/session.ts` holds the matching rule: only backends in `DAEMON_BACKENDS_WITH_VISIBILITY_GATE` (derived from the catalog's `visibilityGate.daemon` column: those marked `native`) keep their place; any other backend with a restricted vault degrades to Claude Code.
 
 ### Memory recall
 
 `searchMemory` (`memory/src/search.ts`) and the structured `query` (`memory/src/query.ts`) drop any memory note whose own `visibility` is `chat-only` or `hidden`, using `isMemoryNoteVisibleToDaemon` in `memory/src/graph.ts`.
 Recall is a daemon-facing operation, so the stricter rule applies on every channel.
 Memory frontmatter is parsed by hand; a duplicate `visibility` key resolves to the strictest value, and a malformed head counts as `hidden`.
-Recall injects no past chats in a vault that restricts any note or folder, because a transcript may quote a restricted note; per-chat levels alone do not stop it.
+`clearedChats` (`core/src/clearedChats.ts`) keeps the check's verdicts for recall and meaning search. A verdict holds until the chat's log changes or anything hidden does, and counts only while both match; the pass that makes verdicts yields to the server's other work.
 Recall drops a note hidden a moment ago at once: the server clears its cached deny plans whenever the file watcher reports a change.
 
-Source: `core/src/visibility.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/hiddenInChats.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/hiddenInChats.ts`, `core/src/clearedChats.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

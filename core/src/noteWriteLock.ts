@@ -14,7 +14,7 @@
 import { getFileAccess } from './fileAccess'
 
 /** Where the lock files live, vault-relative. `.daemon/*` is outside the backup and the watcher. */
-export const NOTE_LOCK_DIR = '.daemon/locks'
+const NOTE_LOCK_DIR = '.daemon/locks'
 
 /** How often a running holder renews its lock file, well inside the 10 s after which another
  *  process takes a lock over as its holder's. A machine asleep renews nothing, which is the case

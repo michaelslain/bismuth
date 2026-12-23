@@ -6,9 +6,9 @@
 // DaemonProcesses.module.css's `.list` for the narrower 4-column grid. `running` on DaemonProcess is always false (core exposes no per-process
 // liveness file it can trust), so "live" here means enabled AND the daemon process itself is up
 // (`daemonRunning`) — the same rule this file's own `toneFor` has always applied.
-import { createMemo, createSignal, For, Show } from 'solid-js'
+import { createMemo, For, Show } from 'solid-js'
 import type { DaemonProcess } from '../../../core/src/daemonGraph'
-import { ContextMenu, type MenuItem } from '../ui/ContextMenu'
+import type { MenuItem } from '../ui/ContextMenu'
 import TextButton from '../ui/TextButton'
 import Text from '../ui/Text'
 import DaemonSection from './DaemonSection'
@@ -16,6 +16,7 @@ import DaemonRow, { type DaemonRowTone } from './DaemonRow'
 import DaemonMoreLine from './DaemonMoreLine'
 import { processNeedsAttention, attentionFirst } from './daemonAttention'
 import type { RowLimit } from './daemonRowBudget'
+import { createRowDelete } from './createRowDelete'
 import styles from './DaemonProcesses.module.css'
 
 export type DaemonProcessesProps = {
@@ -43,13 +44,7 @@ function statusFor(process: DaemonProcess): string {
 }
 
 function DaemonProcesses(props: DaemonProcessesProps) {
-    const [menu, setMenu] = createSignal<{
-        x: number
-        y: number
-        items: MenuItem[]
-    } | null>(null)
-    const [deletingName, setDeletingName] = createSignal<string | null>(null)
-    const [busyName, setBusyName] = createSignal<string | null>(null)
+    const row = createRowDelete(name => props.onDelete(name))
     const full = () => props.variant === 'full'
     const sorted = createMemo(() =>
         attentionFirst(props.processes, p => processNeedsAttention(p, props.daemonRunning)),
@@ -63,16 +58,6 @@ function DaemonProcesses(props: DaemonProcessesProps) {
             : sorted().slice(0, props.limit),
     )
 
-    async function commitDelete(name: string): Promise<void> {
-        setBusyName(name)
-        try {
-            await props.onDelete(name)
-        } finally {
-            setBusyName(null)
-            setDeletingName(null)
-        }
-    }
-
     function menuItems(process: DaemonProcess): MenuItem[] {
         const toggle: MenuItem = process.enabled
             ? {
@@ -85,60 +70,20 @@ function DaemonProcesses(props: DaemonProcessesProps) {
                   icon: 'Power',
                   onSelect: () => props.onToggle(process.name, true),
               }
-        return [
-            toggle,
-            {
-                label: 'Delete',
-                icon: 'Trash2',
-                danger: true,
-                separatorBefore: true,
-                onSelect: () => setDeletingName(process.name),
-            },
-        ]
-    }
-
-    const openMenu = (process: DaemonProcess, e: MouseEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        setMenu({ x: e.clientX, y: e.clientY, items: menuItems(process) })
+        return [toggle, row.deleteItem(process.name)]
     }
 
     const rowActions = (process: DaemonProcess) => {
-        if (deletingName() !== process.name)
-            return (
-                <TextButton
-                    onClick={e => {
-                        e.stopPropagation()
-                        props.onToggle(process.name, !process.enabled)
-                    }}
-                >
-                    {process.enabled ? 'off' : 'on'}
-                </TextButton>
-            )
-        const busy = busyName() === process.name
+        if (row.confirming(process.name)) return row.confirmEl(process.name)
         return (
-            <>
-                <TextButton
-                    danger
-                    disabled={busy}
-                    aria-busy={busy}
-                    onClick={e => {
-                        e.stopPropagation()
-                        void commitDelete(process.name)
-                    }}
-                >
-                    {busy ? '…' : 'delete'}
-                </TextButton>
-                <TextButton
-                    disabled={busy}
-                    onClick={e => {
-                        e.stopPropagation()
-                        setDeletingName(null)
-                    }}
-                >
-                    cancel
-                </TextButton>
-            </>
+            <TextButton
+                onClick={e => {
+                    e.stopPropagation()
+                    props.onToggle(process.name, !process.enabled)
+                }}
+            >
+                {process.enabled ? 'off' : 'on'}
+            </TextButton>
         )
     }
 
@@ -160,27 +105,16 @@ function DaemonProcesses(props: DaemonProcessesProps) {
                                 `.daemon/processes/${process.file}.md`,
                             )
                         }
-                        onContextMenu={e => openMenu(process, e)}
+                        onContextMenu={e =>
+                            row.openMenu(menuItems(process), e)
+                        }
                         actions={rowActions(process)}
-                        confirming={deletingName() === process.name}
+                        confirming={row.confirming(process.name)}
                     />
                 )}
             </For>
         </div>
     )
-    const menuEl = () => (
-        <Show when={menu()}>
-            {m => (
-                <ContextMenu
-                    x={m().x}
-                    y={m().y}
-                    items={m().items}
-                    onClose={() => setMenu(null)}
-                />
-            )}
-        </Show>
-    )
-
     return (
         <Show
             when={!full()}
@@ -199,7 +133,7 @@ function DaemonProcesses(props: DaemonProcessesProps) {
                     >
                         {listEl()}
                     </Show>
-                    {menuEl()}
+                    {row.menuEl()}
                 </>
             }
         >
@@ -220,7 +154,7 @@ function DaemonProcesses(props: DaemonProcessesProps) {
                         />
                     </Show>
                 </Show>
-                {menuEl()}
+                {row.menuEl()}
             </DaemonSection>
         </Show>
     )

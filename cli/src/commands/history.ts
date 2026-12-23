@@ -12,10 +12,10 @@ import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { CommandMap } from '../types'
-import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals } from '../args'
+import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive } from '../args'
 import { realpathLoose } from '../../../core/src/realPath'
 import { agentVaults, cliGateChannel } from '../../../core/src/visibilityCliGate'
-import { chatsHoldingHidden, hiddenSet, HiddenUnreadableError, type ChatLog } from '../../../core/src/hiddenInChats'
+import { chatLogs, chatsHoldingHidden, hiddenSet, HiddenUnreadableError, type ChatLog } from '../../../core/src/hiddenInChats'
 import { resolveVaultRoot } from '../../../mcp/src/memory'
 import {
     isChatVisibleTo,
@@ -87,41 +87,6 @@ async function withheldChats(vault: string, args: string[], logsOf: () => ChatLo
     }
 }
 
-/** Subagent logs that lie beside the chats instead of in a chat's own folder, by the chat they belong to;
- *  under `''` the ones that do not say, which count against every chat. */
-function strayAgentLogs(dir: string): Map<string, string[]> {
-    const by = new Map<string, string[]>()
-    for (const f of readdirSync(dir)) {
-        if (!/^agent-.*\.jsonl$/.test(f)) continue
-        const file = join(dir, f)
-        const id = sessionOf(file)
-        by.set(id, [...(by.get(id) ?? []), file])
-    }
-    return by
-}
-
-function sessionOf(file: string): string {
-    try {
-        for (const line of linesOf(file)) {
-            try {
-                const id = JSON.parse(line).sessionId
-                if (typeof id === 'string') return id
-            } catch {}
-        }
-    } catch {}
-    return ''
-}
-
-function chatLogs(dir: string, ids: string[]): ChatLog[] {
-    const stray = strayAgentLogs(dir)
-    return ids.map(id => ({
-        id,
-        file: join(dir, `${id}.jsonl`),
-        sideDir: join(dir, id),
-        agentFiles: [...(stray.get(id) ?? []), ...(stray.get('') ?? [])],
-    }))
-}
-
 function sessionsDir(vault: string): string {
     const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
     return join(config, 'projects', encodeProjectDir(vault))
@@ -180,7 +145,7 @@ export const commands: CommandMap = {
         run: async args => {
             const words = queryWords(positionals(args, BOOLEANS).join(' '))
             const { since, until } = dateRange(args)
-            const limit = Number(flag(args, 'limit') ?? 10)
+            const limit = positive(args, 'limit') ?? 10
             const vault = vaultDir(args)
             const dir = sessionsDir(vault)
             const visible = await chatFilter(vault, args)

@@ -152,7 +152,7 @@ Accepted types are the image extensions the app recognises (`png`, `jpg`, `jpeg`
 
 ## Show a board as tasks
 
-`mode: tasks` declares that every row is a task. Each card becomes the shared task line: a checkbox, the description as inline markdown, and the priority, date and recurrence chips, exactly as in the [list and bullets layouts](list-bullets.md).
+`mode: tasks` declares that every row is a task. Each card becomes the shared task line without its checkbox: the description as inline markdown, and the priority, date and recurrence chips of the [list and bullets layouts](list-bullets.md).
 
 ```yaml
 ---
@@ -165,8 +165,8 @@ groupBy:
 ---
 ```
 
-- Cards show no checkbox. A task's status changes by dragging its card to another column (with `groupBy: status`, as above) or in its edit window; the write goes to the task's source line or stored row.
-- A task card has no edit modal, so no rename, property editing or delete.
+- A task card has no checkbox and no card modal. Its pencil button opens the task editor (description, status, priority, dates, the note or category, and delete).
+- With `groupBy: status`, as above, dragging a card to another column also changes its status. Both edits write to the task's source line or stored row.
 - Columns, dragging, colours and the composers work as on any board. **Add a card** adds a note or a stored row, as on a normal board, not a task line inside a note.
 - The mode is a declaration. A `source: tasks` board without `mode: tasks` keeps ordinary note cards.
 

@@ -1,9 +1,0 @@
-{
-  "extends": "../tsconfig.base.json",
-  "compilerOptions": {
-    "composite": true,
-    "noEmit": false,
-    "module": "ESNext"
-  },
-  "include": ["vite.config.ts"]
-}

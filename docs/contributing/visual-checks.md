@@ -8,6 +8,7 @@ For unit and integration tests, see [Testing](testing.md).
 ```bash
 cd app && bun run storybook -- -p 6312 --no-open   # start Storybook on a port of your choice
 bun run visual                                      # invariants over the stories your diff can affect
+bun run visual --port 6241                          # a Storybook on another port, such as a worktree's
 bun run verify --port 6312 --prefix ui-modal        # the one-shot proof for a task
 ```
 

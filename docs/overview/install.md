@@ -220,7 +220,7 @@ The sidecar signs with `app/src-tauri/Entitlements.plist`, which grants `allow-j
 
 A Finder-launched app has no shell environment, so `lib.rs` reads the saved vault from `config.json` in the app config directory (on macOS, `~/Library/Application Support/com.bismuth.app/`). A saved vault must exist as a directory; memory is always `<vault>/.daemon/memory`. `set_last_vault` rewrites `config.json` when you open another folder as a new brain.
 
-The `beforeBuildCommand` runs `predmg:clean`, `prebundle:relay`, `build:bismuth-tools`, `build`, `build:core-sidecar`, `build:daemon-sidecar`, `build:notifier`, `build:service` and `build:vision` in order. `predmg:clean` detaches leftover `dmg.*` scratch volumes and mounted Bismuth installer volumes under `/Volumes`, and deletes `rw.*.dmg` files that a failed earlier build can leave behind, so a rebuild repairs itself.
+The `beforeBuildCommand` runs `predmg:clean`, `prebundle:relay`, `build:bismuth-tools`, `build`, `build:core-sidecar`, `build:daemon-sidecar`, `build:notifier`, `build:service` and `build:vision` in order. `predmg:clean` detaches disk images that the bundler or a Bismuth installer left mounted (an image under `app/src-tauri/target`, or a `Bismuth_*.dmg`), never another volume, and deletes leftover `rw.*.dmg` files, so a rebuild repairs itself.
 
 Three resources are staged next to the sidecar, and `lib.rs` passes their paths to it:
 
@@ -230,7 +230,7 @@ Three resources are staged next to the sidecar, and `lib.rs` passes their paths 
 | `resources/bismuth-tools` | `BISMUTH_INSTALL_SRC` | `ensureBismuthInstalled` copies the CLI, MCP and `docs/` to `~/.bismuth`, links `bismuth` onto `PATH` and registers the MCP; skipped when the bundled hash in `~/.bismuth/.version` is unchanged |
 | `resources/daemon` | `BISMUTH_DAEMON_BUNDLE` | `installDaemonFromBundle` places the daemon at `~/.bismuth/bin` (a link into the app, or a copy) and registers the launchd or systemd service |
 
-A second `externalBin`, `bismuth-notify`, is the daemon's desktop-notification helper. `app/scripts/build-notifier.ts` compiles `app/src-tauri/notifier/main.swift` with `swiftc` into `binaries/bismuth-notify-<target-triple>`; off macOS it writes a stub that exits 1 (`app/scripts/stubHelper.ts`), because Tauri refuses to build while any `externalBin` is missing. `dev:app` builds the notifier on the spot when it is absent. [Pages](../daemon/pages.md#desktop-notifications) covers how the daemon uses it.
+A second `externalBin`, `bismuth-notify`, is the daemon's desktop-notification helper. `app/scripts/build-notifier.ts` compiles `app/src-tauri/notifier/main.swift` with `swiftc` into `binaries/bismuth-notify-<target-triple>`; off macOS it writes a stub that exits 1 (`app/scripts/stubHelper.ts`), because Tauri refuses to build while any `externalBin` is missing. `dev:app` builds each Swift helper when it is absent or its `main.swift` is newer than the binary. [Pages](../daemon/pages.md#desktop-notifications) covers how the daemon uses it.
 
 `bismuth-service` registers the daemon's launchd agent as Bismuth's own background item. `app/scripts/build-service.ts` compiles `app/src-tauri/service/main.swift` the same way, and `bundle.macOS.files` places the agent's plist at `Contents/Library/LaunchAgents/com.bismuth.daemon.plist`. [Lifecycle](../daemon/lifecycle.md#app-agent) covers how the daemon registers it. A fourth, `bismuth-vision`, is the helper core runs to read handwriting and scans with Apple's Vision framework; `app/scripts/build-vision.ts` builds it, and off macOS it is a stub too.
 

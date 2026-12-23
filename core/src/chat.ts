@@ -12,7 +12,10 @@ import {
     loadSessionModel,
     saveSessionModel,
 } from './chatModelStore'
-import { eraseClaudeSession } from './chatProviders/privateErase'
+import {
+    eraseClaudeSession,
+    privateChats,
+} from './chatProviders/privateErase'
 import {
     buildDenyPaths,
     noSandboxRefusal,
@@ -143,24 +146,6 @@ export {
  * a backend restart.
  */
 
-/**
- * Visual Claude Code driver for the in-app chat surface. Each chat is ONE long-lived Agent-SDK
- * query() session that drives the USER'S OWN `claude` binary (whichClaude()) with their
- * machine-login auth — never an API call, because this app has no API key by design.
- *
- * The whole UI is fed by the SDK + each turn's `init` manifest: commands, tools, model, mcp
- * servers, and permission mode all come off the wire, so new Claude Code features show up with
- * zero code changes here — nothing is hardcoded. SDK messages are translated into the ChatFrame
- * union below and pushed to a sink (the chat WebSocket); the client renders them in order and
- * answers permission prompts inline (just like the Claude Code TUI).
- *
- * Lifecycle mirrors core/src/terminal.ts: a registry of sessions keyed by a client chat id, each
- * spawning the user's CLI, all torn down on process exit so headless `claude` runs don't outlive
- * a backend restart.
- */
-
-
-
 /** Generate a fresh chat id (used by the server on upgrade). */
 export function newChatId(): string {
     return randomUUID()
@@ -170,9 +155,10 @@ export function newChatId(): string {
 /**
  * Answer "/mcp" LOCALLY from the SDK's own control-plane (Query.mcpServerStatus(), the same call
  * emitInitManifest already makes for the header's connected/total count) instead of forwarding the
- * text into the input queue — see isMcpCommand for why. Emits the SAME frame shape a normal turn
- * produces (assistant-text, then result, then done) so the client's streaming/turn-end handling
- * (including the mid-turn queued-message dispatch, which fires on `done`) needs no special case.
+ * text into the input queue — see isMcpCommand for why. Between turns it emits the SAME frame shape a
+ * normal turn produces (assistant-text, then result, then done) so the client's streaming/turn-end
+ * handling (including the mid-turn queued-message dispatch, which fires on `done`) needs no special
+ * case. While a turn runs it prints the status only: that turn's own result ends it.
  * Deliberately bypasses the real input queue/session transcript: this is introspection of already-
  * live session state, not a conversational turn, so turnCount/context-usage/title are left untouched
  * and a replay from the CLI's own store won't show it; the live transcript log does, for a reload.
@@ -184,8 +170,6 @@ async function answerMcpCommand(
 ): Promise<void> {
     // Its reply is logged like any turn's, so a reload shows the question above it.
     recordUserMessage(session, command)
-    session.turnActive = true
-    if (messageId) emit(session, { type: 'delivered', ids: [messageId] })
     let text: string
     try {
         const servers = await session.q.mcpServerStatus()
@@ -199,7 +183,15 @@ async function answerMcpCommand(
     } catch (e) {
         text = `Couldn't read MCP server status: ${(e as Error).message}`
     }
-    emit(session, { type: 'assistant-text', text })
+    // Read after the wait: a turn may have started or ended during it.
+    const midTurn = session.turnActive
+    if (messageId) emit(session, { type: 'delivered', ids: [messageId] })
+    // Blank lines keep the status apart from the running reply's text.
+    emit(session, {
+        type: 'assistant-text',
+        text: midTurn ? `\n\n${text}\n\n` : text,
+    })
+    if (midTurn) return
     emit(session, {
         type: 'result',
         isError: false,
@@ -207,7 +199,6 @@ async function answerMcpCommand(
         costUsd: null,
     })
     emit(session, { type: 'done' })
-    session.turnActive = false
 }
 
 /**
@@ -225,6 +216,7 @@ export async function sendMessage(
     images?: ChatImage[],
     memoryDir?: string,
     messageId?: string,
+    permissionMode?: string,
 ): Promise<void> {
     const existing = sessions.get(chatId)
     if (existing) {
@@ -234,37 +226,37 @@ export async function sendMessage(
         reattachSessionSink(existing, sink)
         existing.cwd = cwd
         existing.lastActivityAt = Date.now()
-        // Visibility settings changed since this session spawned → respawn query() BEFORE running the
-        // turn: managedSettings/sandbox are spawn-fixed, so a stale session would keep reading a
-        // since-hidden file. Resumes the same conversation, so history survives.
-        if (existing.visibilityDirty) await respawnSession(existing)
-        // BUG #39: "/mcp" is answered locally instead of forwarded — see isMcpCommand/answerMcpCommand.
-        // (images.length guard mirrors ChatView's own "slash commands can't carry images" send-time rule.)
-        if (isMcpCommand(text) && !images?.length) {
-            await answerMcpCommand(existing, text, messageId)
-            return
-        }
-        pushTurn(existing, text, images, messageId)
-        return
     }
+    const session =
+        existing ??
+        (await getOrCreateSession(
+            chatId,
+            cwd,
+            sink,
+            undefined,
+            memoryDir,
+            permissionMode,
+        ))
+    if (!session) return // no-claude / spawn error already pushed, or the chat closed meanwhile
 
-    const session = await getOrCreateSession(
-        chatId,
-        cwd,
-        sink,
-        undefined,
-        memoryDir,
-    )
-    if (!session) return // no-claude / spawn error already pushed to the sink
+    // Visibility settings changed since this session spawned, or while it was being created →
+    // respawn query() BEFORE running the turn: managedSettings/sandbox are spawn-fixed, so a stale
+    // session would keep reading a since-hidden file. Resumes the same conversation, so history
+    // survives. Messages sent while it respawns wait for the new query, in order.
+    while (session.visibilityDirty || session.respawning)
+        await respawnSession(session)
+    // Closed or ended while it waited: the frame that said so has gone out.
+    if (sessions.get(chatId) !== session) return
 
-    // BUG #39: same local "/mcp" interception for a chat's very FIRST turn.
+    // BUG #39: "/mcp" is answered locally instead of forwarded — see isMcpCommand/answerMcpCommand.
+    // (images.length guard mirrors ChatView's own "slash commands can't carry images" send-time rule.)
     if (isMcpCommand(text) && !images?.length) {
         await answerMcpCommand(session, text, messageId)
         return
     }
 
-    // The session's drain loop is already running (createSession starts it on spawn), so this just
-    // pushes the first turn into the generator, which was parked on the empty input queue for it.
+    // The session's drain loop is already running (createSession starts it on spawn), so a first
+    // turn goes to the generator parked on the empty input queue.
     pushTurn(session, text, images, messageId)
 }
 
@@ -307,10 +299,23 @@ async function getOrCreateSession(
     sink: ChatSink,
     resume: string | undefined,
     memoryDir: string | undefined,
+    permissionMode: string | undefined,
 ): Promise<ChatSession | null> {
     let creating = inFlightCreates.get(chatId)
+    // A later frame's pick replaces the one the creation under way was asked for.
+    if (creating && permissionMode) earlyModes.set(chatId, permissionMode)
     if (!creating) {
-        creating = createSession(chatId, cwd, sink, resume, memoryDir)
+        // closeChat drops the entry, which cancels the creation.
+        const wanted = (): boolean => inFlightCreates.get(chatId) === creating
+        creating = createSession(
+            chatId,
+            cwd,
+            sink,
+            wanted,
+            resume,
+            memoryDir,
+            permissionMode,
+        )
         inFlightCreates.set(chatId, creating)
     }
     try {
@@ -318,8 +323,11 @@ async function getOrCreateSession(
     } finally {
         // Only the owner clears its own entry — a stale delete could drop a NEWER in-flight
         // create for the same chatId started after this one finished (unlikely, but cheap to guard).
-        if (inFlightCreates.get(chatId) === creating)
+        if (inFlightCreates.get(chatId) === creating) {
             inFlightCreates.delete(chatId)
+            earlyModels.delete(chatId)
+            earlyModes.delete(chatId)
+        }
     }
 }
 
@@ -339,11 +347,20 @@ export async function resumeSession(
     cwd: string,
     sink: ChatSink,
     memoryDir?: string,
+    permissionMode?: string,
 ): Promise<void> {
-    if (sessions.has(chatId)) closeChat(chatId)
+    // Also cancels a session still being created, which this resume would otherwise join.
+    closeChat(chatId)
     // No initial turn — query() resumes the existing session; createSession starts the drain loop on
     // spawn, which streams its init manifest + models frame straight to the header.
-    await getOrCreateSession(chatId, cwd, sink, sessionId, memoryDir)
+    await getOrCreateSession(
+        chatId,
+        cwd,
+        sink,
+        sessionId,
+        memoryDir,
+        permissionMode,
+    )
 }
 
 /**
@@ -363,9 +380,17 @@ export async function openSession(
     cwd: string,
     sink: ChatSink,
     memoryDir?: string,
+    permissionMode?: string,
 ): Promise<void> {
     if (sessions.has(chatId)) return
-    await getOrCreateSession(chatId, cwd, sink, undefined, memoryDir)
+    await getOrCreateSession(
+        chatId,
+        cwd,
+        sink,
+        undefined,
+        memoryDir,
+        permissionMode,
+    )
 }
 
 /**
@@ -376,6 +401,8 @@ export async function openSession(
  * When `resume` is given, query() resumes that existing Claude Code session (keeps its history +
  * session_id) instead of starting fresh — the ONLY difference from a brand-new session.
  *
+ * `wanted` turns false when the chat is closed while this runs: nothing is spawned then.
+ *
  * Async: it awaits buildDenyPaths(cwd, "chat") (core/src/visibility.ts) to gate every tool call
  * against the vault's visibility settings, RECOMPUTED fresh on every new session (never cached) so
  * a visibility edit takes effect on the very next chat message — see docs/vault/visibility.md.
@@ -384,8 +411,10 @@ async function createSession(
     chatId: string,
     cwd: string,
     sink: ChatSink,
+    wanted: () => boolean,
     resume?: string,
     memoryDir?: string,
+    permissionMode?: string,
 ): Promise<ChatSession | null> {
     const bin = whichClaude()
     if (!bin) {
@@ -403,6 +432,8 @@ async function createSession(
     // file-level override inside a restricted folder is honored automatically (buildDenyPaths never
     // emits a deny for it). A walk that cannot enumerate the vault throws rather than reporting an
     // empty restricted set, so the session is refused instead of spawning with no deny list.
+    // A change from here on is not in this walk: the session starts marked for a respawn.
+    const generation = visibilityGeneration
     let denyEntries: DenyEntry[]
     try {
         denyEntries = await buildDenyPaths(cwd, 'chat')
@@ -497,10 +528,18 @@ async function createSession(
         turnCount: 0,
         lastActivityAt: Date.now(),
         subagents: newSubagentRoster(),
+        private: privateChats.has(chatId),
+        resumeId: resume,
+        visibilityDirty: generation !== visibilityGeneration,
     }
 
+    if (!wanted()) return null
+    // Spawned in the chat's mode: a later set_permission_mode would leave the first calls outside it.
+    session.permissionMode = earlyModes.get(chatId) ?? permissionMode
     if (!spawnChatQuery(session, denyEntries, resume)) return null // spawn error already pushed
     sessions.set(chatId, session)
+    const picked = earlyModels.get(chatId)
+    if (picked) setModel(chatId, picked)
     // Populate the header model picker EAGERLY — Query.supportedModels() resolves off the SDK's
     // `initialize` control request, which the SDK fires the instant the `claude` subprocess spawns
     // (NOT gated on the first user turn), so the picker is usable + switchable the moment the chat
@@ -526,24 +565,19 @@ async function createSession(
     return session
 }
 
+/** Counts visibility changes, so a session still being created sees one that landed meanwhile. */
+let visibilityGeneration = 0
+
 /**
  * Flag every live chat session so its next turn respawns query() with a freshly-built deny list.
  * Called by the server when this vault's visibility settings change (folder-visibility route, or a
  * `visibility:` frontmatter edit). One core server serves one vault, so all sessions share it.
  */
 export function invalidateChatVisibility(): void {
+    visibilityGeneration++
     for (const s of sessions.values()) s.visibilityDirty = true
 }
 
-/**
- * Rebuild a session's deny list and respawn query() with fresh managedSettings/sandbox AND the
- * session's current spawn options (effort), resuming the SAME Claude Code session so the
- * conversation history survives. Serves the pre-turn visibilityDirty flag (a visibility settings
- * change). Tears the old query() down WITHOUT firing captureToMemory (the conversation continues —
- * capture happens only on a real close). Best-effort: on a spawn failure the old (now-closed) query
- * is gone, so the next turn will surface the error; we clear the dirty flag regardless to avoid a
- * respawn loop.
- */
 /** The `claude` child that ran this session's subagents is gone, and its subagents with it: end
  *  every row still running as `failed`, so the faces leave and a later Stop takes the plain
  *  interrupt path instead of telling the model dead subagents keep running. */
@@ -553,7 +587,22 @@ function endRunningSubagents(session: ChatSession): void {
     session.subagents = newSubagentRoster()
 }
 
-async function respawnSession(session: ChatSession): Promise<void> {
+/**
+ * Rebuild a session's deny list and respawn query() with fresh managedSettings/sandbox AND the
+ * session's current spawn options (model, effort, permission mode), resuming the SAME Claude Code
+ * session so the conversation history survives. Serves the pre-turn visibilityDirty flag (a
+ * visibility settings change). Tears the old query() down WITHOUT firing captureToMemory (the
+ * conversation continues: capture happens only on a real close). One respawn runs at a time: a call
+ * while it runs joins it. A spawn failure closes the chat, after the spawn error.
+ */
+function respawnSession(session: ChatSession): Promise<void> {
+    session.respawning ??= replaceQuery(session).finally(() => {
+        session.respawning = undefined
+    })
+    return session.respawning
+}
+
+async function replaceQuery(session: ChatSession): Promise<void> {
     session.visibilityDirty = false
     // The respawn exists because the vault's visibility changed; if the new state cannot be
     // enumerated, continuing on the session's PREVIOUS deny list would run the next turn against a
@@ -562,6 +611,7 @@ async function respawnSession(session: ChatSession): Promise<void> {
     try {
         denyEntries = await buildDenyPaths(session.cwd, 'chat')
     } catch (e) {
+        if (sessions.get(session.id) !== session) return
         session.sink({
             type: 'error',
             code: 'visibility-refused',
@@ -574,7 +624,11 @@ async function respawnSession(session: ChatSession): Promise<void> {
         closeChat(session.id)
         return
     }
+    // Closed or ended while the list was built: nothing to respawn.
+    if (sessions.get(session.id) !== session) return
     session.deniedEntries = denyEntries
+    // The old query's cards go with it, so none is answered late or replayed on a reload.
+    denyAllPending(session)
     // Tear down the old query() (interrupt any in-flight, then close) — NOT closeChat, which would
     // capture-to-memory and drop the session from the registry. NOTE: no await between the close and
     // spawnChatQuery below — session.q must already point at the NEW query when the old drain loop's
@@ -590,12 +644,27 @@ async function respawnSession(session: ChatSession): Promise<void> {
     } catch {
         /* */
     }
+    // A queue of its own for the new query: the old one may still be waiting on the old queue.
+    session.input.close()
+    session.input = makeInputQueue()
     endRunningSubagents(session)
+    // A turn the old query was running ends with it.
+    if (session.turnActive) {
+        emit(session, {
+            type: 'result',
+            isError: false,
+            numTurns: 0,
+            costUsd: null,
+        })
+        emit(session, { type: 'done' })
+        session.turnActive = false
+    }
     // Respawn against the same conversation (resume) with the fresh gate, then re-drain.
-    if (spawnChatQuery(session, denyEntries, session.sessionId ?? undefined))
+    const resume = session.sessionId ?? session.resumeId
+    if (spawnChatQuery(session, denyEntries, resume))
         void drain(session)
+    else closeChat(session.id)
 }
-
 
 /**
  * Fetch this login's supported models (Query.supportedModels) and emit them as a `models` frame for
@@ -966,6 +1035,15 @@ async function drain(session: ChatSession): Promise<void> {
                     .catch(() => {})
                 continue
             }
+            // The CLI leaves Plan itself when a plan is approved: keep that, so a respawn does not put
+            // the chat back in Plan.
+            if (
+                msg.type === 'system' &&
+                msg.subtype === 'status' &&
+                msg.permissionMode &&
+                session.permissionMode === 'plan'
+            )
+                session.permissionMode = msg.permissionMode
             // The CLI retrying a failed model call: one muted status line until the next output.
             if (msg.type === 'system') {
                 const retry = retryFrameOf(
@@ -996,17 +1074,8 @@ async function drain(session: ChatSession): Promise<void> {
             captureToMemory(session) // the conversation ended (child exit/throw) — same capture as closeChat
             sessions.delete(session.id)
             if (session.closeTimer) clearTimeout(session.closeTimer)
-            for (const resolve of session.pending.values()) {
-                try {
-                    resolve({ behavior: 'deny' })
-                } catch {
-                    /* */
-                }
-            }
-            session.pending.clear()
-            session.prompts?.clear()
+            denyAllPending(session)
             endRunningSubagents(session)
-            cancelPendingDialogs(session) // settle any parked AskUserQuestion dialog so it can't dangle
             try {
                 session.input.close()
             } catch {
@@ -1117,7 +1186,10 @@ export function respondPermission(
 /** Switch the permission mode live (default | plan | acceptEdits | bypassPermissions). */
 export function setPermissionMode(chatId: string, mode: string): void {
     const s = sessions.get(chatId)
-    if (!s) return
+    if (!s) {
+        if (inFlightCreates.has(chatId)) earlyModes.set(chatId, mode)
+        return
+    }
     s.permissionMode = mode
     try {
         s.q
@@ -1130,11 +1202,20 @@ export function setPermissionMode(chatId: string, mode: string): void {
     }
 }
 
+/** Models picked while the chat's session was still being created (a headless turn picks right
+ *  after openSession), put on it once it exists. */
+const earlyModels = new Map<string, string>()
+/** The same for the permission mode. */
+const earlyModes = new Map<string, string>()
+
 /** Switch the model live. Wired end-to-end: the header's model picker (populated by the `models`
  *  frame from Query.supportedModels) sends `set_model` → this. */
 export function setModel(chatId: string, model: string): void {
     const s = sessions.get(chatId)
-    if (!s) return
+    if (!s) {
+        if (inFlightCreates.has(chatId)) earlyModels.set(chatId, model)
+        return
+    }
     if (s.local && !s.local.models.includes(model)) {
         // A cloud id the app re-applied from the last pick for this provider — the local server has
         // never heard of it. Keep the session's local model and re-emit the manifest so the client
@@ -1247,8 +1328,16 @@ function erasePrivateTranscript(s: ChatSession): void {
     }).catch(() => {})
 }
 
+/** Drop a session still being created: it is never spawned (see getOrCreateSession's `wanted`). */
+export function cancelOpening(chatId: string): void {
+    inFlightCreates.delete(chatId)
+    earlyModels.delete(chatId)
+    earlyModes.delete(chatId)
+}
+
 /** Tear a session down entirely: interrupt + close the generator, reject pending prompts, drop it. */
 export function closeChat(chatId: string): void {
+    cancelOpening(chatId)
     const s = sessions.get(chatId)
     if (!s) return
     captureToMemory(s)
@@ -1363,6 +1452,7 @@ let chatShuttingDown = false
 function shutdownAllChats(): void {
     if (chatShuttingDown) return
     chatShuttingDown = true
+    inFlightCreates.clear()
     for (const id of Array.from(sessions.keys())) closeChat(id)
 }
 process.on('exit', shutdownAllChats)

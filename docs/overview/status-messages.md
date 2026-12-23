@@ -20,11 +20,11 @@ Bismuth found leftovers from an older build that it will not delete without aski
 
 What to do: click **fix** to apply exactly the listed repairs; the toast becomes `doctor // fixed <k> of <n>`. To look first, run `bismuth doctor` in a terminal, where each line says what the repair removes. Ignoring the toast leaves things as they are, and the same findings appear at the next launch. The full list of findings is in [doctor](doctor.md).
 
-No toast appears when nothing is pending or when the backend has no doctor (the iPad and iOS in-process backend).
+No toast appears when nothing is pending or when the backend has no doctor (the in-process backend for mobile).
 
 ## `error // <message> // recorded, see bismuth errors`
 
-The app window threw an error that nothing handled, or a promise rejected with no handler. The toast shows once per distinct error per launch, in the danger colour, for ten seconds. When the error could not reach the log (the iPad and iOS in-process backend), it reads `error // <message>` alone.
+The app window threw an error that nothing handled, or a promise rejected with no handler. The toast shows once per distinct error per launch, in the danger colour, for ten seconds. When the error could not reach the log (the in-process backend for mobile), it reads `error // <message>` alone.
 
 What to do: whatever you were doing may not have finished; check it and retry. Run `bismuth errors --pretty` to read the full entry with its stack, and include it in a bug report. Details in [troubleshooting](troubleshooting.md#read-the-errors-the-app-hit).
 

@@ -1,0 +1,161 @@
+// The edits a person makes to a note's properties and a base's rows, for both ways the app reaches a vault: the
+// server's routes and the iPad's in-process backend (localBackend.ts). Each one checks its request, holds the
+// note, reads it, and writes it back whole. A note that exists and cannot be read stops the edit, so a passing
+// disk error never has an empty text written over it.
+//
+// No static import of node or Bun: the iPad loads this module.
+import { getFileAccess } from './fileAccess'
+import { holdNote } from './noteWriteLock'
+import { AppError } from './error'
+import { fileBasename } from './pathUtils'
+import { isBasePath } from './bases/basePath'
+import { deleteBaseConfigKey, setBaseConfigKey } from './bases/baseFile'
+import { parseBaseFile } from './bases/parse'
+import { deleteRow, reorderRow, upsertRow, upsertRows } from './bases/rowOps'
+import { propertyNoteFor } from './fileKinds'
+import { applyReviewToRow, scheduleFieldsFrom } from './srs/reviewRow'
+import type { SrsConfig } from './srs/scheduler'
+import type { ReviewResponse } from './srs/types'
+import { todayISO } from './dates'
+
+/** A note's text, or null when there is none. Any other failure to read it throws. */
+export async function readIfThere(vault: string, path: string): Promise<string | null> {
+    const files = await getFileAccess()
+    try {
+        return await files.readNote(vault, path)
+    } catch (e) {
+        const code = (e as { code?: unknown }).code
+        if (code === 'ENOENT') return null
+        // The iPad's file plugin rejects with a bare message, so ask whether the file is there.
+        if (code === undefined && (await files.statNote(vault, path)) === null) return null
+        throw e
+    }
+}
+
+const notFound = () => new AppError('ENOENT', 'note not found', 404)
+
+/** Rewrite a note that must exist. */
+async function edit(vault: string, path: string, change: (text: string) => string): Promise<void> {
+    await holdNote(vault, path, async () => {
+        const text = await readIfThere(vault, path)
+        if (text === null) throw notFound()
+        await (await getFileAccess()).writeNote(vault, path, change(text))
+    })
+}
+
+// ---- properties -----------------------------------------------------------------------------------------
+
+/** The file that holds `path`'s properties: a note or a base itself, the companion note of an image, PDF or
+ *  epub, or null for a file that has none. Writing them into any other file would destroy it. */
+export const propertyFileOf = (path: string): string | null => (isBasePath(path) ? path : propertyNoteFor(path))
+
+/** Change the text that holds `path`'s properties. False when there is no such file; a companion note not made
+ *  yet counts as empty while its image or PDF is there. */
+async function editProperties(vault: string, path: string, change: (file: string, text: string) => string): Promise<boolean> {
+    const file = propertyFileOf(path)
+    if (file === null) throw new AppError('EINVAL', `${path} has no properties`, 400)
+    return holdNote(vault, file, async () => {
+        const files = await getFileAccess()
+        let text = await readIfThere(vault, file)
+        if (text === null) {
+            if (file === path || (await files.statNote(vault, path)) === null) return false
+            text = ''
+        }
+        const next = change(file, text)
+        if (next !== text) await files.writeNote(vault, file, next)
+        return true
+    })
+}
+
+export async function setProperty(vault: string, path: string, key: string, value: unknown): Promise<void> {
+    if (!(await editProperties(vault, path, (file, text) => setBaseConfigKey(file, text, key, value)))) throw notFound()
+}
+
+export async function deleteProperty(vault: string, path: string, key: string): Promise<void> {
+    if (!(await editProperties(vault, path, (file, text) => deleteBaseConfigKey(file, text, key)))) throw notFound()
+}
+
+export type PropertyWrite = { path: string; key: string; value: unknown }
+
+/** Set many properties, each note written once. A note that is gone, or a file with no properties, is
+ *  `skipped` and the rest still land. So they do when a note refuses the write (broken frontmatter, a
+ *  read-only file): the first such error is `failure`, for the caller to throw once it has told of `written`. */
+export async function setProperties(
+    vault: string,
+    writes: PropertyWrite[],
+): Promise<{ written: string[]; skipped: string[]; failure?: unknown }> {
+    const byPath = new Map<string, PropertyWrite[]>()
+    for (const w of writes) byPath.set(w.path, [...(byPath.get(w.path) ?? []), w])
+    const written: string[] = []
+    const skipped: string[] = []
+    let failure: unknown
+    for (const [path, ops] of byPath) {
+        const file = propertyFileOf(path)
+        // one hold per note, never one around the batch
+        try {
+            const found =
+                file !== null &&
+                (await editProperties(vault, path, (f, text) => ops.reduce((t, op) => setBaseConfigKey(f, t, op.key, op.value), text)))
+            if (found) written.push(file)
+            else skipped.push(path)
+        } catch (e) {
+            failure ??= e
+        }
+    }
+    return { written, skipped, failure }
+}
+
+// ---- rows -----------------------------------------------------------------------------------------------
+
+export type RowUpdate = { index?: number | null; note: Record<string, unknown> }
+
+/** A MISSING index is not an append. `JSON.stringify` drops an undefined value, so a caller holding a row with
+ *  no write-back handle (Row.index) sends no `index` at all; read as an append, that duplicates the row the
+ *  person was editing. Only an explicit null appends. */
+function checkedIndex(index: unknown): number | null {
+    if (index === null || Number.isInteger(index)) return index as number | null
+    throw new AppError('EINVAL', `row index must be an integer or null to append, got ${JSON.stringify(index)}`, 400)
+}
+
+/** Write rows of one base, in one write. A base not made yet is made by its first row. */
+export async function updateRows(vault: string, file: string, updates: unknown): Promise<void> {
+    if (!Array.isArray(updates)) throw new AppError('EINVAL', 'updates must be an array', 400)
+    const rows = (updates as RowUpdate[]).map(u => ({ index: checkedIndex(u.index), note: u.note }))
+    await holdNote(vault, file, async () => {
+        const text = (await readIfThere(vault, file)) ?? ''
+        const base = { name: fileBasename(file), path: file }
+        await (await getFileAccess()).writeNote(vault, file, upsertRows(text, base, rows))
+    })
+}
+
+export async function updateRow(vault: string, file: string, index: unknown, note: Record<string, unknown>): Promise<void> {
+    const at = checkedIndex(index)
+    await holdNote(vault, file, async () => {
+        const text = (await readIfThere(vault, file)) ?? ''
+        await (await getFileAccess()).writeNote(vault, file, upsertRow(text, { name: fileBasename(file), path: file }, at, note))
+    })
+}
+
+/** The index is checked here because `rows.splice(undefined, 1)` removes the FIRST row. */
+export async function removeRow(vault: string, file: string, index: unknown): Promise<void> {
+    if (!Number.isInteger(index))
+        throw new AppError('EINVAL', `row index must be an integer, got ${JSON.stringify(index)}`, 400)
+    await edit(vault, file, text => deleteRow(text, { name: fileBasename(file), path: file }, index as number))
+}
+
+export async function moveRow(vault: string, file: string, from: number, to: number): Promise<void> {
+    await edit(vault, file, text => reorderRow(text, { name: fileBasename(file), path: file }, from, to))
+}
+
+export type RowReview = { response: ReviewResponse; dueField?: string; easeField?: string; intervalField?: string }
+
+/** Review the card a base's row holds: advance the scheduling columns the review names. */
+export async function reviewRow(vault: string, file: string, index: number, review: RowReview, srs: SrsConfig): Promise<void> {
+    await edit(vault, file, text => {
+        const base = { name: fileBasename(file), path: file }
+        const row = parseBaseFile(text, base).rows[index]
+        if (!row) throw new AppError('EINVAL', `row not found: ${file}#${index}`, 400)
+        const note = applyReviewToRow(row.note, review.response, todayISO(), srs, scheduleFieldsFrom(review))
+        return upsertRow(text, base, index, note)
+    })
+}

@@ -329,3 +329,16 @@ describe('describeLaunchdJob', () => {
         expect(describeLaunchdJob('')).toBe('com.bismuth.daemon is unknown')
     })
 })
+
+test('a pid this user may not signal is alive', async () => {
+    const { spyOn } = await import('bun:test')
+    const { pidAlive } = await import('../src/lib/platform')
+    const kill = spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+    })
+    try {
+        expect(pidAlive(424242)).toBe(true)
+    } finally {
+        kill.mockRestore()
+    }
+})

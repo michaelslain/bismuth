@@ -1,11 +1,38 @@
 import { describe, expect, it } from 'bun:test'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
     exeSuffix,
+    helperIsStale,
+    SWIFT_HELPERS,
     ortPackageDirOf,
     releaseBuildOrigin,
     tauriCommand,
 } from './buildUtils'
+
+describe('helperIsStale', () => {
+    it('builds every helper that is missing or older than its main.swift, and leaves a fresh one', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'bismuth-helpers-'))
+        try {
+            const source = join(dir, 'main.swift')
+            writeFileSync(source, '')
+            expect(SWIFT_HELPERS.map(h => h.dir)).toEqual(['notifier', 'service', 'vision'])
+            for (const { binName } of SWIFT_HELPERS) {
+                expect(helperIsStale(dir, binName, source)).toBe(true)
+                const bin = join(dir, `${binName}-aarch64-apple-darwin`)
+                writeFileSync(bin, '')
+                utimesSync(source, 100, 100)
+                utimesSync(bin, 200, 200)
+                expect(helperIsStale(dir, binName, source)).toBe(false)
+                utimesSync(source, 300, 300)
+                expect(helperIsStale(dir, binName, source)).toBe(true)
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true })
+        }
+    })
+})
 
 describe('releaseBuildOrigin', () => {
     it('is null for a source build', () => {

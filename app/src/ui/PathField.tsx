@@ -4,18 +4,19 @@
 // shape any "choose a file or folder" row takes. The picking itself is the caller's — this owns
 // the row (input stretches, button sits at its natural width) and the commit gesture.
 //
-// `onCommit` fires on Enter and on blur, for a path that drives something (a preview) and so
+// `onCommit` fires on `ui-confirm` and on blur, for a path that drives something (a preview) and so
 // should be applied when the user is DONE typing rather than on every keystroke. Leave it off for
 // a field that is only read later, on submit.
 import type { Component } from 'solid-js'
 import IconTextButton from './IconTextButton'
 import TextInput from './TextInput'
+import { isConfirmKey } from './widgetKeys'
 import styles from './PathField.module.css'
 
 export type PathFieldProps = {
     value: string
     onInput: (value: string) => void
-    /** Apply the typed path — Enter, or leaving the field. */
+    /** Apply the typed path: the confirm key, or leaving the field. */
     onCommit?: () => void
     /** Open the picker. The caller resolves the chosen path and feeds it back through `value`. */
     onBrowse: () => void
@@ -35,7 +36,7 @@ const PathField: Component<PathFieldProps> = props => (
             onInput={props.onInput}
             onBlur={() => props.onCommit?.()}
             onKeyDown={(e: KeyboardEvent) => {
-                if (e.key === 'Enter' && props.onCommit) {
+                if (isConfirmKey(e) && props.onCommit) {
                     e.preventDefault()
                     props.onCommit()
                 }

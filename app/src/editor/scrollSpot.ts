@@ -38,7 +38,7 @@ export type NoteScrollSpot = {
 }
 
 /** How many of a line's opening characters a spot keeps to find the line again. */
-export const SPOT_ANCHOR_CHARS = 48
+const SPOT_ANCHOR_CHARS = 48
 /** The shortest opening that is searched for; a shorter one (a blank line) is too common. */
 const MIN_ANCHOR_CHARS = 3
 

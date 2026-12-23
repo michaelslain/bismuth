@@ -36,7 +36,7 @@ type Story = StoryObj<typeof meta>
 
 /** No `waitFor`-able DOM signal to key off (there's nothing to render) — a short real delay past
  *  the store's own microtask/promise chain (the fake transport resolves synchronously-ish, but
- *  `api.read`/`api.saveDrawing` still go through real Promises). */
+ *  `api.read`/`api.writeChecked` still go through real Promises). */
 const settle = () => new Promise<void>(r => setTimeout(r, 30))
 
 // ── ReloadEffectIsMemoized ───────────────────────────────────────────────────────────────────

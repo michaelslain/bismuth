@@ -29,10 +29,11 @@
 // dev` no longer brings its own frontend up, so it paints an empty window. `dev:app` is the entry
 // point; run that.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { concurrently } from 'concurrently'
 import { resolveDevVault, describeChoice } from './devVault'
+import { SWIFT_HELPERS, helperIsStale } from './buildUtils'
+import { mintOwnerToken } from '../../core/src/ownerToken'
 
 const native = process.argv.includes('--app')
 const binariesDir = join(import.meta.dir, '..', 'src-tauri', 'binaries')
@@ -40,9 +41,7 @@ const binariesDir = join(import.meta.dir, '..', 'src-tauri', 'binaries')
 const choice = resolveDevVault()
 console.log(describeChoice(choice))
 
-const token = [...crypto.getRandomValues(new Uint8Array(32))]
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
+const token = mintOwnerToken()
 
 const commands = [
     {
@@ -57,35 +56,15 @@ const commands = [
     { name: 'vite', command: 'vite', env: { VITE_OWNER_TOKEN: token } },
 ]
 
-// Tauri refuses to start while any externalBin is missing. bismuth-notify, bismuth-service and
-// bismuth-vision are small enough to build on the spot (a few seconds of swiftc each), so a fresh
-// checkout does not fail on them.
-for (const [prefix, script] of [
-    ['bismuth-notify-', 'scripts/build-notifier.ts'],
-    ['bismuth-service-', 'scripts/build-service.ts'],
-]) {
-    if (
-        native &&
-        !(
-            existsSync(binariesDir) &&
-            readdirSync(binariesDir).some(f => f.startsWith(prefix))
-        )
-    )
-        spawnSync('bun', ['run', script], { stdio: 'inherit' })
-}
-
-// Rebuilt too when main.swift is newer than the binary: an older helper rejects newer flags.
-const visionBin = existsSync(binariesDir)
-    ? readdirSync(binariesDir).find(f => f.startsWith('bismuth-vision-'))
-    : undefined
-const visionSource = join(import.meta.dir, '..', 'src-tauri', 'vision', 'main.swift')
-if (
-    native &&
-    (!visionBin ||
-        (existsSync(visionSource) &&
-            statSync(visionSource).mtimeMs > statSync(join(binariesDir, visionBin)).mtimeMs))
-)
-    spawnSync('bun', ['run', 'scripts/build-vision.ts'], { stdio: 'inherit' })
+// Tauri refuses to start while any externalBin is missing. The Swift helpers are small enough to
+// build on the spot (a few seconds of swiftc each), so a fresh checkout does not fail on them, and
+// one is rebuilt when its main.swift is newer than the binary.
+if (native)
+    for (const { dir, binName, script } of SWIFT_HELPERS) {
+        const source = join(import.meta.dir, '..', 'src-tauri', dir, 'main.swift')
+        if (helperIsStale(binariesDir, binName, source))
+            spawnSync('bun', ['run', script], { stdio: 'inherit' })
+    }
 
 if (native)
     commands.push({

@@ -12,6 +12,7 @@ import { api } from './api'
 import { reportFromCaught } from './errorReport'
 import { recordError } from './recordError'
 import { settings } from './settings'
+import { vaultRoot } from './vaultRoot'
 import ChipToggle from './ui/ChipToggle'
 import ViewBar, { Crumb } from './ui/ViewBar'
 import BarLabel from './ui/BarLabel'
@@ -112,9 +113,8 @@ const SPAN_LABEL: Record<CalSpan, string> = {
 // The vault-relative path of `abs` if it lives under `vaultRoot`, else null (the exporter
 // reads vault-relative paths, so a file outside the vault can't be exported).
 function toVaultRelative(abs: string, vaultRoot: string): string | null {
-    const root = vaultRoot.replace(/\/+$/, '')
-    if (!root || abs === root) return null
-    const prefix = root + '/'
+    if (!vaultRoot || abs === vaultRoot) return null
+    const prefix = vaultRoot + '/'
     return abs.startsWith(prefix) ? abs.slice(prefix.length) : null
 }
 
@@ -305,15 +305,6 @@ export function ExportView(props: {
         setFormat(f)
     }
 
-    // Absolute vault root — used to seed the file picker and map a picked absolute path back
-    // to the vault-relative path the exporter expects.
-    const [vaultRoot] = createResource(() =>
-        api
-            .terminalInfo()
-            .then(i => i.vault)
-            .catch(() => ''),
-    )
-
     // Preview only — cheap, no byte/PDF generation, so switching source/format/options is
     // instant. Keyed on every option so the preview tracks the controls.
     const [result] = createResource(
@@ -435,8 +426,10 @@ export function ExportView(props: {
             )
             return
         }
+        // Absolute, to seed the picker and map the picked path back to a vault path.
+        const root = await vaultRoot()
         const abs = await pickFile({
-            defaultPath: vaultRoot() || undefined,
+            defaultPath: root || undefined,
             title: 'Choose file to export',
             filters: [
                 {
@@ -446,7 +439,7 @@ export function ExportView(props: {
             ],
         })
         if (!abs) return
-        const rel = toVaultRelative(abs, vaultRoot() ?? '')
+        const rel = toVaultRelative(abs, root)
         if (!rel) {
             pushToast('Pick a file inside your vault')
             return

@@ -12,7 +12,7 @@
 // if its catalog capability says it has a VERIFIED enforcement mechanism for that channel. Anything
 // else refuses — loudly, with both ways out named — rather than running unprotected.
 import {
-    isNoteEntry,
+    hiddenCounts,
     resolveDenyPlan,
     visibilityRefusalMessage,
     noSandboxRefusalMessage,
@@ -86,11 +86,7 @@ export async function resolveVisibilityGate(
     // the chat like a hidden note does.
     if (restricted.length === 0 && unseenForms(plan.entries).length === 0)
         return { allowed: true }
-    // A chat's entry can be a session file and its subagent folder; count chats by session file.
-    const chats = restricted.filter(
-        e => e.kind === 'chat' && e.abs.endsWith('.jsonl'),
-    ).length
-    const notes = restricted.filter(isNoteEntry).length
+    const { notes, chats } = hiddenCounts(restricted)
 
     // Unknown id: refuse before backendOf() can degrade it into the default backend's answer.
     if (!isBackendId(backendId)) {

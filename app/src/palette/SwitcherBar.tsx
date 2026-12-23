@@ -37,6 +37,7 @@ import Text from '../ui/Text'
 import Caret from '../ui/Caret'
 import EmptyState, { Loading } from '../ui/EmptyState'
 import { createMenuNav } from '../ui/popover/createMenuNav'
+import { isConfirmKey, isConfirmModKey } from '../ui/widgetKeys'
 import { createPointerGuard } from './paletteNav'
 import PaletteRow, { Highlight } from '../ui/PaletteRow'
 import { rankItems, type Match } from './rankItems'
@@ -253,9 +254,8 @@ export function SwitcherBar(props: Props) {
             )
     }
 
-    // Up/Down/Enter/Escape from the shared menu-nav hook — same behaviour as the palette
-    // (clamped, not wrapped). Escape leaves switcher mode. Enter routing happens in onKeyDown
-    // below (planSwitcherEnter); when it says "commit", nav's own Enter handling lands here.
+    // Up/Down and dismiss from the shared menu-nav hook — same behaviour as the palette
+    // (clamped, not wrapped). Dismiss leaves switcher mode. Confirm is routed in onKeyDown below.
     const nav = createMenuNav({
         count: navCount,
         wrap: false,
@@ -330,23 +330,21 @@ export function SwitcherBar(props: Props) {
     })
     onCleanup(() => props.onResultsChange?.([]))
 
-    // Enter routing (see planSwitcherEnter): commit falls through to the menu nav; ask-ai runs
-    // the prompt search; none swallows the keypress. Cmd/Ctrl+Enter forces the AI path.
+    // Confirm routing (see planSwitcherEnter): commit opens the highlighted row; ask-ai runs the
+    // prompt search; none swallows the keypress. Mod + the confirm key forces the AI path. Every
+    // other key is the menu nav's.
     const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Enter') {
-            const plan = planSwitcherEnter({
-                hasQuery: !!query().trim(),
-                rowCount: navCount(),
-                aiPhase: aiPhase(),
-                forceAi: e.metaKey || e.ctrlKey,
-            })
-            if (plan !== 'commit') {
-                e.preventDefault()
-                if (plan === 'ask-ai') askAi()
-                return
-            }
-        }
-        nav.onKeyDown(e)
+        const forceAi = isConfirmModKey(e)
+        if (!forceAi && !isConfirmKey(e)) return nav.onKeyDown(e)
+        e.preventDefault()
+        const plan = planSwitcherEnter({
+            hasQuery: !!query().trim(),
+            rowCount: navCount(),
+            aiPhase: aiPhase(),
+            forceAi,
+        })
+        if (plan === 'ask-ai') askAi()
+        else if (plan === 'commit' && nav.active() >= 0) commitRow(nav.active())
     }
 
     // Same stationary-pointer guard as the palette — see createPointerGuard.

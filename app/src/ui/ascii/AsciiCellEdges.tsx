@@ -1,10 +1,14 @@
-// The typed cell-grid overlay: draws a cell's edges with the UI font's own `+ - | =` glyphs
-// (rasterised once into mask tiles by asciiGlyphTiles.ts), so a table or a calendar is typed on
-// the character grid rather than drawn with `border`. See DESIGN.md's Typed Grid Rule.
+// Typed `+ - | =` cell edges. Glyphs overhang the host half a tile per side: pad a scroll box by that.
+//
+// The typed cell-grid overlay: draws a cell's edges with the UI font's own glyphs (rasterised
+// once into mask tiles by asciiGlyphTiles.ts), so a table or a calendar is typed on the character
+// grid rather than drawn with `border`. See DESIGN.md's Typed Grid Rule.
 //
 // Host contract: the host cell is `position: relative` and does not clip (the glyphs straddle
-// the boundary — half a line box above the top edge, half a `ch` left of the left edge). Render
-// this as a child of the host; it renders one overlay, plus one `backdrop` ring before it when asked. Ownership: each boundary is typed by exactly one cell — a cell
+// the boundary by half a corner tile on every side: half a line box above and below, half a `ch`
+// left and right). A scroll container around a boxed card needs that much padding, or the
+// overhang gives it a scroll bar. Render this as a child of the host; it renders one overlay, plus
+// one `backdrop` ring before it when asked. Ownership: each boundary is typed by exactly one cell — a cell
 // types its top + left; the last column adds right, the last row adds bottom; a header types its
 // bottom heavy and the first body row omits top; a summary row types its top heavy and the row
 // above omits bottom; a full-width band types top, left, right (no interior `|`).

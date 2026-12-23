@@ -67,7 +67,11 @@ import {
     settlePrompt,
 } from '../sessionSink'
 import { agentSpawn, claudeSpawnEnv, whichBinary } from '../../claudeWhich'
-import { titleFromPrompt } from '../titleFromPrompt'
+import {
+    emitPromptTitle,
+    titleFromPrompt,
+} from '../titleFromPrompt'
+import { privateChats } from '../privateErase'
 import { chatInstructionParts } from '../../chatInstructions'
 import { vaultSkillNote } from './opencodeSkills'
 import { resolveDenyPlan } from '../../visibility'
@@ -1157,6 +1161,7 @@ function startSession(
     sink: ChatSink,
     resume: string | undefined,
     memoryDir: string | undefined,
+    permissionMode?: string,
 ): OpencodeSession | null {
     if (memoryDir) mcpMemoryDirs.set(cwd, memoryDir)
     else mcpMemoryDirs.delete(cwd)
@@ -1199,6 +1204,8 @@ function startSession(
         lastActivityAt: Date.now(),
         pendingPermissions: new Set(),
         autoAnswered: new Set(),
+        permissionMode: permissionMode === 'default' ? undefined : permissionMode,
+        private: privateChats.has(chatId),
     }
     sessions.set(chatId, session)
     session.opening = runOpening(session, resume)
@@ -1700,13 +1707,7 @@ function endServerTurn(
 ): void {
     emit(s, { type: 'result', isError, numTurns: 1, costUsd })
     emit(s, { type: 'done' })
-    if (!s.titleSent) {
-        const title = titleFromPrompt(text)
-        if (title) {
-            s.titleSent = true
-            emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
-        }
-    }
+    emitPromptTitle(s, text)
     s.turnActive = false
     s.pendingPermissions.clear()
     s.prompts?.clear()
@@ -2599,13 +2600,7 @@ async function runTurnLegacy(
     emit(s, { type: 'done' })
     // Name the tab off the first prompt (opencode's own session titling is async + truncated-prompt
     // based anyway) — latched once, like chat.ts maybeEmitTitle.
-    if (!s.titleSent) {
-        const title = titleFromPrompt(text)
-        if (title) {
-            s.titleSent = true
-            emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
-        }
-    }
+    emitPromptTitle(s, text)
     s.turnActive = false
     s.pendingPermissions.clear()
     s.prompts?.clear()
@@ -2752,10 +2747,12 @@ export function sendMessage(
     sink: ChatSink,
     images?: ChatImage[],
     memoryDir?: string,
+    _messageId?: string,
+    permissionMode?: string,
 ): void {
     const s =
         sessions.get(chatId) ??
-        startSession(chatId, cwd, sink, undefined, memoryDir)
+        startSession(chatId, cwd, sink, undefined, memoryDir, permissionMode)
     if (!s) return // the no-opencode error is already sent
     reattachSessionSink(s, sink)
     s.cwd = cwd
@@ -2770,9 +2767,11 @@ export function openSession(
     cwd: string,
     sink: ChatSink,
     memoryDir?: string,
+    permissionMode?: string,
 ): void {
     const s = sessions.get(chatId)
-    if (!s) startSession(chatId, cwd, sink, undefined, memoryDir)
+    if (!s)
+        startSession(chatId, cwd, sink, undefined, memoryDir, permissionMode)
     else if (s.opening) reattachSessionSink(s, sink)
 }
 
@@ -2787,12 +2786,13 @@ export function resumeSession(
     cwd: string,
     sink: ChatSink,
     memoryDir?: string,
+    permissionMode?: string,
 ): void {
     const s = sessions.get(chatId)
     if (s?.opening && s.sessionId === sessionId)
         return reattachSessionSink(s, sink)
     if (s) closeChat(chatId)
-    startSession(chatId, cwd, sink, sessionId, memoryDir)
+    startSession(chatId, cwd, sink, sessionId, memoryDir, permissionMode)
 }
 
 /** Replay a past opencode session as ChatFrames. Prefers the shared server's typed

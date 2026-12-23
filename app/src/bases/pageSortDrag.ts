@@ -7,7 +7,7 @@
 export const DRAG_THRESHOLD = 4
 
 /** Pixels from the grid's top or bottom edge inside which a drag scrolls the grid. */
-export const EDGE_SCROLL_ZONE = 48
+const EDGE_SCROLL_ZONE = 48
 
 /** Has the pointer moved far enough from where it went down to start a drag? */
 export function pastThreshold(dx: number, dy: number, threshold = DRAG_THRESHOLD): boolean {

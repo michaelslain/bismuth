@@ -4,7 +4,6 @@
 // imports, so it is unit-testable headlessly (flashcardsActions.test.ts).
 import { backField, type CardDir } from './flashcardsQueue'
 import { memoryColumns } from '../../../core/src/srs/memoryColumns'
-import type { ReviewResponse } from '../../../core/src/srs/types'
 
 export type ScheduleColumns = { due: string; ease: string; interval: string }
 
@@ -21,10 +20,6 @@ export function scheduleColumns(
         interval: backField(base.interval),
     }
 }
-
-/** The grades a review offers, in the order the review row draws them. `again` means the answer was
- *  forgotten. */
-export const GRADES: readonly ReviewResponse[] = ['again', 'hard', 'good', 'easy']
 
 /** Every column a "reset progress" strips: a direction's due / ease / interval triple and the three columns FSRS keeps
  *  beside it (stability, difficulty, the review log), and the same for the `*Back` companions on a

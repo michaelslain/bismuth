@@ -101,7 +101,7 @@ const clip = (s: string) => (s.length > CONTEXT_CHARS ? s.slice(0, CONTEXT_CHARS
 
 /** What a reader needs to judge the problem: the line holding the link, or a lonely note's opening
  *  (its text after the frontmatter). Pure. */
-export function problemContext(p: LinkProblem, text: string): string {
+function problemContext(p: LinkProblem, text: string): string {
     const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
     if (p.kind === 'lonely note') return clip(body.trim())
     const lines = text.split(/\r?\n/)
@@ -135,7 +135,7 @@ export function buildLinkFixPrompt(asked: { problem: LinkProblem; context: strin
 type RawPick = { id: string; pick: unknown; reason: string }
 
 /** The JSON lines of a reply; malformed lines are dropped, never thrown. Pure. */
-export function parseLinkFixReply(reply: string): RawPick[] {
+function parseLinkFixReply(reply: string): RawPick[] {
     const out: RawPick[] = []
     for (const raw of reply.split('\n')) {
         const start = raw.indexOf('{')
@@ -155,7 +155,7 @@ export function parseLinkFixReply(reply: string): RawPick[] {
 const safeRelative = (path: string) => !path.startsWith('/') && !path.split('/').some(s => s === '..' || s === '')
 
 /** A reply checked against the problem it answers: undefined when it does not fit. Pure. */
-export function fixFromPick(a: Asked, pick: unknown): LinkFix | undefined {
+function fixFromPick(a: Asked, pick: unknown): LinkFix | undefined {
     const p = a.problem
     if (typeof pick === 'string' && /^\d+$/.test(pick.trim())) pick = Number(pick.trim())
     if (typeof pick === 'number') {

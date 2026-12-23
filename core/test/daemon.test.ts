@@ -13,6 +13,7 @@ import {
     mkdirSync,
     existsSync,
     symlinkSync,
+    statSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { bismuthHome } from '../src/bismuthHome'
@@ -353,6 +354,16 @@ test('setOwner round-trips and writes a contract-exact owner.json', () => {
     const { ownerDeviceId, devices } = listDevices()
     expect(ownerDeviceId).toBe('dev-b')
     expect(devices.find(d => d.deviceId === 'dev-b')?.isOwner).toBe(true)
+})
+
+test('setOwner replaces owner.json whole, never writing into the file in place', () => {
+    const home = makeHome({
+        'devices.json': JSON.stringify({ 'dev-a': { label: 'laptop', lastSeenISO: '2026-06-01T00:00:00.000Z' } }),
+        'owner.json': '{}',
+    })
+    const before = statSync(join(home, 'owner.json')).ino
+    setOwner('dev-a')
+    expect(statSync(join(home, 'owner.json')).ino).not.toBe(before)
 })
 
 test('setOwner rejects an unknown device', () => {

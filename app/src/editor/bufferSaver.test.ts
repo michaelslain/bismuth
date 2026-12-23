@@ -255,6 +255,44 @@ describe('a save still writing when its note moves', () => {
         expect(out.path).toBe('c.md')
     })
 
+    // Finder and `mv` announce nothing: the refused write carries the new path.
+    const renamedOutside = (before: 'read' | 'write') => {
+        const v = vault(before === 'read' ? { 'b.md': `${A0}agent line\n` } : { 'a.md': A0 })
+        const io: SaveIO = {
+            ...v.io,
+            writeChecked: async (path, contents, baseText) => {
+                if (path === 'a.md' && 'a.md' in v.files) {
+                    v.files['b.md'] = v.files['a.md']
+                    delete v.files['a.md']
+                }
+                if (path === 'a.md') return { conflict: true, current: '', movedTo: 'b.md' }
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        }
+        return { ...v, io }
+    }
+
+    test('a note renamed outside the app while the save runs gets the typing, once', async () => {
+        const v = renamedOutside('write')
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const told: string[] = []
+        const typed = `${A0}typed\n`
+        const out = await saver.save('a.md', typed, { onRenamed: (from, to) => told.push(`${from} ${to}`) })
+        expect(v.files).toEqual({ 'b.md': typed })
+        expect(told).toEqual(['a.md b.md'])
+        expect(out).toMatchObject({ path: 'b.md', conflicted: false })
+    })
+
+    test('a note renamed outside the app before the save reads it keeps what is in it', async () => {
+        const v = renamedOutside('read')
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const out = await saver.save('a.md', A0.replace('first', 'first typed'))
+        expect(v.files).toEqual({ 'b.md': `${A0.replace('first', 'first typed')}agent line\n` })
+        expect(out).toMatchObject({ path: 'b.md', conflicted: false })
+    })
+
     test('with no move known, an emptied note is written as before', async () => {
         const v = vaultWithMove(files => (files['a.md'] = ''))
         const saver = createBufferSaver(v.io)

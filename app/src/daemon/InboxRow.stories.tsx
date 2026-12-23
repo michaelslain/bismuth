@@ -8,6 +8,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import type { JSX } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import InboxRow from './InboxRow'
+import { tickClock } from './clock'
 import styles from './InboxRow.module.css'
 import { sampleDaemonPages } from '../ui/_daemonFixtures'
 
@@ -146,5 +147,29 @@ export const KeyboardOpen: Story = {
         })
         await userEvent.click(archiveBtn)
         await expect(openedCount).toBe(1)
+    },
+}
+
+/** The age advances at each poll, with the page itself unchanged. */
+export const AgeAdvances: Story = {
+    render: () => (
+        <Frame>
+            <InboxRow
+                page={{ ...pending, createdAt: new Date().toISOString() }}
+                onOpen={noop}
+                onChanged={noop}
+            />
+        </Frame>
+    ),
+    play: async ({ canvasElement }) => {
+        const real = Date.now
+        Date.now = () => real() + 2 * 60 * 60 * 1000
+        try {
+            tickClock()
+            await waitFor(() => expect(canvasElement.textContent).toContain('2h ago'))
+        } finally {
+            Date.now = real
+            tickClock()
+        }
     },
 }

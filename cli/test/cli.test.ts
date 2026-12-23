@@ -574,6 +574,11 @@ test('a snapshot failure warns on stderr but the replace still proceeds', async 
     const first = await runCli(vault, 'replace', 'target', 'changed1')
     expect(first.code).toBe(0)
 
+    // the last commit holds A.md as it is now, and there is still something to commit
+    for (const args of [['add', 'A.md'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-m', 'held']])
+        expect(await Bun.spawn(['git', '-C', vault, ...args], { stdout: 'ignore' }).exited).toBe(0)
+    writeFileSync(join(vault, 'B.md'), 'uncommitted\n')
+
     // Install a pre-commit hook that always fails, the way the reviewer reproduced the silent bug.
     const hookDir = join(vault, '.git', 'hooks')
     mkdirSync(hookDir, { recursive: true })
@@ -600,6 +605,12 @@ test('a snapshot failure warns on stderr but the replace still proceeds', async 
         .trim()
         .split('\n').length
     expect(commitsAfter).toBe(commitsBefore) // the failed snapshot really didn't commit anything
+
+    // now the last commit does not hold A.md as it is, so a replace could not be undone
+    const refused = await runCli(vault, 'replace', 'changed2', 'changed3')
+    expect(refused.code).not.toBe(0)
+    expect(refused.err).toContain('does not hold A.md')
+    expect(await readNote(vault, 'A.md')).toContain('changed2')
 })
 
 // --- `daily --id <n>` selects a configured daily-note type by index (note.ts) -----------------

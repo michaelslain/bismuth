@@ -25,8 +25,10 @@
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { claudeSdkSpawnOption, claudeSpawnEnv, whichClaude } from './claudeWhich'
 import { AppError } from './error'
+import { readDeniedIn } from './readDenied'
 import { rankCandidates } from './search'
 import type { MatchSnippet, SearchResult } from './search'
+import { buildDenyPaths, type DenyEntry } from './visibility'
 
 /** The Haiku model — cheap + fast + supports structured outputs (the user explicitly asked for it). */
 const HAIKU_MODEL = 'claude-haiku-4-5'
@@ -547,7 +549,7 @@ export async function consumeModelStream(
 // MINUTES with no reply — a spawned `claude` that never completes (bad env, stuck subprocess,
 // network limbo) previously waited forever, which the UI renders as an endless spinner / silent
 // nothing. A hard deadline converts "hangs forever" into a visible, diagnosable error.
-export const AI_SEARCH_TIMEOUT_MS = 120_000
+const AI_SEARCH_TIMEOUT_MS = 120_000
 
 /** Await `work`, but abort (via `abort`) and throw a clear timeout AppError after `ms`. If the
  *  CALLER's signal caused the abort, the original error passes through untouched. Extracted so
@@ -652,6 +654,19 @@ export const searchPromptDeps: {
     runModel: runModelReal,
 }
 
+/** The candidates a model may be shown: a note hidden from ai chat is left out before anything reads
+ *  it, and a vault whose rules cannot be read sends nothing. */
+async function visibleCandidates(root: string, question: string) {
+    let deny: DenyEntry[]
+    try {
+        deny = await buildDenyPaths(root, 'chat')
+    } catch {
+        throw new AppError('FORBIDDEN', 'cannot tell what is hidden from ai, so ai cannot search these notes', 403)
+    }
+    const ranked = await rankCandidates(root, question, MAX_CANDIDATES + deny.length)
+    return ranked.filter(c => !readDeniedIn(root, deny, c.path)).slice(0, MAX_CANDIDATES)
+}
+
 /**
  * AI prompt search: rank candidates, bound the context, ask Haiku to pick + quote, validate to
  * byte-exact `SearchResult[]`. Throws AppError("EINVAL", 400) when Claude Code isn't installed, and
@@ -671,7 +686,7 @@ export async function promptSearch(
         )
     const q = question.trim()
     if (!q) return []
-    const cands = await rankCandidates(root, q, MAX_CANDIDATES)
+    const cands = await visibleCandidates(root, q)
     if (cands.length === 0) return []
     const { context, bodiesByPath } = buildCandidateContext(cands)
     let out: { structured: unknown; resultText: string | undefined }

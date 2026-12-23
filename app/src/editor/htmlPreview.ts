@@ -291,7 +291,7 @@ export function groupInlineHtml(
 /** Collect inline `HTMLTag` nodes overlapping [from, to] from the parse tree.
  *  Using the syntax tree (not a regex) means tags inside inline code / fenced
  *  blocks are correctly excluded. */
-export function inlineHtmlTags(
+function inlineHtmlTags(
     state: EditorState,
     from: number,
     to: number,

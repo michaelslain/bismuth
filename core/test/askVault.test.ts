@@ -160,6 +160,23 @@ describe('askVault', () => {
 })
 
 describe('gatherAskDocs', () => {
+    test('a memory note the caller may not read is left out', async () => {
+        const { gatherAskDocs } = await import('../src/askVault')
+        const { join } = await import('node:path')
+        const { makeVault } = await import('./helpers')
+        const day = '---\ntype: daily\ntags: []\ncreated: 2026-11-10\nupdated: 2026-11-10\ndescription: "a day"\n---\n\nwork\n'
+        const vault = makeVault({ '.daemon/memory/day-2026-11-10.md': day })
+        const docs = await gatherAskDocs({
+            vault,
+            question: 'what did I do yesterday?',
+            now: new Date(2026, 10, 11, 12),
+            memoryDir: join(vault, '.daemon', 'memory'),
+            hits: [],
+            allowed: p => !p.startsWith('.daemon/'),
+        })
+        expect(docs).toEqual([])
+    })
+
     test('digest of the named day first, then search hits, then the notes the digest links; files read whole', async () => {
         const { gatherAskDocs } = await import('../src/askVault')
         const { join } = await import('node:path')

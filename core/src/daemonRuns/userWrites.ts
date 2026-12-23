@@ -32,6 +32,8 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { pidAlive } from '../daemonState'
+import { tmpKey } from '../atomicWrite'
 
 /** A marker that names no process stops counting as recording after this long. */
 const STALE_MS = 12 * 3_600_000
@@ -116,17 +118,21 @@ export function vaultSpellings(vault: string, abs: string): string[] {
     return [...out]
 }
 
-/** The file a temp file of `atomicWrite.ts` is about to become, else null. */
-function atomicTarget(path: string): string | null {
-    const m = /^(.*\/)?\.([^/]+)\.\d+\.\d+\.tmp$/i.exec(path)
-    return m ? `${m[1] ?? ''}${m[2]}` : null
+/** A temp file of `atomicWrite.ts`, which carries a key of the name it is about to become. */
+const ATOMIC_TMP = /^(.*\/)?\.([0-9a-f]{16})\.\d+\.\d+\.tmp$/i
+
+/** `path` as a temp file's name would say it: its folder and the key of its name. */
+const tmpTarget = (path: string): string => {
+    const at = path.lastIndexOf('/') + 1
+    return foldPath(path.slice(0, at) + tmpKey(path.slice(at)))
 }
 
 /** A test for whether `written` (a set of paths and folders) covers a vault-relative path. */
-export function coverer(written: ReadonlySet<string>): (path: string) => boolean {
+function coverer(written: ReadonlySet<string>): (path: string) => boolean {
     if (written.size === 0) return () => false
     const folded = new Set([...written].map(foldPath))
     if (folded.has('')) return () => true
+    const becoming = new Set([...folded].map(tmpTarget))
     const covers = (path: string): boolean => {
         let acc = ''
         for (const part of path.split('/')) {
@@ -137,8 +143,8 @@ export function coverer(written: ReadonlySet<string>): (path: string) => boolean
     }
     return path => {
         const p = foldPath(path)
-        const target = atomicTarget(p)
-        return covers(p) || (target !== null && covers(target))
+        const tmp = ATOMIC_TMP.exec(p)
+        return covers(p) || (tmp !== null && becoming.has(foldPath((tmp[1] ?? '') + tmp[2])))
     }
 }
 
@@ -191,15 +197,6 @@ function hasMarkers(dir: string): boolean {
     }
 }
 
-function alive(pid: number): boolean {
-    try {
-        process.kill(pid, 0)
-        return true
-    } catch (e) {
-        return (e as NodeJS.ErrnoException).code === 'EPERM'
-    }
-}
-
 /** Whether the run `id` is recording now: its marker exists and the process that wrote it lives. */
 export function recordingActive(vault: string, id: string): boolean {
     try {
@@ -207,7 +204,7 @@ export function recordingActive(vault: string, id: string): boolean {
         const age = Date.now() - statSync(marker).mtimeMs
         const pid = Number(readFileSync(marker, 'utf8').split(' ')[1])
         if (!Number.isInteger(pid) || pid <= 0) return age < STALE_MS
-        return age < STALE_LIVE_MS && alive(pid)
+        return age < STALE_LIVE_MS && pidAlive(pid)
     } catch {
         return false
     }

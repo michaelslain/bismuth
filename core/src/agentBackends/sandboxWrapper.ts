@@ -32,12 +32,12 @@
 // unit-testable with no filesystem or subprocess involved. WHICH paths a profile denies is not
 // decided here — every agent spawn, this one included, resolves that from visibility.ts's
 // `buildSandboxDenyPaths` so the set cannot drift between backends.
-import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { helperSecretPaths, homeWriteProtectedPaths, vaultWriteProtectedPaths, type AgentEnv } from '../visibility'
+import { helperSecretPaths, homeWriteProtectedPaths, realOr, vaultWriteProtectedPaths, type AgentEnv } from '../visibility'
 import { homeLinksInto, resolveReach, type AgentReach } from './agentReach'
 import type { BackendId } from './catalog'
 
@@ -344,15 +344,6 @@ export async function materializeSandboxProfile(
     await writeFile(tmp, profile, { mode: 0o600 })
     await rename(tmp, path)
     return path
-}
-
-/** `path` with its symlinks followed, or as given when it does not exist. */
-function realOr(path: string): string {
-    try {
-        return realpathSync(path)
-    } catch {
-        return path
-    }
 }
 
 function isFile(path: string): boolean {

@@ -1,6 +1,6 @@
 import { EventStore } from './EventStore'
 import { events, categories, settings, type CalendarNav } from './state'
-import { addDays, weekRange } from './dates'
+import { addDays, monthGrid, weekRange } from './dates'
 import { todayISO } from '../../../core/src/dates'
 
 export async function refreshEvents(
@@ -12,8 +12,10 @@ export async function refreshEvents(
     const mondayFirst = settings.value.weekStartsOnMonday
     let start: string, end: string
     if (v === 'month') {
-        start = todayISO(new Date(d.getFullYear(), d.getMonth(), 1))
-        end = todayISO(new Date(d.getFullYear(), d.getMonth() + 1, 0))
+        // the whole weeks MonthView draws, neighbouring months' days included
+        const cells = monthGrid(d.getFullYear(), d.getMonth(), mondayFirst)
+        start = todayISO(cells[0].date)
+        end = todayISO(cells[cells.length - 1].date)
     } else if (v === 'week') {
         ;[start, end] = weekRange(d, mondayFirst)
     } else if (v === '3day') {

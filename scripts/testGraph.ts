@@ -19,7 +19,7 @@
 //
 // Where the graph cannot see, the selection widens instead of guessing (see `selectTests`):
 //   - a shared root file (package.json, bun.lock, tsconfig.base.json, bunfig.toml, scripts/,
-//     .githooks/) selects everything;
+//     .githooks/, patches/) selects everything;
 //   - a changed file inside a workspace that nothing loads, names or reads (an entry point, a file
 //     only reached through a path the evaluator cannot fold) selects that whole workspace;
 //   - a test whose closure reads a repo location through a path that cannot be evaluated is an
@@ -44,6 +44,8 @@ export const SHARED_PREFIXES = [
     'bunfig.toml',
     'scripts/',
     '.githooks/',
+    // a patch changes an installed library, which no import edge leads back to
+    'patches/',
 ]
 
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/

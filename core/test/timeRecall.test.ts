@@ -122,7 +122,7 @@ const engine = (withMemory: boolean) =>
         formatSessionStart: () => '',
         noteHash: (n: MemoryNote) => n.content,
         contextFromTranscript: () => '',
-        queryFromToolCalls: () => '',
+        toolQuery: () => ({ primary: '', context: '', location: '' }),
         lastAgentPrompt: () => 'alpha',
     }) as unknown as RecallEngine
 const embedder = { embed: async () => [new Float32Array(2)], dispose() {} }

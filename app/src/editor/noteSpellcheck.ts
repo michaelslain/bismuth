@@ -5,6 +5,7 @@ import {
     parseFrontmatter,
     setFrontmatterKey,
 } from '../../../core/src/frontmatter'
+import { AppError } from '../../../core/src/error'
 
 /** The note's `spellcheck:` value when it is a boolean, else undefined (key absent, or not
  *  a boolean, which falls back to the vault setting). */
@@ -19,12 +20,19 @@ export function spellingOn(doc: string, vaultSetting: boolean): boolean {
 }
 
 /** The smallest single edit that sets `spellcheck: <value>` in the note's frontmatter
- *  (creating the block when there is none), so a dispatch keeps the caret and undo tidy. */
+ *  (creating the block when there is none), so a dispatch keeps the caret and undo tidy. Null when
+ *  there is nothing to change, or the frontmatter does not parse. */
 export function spellcheckKeyChange(
     doc: string,
     value: boolean,
 ): { from: number; to: number; insert: string } | null {
-    const next = setFrontmatterKey(doc, 'spellcheck', value)
+    let next: string
+    try {
+        next = setFrontmatterKey(doc, 'spellcheck', value)
+    } catch (e) {
+        if (e instanceof AppError) return null
+        throw e
+    }
     if (next === doc) return null
     let start = 0
     const max = Math.min(doc.length, next.length)

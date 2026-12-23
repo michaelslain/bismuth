@@ -1,7 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { open, stat } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { parse } from 'yaml'
 import * as mem from '@bismuth/memory'
 import type {
     MemoryNote,
@@ -11,13 +9,20 @@ import type {
     RecallMode,
     TranscriptEntry,
 } from '@bismuth/memory'
+import { loadAllNotesCached } from '../../memory/src/noteCache'
 import { composeBrain } from './brain'
+import { withDeadline } from './deadline'
 import type { BrainOpts } from './brain'
 import { QUERY_PREFIX, QUERY_TIMEOUT_MS, sharedSemanticChannel } from './memoryEmbed'
 import { neighbourNames, notesAbout } from './memoryLinkBoost'
 import { RERANK_TIMEOUT_MS, sharedReranker } from './memoryRerank'
 import type { Reranker } from './memoryRerank'
-import { readEmbeddingsEnabledSync, readRecallSourcesSync } from './embeddingsSetting'
+import {
+    readEmbeddingsEnabledSync,
+    readRecallEnabledSync,
+    readRecallMidTurnSync,
+    readRecallSourcesSync,
+} from './embeddingsSetting'
 import type { RecallSourceSwitches } from './embeddingsSetting'
 import { sourceKey } from './semanticSources'
 import type { SourceHit, SourceQuery } from './semanticSources'
@@ -28,7 +33,7 @@ import { hasTimeRefs, timeRecall } from './timeRecall'
 import type { TimeApi, TimeRecallResult } from './timeRecall'
 import { resolveDenyPlan } from './visibility'
 import type { DenyPlan } from './visibility'
-import { SETTINGS_FILE, readDaemonEnabledSync } from './settings'
+import { readDaemonEnabledSync } from './settings'
 
 /** The recall service: ONE long-lived owner of ranking, packing and the per-session dedup ledger,
  *  shared by `POST /memory/recall` (relay hooks), the visual chat and opencode. Core is long-lived,
@@ -88,12 +93,9 @@ export type RecallEngine = Pick<
     | 'formatSessionStart'
     | 'noteHash'
     | 'contextFromTranscript'
-    | 'queryFromToolCalls'
+    | 'toolQuery'
     | 'lastAgentPrompt'
 > & {
-    /** The tiered tool-batch query (`queryFromToolCalls` is its flat form). Optional so a minimal
-     *  engine can omit it; recall then ranks the flat string as the primary. */
-    toolQuery?: typeof mem.toolQuery
     /** Every Agent/Task tool_use in order, with its id. Optional: absent = `lastAgentPrompt`. */
     agentPrompts?: typeof mem.agentPrompts
     /** widened locally: the optional 4th arg makes excerpts carry an absolute path */
@@ -162,34 +164,14 @@ const POINTER_DESC_MAX = 120
 const LEDGER_IDLE_MS = 6 * 60 * 60 * 1000
 const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 
-export const RECALL_SETTINGS_DEFAULTS: RecallSettings = {
-    enabled: false,
-    midTurn: false,
-    semantic: false,
-}
-
-/** `daemon.recall` from the vault's `.settings`, merged over the defaults; `semantic` is the
- *  vault's `embeddings.enabled` switch. Sync + tolerant: a
- *  missing, corrupt or partial file reads as the defaults, and it never throws. */
+/** `daemon.recall` from the vault's `.settings`, each switch off unless set to `true`; `semantic`
+ *  is the vault's `embeddings.enabled` switch. Sync + tolerant: a missing, corrupt or partial file
+ *  reads as all off, and it never throws. */
 export function readRecallSettingsSync(vault: string): RecallSettings {
-    try {
-        const full = join(vault, SETTINGS_FILE)
-        if (!existsSync(full)) return { ...RECALL_SETTINGS_DEFAULTS }
-        const parsed = parse(readFileSync(full, 'utf8')) as {
-            daemon?: { recall?: Record<string, unknown> }
-        } | null
-        const recall = parsed?.daemon?.recall
-        const pick = (k: 'enabled' | 'midTurn') =>
-            typeof recall?.[k] === 'boolean'
-                ? (recall[k] as boolean)
-                : RECALL_SETTINGS_DEFAULTS[k]
-        return {
-            enabled: pick('enabled'),
-            midTurn: pick('midTurn'),
-            semantic: readEmbeddingsEnabledSync(vault),
-        }
-    } catch {
-        return { ...RECALL_SETTINGS_DEFAULTS }
+    return {
+        enabled: readRecallEnabledSync(vault),
+        midTurn: readRecallMidTurnSync(vault),
+        semantic: readEmbeddingsEnabledSync(vault),
     }
 }
 
@@ -264,18 +246,7 @@ async function rerankGate(
         if (!candidates.length) return null
         const perNote = mem.PACK_LIMITS[mode].perNoteChars
         const passages = candidates.map(r => mem.excerptText(r, perNote))
-        const work = reranker.rerank(query, passages)
-        work.catch(() => {})
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const late = new Promise<undefined>(res => {
-            timer = setTimeout(() => res(undefined), timeoutMs)
-        })
-        let logits: number[] | undefined
-        try {
-            logits = await Promise.race([work, late])
-        } finally {
-            clearTimeout(timer)
-        }
+        const logits = await withDeadline(reranker.rerank(query, passages), timeoutMs)
         if (!logits || logits.length !== candidates.length) return null
         return mem.gateByRerank(candidates, logits)
     } catch {
@@ -421,20 +392,7 @@ function preferNeighbourPointers(
 
 /** Candidates per source the cross-encoder reads and the gate scores. Bounds cost only: 15 passages
  *  rerank in about 130 ms; what is injected among them is the gate's decision. */
-export const SOURCE_CANDIDATES = 5
-
-const withTimeout = async <T>(p: Promise<T>, ms: number): Promise<T | undefined> => {
-    p.catch(() => {})
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<undefined>(res => {
-        timer = setTimeout(() => res(undefined), ms)
-    })
-    try {
-        return await Promise.race([p, late])
-    } finally {
-        clearTimeout(timer)
-    }
-}
+const SOURCE_CANDIDATES = 5
 
 /** What the reranker reads a source hit as: its title, if any, over its best excerpt. */
 export function sourcePassage(h: SourceHit): string {
@@ -467,9 +425,9 @@ async function gatherSources(a: {
         if (!a.embedder || !a.reranker) return []
         const deadline = Date.now() + a.timeoutMs
         const left = () => Math.max(0, deadline - Date.now())
-        const vec = (await withTimeout(a.embedder.embed([QUERY_PREFIX + a.queryText]), QUERY_TIMEOUT_MS))?.[0]
+        const vec = (await withDeadline(a.embedder.embed([QUERY_PREFIX + a.queryText]), QUERY_TIMEOUT_MS))?.[0]
         if (!vec) return []
-        const all = await withTimeout(
+        const all = await withDeadline(
             a.sources({
                 vec,
                 k: SOURCE_K,
@@ -489,7 +447,7 @@ async function gatherSources(a: {
             hits.slice(0, SOURCE_CANDIDATES).forEach((hit, rank) => cands.push({ hit, rank, background }))
         }
         if (!cands.length) return []
-        const logits = await withTimeout(a.reranker.rerank(a.rerankText, cands.map(c => sourcePassage(c.hit))), left())
+        const logits = await withDeadline(a.reranker.rerank(a.rerankText, cands.map(c => sourcePassage(c.hit))), left())
         if (!logits || logits.length !== cands.length) return []
         const rows: GateTraceRow[] = cands.map((c, i) => {
             const features: GateFeatures = {
@@ -513,6 +471,9 @@ async function gatherSources(a: {
     }
 }
 
+/** What one recall loaded, for the standing-rules step after it. */
+type Seen = { notes?: MemoryNote[]; entries?: TranscriptEntry[] }
+
 /** `toolBatches`: tool batches that injected since this key's last prompt (or subagent start). */
 type LedgerEntry = { lastSeen: number; injected: Map<string, string>; toolBatches: number }
 
@@ -522,46 +483,8 @@ export function createRecallService(deps: RecallDeps): {
 } {
     const now = deps.now ?? Date.now
     const engine = (): RecallEngine => deps.engine ?? mem
-    // `@bismuth/memory` exports no stat-keyed loader, so the service keeps its own: a note file is
-    // re-read only when its (mtimeMs, size) changed, and an unchanged one returns the SAME object.
-    const fileCache = new Map<
-        string,
-        Map<string, { mtimeMs: number; size: number; note: MemoryNote }>
-    >()
-    const loadCached = async (dir: string): Promise<MemoryNote[]> => {
-        const refs = await mem.listNotes(dir)
-        const cache = fileCache.get(dir) ?? new Map()
-        fileCache.set(dir, cache)
-        const loaded = await Promise.all(
-            refs.map(async ref => {
-                const parsed = mem.parseNoteRef(ref)
-                let st
-                try {
-                    st = await stat(
-                        mem.memoryNotePath(parsed.name, dir, parsed.folder),
-                    )
-                } catch {
-                    cache.delete(ref)
-                    return null
-                }
-                const hit = cache.get(ref)
-                if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size)
-                    return hit.note
-                const note = await mem.readNote(parsed.name, dir, parsed.folder)
-                if (!note) {
-                    cache.delete(ref)
-                    return null
-                }
-                cache.set(ref, { mtimeMs: st.mtimeMs, size: st.size, note })
-                return note
-            }),
-        )
-        return loaded.filter(
-            (n): n is MemoryNote =>
-                n !== null && mem.isMemoryNoteVisibleToDaemon(n),
-        )
-    }
-    const loadNotes = deps.loadNotes ?? loadCached
+    const loadNotes =
+        deps.loadNotes ?? (async dir => (await loadAllNotesCached(dir)).filter(mem.isMemoryNoteVisibleToDaemon))
     const readTranscript = deps.readTranscript ?? readTranscriptTail
 
     const ledgers = new Map<string, LedgerEntry>()
@@ -616,7 +539,7 @@ export function createRecallService(deps: RecallDeps): {
         reason,
     })
 
-    async function recallCore(req: RecallRequest): Promise<RecallResponse> {
+    async function recallCore(req: RecallRequest, seen: Seen): Promise<RecallResponse> {
         // Compaction and /clear drop the injected text from the model's context, so the ledger that
         // says "already shown" is wrong from then on, whether or not recall is currently on.
         if (
@@ -635,6 +558,7 @@ export function createRecallService(deps: RecallDeps): {
         sweep(t)
 
         const notes = await loadNotes(dir)
+        seen.notes = notes
         // sources can answer a prompt even when memory has nothing
         const sourcesOn =
             !!deps.sources &&
@@ -678,14 +602,13 @@ export function createRecallService(deps: RecallDeps): {
         const entries = req.transcriptPath
             ? await readTranscript(req.transcriptPath)
             : []
+        seen.entries = entries
         let primary = ''
         let context: string | undefined
         let location: string | undefined
         if (req.mode === 'tool') {
             const calls = req.toolCalls ?? []
-            const q = eng.toolQuery
-                ? eng.toolQuery(calls)
-                : { primary: eng.queryFromToolCalls(calls), context: '', location: '' }
+            const q = eng.toolQuery(calls)
             primary = q.primary
             location = q.location || undefined
             // What the calls returned, then what the session was about.
@@ -756,7 +679,7 @@ export function createRecallService(deps: RecallDeps): {
                           const embedder = deps.embedder()
                           const vec =
                               settings.semantic && embedder && deps.timeChats
-                                  ? (await withTimeout(embedder.embed([QUERY_PREFIX + mem.semanticQueryText({ primary, context, location })]), QUERY_TIMEOUT_MS))?.[0]
+                                  ? (await withDeadline(embedder.embed([QUERY_PREFIX + mem.semanticQueryText({ primary, context, location })]), QUERY_TIMEOUT_MS))?.[0]
                                   : undefined
                           return timeRecall(
                               {
@@ -771,7 +694,7 @@ export function createRecallService(deps: RecallDeps): {
                                   settled,
                               },
                               {
-                                  loadNotes,
+                                  loadNotes: async () => notes,
                                   ...(deps.timeChats ? { chatHits: q => deps.timeChats!(q) } : {}),
                                   gate: deps.gateModel ?? loadGateModel(),
                                   ...(deps.gateTrace ? { trace: deps.gateTrace } : {}),
@@ -873,7 +796,7 @@ export function createRecallService(deps: RecallDeps): {
             skipKeys: new Set(sourceHits.map(sourceKey)),
             budgetChars: Math.max(0, limits.budgetChars - (packed.text ?? '').length),
         })
-        const timed = (await withTimeout(timedP, Math.max(0, timeDeadline - Date.now()))) ?? null
+        const timed = (await withDeadline(timedP, Math.max(0, timeDeadline - Date.now()))) ?? null
         // `semantic: true` says the semantic channel scored this request, matched or not.
         if (!packed.text && !sourceHits.length && !timed)
             return {
@@ -995,15 +918,14 @@ export function createRecallService(deps: RecallDeps): {
      *  outlive the ledger's idle sweep and a compaction) and from the ledger, minus what this block
      *  injects itself. They are not new injections, so `injected` does not list them. */
     async function recall(req: RecallRequest): Promise<RecallResponse> {
-        const res = await recallCore(req)
+        const seen: Seen = {}
+        const res = await recallCore(req, seen)
         if (req.mode !== 'prompt' || req.signal?.aborted) return res
         if (res.reason === 'disabled' || res.reason === 'no-memory') return res
-        const dir = deps.memoryDir()
-        if (!dir) return res
-        const notes = await loadNotes(dir)
+        const { notes, entries = [] } = seen
+        if (!notes) return res
         const prefs = new Map(notes.filter(n => n.frontmatter.type === 'preference').map(n => [n.name, n]))
         if (!prefs.size) return res
-        const entries = req.transcriptPath ? await readTranscript(req.transcriptPath) : []
         const ledger = ledgers.get(keyOf(req.sessionId, req.agentId))
         const fresh = new Set(res.injected)
         const whole = req.transcriptPath ? await scannedNames(req.transcriptPath) : []
@@ -1041,14 +963,13 @@ export function invalidateRecallDenyPlans(vault: string): void {
     denyPlans.delete(`${vault}|daemon`)
 }
 
-/** Past chats for a query, only where the vault shows them: a transcript may
- *  quote any restricted note, so a vault that restricts a note or folder (per-chat levels alone do
- *  not count) recalls no chats. A folderVisibility rule on an empty folder yields no deny entries,
- *  so chats still inject there (nothing in it to quote). */
-export async function chatHitsFor(vault: string, q: SourceQuery): Promise<SourceHit[]> {
+/** Past chats for a recall. A transcript may quote any hidden note, so in a vault that hides one only
+ *  chats already checked against it are recalled (clearedChats.ts); the rest are checked for the next
+ *  prompt. A vault that cannot say what it hides recalls none. */
+async function chatHitsFor(vault: string, q: SourceQuery): Promise<SourceHit[]> {
     const plan = await denyPlanFor(vault, q.channel)
-    if (!plan.determined || plan.entries.some(e => e.kind !== 'chat')) return []
-    return (await import('./chatEmbed')).chatSourceHits(vault, q)
+    if (!plan.determined) return []
+    return (await import('./chatEmbed')).chatSourceHits(vault, { ...q, deny: plan.entries })
 }
 
 /** The three real sources, run side by side; each is dropped alone when it is slower than the
@@ -1058,7 +979,7 @@ export async function sourcesFor(
     q: SourceQuery & { switches: RecallSourceSwitches },
 ): Promise<SourceHit[]> {
     const run = async (on: boolean, f: () => Promise<SourceHit[]>): Promise<SourceHit[]> =>
-        on ? ((await withTimeout(f(), RERANK_TIMEOUT_MS).catch(() => undefined)) ?? []) : []
+        on ? ((await withDeadline(f(), RERANK_TIMEOUT_MS).catch(() => undefined)) ?? []) : []
     const [files, chats, docs] = await Promise.all([
         run(q.switches.files, async () => {
             const plan = await denyPlanFor(vault, q.channel)

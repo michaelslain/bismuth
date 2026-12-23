@@ -99,7 +99,7 @@ export function HeatmapView(props: HeatmapViewProps) {
     })
 
     // Optimistic square fill/clear between a write and the refetch it triggers — cleared the
-    // moment fresh rows arrive, whether that confirms the write or (on failure) reverts it.
+    // moment fresh rows arrive, or at once for a day whose write did not land.
     const [overrides, setOverrides] = createSignal<Map<string, number>>(new Map())
     createEffect(on(rows, () => setOverrides(new Map())))
     const effectiveValue = (dateISO: string): number | null => {
@@ -179,16 +179,24 @@ export function HeatmapView(props: HeatmapViewProps) {
 
     const closeEditor = () => setEditing(null)
 
+    const override = (dateISO: string, value: number) =>
+        setOverrides(prev => new Map(prev).set(dateISO, value))
+    const settleDay = (dateISO: string, write: Promise<boolean>) =>
+        void write.then(landed => {
+            if (landed) return
+            setOverrides(prev => {
+                const next = new Map(prev)
+                next.delete(dateISO)
+                return next
+            })
+        })
+
     const saveDay = (dateISO: string, value: number | undefined) => {
         const w = props.writes
         setEditing(null)
         if (!w) return
-        setOverrides(prev => {
-            const next = new Map(prev)
-            next.set(dateISO, value ?? 0)
-            return next
-        })
-        void w.onSetDay(dateISO, value)
+        override(dateISO, value ?? 0)
+        settleDay(dateISO, w.onSetDay(dateISO, value))
     }
 
     const onCellClick = (cell: HeatCellData, e: MouseEvent) => {
@@ -212,12 +220,8 @@ export function HeatmapView(props: HeatmapViewProps) {
             setEditing(null)
             setSelected(null)
             const willFill = rowCount === 0
-            setOverrides(prev => {
-                const next = new Map(prev)
-                next.set(cell.date, willFill ? 1 : 0)
-                return next
-            })
-            void w.onToggleDay(cell.date)
+            override(cell.date, willFill ? 1 : 0)
+            settleDay(cell.date, w.onToggleDay(cell.date))
             return
         }
         if (action.kind === 'edit') {

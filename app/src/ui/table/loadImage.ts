@@ -4,7 +4,7 @@
 
 /** What a failed load names: `label` when the caller has one (an edge key), else the start of
  *  the URL. */
-export const imageLabel = (src: string, label?: string) =>
+const imageLabel = (src: string, label?: string) =>
     label ?? (src.length > 40 ? src.slice(0, 40) + '…' : src)
 
 export const loadImage = (src: string, doc: Document, label?: string) =>

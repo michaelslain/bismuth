@@ -5,6 +5,7 @@ import { statSync, readdirSync } from 'node:fs'
 import { isBasePath } from '../bases/baseFile'
 import { forgetParsedNotes, getParsedNote } from '../parsedNotes'
 import { walkDir } from '../files'
+import { isTreeListedName } from '../fileKinds'
 import { scheduleBackup, snapshotMessage } from '../backup'
 import { patchVaultRows } from '../basesData'
 import { patchTaskRows } from '../bases/tasksData'
@@ -102,14 +103,47 @@ export function createInvalidation(deps: InvalidationDeps) {
     // listing comes from an async walkDir (dot-entries skipped, as the watcher drops them) that runs
     // off the boot path; createPresenceTracker treats every event before it lands as structural.
     const otherFiles = createPresenceTracker()
-    walkDir(cfg.vault, (_d, rel) => !rel.endsWith('.md'))
-        .then(entries =>
+    // Folders seen under the vault. A moved or deleted folder arrives as its own path alone, so
+    // this is what tells that a path which is gone was a folder.
+    const folders = new Set<string>()
+    let foldersSeeded = false
+    walkDir(cfg.vault, (d, rel) => d.isDirectory() || !rel.endsWith('.md'))
+        .then(entries => {
             otherFiles.seed(
                 entries.map(e => e.rel),
                 bootStartedMs,
-            ),
-        )
+            )
+            for (const e of entries) if (e.isDir) folders.add(e.rel)
+            foldersSeeded = true
+        })
         .catch(() => otherFiles.seed([], bootStartedMs))
+
+    /** Whether `paths` moved a folder in or out: every index is keyed by file, so what it holds
+     *  under that folder is then unknown. */
+    function movesFolder(paths: string[]): boolean {
+        let moved = false
+        const parents: string[] = []
+        for (const p of paths) {
+            const segs = p.split('/')
+            if (segs.some(s => s.startsWith('.'))) continue
+            const st = statSync(join(cfg.vault, p), { throwIfNoEntry: false })
+            if (st) {
+                if (st.isDirectory() && !folders.has(p)) {
+                    moved = true
+                    folders.add(p)
+                }
+                for (let i = 1; i < segs.length; i++)
+                    parents.push(segs.slice(0, i).join('/'))
+            } else if (folders.delete(p)) {
+                moved = true
+                for (const f of folders)
+                    if (f.startsWith(`${p}/`)) folders.delete(f)
+            } else if (!foldersSeeded && !isTreeListedName(p)) moved = true
+        }
+        // Added last, so a note listed beside its new folder does not make the folder look known.
+        for (const f of parents) folders.add(f)
+        return moved
+    }
     const themeFiles = createThemeFileTracker(
         (() => {
             try {
@@ -136,6 +170,9 @@ export function createInvalidation(deps: InvalidationDeps) {
         // so they never reach the search index, the rows feeds or the embeddings.
         const ofNotes = paths.filter(p => !isModPath(p))
         if (paths.length > 0 && ofNotes.length === 0) vaultTouched = false
+        // The notes an index can patch one by one; empty when the extent is unknown, which makes
+        // each of them rebuild.
+        const changed = vaultTouched && !movesFolder(ofNotes) ? ofNotes : []
         // Search index, rows, and tasks are all built purely from vault notes, so a batch that
         // touched only the memory dir (3rd brain, no vault paths) has nothing for them to react
         // to — skip the drop/rebuild entirely so a daemon memory write doesn't force the next
@@ -143,11 +180,11 @@ export function createInvalidation(deps: InvalidationDeps) {
         // The brain block's vault map is built from the notes, so any vault change drops it.
         if (vaultTouched) invalidateBrain(cfg.vault)
         if (vaultTouched)
-            syncVaultEmbeddings(cfg.vault, ofNotes.length > 0 ? ofNotes : undefined)
+            syncVaultEmbeddings(cfg.vault, changed.length > 0 ? changed : undefined)
         if (vaultTouched)
             void syncImageDescriptions(
                 cfg.vault,
-                ofNotes.length > 0 ? ofNotes : undefined,
+                changed.length > 0 ? changed : undefined,
             )
         if (vaultTouched) {
             // The search index covers note bodies (and basenames/headings/tags), so even a content-only edit
@@ -156,8 +193,8 @@ export function createInvalidation(deps: InvalidationDeps) {
             // unknown-extent change) drop the index so the next /search rebuilds from current files. The patch
             // is fire-and-forget: a search landing in the brief window before it resolves can return results one
             // edit stale, which self-heals on the next search; on patch failure we fall back to a full drop.
-            if (ofNotes.length > 0)
-                void updateSearchIndex(cfg.vault, ofNotes).catch(() =>
+            if (changed.length > 0)
+                void updateSearchIndex(cfg.vault, changed).catch(() =>
                     invalidateSearchIndex(cfg.vault),
                 )
             else invalidateSearchIndex(cfg.vault)
@@ -166,16 +203,16 @@ export function createInvalidation(deps: InvalidationDeps) {
             // after I typed" cost). Unlike the search patch this is AWAITED before the SSE publish below,
             // because a base render persists on screen — a client that refetches /rows on the event must
             // see the patched feed, not a one-edit-stale one. Patching reads only the changed notes (~1ms).
-            if (ofNotes.length > 0)
-                await patchVaultRows(cfg.vault, ofNotes, rowsCache).catch(() =>
+            if (changed.length > 0)
+                await patchVaultRows(cfg.vault, changed, rowsCache).catch(() =>
                     rowsCache.invalidate(),
                 )
             else rowsCache.invalidate()
             // Tasks feed: same patch-in-place as the rows feed above, for the same reason —
             // a client refetching POST /rows for a tasks-source base after this event must
             // see the patched feed, not a stale one. Awaited before the SSE publish below.
-            if (ofNotes.length > 0)
-                await patchTaskRows(cfg.vault, ofNotes, tasksCache).catch(() =>
+            if (changed.length > 0)
+                await patchTaskRows(cfg.vault, changed, tasksCache).catch(() =>
                     tasksCache.invalidate(),
                 )
             else tasksCache.invalidate()
@@ -275,7 +312,9 @@ export function createInvalidation(deps: InvalidationDeps) {
                 // A file or folder appearing or vanishing is structural. A content-only rewrite of an
                 // existing file (a pdf highlight save, a `.draw` autosave) rides the SSE `paths`, but
                 // the tree and graph are unchanged.
-                if (otherFiles.classify(p, pathStat(p))) {
+                const now = pathStat(p)
+                if (!now.exists) tracker.forgetFolder(p) // a moved or deleted folder names only itself
+                if (otherFiles.classify(p, now)) {
                     graph = true
                     tree = true
                 }

@@ -4,6 +4,7 @@ import {
     isDismissKey,
     isConfirmKey,
     isConfirmBackKey,
+    isConfirmModKey,
     isActivateKey,
     isTabKey,
 } from './widgetKeys'
@@ -126,5 +127,22 @@ describe('isConfirmBackKey', () => {
     it('is nothing when ui-confirm is empty', () => {
         setSettings('keybindings', 'ui-confirm', '')
         expect(isConfirmBackKey(ev('Enter', { shift: true }))).toBe(false)
+    })
+})
+
+describe('isConfirmModKey', () => {
+    it('is Mod plus the confirm chord, and follows a rebinding', () => {
+        expect(isConfirmModKey(ev('Enter', { meta: true }))).toBe(true)
+        expect(isConfirmModKey(ev('Enter'))).toBe(false)
+        setSettings('keybindings', 'ui-confirm', 'Shift+Enter')
+        expect(isConfirmModKey(ev('Enter', { meta: true, shift: true }))).toBe(true)
+        expect(isConfirmModKey(ev('Enter', { meta: true }))).toBe(false)
+    })
+
+    it('is no key when ui-confirm is empty or already holds the modifier', () => {
+        setSettings('keybindings', 'ui-confirm', '')
+        expect(isConfirmModKey(ev('Enter', { meta: true }))).toBe(false)
+        setSettings('keybindings', 'ui-confirm', 'Mod+.')
+        expect(isConfirmModKey(modPeriod())).toBe(false)
     })
 })

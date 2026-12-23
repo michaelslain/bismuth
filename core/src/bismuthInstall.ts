@@ -173,6 +173,8 @@ export interface InstallIO {
     /** Our CLI symlink present on PATH (pointing into ~/.bismuth)? */
     cliLinked(): { linked: boolean; path: string | null }
     mcpRegistered(): Promise<boolean>
+    /** Is `claude` on this machine? Absent means yes. */
+    claudeAvailable?(): boolean
     /** Copy bin/ + docs/ from src into ~/.bismuth and chmod the binaries. */
     installFiles(src: string): void
     /** Symlink ~/.bismuth/bin/bismuth onto PATH (never clobbering a foreign file). */
@@ -400,6 +402,9 @@ export const defaultIO: InstallIO = {
         const path = findCurrentLink()
         return { linked: path != null && existsSync(CLI_DEST), path }
     },
+    claudeAvailable() {
+        return whichClaude() != null
+    },
     async mcpRegistered() {
         const claude = whichClaude()
         if (!claude) return false
@@ -531,11 +536,24 @@ export async function registerAdditionalMcp(
     return io.registerAdditionalMcp(ids)
 }
 
+/** The listed CLIs still to register: `all` stands for every detected one. */
+function unregisteredMcp(ids: string[], status: BismuthStatus['additionalMcp']): string[] {
+    const listed = ids.includes('all') && status ? Object.keys(status).filter(id => status[id].detected) : ids
+    return listed.filter(id => !status?.[id]?.registered)
+}
+
+/** Registers the listed CLIs and returns their warnings. */
+async function registerListedMcp(ids: string[], io: InstallIO): Promise<string[]> {
+    if (!ids.length) return []
+    const results = await registerAdditionalMcp(ids, io)
+    return Object.entries(results).flatMap(([id, r]) => (r.warning ? [`${id}: ${r.warning}`] : []))
+}
+
 /**
  * Version-gated, idempotent ensure. `src` = the install source dir (bin/ + docs/), normally
- * BISMUTH_INSTALL_SRC. No-op when the bundled-binary hash matches the stored marker AND
- * the CLI symlink + MCP registration are present — apart from the legacy-skill cleanup, which
- * runs on every non-dry pass (a machine already at the current hash still gets cleaned).
+ * BISMUTH_INSTALL_SRC. No file is installed when the bundled-binary hash matches the stored marker
+ * AND the CLI symlink is present. Every non-dry pass still removes legacy skill links and registers
+ * the MCP server wherever it is missing (`claude` when installed, and each `registerWith` CLI).
  * Never throws — failures surface as warnings.
  */
 export async function ensureBismuthInstalled(
@@ -551,13 +569,20 @@ export async function ensureBismuthInstalled(
         return { action: 'skipped-no-src', status: status0, warnings: [] }
 
     const wasInstalled = status0.version != null
-    if (
-        status0.version === hash &&
-        status0.cliLinked &&
-        status0.mcpRegistered
-    ) {
-        const warnings = opts.dryRun ? [] : io.removeLegacySkills()
-        return { action: 'up-to-date', status: status0, warnings }
+    // Only the files decide a reinstall: MCP registration is its own step, so a machine without
+    // `claude` is still up to date.
+    if (status0.version === hash && status0.cliLinked) {
+        if (opts.dryRun) return { action: 'up-to-date', status: status0, warnings: [] }
+        const warnings = io.removeLegacySkills()
+        const registerClaude = !status0.mcpRegistered && io.claudeAvailable?.() !== false
+        if (registerClaude) {
+            const mcp = await io.registerMcp()
+            if (mcp.warning) warnings.push(mcp.warning)
+        }
+        const pending = unregisteredMcp(opts.registerWith ?? [], status0.additionalMcp)
+        warnings.push(...(await registerListedMcp(pending, io)))
+        const status = registerClaude || pending.length ? await getBismuthStatus(io) : status0
+        return { action: 'up-to-date', status, warnings }
     }
     if (opts.dryRun) {
         return {
@@ -578,12 +603,7 @@ export async function ensureBismuthInstalled(
     // the setting would be a footgun otherwise: a user who adds "codex", restarts, and finds nothing
     // registered has been silently ignored. So consent recorded in settings is acted on here, while a
     // CLI absent from the list is still never touched. Best-effort + idempotent, like every step above.
-    if (opts.registerWith?.length) {
-        const results = await registerAdditionalMcp(opts.registerWith, io)
-        for (const [id, r] of Object.entries(results)) {
-            if (r.warning) warnings.push(`${id}: ${r.warning}`)
-        }
-    }
+    warnings.push(...(await registerListedMcp(opts.registerWith ?? [], io)))
     io.writeMarker(hash)
 
     const status = await getBismuthStatus(io)

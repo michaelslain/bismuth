@@ -37,12 +37,12 @@ The tab is not available for `.settings`, which is configuration rather than a d
 | File | Formats |
 |---|---|
 | Note (`.md`) | `pdf`, `html`, `png`, `md` |
-| Base (`.md` with `type: base`), `data` content | `pdf`, `html`, `png`, `md`, `csv` |
+| Base (`.base.jsonl`, or `.md` with `type: base`), `data` content | `pdf`, `html`, `png`, `md`, `csv` |
 | Base, `visual` content | `pdf`, `html`, `png` |
 | Sheet (`.sheet`) | `pdf`, `html`, `png` |
 | Drawing (`.draw`) | `pdf`, `png` |
 
-A base is detected by its frontmatter, not its extension. The export page starts on `pdf` until you pick a format, and returns to `pdf` whenever a change makes the current format unavailable.
+A base is detected by its content: a `.base.jsonl` file, or a note whose frontmatter says `type: base`. The export page starts on `pdf` until you pick a format, and returns to `pdf` whenever a change makes the current format unavailable.
 
 A sheet exports its first worksheet only, as a plain table of raw cell values. Formatting, formulas and later worksheets are not included.
 
@@ -127,9 +127,9 @@ bismuth export <file> [--format md|html|png|pdf|csv] [--out FILE]
 | `--markdown-syntax` | Off | Print heading markers |
 | `--theme` | `dark` | Anything but `dark` or `light` fails |
 
-A `.draw` file needs no vault and exports to `png` or `pdf` only; any other format fails with `a .draw file exports to png or pdf`. A `.draw` file with a line that is not valid JSON fails with the parse error. An empty `.draw` file exports as a blank page from the app, and fails with `not a drawing document` from the command. A note, base or sheet needs a vault, from `--vault` or `BISMUTH_VAULT`. The command has no flag for PDF font size: a PDF always uses 12 pt. A page-broken PNG note writes one file per page and ignores `--out`.
+A `.draw` file needs no vault; with `--vault`, a relative path is read inside that vault. It exports to `png` or `pdf` only; any other format fails with `a .draw file exports to png or pdf`. A `.draw` file with a line that is not valid JSON fails with the parse error. An empty `.draw` file exports as one blank page, from the app and from the command. A note, base or sheet needs a vault, from `--vault` or `BISMUTH_VAULT`. The command has no flag for PDF font size: a PDF always uses 12 pt. A page-broken PNG note writes one file per page and ignores `--out`.
 
-PNG and PDF of a note, base or sheet run a real headless Chrome that Bismuth launches for each call. That Chrome must be at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; there is no environment variable or `PATH` lookup. Without it the export fails at launch with `chrome debugger port never opened`. The other formats, and PNG and PDF of a `.draw`, need no Chrome.
+PNG and PDF of a note, base or sheet run a real headless Chrome that Bismuth launches for each call. That Chrome must be at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS, or `Google\Chrome\Application\chrome.exe` under `%ProgramFiles%` on Windows. There is no setting or `PATH` lookup for another copy. Without it the export fails at launch with `chrome debugger port never opened`. The other formats, and PNG and PDF of a `.draw`, need no Chrome.
 
 An exported note's typography follows the vault's `.settings`: prose leading from `editor.lineHeight` and `appearance.editorFontSize`, and the faces from `appearance.uiFont` and `appearance.proseFont`. Colours come from a fixed default palette, because there is no running theme to read. Every flag is also listed in the [CLI reference](../cli/reference.md).
 
@@ -173,14 +173,14 @@ Three paths produce PDF and PNG bytes, all starting from the same standalone HTM
 | Surface | Engine |
 |---|---|
 | Desktop app, PDF | Native WebKit print through the `print_pdf` Tauri command |
-| Browser dev mode and iPad PDF, and every PNG in the app | `html2canvas`, then `jsPDF` for PDF (`htmlToPdf.ts`) |
+| Browser dev mode and mobile PDF, and every PNG in the app | `html2canvas`, then `jsPDF` for PDF (`htmlToPdf.ts`) |
 | CLI | Headless Chrome over CDP (`core/src/render/htmlRaster.ts`) |
 
 `pdfPrint.ts` chooses the engine: `pickPdfEngine({ tauri })` returns `webkit` inside a Tauri webview and `canvas` elsewhere. A failing WebKit print falls back to the canvas engine and warns once, except for the expected answer `unsupported` on non-macOS targets.
 
 `app/src-tauri/src/print_pdf.rs` loads the HTML into a never-shown `WKWebView`, runs a print operation with panels off into a temporary file, then redraws each page onto a Letter sheet filled with the document's background (this paints the 1 in margins) and sets the PDF title. It runs on a `spawn_blocking` thread under a process-wide `PRINT_LOCK`, because the pane fires several prints at once; a still-pending session moves to an `ORPHANS` list rather than being dropped while AppKit holds a pointer to it.
 
-The CLI's `htmlToPdfHeadless` and `htmlToPngHeadless` set the document with `Page.setDocumentContent` (a `data:` URL would exceed Chrome's URL limit with the embedded fonts), then use `Page.printToPDF` or `Page.captureScreenshot` at `deviceScaleFactor` 2. Chrome's own pagination honours the `@page { size: 8.5in 11in; margin: 1in }` rule and the `.bismuth-page-break` rule in the document. `launchChrome` is in `core/src/render/chromeSession.ts`, which hardcodes the macOS binary path.
+The CLI's `htmlToPdfHeadless` and `htmlToPngHeadless` set the document with `Page.setDocumentContent` (a `data:` URL would exceed Chrome's URL limit with the embedded fonts), then use `Page.printToPDF` or `Page.captureScreenshot` at `deviceScaleFactor` 2. Chrome's own pagination honours the `@page { size: 8.5in 11in; margin: 1in }` rule and the `.bismuth-page-break` rule in the document. `launchChrome` is in `core/src/render/chromeSession.ts`, whose `chromeExecutable()` returns the fixed macOS or Windows path.
 
 `printCss.ts` holds the CSS shared by both PDF engines so page geometry does not depend on the engine: `PDF_BODY_OVERRIDE` drops the reading-column padding so the only margin is the page's own, and `WEBKIT_PRINT_HEAD` adds the print-ready title marker the native printer polls for, plus `break-inside: avoid` on `tr`, `table`, `img`, `svg` and `.katex-display`. WebKit ignores `break-after: avoid` on headings, so its injected script (`keepHeadingsWithNext`) wraps each heading in a `div.bismuth-keep` with an empty spacer as tall as the first 48px of the block after it, which a matching negative margin overlaps; `break-inside: avoid` on that wrapper moves a heading to the next page rather than leaving it alone at a page foot. The block after the heading stays outside the wrapper, so a long list or paragraph still breaks across pages instead of pulling its whole section onto a new page. The script's `trimTrailingMargin` zeroes the bottom margin of the document's last element chain, which would otherwise overflow a full last page onto an extra blank one.
 

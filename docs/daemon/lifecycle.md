@@ -105,13 +105,13 @@ An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the serv
 `startVault` brings one vault online:
 
 1. Create the vault's `.daemon` directories and run `reconcileSeeds` ([seeding](crons-and-processes.md#seeded-crons-and-files)).
-2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on boot close the runs the previous daemon died in (`closeInterruptedRuns`), and log `brain-started`.
+2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on boot close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working), and log `brain-started`.
 3. On boot only, kill processes left behind by a previous daemon instance (`reapOrphans`).
 4. Start the vault's enabled background processes and its trigger watcher.
 5. Start the vault's single recursive file watcher, which feeds file-change crons.
 6. On boot only, re-fire crons that were running when the previous daemon died (`recoverInterruptedCrons`).
 
-Reaping and recovery run only at boot because they are unsafe while the scheduler is already ticking: reaping can kill a sibling vault's process with the same command line, and recovery can mark a job that the live tick just started as finished.
+Reaping and recovery run only at boot. Recovery is unsafe while the scheduler is already ticking, because it can mark a job that the live tick just started as finished.
 
 `stopVault` stops the vault's trigger loop, processes and file watcher. It never deletes files, so disabling a vault pauses it.
 

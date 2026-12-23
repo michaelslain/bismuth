@@ -119,7 +119,7 @@ export interface UpdateOptions {
 }
 
 /** `backup/pre-update-20261013T184405Z`: sorts by time and never collides within a second. */
-export function backupBranchName(now: Date): string {
+function backupBranchName(now: Date): string {
     return `backup/pre-update-${now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`
 }
 
@@ -276,13 +276,13 @@ function readOriginFile(): Record<string, unknown> | null {
     }
 }
 
-export function readBuildOrigin(): BuildOrigin | null {
+function readBuildOrigin(): BuildOrigin | null {
     const o = readOriginFile() as Partial<BuildOrigin> | null
     return o?.repoRoot ? { repoRoot: o.repoRoot, sha: o.sha ?? '' } : null
 }
 
 /** The release form of build-origin.json, or null for a source build or no file. */
-export function readReleaseOrigin(): ReleaseOrigin | null {
+function readReleaseOrigin(): ReleaseOrigin | null {
     const o = readOriginFile()
     if (o?.kind !== 'release' || typeof o.version !== 'string' || !o.version) return null
     return { kind: 'release', version: o.version, sha: typeof o.sha === 'string' ? o.sha : '' }

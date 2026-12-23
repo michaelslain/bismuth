@@ -181,17 +181,17 @@ function applyConnectionDecision(event: ConnectionEvent) {
     // decideConnectionState already encodes all three rules; this just avoids pushing a second
     // toast on top of one already showing.
     if (decision.showToast && connectionErrorToastId === null) {
-        connectionErrorToastId = pushToast(
-            'Connection lost. Retrying...',
-            {
+        connectionErrorToastId = pushToast('Connection lost. Retrying...', {
+            // Stays until the person closes it or a reconnect clears it.
+            ttl: 0,
+            action: {
                 label: 'Retry now',
                 onClick: () => {
                     setConnectionState('reconnecting')
                     attemptReconnect()
                 },
             },
-            0, // Don't auto-dismiss; user must manually close or reconnection fixes it
-        )
+        })
     }
 
     const desiredInterval =

@@ -193,6 +193,16 @@ test('seed never overwrites a fingerprint classify already recorded', async () =
 // `debounceMs`, every event re-arms the timer and the sidebar/graph never refresh until
 // the writer pauses. flushDelayMs caps the batch's total span.
 
+test('a note made again under a folder that went away is a new note', async () => {
+    const tracker = createChangeTracker()
+    const same = extractFingerprint('[[b]] #tag')
+    tracker.seed('old/a.md', same)
+    tracker.seed('older/a.md', same)
+    tracker.forgetFolder('old')
+    expect(await tracker.classify(['old/a.md'], async () => same)).toEqual({ graph: true, tree: true })
+    expect(await tracker.classify(['older/a.md'], async () => same)).toEqual({ graph: false, tree: false })
+})
+
 test('flushDelayMs: an empty batch waits the full debounce', () => {
     expect(flushDelayMs(1_000, 0, 250)).toBe(250)
 })

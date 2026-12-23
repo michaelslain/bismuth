@@ -150,18 +150,22 @@ export default function createCompanionStore(
             // round trip rather than sending a write (and touching mtime/history) for nothing.
             if (joined === baseText) return baseText
             return api.writeChecked(path, joined, baseText).then(
-                res => {
+                async res => {
                     // A different binary loaded meanwhile: still report what THIS write produced
                     // so the chain stays coherent for anyone still awaiting it, but never let a
                     // stale result touch the CURRENT load's displayed state.
                     if (token !== loadToken)
                         return res.conflict ? res.current : joined
                     if (res.conflict) {
-                        applyLoadedText(res.current)
+                        // renamed outside the app: start over on what is at this file's name now
+                        const now =
+                            res.movedTo === undefined ? res.current : await api.read(path, { fresh: true })
+                        if (token !== loadToken) return now
+                        applyLoadedText(now)
                         pushToast(
                             `${path.split('/').pop()} changed elsewhere — reloaded its notes.`,
                         )
-                        return res.current
+                        return now
                     }
                     return joined
                 },
@@ -188,7 +192,7 @@ export default function createCompanionStore(
             companionPath = companionPathFor(path)
             dirty = false
             setLoadState('loading')
-            api.read(companionPath).then(
+            api.read(companionPath, { fresh: true }).then(
                 text => {
                     if (token !== loadToken) return
                     applyLoadedText(text)

@@ -64,7 +64,7 @@ export function isGliding(el: Element): boolean {
 }
 
 /** Where `el` is headed: a glide's target, or where it is. */
-export function pendingScroll(el: Element): { top: number; left: number } {
+function pendingScroll(el: Element): { top: number; left: number } {
     const g = glides.get(el)
     if (g && typeof g.target !== 'function')
         return {
@@ -201,7 +201,7 @@ export function glideTo(
 
 /** Land `el`'s glide on its target now. A key press does this: the editor's Page Down reads the
  *  caret's place on screen, so a glide it cut short would shift the caret's row on every press. */
-export function finishGlide(el: Element): void {
+function finishGlide(el: Element): void {
     const g = glides.get(el)
     if (!g) return
     stopGlide(el)
@@ -218,7 +218,7 @@ export function finishGlide(el: Element): void {
 }
 
 /** Glide `el` by a distance, added to wherever it is already headed. */
-export function glideBy(el: Element, dx: number, dy: number): void {
+function glideBy(el: Element, dx: number, dy: number): void {
     const at = pendingScroll(el)
     glideTo(el, {
         top: clamp(at.top + dy, 0, maxTop(el)),
@@ -238,7 +238,7 @@ function parentOf(el: Element): Element | null {
  *  ancestor that scrolls on that axis and can still move that way. One at its end passes the
  *  wheel up only when its `overscroll-behavior` is `auto` (global.css sets `none` everywhere and
  *  re-enables it where a box must hand the wheel on). Null when nothing moves. */
-export function wheelScroller(
+function wheelScroller(
     start: Element | null,
     dx: number,
     dy: number,

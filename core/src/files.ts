@@ -4,23 +4,24 @@ import {
     existsSync,
     writeFileSync,
     statSync,
+    lstatSync,
     rmSync,
     realpathSync,
-    chmodSync,
     unlinkSync,
     utimesSync,
     linkSync,
     readFileSync,
     constants,
 } from 'node:fs'
-import { open, readdir, rm, stat } from 'node:fs/promises'
+import { access, open, readdir, rm, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
-import { createFileAtomic, writeFileAtomic, renameWithRetrySync } from './atomicWrite'
+import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
+import { forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { toPosix } from './posixPath'
 import {
     isTreeListedName,
@@ -392,14 +393,22 @@ export function fileExists(root: string, rel: string): boolean {
     return existsSync(resolveInVault(root, rel))
 }
 
+/** Give a note new contents, whole or not at all (atomicWrite.ts). `mustExist`: the caller has just read it,
+ *  so a note that is gone by now was moved, and is not made again (ENOENT). */
 export async function writeNote(
     root: string,
     rel: string,
     contents: string,
+    opts: { mustExist?: boolean } = {},
 ): Promise<void> {
     const full = resolveInVault(root, rel)
     mkdirSync(dirname(full), { recursive: true })
-    await Bun.write(full, contents)
+    // a replacement would go through where a note marked read-only refuses a write
+    await access(full, constants.W_OK).catch(e => {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+    })
+    await replaceFileAtomic(full, contents, opts)
+    noteWritten(full)
 }
 
 /** Resolve an EMBED target (`![[target]]`) to an absolute file path, FILENAME-FIRST —
@@ -430,18 +439,6 @@ export async function resolveAsset(
     return hit ? join(root, hit.rel) : null
 }
 
-/** Write raw bytes to a vault-relative path, creating parent dirs (the attachment
- *  folder is auto-created on first use). Path-traversal guarded via resolveInVault. */
-export async function writeBinary(
-    root: string,
-    rel: string,
-    bytes: ArrayBuffer | Uint8Array,
-): Promise<void> {
-    const full = resolveInVault(root, rel)
-    mkdirSync(dirname(full), { recursive: true })
-    await Bun.write(full, bytes)
-}
-
 /** Read a vault-relative file's raw bytes. Rejects when the file is missing. */
 export async function readBinary(
     root: string,
@@ -452,24 +449,16 @@ export async function readBinary(
     )
 }
 
-/** Write raw bytes through a sibling temp file and a rename (atomicWrite.ts), so a reader (or a
- *  crash) never sees a half-written file. Finder tags and other xattrs on the old file are not
- *  carried over. */
+/** Write raw bytes whole or not at all (atomicWrite.ts), so a reader never sees a half-written file. */
 export async function writeBinaryAtomic(
     root: string,
     rel: string,
     bytes: Uint8Array,
 ): Promise<void> {
-    const asked = resolveInVault(root, rel)
-    // An existing file is replaced through its real path, so a symlinked PDF stays a symlink and
-    // the target gets the bytes; its mode carries over to the replacement.
-    const exists = existsSync(asked)
-    if (!exists) mkdirSync(dirname(asked), { recursive: true })
-    const full = exists ? realpathSync(asked) : asked
-    const mode = exists ? statSync(full).mode & 0o7777 : undefined
-    await writeFileAtomic(full, bytes, mode === undefined ? { sync: true } : { mode, sync: true })
-    // the create mode is masked by the umask; the exact mode of the replaced file is put back
-    if (mode !== undefined) chmodSync(full, mode)
+    const full = resolveInVault(root, rel)
+    mkdirSync(dirname(full), { recursive: true })
+    await replaceFileAtomic(full, bytes)
+    noteWritten(full)
 }
 
 const LOCK_STALE_MS = 10_000
@@ -633,7 +622,9 @@ export async function withFileLock<T>(
 
 /** Create a vault-relative file, whole or not at all; false when there is one already. */
 export async function createBinary(root: string, rel: string, bytes: Uint8Array): Promise<boolean> {
-    return createFileAtomic(resolveInVault(root, rel), bytes)
+    const full = resolveInVault(root, rel)
+    mkdirSync(dirname(full), { recursive: true })
+    return createFileAtomic(full, bytes)
 }
 
 /** Delete a vault-relative file for good (no trash): for the app's own working files, never a user's. */
@@ -670,10 +661,17 @@ export async function appendBinary(
  *  the caller can insert the actual basename. Lets two pasted screenshots coexist. */
 export function uniqueAssetPath(root: string, rel: string): string {
     const free = (r: string): boolean => {
+        let abs: string
         try {
-            return !existsSync(resolveInVault(root, r))
+            abs = resolveInVault(root, r)
         } catch {
             return false // escapes the vault — never treat as free
+        }
+        try {
+            lstatSync(abs) // a link to nothing is a name taken: the create refuses it
+            return false
+        } catch {
+            return true
         }
     }
     if (free(rel)) return rel
@@ -726,10 +724,9 @@ export function trashPathFor(path: string): string {
     return stampedTrashPath(path.split('/').pop()!)
 }
 
-// `kind: 'companion'` marks the ONE pair that can hold real user content at an orphan
-// destination (see the eviction note in carrySidecars) — every other sidecar kind is either derived
-// (`.draw` ink is re-derivable data, not prose) or purely internal bookkeeping.
-export type SidecarPair = { from: string; to: string; kind: 'companion' | 'other' }
+/** `content` is what a person made (ink, a companion note), so one in the way of a move goes to the trash;
+ *  `state` is the app's own bookkeeping, which is replaced. */
+export type SidecarPair = { from: string; to: string; kind: 'content' | 'state' }
 
 const pageSlugOf = (p: string) => p.slice(p.lastIndexOf('/') + 1, -3)
 
@@ -745,7 +742,7 @@ export function sidecarPairs(from: string, to: string): SidecarPair[] {
                   {
                       from: `${from}.draw`,
                       to: `${to}.draw`,
-                      kind: 'other' as const,
+                      kind: 'content' as const,
                   },
               ]),
         // A companionable binary (image/PDF) also carries its tag companion note —
@@ -755,18 +752,18 @@ export function sidecarPairs(from: string, to: string): SidecarPair[] {
                   {
                       from: companionPathFor(from),
                       to: companionPathFor(to),
-                      kind: 'companion' as const,
+                      kind: 'content' as const,
                   },
               ]
             : []),
         // A save of a PDF's pages cut short is finished from its record, wherever the PDF is by then.
-        ...(isPdfPath(from) ? [{ from: pagesSaveFor(from), to: pagesSaveFor(to), kind: 'other' as const }] : []),
+        ...(isPdfPath(from) ? [{ from: pagesSaveFor(from), to: pagesSaveFor(to), kind: 'state' as const }] : []),
         ...(isPageMove
             ? [
                   {
                       from: pageStateFor(from),
                       to: pageStateFor(to),
-                      kind: 'other' as const,
+                      kind: 'state' as const,
                   },
               ]
             : []),
@@ -777,7 +774,7 @@ export function sidecarPairs(from: string, to: string): SidecarPair[] {
                   {
                       from: `.daemon/pages/.triggers/${pageSlugOf(from)}`,
                       to: `.daemon/pages/.triggers/${pageSlugOf(to)}`,
-                      kind: 'other' as const,
+                      kind: 'state' as const,
                   },
               ]
             : []),
@@ -821,29 +818,16 @@ function carrySidecars(
             // file: the "orphan at the destination" below would be the source itself. Same file
             // (dev+ino) means rename, never evict.
             if (existsSync(tAbs) && !sameFile(fAbs, tAbs)) {
-                if (kind === 'companion') {
-                    // A companion note is a REAL, visible note the plan's orphan rule lets a
-                    // person write a body into — unlike a `.draw`/page-state sidecar, it is not
-                    // re-derivable data. `rmSync`ing it here would silently destroy prose the
-                    // carry never asked to touch. Move it into `.trash` instead, the same way
-                    // `deleteEntry` would, so it is recoverable exactly like anything else the
-                    // app deletes — the moved companion still lands at `tAbs` right after.
-                    const trashAbs = join(
-                        root,
-                        stampedTrashPath(t.split('/').pop()!),
-                    )
+                // An ORPHAN: the caller just proved the destination MAIN entry didn't exist
+                // (moveEntry throws EEXIST; deleteEntry stamps a unique trash path), so nothing
+                // owns it. What a person made goes to `.trash` the way `deleteEntry` would send it.
+                // Leaving it instead would strand the source's own sidecar while the moved note took
+                // this one.
+                if (kind === 'content') {
+                    const trashAbs = join(root, stampedTrashPath(t.split('/').pop()!))
                     mkdirSync(dirname(trashAbs), { recursive: true })
                     renameWithRetrySync(tAbs, trashAbs)
-                } else {
-                    // A sidecar already at the destination is by construction an ORPHAN: the
-                    // caller just proved the destination MAIN entry didn't exist (moveEntry
-                    // throws EEXIST; deleteEntry stamps a unique trash path), so nothing owns
-                    // it. Evict it — skipping instead would strand the source's REAL ink at a
-                    // path nothing ever reads again while the moved note silently inherits the
-                    // stale orphan. rm (not a bare rename) because renaming onto a non-empty
-                    // directory throws ENOTEMPTY, which the catch below would swallow.
-                    rmSync(tAbs, { recursive: true, force: true })
-                }
+                } else rmSync(tAbs, { force: true })
             }
             mkdirSync(dirname(tAbs), { recursive: true })
             renameWithRetrySync(fAbs, tAbs)
@@ -851,6 +835,9 @@ function carrySidecars(
             /* best-effort — the note/file operation itself already succeeded */
         }
     }
+    // What a save remembers about each name goes along, whether or not a sidecar is there: a new file made
+    // at an old name is never taken for the one that left it.
+    for (const p of [{ from, to }, ...pairs]) noteMoved(resolve(root, p.from), resolve(root, p.to))
 }
 
 export function deleteEntry(
@@ -887,6 +874,7 @@ export function createEntry(
     const abs = resolveInVault(root, path)
     if (existsSync(abs))
         throw createError('EEXIST', `already exists: ${path}`, 409)
+    forgetNote(abs)
     if (kind === 'dir') {
         mkdirSync(abs, { recursive: true })
     } else {

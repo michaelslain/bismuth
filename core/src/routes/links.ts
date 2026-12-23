@@ -96,6 +96,8 @@ export default function linksMutatingRoutes(ctx: RouteContext): Record<string, H
                 return ok({})
             },
             () => LINK_FIXES_FILE,
+            // the store is this route's own; what the caller names is checked above
+            () => [],
         ),
 
         'POST /links/undo': mutatingHandler(

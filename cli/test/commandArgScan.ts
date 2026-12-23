@@ -16,7 +16,7 @@ export const ARG_HELPERS: Record<string, Record<string, FlagRead>> = {
     memoryDir: { memory: 'value' },
     out: { pretty: 'bool' },
     // cli/src/semantic.ts: coreFor() reads --api and the vault
-    semanticQuery: { api: 'value', vault: 'value' },
+    semanticNeighbours: { api: 'value', vault: 'value' },
     hybridQuery: { api: 'value', vault: 'value' },
     // cli/src/commands/memory.ts: unconfinedMemoryDir() and confineAgentToVaultMemory()
     resolveMemory: { memory: 'value', vault: 'value' },
@@ -25,6 +25,7 @@ export const ARG_HELPERS: Record<string, Record<string, FlagRead>> = {
 const DIRECT_KIND: Record<string, FlagRead | undefined> = {
     flag: 'value',
     parseJsonFlag: 'value',
+    positive: 'value',
     bool: 'bool',
 }
 

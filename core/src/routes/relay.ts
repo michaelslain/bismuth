@@ -11,8 +11,18 @@ import { isUiControlAllowed } from '../commands'
 import { getFileAccess } from '../fileAccess'
 import { OPEN_USAGE, resolveOpenTarget } from '../openTarget'
 import { readDeniedIn } from '../readDenied'
+import { resolve } from 'node:path'
+import { sidecarPairs } from '../files'
+import { noteMoved } from '../noteIdentity'
 import { fileOfContent, redactReply, redactWindows, type HiddenContent } from '../uiControlRedact'
 import { ok, error, type Handler, type RouteContext } from './context'
+
+/** A window that missed a `path-moved` command still saves its note where the move took it. */
+function followMoved(vault: string, args: unknown): void {
+    const { from, to } = (args ?? {}) as { from?: unknown; to?: unknown }
+    if (typeof from !== 'string' || !from || typeof to !== 'string') return
+    for (const p of [{ from, to }, ...sidecarPairs(from, to)]) noteMoved(resolve(vault, p.from), resolve(vault, p.to))
+}
 
 export default function relayRoutes(
     ctx: RouteContext,
@@ -177,6 +187,8 @@ export default function relayRoutes(
             const target = resolveTarget(windowId)
             if (!target.ok) return error(target.error, target.status)
             const reply = await sendCommand(target.id, action, sendArgs)
+            // the window has saved and repointed its tabs: a file made at the old name from here on is new
+            if (action === 'path-moved' && reply.ok) followMoved(cfg.vault, args)
             return ok(hidden ? redactReply(action, reply, hidden) : reply)
         },
     }

@@ -209,7 +209,7 @@ const BLOCK = new Set(['p', 'div', 'section', 'article', 'aside', 'header', 'foo
 
 type Block = { text: string; tight: boolean }
 
-export function xhtmlToMarkdown(src: string, href: string): string {
+function xhtmlToMarkdown(src: string, href: string): string {
     const blocks: Block[] = []
     let cur = ''
     let prefix = ''

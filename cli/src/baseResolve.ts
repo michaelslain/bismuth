@@ -14,13 +14,3 @@ export function resolveBasePath(vault: string, path: string): string {
         return `${path}${BASE_EXT}`
     return `${path}.md`
 }
-
-/** A vault-relative path in one canonical spelling: `/` separators, no leading `./`, no empty
- *  or `.` segments. `./Calendar.md` and `Calendar.md` compare equal after this. */
-export function normalizeVaultPath(path: string): string {
-    return path
-        .replace(/\\/g, '/')
-        .split('/')
-        .filter(seg => seg !== '' && seg !== '.')
-        .join('/')
-}

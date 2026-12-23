@@ -106,9 +106,9 @@ Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and 
 
 | Tier | Commands | Behaviour |
 |---|---|---|
-| Always allowed | `backends`, `backup`, `daemon`, `docs`, `doctor`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
-| Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `button` | Refused when an argument names a restricted note or folder. |
-| Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check` | Run, with restricted notes dropped before any count, group or summary. |
+| Always allowed | `backends`, `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
+| Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `transcript`, `button`, `plot`, `import anki` | Refused when an argument names a restricted note or folder. |
+| Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `history`, `summary show`, `daemon changes`, `daemon undo` | Run, with restricted notes dropped before any count, group or summary. |
 | Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
 
 Three rules apply on top of the tiers:
@@ -124,8 +124,9 @@ The full model and the reason for each tier are in [visibility](../vault/visibil
 The shared parser is simple, and a few cases fail silently.
 
 - A value flag takes the next token, or the text after `=`: `--q=a=b` gives `a=b`. A bare value flag in last position has no value and is treated as absent. If a flag appears in both spellings, the first wins.
+  A long flag such as `--vault` is never taken as that value: the command exits `1`, so write `--content=--word` (or use stdin) to pass such text.
 - A boolean flag is true only as the exact token `--name`. `--pretty=1` is not true.
-- Positional parsing skips the token after any `--flag` unless that token starts with `--`.
+- Positional parsing skips the token after any `--flag` unless that token starts with `--` and a letter, or is `--` itself. `---` and text such as `--- x` are values, and everything after `--` is positional.
   Put boolean flags last, or use the listed boolean flags (`--pretty`, `--off`, `--clear`, `--regex`, `--case`, `--word`, `--dry-run`, `--no-template`, `--ready-made`, `--no-snapshot`, `--no-frontmatter`, `--no-commit`, `--new-tab`, `--markdown-syntax`, `--installed`, `--pdf`), which never swallow a positional.
 - Values are not type-coerced. `prop set` and `settings set` parse the value as JSON and fall back to the raw string, so `true` becomes a boolean and `"true"` a string. Quote values containing spaces or shell characters.
 
@@ -190,7 +191,7 @@ Reads, validates and edits Bases, and resolves a source to rows. A base is a `<n
 | `base render` | `<path>` | Resolves the rows and runs the layout's grouping, sorting and summaries. The charts (`bar`, `line`, `stat`, `heatmap`) return a computed series. | no |
 | `base migrate` | `<basePath> \| --all [--dry-run]` | Converts a markdown base to `<name>.base.jsonl` and moves the `.md` to the vault trash. `--all` converts every markdown base in the vault. `--dry-run` prints the plan and writes nothing. | no |
 | `base migrate-queries` | `[--dry-run]` | Rewrites `query` blocks whose `tasks:` holds Tasks-query text into `tasks:` plus `where:` and `sort:`. | no |
-| `rows` | `[--of '[[Base]]' \| --where EXPR \| --files [EXPR] \| --tasks EXPR]` | Resolves one source to rows. `--files` lists every file the sidebar lists (images and PDFs too), filtered by an optional expression. Without a selector it returns every note. | no |
+| `rows` | `[--of '[[Base]]' \| --where EXPR \| --files [EXPR] \| --tasks EXPR \| --links [--where EXPR]]` | Resolves one source to rows. `--files` lists every file the sidebar lists (images and PDFs too), filtered by an optional expression. `--links` returns one row per broken link or lonely note, and `--where` filters those rows. Without a selector it returns every note. | no |
 | `row add` | `<basePath> --json '{...}'` | Appends a row to a collection. | no |
 | `row update` | `<basePath> <index> --json '{...}'` | Replaces the row at a 0-based index. | no |
 | `row set` | `<basePath> --match <field>=<value> --json '{...}'` | Merges the fields into the one row of a collection whose `<field>` equals `<value>` and keeps the fields it does not name. A `null` value removes that field. Exits `1` when no row or several rows match, or when the base is a view. | no |
@@ -201,7 +202,7 @@ Reads, validates and edits Bases, and resolves a source to rows. A base is a `<n
 
 A `<basePath>` or `<path>` argument to `base read`, `base validate`, `base render`, `base migrate`, every `row` command, every `calendar` command and `card review --file` is used as written when it ends in `.md` or `.jsonl`. With no extension it resolves to `<path>.base.jsonl` when that file exists, otherwise to `<path>.md`.
 
-`base migrate` prints one line per base, `migrated <from> -> <to> (<n> rows)`, or `would migrate …` under `--dry-run`. When the base held lines that are neither table rows nor list items, the parentheses read `(<n> rows, dropped <k> non-row lines)`. A markdown base whose table has a header and no rows migrates as an empty base, and the parentheses read `(0 rows, dropped the table header (no rows))`. It carries a base's Google Calendar sync settings and sync state onto the new file, including a `googleCalendar.basePath` setting written as `./Calendar.md` or `Calendar.md`. The write, the sync re-key and the trash of the markdown file run under one sync lock, and a failed write leaves no `.base.jsonl` behind. It refuses, with a non-zero exit, when the target `.base.jsonl` already exists, when the file is not a `type: base` markdown note, when the body has text but no parseable rows, and when the base has Google sync state and a sync is running. A base or target hidden from an agent is refused as `not available: <from>`. With `--all`, a refused base prints `skipped <path>: <reason>` and the run continues; with no markdown bases it prints `no markdown bases to migrate`.
+`base migrate` prints one line per base, `migrated <from> -> <to> (<n> rows)`, or `would migrate …` under `--dry-run`. When the body held lines that are neither table rows nor list items, such as YAML comments, the parentheses read `(<n> rows, dropped <k> non-row lines)`. A markdown base whose table has a header and no rows migrates as an empty base, and the parentheses read `(0 rows, dropped the table header (no rows))`. It carries a base's Google Calendar sync settings and sync state onto the new file, including a `googleCalendar.basePath` setting written as `./Calendar.md` or `Calendar.md`. The write, the sync re-key and the trash of the markdown file run under one sync lock, and a failed write leaves no `.base.jsonl` behind. It refuses, with a non-zero exit, when the target `.base.jsonl` already exists, when the file is not a `type: base` markdown note, when the body does not read in full (a YAML error, a list entry that is not a row, or text outside the table), and when the base has Google sync state and a sync is running. A base or target hidden from an agent is refused as `not available: <from>`. With `--all`, a refused base prints `skipped <path>: <reason>` and the run continues; with no markdown bases it prints `no markdown bases to migrate`.
 
 ```bash
 bismuth base migrate Trips.md --dry-run --vault <vault>
@@ -464,7 +465,7 @@ Creates, reads, moves and trashes vault entries. All need a vault.
 
 `move` keeps the Google sync links of a synced calendar base, or of a folder that holds one, by re-keying the sync state under the sync lock. `./Cal.base.jsonl` and a trailing `/` on a folder name are normalised. While a sync runs, `move` fails with `a Google Calendar sync is already in progress; retry when the sync finishes` and nothing moves. A move onto a path that already has sync state fails with `destination already has Google sync state`; when no calendar exists at that path, clear the leftover state with `bismuth gcal forget <to>` and move again. Details are in [Google Calendar sync](../gcal/overview.md#what-happens-to-the-sync-links-when-i-rename-or-move-a-synced-calendar).
 
-`write` reads stdin whenever `--content` is absent, so a call with neither blocks waiting for input. For an agent, `tree` omits hidden files and any hidden folder that holds no visible file.
+`write` reads stdin whenever `--content` is absent, and fails, leaving the note unchanged, when stdin is empty; pass `--content ''` to empty a note. For an agent, `tree` omits hidden files and any hidden folder that holds no visible file.
 
 ## gcal
 
@@ -554,7 +555,6 @@ bismuth history bside --on yesterday
 
 The logs read are Claude Code's, kept per working directory under `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), so a session counts when it started in the vault folder: an in-app chat, an app terminal tab, or `claude` run there.
 The session running the command is left out of its own results.
-An agent is refused `history` in a restricted vault, because a transcript quotes whatever its session read and has no single path to filter.
 
 ## image
 
@@ -681,7 +681,7 @@ Gives a PDF a selectable text layer. Headless; it drives `ocrmypdf` installed on
 |---|---|---|---|
 | `ocr` | `<file.pdf> [--force] [--lang <codes>] [--pages <spec>] [--vault <dir>]` | Adds the text layer to the PDF in place. Prints `{ok, path, layer}`. | no |
 
-A path that is not a PDF is refused with a message pointing at [`transcribe`](#transcribe). Through the MCP tool `bismuth_cli` this command may run 30 minutes; every other command it runs is stopped after 2 minutes, except `pdf` and `transcribe`. `ocr` is path-scoped.
+A path that is not a PDF is refused with a message pointing at [`transcribe`](#transcribe). Through the MCP tool `bismuth_cli`, this command has a [longer time limit](../mcp/overview.md#run-a-command-through-bismuth_cli). `ocr` is path-scoped.
 
 ## pdf
 
@@ -692,7 +692,7 @@ Rewrites a PDF's pages. Headless. `pdf pages` is in [Rewrite a PDF's pages](../v
 | `pdf pages` | `<file.pdf> [--order <spec> [--expect <of>]] [--vault <dir>]` | Rewrites the PDF to hold the pages `--order` lists, such as `1,3,2,blank,@scans/a.png`; highlights, ink, bookmarks and transcript follow their page. Without `--order` prints `{pages, of}`, the page count and the pages' fingerprint, and changes nothing; with `--expect <of>` a PDF whose pages changed since is refused. After a rewrite prints `{pages, of}` too. | no |
 | `pdf merge` | `<file.pdf> <newer.pdf> [--method algorithm\|ai] [--write] [--vault <dir>]` | Plans merging the newer version in: every page takes the newer picture, pages you had keep their highlights and ink (and their text unless written on since), new pages are added, pages only `<file.pdf>` has are kept. `--method` picks what matches the pages (default: the one picked for this PDF in the app, else the `pdfMerge.method` setting); `ai` sends the page images to an agent backend. Prints the plan; `--write` also writes it. See [Merge a newer version of a PDF](../vault/pdf-merge.md). | no |
 
-Through the MCP tool `bismuth_cli`, `pdf pages` and `pdf merge` may run 30 minutes; every other command it runs is stopped after 2 minutes. `pdf pages` and `pdf merge` are path-scoped; for an agent, a hidden PDF, companion, sidecar or `@` file reads as missing.
+Through the MCP tool `bismuth_cli`, `pdf` commands have a [longer time limit](../mcp/overview.md#run-a-command-through-bismuth_cli). `pdf pages` and `pdf merge` are path-scoped; for an agent, a hidden PDF, companion, sidecar or `@` file reads as missing.
 
 ## plot
 
@@ -783,7 +783,7 @@ Full-text search and vault-wide find-and-replace. Both share three booleans: `--
 | `links ignore` | `<id> [--json]` | Refuses the fix: the problem leaves the list. | no |
 | `links restore` | `<id> [--json]` | Brings an ignored problem back. | no |
 | `links base` | `[--json]` | Prints the path of the vault's broken and lonely notes base, making it when there is none. | no |
-| `replace` | `<query> <replacement> [--scope <path>] [--no-snapshot] [--regex] [--case] [--word]` | Replaces across the vault, or in one note with `--scope`. Prints the result object. | no |
+| `replace` | `<query> <replacement> [--scope <path>] [--no-snapshot] [--regex] [--case] [--word]` | Replaces across the vault, or in one note with `--scope`. Both arguments are required; pass `''` as the replacement to delete matches. Prints the result object. | no |
 
 Without `--regex`, the literal modes are mid-word and typo tolerant.
 
@@ -800,7 +800,8 @@ bismuth search "how do I plan a launch" --limit 5 --vault ~/vault
 bismuth find "reading/Essay.md" "the bit about memory palaces" --vault ~/vault
 ```
 `replace` commits a git snapshot of the vault first, so the change can be undone.
-A failed snapshot prints a `warning:` and the replace still runs; `--no-snapshot` skips the snapshot.
+A failed snapshot prints a `warning:`. With `vault.backupOnSave` on (the default), `replace` changes nothing and names the files when the last snapshot does not hold a note it would rewrite.
+`--no-snapshot` skips the snapshot and that check.
 For an agent, restricted notes are never rewritten or named in the report.
 
 ## serve and backup
@@ -840,21 +841,23 @@ Lists and edits checkbox tasks. Line syntax is in [task syntax](../tasks/syntax.
 |---|---|---|---|
 | `task list` | `[--query <expr>]` | Lists every checkbox task. With `--query`, prints `{tasks, errors}` filtered by a Bases filter expression. | no |
 | `task toggle` | `<file> <line> [--status <char>]` | Toggles a task's done state at a 1-based line, or sets the status character. Prints `ok`. | no |
-| `task archive` | `[<file>]` | Permanently removes done and cancelled tasks from one note, or the whole vault. Prints `{removed, files}`. | no |
+| `task archive` | `[<file>]` | Permanently removes done and cancelled tasks from one note, or the whole vault. Prints `{removed, files}`, plus `skipped: [{file, error}]` when a whole-vault run could not archive a note. | no |
 | `task migrate` | `[--dry-run]` | Rewrites emoji signifiers to bracket fields across the vault. Prints `{changed, files, flagged, skipped}`. | no |
 
 `--query` accepts a Bases expression such as `!note.resolved and note.due < today()`.
 Tasks-query text such as `not done` or `due before tomorrow`, with an optional `sort by …`, is translated first and the sort is applied.
 `errors` lists parts that did not translate as `unrecognized filter: <leaf>`; those parts match everything, so a typo filters nothing instead of failing.
 
-`task toggle` splits the note on newlines, changes the target line, and writes the note back with resolved tasks sunk below open ones within each run of task items.
+`task toggle` makes the same edit as [`POST /tasks/toggle`](../api/http-reference.md#tasks): resolved tasks sink below open ones within each run of task items.
 A resolved task can therefore move, not just change its checkbox.
 A recurring task inserts its next occurrence.
 `--status` must be one printable character; control characters other than tab are rejected.
 A line number below 1 or past the end fails.
 `task toggle` takes a 1-based line, but the `line` field in `task list` output is 0-indexed, so add 1 when passing it on; the HTTP task routes take the 0-indexed value.
 
-`task archive` has no confirmation prompt; a vault with a git snapshot retains the removed lines.
+`task archive` has no confirmation prompt.
+A whole-vault run takes a git snapshot first and removes nothing if that fails, or if, with `vault.backupOnSave` on, the snapshot does not hold a note it would change.
+`task archive <file>` takes no snapshot.
 
 `task migrate` handles each file separately, so an unreadable file is reported under `skipped` and the rest proceed.
 A line whose date cannot round-trip (such as `2026-02-30`) is rewritten with the date left as description text and listed under `flagged`.
@@ -904,7 +907,7 @@ Reads an image, a handwritten scan, a PDF or an epub into its companion note, wi
 | `transcript approve` | `<file> --page <n> [--line "…"] [--vault <dir>]` | Clears one review check, keeping the line's text: `--line` is the line as stored, and leaving it out clears a whole-page check. Prints `{ok, companion, checks}` with the page's checks left. See [Review flagged lines](../vault/transcription.md#review-flagged-lines). | no |
 | `transcript set` | `<file> --page <n> (--text "…" \| --stdin) [--vault <dir>]` | Sets one page's transcript text in `<file>.md` as written, keeping the other pages and the `transcribed` stamp; empty text removes the page's text. Prints `{ok, companion, page}`. See [Edit a page's transcript by hand](../vault/transcription.md#edit-a-pages-transcript-by-hand). | no |
 
-`--missing` skips a file whose companion already has `transcribed:`. `--progress` writes one JSON line per page state change to stderr, such as `{"page":3,"status":"done","engine":"on-device","ms":1840}`, and Ctrl-C stops the run. Through the MCP tool `bismuth_cli` `transcribe` may run 30 minutes. `transcribe` and the `transcript` commands are path-scoped; for an agent a hidden page file reads as missing.
+`--missing` reads only the PDF pages or epub chapters that hold no text yet. It skips an image whose companion already has `transcribed:`, and a file with nothing left to read, and the result carries `"skipped": true`. `--progress` writes one JSON line per page state change to stderr, such as `{"page":3,"status":"done","engine":"on-device","ms":1840}`, and Ctrl-C stops the run. Through the MCP tool `bismuth_cli`, `transcribe` has a [longer time limit](../mcp/overview.md#run-a-command-through-bismuth_cli). `transcribe` and the `transcript` commands are path-scoped; for an agent a hidden page file reads as missing.
 
 ## update
 

@@ -35,7 +35,7 @@ function redactTab(tab: UiTabSummary, hidden: HiddenContent): UiTabSummary | und
 }
 
 /** A `list-tabs` snapshot as the caller may see it. */
-export function redactTabs(snapshot: UiTabsSnapshot, hidden: HiddenContent): UiTabsSnapshot {
+function redactTabs(snapshot: UiTabsSnapshot, hidden: HiddenContent): UiTabsSnapshot {
     const tabs = snapshot.tabs.flatMap(t => redactTab(t, hidden) ?? [])
     const activeTabId = tabs.some(t => t.tabId === snapshot.activeTabId)
         ? snapshot.activeTabId

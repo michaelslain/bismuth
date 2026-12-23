@@ -155,11 +155,16 @@ export interface ChatSession {
      *  sendMessage tears down + respawns query() with a fresh deny list (managedSettings/sandbox are
      *  spawn-fixed and can't be updated live, so a respawn is the only way to re-gate them). */
     visibilityDirty?: boolean
+    /** The respawn in progress: a message sent meanwhile waits for it, so none reaches the old query. */
+    respawning?: Promise<void>
+    /** The conversation this session was opened on: what a respawn resumes before the CLI names it. */
+    resumeId?: string
     /** Set when the vault's `localModel` setting was on at spawn: the local-server env this session's
      *  `claude` runs with (kept so a visibility respawn rebuilds the same env) and the model ids the
      *  server listed (the header picker shows these instead of Claude's own list). */
     local?: ResolvedLocal
-    /** The last permission mode the user set, so a re-emitted manifest does not reset it. */
+    /** The permission mode the chat is on (set by the user, or left by an approved plan): a respawn
+     *  starts the new query in it. Undefined until one is set. */
     permissionMode?: string
     /** From init: "none" when the user is on a Claude subscription login (no API key) — in that case
      *  the SDK's total_cost_usd is a notional API-equivalent figure the user does NOT pay, so we hide

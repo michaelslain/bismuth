@@ -40,13 +40,13 @@ import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { wrapSelection } from '../editor/wrapSelection'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
 import { settings } from '../settings'
-import { api } from '../api'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import type { FileCandidate } from '../editor/atMention'
 import { autoCloseBrackets } from '../editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import { cursor } from '../editor/cursorTheme'
+import { readNoteCached } from '../noteCache'
 
 /** Imperative handle ChatView drives the composer through — mirrors the old `ta?.focus()` /
  *  `ta?.scrollIntoView()` calls it made against the raw textarea. */
@@ -321,7 +321,7 @@ export function ChatComposer(props: ChatComposerProps) {
                             getSchema: () => ({}),
                             getIconNames: () => [],
                             inFrontmatter: () => false,
-                            readNote: p => api.read(p),
+                            readNote: async p => readNoteCached(p),
                             // Composer-only `@file` mention (Row 79a) over EVERY vault file.
                             getFiles: props.getFiles,
                             onFileMention: props.onFileMention,

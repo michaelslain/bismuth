@@ -106,7 +106,7 @@ export type CellMetrics = { scale: number; cellW: number; cellH: number }
 
 /** How far a snapped cell width may drift from the font's natural advance at the snapped scale. The
  *  advance is pinned to the cell with letterSpacing, so a few percent reads as tracking, not shear. */
-export const CELL_W_TOLERANCE = 0.03
+const CELL_W_TOLERANCE = 0.03
 
 /** Snap a fitted scale DOWN onto the device-pixel grid so `cellW * dpr` and `cellH * dpr` are whole
  *  numbers. A cell that straddles device pixels is resampled by the compositor, which is why glyph

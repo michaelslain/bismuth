@@ -59,7 +59,7 @@ function mergeById<T extends { id: string }>(base: T[], mine: T[], theirs: T[]):
 }
 
 /** One page of `theirs` with what `mine` drew, erased or highlighted on it since `base`. */
-export function mergePage(base: Page, mine: Page, theirs: Page): Page {
+function mergePage(base: Page, mine: Page, theirs: Page): Page {
     if (same(base, mine)) return theirs
     if (same(base, theirs)) return mine
     const out: Page = { strokes: mergeMarks(base.strokes, mine.strokes, theirs.strokes) }

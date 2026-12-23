@@ -1,7 +1,7 @@
 // Task command group for the `bismuth` CLI.
 // Wraps core's task extraction (collectVaultTasks), the Bases filter language (`--query`
 // accepts either a bases expression or legacy Tasks-DSL text, translated on the way in —
-// see taskDsl.ts), and the in-place line toggler (toggleTaskLine). The toggle command
+// see taskDsl.ts), and the toggle edit (applyTaskToggle). The toggle command
 // mutates a vault file directly — the app's file watcher picks up the write live —
 // mirroring server.ts's POST /tasks/toggle handler.
 import type { CommandMap } from '../types'
@@ -9,11 +9,10 @@ import { bool, fail, flag, out, positionals, requireVault } from '../args'
 import { todayISO } from '../../../core/src/dates'
 import {
     collectVaultTasks,
-    toggleTaskLine,
-    setTaskLineStatus,
+    applyTaskToggle,
     archiveResolvedTasks,
 } from '../../../core/src/tasks'
-import { reorderTaskBlocks } from '../../../core/src/taskReorder'
+import { requireInSnapshot, snapshotBeforeArchive } from '../../../core/src/snapshotGuard'
 import {
     translateTaskDsl,
     looksLikeTaskDsl,
@@ -114,24 +113,18 @@ export const commands: CommandMap = {
             // Read and write under one hold so an app save to this note between them is not lost.
             await holdNote(vault, file, async () => {
                 const content = await readNote(vault, file)
-                // Mirror POST /tasks/toggle: split on "\n", toggle/set the target line in place.
-                // toggleTaskLine/setTaskLineStatus may return TWO lines (recurrence inserts the next
-                // occurrence above the completed one); splicing into one slot preserves order after join.
-                const lines = content.split('\n')
-                const idx = line - 1 // 1-based → 0-based
-                if (idx < 0 || idx >= lines.length) fail('line out of range')
-                lines[idx] =
-                    status !== undefined
-                        ? setTaskLineStatus(lines[idx], status, todayISO())
-                        : toggleTaskLine(lines[idx], todayISO())
-                await writeNote(vault, file, reorderTaskBlocks(lines.join('\n')))
+                await writeNote(
+                    vault,
+                    file,
+                    applyTaskToggle(content, line - 1, status, todayISO()),
+                )
             })
             out('ok', args)
         },
     },
     'task archive': {
         summary:
-            'Permanently remove completed/cancelled tasks — mirrors POST /tasks/archive. With <file>, only that note; omitted, the whole vault. Removal is permanent (git history retains it)',
+            'Permanently remove completed/cancelled tasks — mirrors POST /tasks/archive. With <file>, only that note; omitted, the whole vault. Removal is permanent (a whole-vault run takes a git snapshot first)',
         usage: '[<file>]',
         run: async args => {
             const vault = requireVault(args)
@@ -148,20 +141,45 @@ export const commands: CommandMap = {
                 return
             }
             const rels = filterByPath(await listMarkdown(vault), deny, r => r)
+            try {
+                await snapshotBeforeArchive(vault)
+            } catch (e) {
+                fail((e as Error).message)
+            }
             let removed = 0
             let files = 0
+            const skipped: Array<{ file: string; error: string }> = []
+            const skip = (file: string, err: unknown) =>
+                skipped.push({ file, error: err instanceof Error ? err.message : String(err) })
+            const due: string[] = []
             for (const rel of rels) {
-                const n = await holdNote(vault, rel, async () => {
-                    const res = archiveResolvedTasks(await readNote(vault, rel))
-                    if (res.removed > 0) await writeNote(vault, rel, res.content)
-                    return res.removed
-                })
-                if (n > 0) {
-                    removed += n
-                    files++
+                try {
+                    if (archiveResolvedTasks(await readNote(vault, rel)).removed > 0) due.push(rel)
+                } catch (err) {
+                    skip(rel, err)
                 }
             }
-            out({ removed, files }, args)
+            try {
+                await requireInSnapshot(vault, due)
+            } catch (e) {
+                fail((e as Error).message)
+            }
+            for (const rel of due) {
+                try {
+                    const n = await holdNote(vault, rel, async () => {
+                        const res = archiveResolvedTasks(await readNote(vault, rel))
+                        if (res.removed > 0) await writeNote(vault, rel, res.content)
+                        return res.removed
+                    })
+                    if (n > 0) {
+                        removed += n
+                        files++
+                    }
+                } catch (err) {
+                    skip(rel, err)
+                }
+            }
+            out({ removed, files, ...(skipped.length > 0 && { skipped }) }, args)
         },
     },
     'task migrate': {

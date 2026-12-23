@@ -146,8 +146,6 @@ If the output is empty and the exit code is non-zero, the first line of error ou
 
 Keep `run:` to one line: no `|` or `>` multi-line block, and chain commands with `;` or `&&`.
 
-On iPad and iOS `run:` segments do not work: the in-process backend answers `shell segments are desktop-only`. Text and query segments work there.
-
 ## Approve a shell command
 
 A command from `.settings` never runs on its own, because a cloned or downloaded vault could contain anything. Until you approve it, the bar shows the command (cut at 24 characters) with **[ allow ]**. Click it to see the full command; only that dialog's **allow** approves it.

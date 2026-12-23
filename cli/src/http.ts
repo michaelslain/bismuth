@@ -22,7 +22,7 @@ export const needsServer =
 /** What a shell the sandbox keeps from the run registry is told: it cannot learn the app's port or
  *  its owner token, so no request it makes can succeed, while the bismuth_cli MCP tool runs outside
  *  the sandbox and can. */
-export const SANDBOXED_SHELL_MESSAGE =
+const SANDBOXED_SHELL_MESSAGE =
     'this shell is sandboxed because the vault hides notes, so it cannot reach the running app; call the bismuth_cli MCP tool with the same arguments'
 
 /** Resolve the running core's base URL: --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → run-registry

@@ -29,7 +29,7 @@ export {
 } from '../../core/src/marker'
 
 /** ocrmypdf counts pages from 1, the same as the user's spec. */
-export function ocrmypdfPages(ranges: [number, number][]): string {
+function ocrmypdfPages(ranges: [number, number][]): string {
     return ranges.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(',')
 }
 

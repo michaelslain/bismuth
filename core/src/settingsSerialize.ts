@@ -280,7 +280,7 @@ function readStringMapFrom<V extends string>(
 }
 
 /** Pull a clean `{modId: boolean}` map out of parsed settings data, dropping non-boolean values. */
-export function readModsFrom(
+function readModsFrom(
     data: Record<string, unknown>,
 ): Record<string, boolean> {
     const raw = data.mods
@@ -293,7 +293,7 @@ export function readModsFrom(
 }
 
 /** Pull a clean `{folderPath: iconName}` string map out of parsed settings data. */
-export function readFolderIconsFrom(
+function readFolderIconsFrom(
     data: Record<string, unknown>,
 ): Record<string, string> {
     return readStringMapFrom<string>(data, 'folderIcons', (k, v) =>
@@ -303,7 +303,7 @@ export function readFolderIconsFrom(
 
 /** Pull a clean `{sessionId | "default": level}` map out of parsed settings data. Unlike
  *  folderVisibility, `all` is kept: an explicit `all` beats a restricting default. */
-export function readChatVisibilityMapFrom(
+function readChatVisibilityMapFrom(
     data: Record<string, unknown>,
 ): Record<string, 'all' | 'chat-only' | 'hidden'> {
     return readStringMapFrom<'all' | 'chat-only' | 'hidden'>(

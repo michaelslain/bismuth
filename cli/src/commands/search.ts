@@ -3,14 +3,15 @@
 // (vault-wide find-and-replace). Mutating commands call core directly — the
 // app's file watcher picks up the writes live.
 import type { CommandMap } from '../types'
-import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
+import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
 import { hybridQuery, keywordOnlyLine, type SearchHit } from '../semantic'
 import { searchVault, type SearchOpts } from '../../../core/src/search'
 import { replaceInVault } from '../../../core/src/replace'
 import { readNote } from '../../../core/src/files'
-import { readSettings } from '../../../core/src/settings'
+import { chatProviderOf } from '../../../core/src/chatProviderSetting'
 import { buildDenyPaths } from '../../../core/src/visibility'
 import { commitVault, snapshotMessage } from '../../../core/src/backup'
+import { requireInSnapshot } from '../../../core/src/snapshotGuard'
 import {
     agentDenyEntries,
     filterByPath,
@@ -80,8 +81,7 @@ export const commands: CommandMap = {
             if (!matches.length) {
                 // the same gate as POST /find-ai: a note hidden from ai never reaches a backend
                 if (isDeniedPath(await buildDenyPaths(vault, 'chat'), path)) fail(`${path} is hidden from ai`)
-                const chatProvider = ((await readSettings(vault))?.data?.chat as { provider?: unknown } | undefined)
-                    ?.provider
+                const chatProvider = await chatProviderOf(vault)
                 const { findAi, findAiNoun } = await import('../../../core/src/findAi')
                 const r = await findAi({ query, text, ask, chatProvider, noun: findAiNoun(path) })
                 matches = r.matches
@@ -111,8 +111,7 @@ export const commands: CommandMap = {
             const entries = await agentDenyEntries(vault)
             if (!literal) {
                 if (!query) fail('usage: bismuth search <query> [--limit n] [--json]')
-                const limit = Number(flag(args, 'limit') ?? 10)
-                if (!Number.isInteger(limit) || limit < 1) fail('--limit must be a positive whole number')
+                const limit = positive(args, 'limit') ?? 10
                 const r = await hybridQuery(args, vault, query, entries, limit)
                 if (r.mode === 'keyword' && r.reason) console.error(keywordOnlyLine(r.reason))
                 if (bool(args, 'json')) return out(r.hits, args)
@@ -140,12 +139,15 @@ export const commands: CommandMap = {
         run: async args => {
             const vault = requireVault(args)
             const [query, replacement] = positionals(args)
+            // A missing argument must never read as '', which deletes every match.
+            if (query === undefined || replacement === undefined)
+                fail('usage: bismuth replace <query> <replacement> [--scope <path>] (quote \'\' to delete matches)')
             const scope = flag(args, 'scope') ?? 'vault'
             // Before the snapshot, so an undeterminable vault fails before anything is written.
             const entries = await agentDenyEntries(vault)
             if (!bool(args, 'no-snapshot')) {
-                // Best-effort, matching POST /replace's pre-replace snapshot: a vault that isn't a git
-                // repo yet (or any other git failure) must not block the replace itself.
+                // A git failure alone does not block: where there is a repo, the check before the
+                // first write does when a note about to change is not in it.
                 try {
                     await commitVault(vault, snapshotMessage())
                 } catch (e) {
@@ -156,14 +158,17 @@ export const commands: CommandMap = {
             }
             const result = await replaceInVault(
                 vault,
-                query ?? '',
-                replacement ?? '',
+                query,
+                replacement,
                 buildOpts(args),
                 scope,
-                // An agent never rewrites (or names in the report) a restricted note.
-                entries.length > 0
-                    ? { skip: rel => isDeniedPath(entries, rel) }
-                    : undefined,
+                {
+                    // An agent never rewrites (or names in the report) a restricted note.
+                    ...(entries.length > 0 && { skip: (rel: string) => isDeniedPath(entries, rel) }),
+                    ...(!bool(args, 'no-snapshot') && {
+                        beforeWrite: (files: string[]) => requireInSnapshot(vault, files),
+                    }),
+                },
             )
             out(result, args)
         },

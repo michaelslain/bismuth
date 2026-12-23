@@ -7,7 +7,7 @@ import type { Stroke } from './model'
 // delta, reset at each stroke start) — strokes drawn with `roundStrokes` (whole-px x/y, a
 // clamped 0-255 pressure byte) delta-code extremely well.
 
-export const DRAW_PAYLOAD_VERSION = 1
+const DRAW_PAYLOAD_VERSION = 1
 
 interface StrokeHeader {
     t: Stroke['t']

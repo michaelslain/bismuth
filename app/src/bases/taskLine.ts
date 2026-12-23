@@ -5,6 +5,3 @@
 
 /** Recognizer: `- [<one char>] body`, possibly indented. Test-only (no capture groups). */
 export const TASK_LINE = /^[ \t]*- \[.\] /
-
-/** Capturing variant: groups are [indent, statusChar, body]. */
-export const TASK_LINE_CAP = /^(\s*)- \[(.)\] (.*)$/

@@ -22,7 +22,7 @@ The same three stop it, and so does Escape (the `ui-dismiss` keybinding). What y
 
 The first time, the system asks whether Bismuth may use the microphone, and the speech model downloads (about 260 MB). You can talk while it downloads: the words are written when it is there.
 
-Dictation works in note editors, not in config files such as `.settings` and not inside a table cell. The iPad app does not have it.
+Dictation works in note editors, not in config files such as `.settings` and not inside a table cell.
 
 ## What does it look like while it listens?
 

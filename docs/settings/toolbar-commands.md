@@ -214,8 +214,8 @@ Notes on individual commands:
 `bismuth app run <id>` (and the matching MCP tool) runs a command in an open window. `bismuth app commands` lists the ids it accepts. [App control](../mcp/app-control.md) covers the routes and tools.
 
 - Dialog commands stay runnable. An agent can open the Google Calendar connect dialog to show you how. The reply says `interactive: true` with a note that a person needs to finish it, instead of implying the task is done.
-- Some commands are refused. `new-window`, `open-folder`, `update-app`, `switch-to-release`, `daemon-update`, `new-chat` and `quick-ask` return `command "<id>" is not allowed via app control`.
-  They are heavyweight, or open a live agent session or a quick ask, and an unattended caller should not trigger them blindly. Everything else in the catalog is allowed.
+- Some commands are refused. `new-window`, `open-folder`, `update-app`, `switch-to-release`, `daemon-update`, `new-chat`, `quick-ask` and `dictate` return `command "<id>" is not allowed via app control`.
+  They are heavyweight, open a live agent session or a quick ask, or turn on the microphone, and an unattended caller should not trigger them blindly. Everything else in the catalog is allowed.
 
 ## How it works
 

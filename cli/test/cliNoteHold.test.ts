@@ -11,39 +11,61 @@ import { isolateCliEnv, runCli, test } from './cliHarness'
 
 isolateCliEnv()
 
-/** Run `cli` (a `bismuth` command on `rel`) while this process holds `rel` and has not yet written.
- *  The command must not touch the note while it is held; once `held` has written, it finishes on
- *  top of that write. Resolves to the command's result. */
+const PROBE = join(import.meta.dir, 'noteLockProbe.ts')
+
+/** Run `bismuth <args>` (a command on `rel`) while this process holds `rel` and has not yet
+ *  written. The command must ask for the held note's lock and leave the note alone until `held`
+ *  has written, then finish on top of that write. Resolves to the command's exit code. */
 async function cliBesideHolder(
     vault: string,
     rel: string,
-    cli: () => ReturnType<typeof runCli>,
+    args: string[],
     held: (text: string) => string,
 ) {
     const before = readFileSync(join(vault, rel), 'utf8')
     let release!: () => void
+    let holding!: () => void
+    const started = new Promise<void>(r => (holding = r))
     const holder = holdNote(vault, rel, async () => {
-        await new Promise<void>(r => (release = r))
+        await new Promise<void>(r => {
+            release = r
+            holding()
+        })
         writeFileSync(join(vault, rel), held(readFileSync(join(vault, rel), 'utf8')))
     })
-    const running = cli()
-    // A cold Bun start is up to a second: past it the command is waiting on the lock.
-    await Bun.sleep(2500)
-    expect(readFileSync(join(vault, rel), 'utf8')).toBe(before)
+    await started
+    const proc = Bun.spawn(['bun', '--preload', PROBE, 'cli/src/index.ts', ...args, '--vault', vault], {
+        stdout: 'ignore',
+        stderr: 'pipe',
+    })
+    // read until the command says it is waiting, or ends without ever having asked
+    const reader = proc.stderr.getReader()
+    const decoder = new TextDecoder()
+    let err = ''
+    while (!err.includes('LOCK-WAIT')) {
+        const { done, value } = await reader.read()
+        if (done) break
+        err += decoder.decode(value, { stream: true })
+    }
+    const whileHeld = readFileSync(join(vault, rel), 'utf8')
     release()
     await holder
-    return await running
+    while (!(await reader.read()).done);
+    const code = await proc.exited
+    expect(err).toContain('LOCK-WAIT')
+    expect(whileHeld).toBe(before)
+    return code
 }
 
 test('`task toggle` beside a holder that writes the same note keeps both', async () => {
     const vault = makeVault({ 'Todo.md': '# Todo\n\n- [ ] first\n- [ ] second\n' })
-    const res = await cliBesideHolder(
+    const code = await cliBesideHolder(
         vault,
         'Todo.md',
-        () => runCli(vault, 'task', 'toggle', 'Todo.md', '3'),
+        ['task', 'toggle', 'Todo.md', '3'],
         text => `${text}jotted while held\n`,
     )
-    expect(res.code).toBe(0)
+    expect(code).toBe(0)
     const after = readFileSync(join(vault, 'Todo.md'), 'utf8')
     expect(after).toContain('jotted while held')
     expect(after).toMatch(/- \[x\] first/)
@@ -52,13 +74,13 @@ test('`task toggle` beside a holder that writes the same note keeps both', async
 
 test('`prop set` beside a holder that writes the same note keeps both', async () => {
     const vault = makeVault({ 'Note.md': '---\ntitle: Before\n---\nbody\n' })
-    const res = await cliBesideHolder(
+    const code = await cliBesideHolder(
         vault,
         'Note.md',
-        () => runCli(vault, 'prop', 'set', 'Note.md', 'priority', '3'),
+        ['prop', 'set', 'Note.md', 'priority', '3'],
         text => `${text}added while held\n`,
     )
-    expect(res.code).toBe(0)
+    expect(code).toBe(0)
     const after = readFileSync(join(vault, 'Note.md'), 'utf8')
     expect(after).toContain('added while held')
     expect(after).toContain('priority: 3')
@@ -69,13 +91,13 @@ test('`row add` beside a holder that adds a row to the same base keeps both rows
     const vault = makeVault({})
     expect((await runCli(vault, 'base', 'create', 'People', '--view', 'table')).code).toBe(0)
     const rel = 'People.base.jsonl'
-    const res = await cliBesideHolder(
+    const code = await cliBesideHolder(
         vault,
         rel,
-        () => runCli(vault, 'row', 'add', rel, '--json', '{"name":"cli row"}'),
+        ['row', 'add', rel, '--json', '{"name":"cli row"}'],
         text => `${text.replace(/\n*$/, '\n')}{"name":"held row"}\n`,
     )
-    expect(res.code).toBe(0)
+    expect(code).toBe(0)
     const after = readFileSync(join(vault, rel), 'utf8')
     expect(after).toContain('held row')
     expect(after).toContain('cli row')

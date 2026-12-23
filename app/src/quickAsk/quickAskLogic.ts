@@ -6,15 +6,15 @@ import { clamp } from '../math'
 /** Gap between the caret line and the popover, px. */
 export const CARET_GAP = 6
 /** Inset kept between the popover and the pane edges, px. */
-export const PANE_INSET = 16
+const PANE_INSET = 16
 /** Distance from the pane top when there is no caret, px. */
-export const PANE_TOP_OFFSET = 48
+const PANE_TOP_OFFSET = 48
 /** Widest the popover gets, px. */
-export const MAX_WIDTH = 560
+const MAX_WIDTH = 560
 /** Tallest the popover gets, px; past it the transcript scrolls. */
-export const MAX_HEIGHT = 560
+const MAX_HEIGHT = 560
 /** Room below the caret that is always enough to open below it, px. */
-export const PREFERRED_ROOM = 320
+const PREFERRED_ROOM = 320
 
 /** The popover's width for a pane of `paneWidth`: `min(MAX_WIDTH, pane − 2 × inset)`. */
 export function popoverWidth(paneWidth: number): number {
@@ -36,7 +36,7 @@ export type QuickChatEntry = { chatId: string; key: string }
 
 /** How many anchor keys keep a resumable chat. Well under the chat session store's own cap, so
  *  quick asks never evict a chat tab's resume entry. */
-export const QUICK_CHAT_CAP = 20
+const QUICK_CHAT_CAP = 20
 
 /** The chat id remembered for `key`, or null. */
 export function quickChatFor(
@@ -160,16 +160,16 @@ export type QuickAskPlacement = 'caret' | 'center' | 'corner'
 /** The command palette's widest, px, and its share of the window width — the centred popover takes
  *  the palette's width so the two read as one family. */
 export const CENTER_MAX_WIDTH = 600
-export const CENTER_WIDTH_SHARE = 0.9
+const CENTER_WIDTH_SHARE = 0.9
 /** The palette's tallest is 60% of the window, centred: so it spans 20%..80%. The centred popover
  *  pins its top at that 20% line and grows down to the 80% line, so a growing reply never moves its
  *  top edge. */
-export const CENTER_TOP_SHARE = 0.2
-export const CENTER_HEIGHT_SHARE = 0.6
+const CENTER_TOP_SHARE = 0.2
+const CENTER_HEIGHT_SHARE = 0.6
 /** The corner popover's widest, px. */
 export const CORNER_MAX_WIDTH = 420
 /** The corner popover's tallest, as a share of the window height. */
-export const CORNER_HEIGHT_SHARE = 0.7
+const CORNER_HEIGHT_SHARE = 0.7
 
 /** Position for the window-anchored placements (`center`, `corner`), in viewport coordinates.
  *  `bottomInset` is what the window's bottom edge loses to chrome (the status bar). The corner

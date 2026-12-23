@@ -5,7 +5,7 @@
 // the tail nearest the match, cut on a word boundary, and mark the cut with an ellipsis.
 
 /** Longest lead-in kept before a match, in characters. */
-export const SNIPPET_LEAD_MAX = 32
+const SNIPPET_LEAD_MAX = 32
 
 export function snippetLead(before: string, max = SNIPPET_LEAD_MAX): string {
     const trimmed = before.replace(/^\s+/, '')

@@ -90,7 +90,7 @@ Without summaries, `ask` still answers from the documents' text and writes `summ
 
 ## What can agents not see?
 
-A note hidden from ai on either channel ([visibility](visibility.md)) is never summarised and never sent by `ask`. An agent's `ask` also leaves out what its own channel may not read, and `summary show` treats such a note as not found.
+A note hidden from ai on either channel ([visibility](visibility.md)) is never summarised and never sent by `ask`, and a `summary build` drops the stored summaries of notes hidden since. In a vault that hides anything, an agent is refused `ask`. `summary show` treats a note its channel may not read as not found, and gives an agent nothing for a note changed since its summary.
 
 ## How it works
 

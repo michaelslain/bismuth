@@ -222,3 +222,42 @@ describe('a write in flight', () => {
         await h.until(() => h!.backend.reads.filter(p => p === 'b.md').length > readsBefore, 'the held change to be read')
     })
 })
+
+describe('opening a note', () => {
+    const stale = '---\na: 1\n---\nbody'
+
+    test('the frontmatter reformat never writes over text the buffer has not seen', async () => {
+        const onDisk = '---\na: 1\n---\nbody\nadded by an agent'
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': onDisk }, initialText: stale })
+        await h.until(() => h!.text().includes('body'), 'the view')
+        await h.settle()
+        expect(h.backend.files.get('a.md')).toBe(onDisk)
+    })
+
+    test('the frontmatter reformat reaches a file the buffer is current with', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': stale }, initialText: stale })
+        await h.until(() => h!.backend.files.get('a.md') === '---\na: 1\n---\n\nbody', 'the write')
+    })
+})
+
+describe('settings completion', () => {
+    test('the folder list is read again after a change, and a failed template fetch is retried', async () => {
+        h = await mountEditor({ path: '.settings', files: { '.settings': 'a: 1\n' }, initialText: 'a: 1\n' })
+        const asked = (route: string) => h!.backend.gets.filter(g => g.startsWith(route)).length
+        const rebuild = async () => {
+            const before = h!.view()
+            h!.setEditorSetting('lineWrapping', !h!.editorSetting('lineWrapping'))
+            await h!.until(() => h!.view() !== before, 'the rebuild')
+            await h!.settle()
+        }
+        await h.until(() => !!h!.view(), 'the view')
+        await h.settle()
+        const trees = asked('/tree')
+        const templates = asked('/templates')
+        h.backend.change('newfolder', '')
+        await h.settle()
+        await rebuild()
+        expect(asked('/tree')).toBeGreaterThan(trees)
+        expect(asked('/templates')).toBeGreaterThan(templates)
+    })
+})

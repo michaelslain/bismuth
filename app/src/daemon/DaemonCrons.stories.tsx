@@ -4,6 +4,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import DaemonCrons from './DaemonCrons'
+import { tickClock } from './clock'
 import DaemonProcesses from './DaemonProcesses'
 import DaemonInbox from './DaemonInbox'
 import DaemonLog from './DaemonLog'
@@ -659,5 +660,40 @@ export const BrowseTemplatesEmpty: Story = {
         const canvas = within(canvasElement)
         await expect(canvas.getByText('no crons yet // ask the daemon')).toBeInTheDocument()
         await expect(canvas.getByRole('button', { name: 'browse templates' })).toBeInTheDocument()
+    },
+}
+
+/** A last run's age advances at each poll, with the cron itself unchanged. */
+export const AgeAdvances: Story = {
+    render: () => (
+        <div style={{ width: '420px' }}>
+            <DaemonCrons
+                {...baseProps}
+                crons={[
+                    {
+                        ...SNAPSHOT.crons[0]!,
+                        enabled: true,
+                        running: false,
+                        lastFired: {
+                            ...SNAPSHOT.crons[0]!.lastFired!,
+                            result: 'success',
+                            timestamp: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
+                        },
+                    },
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(canvasElement.textContent).toContain('ok 4m ago')
+        const real = Date.now
+        Date.now = () => real() + 60 * 60 * 1000
+        try {
+            tickClock()
+            await waitFor(() => expect(canvasElement.textContent).toContain('ok 1h ago'))
+        } finally {
+            Date.now = real
+            tickClock()
+        }
     },
 }

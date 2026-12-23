@@ -161,7 +161,8 @@ function frontmatterOf(md: string): Record<string, unknown> {
 }
 
 /** Describe one image into its companion note. Skips (`skipped` set) rather than throws for an
- *  unchanged, oversized, unsupported or daemon-hidden image. */
+ *  unchanged, oversized, unsupported or daemon-hidden image, and for one whose companion has
+ *  frontmatter that does not parse. */
 export async function describeImage(
     vault: string,
     path: string,
@@ -190,6 +191,9 @@ async function describeWith(
     const skip = (why: string): DescribeResult => ({ path, companion, description: prior, skipped: why })
 
     if (!plan.determined || findDeniedEntry(plan.entries, path)) return skip('hidden')
+    // the description goes into the companion's frontmatter: not asked for when it cannot be written
+    const block = existing.match(FRONTMATTER_REGEX)
+    if (block && parseFrontmatterData(block[1]) === null) return skip('broken-frontmatter')
     if (statSync(abs).size > MAX_IMAGE_BYTES) return skip('too-large')
     const mediaType = MEDIA_TYPES[extOfPath(path)]
     if (!mediaType) return skip('unsupported')

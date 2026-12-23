@@ -39,7 +39,7 @@ import {
     showsMode,
     viewKeysFor,
 } from './baseSettingsPlan'
-import { runOp } from './baseSettingsIO'
+import { runOps } from './baseSettingsIO'
 import { filterToForm, formToFilter } from './filterForm'
 import { formToSource, sourceToForm } from './sourceForm'
 import { basePickerOptions } from './basePickerOptions'
@@ -191,12 +191,15 @@ export function BaseSettings(props: {
         seedColumns(view()?.order, allCols()),
     )
     const [colsTouched, setColsTouched] = createSignal(false)
+    // RESET asks for no `order:` at all, so a column added later still shows.
+    const [colsReset, setColsReset] = createSignal(false)
     const cols = createMemo(() =>
         mergeColumns(colState(), [...(view()?.order ?? []), ...allCols()]),
     )
     const toggle = (col: string) => {
         setColState(toggleColumn(cols(), col))
         setColsTouched(true)
+        setColsReset(false)
     }
     const [sort, setSort] = createSignal<SortSpec[]>(view()?.sort ?? [])
     const [groupProp, setGroupProp] = createSignal(
@@ -281,7 +284,11 @@ export function BaseSettings(props: {
                     ? buildPropertiesYaml(propRows())
                     : undefined,
             limit: limitOrUndefined(limitText()),
-            order: colsTouched() ? orderOf(cols()) : view()?.order,
+            order: colsTouched()
+                ? orderOf(cols())
+                : colsReset()
+                  ? undefined
+                  : view()?.order,
             sort: sort().length ? sort() : undefined,
             groupBy: groupProp()
                 ? { property: groupProp(), direction: groupDir() }
@@ -318,7 +325,8 @@ export function BaseSettings(props: {
         setMode(view() ? viewMode(view()!) : 'normal')
         setForm(Object.fromEntries(ALL_FIELDS.map(f => [f.key, f.def])))
         setColState(allCols().map(c => ({ col: c, visible: true })))
-        setColsTouched(true)
+        setColsTouched(false)
+        setColsReset(true)
         setSort([])
         setGroupProp('')
         setGroupDir('ASC')
@@ -365,7 +373,7 @@ export function BaseSettings(props: {
         setSaving(true)
         setError(null)
         try {
-            for (const o of planSettingsWrites(patch)) await runOp(path, o)
+            await runOps(path, planSettingsWrites(patch))
             props.onSaved()
         } catch (e) {
             setError(

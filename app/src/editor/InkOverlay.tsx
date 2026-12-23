@@ -114,6 +114,7 @@ import {
 } from './ink/inkSession'
 import { settings } from '../settings'
 import { matchesKeybinding } from '../keybindings'
+import { createContactGate } from '../drawing/contactGate'
 import styles from './InkOverlay.module.css'
 import { clamp01 } from '../math'
 import { handleWheelFor } from '../smoothScroll'
@@ -857,7 +858,7 @@ export function InkOverlay(props: {
         holdTimer: ReturnType<typeof setTimeout> | undefined
     let lastRaw = { x: 0, y: 0, t: 0 }
     let current: Stroke | null = null
-    let capturedPointer: number | null = null
+    const contact = createContactGate()
 
     /** Drop the gesture in flight — a half-drawn stroke, a lasso, a move or scale preview —
      *  without committing any of it. The pointerup that eventually arrives finds `drawing`
@@ -870,13 +871,14 @@ export function InkOverlay(props: {
         lassoGesture = null
         lassoPath = null
         setPreview(null)
-        if (capturedPointer !== null) {
+        const held = contact.current()
+        if (held !== null) {
             try {
-                live.releasePointerCapture(capturedPointer)
+                live.releasePointerCapture(held)
             } catch {
                 /* already released */
             }
-            capturedPointer = null
+            contact.release()
         }
         paintLive()
     }
@@ -945,13 +947,12 @@ export function InkOverlay(props: {
 
     const onDown = (e: PointerEvent) => {
         const v = props.view()
-        if (!v) return
+        if (!v || !contact.claim(e.pointerId, live)) return
         const ts = tools()
         drawing = true
         sessionView = v
         // A synthetic PointerEvent (a story, a test harness) carries no live pointer, so the
         // capture throws NotFoundError. Losing capture only costs tracking outside the canvas.
-        capturedPointer = e.pointerId
         try {
             live.setPointerCapture(e.pointerId)
         } catch {
@@ -986,7 +987,7 @@ export function InkOverlay(props: {
         armHold()
     }
     const onMove = (e: PointerEvent) => {
-        if (!drawing) return
+        if (!drawing || !contact.owns(e.pointerId)) return
         const ts = tools()
         if (ts.tool === 'eraser') {
             eraseAt(toLogical(e))
@@ -1018,10 +1019,10 @@ export function InkOverlay(props: {
         }
         paintLive()
     }
-    const onUp = () => {
-        if (!drawing) return
+    const onUp = (e: PointerEvent) => {
+        if (!drawing || !contact.owns(e.pointerId)) return
         drawing = false
-        capturedPointer = null
+        contact.release()
         clearTimeout(holdTimer)
         if (lassoGesture) {
             endLasso()
@@ -1099,6 +1100,7 @@ export function InkOverlay(props: {
                     onPointerMove={onMove}
                     onPointerUp={onUp}
                     onPointerCancel={onUp}
+                    onLostPointerCapture={onUp}
                     onWheel={onWheel}
                 />
                 <Show when={props.active()}>

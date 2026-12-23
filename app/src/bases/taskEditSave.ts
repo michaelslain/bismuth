@@ -64,13 +64,9 @@ export function initialTaskFields(
     }
 }
 
-/** Writes the status and returns the row later field patches must build on: a stored row's
+/** Writes a stored row's status and returns the row later field patches must build on: the
  *  patch rebuilds the note from the row it is given, so it must see the new status. */
-async function writeStatus(row: Row, statusChar: string): Promise<Row> {
-    if (isLine(row)) {
-        await api.toggleTask(row.file.path, row.note.line as number, statusChar)
-        return row
-    }
+async function writeStoredStatus(row: Row, statusChar: string): Promise<Row> {
     const write = setStoredTaskStatus(
         row,
         statusFromChar(statusChar),
@@ -81,8 +77,34 @@ async function writeStatus(row: Row, statusChar: string): Promise<Row> {
     return { ...row, note: write.note, derived: [] }
 }
 
-/** Write only what differs between `initial` and `next`: status first, then one field patch,
- *  then (line tasks) the move. Rejects on a write failure; the caller toasts it. */
+/** A line task's move and status change. A status write reorders the note and may add a line, so
+ *  it goes last; after a move it lands on the line the block now has in the destination. */
+async function moveAndSetStatus(
+    row: Row,
+    initial: TaskEditFields,
+    next: TaskEditFields,
+): Promise<void> {
+    let path = row.file.path
+    let line = row.note.line as number
+    const setStatus = next.statusChar !== initial.statusChar
+    if (next.destPath !== initial.destPath) {
+        const head = setStatus
+            ? (await api.read(path)).split(/\r?\n/)[line]
+            : undefined
+        const dest = await moveTask(row, next.destPath)
+        if (head !== undefined && dest !== path) {
+            path = dest
+            // The move appends the block, so its head is the last line with this text.
+            line = (await api.read(path)).split(/\r?\n/).lastIndexOf(head)
+            if (line < 0) throw new Error('the moved task was not found')
+        }
+    }
+    if (setStatus) await api.toggleTask(path, line, next.statusChar)
+}
+
+/** Write only what differs between `initial` and `next`. A stored row: status, then one field
+ *  patch. A line task: the field patch, then the move, then the status. Rejects on a write
+ *  failure; the caller toasts it. */
 export async function saveTaskEdit(
     row: Row,
     initial: TaskEditFields,
@@ -91,8 +113,8 @@ export async function saveTaskEdit(
 ): Promise<void> {
     if (isProblemRow(row)) throw new Error('task is not editable')
     let target = row
-    if (next.statusChar !== initial.statusChar)
-        target = await writeStatus(row, next.statusChar)
+    if (!isLine(row) && next.statusChar !== initial.statusChar)
+        target = await writeStoredStatus(row, next.statusChar)
 
     const patch: TaskPatch = {}
     if (next.description !== initial.description)
@@ -105,8 +127,7 @@ export async function saveTaskEdit(
     if (Object.keys(patch).length)
         await updateTask(target, patch, { categoryField: opts.categoryField })
 
-    if (isLine(row) && next.destPath !== initial.destPath)
-        await moveTask(row, next.destPath)
+    if (isLine(row)) await moveAndSetStatus(row, initial, next)
 }
 
 /** Put a removed task block back into `content`, verbatim. `anchor` is the line that sat directly

@@ -67,10 +67,10 @@ describe('/links/*', () => {
         })
     })
 
-    test('an agent channel follows the write gate: a hidden note is not found, a visible one is writable', async () => {
+    test('an agent channel follows the write gate: a hidden note is refused, a visible one is writable', async () => {
         await withServer(files, async (post, vault) => {
             const hid = await post('/links/accept', { id: linkProblemId('hid.md', 'Gone Too'), path: 'hid.md', fix: { kind: 'unlink' } }, 'agent')
-            expect(hid.status).toBe(404)
+            expect(hid.status).toBe(403)
             expect(readFileSync(join(vault, 'hid.md'), 'utf8')).toContain('[[Gone Too]]')
             expect((await post('/links/ignore', { id: 'x', path: 'hid.md', ignored: true }, 'agent')).status).toBe(404)
             expect((await post('/links/accept', { id, path: 'a.md', fix: { kind: 'retarget', to: 'hid.md' } }, 'agent')).status).toBe(404)

@@ -401,3 +401,18 @@ describe('recall on a broad match', () => {
         expect(got.hint).toBeUndefined()
     })
 })
+
+test('remember refuses a call without content and leaves the note as it was', async () => {
+    const dir = realpathSync(tempDir('bismuth-mcp-remember-args-'))
+    await remember({ name: 'user-profile', content: 'keeps this', tags: ['a'] }, dir)
+    const before = readFileSync(join(dir, 'user-profile.md'), 'utf8')
+    for (const args of [
+        { name: 'user-profile' },
+        { name: 'user-profile', content: 5 },
+        { content: 'x' },
+        { name: 'user-profile', content: 'x', tags: 'a,b' },
+        { name: 'user-profile', content: 'x', tags: [{}] },
+    ])
+        await expect(remember(args as never, dir)).rejects.toThrow(/remember needs/)
+    expect(readFileSync(join(dir, 'user-profile.md'), 'utf8')).toBe(before)
+})

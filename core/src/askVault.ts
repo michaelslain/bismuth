@@ -30,7 +30,7 @@ export type AskResult = { answer: string; sources: AskSource[]; backend: string;
 
 const ASK_TIMEOUT_MS = 300_000
 /** Most sources one answer prints. */
-export const MAX_ASK_SOURCES = 10
+const MAX_ASK_SOURCES = 10
 
 /** Documents in order, each whole while the running total stays within `budget` characters; past it,
  *  a document with a summary goes as its summary alone and one without is left out. Pure. */
@@ -222,7 +222,7 @@ export async function gatherAskDocs(o: {
     const docs: AskDoc[] = []
     const seen = new Set<string>()
     const push = async (path: string, layer: AskLayer) => {
-        if (seen.has(path)) return
+        if (seen.has(path) || !o.allowed(path)) return
         seen.add(path)
         try {
             const text = await readNote(o.vault, path)

@@ -11,6 +11,7 @@ import type { DaemonPage } from '../../../core/src/daemonPages'
 import { isDue, dueSorted } from './daemonInboxLogic'
 import { pushToast } from '../ui/ToastHost'
 import { reuseEqual } from './snapshotEquality'
+import { now, tickClock } from './clock'
 
 const [pages, setPages] = createSignal<DaemonPage[]>([])
 
@@ -19,7 +20,7 @@ export const inboxPages = pages
 
 /** "Needs review": due pages, oldest-created first. */
 export const duePages = createMemo<DaemonPage[]>(() =>
-    dueSorted(pages(), Date.now()),
+    dueSorted(pages(), now()),
 )
 
 /** Count of due pages — drives the sidebar-toolbar inbox button's badge (App.tsx). */
@@ -46,12 +47,15 @@ export async function refreshDaemonPages(onReview?: () => void): Promise<void> {
         next = await api.daemonPages()
     } catch {
         return
+    } finally {
+        // Time passes on a failed poll too: a page can become due or stuck.
+        tickClock()
     }
     // An unchanged payload keeps the same array (and row objects): no signal write, no re-run.
     setPages(prev => reuseEqual(prev, next))
 
-    const now = Date.now()
-    const nowDue = next.filter(p => isDue(p, now))
+    const at = Date.now()
+    const nowDue = next.filter(p => isDue(p, at))
     const nowDueIds = new Set(nowDue.map(p => p.path))
     const newlyDue = nowDue.filter(p => !lastDueIds.has(p.path))
     lastDueIds = nowDueIds
@@ -61,8 +65,7 @@ export async function refreshDaemonPages(onReview?: () => void): Promise<void> {
         newlyDue.length === 1
             ? `${newlyDue[0].title || 'A page'} ready for review`
             : `${newlyDue.length} pages ready for review`
-    pushToast(
-        message,
-        onReview ? { label: 'Review', onClick: onReview } : undefined,
-    )
+    pushToast(message, {
+        action: onReview ? { label: 'Review', onClick: onReview } : undefined,
+    })
 }

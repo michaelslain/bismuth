@@ -66,17 +66,11 @@ const MEMORY_BLOCK_RE = new RegExp(
 /** Strip the machine-injected context blocks the relay/app prepend to wire prompts (memories,
  *  editor context, system reminders) so only what the human actually typed survives. */
 export function stripInjectedBlocks(text: string): string {
-    return (
-        text
-            .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
-            .replace(/<editor-context>[\s\S]*?<\/editor-context>/g, '')
-            .replace(MEMORY_BLOCK_RE, '')
-            // Back-compat: a transcript captured before the <bismuth-memory> envelope carries a BARE
-            // `# Memories` block (no wrapping tag) — keep dropping that legacy shape so an in-flight or
-            // already-recorded session doesn't re-collect it.
-            .replace(/^# Memories\n[\s\S]*?(?=\n[^#\s])/m, '')
-            .trim()
-    )
+    return text
+        .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
+        .replace(/<editor-context>[\s\S]*?<\/editor-context>/g, '')
+        .replace(MEMORY_BLOCK_RE, '')
+        .trim()
 }
 
 /**

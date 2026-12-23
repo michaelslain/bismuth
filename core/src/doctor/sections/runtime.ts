@@ -16,7 +16,7 @@ import { isRecord } from '../../isRecord'
 import { itemLines } from '../format'
 import type { DoctorContext, DoctorSection, Finding } from '../types'
 
-export const SHIM_AGE_MS = 86_400_000
+const SHIM_AGE_MS = 86_400_000
 
 const SHIM_PREFIX = 'bismuth-agent-shim-'
 

@@ -6,13 +6,9 @@ import {
     coercePropertyValue,
     propertyType,
 } from '../../../core/src/bases/properties'
+import { bareKey } from './columnKinds'
 
 export type Overrides = Record<string, unknown>
-
-/** A property id with its `note.` namespace stripped — the key `row.note` is stored under. */
-export function bareKey(id: string): string {
-    return id.startsWith('note.') ? id.slice(5) : id
-}
 
 /** `row` with every pending override written into `row.note`. `resolveProperty`'s bare and
  *  `note.`-namespaced lookups both read `row.note`, so this covers every id shape. */
@@ -39,6 +35,15 @@ export function reconcileOverrides(cur: Overrides, row: Row): Overrides {
 
 export function withOverride(cur: Overrides, id: string, value: unknown): Overrides {
     return { ...cur, [id]: value }
+}
+
+/** `cur` without the override for `id` while it is still `value`: a write that failed takes its
+ *  echo back, and leaves a newer pick alone. */
+export function withoutOverride(cur: Overrides, id: string, value: unknown): Overrides {
+    if (!(id in cur) || cur[id] !== value) return cur
+    const next = { ...cur }
+    delete next[id]
+    return next
 }
 
 /** The value to store for `id`: through the base's declared type when there is one (#100),

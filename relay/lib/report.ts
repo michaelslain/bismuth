@@ -76,7 +76,7 @@ export function memoryDir(): string | undefined {
 }
 
 /** Parse the hook payload from stdin; {} on empty/invalid input. */
-export async function readHookInput(): Promise<HookInput> {
+async function readHookInput(): Promise<HookInput> {
     try {
         const text = await Bun.stdin.text()
         return text ? (JSON.parse(text) as HookInput) : {}

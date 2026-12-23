@@ -40,7 +40,7 @@ The tool list stays this short on purpose, because every session pays for the sc
 { "args": ["docs", "search", "inbox page", "--limit", "3"] }
 ```
 
-The server runs the CLI in its own working directory, which is the agent session's, so inside a vault no `--vault` is needed. A call times out after 2 minutes, and after 30 minutes when the first argument is `ocr` or `pdf`, because Marker's models take minutes on a long PDF. A command that exits non-zero comes back as an error, including a refusal by the vault's visibility settings: `bismuth_cli` runs through the same visibility gate as `bismuth` in the session's own shell. [The CLI reference](../cli/reference.md) lists every command.
+The server runs the CLI in its own working directory, which is the agent session's, so inside a vault no `--vault` is needed. A call times out after 2 minutes, and after 30 minutes when the first argument is `ocr`, `pdf` or `transcribe`, because reading or merging a long PDF takes minutes. A command that exits non-zero comes back as an error, including a refusal by the vault's visibility settings: `bismuth_cli` runs through the same visibility gate as `bismuth` in the session's own shell. [The CLI reference](../cli/reference.md) lists every command.
 
 ## Commands agents run for common jobs
 
@@ -86,15 +86,17 @@ Before an agent calls any tool, the server hands it a short block of instruction
 
 | Task | The agent is told to read first |
 |---|---|
-| Create, edit or debug a base (a `type: base` note or a `query` block) | [`bases/authoring.md`](../bases/authoring.md), then `bases/authoring/<layout>.md` |
+| Create, edit or debug a base (a `.base.jsonl` file, a `type: base` note or a `query` block) | [`bases/authoring.md`](../bases/authoring.md), then `bases/authoring/<layout>.md` |
 | Convert a vault from Obsidian | `bismuth import obsidian <folder>`, then [`guides/converting-obsidian-to-bismuth.md`](../guides/converting-obsidian-to-bismuth.md) to handle its report |
 | Convert a vault to Obsidian | [`guides/converting-bismuth-to-obsidian.md`](../guides/converting-bismuth-to-obsidian.md) |
 | Make or change a colour theme | [`guides/custom-themes.md`](../guides/custom-themes.md) |
 | Make or change a mod (a command, toolbar control, page, sidebar widget or note hook the app does not have) | [`guides/mods.md`](../guides/mods.md), then `bismuth mod check <id>` |
+| Add a button to a note or a chat reply | [`editor/buttons.md`](../editor/buttons.md) |
+| Transcribe a book's pages, a handwritten scan or a page of math | [`vault/transcription.md`](../vault/transcription.md) |
 
 The instructions open by naming the `bismuth` CLI as the way in: run `bismuth <command>` in a shell, or call `bismuth_cli` with the same arguments when there is no shell; no `--vault` is needed inside a vault; `bismuth --help` lists commands; never run anything inside Bismuth.app, because that binary is the app and opens a second window. Every pointer after that names a `bismuth …` command.
 
-The instructions also carry one rule. An image or PDF has no frontmatter of its own, so its tags and properties live in a hidden companion note named `<file>.<ext>.md`. An agent tags an image or PDF with `bismuth prop set <file.pdf> tags '["a","b"]'`, which creates the companion if needed, and never writes a separate note that only embeds the file. [Frontmatter](../vault/frontmatter.md#companion-notes-frontmatter-for-binary-files-imagespdfs) has the companion-note model. A question about a past conversation ("yesterday", "what we talked about") goes to `bismuth history` first, because memory keeps distilled facts and not what was said. A question about what the user highlighted in a PDF or image goes to `bismuth highlights <file.pdf>`, because a PDF keeps its highlights inside the file as standard annotations, which other apps show and list too, while ink lives in the `<file>.<ext>.draw` sidecar. A question about the user's tasks or deadlines goes to `bismuth task list --query`, never a grep for the user's wording, because a task names its deliverable rather than its project. A question about when something is (a class, a quiz, an exam), or a request to plan the user's day, goes to the calendar before the agent asks or guesses: `bismuth calendar bases` finds the calendars, and `bismuth calendar day`, `range`, `search`, `add` and `move` read and change events, never a grep or a hand edit of the calendar file. An agent reading a PDF can open the file with its own file-reading tool, which sees each page, because a text dump such as `pdftotext` garbles math and tables. Before an agent tells the user what the app does, such as what a quit or an update keeps, it can check `bismuth docs search`. A request to open or show a file goes to `bismuth app open <vault-relative path>`, which opens it in its own tab in the running app. An agent whose session context has no `# Vault map` section inside a `<bismuth-memory>` block runs `bismuth brain` once at the start, and runs `bismuth map --around <note>` to see where a note sits before reorganising or linking it. The instructions end by pointing a misbehaving install at `bismuth doctor`.
+The other pointers send a kind of question to the command that answers it, such as past conversations, tasks, the calendar, plots and PDF highlights. They also carry one rule: an image or PDF keeps its tags and properties in its [companion note](../vault/frontmatter.md#companion-notes-frontmatter-for-binary-files-imagespdfs), and an agent never writes a separate note to hold them.
 
 The block's word count is capped in `mcp/test/serverInstructions.test.ts`, because every session on the machine loads it. A new guide needs a docs page and one line in `mcp/src/instructions.ts`. The Codex backend gets the same pointers from a managed block in the vault's `AGENTS.md`, when `codex.writeAgentsMd` is on.
 
@@ -177,7 +179,7 @@ An agent can open, close and rename tabs, run a safe command, and author an inbo
 | `mcp/src/cli.ts` | `runCli` and `cliTimeoutMs`. Runs the compiled CLI named by `BISMUTH_CLI`, or `bun run cli/src/index.ts` in a checkout. Checks the visibility gate first (`gateCliArgs`), runs in the server's working directory, passes the environment through, stamps `BISMUTH_MCP_CHANNEL`, and never throws |
 | `mcp/src/memory.ts` | `remember`, `recall`, `forget` and the `memoryDir()` gate |
 | `mcp/src/cliTwins.ts` | The parity table and `ARG_EXCEPTIONS` |
-| `mcp/src/instructions.ts` | The server instructions |
+| `mcp/src/instructions.ts` | The server instructions, with every guide and command pointer they carry |
 
 `cli/src/commands/docs.ts` and `memory.ts` import `mcp/src/docs.ts` and `memory.ts` directly, so the MCP tool and its CLI twin run one implementation. `bismuth_cli` goes the other way and spawns the CLI.
 

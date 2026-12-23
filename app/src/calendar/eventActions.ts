@@ -12,18 +12,15 @@
 //
 // Undo snapshots the affected masters (the event, or the whole series — a split creates new masters
 // under the same seriesId) BEFORE the delete, and on undo replaces the series with that snapshot.
-// EventStore keeps its rows private, so the snapshot reads `data` through a cast; undo puts the
-// rows back through `restoreEvents`, with their original ids.
-import type { CalendarEvent, EventsFile } from './types'
+// The snapshot reads `rows()`; undo puts the rows back through `restoreEvents`, with their
+// original ids.
+import type { CalendarEvent } from './types'
 import { EventStore, uuid } from './EventStore'
 import { refreshEvents } from './refresh'
 import type { CalendarNav } from './state'
 import { pushUndoToast } from '../undoToast'
 
 export type RecurrenceScope = 'one' | 'following' | 'all'
-
-const masterRows = (store: EventStore): CalendarEvent[] =>
-    (store as unknown as { data: EventsFile }).data.events
 
 const withoutId = ({ id: _id, ...rest }: CalendarEvent) => rest
 
@@ -36,8 +33,8 @@ export async function deleteEventWithUndo(
     const seriesId = event.recurrence?.seriesId
     const snapshot = structuredClone(
         seriesId
-            ? masterRows(store).filter(e => e.recurrence?.seriesId === seriesId)
-            : masterRows(store).filter(e => e.id === event.id),
+            ? store.rows().filter(e => e.recurrence?.seriesId === seriesId)
+            : store.rows().filter(e => e.id === event.id),
     )
 
     if (!seriesId) await store.deleteEvent(event.id)

@@ -552,6 +552,63 @@ export const EditPropertyCommits: Story = {
     },
 }
 
+/** A write that fails takes its echo back: the card shows what the note holds, and picking the
+ *  same value again writes it. */
+export const FailedWriteRetries: Story = {
+    render: () => {
+        const [row, setRow] = createSignal<Row>(SAMPLE_ROWS[1])
+        const [commits, setCommits] = createSignal<string[]>([])
+        return (
+            <div style={{ width: '240px' }}>
+                <KanbanCard
+                    row={row()}
+                    titleCol="file.name"
+                    metaCols={['priority']}
+                    config={config}
+                    editable
+                    onEditingChange={noop}
+                    onRename={noopRename}
+                    onSetMeta={async (id, value) => {
+                        const failed = commits().length === 0
+                        setCommits(c => [...c, `${id}=${JSON.stringify(value)}`])
+                        if (failed) return false
+                        setRow(r => ({ ...r, note: { ...r.note, [id]: value } }))
+                        return true
+                    }}
+                    onDelete={noop}
+                    siblingValues={() => []}
+                />
+                <output data-commits>{commits().join(';')}</output>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const held = String(SAMPLE_ROWS[1].note.priority)
+        const face = within(canvasElement).getByRole('button', { name: /^edit /i })
+        const commits = () => canvasElement.querySelector('[data-commits]')?.textContent
+        const pick = async () => {
+            face.focus()
+            await userEvent.keyboard('{Enter}')
+            const dialog = await within(document.body).findByRole('dialog', { name: 'edit card' })
+            const input = await within(dialog).findByRole('spinbutton')
+            await userEvent.clear(input)
+            await userEvent.type(input, '7')
+            await userEvent.keyboard('{Tab}')
+            await userEvent.click(within(dialog).getByRole('button', { name: /done/i }))
+            await waitFor(() =>
+                expect(within(document.body).queryByRole('dialog')).toBeNull(),
+            )
+        }
+        await pick()
+        await waitFor(() => expect(commits()).toBe('priority=7'))
+        await waitFor(() => expect(within(face).getByText(held)).toBeTruthy())
+        expect(within(face).queryByText('7')).toBeNull()
+        await pick()
+        await waitFor(() => expect(commits()).toBe('priority=7;priority=7'))
+        await waitFor(() => expect(within(face).getByText('7')).toBeTruthy())
+    },
+}
+
 /** An UNDECLARED `description` (no `markdown` type in the config) still renders as a markdown
  *  block on the card face — list intact, an image embed capped at 180px. */
 export const UndeclaredDescription: Story = {
@@ -673,5 +730,42 @@ export const RoadmapTicketFolded: Story = {
     render: () => {
         setCardFolded(roadmapFoldKey, true)
         return <RoadmapCard />
+    },
+}
+
+const renameCalls: string[] = []
+
+/** The dialog commits its title on Enter and again on `done`: the card renames once. */
+export const RenameCommitsOnce: Story = {
+    render: () => (
+        <div style={{ width: '240px' }}>
+            <KanbanCard
+                row={SAMPLE_ROWS[1]}
+                titleCol="file.name"
+                metaCols={['priority']}
+                config={config}
+                editable
+                onEditingChange={noop}
+                onRename={async title => {
+                    renameCalls.push(title)
+                    return `board/${title}.md`
+                }}
+                onSetMeta={noop}
+                onDelete={noop}
+                siblingValues={() => []}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        renameCalls.length = 0
+        const face = within(canvasElement).getByRole('button', { name: /^edit /i })
+        face.focus()
+        await userEvent.keyboard('{Enter}')
+        const dialog = await within(document.body).findByRole('dialog', {
+            name: 'edit card',
+        })
+        await userEvent.keyboard('Renamed{Enter}')
+        await userEvent.click(within(dialog).getByRole('button', { name: /done/i }))
+        await waitFor(() => expect(renameCalls).toEqual(['Renamed']))
     },
 }

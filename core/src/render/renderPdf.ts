@@ -67,7 +67,7 @@ export const renderPdfDeps = {
 }
 
 /** The asset path an ASSET_BASE address names: '' for the page itself, undefined when malformed. */
-export function assetPath(url: string): string | undefined {
+function assetPath(url: string): string | undefined {
     try {
         return decodeURIComponent(new URL(url).pathname.slice(1))
     } catch {

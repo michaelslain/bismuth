@@ -1,5 +1,5 @@
 // app/src/editor/tableModel.test.ts
-import { test, expect } from 'bun:test'
+import { describe, test, expect } from 'bun:test'
 import { Text } from '@codemirror/state'
 import {
     parseTableRow,
@@ -916,4 +916,40 @@ test('moveInArray + moveColumn stay index-aligned for the same (from,to)', () =>
     // Name is now at index 2 and still carries its own 197px width.
     expect(movedGrid.cells[0][2]).toBe('Name')
     expect(movedWidths[2]).toBe(197)
+})
+
+describe('merged regions through the grid ops', () => {
+    const grid = {
+        cells: [
+            ['a', 'b', 'c'],
+            ['1', '', ''],
+            ['', '', ''],
+            ['4', '', ''],
+        ],
+        aligns: ['none', 'none', 'none'] as const,
+        merges: [{ r: 1, c: 0, rowSpan: 2, colSpan: 2 }],
+    }
+    const g = { ...grid, aligns: [...grid.aligns] }
+    const at = (r: number, c: number, rowSpan: number, colSpan: number) => [
+        { r, c, rowSpan, colSpan },
+    ]
+    test('a line inserted inside grows the region, one before it shifts it', () => {
+        expect(insertRow(g, 2).merges).toEqual(at(1, 0, 3, 2))
+        expect(insertRow(g, 1).merges).toEqual(at(2, 0, 2, 2))
+        expect(insertRow(g, 3).merges).toEqual(at(1, 0, 2, 2))
+        expect(insertColumn(g, 1).merges).toEqual(at(1, 0, 2, 3))
+        expect(insertColumn(g, 0).merges).toEqual(at(1, 1, 2, 2))
+    })
+    test('a deleted line shrinks the region, and a 1x1 remainder is no merge', () => {
+        expect(deleteRow(g, 2).merges).toEqual(at(1, 0, 1, 2))
+        expect(deleteColumn(g, 2).merges).toEqual(at(1, 0, 2, 2))
+        expect(deleteRow(deleteColumn(g, 0), 1).merges).toEqual([])
+    })
+    test('a move carries the region or, where it would split or reorder it, drops it', () => {
+        expect(moveColumn(g, 2, 0).merges).toEqual(at(1, 1, 2, 2))
+        expect(moveRow(g, 3, 1).merges).toEqual(at(2, 0, 2, 2))
+        expect(moveRow(g, 3, 2).merges).toEqual([])
+        expect(moveRow(g, 2, 1).merges).toEqual([])
+        expect(moveColumn(g, 0, 2).merges).toEqual([])
+    })
 })

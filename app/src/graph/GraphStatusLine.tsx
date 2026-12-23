@@ -78,7 +78,6 @@ const GraphStatusLine: Component<GraphStatusLineProps> = props => {
                         ...(props.fps != null
                             ? [
                                   <Text
-                                      as="span"
                                       inherit
                                       style={{ color: fpsColor(props.fps) }}
                                   >

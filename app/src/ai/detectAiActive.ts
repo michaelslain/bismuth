@@ -4,7 +4,7 @@ export type DetectAiActiveDeps = {
     /** The active note's path, or null when there is no note to check. */
     path: string | null
     read: (p: string) => Promise<string>
-    pushToast: (message: string, action?: undefined, ttl?: number) => number
+    pushToast: (message: string, opts?: { ttl?: number }) => number
     updateToast: (id: number, message: string) => void
     dismissToast: (id: number) => void
 }
@@ -23,7 +23,7 @@ export async function detectAiActive(deps: DetectAiActiveDeps): Promise<void> {
     // Persistent toast (ttl 0) updated in place as a real loading phase: the first-run model
     // download %, then "section N/M" per window — a big essay is many windows, each a forward
     // pass, so this can run for a while and needs visible progress.
-    const progress = pushToast('Preparing AI detector…', undefined, 0)
+    const progress = pushToast('Preparing AI detector…', { ttl: 0 })
     try {
         const text = await read(path)
         const { detectAiScore } = await import('./aiDetect')

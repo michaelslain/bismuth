@@ -38,6 +38,8 @@ export interface FakeBackend {
     keepalives: { url: string; body: unknown }[]
     /** Paths read through `GET /file`, in order. */
     reads: string[]
+    /** Routes asked for through `getJson`, in order. */
+    gets: string[]
     /** Writes that have reached the backend and not landed yet. */
     writing(): number
     /** Keep every write from here on in flight until the returned `release()` runs. */
@@ -167,6 +169,7 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
     const writes: WriteRecord[] = []
     const keepalives: { url: string; body: unknown }[] = []
     const reads: string[] = []
+    const gets: string[] = []
     let gate: Promise<void> | null = null
     let gateFail: Error | null = null
     let writeError: Error | null = null
@@ -195,6 +198,7 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
 
     const transport: import('../api').Transport = {
         getJson: async <T>(path: string): Promise<T> => {
+            gets.push(path)
             if (path === '/tree' || path.startsWith('/tree')) return [] as T
             throw new Error(`editor harness: unhandled GET(json) ${path}`)
         },
@@ -276,6 +280,7 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
         writes,
         keepalives,
         reads,
+        gets,
         writing: () => inFlight,
         hold: () => {
             let release!: () => void

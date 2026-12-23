@@ -11,8 +11,13 @@
 import type { Row, BaseConfig, ViewConfig } from '../../../core/src/bases/types'
 import { CardEditModal } from './CardEditModal'
 import { canWriteStoredRow, isProblemRow, isStoredPlaceholder } from './taskWrite'
-import { storedTitleColumn, metaColumns, writableKey } from './kanbanMeta'
-import { commitRename, commitMeta, commitDelete } from './rowWrites'
+import { storedTitleColumn, metaColumns } from './kanbanMeta'
+import {
+    commitRename,
+    commitMeta,
+    commitDelete,
+    createRowWriter,
+} from './rowWrites'
 import { mountModal } from '../ui/mountModal'
 import { openNote } from '../ui/openNote'
 
@@ -63,24 +68,13 @@ export function openRowEditor(opts: {
         titleCol,
     )
 
-    // Every write this modal makes goes through ONE queue, against the row AS THIS MODAL HAS
-    // WRITTEN IT (`current`) — never the row it was opened with. Otherwise a second rename moves
-    // a path that no longer exists (A→B, then B→C ran `move(A, C)`), a rename back to the original
-    // name is skipped while the file sits elsewhere, and a stored row's second property edit
-    // rewrites the whole stored note from the opening snapshot, undoing the first. `[open note]`
-    // and delete wait on the queue, so they always see the latest path.
-    let current: Row = row
-    let queue: Promise<unknown> = Promise.resolve()
-    const enqueue = (step: (r: Row) => Promise<Row>): Promise<Row> => {
-        const next = queue.then(() => step(current)).then(r => (current = r))
-        queue = next.catch(() => {})
-        return next
-    }
-    const titleKey = owned ? writableKey(titleCol) : null
-    const titleOf = (r: Row): string =>
-        owned
-            ? String((titleKey && (r.note as Record<string, unknown>)[titleKey]) ?? '')
-            : r.file.name
+    // Every write goes through one writer, so `[open note]` and delete see the latest path.
+    const writer = createRowWriter({
+        row: () => row,
+        titleCol,
+        rename: (r, title) => commitRename(r, view, title, onChanged),
+        setMeta: (r, id, v) => commitMeta(r, id, v, onChanged),
+    })
     mountModal(close => (
         <CardEditModal
             row={row}
@@ -93,37 +87,13 @@ export function openRowEditor(opts: {
             hasFileIdentity={true}
             heading="edit row"
             emptyHint="this row has no editable properties."
-            // The modal commits its title on Enter (blur) AND again on close; against the
-            // live row the second is a no-op, so a title that did not change never moves.
-            onRename={t =>
-                void enqueue(async r => {
-                    const title = t.trim()
-                    if (!title || title === titleOf(r)) return r
-                    const path = await commitRename(r, view, title, onChanged)
-                    if (path === undefined) return r // failed — toasted; nothing moved
-                    if (owned)
-                        return titleKey
-                            ? { ...r, note: { ...r.note, [titleKey]: title } }
-                            : r
-                    if (path === r.file.path) return r
-                    const name = path.split('/').pop()?.replace(/\.md$/, '') ?? r.file.name
-                    return { ...r, file: { ...r.file, path, name, basename: name } }
-                })
-            }
-            onSetMeta={(id, v) =>
-                void enqueue(async r => {
-                    await commitMeta(r, id, v, onChanged)
-                    const key = writableKey(id)
-                    if (key === null) return r
-                    const note = { ...(r.note as Record<string, unknown>) }
-                    if (v === null || v === undefined || v === '') delete note[key]
-                    else note[key] = v
-                    return { ...r, note: note as Row['note'] }
-                })
-            }
+            // The modal commits its title on Enter (blur) AND again on close; the writer makes
+            // the second a no-op, so a title that did not change never moves.
+            onRename={t => void writer.rename(t)}
+            onSetMeta={(id, v) => void writer.setMeta(id, v)}
             onDelete={() => {
                 close()
-                void enqueue(async r => {
+                void writer.run(async r => {
                     await commitDelete(r, onChanged)
                     return r
                 })
@@ -133,7 +103,7 @@ export function openRowEditor(opts: {
                 owned
                     ? undefined
                     : () =>
-                          void enqueue(async r => {
+                          void writer.run(r => {
                               openNote(r.file.path)
                               return r
                           })

@@ -68,25 +68,7 @@ export function findMatches(
     query: string,
     opts: SearchOpts,
 ): MatchSnippet[] {
-    if (!query) return []
-    const re = buildMatcher(query, opts)
-    const out: MatchSnippet[] = []
-    const lines = body.split('\n')
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]
-        re.lastIndex = 0
-        let m: RegExpExecArray | null
-        while ((m = re.exec(line)) !== null) {
-            out.push({
-                line: i + 1,
-                before: line.slice(0, m.index),
-                match: m[0],
-                after: line.slice(m.index + m[0].length),
-            })
-            if (m[0].length === 0) re.lastIndex++ // avoid zero-width infinite loop
-        }
-    }
-    return out
+    return findMatchesLimited(body, query, opts, Infinity).snippets
 }
 
 /**
@@ -132,7 +114,7 @@ export function findMatchesLimited(
  * unrelated deletions — this is what lets tier 3's post-filter tell a transposition apart from
  * genuinely-different words of the same edit distance.
  */
-export function osaDistance(a: string, b: string): number {
+function osaDistance(a: string, b: string): number {
     const la = a.length
     const lb = b.length
     const d: number[][] = Array.from({ length: la + 1 }, () =>

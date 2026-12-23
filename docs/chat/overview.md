@@ -23,7 +23,7 @@ Scrolled up off the newest message, a dashed line with a `latest` button in it s
 
 ## What do I need installed?
 
-A chat runs a CLI you have installed. Claude Code is the default; any other backend in the catalog works too ([backends](backends.md)). The CLI uses your own login, so Bismuth stores no API key. Because of that, a turn's cost appears in the footer only when Claude Code bills an API key.
+A chat runs a CLI you have installed. Claude Code is the default; any other backend in the catalog works too ([backends](backends.md)). The CLI uses your own login, so Bismuth stores no API key. Because of that, a turn's cost appears in the footer only when the turn bills something, such as Claude Code on an API key or opencode on a paid model.
 
 If the chat's agent is not installed, the transcript is replaced by a three-line setup screen: a heading (`<agent> isn't installed`, or `no agent installed` for an `auto` chat with nothing installed), a row of one-click switches to every other installed agent plus `[free agent]`, and a footnote.
 `[free agent]` downloads opencode and runs it on free models with no account (about 45 MB, and prompts may be kept); see [opencode providers](opencode-providers.md).
@@ -64,9 +64,9 @@ Every chat starts in **Bypass**, which lets the agent run tools, including write
 - **allow always** approves that tool for the rest of the session.
 - **deny** refuses it, and the agent sees "Denied by the user".
 
-Plan and Accept edits follow Claude Code's own meanings. Your last pick carries over to new chats. Closing a chat denies any prompt still open.
+Plan and Accept edits follow Claude Code's own meanings. Your last pick carries over to new chats, and to the next session of a chat whose session ended. Closing a chat denies any prompt still open.
 
-The picker shows for Claude Code, opencode and Goose. On opencode, Bypass answers every approval itself, Accept edits answers file edits, and Default and Plan show each approval as a card. On Goose, Bypass runs goose's `auto` mode, which never asks, and every other mode runs `approve`, which asks before each tool call. Other backends raise approval cards where they can and show no picker.
+The picker shows for the backends marked with permission modes in the [capability table](backends.md). On opencode, Bypass answers every approval itself, Accept edits answers file edits, and Default and Plan show each approval as a card. On Goose, Bypass runs goose's `auto` mode, which never asks, and every other mode runs `approve`, which asks before each tool call. Other backends raise approval cards where they can and show no picker.
 
 ## How do I keep a conversation private?
 
@@ -96,7 +96,7 @@ The composer is a small markdown editor: live preview, `[[wikilink]]`, `#tag` an
 - Hand over a file. Drop or paste any other file from Finder and its absolute path goes into the draft; the agent reads it where it is, and nothing is copied. See [draggables](../overview/draggables.md).
 - Send while a reply streams. With Claude Code the message goes to the agent at once and shows `queued` until the agent reads it, at its next step inside the running turn or as the next turn; the reply then accounts for it. Until then the running reply keeps writing above it; once the agent reads it, it moves to that point, so everything under it answers it, and the `working` row sits under it until the answer starts. It cannot be called back, and **Stop** ends the current work but still answers a message already sent.
 - A stopped reply's muted footer line leads with `stopped` (`stopped // 2 turns`), so an answer cut off mid-sentence reads as interrupted, and the next message starts a fresh reply under it.
-  Other backends hold the message as a `queued` bubble with a cancel `[x]` and send it when the reply finishes; **Stop** restores held messages and their images into the composer.
+  Other backends hold the message as a `queued` bubble with a cancel `[x]` and send it when the reply finishes; A held message stays through a reconnect. **Stop** restores held messages and their images into the composer.
 - Stop while subagents run. **Stop** ends the reply but leaves every subagent it started running: on Claude Code the reply stops within a second or two, answers a message already sent, and when each subagent finishes the agent reports its result in a reply of its own, with no message from you. On opencode a running `task` subagent also keeps going and its report lands as its own reply. A message sent or queued while a subagent runs never stops it.
 
 ### What does the agent know about my open notes?
@@ -156,7 +156,7 @@ The popover is the chat itself, in a smaller box. The header shows the daemon's 
 
 The popover grows up to a fixed height before its transcript scrolls. A click elsewhere in the app closes it; a drag that starts elsewhere does not. `Esc` closes it too, unless the composer is using `Esc` to stop a reply.
 
-- **Asking does not edit your note.** The agent is told to answer briefly and not to edit until you press apply. On Claude, an attempted edit raises the normal permission card instead of running. The other backends (opencode, codex, the ACP ones) have no permission modes, so on them the instruction alone holds the agent back.
+- **Asking does not edit your note.** The agent is told to answer briefly and not to edit until you press apply. A backend with a mode picker is put in Default mode, so an attempted edit raises a permission card instead of running. On a backend without one, the instruction is what holds the agent back, along with any approval card the backend raises on its own.
 - **`[ apply ]`** appears for a quick ask opened in a note once there is a reply, and is pressable when the reply has finished. It saves the note's unsaved text, then asks the daemon to make the change; the daemon edits the file itself and your open editor reloads it. Anything half-typed in the composer stays there. After the apply finishes, the agent goes back to asking before it edits.
 - **`[ open in chat ]`** moves the conversation into a chat tab and keeps streaming; that note's next `Mod+K` starts a fresh quick ask. **`[ esc ]`** closes the popover.
 - **Only you can open it.** Opening starts or resumes an agent session, so an agent cannot open the popover through app control.
@@ -177,12 +177,12 @@ Claude Code and opencode report their subagents. Codex and the ACP agents send n
 
 ## How do I resume a past conversation?
 
-Click `history` to open a dialog over the chat. It lists the vault's past chats, newest first: Claude Code sessions (terminal and in-app) and in-app opencode chats, grouped under `today`, `yesterday`, `past 7 days`, `past 30 days` and `older`. Type to search message text and titles instead.
-Enter or a click resumes the row, replaying the earlier turns; the next message continues that conversation. An opencode chat's row names its backend before the time (`opencode // 2h ago`), and opening it from a chat on another backend switches that chat to opencode.
+Click `history` to open a dialog over the chat. It lists the vault's past chats, newest first: Claude Code sessions (terminal and in-app), opencode chats and Codex chats, grouped under `today`, `yesterday`, `past 7 days`, `past 30 days` and `older`. Type to search message text and titles instead.
+Enter or a click resumes the row, replaying the earlier turns; the next message continues that conversation. A row from a backend other than Claude Code names it before the time (`opencode // 2h ago`), and opening it from a chat on another backend switches that chat to the row's backend.
 
 A **you / daemon / all** toggle chooses whose chats to list; it resets to `you` each time the dialog opens. Chats the vault's daemon started carry a bot icon, and the same icon marks the tab once you resume one. `Mod+Shift+T` (reopen closed tab) on a closed chat, a whole tab or a pane closed out of a split, resumes its same conversation. A chat closed before its first message reopens empty.
 
-`history` appears only for backends that can list sessions. Codex conversations resume per tab but are not in this list. From a shell, `bismuth chat list`, `bismuth chat read <id>` and `bismuth chat search <query>` read the same history ([CLI reference](../cli/reference.md)).
+`history` appears only for backends that can list sessions. From a shell, `bismuth chat list`, `bismuth chat read <id>` and `bismuth chat search <query>` read the same history ([CLI reference](../cli/reference.md)).
 
 ## How do I hide or delete past chats?
 
@@ -243,7 +243,7 @@ When the chat's `cwd` sits in a vault, the `append` continues with `AGENT_CLI_NO
 - Disallowed tools. A vault that restricts no note disallows nothing. A vault that restricts any note disallows `Grep` and `Glob`, whose unscoped scans could return a hidden note's lines. The `bismuth_cli` MCP tool stays available: it runs through the same visibility gate as `bismuth` typed in the session's own shell.
 - No API. A missing `claude` sends `{type: "error", code: "no-claude"}` and returns. The driver never falls back to an API.
 - Cost. With machine-login auth the SDK reports `apiKeySource: "none"` and a notional cost, so the `result` frame sets `costUsd` to `null` unless the source is something else.
-- Permission mode: `permissionMode` is not set at spawn, so the SDK resolves the starting mode from your Claude Code config, and the client then enforces the app default (Bypass) or your last pick with `set_permission_mode`.
+- Permission mode. The client sends the picked mode (the app default, Bypass, or your last pick) on `open`, `user` and `resume`, and with `set_permission_mode`. The session is created in it; an unknown value on those three frames is read as `default`, and a session with none starts in `default` whatever your Claude Code settings name (the SDK passes `--permission-mode default`). A visibility respawn starts in the mode the chat is on.
   `allowDangerouslySkipPermissions: true` is required for that: without it the CLI silently refuses to enter bypass and every tool call still prompts. The visibility deny rules are policy-tier, so they hold under Bypass.
 - Effort is applied live with `Query.applyFlagSettings({ effortLevel })` and kept on the session so a visibility respawn re-applies it.
 - Retries. The spawn env sets `CLAUDE_CODE_MAX_RETRIES` to 2 for a chat on a local model and 3 otherwise (`claudeRetryEnv`), since the CLI's own default of 10 with exponential backoff takes minutes to give up on a failing server. A value you set yourself wins. The CLI's `api_retry` status message becomes a `retry` frame (`retryFrameOf`).
@@ -265,13 +265,14 @@ The `open`, `user` and `resume` messages also carry an optional `provider`, whic
 
 | Client message | Effect |
 |----------------|--------|
-| `{type: "open"}` | Spawn the session now, so the manifest, model list and permission mode stream before the first message. No-op when a session exists |
-| `{type: "user", text, images?}` | Run a turn. `images` is `{media_type, data}[]`; entries with an unsupported MIME type or empty data are dropped |
-| `{type: "resume", sessionId}` | Bind to an existing session; the server answers with exactly one `history` frame |
+| `{type: "open", permissionMode?}` | Spawn the session now, so the manifest, model list and permission mode stream before the first message. No-op when a session exists |
+| `{type: "user", text, images?, id?, permissionMode?}` | Run a turn. `images` is `{media_type, data}[]`; entries with an unsupported MIME type or empty data are dropped. `id` is the client's own name for the message, which `received` and `delivered` answer with |
+| `{type: "resume", sessionId, permissionMode?}` | Bind to an existing session; the server answers with exactly one `history` frame |
 | `{type: "permission_response", id, behavior, always?}` | Answer a `permission` frame |
 | `{type: "question_response", id, answers?, cancelled?}` | Answer a `question` frame; `answers` maps each question's text to the chosen string, multi-select comma-joined |
 | `{type: "set_permission_mode", mode}` | Switch permission mode live |
 | `{type: "set_model", model}` | Switch model live |
+| `{type: "set_agent", agent}` | Switch the primary agent (opencode) |
 | `{type: "set_effort", effort}` | Switch effort live |
 | `{type: "set_private", private}` | Toggle the conversation private; the backend erases it when it ends |
 | `{type: "stop"}` | Interrupt the in-flight turn, leaving the session resumable; with a Claude subagent running, end the reply and leave the subagents running instead |
@@ -296,6 +297,9 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | `context` | `{percentage, totalTokens, maxTokens}` after each turn |
 | `retry` | `{attempt, maxAttempts?, delayMs?, error?}`: the backend is trying a failed model call again. The transcript shows one muted `retrying // attempt N of M` line (`retrying // attempt N` when no cap is named) until the next output or the result clears it |
 | `auth` | opencode credential state; stored, not rendered |
+| `agents` | `{agents, current}`: the backend's primary agents and the one the session runs; an empty list hides the control |
+| `model-refused` | `{model, current}`: a `set_model` the backend refused; `current` is the model the session keeps |
+| `received` | `{ids}`: the first frame on a `rebind=1` socket, naming the latest `user` frames the server took from this chat, by id |
 | `history` | `{frames, turnActive}`: the whole conversation so far, sent once in answer to every `resume`. The client replaces its transcript with `frames` and shows a working state when `turnActive` is true. An empty `frames` leaves a transcript the app already holds in place. The subagent faces are redrawn from the `subagent` frames inside it, and an error that arrived while the resume was pending stays shown |
 | `error` | `{code, message, ended?, binary?, restrictedCount?}` with `code` one of `no-claude`, `no-opencode`, `no-binary`, `visibility-refused`, `local-model-unreachable`, `spawn`, `exit`, `stopped`, `error` or `session-gone`. `ended: true` means the conversation is over and the next message starts another one |
 
@@ -308,7 +312,7 @@ The single `translateSdkMessage(msg, { live })` function serves both the live lo
 
 ### Private conversations
 
-The eye-slash toggle sends `set_private`, which the router hands to the owning backend's `setPrivate` (`core/src/chatProviders/index.ts`). Each driver keeps the flag on its session and reads it once, when the session closes, so the conversation keeps its native continuity while it runs.
+The eye-slash toggle sends `set_private`, which the router hands to the owning backend's `setPrivate` (`core/src/chatProviders/index.ts`). The router also keeps the chat id in `privateChats` (`privateErase.ts`), which every driver reads when it creates a session, so a session that follows an ended one is private too. A driver keeps the flag on its session and acts on it when the session closes, so the conversation keeps its native continuity while it runs.
 
 - Claude (`core/src/chat.ts`). When the drain loop ends (the `claude` child is done writing) with the flag on, `erasePrivateTranscript` drops the conversation's `chatModelStore.ts` entry and deletes `~/.claude/projects/*/<session id>.jsonl` and its `<session id>/` directory. `captureToMemory` (`core/src/chat/memoryCapture.ts`) returns at once for a private session.
 - opencode. `closeChat` calls `erasePrivateSession`: `DELETE /session/{id}` through the shared server, or `opencode session delete <id>`, after a run-mode child has exited.
@@ -352,7 +356,7 @@ The per-turn `system/init` message lists command names only, so descriptions and
 `commandMetaFrom` keys both by name, keeps the first entry when a name repeats (a user skill shadowing a built-in), and decodes the HTML entities the SDK escapes descriptions with. The session keeps the result, and `emitManifest` attaches it to every manifest; a command list that arrives after a manifest re-sends that manifest.
 In the app, `slashTokenAt` (`chatSlashCommands.ts`) finds the `/command` token under the caret, which `ChatComposer` reports on every edit and caret move; `matchSlashCommands` ranks the popover's rows by relevance group and then by `ChatSession.slashCommandUse()`, a scorer over the `slash:<name>` keys of the frecency store (`app/src/frecency.ts`), which `send()` feeds through `recordUse` for each sent message that leads with a known command. `PopoverList`'s `columns` layout aligns name and description, and `slashArgHint` decides when `ChatComposer` draws the hint as a CodeMirror widget at the caret. `ChatComposer` marks each known command in the draft with a `cm-skill` decoration from the session's command list (`skillMarks`, `app/src/editor/skillMarks.ts`). `parseChatSlashCommand` turns `/new` and `/clear` into one client command that `applyLocalCommand` answers with `startNewChat()`, so a backend's own `/clear` never runs. `ChatUserTurn` finds a sent message's leading command with `splitLeadingSkill` and hands it to `ChatTextBubble`'s `skills`, which `NoteProse` marks with the same `skillMarks` decoration, in the interface face (`skillFace: 'ui'`). A turn whose `sentAt` is younger than `FRESH_MS` when it mounts waits for that mark and mounts `ChatSkillEmanate` on it, which sets `data-skill-kick` on the mark for its swell and portals a `ChatSkillWave` into its pane (`[data-pane-leaf]`, else the nearest `[data-chat-surface]`), centred on the mark by `skillWaveGeometry` (`skillWaveGeometry.ts`) and timed by `--dur-emanate`.
 
-`/mcp` is the one slash command answered locally. `isMcpCommand` matches a bare `/mcp`, and `answerMcpCommand` calls `Query.mcpServerStatus()`, formats it with `formatMcpStatus`, and emits an `assistant-text` reply followed by a synthetic `result` and `done`.
+`/mcp` is the one slash command answered locally. `isMcpCommand` matches a bare `/mcp`, and `answerMcpCommand` calls `Query.mcpServerStatus()`, formats it with `formatMcpStatus`, and emits an `assistant-text` reply and, when no turn is running, a synthetic `result` and `done`.
 It never touches the input queue, so the agent's own disk history does not hold it. The command and its reply are in the session's transcript log, so a reload shows both.
 
 ### Editor context and memory recall
@@ -373,7 +377,7 @@ The service dedups per session, so a note shown at the prompt is not injected ag
 - **The body is `ChatSessionBody`.** `QuickAsk` hosts `chat/ChatSessionBody` in its `column` variant, the same body the daemon page uses, so the transcript, composer, attachments and `ChatControls` row are the chat tab's own components. The header row and placement are the popover's.
 - **One chat per anchor key.** An anchor carries a `key`: the note path for a caret anchor, the focused leaf's content for a pane anchor. `openQuickAsk` looks the key up in the remembered list (`QuickChatEntry`, persisted under `bismuth-quick-ask-chats-v1`, capped at `QUICK_CHAT_CAP`; each window keeps its own copy as the source of truth and writes it through) and reuses that chat id, or mints `quick-<uuid>`. `App`'s retained-chat set (`chatContents`) includes `quickAskChatId()` while the popover is open, so the registry creates the `ChatSession`, which resumes the conversation from `chatSessionStore` like a reopened chat tab. `closeQuickAsk()` releases the session; `closeQuickAsk({ forget: true })`, used when no user turn was sent, also drops the list entry, the session-store entry and the provider key. An id that falls off the list is forgotten the same way.
 - **Opening is a person's act.** The session starts or resumes when the popover opens, which is safe because `quick-ask` is refused to app control; the keybinding, the command palette and the toolbar are the only ways in. `[ apply ]` also requires a trusted click.
-- **Asking is read-only on Claude.** Whenever the popover's session appears, the host sets the chat's instruction line (`setChatInstruction`: answer briefly, do not edit until the user presses apply) and puts the session in `default` permission mode with `ChatSession.setPermissionModeLocal(mode)`, so an edit attempt raises the permission card even though the app default is `bypassPermissions`. `setPermissionModeLocal` sets this session's mode, which the first-manifest push and every later manifest reconcile read, and sends `set_permission_mode`, but never writes the persisted last mode that `setPermissionMode` writes and every new chat reads. Backends with `permissionModes: false` in `core/src/agentBackends/catalog.ts` have no modes, so only the `Instruction:` line applies to them.
+- **Asking is read-only on a backend with modes.** Whenever the popover's session appears, the host sets the chat's instruction line (`setChatInstruction`: answer briefly, do not edit until the user presses apply) and puts the session in `default` permission mode with `ChatSession.setPermissionModeLocal(mode)`, so an edit attempt raises the permission card even though the app default is `bypassPermissions`. `setPermissionModeLocal` sets this session's mode, which the first-manifest push and every later manifest reconcile read, and sends `set_permission_mode`, but never writes the persisted last mode that `setPermissionMode` writes and every new chat reads. Backends with `permissionModes: false` in `core/src/agentBackends/catalog.ts` have no modes, so only the `Instruction:` line applies to them.
 - **Apply.** `[ apply ]` flushes the note's unsaved buffer (`flushEditorByPath`), switches the session to `acceptEdits` locally and sends the apply message through the session's draft, restoring whatever was typed; the daemon edits the file and the open editor picks the change up through its normal external-change reload. When that turn's streaming ends, the host switches the session back to `default`.
 - **Placement and dismissal.** For `caret`, `popoverPlacement` picks the side of the caret from the room alone (below when `PREFERRED_ROOM` fits or below is roomier), so growth never flips it, and returns a `maxHeight` of that room capped at `MAX_HEIGHT`. For `center` and `corner`, `windowPlacement` places it against the window: `center` at the palette's width (`CENTER_MAX_WIDTH`) with its top on the line the palette's tallest top sits on; `corner` flush right with its `bottom` on the status bar (`[data-status-bar]`), so it grows upward with no position to recompute, and with no hairline on the two edges it touches. The panel is a portaled fixed layer with no backdrop. An outside press is a dismiss only when it lands in the app's own top-level layer and moves no more than `CLICK_SLOP` before release (`isClick`); presses in another portaled layer (the model menu, the history dialog) belong to that layer. `Esc` dismisses unless already `defaultPrevented` or focus sits in another layer.
 - **Drops.** The panel uses `createChatDropTarget` with `capture: true`, so its native-drop listener claims a drop on the popover before the note editor underneath. It carries `data-chat-drop="<chatId>"`; `dnd/viewDrag.ts` resolves that to a `{ kind: 'chat' }` target ahead of panes, and `App` delivers a `mention` to that chat, lighting the popover's `DropCue` while the drag is over it.
@@ -397,6 +401,7 @@ A chat's session outlives its socket: a turn in flight keeps running while the a
 - An ACP agent with no disk history answers from a small cache holding the log of a session the grace closed. The cache is bounded and an entry is deleted once read. A private chat is never cached.
 
 **Reconnect.** On every reconnect while a non-private conversation has had a turn, the app sends `resume` for it. A sleep leaves the old socket half-open, so frames sent into it are lost; the `history` frame rebuilds the reply. A reconnect before the first turn sends no `resume`, since nothing is stored to resume.
+A message no frame has confirmed is checked against that history (`lostMessages` in `chatReconnect.ts`): if it is missing it is sent once more, and one already sent twice, or stopped since, returns to the composer. With no history to check against (a private chat, or a first turn with no session id), the `received` frame and `session-gone` decide: a message a live session took keeps its bubble and its answer lands under it, and one the server never took, or that went with its session, returns to the composer.
 
 **`session-gone`.** A reconnect with `rebind=1` to a session already torn down gets `{type: "error", code: "session-gone"}`. The app then resumes its remembered conversation without a visible error, or opens a fresh session when it holds none. A private chat shows `This private chat ended while the app was disconnected, and was erased.` instead, because it was erased with its session.
 
@@ -442,7 +447,7 @@ The chat's rules sit in pure modules under `app/src/chat/`, each unit-tested, wi
 | Module | Rule it owns |
 |--------|--------------|
 | `chatProvider.ts` | `CHAT_PROVIDER_OPTIONS`, `resolveChatProvider`, `providerCan`, per-backend model-key namespacing (a Claude model id must never seed an opencode `-m` flag) |
-| `chatComposerKeys.ts` | `classifyComposerKey`: slash popover first, then Escape-to-stop, then send, then history recall, else pass to CodeMirror |
+| `chatComposerKeys.ts` | `classifyComposerKey`: slash popover first (`ui-dismiss` closes it, `ui-confirm` or Tab picks), then `chat-stop`, then agent cycling, send and history recall, else pass to CodeMirror |
 | `chatHistory.ts` | Prompt-history cursor that stashes the draft on the first Up |
 | `chatVisibility.ts` | Which level the history row menu writes and checks (picking visible under a restricting default writes `all`), and the undo toast's wording |
 | `chatSubagents.ts` | `applySubagentFrame` folds a `subagent` frame into the session's list of running subagents: a `running` frame adds or updates its row in dispatch order, a `done` or `failed` frame removes it |

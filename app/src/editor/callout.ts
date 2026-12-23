@@ -64,14 +64,14 @@ const CALLOUT_ALIASES: Record<string, string> = {
 }
 
 /** Fold a raw type string (case-insensitive) onto a canonical type; unknown → "note". */
-export function canonicalCalloutType(raw: string): string {
+function canonicalCalloutType(raw: string): string {
     const t = raw.trim().toLowerCase()
     if (CALLOUT_TYPES[t]) return t
     return CALLOUT_ALIASES[t] ?? 'note'
 }
 
 /** Metadata for a (canonical or alias) type; always defined (falls back to "note"). */
-export function calloutMeta(type: string): CalloutMeta {
+function calloutMeta(type: string): CalloutMeta {
     return CALLOUT_TYPES[canonicalCalloutType(type)] ?? CALLOUT_TYPES.note
 }
 
@@ -119,7 +119,7 @@ const ICON_PATHS: Record<string, string> = {
 
 /** Inline SVG for a callout type (stroke = currentColor). Safe for innerHTML once sanitized
  *  with DOMPurify's svg profile enabled (sanitizeHtml.ts). */
-export function calloutIconSvg(type: string): string {
+function calloutIconSvg(type: string): string {
     const inner = ICON_PATHS[canonicalCalloutType(type)] ?? ICON_PATHS.note
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`
 }

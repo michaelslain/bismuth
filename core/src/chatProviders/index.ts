@@ -19,6 +19,7 @@ import {
     resolveBackendId,
     type BackendId,
 } from '../agentBackends/catalog'
+import { privateChats } from './privateErase'
 import { resolveVisibilityGate } from '../agentBackends/visibilityGate'
 
 /** The backend holding a live session for this chat id, or null. Iterates CHAT_BACKEND_LIST, whose
@@ -126,14 +127,29 @@ function cancelPending(chatId: string): void {
     pendingDispatch.delete(chatId)
 }
 
+/** The modes a session can be asked to start in: the ones the chat's picker offers. */
+const MODES = new Set(['default', 'plan', 'acceptEdits', 'bypassPermissions'])
+/** Each chat's last picked mode: what its next session is created in, a resumed one included. */
+const chatModes = new Map<string, string>()
+
+/** Keep the mode an `open` or `user` frame names. An unknown value is read as `default`, which asks:
+ *  it never starts a session wider than a mode the user could have chosen. */
+function keepMode(chatId: string, asked: unknown): void {
+    if (asked === undefined) return
+    const known = typeof asked === 'string' && MODES.has(asked)
+    chatModes.set(chatId, known ? asked : 'default')
+}
+
 export function openSession(
     chatId: string,
     cwd: string,
     sink: ChatSink,
     memoryDir: string | undefined,
     provider: BackendId,
+    permissionMode?: unknown,
 ): void {
     const b = target(chatId, provider)
+    keepMode(chatId, permissionMode)
     withVisibilityGate(
         b.id,
         cwd,
@@ -147,6 +163,7 @@ export function openSession(
                 cwd,
                 sink,
                 memoryDir,
+                permissionMode: chatModes.get(chatId),
             })
         },
         chatId,
@@ -163,8 +180,10 @@ export function sendMessage(
     memoryDir: string | undefined,
     provider: BackendId,
     messageId?: string,
+    permissionMode?: unknown,
 ): void {
     const b = target(chatId, provider)
+    keepMode(chatId, permissionMode)
     withVisibilityGate(
         b.id,
         cwd,
@@ -178,6 +197,7 @@ export function sendMessage(
                 images,
                 memoryDir,
                 messageId,
+                permissionMode: chatModes.get(chatId),
             }),
         chatId,
         'send',
@@ -194,8 +214,10 @@ export function resumeSession(
     /** The socket is a page's first, not a reconnect: its header is empty and needs the session's
      *  frames. A reconnecting page still holds its own, which can be newer than the kept ones. */
     fresh = false,
+    permissionMode?: unknown,
 ): void {
     const chosen = CHAT_BACKENDS[resolveBackendId(provider)]
+    keepMode(chatId, permissionMode)
     // The chat id's live session already IS this conversation (a reload or reconnect re-sending its
     // remembered resume): keep it, no teardown, so a turn still running keeps running. Rebind its sink
     // and answer with the server's own transcript log, which holds the reply so far.
@@ -230,14 +252,21 @@ export function resumeSession(
         cwd,
         sink,
         () => {
-            for (const b of CHAT_BACKEND_LIST)
-                if (b !== chosen && b.hasSession(chatId)) b.closeChat(chatId)
+            for (const b of CHAT_BACKEND_LIST) {
+                if (b === chosen) continue
+                b.cancelOpening?.(chatId)
+                if (b.hasSession(chatId)) b.closeChat(chatId)
+            }
+            // Another conversation starts public: the app resets its toggle with it. The one being
+            // left keeps its own flag on its session.
+            privateChats.delete(chatId)
             chosen.resumeSession({
                 chatId,
                 sessionId,
                 cwd,
                 sink,
                 memoryDir,
+                permissionMode: chatModes.get(chatId),
             })
             void sendDiskHistory(chosen, chatId, sessionId, cwd, sink)
         },
@@ -351,6 +380,7 @@ export function respondQuestion(
 }
 
 export function setPermissionMode(chatId: string, mode: string): void {
+    if (MODES.has(mode)) chatModes.set(chatId, mode)
     fallbackBackend(chatId).setPermissionMode?.(chatId, mode)
 }
 
@@ -361,9 +391,6 @@ export function setEffort(chatId: string, effort: string): void {
 export function setAgent(chatId: string, agent: string): void {
     fallbackBackend(chatId).setAgent?.(chatId, agent)
 }
-
-/** Chat ids marked private: their transcript is never kept past the session. */
-const privateChats = new Set<string>()
 
 /** Transcript tails of sessions closed by the idle grace, keyed `${chatId}:${liveSessionId}`: a
  *  backend with no disk history (ACP) answers the next resume from here, so a reply that finished
@@ -381,10 +408,13 @@ export function closeChat(chatId: string): void {
     privateChats.delete(chatId)
     pendingHistory.delete(chatId)
     cancelPending(chatId)
+    chatModes.delete(chatId)
     // Every backend that holds this id, not just the first owner: a resume can leave a torn-down
     // session behind, and closing twice is a no-op per driver.
-    for (const b of CHAT_BACKEND_LIST)
+    for (const b of CHAT_BACKEND_LIST) {
+        b.cancelOpening?.(chatId)
         if (b.hasSession(chatId)) b.closeChat(chatId)
+    }
 }
 
 export function scheduleClose(chatId: string, ms: number): void {

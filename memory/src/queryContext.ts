@@ -6,7 +6,6 @@ import type { TranscriptEntry } from './transcript'
 type Block = { type?: string; id?: string; tool_use_id?: string; name?: string; input?: unknown; text?: string }
 
 const DEFAULT_MAX_CHARS = 1200
-const CALLS_MAX_CHARS = 1500
 const RECENT_TOOL_USES = 10
 const PATHISH_KEYS = ['file_path', 'path', 'notebook_path', 'pattern', 'glob', 'url', 'query', 'command']
 
@@ -245,16 +244,9 @@ function cap(text: string, max: number): string {
  * order (`PACK_LIMITS.tool`), and location alone never qualifies a note.
  */
 export function toolQuery(calls: ToolCallLike[]): { primary: string; context: string; location: string } {
-    const { primary, context, location } = toolParts(calls)
-    return { primary, context, location }
-}
-
-function toolParts(calls: ToolCallLike[]) {
     const primary: string[] = []
     const context: string[] = []
     const location: string[] = []
-    /** The cleaned inputs in call order, a command kept whole: the flat form's head. */
-    const flat: string[] = []
     for (const call of calls) {
         const input = call.tool_input
         if (input && typeof input === 'object') {
@@ -267,14 +259,7 @@ function toolParts(calls: ToolCallLike[]) {
                     const w = pathWords(val)
                     if (w.leaf) (w.named ? primary : context).push(w.leaf)
                     if (w.dirs) location.push(w.dirs)
-                    flat.push(`${w.dirs} ${w.leaf}`.trim())
                 } else if (k === 'command') {
-                    flat.push(
-                        val
-                            .split(/\s+/)
-                            .map(t => (looksLikePath(t) ? pathWords(t).leaf : t))
-                            .join(' '),
-                    )
                     // The program (`git`, `bun`, `ls`) says how, its arguments say what.
                     for (const seg of val.split(/&&|\|\||;|\|/)) {
                         const words = seg.trim().split(/\s+/).filter(Boolean)
@@ -290,10 +275,8 @@ function toolParts(calls: ToolCallLike[]) {
                 } else if (k === 'url') {
                     const u = val.replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/[?#].*$/, '')
                     primary.push(u)
-                    flat.push(u)
                 } else {
                     primary.push(val)
-                    flat.push(val)
                 }
             }
         }
@@ -304,15 +287,7 @@ function toolParts(calls: ToolCallLike[]) {
         primary: cap(dropNoiseTokens(primary.join('\n')), TOOL_PRIMARY_MAX_CHARS),
         context: cap(context.join('\n'), TOOL_CONTEXT_MAX_CHARS),
         location: cap(location.join('\n'), TOOL_PRIMARY_MAX_CHARS),
-        flat: dropNoiseTokens(flat.join('\n')),
     }
-}
-
-/** A tool batch as one string: the cleaned inputs (a command whole), then the cleaned responses,
- *  at most 1500 chars. Untiered; recall ranks `toolQuery`. */
-export function queryFromToolCalls(calls: ToolCallLike[]): string {
-    const { flat, context } = toolParts(calls)
-    return cap([flat, context].filter(Boolean).join('\n'), CALLS_MAX_CHARS)
 }
 
 /** Characters of a query that get embedded. bge-small reads at most 512 tokens and a query's

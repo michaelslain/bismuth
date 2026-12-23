@@ -642,3 +642,77 @@ describe('calendar jsonl refuses garbage lines', () => {
         expect(() => parseCalendarFile('{"type":\n')).toThrow('not valid JSON')
     })
 })
+
+describe('a calendar write never loses a column, an event or the config', () => {
+    const jsonl = [
+        '{"type":"base","view":"calendar"}',
+        '{"id":"a","title":"One","date":"2026-03-02","room":"B2"}',
+        '{"id":"b","title":"Two","date":"2026-03-03", "color":"red"}',
+    ].join('\n') + '\n'
+    const md = [
+        '---',
+        '# keep this comment',
+        'type: base',
+        'view: calendar',
+        'tags: [a, b]',
+        '---',
+        '',
+        '- id: a',
+        '  title: One',
+        '  date: 2026-03-02',
+        '  room: B2',
+        '',
+    ].join('\n')
+
+    test('jsonl: unmodelled columns survive and unchanged rows keep their line', () => {
+        const c = parseCalendarFile(jsonl)
+        const next = moveEvent(c.events, 'a', { title: 'Moved' })
+        const out = serializeCalendarFile(c.frontmatter, next, c.format, jsonl).split('\n')
+        expect(out[1]).toContain('"room":"B2"')
+        expect(out[2]).toBe(jsonl.split('\n')[2])
+    })
+
+    test('markdown: columns, frontmatter comments and flow arrays survive an edit', () => {
+        const c = parseCalendarFile(md)
+        const next = addEvent(c.events, { title: 'New', date: '2026-03-04' }).events
+        const fm = addCategory(c.frontmatter, { name: 'Work', color: 'teal' })
+        const out = serializeCalendarFile(fm, next, c.format, md)
+        expect(out).toContain('# keep this comment')
+        expect(out).toContain('tags: [a, b]')
+        expect(out).toContain('name: Work')
+        expect(out).toContain('room: B2')
+        const same = serializeCalendarFile(c.frontmatter, c.events, c.format, md)
+        expect(same.split('---')[1]).toBe(md.split('---')[1]) // an unchanged config keeps its bytes
+    })
+
+    test('splitting a series carries its columns to every piece', () => {
+        const events = parseCalendarFile(
+            '{"type":"base","view":"calendar"}\n{"id":"s","title":"S","date":"2026-03-02","room":"B2","recurrence":{"type":"weekly","daysOfWeek":[1],"startDate":"2026-03-02","seriesId":"x"}}\n',
+        ).events
+        const next = overrideOccurrence(events, 's', '2026-03-09', { title: 'Once' })
+        const out = serializeCalendarFile({ type: 'base', view: 'calendar' }, next, 'jsonl')
+        const rows = out.trim().split('\n').slice(1)
+        expect(rows.length).toBe(3)
+        for (const row of rows) expect(row).toContain('"room":"B2"')
+    })
+
+    test('broken frontmatter or a row list that does not parse is refused', () => {
+        for (const text of [
+            '---\ntype: base\ntags: [a\n---\n\n- id: a\n',
+            '---\ntype: base\nview: calendar\n---\n\n- id: a\n  title: "half\n',
+            '---\ntype: base\nview: calendar\n',
+            '---\ntype: base\nview: calendar\n---\n\njust a paragraph\n',
+        ])
+            expect(() => parseCalendarFile(text)).toThrow(expect.objectContaining({ code: 'PARSE_ERROR' }))
+    })
+
+    test('moving a repeating event to a new date moves the series', () => {
+        const rec = { type: 'weekly' as const, daysOfWeek: [1], startDate: '2026-03-02', endDate: '2026-03-09', seriesId: 'x' }
+        const events = [{ id: 's', title: 'S', date: '2026-03-02', recurrence: rec }]
+        const next = moveEvent(events, 's', { date: '2026-03-05' })
+        expect(eventsForRange(next, '2026-03-01', '2026-03-31').map(e => e.date)).toEqual(['2026-03-05', '2026-03-12'])
+        // a tail segment keeps the old anchor date: the shift is measured from its first occurrence
+        const tail = [{ id: 't', title: 'S', date: '2026-02-02', recurrence: rec }]
+        expect(eventsForRange(moveEvent(tail, 't', { date: '2026-03-03' }), '2026-03-01', '2026-03-31').map(e => e.date)).toEqual(['2026-03-03', '2026-03-10'])
+    })
+})

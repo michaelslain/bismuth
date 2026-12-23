@@ -13,21 +13,11 @@
 // (blockRegions.ts) skips `graph` fences so they aren't ALSO rendered as code blocks.
 // The DSL's pure parser/serializer live in core/src/graphBlock.ts (unit-tested round-trip).
 
-import {
-    Decoration,
-    DecorationSet,
-    EditorView,
-    WidgetType,
-} from '@codemirror/view'
-import {
-    StateField,
-    StateEffect,
-    type EditorState,
-    type Extension,
-} from '@codemirror/state'
+import { EditorView, WidgetType } from '@codemirror/view'
+import { type EditorState, type Extension } from '@codemirror/state'
 import { mountSolid, disposeSolid } from './solidWidget'
 import { EmbeddedGraph } from '../graph/EmbeddedGraph'
-import { numberedLine, codeLineNumberTheme } from './codeLineNumbers'
+import { fencedWidgetBlock } from './fencedWidgetBlock'
 import { fenceRanges } from './queryRanges'
 import { locateBlockIndex } from './blockLocate'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
@@ -54,40 +44,15 @@ function graphRanges(state: EditorState): GraphRange[] {
     return fenceRanges(state, GRAPH_FENCE)
 }
 
-// Toggle a graph block (by document-order index) between rendered and raw-editable.
-const toggleGraphSource = StateEffect.define<number>()
-
-/** Indices of graph blocks currently revealed as raw source for inline editing. A block
- *  is added by the SOURCE control and auto-removed once the caret leaves it. */
-const revealedField = StateField.define<Set<number>>({
-    create: () => new Set(),
-    update(value, tr) {
-        let next = value
-        for (const e of tr.effects) {
-            if (e.is(toggleGraphSource)) {
-                next = new Set(next)
-                if (next.has(e.value)) next.delete(e.value)
-                else next.add(e.value)
-            }
-        }
-        if ((tr.selection || tr.docChanged) && next.size) {
-            const ranges = graphRanges(tr.state)
-            const head = tr.state.selection.main.head
-            const stillIn = new Set<number>()
-            next.forEach(i => {
-                const r = ranges[i]
-                if (r && head >= r.from && head <= r.to) stillIn.add(i)
-            })
-            if (stillIn.size !== next.size) next = stillIn
-        }
-        return next
-    },
+const block = fencedWidgetBlock({
+    ranges: graphRanges,
+    bodyClass: 'cm-graphblock-body',
 })
 
 /** Document-order indices of the graph blocks currently revealed as raw source. Read-only
- *  window onto `revealedField` for tests (the SOURCE button's observable outcome). */
+ *  window onto the block's revealed field for tests (the SOURCE button's observable outcome). */
 export function revealedGraphBlocks(state: EditorState): ReadonlySet<number> {
-    return state.field(revealedField)
+    return state.field(block.revealed)
 }
 
 class GraphBlockWidget extends WidgetType {
@@ -143,7 +108,7 @@ class GraphBlockWidget extends WidgetType {
         const loc = this.locate()
         if (!loc) return
         view.dispatch({
-            effects: toggleGraphSource.of(loc.index),
+            effects: block.toggle.of(loc.index),
             selection: { anchor: loc.range.bodyFrom },
         })
         view.focus()
@@ -190,93 +155,7 @@ class GraphBlockWidget extends WidgetType {
     }
 }
 
-// A revealed-source fence line (the ```graph / closing ``` lines): monospace, no number.
-const graphBodyLine = Decoration.line({ class: 'cm-graphblock-body' })
-
-// Replace each ```graph fence with its rendered widget — except blocks currently
-// revealed for inline source editing, which show as the raw fence (numbered body lines,
-// matching the ```query source view).
-function buildDecorations(state: EditorState): DecorationSet {
-    const revealed = state.field(revealedField)
-    const doc = state.doc
-    const deco: ReturnType<Decoration['range']>[] = []
-    graphRanges(state).forEach((r, i) => {
-        if (revealed.has(i)) {
-            const openLine = doc.lineAt(r.from).number
-            const closeLine = doc.lineAt(r.to).number
-            for (let ln = openLine; ln <= closeLine; ln++) {
-                const line = doc.line(ln)
-                const isBody = ln > openLine && ln < closeLine
-                deco.push(
-                    (isBody
-                        ? numberedLine('cm-graphblock-body', ln - openLine)
-                        : graphBodyLine
-                    ).range(line.from),
-                )
-            }
-        } else {
-            deco.push(
-                Decoration.replace({
-                    widget: new GraphBlockWidget(r.body),
-                    block: true,
-                }).range(r.from, r.to),
-            )
-        }
-    })
-    return Decoration.set(deco, true)
-}
-
-// Monospace the revealed source, matching the editor's code font (same as ```query).
-const graphTheme = EditorView.theme({
-    '.cm-graphblock-body': {
-        fontFamily: 'var(--ui-font-stack)',
-        fontSize: 'var(--code-font-size)',
-    },
-})
-
-// Collapse any open source block when the user clicks outside it (keyboard nav is
-// handled by revealedField's selection check; clicks into the rendered widget don't
-// move the caret, so they need this explicit handler — same rationale as queryBlock).
-const collapseOnClickOutside = EditorView.domEventHandlers({
-    mousedown(e, view) {
-        const revealed = view.state.field(revealedField)
-        if (!revealed.size) return false
-        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-        const ranges = graphRanges(view.state)
-        const toClose: number[] = []
-        revealed.forEach(i => {
-            const r = ranges[i]
-            if (!r || pos == null || pos < r.from || pos > r.to) toClose.push(i)
-        })
-        if (toClose.length)
-            view.dispatch({
-                effects: toClose.map(i => toggleGraphSource.of(i)),
-            })
-        return false // never prevent the click itself
-    },
-})
-
-/** The ```graph embedded-block extension. Rebuilds when the doc changes or a block's
- *  revealed state flips. */
+/** The ```graph embedded-block extension. */
 export function graphBlock(): Extension {
-    const decoField = StateField.define<DecorationSet>({
-        create(state) {
-            return buildDecorations(state)
-        },
-        update(value, tr) {
-            const revChanged =
-                tr.startState.field(revealedField) !==
-                tr.state.field(revealedField)
-            if (tr.docChanged || revChanged) return buildDecorations(tr.state)
-            return value.map(tr.changes)
-        },
-        provide: f => EditorView.decorations.from(f),
-    })
-    return [
-        revealedField,
-        collapseOnClickOutside,
-        graphTheme,
-        codeLineNumberTheme,
-        decoField,
-    ]
+    return block.extension(r => new GraphBlockWidget(r.body))
 }

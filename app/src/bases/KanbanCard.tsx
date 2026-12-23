@@ -11,7 +11,8 @@ import {
 import type { Row, BaseConfig } from '../../../core/src/bases/types'
 import { resolveProperty } from '../../../core/src/bases/query'
 import { propertyType } from '../../../core/src/bases/properties'
-import { isTagColumn } from './columnKinds'
+import { bareKey, isTagColumn } from './columnKinds'
+import { createRowWriter } from './rowWrites'
 import { columnLabel } from './columnLabel'
 import { metaVisible, titleOf, writableKey } from './kanbanMeta'
 import { canWriteStoredRow } from './taskWrite'
@@ -28,10 +29,10 @@ import FoldButton from '../ui/FoldButton'
 import { cardFoldKey, isCardFolded, setCardFolded } from './cardFold'
 import {
     applyOverrides,
-    bareKey,
     coerceMeta,
     reconcileOverrides,
     withOverride,
+    withoutOverride,
     type Overrides,
 } from './kanbanOverrides'
 
@@ -67,12 +68,14 @@ export function KanbanCard(props: {
     hideLabels?: boolean
     onEditingChange: (editing: boolean) => void
     /** Resolves to the row's note path AFTER the rename lands (or the unchanged path when
-     *  nothing moved) — `[open note]` waits on this instead of racing a stale pre-rename path. */
-    onRename: (newTitle: string) => Promise<string | undefined>
-    onSetMeta: (id: string, value: unknown) => Promise<void> | void
+     *  nothing moved), or `undefined` when it failed. `row` here and in the two below is the
+     *  card's row as its earlier writes left it, newer than `props.row` until the refetch. */
+    onRename: (newTitle: string, row: Row) => Promise<string | undefined>
+    /** False (or resolving to it) when the value did not land: the card drops its echo. */
+    onSetMeta: (id: string, value: unknown, row: Row) => Promise<boolean | void> | boolean | void
     /** Delete this card's note (trash + undo toast) — the SOLE delete affordance for a kanban card,
      *  offered as a control inside the edit modal (no separate right-click menu). */
-    onDelete: () => void
+    onDelete: (row: Row) => void
     /** Every OTHER row's raw value for a property id, across the whole board — feeds the
      *  modal editor's "select from known values" fallback. */
     siblingValues: (id: string) => unknown[]
@@ -95,9 +98,23 @@ export function KanbanCard(props: {
     // server round-trips.
     const [title, setTitle] = createSignal(titleOf(props.row, props.titleCol))
     const [edit, setEdit] = createSignal<{ target?: string } | null>(null)
-    // `[open note]` must not race a pending rename (see `commitRename`) — tracked as a promise
-    // chain, same idiom as `openRowEditor.tsx`'s `notePath`.
-    let notePath: Promise<string> = Promise.resolve(props.row.file.path)
+    // The latest server row, held apart from `props.row`: a queued write can run after a rename
+    // has disposed this card, when the prop can no longer be read.
+    let serverRow = untrack(() => props.row)
+    const writer = createRowWriter({
+        row: () => serverRow,
+        titleCol: untrack(() => props.titleCol),
+        rename: async (row, next) => {
+            const path = await props.onRename(next, row)
+            if (path === undefined) setTitle(titleOf(row, props.titleCol))
+            return path
+        },
+        setMeta: async (row, id, value) => {
+            const landed = await props.onSetMeta(id, value, row)
+            if (landed === false) setOverrides(prev => withoutOverride(prev, id, value))
+            return landed
+        },
+    })
     // Every write the open dialog has started, so a column pick applied on close waits for them.
     let dialogWrites: Promise<unknown>[] = []
     createEffect(() => {
@@ -111,6 +128,7 @@ export function KanbanCard(props: {
     const [overrides, setOverrides] = createSignal<Overrides>({})
     createEffect(() => {
         const row = props.row // track: re-run when a fresh row lands (refetch)
+        serverRow = row
         untrack(() => {
             const cur = overrides()
             const next = reconcileOverrides(cur, row)
@@ -135,14 +153,16 @@ export function KanbanCard(props: {
             ),
         )
 
-    const kindOf = (id: string) =>
+    // The face only tells boolean and markdown apart, and neither depends on the other rows'
+    // values, so it passes none: scanning them for every property of every card is quadratic.
+    const faceKind = (id: string) =>
         propertyEditKind(
             id,
             resolveProperty(id, displayRow()),
             rowSchema(displayRow()),
-            props.siblingValues(id),
+            [],
             propertyType(props.config, id),
-        )
+        ).kind
     // ── Fold ──────────────────────────────────────────────────────────────────────────────
     // Folded shows the title only; every property hides. Remembered
     // per card (cardFold.ts). A stored row is keyed by its title, since every row of a base shares
@@ -164,7 +184,7 @@ export function KanbanCard(props: {
     /** One property's read-only value: the shared `[ ]`/`[x]` glyph for a boolean, otherwise the
      *  shared type-aware PropertyDisplay (#100). A markdown block renders as a note does. */
     const display = (id: string) => {
-        const kind = kindOf(id).kind
+        const kind = faceKind(id)
         if (kind === 'boolean')
             return <BooleanValue value={resolveProperty(id, displayRow()) === true} />
         const markdown = kind === 'markdown'
@@ -201,6 +221,8 @@ export function KanbanCard(props: {
     const editable = () => props.editable && props.row.linkFix === undefined
     function openEdit(target?: string): void {
         if (!editable() || taskLine()) return
+        // The dialog is this card's child, so a press in it reaches the card's own handlers too.
+        if (untrack(edit) !== null) return
         dialogWrites = []
         setEdit({ target })
         props.onEditingChange(true)
@@ -212,17 +234,18 @@ export function KanbanCard(props: {
     /** Delete from the modal, then close it (the card is gone — nothing left to edit). */
     function commitDelete(): void {
         closeEdit()
-        props.onDelete()
+        void writer.run(row => {
+            props.onDelete(row)
+            return row
+        })
     }
-    /** Rename from the modal's title field — optimistic mirror + persist (KanbanView.renameCard).
-     *  Tracks the resolved note path in `notePath` so a `[open note]` click racing this rename
-     *  waits on the real destination instead of dispatching a stale pre-rename path. */
+    /** Rename from the modal's title field: optimistic mirror + persist (KanbanView.renameCard).
+     *  The modal commits on blur and again on close; `title()` already holds the first. */
     function commitRename(next: string): void {
         const t = next.trim()
-        if (t && t !== titleOf(props.row, props.titleCol)) {
+        if (t && t !== title()) {
             setTitle(t)
-            notePath = props.onRename(t).then(p => p ?? props.row.file.path)
-            dialogWrites.push(notePath)
+            dialogWrites.push(writer.rename(t))
         }
     }
     /** Persist a meta value the modal's type-aware editor produced, with an optimistic echo. `null`
@@ -230,12 +253,11 @@ export function KanbanCard(props: {
     function commitMeta(id: string, value: unknown): void {
         if (writableKey(id) === null) return
         const current =
-            (props.row.note as Record<string, unknown>)[bareKey(id)] ?? null
+            (displayRow().note as Record<string, unknown>)[bareKey(id)] ?? null
         const next = coerceMeta(props.config, id, value)
         if (JSON.stringify(next) === JSON.stringify(current)) return // unchanged — no write
         setOverrides(prev => withOverride(prev, id, next))
-        const write = props.onSetMeta(id, next)
-        if (write) dialogWrites.push(write)
+        dialogWrites.push(writer.setMeta(id, next))
     }
 
     /** The dialog's column pick, after the dialog's own writes: with none, at once. */
@@ -244,10 +266,9 @@ export function KanbanCard(props: {
         dialogWrites = []
         if (writes.length === 0) return props.onMove?.(key)
         const before = props.row.file.path
-        const landed = Promise.all(writes).then(async () => {
-            const path = await notePath
-            return path !== before ? path : undefined
-        })
+        const landed = Promise.all(writes)
+            .then(() => writer.run(row => row))
+            .then(row => (row.file.path !== before ? row.file.path : undefined))
         props.onMove?.(key, landed)
     }
 
@@ -391,9 +412,10 @@ export function KanbanCard(props: {
                             canWriteStoredRow(props.row)
                                 ? undefined
                                 : () =>
-                                      void notePath.then(path =>
-                                          openNote(path),
-                                      )
+                                      void writer.run(row => {
+                                          openNote(row.file.path)
+                                          return row
+                                      })
                         }
                     />
                 )}

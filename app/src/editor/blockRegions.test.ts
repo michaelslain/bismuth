@@ -383,3 +383,29 @@ describe('an unclosed fence (a reply still streaming a code block in)', () => {
         for (const n of [2, 3, 4, 5]) expect(lines.get(n)).toEqual({ open: 2, close: 5 })
     })
 })
+
+describe('a fence closes only on its own character, at least as long', () => {
+    const cases = [
+        ['````markdown', '```query', 'view: list', '```', '````'],
+        ['~~~markdown', '```query', 'view: list', '```', '~~~'],
+        ['```text', '~~~', '```js', '# not a heading', '```'],
+    ]
+    for (const lines of cases) {
+        test(`${lines[0]} holding ${lines[1]} is one block`, () => {
+            const t = Text.of([...lines, 'after'])
+            const r = computeBlockRegions(t)
+            const block = r.codeBlockByLine.get(1)!
+            expect([block.open, block.close]).toEqual([1, lines.length])
+            expect([...r.fenceLines]).toEqual([1, lines.length])
+            expect([...r.codeLines]).toEqual([2, 3, 4].filter(n => n < lines.length))
+            expect(block.body).toBe(lines.slice(1, -1).join('\n'))
+            expect(r.codeBlockByLine.has(lines.length + 1)).toBe(false)
+            expect(fencedLines(t).get(3)).toEqual(fencedLines(t).get(1))
+            expect(fencedLines(t).has(lines.length + 1)).toBe(false)
+        })
+    }
+    test('the language of a long fence is what follows the whole run', () => {
+        const r = computeBlockRegions(Text.of(['````markdown', 'a', '````']))
+        expect(r.codeBlockByLine.get(1)!.lang).toBe('markdown')
+    })
+})

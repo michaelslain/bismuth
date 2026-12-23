@@ -6,12 +6,12 @@ import {
     StateField,
     StateEffect,
     type EditorState,
-    type Text,
 } from '@codemirror/state'
 import { render } from 'solid-js/web'
 import CodeHeader from '../../ui/CodeHeader'
 import { numberedLine } from '../codeLineNumbers'
-import { FENCE_RE, type CodeBlock } from '../blockRegions'
+import { type CodeBlock } from '../blockRegions'
+import { scanFences } from '../fences'
 import { FM_KEY_RE, YAML_LANGS } from './patterns'
 import {
     blockBottomRule,
@@ -62,46 +62,14 @@ class CodeHeaderWidget extends WidgetType {
 // "active" block by its opening-fence line number (or null) in editor state.
 export const setActiveCodeEffect = StateEffect.define<number | null>()
 
-// The fenced-code-block ranges are a pure function of the (immutable) doc, so memoize them by doc
-// identity. activeCodeField.update() runs findCodeBlock on EVERY transaction — including plain
-// cursor moves, which share the same doc object as the previous state — and with everything else on
-// the editor's decoration path now viewport-scoped or docChanged-gated, this whole-document fence
-// scan was the last O(doc) cost paid on a cursor move in a large note. The cache turns that into an
-// O(1) reuse; a fresh doc (a keystroke) recomputes once. WeakMap-keyed so old doc versions are GC'd.
-const codeBlockRangesCache = new WeakMap<
-    Text,
-    { open: number; close: number }[]
->()
-
-function codeBlockRanges(doc: Text): { open: number; close: number }[] {
-    const cached = codeBlockRangesCache.get(doc)
-    if (cached) return cached
-    const ranges: { open: number; close: number }[] = []
-    // Fast path (mirrors computeBlockRegions): no "```" anywhere → no fenced blocks, skip the scan.
-    if (doc.toString().indexOf('```') !== -1) {
-        let open = -1
-        for (let i = 1; i <= doc.lines; i++) {
-            if (FENCE_RE.test(doc.line(i).text)) {
-                if (open === -1) open = i
-                else {
-                    ranges.push({ open, close: i })
-                    open = -1
-                }
-            }
-        }
-        // An unclosed fence runs to the end of the document (computeBlockRegions' CodeBlock).
-        if (open !== -1) ranges.push({ open, close: doc.lines + 1 })
-    }
-    codeBlockRangesCache.set(doc, ranges)
-    return ranges
-}
-
-/** Find the fenced code block containing `lineNumber`, or null. */
+/** Find the fenced code block containing `lineNumber`, or null. Runs on EVERY transaction,
+ *  plain caret moves included, so the scan is memoized by doc (editor/fences.ts). An unclosed
+ *  fence runs to the end of the document (computeBlockRegions' CodeBlock). */
 export function findCodeBlock(
     state: EditorState,
     lineNumber: number,
 ): { open: number; close: number } | null {
-    for (const b of codeBlockRanges(state.doc)) {
+    for (const b of scanFences(state.doc)) {
         if (lineNumber >= b.open && lineNumber <= b.close) return b
     }
     return null

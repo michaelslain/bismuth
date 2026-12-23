@@ -8,14 +8,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseFrontmatter } from './frontmatter'
 
-/** True when an integer pid is alive (process.kill(pid, 0) doesn't throw). */
+/** True when a positive integer pid names a live process. EPERM means it lives and belongs to another
+ *  user. */
 export function pidAlive(pid: number): boolean {
     if (!Number.isInteger(pid) || pid <= 0) return false
     try {
         process.kill(pid, 0)
         return true
-    } catch {
-        return false
+    } catch (e) {
+        return (e as NodeJS.ErrnoException).code === 'EPERM'
     }
 }
 

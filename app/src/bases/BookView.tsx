@@ -63,8 +63,12 @@ import { createFaceLoader, decodeEpubEntry, defaultFaceDeps, faceDeps, forgetPdf
 import { aiReadout, compareEtaMs, compareReadout, type CompareProgress, type CompareSample } from './mergeProgress'
 import { mergeSummary, stagedOfPlan } from './mergeLayout'
 import { asMergeMethod, type MergeMethod } from '../../../core/src/pdfMergePlan'
-import { darkenPixels } from './darkPage'
-import { drawPhotos, photosIn } from '../preview/pdfDarkImages'
+import { darkenCanvas } from './darkCanvas'
+import { photosIn } from '../preview/pdfDarkImages'
+import { writeConfig } from './baseSettingsIO'
+import { paneTakesKey } from './paneKeys'
+import { isTypingTarget } from '../editableTarget'
+import { usePaneChrome } from '../ui/paneChrome'
 import BookPageEditor, { type EditTile } from './BookPageEditor'
 import { isFileDrag } from './cardImageDrop'
 import { intakeFiles, readNativeBytes } from './bookIntake'
@@ -204,15 +208,12 @@ const asLayer = (f: Faces): SpreadFaces => ({
 const missingName = (f: Face | undefined): string | undefined =>
     f?.kind === 'missing' ? f.name : undefined
 
-/** True when a key press is aimed at something the user is typing into. */
-function typingTarget(el: EventTarget | null): boolean {
-    if (!(el instanceof HTMLElement)) return false
-    return !!el.closest('input, textarea, select, [contenteditable="true"]')
-}
 /** An open book: two pages meeting at a spine (one page when the pane is narrow), turned by
  *  dragging a page toward the spine, clicking its outer third, or the page-turn keys. The bar
  *  contribution (readout, the tool icons and the display panel) goes up through `onBarSlots`. */
 const BookView: Component<BookViewProps> = props => {
+    // In a split, only the focused book answers its keys (paneKeys.ts).
+    const chrome = usePaneChrome()
     // the `of` each file's pages were last read as, to tell a pdf that changed since; '' when a rewrite
     // came before the answer
     const seenOf = new Map<string, string>()
@@ -366,7 +367,7 @@ const BookView: Component<BookViewProps> = props => {
         if (props.onDark) return props.onDark(next)
         setDarkPick(next)
         const path = props.basePath
-        if (path) void api.setProperty(path, 'bookDark', next).then(() => props.onChange())
+        if (path) void writeConfig(path, 'bookDark', next, props.onChange)
     }
     // One dark copy per page picture, made once: the still spread, the curl and scroll share it.
     const darkCopies = new WeakMap<object, HTMLCanvasElement>()
@@ -380,12 +381,8 @@ const BookView: Component<BookViewProps> = props => {
             c = document.createElement('canvas')
             c.width = Math.max(1, Number(src.width))
             c.height = Math.max(1, Number(src.height))
-            const g = c.getContext('2d', { willReadFrequently: true })!
-            g.drawImage(f.source, 0, 0)
-            const px = g.getImageData(0, 0, c.width, c.height)
-            darkenPixels(px.data)
-            g.putImageData(px, 0, 0)
-            drawPhotos(g, f.source, photosIn(f.source as object), c.width, c.height)
+            c.getContext('2d', { willReadFrequently: true })!.drawImage(f.source, 0, 0)
+            darkenCanvas(c, f.source, photosIn(f.source as object))
             darkCopies.set(f.source as object, c)
             darkMade.add(c)
         }
@@ -398,16 +395,15 @@ const BookView: Component<BookViewProps> = props => {
         if (!path) return
         // the flow stays as it was: an unset one follows the view, so it is written down first
         const keep = props.view.bookFlow === undefined ? flow() : undefined
-        void api
-            .setProperty(path, 'bookMode', next)
-            .then(() => (keep ? api.setProperty(path, 'bookFlow', keep) : undefined))
-            .then(() => props.onChange())
+        void writeConfig(path, 'bookMode', next, () =>
+            keep ? writeConfig(path, 'bookFlow', keep, props.onChange) : props.onChange(),
+        )
     }
     const chooseFlow = (next: ReadFlow) => {
         if (props.onReadFlow) return props.onReadFlow(next)
         setFlow(next)
         const path = props.basePath
-        if (path) void api.setProperty(path, 'bookFlow', next).then(() => props.onChange())
+        if (path) void writeConfig(path, 'bookFlow', next, props.onChange)
     }
 
 
@@ -554,8 +550,7 @@ const BookView: Component<BookViewProps> = props => {
         const path = props.basePath
         if (!path) return
         // Absent is the default (two pages when they fit), so choosing it removes the key.
-        const write = next === 'single' ? api.setProperty(path, 'bookLayout', 'single') : api.deleteProperty(path, 'bookLayout')
-        void write.then(() => props.onChange())
+        void writeConfig(path, 'bookLayout', next === 'single' ? 'single' : undefined, props.onChange)
     }
 
     // ── where we are ──
@@ -892,7 +887,7 @@ const BookView: Component<BookViewProps> = props => {
     // ── keys ──
     onMount(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || typingTarget(e.target) || host.offsetParent === null || scrolling()) return
+            if (!paneTakesKey(e, host, chrome?.focused) || isTypingTarget(e.target) || scrolling()) return
             const dir = stepFromKey(
                 e,
                 {
@@ -1484,7 +1479,7 @@ const BookView: Component<BookViewProps> = props => {
     }
     onMount(() => {
         const onUndoKey = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || typingTarget(e.target) || host.offsetParent === null) return
+            if (!paneTakesKey(e, host, chrome?.focused) || isTypingTarget(e.target)) return
             const redo = matchesKeybinding(e, settings.keybindings['ink-redo'])
             if (!redo && !matchesKeybinding(e, settings.keybindings['ink-undo'])) return
             // behind the edits that wait for a rewritten file's pages
@@ -2634,15 +2629,11 @@ const BookView: Component<BookViewProps> = props => {
         const l = leaf()
         const c = l ? await loader.region(l, req) : undefined
         if (c && dark()) {
-            const g = c.getContext('2d', { willReadFrequently: true })!
             const original = document.createElement('canvas')
             original.width = c.width
             original.height = c.height
             original.getContext('2d')!.drawImage(c, 0, 0)
-            const px = g.getImageData(0, 0, c.width, c.height)
-            darkenPixels(px.data)
-            g.putImageData(px, 0, 0)
-            drawPhotos(g, original, photosIn(c), c.width, c.height)
+            darkenCanvas(c, original, photosIn(c))
         }
         return c
     }

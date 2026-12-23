@@ -4929,6 +4929,16 @@ export class AsciiGraphRenderer implements GraphRenderer {
 
     // ---- camera commands -----------------------------------------------------
 
+    /** Glide world point `c` to the middle of the field. A 2D drag's pan is folded into the current
+     *  target first, so the field does not jump and `c` does not land off centre by the pan. */
+    private centreOn(c: [number, number, number]) {
+        const s = this.pxPerWorld * this.res
+        this.target = [this.target[0] - this.panX / s, this.target[1] - this.panY / s, this.target[2]]
+        this.panX = 0
+        this.panY = 0
+        this.goalTarget = c
+    }
+
     focusNode(id: string) {
         if (!this.byId.has(id)) return
         this.frameSubset([id, ...(this.adjacency.get(id) ?? [])])
@@ -4973,7 +4983,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
                 t,
                 zoomT(this.P * (1 - 1 / Math.max(1, wantMag)), this.P),
             )
-        this.goalTarget = c
+        this.centreOn(c)
         this.goalRes = resFromT(t, this.maxRes)
         // Framing isn't a zoom STEP — it's a continuous camera command — but resync the durable percent
         // state to wherever it landed, so the next wheel notch / +- press steps from there.
@@ -5037,7 +5047,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         // box centre is the one point that keeps BOTH extremes equidistant, and it is the point the
         // half-extents below are measured from, so centring and the fit ceiling agree.
         const ext = this.clusterExtent2d(ev)
-        this.goalTarget = [ext.cx, ext.cy, 0]
+        this.centreOn([ext.cx, ext.cy, 0])
         const bounds = levelBoundaries(this.levelCount) // length levelCount+1, coarsest→finest, ends at FILE_LABEL_REVEAL_T
         const childLevel = Math.min(ev.level + 1, this.levelCount)
         const isLeaf = childLevel >= this.levelCount

@@ -27,16 +27,16 @@ export interface EmailConfig {
     pollSeconds: number
 }
 
-export const DEFAULT_POLL_SECONDS = 60
-export const MIN_POLL_SECONDS = 15
+const DEFAULT_POLL_SECONDS = 60
+const MIN_POLL_SECONDS = 15
 
 /** `~/.bismuth/email.json`, or `BISMUTH_EMAIL_CONFIG` (tests point it at a temp file). */
-export function emailConfigPath(): string {
+function emailConfigPath(): string {
     return process.env.BISMUTH_EMAIL_CONFIG || bismuthHome('email.json')
 }
 
 /** What `bismuth daemon email init` writes: a Gmail-shaped file to fill in. */
-export const EMAIL_CONFIG_TEMPLATE = {
+const EMAIL_CONFIG_TEMPLATE = {
     to: 'you@gmail.com',
     user: 'you@gmail.com',
     pass: 'an app password, not your account password',

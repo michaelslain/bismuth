@@ -1,7 +1,8 @@
 import { test, expect } from 'bun:test'
-import { upsertRow, upsertRows, deleteRow, reorderRow, patchRowWhere } from '../../src/bases/rowOps'
+import { upsertRow, upsertRows, deleteRow, reorderRow, patchRowWhere, reassemble } from '../../src/bases/rowOps'
 import { parseBaseFile } from '../../src/bases/parse'
 import { AppError } from '../../src/error'
+import { setBaseConfigKey, unreadableRows } from '../../src/bases/baseFile'
 
 const FILE = [
     '---',
@@ -397,4 +398,71 @@ test('patchRowWhere refuses a view base and a file that is not a base', () => {
 test('patchRowWhere stores a __proto__ key as a field', () => {
     const out = patchRowWhere(JSONL_BOARD, JSONL_META, 'ticket', 'T2', JSON.parse('{"__proto__":{"p":1}}'))
     expect(JSON.parse(out.split('\n')[2])).toEqual(JSON.parse('{"ticket":"T2","status":"queued","__proto__":{"p":1}}'))
+})
+
+const HEAD = '---\ntype: base\nview: table\n---\n'
+const UNREADABLE: [string, string, RegExp][] = [
+    ['a YAML error', '- title: one\n- title: two: three\n', /error on line 7,/],
+    ['a list that is not a list', 'title: one\nother: two\n', /error on line 6,/],
+    ['prose', 'just some words\n', /error on line 6,/],
+    ['an entry that is not a row', '- title: one\n- loose words\n', /entry 2 of the row list/],
+    ['text above a table', '# Books\n\n| title |\n| --- |\n| one |\n', /line 6 does not fit/],
+    ['rows after a gap in a table', '| title |\n| --- |\n| one |\n\n| two |\n', /line 10 does not fit/],
+    ['a table cell with a bare pipe', '| title |\n| --- |\n| [[a|b]] |\n', /line 8 does not fit/],
+]
+
+for (const [what, body, where] of UNREADABLE)
+    test(`every row write refuses a body with ${what}`, () => {
+        const text = `${HEAD}\n${body}`
+        const writes = [
+            () => upsertRow(text, META, null, { title: 'new' }),
+            () => upsertRow(text, META, 0, { title: 'new' }),
+            () => upsertRows(text, META, [{ index: null, note: { title: 'new' } }]),
+            () => patchRowWhere(text, META, 'title', 'one', { title: 'new' }),
+            () => deleteRow(text, META, 0),
+            () => reorderRow(text, META, 0, 0),
+            () => reassemble(text, []),
+        ]
+        for (const write of writes) {
+            expect(write).toThrow(where)
+            expect(write).toThrow(AppError)
+        }
+        expect(unreadableRows(text)).toBeGreaterThan(0)
+        // the base still reads, and its config still edits with the body as it was
+        expect(parseBaseFile(text, META).config.view.type).toBe('table')
+        const edited = setBaseConfigKey('T.md', text, 'view', 'list')
+        expect(edited.endsWith(body)).toBe(true)
+        expect(parseBaseFile(edited, META).config.view.type).toBe('list')
+    })
+
+test('unreadableRows is 0 when every row reads', () => {
+    for (const body of [
+        '',
+        '\n',
+        '- title: one\n- title: two\n',
+        '[]\n',
+        '| a | b |\n| --- | --- |\n| 1 | 2 |\n',
+        '| a |\n| --- |\n',
+    ])
+        expect(unreadableRows(`${HEAD}\n${body}`)).toBe(0)
+    expect(unreadableRows('{"type":"base"}\n{"a":1}\n\n{"a":2}\n')).toBe(0)
+})
+
+test('unreadableRows counts the unreadable lines of a JSON Lines base, line 1 included', () => {
+    expect(unreadableRows('{"type":"base"}\n{"a":1}\n{broken\n[1]\n')).toBe(2)
+    expect(unreadableRows('{"type":"base",\n{"a":1}\n')).toBe(1)
+})
+
+test('no row write drops a JSON Lines line that does not parse', () => {
+    const text = '{"type":"base","view":"table"}\n{"title":"a"}\n{broken\n{"title":"b"}\n'
+    for (const out of [
+        upsertRow(text, META, null, { title: 'c' }),
+        upsertRow(text, META, 0, { title: 'c' }),
+        upsertRows(text, META, [{ index: 1, note: { title: 'c' } }]),
+        patchRowWhere(text, META, 'title', 'a', { title: 'c' }),
+        deleteRow(text, META, 0),
+        deleteRow(deleteRow(text, META, 0), META, 0),
+        reorderRow(text, META, 0, 1),
+    ])
+        expect(out.split('\n')).toContain('{broken')
 })

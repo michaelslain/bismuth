@@ -4,7 +4,7 @@
 // guard existed, all from call sites that each looked reasonable on their own.
 
 /** Components whose `size` / `iconSize` prop sets an icon glyph. */
-export const ICON_TAGS: ReadonlySet<string> = new Set([
+const ICON_TAGS: ReadonlySet<string> = new Set([
     'Icon',
     'IconButton',
     'IconTextButton',
@@ -15,7 +15,7 @@ export const ICON_TAGS: ReadonlySet<string> = new Set([
 
 /** The marker that lets one literal through — an oversized illustration mark, never chrome. It
  *  must carry a reason and sit on the attribute's line or within the 3 lines above it. */
-export const EXEMPT_MARKER = 'icon-size-exempt:'
+const EXEMPT_MARKER = 'icon-size-exempt:'
 
 export type IconSizeViolation = { line: number; tag: string; attr: string }
 

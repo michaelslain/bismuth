@@ -289,7 +289,7 @@ export function canGrade(state: {
  * fewer cards left than the gap, the card goes to the end, so with one card left it comes straight
  * back until it is easy.
  */
-export const CRAM_GAPS = { again: 2, hard: 5 } as const
+const CRAM_GAPS = { again: 2, hard: 5 } as const
 
 export function cramRequeue(
     order: readonly string[],

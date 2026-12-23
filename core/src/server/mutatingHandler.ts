@@ -1,7 +1,7 @@
 // core/src/server/mutatingHandler.ts
 
 import { watchUserWrite } from '../daemonRuns/userWrites'
-import type { Handler } from '../routes/context'
+import { error, type Handler } from '../routes/context'
 
 /** The wrapper every mutating route runs through: marks the paths it writes as self-written, runs, then invalidates. */
 export function createMutatingHandler(deps: {
@@ -9,6 +9,9 @@ export function createMutatingHandler(deps: {
     rearmSelfWritten(paths: string[]): void
     unmarkSelfWritten(paths: string[]): void
     invalidate(...paths: string[]): Promise<void>
+    /** Whether the caller may not change `paths`: a note hidden from an agent's channel. Asked before
+     *  anything is written, and answered with 403. */
+    refuse?(req: Request, paths: string[]): Promise<boolean>
     /** The app is about to write `paths` (empty: unknown). Returns what to call once the write is
      *  over, or undefined while no run is recording: asked again during a request that takes long
      *  (a transcription, a calendar sync), so a run that starts in the middle of it knows. Left out
@@ -20,6 +23,9 @@ export function createMutatingHandler(deps: {
     return function mutatingHandler(
         run: (req: Request, url: URL) => Promise<Response> | Response,
         pathOf?: (body: any) => string | string[] | undefined,
+        /** The paths `refuse` is asked about, where they are not the ones written: a route that keeps
+         *  a store of its own under `.daemon` names none and checks what the caller named itself. */
+        gatedOf: (paths: string[]) => string[] = paths => paths,
     ): Handler {
         return async (req, url) => {
             // Tee the body so we can both read it for path extraction and pass it to run.
@@ -35,6 +41,8 @@ export function createMutatingHandler(deps: {
                     // body wasn't JSON — that's fine, we just won't know the path
                 }
             }
+            const gated = gatedOf(paths)
+            if (gated.length && (await deps.refuse?.(req, gated))) return error('forbidden', 403)
             const { userWrite } = deps
             const endUserWrite = userWrite && watchUserWrite(() => userWrite(req, paths))
             try {

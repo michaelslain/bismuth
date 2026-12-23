@@ -131,3 +131,27 @@ describe('a $$ block opens when the caret touches it', () => {
         expect(opened(blockTo + 1)).toBe(false)
     })
 })
+
+// Only a fence of the same character, at least as long, closes a code block.
+describe('a fence line that does not close its code block', () => {
+    const inside = [
+        ['```', '~~~', '```'],
+        ['````', '```', '````'],
+        ['~~~', '```', '~~~'],
+    ]
+    for (const [open, stray, close] of inside) {
+        test(`${stray} inside a ${open} block leaves the math after it math`, () => {
+            const doc = [open, stray, close, '', '$$', 'x', '$$'].join('\n')
+            expect(inMath(doc, doc.indexOf('x'))).toBe(true)
+            const state = EditorState.create({ doc, extensions: mathField })
+            expect(state.field(mathField).blocks).toEqual([
+                { from: doc.indexOf('$$'), to: doc.length },
+            ])
+        })
+        test(`$$ after ${stray} inside a ${open} block is still code`, () => {
+            const doc = [open, stray, '$$', 'x', '$$', close].join('\n')
+            expect(inMath(doc, doc.indexOf('x'))).toBe(false)
+            expect(scanMultilineInlineMath([open, stray, '$a', 'b$', close].join('\n'))).toEqual([])
+        })
+    }
+})

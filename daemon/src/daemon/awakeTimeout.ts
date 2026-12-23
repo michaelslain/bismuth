@@ -18,7 +18,7 @@ export type AwakeTimeoutOptions = {
 }
 
 /** A tick gap above `tickMs + SUSPEND_SLACK_MS` is a suspend and adds nothing to the counter. */
-export const SUSPEND_SLACK_MS = 30_000
+const SUSPEND_SLACK_MS = 30_000
 
 /** Calls `onExpire` once after `budgetMs` of awake time; returns a function that stops it. */
 export function startAwakeTimeout(
@@ -55,4 +55,21 @@ export function startAwakeTimeout(
         done = true
         cancel(handle)
     }
+}
+
+/** The abort controller of one session with its timeout armed, for every backend: the caller's
+ *  controller, or one made so `timeoutSecs` holds without it. `stop` disarms the timer. */
+export function armSessionTimeout(
+    tag: string,
+    opts: { abortController?: AbortController; timeoutSecs?: number } = {},
+): { ac: AbortController | undefined; stop: () => void } {
+    const secs = opts.timeoutSecs ?? 0
+    const ac =
+        opts.abortController ?? (secs ? new AbortController() : undefined)
+    if (!ac || secs <= 0) return { ac, stop: () => {} }
+    const stop = startAwakeTimeout(secs * 1000, () => {
+        console.log(`[${tag}] Timeout reached (${secs}s), aborting session`)
+        ac.abort()
+    })
+    return { ac, stop }
 }

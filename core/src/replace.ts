@@ -42,6 +42,9 @@ export interface ReplaceVaultOptions {
      *  single-path scope. The CLI passes `isDeniedPath` for an agent so a restricted note's bytes
      *  stay untouched and its path never appears in `files`. Absent = every note is eligible. */
     skip?: (rel: string) => boolean
+    /** Gets the files about to change before any is written; a throw changes nothing. Only the
+     *  files it saw are written. */
+    beforeWrite?: (files: string[]) => Promise<void>
 }
 
 /** Apply replaceInText across the vault (scope "vault") or a single note (scope = path).
@@ -55,11 +58,21 @@ export async function replaceInVault(
     extra?: ReplaceVaultOptions,
 ): Promise<ReplaceResult> {
     const { listMarkdown, readNote, writeNote } = await getFileAccess()
-    const paths = scope === 'vault' ? await listMarkdown(root) : [scope]
+    const all = scope === 'vault' ? await listMarkdown(root) : [scope]
+    let paths = all.filter(p => !extra?.skip?.(p))
+    if (extra?.beforeWrite) {
+        const due: string[] = []
+        for (const p of paths) {
+            const before = await readNote(root, p)
+            const found = replaceInText(before, query, replacement, opts)
+            if (found.count > 0 && found.text !== before) due.push(p)
+        }
+        await extra.beforeWrite(due)
+        paths = due
+    }
     let replaced = 0
     const files: string[] = []
     for (const p of paths) {
-        if (extra?.skip?.(p)) continue
         // Each note is read and written under its own hold, so a jot appended meanwhile is kept.
         const count = await holdNote(root, p, async () => {
             const before = await readNote(root, p)

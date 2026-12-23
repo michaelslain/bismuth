@@ -209,7 +209,8 @@ export function applyChatFrame(
             // persisted image attachments (data: URLs), so an image-only turn doesn't vanish.
             transcript.push({
                 role: 'user',
-                text: frame.text,
+                // The live log keeps the preamble the message went out with.
+                text: stripEditorContext(frame.text),
                 images: frame.images,
             })
             return true
@@ -335,6 +336,7 @@ export function applyChatFrame(
         case 'error': // → setup / visibility-refusal / per-turn error signals
         case 'retry': // → ChatSession.retryNote (the muted line under the working row)
         case 'history': // → ChatSession rebuilds the whole transcript from its frames
+        case 'received': // → ChatSession gives back what the server never took
             return false
 
         default: {
@@ -345,6 +347,15 @@ export function applyChatFrame(
             return false
         }
     }
+}
+
+/** `text` without the editor-context preamble a message is sent with. Core's disk history strips it
+ *  (core/src/chat/translate.ts, which the app cannot import), its live log does not. */
+export function stripEditorContext(text: string): string {
+    return text.replace(
+        /^<editor-context>\n[\s\S]*?\n<\/editor-context>\n\n/,
+        '',
+    )
 }
 
 /**

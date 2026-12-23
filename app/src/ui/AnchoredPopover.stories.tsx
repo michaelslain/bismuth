@@ -234,6 +234,49 @@ export const FlippedAbove: Story = {
     },
 }
 
+/** The content is built on each open, never while closed: a closed popover costs no DOM, and a
+ *  picker reads its value as of the open. */
+export const ContentBuiltOnlyWhileOpen: Story = {
+    render: () => {
+        const [open, setOpen] = createSignal(false)
+        const [builds, setBuilds] = createSignal(0)
+        let anchorRef: HTMLButtonElement | undefined
+        const Counted = () => {
+            setBuilds(n => n + 1)
+            return <Content label="Popover content" />
+        }
+        return (
+            <>
+                <Button ref={anchorRef} onClick={() => setOpen(v => !v)} data-testid="anchor-trigger">
+                    Open
+                </Button>
+                <span data-testid="builds" style={{ display: 'none' }}>{builds()}</span>
+                <AnchoredPopover
+                    anchor={() => anchorRef}
+                    open={open()}
+                    onDismiss={() => setOpen(false)}
+                >
+                    <Counted />
+                </AnchoredPopover>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const body = within(canvasElement.ownerDocument.body)
+        const builds = () => canvas.getByTestId('builds')
+        await expect(builds()).toHaveTextContent('0')
+        await userEvent.click(canvas.getByTestId('anchor-trigger'))
+        await waitFor(() => body.getByTestId('anchored-popover-content'))
+        await expect(builds()).toHaveTextContent('1')
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(body.queryByTestId('anchored-popover-content')).toBeNull())
+        await userEvent.click(canvas.getByTestId('anchor-trigger'))
+        await waitFor(() => body.getByTestId('anchored-popover-content'))
+        await expect(builds()).toHaveTextContent('2')
+    },
+}
+
 /** A popover inside a Modal: Escape closes the popover only. AnchoredPopover consumes the key
  *  (`preventDefault`, capture phase) and Modal ignores a `defaultPrevented` dismiss, so the
  *  Modal stays open; a second Escape then closes the Modal. */

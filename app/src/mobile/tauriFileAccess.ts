@@ -27,6 +27,25 @@ import {
 const join = (a: string, b: string): string =>
     a.endsWith('/') ? a + b : `${a}/${b}`
 
+let tempSeq = 0
+
+/** Write a file through a temp one and a rename, so a full disk or an app killed in the middle leaves the old
+ *  file whole. Creates parent folders. The temp file lies beside it under a short name of its own, so a name as
+ *  long as the disk allows can still be saved, with no leading dot: plugin-fs scope globs refuse those. */
+async function replaceFile(root: string, rel: string, write: (path: string) => Promise<void>): Promise<void> {
+    const full = join(root, rel)
+    // a recursive mkdir on a folder that exists is a no-op
+    if (rel.includes('/')) await mkdir(full.slice(0, full.lastIndexOf('/')), { recursive: true })
+    const tmp = `${full.slice(0, full.lastIndexOf('/') + 1)}${Date.now()}-${tempSeq++}.tmp`
+    try {
+        await write(tmp)
+        await rename(tmp, full)
+    } catch (e) {
+        await remove(tmp).catch(() => {})
+        throw e
+    }
+}
+
 /** Recursively walk the vault, invoking `onEntry` for every non-hidden file/dir. */
 async function walk(
     absRoot: string,
@@ -100,26 +119,10 @@ export function tauriFileAccess(): FileAccess {
         },
 
         readNote: (root, rel) => readTextFile(join(root, rel)),
-        writeNote: (root, rel, contents) =>
-            writeTextFile(join(root, rel), contents),
+        writeNote: (root, rel, contents) => replaceFile(root, rel, tmp => writeTextFile(tmp, contents)),
 
         readBinary: (root, rel) => readFile(join(root, rel)),
-        // Temp file + rename, so a reader never sees a half-written PDF. The temp name has no
-        // leading dot: plugin-fs scope globs refuse dot-prefixed names by default.
-        writeBinary: async (root, rel, bytes) => {
-            const full = join(root, rel)
-            // the contract creates parent folders; a recursive mkdir on one that exists is a no-op
-            const slash = full.lastIndexOf('/')
-            if (rel.includes('/')) await mkdir(full.slice(0, slash), { recursive: true })
-            const tmp = `${full}.${Date.now()}.tmp`
-            try {
-                await writeFile(tmp, bytes)
-                await rename(tmp, full)
-            } catch (e) {
-                await remove(tmp).catch(() => {})
-                throw e
-            }
-        },
+        writeBinary: (root, rel, bytes) => replaceFile(root, rel, tmp => writeFile(tmp, bytes)),
 
         removeFile: async (root, rel) => {
             const full = join(root, rel)

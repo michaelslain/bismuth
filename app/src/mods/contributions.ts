@@ -14,7 +14,7 @@ import { iconLibraryState, loadIconLibrary } from '../icons/iconLibrary'
 import { isIconName, isPendingIconName } from '../icons/registry'
 
 /** A command or toolbar control with no (or an unknown) icon draws this; the mods page uses it too. */
-export const FALLBACK_ICON = 'Wrench'
+const FALLBACK_ICON = 'Wrench'
 /** A page with no (or an unknown) icon draws this, so its tab differs from the mods page's Wrench. */
 export const FALLBACK_PAGE_ICON = 'AppWindow'
 

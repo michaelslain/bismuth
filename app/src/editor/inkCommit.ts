@@ -188,7 +188,7 @@ export interface StrokeRef {
  *  integers by the time they are written (`roundStrokes`, because inkCodec's zigzag varint is
  *  integer-only), so this is an exact comparison on values that survived a round-trip through
  *  the payload rather than a tolerance on floats. */
-export function sameStroke(a: Stroke, b: Stroke): boolean {
+function sameStroke(a: Stroke, b: Stroke): boolean {
     if (a.t !== b.t || a.c !== b.c || a.w !== b.w) return false
     if (a.pts.length !== b.pts.length) return false
     for (let i = 0; i < a.pts.length; i++) {

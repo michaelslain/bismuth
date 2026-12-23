@@ -1,7 +1,7 @@
 import { pad2 } from '../../dates'
 import { clamp as clampNumber } from '../../../math'
 
-export const MAX_MINUTES = 23 * 60 + 45
+const MAX_MINUTES = 23 * 60 + 45
 export const SNAP_INTERVAL = 30
 
 /**

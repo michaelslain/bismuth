@@ -43,17 +43,20 @@ export function resolveTaskFilePath(
  * newline only when the file does not already end in one — so appending to a file that ends
  * mid-line does not join onto it, and appending to a normal file does not leave a blank line
  * behind. Creates the note (and any missing parent directories) when the ref resolves to
- * nothing yet. Returns the vault-relative path actually written.
+ * nothing yet. Returns the vault-relative path actually written. `refused` answers 403 for a note
+ * the caller may not change.
  */
 export async function appendTaskLine(
     root: string,
     ref: string,
     body: string,
+    refused?: (rel: string) => boolean,
 ): Promise<string> {
     const noteIds = (await listMarkdown(root)).map(rel =>
         rel.endsWith('.md') ? rel.slice(0, -3) : rel,
     )
     const path = resolveTaskFilePath(ref, noteIds)
+    if (refused?.(path)) throw createError('EINVAL', 'forbidden', 403)
     // Read and written under the note's hold, so a jot appended meanwhile is kept.
     await holdNote(root, path, async () => {
         const text = fileExists(root, path) ? await readNote(root, path) : ''

@@ -33,7 +33,7 @@ export interface AppliedSchema {
 }
 
 /** The frontmatter key a note names its own schemas with. */
-export const SCHEMA_KEY = 'schema'
+const SCHEMA_KEY = 'schema'
 
 const EMPTY_SET: PropertySchemaSet = {
     properties: { ...BUILTIN_PROPERTIES },
@@ -52,7 +52,7 @@ export function normalizeFolder(folder: string): string {
 
 /** Schema names from a `schema:` value or a `folderSchemas` value: a string (comma-separated
  *  allowed) or a list. Anything else yields []. */
-export function schemaNames(raw: unknown): string[] {
+function schemaNames(raw: unknown): string[] {
     if (typeof raw === 'string' || Array.isArray(raw))
         return parseList(raw)
             .map(s => s.trim())

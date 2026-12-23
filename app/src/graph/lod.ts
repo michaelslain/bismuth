@@ -631,7 +631,7 @@ export const AGG_EDGE_ALPHA_MIN = 0.35
 
 /** Row-radius scale: rowR = max(1, round(K·√count)). Tuned so the reference vault's coarsest level
  *  (19 clusters, ~40–300 members) yields 2–4-row masses on a full-pane grid. */
-export const MASS_ROW_K = 0.22
+const MASS_ROW_K = 0.22
 
 export function massRadii(
     count: number,
@@ -647,8 +647,8 @@ export function massRadii(
 }
 
 /** Squared-normalized-radius thresholds for the mass ramp ("@" core / "o" body / "." fringe). */
-export const MASS_CORE_D2 = 0.3
-export const MASS_BODY_D2 = 0.72
+const MASS_CORE_D2 = 0.3
+const MASS_BODY_D2 = 0.72
 const CODE_AT = 64,
     CODE_O = 111,
     CODE_DOT = 46

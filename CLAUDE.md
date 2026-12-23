@@ -16,7 +16,7 @@ Use these words in code comments, docs, UI text and chat; `docs/overview/glossar
 - **Toolbar** (alias: view bar): the bar on top of any region: every pane, the sidebar, the mini
   graph, the tab rail. A pane's toolbar is `ViewBar`.
 - **A pane shows one file or one page.** A **page** has no file behind it: graph, terminal, chat,
-  daemon, export, feedback (`::` ids).
+  daemon, templates, mods, export, feedback, and each mod's own page (`::` ids).
 - **File types**: note (`.md`), base, **sheet** (`.sheet`, the spreadsheet; not a base), drawing
   (`.draw`), config file, and previewed files (image, PDF, epub, code file, unsupported). A PDF is not an
   image; "binary" in code means image, PDF or epub.
@@ -34,7 +34,7 @@ A Bun-workspaces monorepo. `docs/overview/architecture.md` owns how they fit tog
 | workspace | what it is |
 |---|---|
 | `core` | backend server: vault, graph, Bases, tasks, settings, HTTP/SSE/WS routes |
-| `app` | Tauri + Solid + TypeScript frontend; desktop and iPad (in-process backend on mobile) |
+| `app` | Tauri + Solid + TypeScript desktop frontend; an in-process backend for mobile exists, no mobile build ships |
 | `cli` | the `bismuth` binary; file commands run headless, `app` commands drive a running window |
 | `mcp` | stdio MCP server, a thin adapter over the CLI: `bismuth_cli`, daemon-gated memory tools |
 | `relay` | hooks-only Claude Code plugin reporting app-terminal sessions to core |
@@ -77,7 +77,7 @@ gates: `docs/contributing/testing.md`; Storybook and every `bench/` tool with it
   never `bun run gate`, which checks only staged files.
 - **`bun test core -- <pattern>` does not filter**: Bun's positional args are OR'd path substrings
   and `core` already matches everything. Pass the file path.
-- **`BISMUTH_FAST_TESTS=1` skips slow suites**; plain `bun test` and CI run everything.
+- **`BISMUTH_FAST_TESTS=1` skips slow suites**; plain `bun test` runs everything.
 - **TypeScript is split**: `core`/`cli`/`mcp`/`memory`/`daemon` pin 7.0.2, `app`/`relay` pin ~5.6.2.
 - **`SKIP` and `UNSAFE` from a `bench/` tool are not passes.** `bun run verify` needs `--port`;
   in a worktree, the default 6006 measures the main checkout's Storybook.
@@ -207,7 +207,7 @@ They override framework habits, and most violations compile, render and pass tes
   on purpose; do not unify them.
 - **Backup's `.git/info/exclude` is an allow-list and its line order is load-bearing**
   (`docs/overview/storage.md`).
-- **Mobile runs core in-process**: nothing may statically import Bun or `node:fs` on that path; go
+- **The mobile path runs core in-process**: nothing may statically import Bun or `node:fs` on that path; go
   through `core/src/fileAccess.ts` and `app/src/api.ts`'s `Transport`.
 - **A release is built by tag, never by hand**: `bun scripts/release/version.ts --set <x.y.z>` rewrites every file that carries the version, and a pushed `v<x.y.z>` leaves a DRAFT release that a person publishes. A run without `TAURI_SIGNING_PRIVATE_KEY` stays green and creates no release; a draft is invisible to installed copies (`docs/contributing/releasing.md`).
 - **`GraphView` pauses rendering while `document.visibilityState === "hidden"`**, so a background

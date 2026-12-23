@@ -39,7 +39,6 @@ import {
     appendToCell,
     moveRow,
     moveColumn,
-    moveInArray,
     type MergeRegion,
     normalizeMergeRegions,
     coveredCells,
@@ -65,6 +64,7 @@ import {
     noteNamesFacet,
     tagNamesFacet,
     setActiveTableEffect,
+    notePathFacet,
 } from './tableState'
 import {
     renderCellBlockHtml,
@@ -232,6 +232,59 @@ export function reshapeVisual(
     }
     return carried
 }
+
+/** Save what a change to the table does to its out-of-source visual state: a new header row is a
+ *  new storage key, `merges` are the regions over the changed grid and `widths`, when given, the
+ *  column widths in their new order. Returns the effect that makes a change under an unchanged key
+ *  undo with the edit; under a new key the old one still holds what it held. */
+function carryVisual(
+    path: string | null,
+    oldCells: string[][],
+    newCells: string[][],
+    merges: MergeRegion[],
+    widths?: (number | null)[],
+): StateEffect<TableMergeChange> | null {
+    const oldKey = sizeKey(oldCells)
+    const newKey = sizeKey(newCells)
+    if (oldKey !== newKey) {
+        const migrated = reshapeVisual(
+            loadVisual(path, oldKey),
+            oldCells[0]?.length ?? 0,
+            newCells[0]?.length ?? 0,
+            loadVisual(path, newKey),
+        )
+        if (migrated)
+            saveVisual(path, newKey, { ...migrated, merges, ...(widths && { cols: widths }) })
+        return null
+    }
+    const prev = storedMerges(path, oldCells)
+    const prevWidths = storedWidths(path, oldCells)
+    const moved =
+        widths && prevWidths && JSON.stringify(widths) !== JSON.stringify(prevWidths)
+            ? { prev: prevWidths, next: widths }
+            : undefined
+    if (!moved && JSON.stringify(prev) === JSON.stringify(merges)) return null
+    // Saved before the dispatch: the rebuilt widget reads it as it renders.
+    updateVisual(path, newKey, { merges, ...(moved && { cols: moved.next }) })
+    return setTableMergesEffect.of({ path, key: newKey, prev, next: merges, widths: moved })
+}
+
+/** The dragged column widths stored for the table holding `cells`, or undefined when none is. */
+const storedWidths = (
+    path: string | null,
+    cells: string[][],
+): (number | null)[] | undefined => {
+    const cols = loadVisual(path, sizeKey(cells))?.cols
+    return cols?.some(w => w != null) ? cols : undefined
+}
+
+/** The merged regions stored for the table holding `cells`, fitted to its shape. */
+const storedMerges = (path: string | null, cells: string[][]): MergeRegion[] =>
+    normalizeMergeRegions(
+        loadVisual(path, sizeKey(cells))?.merges ?? [],
+        cells.length,
+        cells[0]?.length ?? 0,
+    )
 
 /** WebKit-safe suppression of the right-click word-select (#43). Chromium selects the word under
  *  the pointer as the DEFAULT ACTION of a right mousedown, cancelable with `preventDefault()` on
@@ -508,6 +561,8 @@ export interface TableMergeChange {
     key: string
     prev: MergeRegion[]
     next: MergeRegion[]
+    /** Column widths that moved with the same edit. */
+    widths?: { prev: (number | null)[]; next: (number | null)[] }
 }
 
 /** A CodeMirror effect that mutates one table's merged-cell regions. Dispatched (no doc change) by
@@ -557,12 +612,22 @@ function applyMergeRegionsToWrap(
 /** Persist a merge change + apply it to every rendered table in the view whose header matches the
  *  change's key (normally exactly one). Runs for the original merge, its undo, and its redo alike. */
 function applyMergeChange(view: EditorView, ch: TableMergeChange): void {
-    updateVisual(ch.path, ch.key, { merges: ch.next })
+    updateVisual(ch.path, ch.key, {
+        merges: ch.next,
+        ...(ch.widths && { cols: ch.widths.next }),
+    })
     for (const wrap of Array.from(
         view.dom.querySelectorAll<HTMLElement>('.cm-table-wrap'),
     )) {
         if (sizeKey(readGrid(wrap)) !== ch.key) continue
         ;(wrap as WrapWithMerges)._merges = ch.next
+        // A widget rebuilt by the same transaction rendered from what storage held before this.
+        if (ch.widths) {
+            const cols = wrap.querySelectorAll<HTMLElement>('colgroup > col')
+            ch.widths.next.forEach((w, c) => {
+                if (cols[c]) cols[c].style.width = w == null ? '' : `${w}px`
+            })
+        }
         applyMergeRegionsToWrap(wrap, ch.next)
     }
 }
@@ -581,6 +646,10 @@ export const tableMergeUndo = [
                         key: e.value.key,
                         prev: e.value.next,
                         next: e.value.prev,
+                        widths: e.value.widths && {
+                            prev: e.value.widths.next,
+                            next: e.value.widths.prev,
+                        },
                     }),
                 )
         }
@@ -596,7 +665,7 @@ export const tableMergeUndo = [
     }),
 ]
 
-export function tableCellDropTarget(
+function tableCellDropTarget(
     view: EditorView,
     target: EventTarget | null,
 ): { from: number; to: number; r: number; c: number } | null {
@@ -709,6 +778,8 @@ export function insertEmbedsInTableCell(
     const md =
         surgicalTableEdit(before, block.cells, grid.cells) ?? formatTable(grid)
     if (before === md) return false
+    const path = view.state.facet(notePathFacet)
+    carryVisual(path, block.cells, grid.cells, storedMerges(path, block.cells))
     // Move CM's own selection to the block start BEFORE committing (like "Edit source" already
     // does below) — a cell's contenteditable DOM lives outside CM's own selection tracking, so
     // `state.selection` is still wherever it was before this drop (e.g. wherever the user was
@@ -803,26 +874,10 @@ export class TableWidget extends WidgetType {
         let grid: TableGrid = {
             cells: readGrid(root),
             aligns: this.aligns.slice(),
+            merges: storedMerges(this.notePath, this.cells),
+            widths: storedWidths(this.notePath, this.cells),
         }
         grid = transform?.(grid) ?? grid
-        // #70b: a STRUCTURAL op can change the header row, which is this table's localStorage key for its
-        // out-of-source visual state (∞ / compact / widths / merges). Add/remove/move column + a header
-        // rename all mint a new key; without migrating, the widget rebuilds under it and the ∞ toggle
-        // (and density) silently reset — the "∞ forgotten on reshape" bug. Carry them to the new key now,
-        // BEFORE the rebuilding commit lands (add/remove ROW keeps the header, so it never needed this).
-        if (transform) {
-            const oldKey = sizeKey(this.cells)
-            const newKey = sizeKey(grid.cells)
-            if (oldKey !== newKey) {
-                const migrated = reshapeVisual(
-                    loadVisual(this.notePath, oldKey),
-                    this.cells[0]?.length ?? 0,
-                    grid.cells[0]?.length ?? 0,
-                    loadVisual(this.notePath, newKey),
-                )
-                if (migrated) saveVisual(this.notePath, newKey, migrated)
-            }
-        }
         const before = view.state.sliceDoc(range.from, range.to)
         // In-place cell edits rewrite ONLY the changed rows' lines (no column repadding) so the
         // diff — and with it undo's inverse and the save-merge's local hunk — stays confined to
@@ -831,7 +886,20 @@ export class TableWidget extends WidgetType {
             ? formatTable(grid) // column-padded, LLM-readable GFM
             : (surgicalTableEdit(before, this.cells, grid.cells) ??
               formatTable(grid))
-        if (before === md) return // no-op: skip churn
+        // A header edit or a row/column op moves the widths, toggles and merges with the table. BEFORE
+        // the rebuilding commit lands, so the new widget reads them.
+        const carried = carryVisual(
+            this.notePath,
+            this.cells,
+            grid.cells,
+            grid.merges ?? [],
+            grid.widths,
+        )
+        if (before === md) {
+            // Moving identical columns writes no text, and still moves their widths.
+            if (carried) view.dispatch({ effects: carried })
+            return
+        }
         // Commit the SMALLEST span that actually changed, not a whole-table replace (#46): the
         // undo inverse of a whole-block replace restores the ENTIRE table as it was, silently
         // discarding any EXTERNAL edits reconciled into OTHER rows since the commit — cmd+z
@@ -854,6 +922,7 @@ export class TableWidget extends WidgetType {
         // widget and CM's async height re-measure would otherwise scroll the viewport away.
         dispatchKeepScroll(view, {
             changes: { from, to, insert: delta.insert },
+            effects: carried ?? [],
         })
     }
 
@@ -1585,23 +1654,6 @@ export class TableWidget extends WidgetType {
             rowBoundaries,
             onMoved: (axis, from, to) => {
                 if (axis === 'col') {
-                    // Carry this column's persisted WIDTH with it (#69): permute the stored per-column
-                    // width array with the SAME move BEFORE the commit, under the CURRENT header key — so
-                    // when the reshaping commit migrates the visual state onto the new header key
-                    // (reshapeVisual, same column count → widths kept), the widths already sit in their new
-                    // positions. Without this the moved column adopts its new neighbour's width (a reorder
-                    // looked like a shuffle, not a visual swap).
-                    const key = sizeKey(this.cells)
-                    const cur = loadVisual(this.notePath, key)
-                    if (cur && cur.cols.some(w => w != null)) {
-                        const colCount =
-                            this.cells[0]?.length ?? cur.cols.length
-                        const padded = cur.cols.slice()
-                        while (padded.length < colCount) padded.push(null)
-                        updateVisual(this.notePath, key, {
-                            cols: moveInArray(padded, from, to),
-                        })
-                    }
                     pendingCellFocus = { r: 0, c: to }
                     this.commit(view, root, g => moveColumn(g, from, to))
                 } else {

@@ -53,7 +53,7 @@ export const CONTENT_W_PX = 624 // 6.5 * 96
 // through, like a table's horizontal rule) — the pixel truth overrides the DOM's opinion.
 
 /** Channel-sum |Δr|+|Δg|+|Δb| above which two pixels are considered visually different. */
-export const INK_THRESHOLD = 60
+const INK_THRESHOLD = 60
 /** A row with at least this fraction of its sampled pixels differing from `bg` is a "rule" row —
  *  a table border or `<hr>`, painted full-width, as opposed to a partial line of text/glyphs. */
 export const FULL_FRACTION = 0.9

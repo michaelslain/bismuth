@@ -101,7 +101,7 @@ Destructive repairs wait for you. When any are pending, each window shows one to
 `doctor // 2 repairs need your ok: <title 1>, <title 2>` (with more than two, the end reads
 `<title 1>, <title 2> +<n> more`). Its **fix** button applies exactly those findings and the toast
 becomes `doctor // fixed <k> of <n>`. It disappears after 20 seconds, and there is no toast when
-nothing is pending or `/doctor` is unavailable (the iPad/iOS backend answers 501). Running
+nothing is pending or `/doctor` is unavailable (the in-process backend for mobile answers 501). Running
 `bismuth doctor --fix` in a shell is the same decision, made by hand.
 
 ## Agent mode

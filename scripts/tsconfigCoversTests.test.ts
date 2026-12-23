@@ -1,7 +1,8 @@
 // Every gate workspace's tsconfig.json must select every test file under it, or a type error in
-// a test passes the typecheck and only shows up when someone opens the file.
+// a test passes the typecheck and only shows up when someone opens the file. The app's config files
+// (vite.config.ts, .storybook/) sit outside its source folders, so every TS file there is held too.
 import { describe, expect, test } from 'bun:test'
-import { Glob } from 'bun'
+import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { WORKSPACES } from './treeGate'
 
@@ -24,21 +25,35 @@ const programFiles = async (workspace: string) => {
     return new Set(out.split('\n').filter(Boolean).map(f => relative(root, f)))
 }
 
-/** Every test file under the workspace, outside node_modules, repo-relative. */
-const testFiles = async (workspace: string) => {
-    const found: string[] = []
-    const glob = new Glob('**/*.test.{ts,tsx}')
-    for await (const f of glob.scan({ cwd: join(root, workspace), onlyFiles: true }))
-        if (!f.split('/').includes('node_modules')) found.push(join(workspace, f))
-    return found.sort()
+/** The workspace's files that git does not ignore, repo-relative: a checkout also holds build copies. */
+const filesOf = async (workspace: string, name: RegExp) => {
+    const proc = Bun.spawn(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', workspace], {
+        cwd: root,
+        stdout: 'pipe',
+    })
+    const out = await new Response(proc.stdout).text()
+    if ((await proc.exited) !== 0) throw new Error(`git ls-files failed in ${workspace}`)
+    // a file deleted but not staged is still listed
+    return [...new Set(out.split('\0'))].filter(f => name.test(f) && existsSync(join(root, f))).sort()
 }
+
+test(
+    'app: every TS file, config and Storybook included, is in the typecheck',
+    async () => {
+        const program = await programFiles('app')
+        const found = await filesOf('app', /\.tsx?$/)
+        expect(found).toContain('app/vite.config.ts')
+        expect(found.filter(f => !program.has(f))).toEqual([])
+    },
+    60_000,
+)
 
 describe('workspace tsconfig covers its tests', () => {
     const all = Promise.all(
         WORKSPACES.map(async w => ({
             w,
             program: await programFiles(w),
-            tests: await testFiles(w),
+            tests: await filesOf(w, /\.test\.tsx?$/),
         })),
     )
     for (const w of WORKSPACES)

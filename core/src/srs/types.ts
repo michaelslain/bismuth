@@ -8,7 +8,7 @@ export type CardType =
 /** `again` means the answer was forgotten. */
 export type ReviewResponse = 'again' | 'hard' | 'good' | 'easy'
 
-export const REVIEW_RESPONSES: readonly ReviewResponse[] = [
+const REVIEW_RESPONSES: readonly ReviewResponse[] = [
     'again',
     'hard',
     'good',

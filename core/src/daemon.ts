@@ -798,7 +798,8 @@ export function setOwner(deviceId: string): Owner {
         ownerLabel: match.label,
         updatedAt: new Date().toISOString(),
     }
-    writeFileSync(
+    // atomic: the daemon reads this file, and reads a half-written one as no owner
+    writeFileAtomicSync(
         join(daemonMachineDir(), 'owner.json'),
         JSON.stringify(owner, null, 2),
     )

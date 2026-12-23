@@ -128,7 +128,7 @@ const FlashcardsSummary: Component<FlashcardsSummaryProps> = props => (
                                 <ListRow>
                                     <Readout
                                         parts={[
-                                            <Text as="span" inherit tone="default">
+                                            <Text inherit tone="default">
                                                 {h.prompt}
                                             </Text>,
                                             `${h.misses} ${plural(h.misses, 'miss', 'misses')}`,

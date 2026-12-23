@@ -171,13 +171,6 @@ type IncrementalJob = {
     file: string
     prompt: string
     checkpointDirs?: CheckpointDirKind[]
-    checkpointDir?: CheckpointDirKind
-}
-
-function dirsOf(job: IncrementalJob): CheckpointDirKind[] {
-    if (job.checkpointDirs && job.checkpointDirs.length > 0)
-        return job.checkpointDirs
-    return [job.checkpointDir ?? 'vault']
 }
 
 const AREA_LABEL: Record<CheckpointDirKind, string> = {
@@ -207,7 +200,7 @@ export async function resolveIncrementalRun(
     job: IncrementalJob,
     opts: { pendingAgenda?: boolean } = {},
 ): Promise<IncrementalRunPlan> {
-    const kinds = dirsOf(job)
+    const kinds: CheckpointDirKind[] = job.checkpointDirs ?? ['vault']
     const areas: IncrementalArea[] = []
     const sinces: string[] = []
     for (const kind of kinds) {

@@ -7,6 +7,7 @@ import { existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
+import { tmpKey } from '../../../core/src/atomicWrite'
 import { fileExists, resolveInVault } from '../../../core/src/files'
 import { isPdfPath } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
@@ -33,7 +34,8 @@ type LayerResult = {
 /** Put a text layer into the PDF at `abs`, in place. */
 async function addTextLayer(abs: string, opts: OcrOptions): Promise<LayerResult> {
     const bin = requireTool('ocrmypdf')
-    const tmp = join(dirname(abs), `.${basename(abs)}.ocr-tmp.pdf`)
+    // Short whatever the PDF is called, so a name as long as the disk allows still works.
+    const tmp = join(dirname(abs), `.${tmpKey(basename(abs))}.${process.pid}.ocr-tmp.pdf`)
     const bytesBefore = statSync(abs).size
     const wordsBefore = await pdfWords(abs)
     try {

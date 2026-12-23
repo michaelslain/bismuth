@@ -16,6 +16,7 @@ import { groupByDay } from './logDays'
 import { eventKey, logPath } from './logDetail'
 import { runIsLive, type RunSource } from './runChangesText'
 import type { RowLimit } from './daemonRowBudget'
+import { now } from './clock'
 import styles from './DaemonLog.module.css'
 
 export type DaemonLogProps = {
@@ -39,7 +40,8 @@ export type DaemonLogProps = {
 }
 
 function DaemonLog(props: DaemonLogProps) {
-    const now = () => new Date()
+    // Today's midnight: the labels change with the day, so a tick within it rebuilds no row.
+    const today = createMemo(() => new Date(now()).setHours(0, 0, 0, 0))
     const [openKey, setOpenKey] = createSignal<string | null>(null)
 
     const visible = () => props.events
@@ -51,7 +53,7 @@ function DaemonLog(props: DaemonLogProps) {
             ? visible()
             : visible().slice(0, props.limit),
     )
-    const days = createMemo(() => groupByDay(visible(), now()))
+    const days = createMemo(() => groupByDay(visible(), new Date(today())))
 
     const row = (e: ActivityEvent, clock = false) => {
         const key = eventKey(e)
@@ -59,7 +61,7 @@ function DaemonLog(props: DaemonLogProps) {
         return (
             <DaemonLogRow
                 event={e}
-                now={now()}
+                now={new Date(today())}
                 clock={clock}
                 expanded={openKey() === key}
                 onToggle={() => setOpenKey(k => (k === key ? null : key))}

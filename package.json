@@ -22,7 +22,6 @@
     "gate": "bun run scripts/gate.ts",
     "gate:tree": "bun run scripts/treeGate.ts",
     "gen:emoji": "bun run scripts/gen-emoji.ts",
-    "gen:univer-icons": "bun run scripts/gen-univer-icons.ts",
     "hooks:install": "git config core.hooksPath .githooks && echo 'git hooks enabled (.githooks)'",
     "bench:bases-perf": "bun bench/basesPerfBench.ts",
     "visual": "bun bench/checkChanged.ts",

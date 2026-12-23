@@ -27,8 +27,6 @@ export const NOT_RECORDED =
 export const NOT_RECORDED_FAILED = 'the changes of this run could not be recorded'
 export const SOME_NOT_RECORDED = 'some changes could not be recorded'
 export const PUT_BACK_DONE = 'changes put back'
-export const DIFF_TRUNCATED = 'the rest is not shown // open the file'
-export const DIFF_BINARY = 'not text // no preview'
 export const OTHERS_HEADING = 'also changed while it ran // not put back'
 
 /** `1 file` | `4 files`. */

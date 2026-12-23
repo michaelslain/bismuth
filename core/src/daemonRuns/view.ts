@@ -2,9 +2,9 @@
 // A run's record as the log shows it: per file the change, the counts and the diff hunks. The diff
 // is git's own, run between the two blobs in the area's repo.
 
-import { cpus } from 'node:os'
 import { join } from 'node:path'
-import { areaRoot, gitRaw, readRun, writeBlob } from './store'
+import { mapWithConcurrency } from '../concurrency'
+import { areaRoot, gitRaw, poolSize, readRun, writeBlob } from './store'
 import { recordingActive } from './userWrites'
 import type { DiffHunk, DiffLine, RunFile, RunFileView, RunRecord, RunView } from './types'
 
@@ -136,20 +136,6 @@ async function fileView(vault: string, f: RunFile): Promise<RunFileView> {
     return v
 }
 
-async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
-    const out = new Array<R>(items.length)
-    let next = 0
-    const worker = async () => {
-        for (;;) {
-            const i = next++
-            if (i >= items.length) return
-            out[i] = await fn(items[i]!)
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker))
-    return out
-}
-
 /** The run's changes for the log, or null for an unknown run. */
 export async function viewRun(vault: string, id: string): Promise<RunView | null> {
     const r = await readRun(join(vault, '.daemon'), id)
@@ -158,10 +144,10 @@ export async function viewRun(vault: string, id: string): Promise<RunView | null
 
 /** The changes of a record already read: a caller that filters by the record filters this same one. */
 export async function viewRecord(vault: string, r: RunRecord): Promise<RunView> {
-    const n = Math.max(2, Math.min(6, cpus().length - 1))
+    const n = poolSize()
     const [files, others] = await Promise.all([
-        pool(r.files, n, f => fileView(vault, f)),
-        pool(r.others, n, f => fileView(vault, f)),
+        mapWithConcurrency(r.files, n, f => fileView(vault, f)),
+        mapWithConcurrency(r.others, n, f => fileView(vault, f)),
     ])
     const v: RunView = { id: r.id, kind: r.kind, name: r.name, startedAt: r.startedAt, files, others }
     if (r.endedAt !== undefined) v.endedAt = r.endedAt

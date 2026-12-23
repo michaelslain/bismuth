@@ -1573,3 +1573,34 @@ export const CramTryIt: Story = {
         )
     },
 }
+
+/** A deck over another base's rows, or the vault's: it practises only. The card has no edit, reset
+ *  or delete, and the bar no cards icon, because `basePath` holds no row to write. */
+export const PracticeOnly: Story = {
+    beforeEach: () => {
+        saveSession('study/borrowed.md', { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+    },
+    render: () => {
+        const [slots, setSlots] = createSignal<ViewBarSlots>()
+        return (
+            <Pane w="720px">
+                <ViewBar {...slots()} />
+                <FlashcardsView
+                    rows={[cardRow('france', { front: 'capital of France', back: 'Paris' })]}
+                    config={{ view: { type: 'flashcards', name: 'Borrowed' } } as BaseConfig}
+                    basePath="study/borrowed.md"
+                    readOnly
+                    onReviewed={() => {}}
+                    onBarSlots={setSlots}
+                />
+            </Pane>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvasElement.querySelector('[data-flip-card]')).not.toBeNull())
+        await expect(canvas.queryByRole('button', { name: 'Edit this card' })).toBeNull()
+        await expect(canvas.queryByRole('button', { name: 'Delete this card' })).toBeNull()
+        await expect(canvas.queryByRole('button', { name: 'cards' })).toBeNull()
+    },
+}

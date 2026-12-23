@@ -2,9 +2,11 @@
 // The ONE temp-then-rename write. A reader (the daemon, the CLI, a second core) racing the writer
 // sees either the old file or the new one, never a torn half. The caller owns `mkdir` of the parent
 // dir and any try/catch — this throws on failure, after removing its tmp file.
-import { writeFileSync, renameSync, unlinkSync } from 'node:fs'
-import { link, open, rename as fsRename, unlink } from 'node:fs/promises'
+import { constants, existsSync, realpathSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+import { chmod, copyFile, link, lstat, open, rename as fsRename, stat, unlink } from 'node:fs/promises'
+import { createError } from './error'
 import { basename, dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
 
 export type AtomicWriteOptions = {
     /** File mode, applied when the tmp file is CREATED. The rename moves that same inode onto the
@@ -74,10 +76,16 @@ export async function renameWithRetry(
     }
 }
 
+/** Stands for a file's name in its temp file's, whatever case or accent form it is spelled in. */
+export function tmpKey(name: string): string {
+    return createHash('sha1').update(name.normalize('NFC').toUpperCase()).digest('hex').slice(0, 16)
+}
+
 /** Unique per pid + call, so concurrent writes to one file in one process never share a tmp. Dot-prefixed in
- *  the destination's directory, so the vault tree walk (which skips dot-entries) never lists a tmp file. */
-function tmpPath(file: string): string {
-    return join(dirname(file), `.${basename(file)}.${process.pid}.${seq++}.tmp`)
+ *  the destination's directory, so the vault tree walk (which skips dot-entries) never lists a tmp file. Short
+ *  whatever the file is called, so a name as long as the disk allows can still be saved. */
+export function tmpPath(file: string): string {
+    return join(dirname(file), `.${tmpKey(basename(file))}.${process.pid}.${seq++}.tmp`)
 }
 
 export function writeFileAtomicSync(
@@ -159,5 +167,69 @@ export async function writeFileAtomic(
     } catch (e) {
         await unlink(tmp).catch(() => {})
         throw e
+    }
+}
+
+/** `r+` for a file that is there, so one renamed meanwhile is not made again (ENOENT). */
+async function writeInPlace(file: string, data: string | Uint8Array, flag: 'w' | 'r+'): Promise<void> {
+    const fh = await open(file, flag)
+    try {
+        await fh.truncate()
+        await fh.writeFile(data)
+        await fh.sync()
+    } finally {
+        await fh.close()
+    }
+}
+
+const gone = () => createError('ENOENT', 'moved or deleted while it was being saved')
+
+/** Give a person's file new contents, the old ones whole until the new ones are: a full disk, a crash or a
+ *  power cut in the middle leaves the old file. The file keeps its name as the disk spells it, its mode and, on
+ *  a Mac, its Finder tags and creation date; a symlink keeps pointing at the file that gets the contents.
+ *
+ *  Written in place, as an editor without this would, where a replacement would cost more than it protects: a
+ *  file with a second hard link (the other name would keep the old contents), a folder that takes no temp file,
+ *  and a Mac disk that cannot clone (the tags would be lost at every save).
+ *
+ *  Fails with ENOENT, and writes nothing, when the file loses its name while the new contents are written, or
+ *  with `mustExist` has none to start with. */
+export async function replaceFileAtomic(
+    file: string,
+    data: string | Uint8Array,
+    opts: { mustExist?: boolean } = {},
+): Promise<void> {
+    const old = await stat(file).catch(e => {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw e
+    })
+    if (!old) {
+        if (opts.mustExist) throw gone()
+        // a symlink to nothing is written through, which makes the file it names
+        if (await lstat(file).catch(() => null)) return writeInPlace(file, data, 'w')
+        return writeFileAtomic(file, data, { sync: true })
+    }
+    const real = realpathSync.native(file)
+    if (old.nlink > 1) return writeInPlace(real, data, 'r+')
+    const tmp = tmpPath(real)
+    const mode = old.mode & 0o7777
+    try {
+        try {
+            if (process.platform === 'darwin') await copyFile(real, tmp, constants.COPYFILE_FICLONE_FORCE)
+            else await (await open(tmp, 'wx', mode | 0o200)).close()
+            await chmod(tmp, mode | 0o200) // a copy of a read-only file cannot be written yet
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw e
+            return await writeInPlace(real, data, 'r+')
+        }
+        await writeTmp(tmp, data, { sync: true })
+        await chmod(tmp, mode)
+        // Renamed or deleted since: taking its name now would leave two notes, each with half of the work.
+        // Both sync: a hop to another thread between them is long enough for a rename to land there.
+        if (!existsSync(real)) throw gone()
+        renameWithRetrySync(tmp, real)
+        await syncDir(real)
+    } finally {
+        await unlink(tmp).catch(() => {})
     }
 }

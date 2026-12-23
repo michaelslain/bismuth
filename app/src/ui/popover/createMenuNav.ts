@@ -1,10 +1,11 @@
 // app/src/ui/popover/createMenuNav.ts
 // The keyboard behaviour shared by every navigable list: Up/Down move an active
-// index (skipping disabled rows + wrapping), Enter activates it, Escape closes.
+// index (skipping disabled rows + wrapping), `ui-confirm` activates it, `ui-dismiss` closes.
 // ContextMenu and the command/quick-switcher palette both build on this so their
 // nav can't drift apart. Pure logic — no DOM, no positioning; the caller decides
 // where the returned keydown handler is attached (document vs the search input).
 import { createSignal, type Accessor } from 'solid-js'
+import { isConfirmKey, isDismissKey } from '../widgetKeys'
 
 export type MenuNav = {
     /** Index of the currently highlighted row (-1 when nothing is selectable). */
@@ -47,13 +48,20 @@ export function createMenuNav(opts: {
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+        if (isDismissKey(e)) {
+            // Consumed: a window-level Modal listener checks defaultPrevented, so a menu
+            // opened inside a dialog closes alone instead of taking the dialog with it.
+            e.preventDefault()
+            opts.onEscape?.()
+            return
+        }
+        if (isConfirmKey(e)) {
+            e.preventDefault()
+            const i = active()
+            if (i >= 0 && !opts.isDisabled?.(i)) opts.onSelect(i)
+            return
+        }
         switch (e.key) {
-            case 'Escape':
-                // Consumed: a window-level Modal listener checks defaultPrevented, so a menu
-                // opened inside a dialog closes alone instead of taking the dialog with it.
-                e.preventDefault()
-                opts.onEscape?.()
-                break
             case 'ArrowDown':
                 e.preventDefault()
                 move(1)
@@ -62,12 +70,6 @@ export function createMenuNav(opts: {
                 e.preventDefault()
                 move(-1)
                 break
-            case 'Enter': {
-                e.preventDefault()
-                const i = active()
-                if (i >= 0 && !opts.isDisabled?.(i)) opts.onSelect(i)
-                break
-            }
         }
     }
 

@@ -25,6 +25,7 @@ This note has four cards in the deck `spanish`: a basic card, a two-way card, a 
 ## How do I write a card?
 
 A card is a block of consecutive lines; a blank line ends the block. Text that matches no card syntax is ignored, so a note can mix cards and prose.
+A `::`, `?` or cloze marker in a code fence opened in an earlier block is not a card, and a `::` line inside any fence is not a one-line card.
 
 | Type | Write | Cards made |
 |---|---|---|
@@ -119,7 +120,7 @@ The parser, the scheduler and the persistence format are separate pure modules i
 
 ### Parsing
 
-`parseCards(body)` in `parser.ts` splits a note body into blocks of consecutive non-blank lines and tests each block independently. A one-line block is tested for `:::` first, then `::`, then cloze markers; testing `:::` first keeps `dog:::perro` from reading as `dog:` and `:perro`. A multi-line block that opens on a `::` line, with no `?` or `??` line and no standalone schedule line, is read line by line, each `::` line a one-line card. A multi-line block is tested for a `??` line, then a `?` line, then cloze markers. The front is everything before the separator line and the back everything after it. Cloze markers are matched by `CLOZE_RE`.
+`parseCards(body)` in `parser.ts` splits a note body into blocks of consecutive non-blank lines and tests each block independently. A one-line block is tested for `:::` first, then `::`, then cloze markers; testing `:::` first keeps `dog:::perro` from reading as `dog:` and `:perro`. A multi-line block that opens on a `::` line, with no `?` or `??` line and no standalone schedule line, is read line by line, each `::` line a one-line card. A multi-line block is tested for a `??` line, then a `?` line, then cloze markers. The front is everything before the separator line and the back everything after it. Cloze markers are matched by `CLOZE_RE`. A `::`, `?` or cloze marker in a code fence opened in an earlier block is not a card, and a `::` line inside any fence is not a one-line card.
 
 `collectCards` reads every markdown note, takes its tags from frontmatter and body, and skips notes with no flashcard tag. `deckPathsFromTags` strips the `flashcards/` prefix to get deck names. `noteCards` skips the tag check and uses the deck `""` when the note has none.
 

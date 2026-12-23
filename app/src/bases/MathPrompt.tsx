@@ -14,7 +14,7 @@ import OptionRow from '../ui/OptionRow'
 import RowList from '../ui/RowList'
 
 /** Seconds a careful read takes a page, for the estimate. */
-export const CAREFUL_SECONDS_PER_PAGE = 15
+const CAREFUL_SECONDS_PER_PAGE = 15
 
 export type MathChoice = 'careful' | 'fast' | 'ai'
 

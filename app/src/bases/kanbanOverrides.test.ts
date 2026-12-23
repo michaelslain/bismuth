@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import {
     applyOverrides,
-    bareKey,
     coerceMeta,
     reconcileOverrides,
     withOverride,
+    withoutOverride,
 } from './kanbanOverrides'
+import { bareKey } from './columnKinds'
 import type { BaseConfig, Row } from '../../../core/src/bases/types'
 
 const row = (note: Record<string, unknown>): Row =>
@@ -69,5 +70,13 @@ describe('coerceMeta', () => {
     test('undeclared passes through, undefined becomes null', () => {
         expect(coerceMeta(config, 'x', 'hi')).toBe('hi')
         expect(coerceMeta(config, 'x', undefined)).toBeNull()
+    })
+})
+
+describe('withoutOverride', () => {
+    test('takes back the value a failed write echoed, and only that one', () => {
+        expect(withoutOverride({ a: 1, b: 2 }, 'a', 1)).toEqual({ b: 2 })
+        const newer = { a: 3 }
+        expect(withoutOverride(newer, 'a', 1)).toBe(newer)
     })
 })

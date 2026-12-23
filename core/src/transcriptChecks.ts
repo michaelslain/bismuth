@@ -48,13 +48,13 @@ export type ScoredLine = { text: string; confidence?: number; misspelled?: numbe
 // Vision reports only three confidences on these pages (0.3, 0.5, 1), so the confidence cut sits
 // between 0.5 and 1.
 /** At or below this confidence a line is garbled. */
-export const GARBLED_CONFIDENCE = 0.5
+const GARBLED_CONFIDENCE = 0.5
 /** This many misspelled words make a line garbled. */
-export const GARBLED_MISSPELLED = 3
+const GARBLED_MISSPELLED = 3
 /** This share of misspelled words makes a line garbled. */
-export const GARBLED_MISSPELLED_SHARE = 0.2
+const GARBLED_MISSPELLED_SHARE = 0.2
 /** This many misspelled words make a line unsure. */
-export const UNSURE_MISSPELLED = 1
+const UNSURE_MISSPELLED = 1
 
 /** The words of a line as the rule counts them: letters and digits, case and accents folded. */
 export const wordsOf = (t: string): string[] =>

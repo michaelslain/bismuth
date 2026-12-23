@@ -36,7 +36,7 @@ export const EMBED_SPECS: Record<string, EmbedSpec> = {
 
 /** Where `bench/finetuneEmbed.ts` exports a fine-tuned copy of the default model, under the model
  *  cache (`~/.bismuth/models`), which transformers.js reads before the network. */
-export const FINETUNE_PREFIX = 'bismuth-ft/'
+const FINETUNE_PREFIX = 'bismuth-ft/'
 
 /** The spec a `BISMUTH_EMBED_MODEL` value names: a catalog entry, or `ft:<name>` for a fine-tuned copy
  *  of the default model at `<model cache>/bismuth-ft/<name>` (same pooling and prefixes). Anything else

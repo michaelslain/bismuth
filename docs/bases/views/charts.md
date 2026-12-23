@@ -1,6 +1,6 @@
 # The chart layouts: bar, line, stat, heatmap
 
-The four chart layouts (`bar`, `line`, `stat`, `heatmap`) are the **charts**: they summarize a base's rows into numbers or shapes, unlike the row layouts (table, cards, list, bullets, kanban, calendar, map, flashcards), which keep every row a visible, editable item. A chart turns the rows into an aggregated series: `bar` and `line` plot one value per bucket, `stat` shows big-number tiles, and `heatmap` lays days out on a calendar grid. Every chart is typed on a character grid, not drawn; for how a base and its one layout are declared, start with the [Bases overview](../overview.md).
+The four chart layouts (`bar`, `line`, `stat`, `heatmap`) are the **charts**: they summarize a base's rows into numbers or shapes, unlike the row layouts ([layouts](../overview.md#what-layouts-are-there)), which keep every row a visible, editable item. A chart turns the rows into an aggregated series: `bar` and `line` plot one value per bucket, `stat` shows big-number tiles, and `heatmap` lays days out on a calendar grid. Every chart is typed on a character grid, not drawn; for how a base and its one layout are declared, start with the [Bases overview](../overview.md).
 
 ```yaml
 ---

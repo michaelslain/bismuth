@@ -10,7 +10,7 @@ import { Decoration, EditorView } from '@codemirror/view'
 
 export const setSkillNames = StateEffect.define<readonly string[]>()
 
-export const skillNamesField = StateField.define<ReadonlySet<string>>({
+const skillNamesField = StateField.define<ReadonlySet<string>>({
     create: () => new Set(),
     update(value, tr) {
         for (const e of tr.effects)
@@ -21,7 +21,7 @@ export const skillNamesField = StateField.define<ReadonlySet<string>>({
 
 export const setUnknownSkillNames = StateEffect.define<readonly string[]>()
 
-export const unknownSkillNamesField = StateField.define<ReadonlySet<string>>({
+const unknownSkillNamesField = StateField.define<ReadonlySet<string>>({
     create: () => new Set(),
     update(value, tr) {
         for (const e of tr.effects)

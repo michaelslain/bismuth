@@ -118,6 +118,7 @@ The `attachments:` section of `.settings` holds three keys.
 | `attachments.onDrop` | `copy` or `reference` | `copy` | Whether a file dragged in from outside is copied into the vault or referenced in place. Pasted images always copy. |
 | `attachments.naming` | string | `Pasted image {timestamp}` | File name for pasted images; the extension is added from the image type. `{timestamp}` is a sortable date-time stamp. |
 
+In the browser build, a file dropped on a terminal is uploaded to `attachments.folder`; a terminal has no note, so `.` means the vault root.
 `reference` is best-effort in the browser build: the file is outside the vault, so the embed only resolves on desktop.
 Embeds resolve by file name, so changing `attachments.folder` or moving a file later never breaks existing `![[name]]` embeds.
 Full key list: [Settings reference](../settings/reference.md).

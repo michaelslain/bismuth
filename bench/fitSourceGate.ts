@@ -9,6 +9,7 @@
 //   - the blend's weights, k and whether the cross-encoder reorders the head are the grid point with the
 //     best recall@10 on the training folds, scored on the held-out ones.
 // Folds split by session, never by prompt: prompts of one session share context and would leak.
+import { readJsonl } from './jsonl'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { FEATURE_NAMES, featureVector, gateAccepts, type FusionModel, type GateFeatures, type GateModel } from '../core/src/sourceGate'
@@ -568,12 +569,6 @@ export function fitFusion(all: PoolRow[], folds: number): { model: FusionModel; 
 }
 
 // ---- cli -------------------------------------------------------------------------------------
-
-const readJsonl = <T,>(path: string): T[] =>
-    readFileSync(path, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(l => JSON.parse(l) as T)
 
 /** The model file after this CLI's fit: the existing gate stays (weights, bias, threshold, fitOn) unless `replaceGate`
  *  or the file has none; the blend is replaced when this run fit one. */

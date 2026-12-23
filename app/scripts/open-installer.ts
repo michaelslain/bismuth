@@ -8,13 +8,8 @@ import { readdirSync, statSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 
-const here = import.meta.dir
-const bundle = join(here, '..', 'src-tauri', 'target', 'release', 'bundle')
-const dmgDir = join(bundle, 'dmg')
-const appPath = join(bundle, 'macos', 'Bismuth.app')
-
 /** Newest .dmg under the bundle dir (handles versioned filenames). */
-function newestDmg(): string | null {
+function newestDmg(dmgDir: string): string | null {
     if (!existsSync(dmgDir)) return null
     const dmgs = readdirSync(dmgDir)
         .filter(f => f.endsWith('.dmg'))
@@ -23,24 +18,33 @@ function newestDmg(): string | null {
     return dmgs[0] ?? null
 }
 
-const dmg = newestDmg()
-
-if (!dmg && !existsSync(appPath)) {
-    console.error(
-        `\nNo .dmg or .app found under ${bundle} — did 'tauri build' succeed?\n`,
-    )
-    process.exit(1)
+/** Opens or points at what was built under `bundle`; the exit code. */
+export function openInstaller(
+    bundle: string,
+    platform: string = process.platform,
+    open: (dmg: string) => void = dmg => void spawnSync('open', [dmg], { stdio: 'inherit' }),
+): number {
+    if (platform !== 'darwin') {
+        console.log(`\n✓ Built. The installers are under:\n  ${bundle}\n`)
+        return 0
+    }
+    const appPath = join(bundle, 'macos', 'Bismuth.app')
+    const dmg = newestDmg(join(bundle, 'dmg'))
+    if (dmg) {
+        console.log(`\n✓ Built. Opening the installer:\n  ${dmg}`)
+        console.log('→ Drag Bismuth into Applications, then eject the volume.\n')
+        open(dmg)
+        return 0
+    }
+    if (!existsSync(appPath)) {
+        console.error(`\nNo .dmg or .app found under ${bundle} — did 'tauri build' succeed?\n`)
+        return 1
+    }
+    // The staged .app is removed by postbuild-clean.ts once a dmg exists, so it is only ever
+    // mentioned here when the bundler produced no dmg and it IS the artifact.
+    console.log(`\n✓ Built. Install it by dragging into /Applications:\n  app: ${appPath}\n`)
+    return 0
 }
 
-if (process.platform === 'darwin' && dmg) {
-    console.log(`\n✓ Built. Opening the installer:\n  ${dmg}`)
-    console.log('→ Drag Bismuth into Applications, then eject the volume.\n')
-    spawnSync('open', [dmg], { stdio: 'inherit' })
-} else {
-    console.log('\n✓ Built. Install it by dragging into /Applications:')
-    if (dmg) console.log(`  dmg: ${dmg}`)
-    // The staged .app is removed by postbuild-clean.ts once a dmg exists (issue #4), so it is
-    // only ever mentioned here when the bundler produced no dmg and it IS the artifact.
-    else if (existsSync(appPath)) console.log(`  app: ${appPath}`)
-    console.log('')
-}
+if (import.meta.main)
+    process.exit(openInstaller(join(import.meta.dir, '..', 'src-tauri', 'target', 'release', 'bundle')))

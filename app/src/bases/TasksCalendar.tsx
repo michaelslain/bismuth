@@ -29,13 +29,9 @@ import {
     prospectiveStoredTaskRow,
 } from './taskScope'
 import { appendTaskLine } from './taskCreate'
-import {
-    canWriteStoredRow,
-    storedNote,
-    toggleStoredTask,
-    setStoredTaskStatus,
-} from './taskWrite'
-import { isProblemRow, type StoredTaskWrite } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
+import { createTaskWrites } from './baseTaskWrites'
+import { writeConfig } from './baseSettingsIO'
 import {
     composeColumns,
     composeTargets,
@@ -45,12 +41,12 @@ import {
     pastDayNotice,
     taskFileTargetId,
 } from './tasksCalendarWrites'
-import { statusFromChar } from '../../../core/src/taskReorder'
 import { todayISO } from '../../../core/src/dates'
 import { api } from '../api'
 import { pushToast, pushFailureToast } from '../ui/toastStore'
 import type { ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
 import { openTaskEditor } from './openTaskEditor'
+import { openTaskStatusMenu } from '../taskStatusMenu'
 
 export type TasksCalendarProps = {
     result?: ViewResult
@@ -270,52 +266,38 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         if (!props.basePath) return
         // "Not set" REMOVES the key — storing `''` leaves a dead field in the user's
         // frontmatter, and an empty categoryField would name a column with no name.
-        if (value === '')
-            void api.deleteProperty(props.basePath, key)
-        else void api.setProperty(props.basePath, key, value)
+        void writeConfig(props.basePath, key, value === '' ? undefined : value)
     }
     // Rewrites the base's WHOLE `categories:` array — preserving every category already
     // declared and adding the picked one only when it is not there yet.
     const onPickColor = (name: string, token: string) => {
         if (!props.basePath) return
-        void api.setProperty(
+        void writeConfig(
             props.basePath,
             'categories',
             declaredCategoriesWith(props.config?.categories ?? [], name, token),
         )
     }
 
-    // Persist a stored-row write: rewrite the row, then APPEND a spawned recurrence if the
-    // write produced one — mirrors BaseView.tsx's own `writeStored` exactly (same shape, same
-    // reason: `rowCreate` has no insert-at-index, so a spawned occurrence is appended).
-    const writeStored = (path: string, index: number, write: StoredTaskWrite) =>
-        void api
-            .rowUpdate(path, index, write.note)
-            .then(() =>
-                write.next ? api.rowCreate(path, write.next) : undefined,
-            )
-            .catch(err =>
-                pushFailureToast(`Could not save the task: ${err instanceof Error ? err.message : String(err)}`, err),
-            )
-            .finally(() => props.onChange?.())
+    // The one task write seam, BaseView's too (baseTaskWrites.ts): a markdown LINE goes to the
+    // task routes, a STORED row (an own-rows base's, with no source note) is rewritten in place.
+    // Every write here ends in the same `onChange`.
+    const writes = createTaskWrites({
+        api,
+        appendTaskLine,
+        openStatusMenu: openTaskStatusMenu,
+        toast: pushToast,
+        failureToast: pushFailureToast,
+        refetchAll: () => props.onChange?.(),
+        refetchRows: () => props.onChange?.(),
+        today: todayISO,
+        editPath: () => props.basePath,
+        config: () => props.config,
+        view,
+        ownsRows: () => props.ownsRows,
+        rowCount: () => rows().length,
+    })
 
-    // Left-click the marker toggles the task — a markdown LINE via POST /tasks/toggle (same as
-    // every other row-based task view — ListView.tsx, CardBody.tsx), a STORED row (an own-rows
-    // base's row, no source note) via the same rowUpdate seam BaseView.tsx's own toggle uses.
-    // canWriteStoredRow gates the stored branch — a row that fails it is read-only, matching
-    // TaskChip's own `isWritableTask` gate exactly (see taskPlacement.ts).
-    const toggleTaskRow = (row: Row) => {
-        if (isProblemRow(row)) return
-        const line = row.note.line
-        if (typeof line === 'number') {
-            void api
-                .toggleTask(row.file.path, line)
-                .finally(() => props.onChange?.())
-            return
-        }
-        if (!canWriteStoredRow(row) || row.index === undefined) return
-        writeStored(row.file.path, row.index, toggleStoredTask(row, todayISO()))
-    }
     // Clicking the chip body opens the shared task editor (edit/delete/move/priority/dates,
     // plus an "open note" button of its own) instead of jumping straight to the source note —
     // the editor is what makes a STORED row's fields (which have no source note to open at all)
@@ -331,27 +313,6 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
                 : targets().map(t => ({ label: t.label, path: t.id })),
             onChanged: () => props.onChange?.(),
         })
-    // Right-click marker → the shared status menu (taskStatusMenu.tsx), same affordance
-    // ListView.tsx and the cards view already use. Sets the exact box char rather than
-    // the binary toggle above; stored rows go through `setStoredTaskStatus` (statusFromChar
-    // bridges the menu's box char to the TaskStatus name it wants — same bridge BaseView.tsx
-    // uses, imported from core/src/taskReorder to avoid dragging node:fs into the bundle).
-    const setTaskStatus = (row: Row, char: string) => {
-        if (isProblemRow(row)) return
-        const line = row.note.line
-        if (typeof line === 'number') {
-            void api
-                .toggleTask(row.file.path, line, char)
-                .finally(() => props.onChange?.())
-            return
-        }
-        if (!canWriteStoredRow(row) || row.index === undefined) return
-        writeStored(
-            row.file.path,
-            row.index,
-            setStoredTaskStatus(row, statusFromChar(char), todayISO()),
-        )
-    }
     // Drag-to-reschedule (and Alt+arrow): TaskChip already resolved which field placed the row
     // AND whether it's a line or a stored row (taskPlacement.ts's `taskRowRef`, carried as the
     // drag payload — see taskDrag.ts's TaskRowRef). A `line` ref is a pure pass-through to the
@@ -367,6 +328,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
                     ref.field as 'due' | 'scheduled' | 'start',
                     date,
                 )
+                .catch(writes.writeFailed('save the task'))
                 .finally(() => props.onChange?.())
             return
         }
@@ -375,9 +337,10 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             r => r.file.path === ref.path && r.index === ref.index,
         )
         if (!row || !canWriteStoredRow(row)) return
-        writeStored(ref.path, ref.index, {
-            note: { ...storedNote(row), [ref.field]: date },
-        })
+        writes.writeStored(
+            { path: ref.path, index: ref.index },
+            { note: { ...storedNote(row), [ref.field]: date } },
+        )
     }
 
     // No real EventStore is ever read in this register (every view component below only
@@ -391,9 +354,9 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         get placed() {
             return placed()
         },
-        onToggleTask: toggleTaskRow,
+        onToggleTask: writes.toggleTask,
         onOpenTask: openTaskRow,
-        onSetTaskStatus: setTaskStatus,
+        onSetTaskStatus: writes.setTaskChar,
         onRescheduleTask: rescheduleTaskRow,
         compose,
         colorFor,

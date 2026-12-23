@@ -131,14 +131,21 @@ test('an unrestricted vault returns files with a kind and chats merged by score,
     }
 }, 60_000)
 
-test('an agent in a vault with a deny entry gets no chat hits', async () => {
+test('an agent in a vault that hides a note gets no chat that names it', async () => {
     const { vault, memory } = fixture({ restricted: true, chat: true })
+    const dir = join(process.env.CLAUDE_CONFIG_DIR!, 'projects', encodeProjectDir(vault))
+    const read = { type: 'user', timestamp: '2026-10-20T10:00:00', message: { role: 'user', content: 'read Private/secret.md for me' } }
+    writeFileSync(join(dir, 'sess-2.jsonl'), JSON.stringify(read) + '\n')
     const server = createServer({ vault, memory, port: 0 })
     try {
         for (const headers of [{} as Record<string, string>, { 'x-bismuth-channel': 'chat' }]) {
-            const hits = await post(server.port!, headers, { query: 'secret alpha', k: 10 })
-            expect(hits.length).toBeGreaterThan(0)
-            expect(hits.some(h => h.kind === 'chat' || h.path.startsWith('chat '))).toBe(false)
+            let chats: unknown[] = []
+            for (let i = 0; i < 60 && !chats.length; i++) {
+                const hits = await post(server.port!, headers, { query: 'secret alpha', k: 10 })
+                chats = hits.filter(h => h.kind === 'chat').map(h => h.session)
+                if (!chats.length) await sleep(100)
+            }
+            expect(chats).toEqual(['sess-1'])
         }
     } finally {
         await server.stop(true)

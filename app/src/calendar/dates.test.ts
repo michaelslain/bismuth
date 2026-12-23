@@ -217,3 +217,10 @@ test('monthGrid grows to six rows when the month needs it', () => {
     // Aug 2026 starts on a Saturday, 31 days -> 6 rows on a Sunday-first grid
     expect(monthGrid(2026, 7, false).length).toBe(42)
 })
+
+test('stepDate moves exactly one month from a day the target month lacks', () => {
+    const next = stepDate(new Date(2026, 0, 31), 'month', 1)
+    expect([next.getMonth(), next.getDate()]).toEqual([1, 28])
+    const prev = stepDate(new Date(2026, 2, 31), 'month', -1)
+    expect([prev.getMonth(), prev.getDate()]).toEqual([1, 28])
+})

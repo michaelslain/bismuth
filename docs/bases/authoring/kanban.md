@@ -25,7 +25,7 @@ order: [note.author, description]
 | `groupColors` | `Record<value, cssColor>` | auto palette | Per-column colour, hex or `var(--token)`. |
 | `order` | `string[]` | declared `properties:` minus `groupBy` | Properties shown under each card's title. With neither, cards show the title only. |
 | `hideLabels` | `boolean` | `false` | Show property values without their key column. |
-| `mode` | `'normal' \| 'tasks'` | `'normal'` | `tasks` makes each card a task line (checkbox and chips) and removes the edit modal. |
+| `mode` | `'normal' \| 'tasks'` | `'normal'` | `tasks` makes each card a task line (description and chips, no checkbox) and replaces the card modal with the task editor. |
 | `limit` | `number` | none | Maximum cards per column. Renaming or deleting a non-empty column is refused while a limit is set. |
 
 ## Failure modes

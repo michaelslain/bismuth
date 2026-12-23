@@ -4,7 +4,7 @@
 // confirm writes owner.json via POST /daemon/owner (the single source of truth —
 // Bismuth does NOT store the owner as a setting). Reuses the shared FormModal +
 // Select chrome (same as FolderPrompt / the calendar dialogs).
-import { createSignal, onMount, Show } from 'solid-js'
+import { createMemo, createSignal, onMount, Show } from 'solid-js'
 import FormModal from '../ui/FormModal'
 import ModalHeader from '../ui/ModalHeader'
 import ModalBody from '../ui/ModalBody'
@@ -17,6 +17,7 @@ import { api } from '../api'
 import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import type { DeviceEntry } from '../../../core/src/daemon'
 import { relTimeISO } from '../relTime'
+import { now } from './clock'
 
 export function DaemonOwnerModal(props: { onClose: () => void }) {
     const [devices, setDevices] = createSignal<DeviceEntry[]>([])
@@ -46,11 +47,16 @@ export function DaemonOwnerModal(props: { onClose: () => void }) {
         return tags.length ? ` (${tags.join(', ')})` : ''
     }
 
-    const options = () =>
-        devices().map(d => ({
-            value: d.deviceId,
-            label: `${d.label || d.deviceId}${tagFor(d)} // ${relTimeISO(d.lastSeenISO)}`,
-        }))
+    // Kept while every label reads the same, so a tick does not rebuild an open list.
+    const options = createMemo(
+        () =>
+            devices().map(d => ({
+                value: d.deviceId,
+                label: `${d.label || d.deviceId}${tagFor(d)} // ${relTimeISO(d.lastSeenISO, now())}`,
+            })),
+        undefined,
+        { equals: (a, b) => String(a.map(o => o.label)) === String(b.map(o => o.label)) },
+    )
 
     const submit = async () => {
         const id = selected()

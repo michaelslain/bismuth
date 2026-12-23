@@ -86,8 +86,8 @@ query's `today` when the block is read. `AND`/`OR` become `&&`/`||`; parentheses
 
 `translateTaskDsl(dsl, today)` turns the text into a `where` string plus a `SortSpec` list;
 `looksLikeTaskDsl(text)` is the cheap check `source.ts` and `bismuth task list --query` use to decide
-whether a value needs translating (text with no `.` that opens with a Tasks keyword such as `not done`,
-`path includes`, `has due date` or `NOT (`), and `applyTaskSort` sorts at the source level through the same `compareForSort` the layout
+whether a value needs translating (text where some line opens with a Tasks keyword such as `not done`,
+`path includes`, `has due date` or `NOT (`, and holds no expression syntax outside a text filter's argument), and `applyTaskSort` sorts at the source level through the same `compareForSort` the layout
 uses. `base migrate-queries` calls the translator with live (relative) dates and writes the result
 through `migrateQueryBody`.
 

@@ -253,3 +253,26 @@ for (const order of ['r1-first', 'r2-first'] as const) {
         expect(out2.events.find(e => e.id === 'x')!.title).toBe('x2')
     })
 }
+
+test('a write that fails is told to the person, and the next save carries the change', async () => {
+    for (const t of [...toasts()]) dismissToast(t.id)
+    disk = file([ev('a')], 'jsonl')
+    let down = true
+    const b = new BaseBackend('x', {
+        read: io.read,
+        write: async (p, t) => {
+            if (down) throw new Error('backend gone')
+            await io.write(p, t)
+        },
+    })
+    await b.init()
+    const d = b.load()!
+    d.events.push(ev('new') as any)
+    b.save(d)
+    await b.reloadIfChanged()
+    expect(toasts().map(t => t.message)).toEqual(['Calendar not saved: backend gone'])
+    down = false
+    b.save(d)
+    await b.reloadIfChanged()
+    expect(ids()).toEqual(['a', 'new'])
+})

@@ -145,7 +145,7 @@ export interface ViewConfig {
     // `scroll` is the pages scrolled, read as `pages` with `bookFlow: scroll`.
     bookMode?: 'scroll' | 'pages' | 'text' | 'side' // default "pages"
     // Book view: one long column, or a page at a time.
-    bookFlow?: 'scroll' | 'flip' // default "flip" for pages, "scroll" for scroll, text and side
+    bookFlow?: 'scroll' | 'flip' // default "flip" for pages and text, "scroll" for scroll and side
     // Book view: pages drawn dark, as the PDF viewer's dark mode draws them. Default appearance.pdfDarkMode.
     bookDark?: boolean
     // Chart views (bar, line, stat): axis + aggregation config.

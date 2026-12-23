@@ -321,3 +321,30 @@ export const UndoAfterClose: Story = {
         expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0])
     },
 }
+
+/** A refused reorder: the list goes back to the file's order and a toast says why. */
+export const RefusedReorder: Story = {
+    beforeEach: () => {
+        for (const t of toasts()) dismissToast(t.id)
+        const refusing = spyApi(['rowReorder'], {
+            rowReorder: async () => {
+                throw new Error('backend restarting')
+            },
+        })
+        return refusing.restore
+    },
+    render: () => <EditCardsModal {...args} />,
+    play: async () => {
+        const handle = await waitFor(() => {
+            const el = document.querySelector<HTMLElement>('[data-card-handle="0"]')
+            if (!el) throw new Error('list not yet rendered')
+            return el
+        })
+        handle.focus()
+        await userEvent.keyboard('{ArrowDown}')
+        await waitFor(() =>
+            expect(toasts().some(t => t.message.startsWith('Could not save the cards'))).toBe(true),
+        )
+        await expect(document.querySelector('[data-testid="cards-row"]')).toHaveTextContent('Capital of France?')
+    },
+}

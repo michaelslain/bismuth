@@ -10,7 +10,8 @@ import { backoffDelay } from './debounce'
 import { settings } from './settings'
 import { resolveAppearance } from './themes'
 import { customThemeOverrides } from './customThemes'
-import { api, socketUrl } from './api'
+import { socketUrl } from './api'
+import { uploadDroppedFile } from './terminalDrop'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
 import { ensureContrast } from './terminalAnsi'
 import { terminalLineHeight } from './terminalMetrics'
@@ -201,18 +202,6 @@ function resolvedFontFamily(): string {
 const enc = new TextEncoder()
 
 // --- Drag-and-drop file paths into the terminal -----------------------------------
-// The absolute vault path is the terminal's cwd; we fetch it once (cached across all
-// terminal tabs) to turn an OS/browser-dropped file's uploaded vault-relative path (B20,
-// uploadDroppedFile below) into an absolute path to insert at the prompt.
-let _vaultRoot: Promise<string> | undefined
-function vaultRoot(): Promise<string> {
-    if (!_vaultRoot)
-        _vaultRoot = api
-            .terminalInfo()
-            .then(i => i.vault)
-            .catch(() => '')
-    return _vaultRoot
-}
 
 // POSIX shell-quote a path: paths made only of safe characters paste as-is (readable);
 // anything with a space/special is single-quoted (embedded quotes escaped) so it stays
@@ -220,36 +209,6 @@ function vaultRoot(): Promise<string> {
 function shellQuote(p: string): string {
     if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(p)) return p
     return "'" + p.replace(/'/g, "'\\''") + "'"
-}
-
-// Vault-relative destination for an attachment dropped onto the terminal, honoring
-// settings.attachments.folder (mirrors attachmentPath.ts's attachmentTarget, minus the "."
-// = current-note case — the terminal has no note context). Leading/trailing slashes
-// are stripped so a stray `folder: /attachments` still lands vault-relative.
-function terminalAttachmentTarget(fileName: string): string {
-    const folder = (settings.attachments?.folder ?? 'attachments')
-        .trim()
-        .replace(/^\/+|\/+$/g, '')
-    return folder ? `${folder}/${fileName}` : fileName
-}
-
-// Upload an OS/browser-dropped File's bytes into the vault attachment folder and return
-// its ABSOLUTE path (the terminal's cwd is the vault root, so we prefix the returned
-// vault-relative path with it). dataTransfer File objects expose only a basename — never
-// a real filesystem path — so the only way to hand Claude Code a usable path is to
-// materialize the bytes inside the vault first. Returns "" on failure so the caller skips it.
-async function uploadDroppedFile(file: File): Promise<string> {
-    try {
-        const bytes = await file.arrayBuffer()
-        const rel = await api.uploadAsset(
-            terminalAttachmentTarget(file.name),
-            bytes,
-        )
-        const root = (await vaultRoot()).replace(/\/+$/, '')
-        return root ? `${root}/${rel}` : rel
-    } catch {
-        return ''
-    }
 }
 
 // True if a drag carries something we can turn into a path. Read from `types` (the only
@@ -289,7 +248,10 @@ async function pathsFromDrop(e: DragEvent): Promise<string[]> {
     // OS/browser file drop: the File exposes no real filesystem path, so upload each one's
     // bytes into the vault and hand back the absolute path it landed at.
     if (files.length) {
-        const uploaded = await Promise.all(files.map(uploadDroppedFile))
+        const folder = settings.attachments?.folder ?? 'attachments'
+        const uploaded = await Promise.all(
+            files.map(f => uploadDroppedFile(f, folder)),
+        )
         return uploaded.filter(Boolean)
     }
     return []
@@ -918,13 +880,7 @@ export function TerminalTab(props: {
                 reconnectAttempt++
                 reconnectTimer = setTimeout(() => {
                     if (disposed) return
-                    // Re-wire dataListener to the new socket.
-                    dataListener?.dispose()
                     connectWs()
-                    dataListener = term!.onData(s => {
-                        if (!ws || ws.readyState !== WebSocket.OPEN) return
-                        ws.send(stdinFrame(enc.encode(s)))
-                    })
                 }, delay)
             }
 
@@ -937,7 +893,8 @@ export function TerminalTab(props: {
 
         connectWs()
 
-        // Terminal → backend: stdin frames prefixed with 0x00.
+        // Terminal → backend: stdin frames prefixed with 0x00. One listener serves every
+        // reconnect: it reads `ws` when a key is typed.
         // Fix 3: use module-scoped `enc` instead of allocating per keystroke.
         dataListener = term.onData(s => {
             if (!ws || ws.readyState !== WebSocket.OPEN) return

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { makeVault } from '../../core/test/helpers'
 import { configureVaultEmbed } from '../../core/src/vaultEmbed'
 import { runKey } from '../../core/src/runRegistry'
-import { semanticQuery } from '../src/semantic'
+import { semanticNeighbours } from '../src/semantic'
 import { makeLeakVault, runCli } from './visibilityLeak'
 import { freePort } from '../../core/test/ports'
 
@@ -178,7 +178,7 @@ describe('semantic core selection and timing', () => {
                 },
             } as never,
         })
-        const r = await semanticQuery(['--api', `http://127.0.0.1:${SLOW}`], vault, { query: 'x' }, [], 5, 300, {
+        const r = await semanticNeighbours(['--api', `http://127.0.0.1:${SLOW}`], vault, 'a.md', [], 5, 300, {
             workerAvailable: () => true,
         })
         expect(r).toEqual({ unavailable: 'warming', message: 'the running server did not answer in time' })
@@ -190,10 +190,10 @@ describe('semantic core selection and timing', () => {
         const on = makeVault({ 'a.md': '# a\n', '.settings': 'embeddings:\n  enabled: true\n' })
         const dead = ['--api', DEAD]
         const deps = { workerAvailable: () => false }
-        const a = await semanticQuery(dead, off, { query: 'x' }, [], 5, undefined, deps)
+        const a = await semanticNeighbours(dead, off, 'a.md', [], 5, undefined, deps)
         expect(a).toMatchObject({ unavailable: 'off' })
         expect((a as { message: string }).message).toContain('embeddings.enabled')
-        const b = await semanticQuery(dead, on, { query: 'x' }, [], 5, undefined, deps)
+        const b = await semanticNeighbours(dead, on, 'a.md', [], 5, undefined, deps)
         expect(b).toMatchObject({ unavailable: 'no-worker' })
         expect((b as { message: string }).message).toContain('open the vault in the Bismuth app')
     }, T)

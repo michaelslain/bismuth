@@ -1,4 +1,4 @@
-import { FENCE_OPEN_RE, FENCE_RE } from '../../../app/src/editor/blockRegions'
+import { fenceReader } from '../../../app/src/editor/fences'
 import { isDiagramLang } from '../../../app/src/editor/diagramInks'
 import { findQueryFences } from '../../src/bases/migrateQueries'
 import { BUTTON_FENCE_LANG, scanButtonFences } from '../../src/buttons/buttonBlock'
@@ -12,15 +12,13 @@ import { extractWikilinks, stripCode } from '../../src/wikilinks'
 
 /** The languages of the fences the editor would run or draw, read the way its block pass reads. */
 function editorFences(note: string): string[] {
-    const lines = note.split('\n')
+    const read = fenceReader()
     const out: string[] = []
-    for (let i = 0; i < lines.length; i++) {
-        const lang = FENCE_OPEN_RE.exec(lines[i])?.[1].trim()
-        if (lang === undefined) continue
+    for (const line of note.split('\n')) {
+        if (read(line) !== 'open') continue
+        const lang = line.trim().replace(/^(`+|~+)/, '').trim()
         const live = lang === 'query' || lang === 'graph' || lang === BUTTON_FENCE_LANG || drawFenceKind(lang) !== null
         if (live || (lang !== 'mermaid' && isDiagramLang(lang))) out.push(lang)
-        while (i + 1 < lines.length && !FENCE_RE.test(lines[i + 1])) i++
-        i++
     }
     return out
 }

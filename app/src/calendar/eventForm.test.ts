@@ -1,5 +1,7 @@
 import { test, expect } from 'bun:test'
 import { initialEventForm, buildEventData, formDirty } from './eventForm'
+import { EventStore, MemoryBackend } from './EventStore'
+import type { CalendarEvent } from './types'
 
 const TODAY = '2026-08-20'
 
@@ -20,7 +22,7 @@ test('build keeps end only when it is after start, and clears categories explici
     const f = initialEventForm(undefined, { startTime: '10:00', endTime: '09:00' }, TODAY)
     const data = buildEventData({ ...f, title: 't' }, 's')
     expect(data.startTime).toBe('10:00')
-    expect('endTime' in data).toBe(false)
+    expect(data.endTime).toBeUndefined()
     expect('category' in data).toBe(true)
     expect(data.category).toBeUndefined()
 })
@@ -49,4 +51,32 @@ test('formDirty sees a typed change', () => {
     const a = initialEventForm(undefined, {}, TODAY)
     expect(formDirty(a, a)).toBe(false)
     expect(formDirty({ ...a, title: 'x' }, a)).toBe(true)
+})
+
+test('saving a form with emptied fields and all day on removes them from the event', async () => {
+    const store = new EventStore(new MemoryBackend())
+    await store.load()
+    const made = await store.addEvent({
+        title: 't',
+        date: TODAY,
+        startTime: '10:00',
+        endTime: '11:00',
+        location: 'room',
+        link: 'example.com',
+        description: 'notes',
+        room: 'B2',
+    } as Omit<CalendarEvent, 'id'>)
+    const f = initialEventForm(made, {}, TODAY)
+    await store.updateEvent(
+        made.id,
+        buildEventData({ ...f, allDay: true, location: '', link: '', description: '' }, 's'),
+    )
+    const [saved] = store.rows()
+    expect(saved.startTime).toBeUndefined()
+    expect(saved.endTime).toBeUndefined()
+    expect(saved.location).toBeUndefined()
+    expect(saved.link).toBeUndefined()
+    expect(saved.description).toBeUndefined()
+    // a column the form does not know stays
+    expect((saved as CalendarEvent & { room?: string }).room).toBe('B2')
 })

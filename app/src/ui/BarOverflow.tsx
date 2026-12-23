@@ -6,7 +6,7 @@
 // is MOVED into its row (a comment node holds its place in the bar) and moved back when the row
 // goes away, so a click in the panel runs the real handler, a selected toggle shows selected, and a
 // `<Show>` inside the element keeps working. Nothing is re-implemented.
-import { createSignal, For, onCleanup, Show, type Component } from 'solid-js'
+import { createSignal, For, onCleanup, type Component } from 'solid-js'
 import AnchoredPopover from './AnchoredPopover'
 import IconButton from './IconButton'
 import Label from './Label'
@@ -108,23 +108,19 @@ const BarOverflow: Component<BarOverflowProps> = props => {
                 placement="below"
                 align="end"
             >
-                {/* AnchoredPopover resolves its children eagerly, closed or not; the Show keeps the
-                    rows (which MOVE the live elements) from existing until the panel is open. */}
-                <Show when={props.open}>
-                    <Popover tone="panel">
-                        <div
-                            class={styles.rows}
-                            tabindex="-1"
-                            ref={el => {
-                                focusIn(el)
-                            }}
-                        >
-                            <For each={groupByLabel(props.items)}>
-                                {g => <Row label={g.label} els={g.els} />}
-                            </For>
-                        </div>
-                    </Popover>
-                </Show>
+                <Popover tone="panel">
+                    <div
+                        class={styles.rows}
+                        tabindex="-1"
+                        ref={el => {
+                            focusIn(el)
+                        }}
+                    >
+                        <For each={groupByLabel(props.items)}>
+                            {g => <Row label={g.label} els={g.els} />}
+                        </For>
+                    </div>
+                </Popover>
             </AnchoredPopover>
         </>
     )

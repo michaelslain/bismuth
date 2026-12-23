@@ -182,7 +182,7 @@ The pure half (JSON-RPC envelopes, the `session/update` to `ChatFrame` translato
 | --- | --- | --- |
 | `cline` | `cline --acp` | ignores `session/new`'s `mcpServers`, so its Bismuth tool lives in its own settings file |
 | `gemini` | `gemini --experimental-acp` | `fallbackArgs: ['--acp']`, retried once if the process exits before `initialize` answers |
-| `goose` | `goose acp` | the only ACP agent with a [local-model](local-models.md) mechanism; the only one with a permission picker |
+| `goose` | `goose acp` | the only ACP agent with a [local-model](local-models.md) mechanism |
 | `openclaw` | `openclaw acp --session agent:main:bismuth-<chatId>` | the per-chat `--session` keeps chats from sharing a key; it takes no per-session MCP servers |
 | `hermes` | `hermes acp` | |
 | `claude-code-acp` | `npx -y @zed-industries/claude-code-acp` | an adapter, hidden from the picker; its Claude Code child gets the same retry cap as a native chat |

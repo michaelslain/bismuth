@@ -106,7 +106,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 
 ## app/src/ui/ascii
 
-- `AsciiCellEdges`: The typed cell-grid overlay: draws a cell's edges with the UI font's own `+ - | =` glyphs
+- `AsciiCellEdges`: Typed `+ - | =` cell edges. Glyphs overhang the host half a tile per side: pad a scroll box by that.
 - `AsciiChart`: A row of typed bars — the system's only chart: `label  ######      118`.
 - `AsciiMeter`: [########..] — the system's only progress indicator, and its only bar chart.
 - `AsciiTree`: The vault file tree, drawn with typed connectors. Ported from

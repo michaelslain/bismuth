@@ -8,10 +8,9 @@ export const MANIFEST_FILE = 'mod.json'
 export const FAULTS_FILE = '.mods/.faults.json'
 /** A mod id, and every command/page/widget id inside a mod: lowercase words joined by `-`. */
 export const MOD_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
-export const MOD_COMMAND_PREFIX = 'mod:'
+const MOD_COMMAND_PREFIX = 'mod:'
 export const MOD_PAGE_PREFIX = '::mod:'
 export const MODS_TAB = '::mods'
-export const OPEN_MODS_COMMAND = 'open-mods'
 
 /** How long a mod may go without answering before it is switched off. Ten seconds is the limit
  *  past which a person stops waiting on an action and treats it as broken (Nielsen, "Response

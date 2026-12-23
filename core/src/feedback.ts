@@ -22,7 +22,7 @@ export {
 
 /** The deployed relay's `POST /feedback` URL. Empty until the service is deployed; the
  *  `BISMUTH_FEEDBACK_URL` env var overrides it (local testing against `bun run services/feedback`). */
-export const DEFAULT_FEEDBACK_ENDPOINT = ''
+const DEFAULT_FEEDBACK_ENDPOINT = ''
 
 export function feedbackEndpoint(env: Record<string, string | undefined> = process.env): string {
     return env.BISMUTH_FEEDBACK_URL?.trim() || DEFAULT_FEEDBACK_ENDPOINT
@@ -37,7 +37,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v.trim(
 const ERROR_KINDS = ['error', 'rejection', 'caught', 'server']
 
 /** Pure: narrow an `errors` list to what a report may attach, or say what is wrong with it. */
-export function validateFeedbackErrors(
+function validateFeedbackErrors(
     x: unknown,
 ): { ok: true; value: FeedbackError[] } | { ok: false; error: string } {
     const L = FEEDBACK_ERROR_LIMITS

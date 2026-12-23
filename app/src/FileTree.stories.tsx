@@ -656,6 +656,46 @@ export const UndoDeleteRestoresFile: Story = {
     },
 }
 
+/** A batch delete where one path fails: the files that were trashed still get the Undo toast, and
+ *  the failure names only the one that stayed. */
+export const PartialDeleteFailure: Story = {
+    render: () => {
+        const fake = fakeTransport({ tree: TREE })
+        setTransport({
+            ...fake,
+            postJson: <T,>(path: string, body: unknown): Promise<T> =>
+                path === '/delete' && (body as { path: string }).path === 'Budget.sheet'
+                    ? Promise.reject(new Error('not found'))
+                    : fake.postJson<T>(path, body),
+        })
+        return (
+            <Sidebar>
+                <FileTree onOpen={noop} startItemDrag={noop} dropHighlight={noDrop} />
+            </Sidebar>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const row = (path: string) =>
+            waitFor(() => {
+                const el = canvasElement.querySelector<HTMLElement>(`[data-ft-path="${path}"]`)
+                if (!el) throw new Error(`${path} row not rendered`)
+                return el
+            })
+        fireEvent.click(await row('Housing.md'), { metaKey: true })
+        fireEvent.click(await row('Budget.sheet'), { metaKey: true })
+        const before = new Set(toasts().map(t => t.id))
+        fireEvent.keyDown(await row('Housing.md'), { key: 'Delete', code: 'Delete' })
+        await waitFor(
+            () => {
+                const fresh = toasts().filter(t => !before.has(t.id)).map(t => t.message)
+                expect(fresh).toContain('Deleted 1 item')
+                expect(fresh.some(m => m.includes('Delete failed for Budget.sheet'))).toBe(true)
+            },
+            { timeout: 3000 },
+        )
+    },
+}
+
 /** Dropping on the vault ROOT (the empty space below the last row): `dropHighlight` names `''`, and
  *  the tree draws the one shared drop cue (ui/DropCue, the typed accent box) over
  *  itself. Before this the root class had no rule at all, so the drop showed nothing. */

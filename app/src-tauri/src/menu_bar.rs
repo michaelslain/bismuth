@@ -4,7 +4,7 @@
 // The main window owns the configuration: it reads `.settings` and tells the shell which shortcuts
 // to hold and which face to draw (app/src/menuBar/). The panel is an ordinary app webview at
 // `/?panel=jot` (app/src/jot/JotWindow.tsx), kept hidden between uses so it opens at once.
-use crate::window_frame::Frame;
+use crate::window_frame::{self, Frame};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -425,21 +425,17 @@ struct Screen {
 }
 
 fn screens(app: &tauri::AppHandle) -> Vec<Screen> {
-    let screen = |m: &tauri::Monitor| {
-        let scale = m.scale_factor();
-        let (unit, zoom) = if cfg!(target_os = "macos") { (scale, 1.0) } else { (1.0, scale) };
-        let frame = |at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>| Frame {
-            x: at.x as f64 / unit,
-            y: at.y as f64 / unit,
-            width: size.width as f64 / unit,
-            height: size.height as f64 / unit,
-        };
-        let area = m.work_area();
-        Screen { whole: frame(*m.position(), *m.size()), usable: frame(area.position, area.size), unit, zoom }
-    };
-    let primary = app.primary_monitor().ok().flatten();
-    let all = app.available_monitors().unwrap_or_default();
-    primary.iter().chain(all.iter()).map(screen).collect()
+    let mac = cfg!(target_os = "macos");
+    let unit: fn(f64) -> f64 = if mac { |scale| scale } else { |_| 1.0 };
+    window_frame::screens(app, unit)
+        .into_iter()
+        .map(|(s, scale)| Screen {
+            whole: s.whole,
+            usable: s.usable,
+            unit: unit(scale),
+            zoom: if mac { 1.0 } else { scale },
+        })
+        .collect()
 }
 
 fn holds(f: &Frame, x: f64, y: f64) -> bool {

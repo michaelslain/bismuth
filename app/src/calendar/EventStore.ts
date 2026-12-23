@@ -37,6 +37,11 @@ export class EventStore {
             categories: raw?.categories ?? [],
         }
     }
+    /** The stored rows, a recurring series as its segments rather than its occurrences. */
+    rows(): CalendarEvent[] {
+        return this.data.events
+    }
+
     private async save(): Promise<void> {
         this.storage.save(this.data)
     }
@@ -121,7 +126,8 @@ export class EventStore {
      * Apply `updates` to every segment of a series. When `occurrenceDate` is given and
      * `updates.date` moves that occurrence to another day, the whole series moves by the same
      * number of days (start, end and weekdays); `date` itself is never copied onto the masters,
-     * since a recurring event's days come from its rule.
+     * since a recurring event's days come from its rule. A changed end date ends or extends the
+     * series there, and `recurrence: undefined` leaves one event on the opened day.
      */
     async editSeries(
         seriesId: string,
@@ -129,18 +135,35 @@ export class EventStore {
         occurrenceDate?: string,
     ): Promise<void> {
         const { date, recurrence, ...rest } = updates
-        const masters = this.data.events.filter(
-            e => e.recurrence?.seriesId === seriesId,
-        )
+        let masters = this.segmentsOf(seriesId)
+        // The segment the form was opened on: its end is the one the form showed.
+        const opened = occurrenceDate
+            ? masters.find(e => fallsOn(e, occurrenceDate))
+            : undefined
+        if ('recurrence' in updates && !recurrence) {
+            const kept = opened ?? masters[0]
+            if (!kept) return
+            this.data.events = this.data.events.filter(e => e === kept || !masters.includes(e))
+            await this.updateEvent(kept.id, { ...updates, date: date ?? occurrenceDate ?? kept.date })
+            return
+        }
         const days = occurrenceDate && date ? daysBetween(occurrenceDate, date) : 0
+        if (opened && recurrence && 'endDate' in recurrence && recurrence.endDate !== opened.recurrence!.endDate) {
+            // the move below shifts every end by `days`, so the typed one lands as typed
+            const end = recurrence.endDate && addDaysISO(recurrence.endDate, -days)
+            if (end && !masters.some(m => expandRecurrence(m.recurrence!, m.recurrence!.startDate, end).length))
+                throw new Error('The end date is before the series starts')
+            await this.endSeries(seriesId, end)
+            masters = this.segmentsOf(seriesId)
+        }
         if (recurrence && masters.length > 1 && ruleChanges(masters, recurrence)) {
             await this.redoSeries(masters, recurrence)
             return this.editSeries(seriesId, { ...rest, ...(days ? { date } : {}) }, occurrenceDate)
         }
         for (const m of masters) {
             // A series is several segments, each with its own span: the form's rule fields
-            // apply to every segment, its start, end and seriesId (those of the segment it was
-            // opened on) to none.
+            // apply to every segment, its start and seriesId (those of the segment it was opened
+            // on) to none, and its end only through endSeries above.
             const rule = recurrence
                 ? { ...m.recurrence!, type: recurrence.type, daysOfWeek: recurrence.daysOfWeek }
                 : m.recurrence!
@@ -155,6 +178,59 @@ export class EventStore {
                     : {}),
             })
         }
+    }
+
+    private segmentsOf(seriesId: string): CalendarEvent[] {
+        return this.data.events.filter(e => e.recurrence?.seriesId === seriesId)
+    }
+
+    /** Ends a series on `end`, or never when undefined: segments starting later go, the rest stop
+     *  there, and a later end carries on from the last one. Days cut out before stay out. */
+    private async endSeries(seriesId: string, end: string | undefined): Promise<void> {
+        const segs = this.segmentsOf(seriesId)
+        const open = segs.some(e => !e.recurrence!.endDate)
+        const reach = segs.reduce((a, e) => ((e.recurrence!.endDate ?? '') > a ? e.recurrence!.endDate! : a), '')
+        if (end) {
+            this.data.events = this.data.events.filter(
+                e => e.recurrence?.seriesId !== seriesId || e.recurrence.startDate <= end,
+            )
+            await this.save()
+            for (const seg of this.segmentsOf(seriesId))
+                if (!seg.recurrence!.endDate || seg.recurrence!.endDate > end)
+                    await this.updateEvent(seg.id, { recurrence: { ...seg.recurrence!, endDate: end } })
+        }
+        if (open || (end && end <= reach)) return
+        const rows = this.segmentsOf(seriesId).sort((a, b) =>
+            a.recurrence!.startDate.localeCompare(b.recurrence!.startDate),
+        )
+        const last = rows.find(e => e.recurrence!.endDate === reach)!
+        if (!isOneDay(last)) {
+            await this.updateEvent(last.id, { recurrence: { ...last.recurrence!, endDate: end } })
+            return
+        }
+        const anchor = rows.findLast(e => !isOneDay(e)) ?? last
+        await this.resumeSeries(anchor, { ...anchor.recurrence!, endDate: end }, reach)
+    }
+
+    /** Adds the rows that carry `row`'s series on after `date` under `rule`. */
+    private async resumeSeries(row: CalendarEvent, rule: Recurrence, date: string): Promise<void> {
+        // The tail resumes on a date that keeps the series on its days; occurrences before it
+        // stay as one-off events.
+        const tail = tailAfter(rule, date)
+        const { id, ...fields } = row
+        // Each day before the tail resumes is a one-day segment of the same series, so series-wide
+        // edits, deletes and undo still reach it.
+        for (const day of tail.singles)
+            await this.addEvent({
+                ...fields,
+                date: day,
+                recurrence: { ...rule, startDate: day, endDate: day },
+            })
+        if (tail.start)
+            await this.addEvent({
+                ...fields,
+                recurrence: { ...rule, startDate: tail.start },
+            })
     }
 
     /**
@@ -252,30 +328,8 @@ export class EventStore {
         master: CalendarEvent,
         occurrenceDate: string,
     ): Promise<void> {
-        const { seriesId, endDate: originalEndDate } = master.recurrence!
         await this.truncateSeriesBefore(master, occurrenceDate)
-        // The tail resumes on a date that keeps the series on its days; occurrences before it
-        // stay as one-off events.
-        const tail = tailAfter(master.recurrence!, occurrenceDate)
-        const { id, ...masterRest } = master
-        // Each day before the tail resumes is a one-day segment of the same series, so series-wide
-        // edits, deletes and undo still reach it.
-        for (const date of tail.singles)
-            await this.addEvent({
-                ...masterRest,
-                date,
-                recurrence: { ...master.recurrence!, startDate: date, endDate: date, seriesId },
-            })
-        if (tail.start)
-            await this.addEvent({
-                ...masterRest,
-                recurrence: {
-                    ...master.recurrence!,
-                    startDate: tail.start,
-                    endDate: originalEndDate,
-                    seriesId,
-                },
-            })
+        await this.resumeSeries(master, master.recurrence!, occurrenceDate)
     }
 
     async editFollowing(
@@ -285,6 +339,18 @@ export class EventStore {
     ): Promise<void> {
         const master = this.data.events.find(e => e.id === masterId)
         if (!master?.recurrence) return
+        if ('recurrence' in updates && !updates.recurrence) {
+            // repeat none: the series ends before this day, which stays as one event
+            await this.deleteFollowing(masterId, occurrenceDate)
+            const { id, ...row } = master
+            await this.addEvent({ ...row, ...updates, date: updates.date ?? occurrenceDate })
+            return
+        }
+        const end = updates.recurrence?.endDate
+        const endChanged =
+            !!updates.recurrence && 'endDate' in updates.recurrence && end !== master.recurrence.endDate
+        if (endChanged && end && end < (updates.date ?? occurrenceDate))
+            throw new Error('The end date is before this event')
         // A cut series is several segments; "following" reaches the ones after this one too.
         // Each keeps its own span, so the days deleted or edited apart between them stay so.
         const later = this.laterSegments(master.recurrence.seriesId, occurrenceDate)
@@ -372,6 +438,7 @@ export class EventStore {
                 recurrence.startDate,
                 addDaysISO(occurrenceDate, -1),
             )
+        if (endChanged) await this.endSeries(recurrence.seriesId, end)
     }
 
     /** Takes out of series `oldId` each of its days in [from, to] that series `newId` also has. */
@@ -517,6 +584,9 @@ function withDay(iso: string, day: number): string {
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
     return `${iso.slice(0, 8)}${String(Math.min(day, last)).padStart(2, '0')}`
 }
+
+const fallsOn = (e: CalendarEvent, date: string): boolean =>
+    expandRecurrence(e.recurrence!, date, date).length > 0
 
 const weekdayOf = (iso: string): number => new Date(`${iso}T00:00:00Z`).getUTCDay()
 

@@ -22,7 +22,7 @@ import {
 } from 'pdf-lib'
 
 /** Something this reader does not handle; callers fall back to a full pdf-lib load. */
-export class LightPdfError extends Error {}
+class LightPdfError extends Error {}
 
 export type LightPage = { ref: PDFRef | null; dict: PDFDict }
 

@@ -3,15 +3,10 @@ use tauri::Manager;
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
+mod agent_dirs;
 mod menu_bar;
 mod print_pdf;
 mod window_frame;
-
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
 
 // Quit the app — invoked by the frontend after a self-update build succeeds, so the
 // detached updater script (waiting on our pid) can swap the .app bundle + relaunch.
@@ -117,30 +112,6 @@ struct AppConfig {
 fn config_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     let dir = app.path().app_config_dir().ok()?;
     Some(dir.join("config.json"))
-}
-
-// One-time migration for the bundle-identifier rename (com.michael.obsidian → com.bismuth.app).
-// The app-config dir is keyed off the identifier, so a rename would orphan an existing user's
-// saved vault (config.json). app_config_dir() now resolves to the NEW id's dir; its parent is
-// the per-identifier root (e.g. ~/Library/Application Support). If the OLD dir exists and the
-// NEW one doesn't yet, move it across so the saved config carries over. Best-effort; logs on
-// failure. Must run BEFORE any config read.
-fn migrate_legacy_config_dir(app: &tauri::AppHandle) {
-    const OLD_ID: &str = "com.michael.obsidian";
-    const NEW_ID: &str = "com.bismuth.app";
-    let Ok(new_dir) = app.path().app_config_dir() else {
-        return;
-    };
-    let Some(root) = new_dir.parent() else {
-        return;
-    };
-    let old_dir = root.join(OLD_ID);
-    let new_dir = root.join(NEW_ID);
-    if old_dir.exists() && !new_dir.exists() {
-        if let Err(e) = std::fs::rename(&old_dir, &new_dir) {
-            eprintln!("bismuth: legacy config-dir migration failed: {e}");
-        }
-    }
 }
 
 fn read_config(app: &tauri::AppHandle) -> Option<AppConfig> {
@@ -269,6 +240,15 @@ mod settings_tests {
     }
 
     #[test]
+    fn reads_the_icon_past_yaml_comments() {
+        let icon = |t: &str| icon_from_settings(t);
+        assert_eq!(icon("appearance:\n  icon: pinwheel # mine\n").as_deref(), Some("pinwheel"));
+        assert_eq!(icon("appearance:\n  icon: 'pinwheel'\t# mine\n").as_deref(), Some("pinwheel"));
+        assert_eq!(icon("appearance:\n# the dock mark\n  icon: pinwheel\n").as_deref(), Some("pinwheel"));
+        assert_eq!(icon("appearance:\n  # icon: lattice\n  icon: pinwheel\n").as_deref(), Some("pinwheel"));
+    }
+
+    #[test]
     fn expands_a_leading_tilde_with_the_home_folder() {
         let home = home_dir().expect("home folder resolves");
         assert_eq!(expand_home("~"), home.to_string_lossy());
@@ -320,55 +300,14 @@ mod settings_tests {
 
 // Which of `binaries` resolve to an executable file on this machine. The first-run intro has no
 // core server to ask (`injected` is None on first run), so it asks here. A Finder-launched app has
-// a minimal PATH, so the dirs core/src/claudeWhich.ts's claudeLookupPath adds are searched too.
+// a minimal PATH, so the install dirs (agent_dirs.rs) are searched too.
 #[tauri::command]
 fn detect_agents(binaries: Vec<String>) -> Vec<String> {
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
-    let home = home_dir();
-    #[cfg(not(windows))]
-    {
-        dirs.push("/opt/homebrew/bin".into());
-        dirs.push("/usr/local/bin".into());
-        if let Some(home) = &home {
-            dirs.push(home.join(".bun").join("bin"));
-            dirs.push(home.join(".local").join("bin"));
-            if let Ok(versions) = std::fs::read_dir(home.join(".nvm").join("versions").join("node")) {
-                for v in versions.flatten() {
-                    dirs.push(v.path().join("bin"));
-                }
-            }
-            dirs.push(home.join(".bismuth").join("agents").join("bin"));
-        }
-        dirs.push("/usr/bin".into());
-        dirs.push("/bin".into());
-        // Agent CLIs bundled in desktop apps (core/src/claudeWhich.ts's appBundledBinDirs): the ChatGPT
-        // app's `codex`, and every finished Claude Code download inside the Claude app.
-        dirs.push("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin".into());
-        if let Some(home) = &home {
-            let root = home.join("Library").join("Application Support").join("Claude").join("claude-code");
-            for version in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-                for build in std::fs::read_dir(version.path()).into_iter().flatten().flatten() {
-                    if build.path().join(".verified").exists() {
-                        dirs.push(build.path().join("claude.app").join("Contents").join("MacOS"));
-                    }
-                }
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        if let Some(home) = &home {
-            dirs.push(home.join(".local").join("bin"));
-            dirs.push(home.join(".bun").join("bin"));
-            dirs.push(home.join(".bismuth").join("agents").join("bin"));
-        }
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            dirs.push(std::path::PathBuf::from(appdata).join("npm"));
-        }
-    }
+    dirs.extend(agent_dirs::install_dirs(cfg!(windows), home_dir().as_deref(), |name| std::env::var_os(name)));
     binaries
         .into_iter()
         .filter(|b| {
@@ -831,6 +770,9 @@ fn read_vault_settings(vault: &std::path::Path) -> Option<String> {
 fn icon_from_settings(text: &str) -> Option<String> {
     let mut in_appearance = false;
     for line in text.lines() {
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
         let is_top_level = !line.is_empty() && !line.starts_with(char::is_whitespace);
         if is_top_level {
             in_appearance = line.trim_start().starts_with("appearance:");
@@ -838,7 +780,8 @@ fn icon_from_settings(text: &str) -> Option<String> {
         }
         if in_appearance {
             if let Some(rest) = line.trim().strip_prefix("icon:") {
-                return Some(rest.trim().trim_matches(|c| c == '"' || c == '\'').to_string());
+                let value = rest.split(" #").next().unwrap_or(rest).split("\t#").next().unwrap_or(rest);
+                return Some(value.trim().trim_matches(|c| c == '"' || c == '\'').to_string());
             }
         }
     }
@@ -1208,7 +1151,7 @@ pub fn run() {
         .manage(Backend(Mutex::new(None)))
         .manage(OwnerToken(Mutex::new(None)))
         .manage(menu_bar::MenuBar::default())
-        .invoke_handler(tauri::generate_handler![greet, quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf, menu_bar::set_jot_shortcuts, menu_bar::set_menu_bar_icon, menu_bar::jot_panel_hide, menu_bar::jot_panel_size, menu_bar::jot_panel_open_daemon, menu_bar::menu_bar_claim])
+        .invoke_handler(tauri::generate_handler![quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf, menu_bar::set_jot_shortcuts, menu_bar::set_menu_bar_icon, menu_bar::jot_panel_hide, menu_bar::jot_panel_size, menu_bar::jot_panel_open_daemon, menu_bar::menu_bar_claim])
         // Saved on blur and close as well as on quit, so a killed app still reopens where it was.
         .on_window_event(|window, event| {
             if window.label() == "main"
@@ -1219,9 +1162,6 @@ pub fn run() {
             menu_bar::on_window_event(window, event);
         })
         .setup(|app| {
-            // One-time: carry an existing user's saved vault config across the bundle-id
-            // rename. Must run before any config read below (the config dir is id-keyed).
-            migrate_legacy_config_dir(&app.handle());
             // Bundled builds spawn their own core server on a free port; in dev
             // (`bun run dev:browser`) the concurrently-launched core already owns :4321, so
             // don't double-spawn. The window is created here (not in tauri.conf.json)

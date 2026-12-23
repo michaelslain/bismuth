@@ -1,19 +1,17 @@
 // `bismuth summary build|show` (the note layer of the summary layers, core/src/noteSummaries.ts) and
 // `bismuth ask` (an answer across digests and notes that walks those layers, core/src/askVault.ts).
 import type { CommandMap } from '../types'
-import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
+import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
 import { hybridQuery } from '../semantic'
 import { readNote } from '../../../core/src/files'
-import { readSettings } from '../../../core/src/settings'
-import { buildDenyPaths, isDeniedPath } from '../../../core/src/visibility'
-import { agentDenyEntries } from '../../../core/src/visibilityFilter'
-import { buildSummaries, hasSummaries, loadSummaries, summaryPaths } from '../../../core/src/noteSummaries'
+import { chatProviderOf } from '../../../core/src/chatProviderSetting'
+import { buildDenyPaths, closedToThisShell, isDeniedPath } from '../../../core/src/visibility'
+import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { buildSummaries, hasSummaries, loadSummaries, summariesFile, summaryPaths } from '../../../core/src/noteSummaries'
 import { askVault, gatherAskDocs } from '../../../core/src/askVault'
 import { memoryDirFor } from '../../../mcp/src/memory'
 import { resolveTier } from '../../../daemon/src/daemon/tier'
 
-const chatProviderOf = async (vault: string): Promise<unknown> =>
-    ((await readSettings(vault))?.data?.chat as { provider?: unknown } | undefined)?.provider
 
 const BUILD_HINT = 'bismuth summary build'
 
@@ -41,12 +39,8 @@ export const commands: CommandMap = {
                 if (bool(args, 'json')) return out({ skipped: 'not built' }, args)
                 return console.log('no summaries built for this vault')
             }
-            const jobsRaw = flag(args, 'jobs')
-            const jobs = jobsRaw === undefined ? undefined : Number(jobsRaw)
-            if (jobs !== undefined && (!Number.isInteger(jobs) || jobs < 1)) fail('--jobs must be a positive whole number')
-            const limitRaw = flag(args, 'limit')
-            const limit = limitRaw === undefined ? undefined : Number(limitRaw)
-            if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) fail('--limit must be a positive whole number')
+            const jobs = positive(args, 'jobs')
+            const limit = positive(args, 'limit')
             const json = bool(args, 'json')
             const paths = await summaryPaths(vault)
             const model = flag(args, 'model')
@@ -81,6 +75,9 @@ export const commands: CommandMap = {
             if (!path) fail('usage: bismuth summary show <path> [--json]')
             if (isDeniedPath(await agentDenyEntries(vault), path)) fail(`${path}: not found`)
             const s = (await loadSummaries(vault)).get(path)
+            // an agent's sandbox keeps the store closed, and it loads as empty there
+            if (!s && closedToThisShell(summariesFile(vault)))
+                fail(`${path}: this shell cannot open the stored summaries, run the same command through the bismuth_cli tool`)
             if (!s) fail(`${path} has no summary yet: ${BUILD_HINT}`)
             let stale = false
             try {
@@ -89,6 +86,8 @@ export const commands: CommandMap = {
             } catch {
                 fail(`${path}: not found`)
             }
+            // an older summary quotes text this path does not hold, which may be a note hidden since
+            if (stale && agentChannel()) fail(`${path}: the note changed since its summary, read the note instead`)
             if (bool(args, 'json')) return out({ ...s, stale }, args)
             console.log(s.summary)
             for (const p of s.points) console.log(`${path}:${p.line}  ${p.text}`)
@@ -104,8 +103,7 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [question] = positionals(args, [...BOOLEAN_FLAGS, 'json'])
             if (!question) fail('usage: bismuth ask <question> [--limit n] [--json]')
-            const limit = Number(flag(args, 'limit') ?? 10)
-            if (!Number.isInteger(limit) || limit < 1) fail('--limit must be a positive whole number')
+            const limit = positive(args, 'limit') ?? 10
             const deny = await agentDenyEntries(vault)
             // the same gate as find --ask: a note hidden from ai never reaches a backend
             const aiDeny = await buildDenyPaths(vault, 'chat')

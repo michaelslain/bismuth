@@ -15,7 +15,7 @@ export function toolsDir(env: Record<string, string | undefined> = process.env):
 }
 
 /** The programs Marker needs, in install order. */
-export const MARKER_TOOLS = ['marker_single', 'llama-server'] as const
+const MARKER_TOOLS = ['marker_single', 'llama-server'] as const
 
 export type MarkerSetupStep = 'uv' | 'marker' | 'llama-server'
 
@@ -64,7 +64,7 @@ function findFile(dir: string, name: string): string | null {
 
 /** uv's arguments and environment for the marker step: marker-pdf 2.x, with a Python uv fetches
  *  for it; its commands land in bin/. */
-export function markerInstall(dirs: SetupDirs): { argv: string[]; env: Record<string, string> } {
+function markerInstall(dirs: SetupDirs): { argv: string[]; env: Record<string, string> } {
     return {
         argv: ['tool', 'install', MARKER_PDF_SPEC],
         env: {
@@ -75,7 +75,7 @@ export function markerInstall(dirs: SetupDirs): { argv: string[]; env: Record<st
     }
 }
 
-export const realSteps: MarkerSetupSteps = {
+const realSteps: MarkerSetupSteps = {
     // uv's standalone release: one binary, no Python needed to run it.
     uv: async dirs => {
         const tmp = mkdtempSync(join(tmpdir(), 'bismuth-uv-'))

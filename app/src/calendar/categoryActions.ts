@@ -7,16 +7,13 @@
 //   renameCategory(store, oldName, raw): Promise<boolean>     // false = empty / unchanged / taken
 //   recolorCategory(store, name, color): Promise<void>
 //   deleteCategoryWithUndo(store, name): Promise<void>        // immediate + `deleted <name>` undo toast
-import type { CalendarEvent, Category } from './types'
+import type { Category } from './types'
 import { EventStore } from './EventStore'
 import { categories } from './state'
 import { pushUndoToast } from '../undoToast'
 import { pushToast } from '../ui/toastStore'
 
 const inFlight = new Set<string>()
-
-const masterRows = (store: EventStore): CalendarEvent[] =>
-    (store as unknown as { data: { events: CalendarEvent[] } }).data.events
 
 const sync = (store: EventStore): void => {
     categories.value = store.getCategories()
@@ -86,7 +83,7 @@ export async function deleteCategoryWithUndo(
             (c.name === 'Uncategorized' || c.name === 'Default'),
     )?.name
     const snapshot = structuredClone(
-        masterRows(store)
+        store.rows()
             .filter(e => e.category === name || e.categories?.includes(name))
             .map(e => ({
                 id: e.id,

@@ -18,6 +18,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchChrome } from './chromeSession'
+import { pickGraphMode } from './graphModeSetup'
 import { arg } from './args'
 
 const BASE = arg('base', 'http://localhost:1422')
@@ -54,7 +55,7 @@ const SHOTS: { name: string; path: string; setup?: string }[] = [
     {
         name: 'graph-3d',
         path: '/',
-        setup: `document.querySelectorAll('button,[role=button]').forEach(b => { if (b.textContent?.trim() === '3D') b.click(); })`,
+        setup: pickGraphMode('3d'),
     },
 ]
 
@@ -167,7 +168,13 @@ for (const shot of SHOTS) {
     )
 
     if (shot.setup) {
-        await evalIn(shot.setup)
+        // false means the control is not there yet; a cold dev server draws it late
+        let done = await evalIn(shot.setup)
+        for (let i = 0; i < 60 && done === false; i++) {
+            await Bun.sleep(500)
+            done = await evalIn(shot.setup)
+        }
+        if (done === false) throw new Error(`${shot.name}: the control its setup presses is not on screen`)
         await Bun.sleep(1200)
     }
 

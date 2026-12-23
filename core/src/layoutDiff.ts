@@ -27,7 +27,7 @@ export const INCREMENTAL_MAX_FRAC = 0.1
 export type DiffPlan = { fixed: string[]; movable: string[]; removed: string[] }
 
 /** An edge's identity string, `from|to|kind` — hashed by graphSig and stored on seeds. */
-export function edgeKey(e: { from: string; to: string; kind: string }): string {
+function edgeKey(e: { from: string; to: string; kind: string }): string {
     return `${e.from}|${e.to}|${e.kind}`
 }
 

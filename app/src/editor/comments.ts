@@ -247,7 +247,7 @@ export function wordEndFrom(doc: string, pos: number): number {
 
 /** Open a card: a comment by number, or `new` to start a comment on the selection (inline at the
  *  caret when nothing is selected). Starting one writes nothing until the card saves it. */
-export function openCommentCard(view: EditorView, target: CommentTarget): boolean {
+function openCommentCard(view: EditorView, target: CommentTarget): boolean {
     if (!view.state.field(commentsField, false)) return false
     if (target === 'new') {
         let { from, to } = view.state.selection.main

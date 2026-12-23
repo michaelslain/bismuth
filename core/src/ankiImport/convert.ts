@@ -29,7 +29,7 @@ export type ConvertedPackage = {
     reviews: number
 }
 
-export const BASE_CONFIG = { type: 'base', view: 'flashcards' }
+const BASE_CONFIG = { type: 'base', view: 'flashcards' }
 const BASE_EXT = '.base.jsonl'
 const MAX_NAME_BYTES = 100
 

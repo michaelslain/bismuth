@@ -19,6 +19,10 @@ import { join } from 'node:path'
 import { openclawSessionKey, type PrivateEraser } from './acp/agents'
 import { agentSpawn } from '../claudeWhich'
 
+/** Chat ids marked private, set by the router (./index.ts). Every session a driver creates for one
+ *  starts private, so a chat stays private when its session ends and another starts in it. */
+export const privateChats = new Set<string>()
+
 /** Runs one CLI command to completion. Injected so tests never spawn a real agent. */
 export type RunCli = (argv: string[], cwd: string) => Promise<void>
 

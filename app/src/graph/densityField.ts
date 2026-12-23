@@ -197,7 +197,7 @@ export function blurRadiusForZoom(zoom: number): number {
 }
 
 /** The largest cell in a field, or 0 for an empty one. */
-export function fieldPeak(field: Float32Array): number {
+function fieldPeak(field: Float32Array): number {
     let max = 0
     for (let i = 0; i < field.length; i++) if (field[i] > max) max = field[i]
     return max

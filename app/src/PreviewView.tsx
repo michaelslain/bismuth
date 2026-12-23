@@ -42,10 +42,10 @@
 //                 but there is no find-bar UI over it yet, so Find shows a one-line note instead
 //                 of pretending to search. DOCUMENTED LIMITATION: no in-app PDF text search.
 //   • image / external — no searchable text, so Find is a graceful no-op (never crashes).
+import createFileText from './preview/createFileText'
 import {
     createEffect,
     createMemo,
-    createResource,
     createSignal,
     Match,
     on,
@@ -414,15 +414,8 @@ export function PreviewView(props: {
     )
     const zoomCtl = () => (kind() === 'image' ? imageZoomCtl : pdfZoomCtl)
 
-    // Fetch the text body only for code/text kinds (GET /file returns "" for a missing file).
-    const [code] = createResource(
-        () => (kind() === 'code' ? path() : undefined),
-        p =>
-            api.read(p).catch(e => {
-                recordError(`preview: read ${p}`, e)
-                return ''
-            }),
-    )
+    // Fetch the text body only for code/text kinds.
+    const code = createFileText(() => (kind() === 'code' ? path() : undefined))
 
     // --- Find state (code/text bar + pdf note) ---------------------------------------------
     const [findOpen, setFindOpen] = createSignal(false)

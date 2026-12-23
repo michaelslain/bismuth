@@ -105,7 +105,7 @@ export function rangeLabel(
 
 /** How far one press of prev/next moves the cursor, in days — except `month`, which moves a
  *  calendar month rather than a fixed day count and is handled by the caller. */
-export const VIEW_STEP_DAYS: Record<Exclude<ViewType, 'month'>, number> = {
+const VIEW_STEP_DAYS: Record<Exclude<ViewType, 'month'>, number> = {
     week: 7,
     '3day': 3,
     day: 1,
@@ -114,8 +114,12 @@ export const VIEW_STEP_DAYS: Record<Exclude<ViewType, 'month'>, number> = {
 /** Move `d` one `dir` step in `view`'s own unit. Pure — returns a new Date. */
 export function stepDate(d: Date, view: ViewType, dir: -1 | 1): Date {
     const next = new Date(d)
-    if (view === 'month') next.setMonth(next.getMonth() + dir)
-    else next.setDate(next.getDate() + dir * VIEW_STEP_DAYS[view])
+    if (view === 'month') {
+        // from the 1st, so a month without the day is not skipped over
+        next.setDate(1)
+        next.setMonth(next.getMonth() + dir)
+        next.setDate(Math.min(d.getDate(), daysInMonth(next)))
+    } else next.setDate(next.getDate() + dir * VIEW_STEP_DAYS[view])
     return next
 }
 

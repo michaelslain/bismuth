@@ -10,7 +10,8 @@ import { appendTaskLine, resolveTaskFilePath } from '../taskCreate'
 import { updateTaskLineFields, removeTaskItem } from '../taskEdit'
 import type { TaskPatch } from '../taskEdit'
 import { todayISO } from '../dates'
-import { holdNote } from '../noteWriteLock'
+import { holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
+import { requireInSnapshot, snapshotBeforeArchive } from '../snapshotGuard'
 import { filterByPath } from '../visibilityFilter'
 import { ok, type Handler, type RouteContext } from './context'
 
@@ -67,7 +68,7 @@ export default function tasksRoutes(
 export function tasksMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { mutatingHandler, cfg } = ctx
+    const { mutatingHandler, cfg, writeRefusedFor } = ctx
     return {
         'POST /tasks/toggle': mutatingHandler(
             async req => {
@@ -180,41 +181,45 @@ export function tasksMutatingRoutes(
                 rel.endsWith('.md') ? rel.slice(0, -3) : rel,
             )
             const destPath = resolveTaskFilePath(to, noteIds)
+            if ([path, destPath].some(await writeRefusedFor(req)))
+                throw new AppError('EINVAL', 'forbidden', 403)
             if (destPath === path) return ok({ path })
 
-            // Each note is read and written under its own hold, one after the other: holding both
-            // at once could wait on a second move running the other way.
-            const removed = await holdNote(cfg.vault, path, async () => {
-                const content = await readNote(cfg.vault, path)
-                let result
-                try {
-                    result = removeTaskItem(content, line)
-                } catch {
-                    throw new AppError('EINVAL', 'line out of range', 400)
-                }
-                await writeNote(cfg.vault, path, result.content)
-                return result.removed
-            })
-
-            await holdNote(cfg.vault, destPath, async () => {
+            const move = async () => {
+                const read = async () =>
+                    removeTaskItem(await readNote(cfg.vault, path), line)
+                const { removed } = await read()
                 const destText = fileExists(cfg.vault, destPath)
                     ? await readNote(cfg.vault, destPath)
                     : ''
                 const sep =
-                    destText.length === 0 || destText.endsWith('\n')
-                        ? ''
-                        : '\n'
+                    destText.length === 0 || destText.endsWith('\n') ? '' : '\n'
+                // The destination is written first, so a failure leaves the task in the source.
                 await writeNote(
                     cfg.vault,
                     destPath,
                     `${destText}${sep}${removed.join('\n')}\n`,
                 )
-            })
+                // Read again: two spellings of one file must not drop the appended block.
+                await writeNote(cfg.vault, path, (await read()).content)
+            }
+            // Both notes are held for the whole move, in lock-name order (as holdEntry does), so
+            // two moves running opposite ways never wait on each other.
+            const name = (rel: string) => noteLockName(vaultRelative(cfg.vault, rel))
+            const [first, second] = [path, destPath].sort((x, y) =>
+                name(x) < name(y) ? -1 : 1,
+            )
+            await holdNote(cfg.vault, first, () =>
+                name(first) === name(second)
+                    ? move()
+                    : holdNote(cfg.vault, second, move),
+            )
             return ok({ path: destPath })
         }),
 
         // Archive completed/cancelled tasks. With a `path`, only that note; otherwise the whole
-        // vault. Removal is permanent (git retains history). Returns the count removed.
+        // vault. The vault is snapshotted first, and nothing is removed if that fails or does not
+        // hold a note about to change. Returns the count removed.
         'POST /tasks/archive': mutatingHandler(
             async req => {
                 const { path } = (await req.json().catch(() => ({}))) as {
@@ -230,14 +235,19 @@ export function tasksMutatingRoutes(
                             await writeNote(cfg.vault, rel, res.content)
                         return res.removed
                     })
-                if (path) {
-                    const removed = await archiveNote(path)
-                    return ok({ removed, files: removed > 0 ? 1 : 0 })
+                await snapshotBeforeArchive(cfg.vault)
+                const due: string[] = []
+                // The vault-wide pass leaves out the notes hidden from an agent.
+                const refused = await writeRefusedFor(req)
+                for (const rel of path ? [path] : await listMarkdown(cfg.vault)) {
+                    if (refused(rel)) continue
+                    if (archiveResolvedTasks(await readNote(cfg.vault, rel)).removed > 0)
+                        due.push(rel)
                 }
-                const rels = await listMarkdown(cfg.vault)
+                await requireInSnapshot(cfg.vault, due)
                 let removed = 0
                 let files = 0
-                for (const rel of rels) {
+                for (const rel of due) {
                     const n = await archiveNote(rel)
                     if (n > 0) {
                         removed += n
@@ -263,7 +273,7 @@ export function tasksMutatingRoutes(
                 file: string
                 body: string
             }
-            const path = await appendTaskLine(cfg.vault, file, body)
+            const path = await appendTaskLine(cfg.vault, file, body, await writeRefusedFor(req))
             return ok({ path })
         }),
     }

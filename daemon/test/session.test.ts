@@ -208,6 +208,14 @@ test('buildQueryOptions: a restricted vault disables Grep and Glob but keeps bis
     expect(open.disallowedTools).toBeUndefined()
 })
 
+test('buildQueryOptions: a restricted vault denies the file tools the folder of owner tokens', () => {
+    const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [
+        { rel: 'secret.md', abs: '/vault/secret.md' },
+    ])
+    const { permissions } = o.managedSettings as { permissions: { deny: string[] } }
+    expect(permissions.deny).toContain(`Read(/${process.env.BISMUTH_RUN_DIR}/**)`)
+})
+
 test("buildQueryOptions gives the session's Bash the CLI: CLAUDE_ENV_FILE survives Claude Code's PATH swap, BISMUTH_VAULT aims flagless commands", () => {
     const o = buildQueryOptions(ctx, undefined, undefined, {
         persona: 'x',

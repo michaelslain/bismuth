@@ -10,7 +10,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { readRunRecords } from '../runRegistry'
-import { bothSpellings, clineDirs, envPath, hermesHomes, openclawDirs, type AgentEnv } from '../visibility'
+import { bothSpellings, clineDirs, envPath, hermesHomes, openclawDirs, realOr, type AgentEnv } from '../visibility'
 import type { BackendId } from './catalog'
 
 export interface AgentReach {
@@ -37,15 +37,6 @@ export interface AgentReach {
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root === '/' ? root : `${root}/`)
 
-/** `path` with its symlinks followed, or as given when it does not exist. */
-function realOr(path: string): string {
-    try {
-        return realpathSync(path)
-    } catch {
-        return path
-    }
-}
-
 const shortHash = (...parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 8)
 
 /** The state `id` writes while it runs, for the env it runs with, and the files that name the servers it
@@ -62,7 +53,7 @@ interface AgentState {
     config: string[]
 }
 
-export function agentState(id: BackendId | undefined, home: string, env: AgentEnv, vaultRoot: string): AgentState {
+function agentState(id: BackendId | undefined, home: string, env: AgentEnv, vaultRoot: string): AgentState {
     const config = envPath(env, 'XDG_CONFIG_HOME') ?? `${home}/.config`
     const data = envPath(env, 'XDG_DATA_HOME') ?? `${home}/.local/share`
     const state = envPath(env, 'XDG_STATE_HOME') ?? `${home}/.local/state`
@@ -198,7 +189,7 @@ function ownFolders(vaultRoot: string, id: string, hidden: string, env: AgentEnv
 
 /** Where a tool the agent runs keeps temp files and downloads. The usual package caches hold programs the
  *  person later runs themselves, so a confined agent fills its own. */
-export function ownFolderEnv({ temp, cache }: { temp: string; cache: string }): Record<string, string> {
+function ownFolderEnv({ temp, cache }: { temp: string; cache: string }): Record<string, string> {
     return {
         TMPDIR: temp,
         TMP: temp,

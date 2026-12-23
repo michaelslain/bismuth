@@ -42,6 +42,7 @@ import {
     vaultSpellings,
     writtenCovers,
 } from '../src/daemonRuns/userWrites'
+import { tmpPath } from '../src/atomicWrite'
 import type { RunRecord } from '../src/daemonRuns/types'
 import { useSpawnBudget } from './spawnBudget'
 
@@ -186,8 +187,11 @@ test('writtenCovers: without case or accent form, and a half-written file counts
     expect(writtenCovers(new Set(['Dir']), 'dir/a.md')).toBe(true)
     expect(writtenCovers(new Set([NFD]), NFC)).toBe(true)
     expect(writtenCovers(new Set(['ΟΔΟΣ.md']), 'οδος.md')).toBe(true)
-    expect(writtenCovers(new Set(['dir/pic.png']), 'dir/.pic.png.4312.7.tmp')).toBe(true)
-    expect(writtenCovers(new Set(['dir/pic.png']), 'dir/.other.png.4312.7.tmp')).toBe(false)
+    const half = tmpPath('dir/pic.png')
+    expect(writtenCovers(new Set(['dir/pic.png']), half)).toBe(true)
+    expect(writtenCovers(new Set(['Dir/PIC.png']), half)).toBe(true)
+    expect(writtenCovers(new Set(['dir/other.png']), half)).toBe(false)
+    expect(writtenCovers(new Set(['pic.png']), half)).toBe(false)
 })
 
 // ── What a save carries along, and writes outside a request ──────────────────────────────────
@@ -532,20 +536,24 @@ test('M6: a file no backup holds yet is hashed once for the whole recording', as
     expect(names((await recordOf(vault, run.id)).files)).toEqual(['a.md'])
 })
 
+// Git misses a pruned tree only some of the time, so several vaults go through it side by side.
 test('openTreeSnapshots: survives its objects being pruned, and leaves nothing behind', async () => {
-    const vault = await vaultWith({ 'a.md': 'a0' })
-    put(vault, 'new.md', 'never backed up')
-    const snaps = openTreeSnapshots(vault)
-    const first = await snaps.take()
-    await gitRaw(vault, ['prune', '--expire=now'])
-    const second = await snaps.take()
-    expect(second).toEqual(first)
-    expect((await gitRaw(vault, ['cat-file', '-e', `${second!.tree}:new.md`])).code).toBe(0)
-    const index = statSync(join(vault, '.git', 'index')).mtimeMs
-    await snaps.close()
-    expect(statSync(join(vault, '.git', 'index')).mtimeMs).toBe(index)
-    expect(readdirSync(join(vault, '.git')).filter(n => n.endsWith('.lock'))).toEqual([])
-})
+    const once = async () => {
+        const vault = await vaultWith({ 'a.md': 'a0' })
+        put(vault, 'new.md', 'never backed up')
+        const snaps = openTreeSnapshots(vault)
+        const first = await snaps.take()
+        await gitRaw(vault, ['prune', '--expire=now'])
+        const second = await snaps.take()
+        expect(second).toEqual(first)
+        expect((await gitRaw(vault, ['cat-file', '-e', `${second!.tree}:new.md`])).code).toBe(0)
+        const index = statSync(join(vault, '.git', 'index')).mtimeMs
+        await snaps.close()
+        expect(statSync(join(vault, '.git', 'index')).mtimeMs).toBe(index)
+        expect(readdirSync(join(vault, '.git')).filter(n => n.endsWith('.lock'))).toEqual([])
+    }
+    await Promise.all(Array.from({ length: 8 }, once))
+}, 20_000)
 
 test('a hook that comes after the run finished changes nothing and leaves nothing behind', async () => {
     const vault = await vaultWith({ 'a.md': 'a0' })

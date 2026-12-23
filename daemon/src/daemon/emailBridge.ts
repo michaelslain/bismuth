@@ -129,7 +129,7 @@ async function mailInThread(
 }
 
 /** Mail every new due page, and the outcome of every emailed press that has settled. */
-export async function sendOutbound(
+async function sendOutbound(
     ctx: VaultContext,
     cfg: EmailConfig,
     transport: EmailTransport,
@@ -271,7 +271,7 @@ async function handleRequest(
 }
 
 /** Read the owner's new replies and requests across every bridged vault. */
-export async function receiveInbound(
+async function receiveInbound(
     cfg: EmailConfig,
     transport: EmailTransport,
     vaults: Array<{ ctx: VaultContext; state: BridgeState }>,

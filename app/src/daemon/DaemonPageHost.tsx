@@ -26,6 +26,7 @@ import {
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
 import { api } from '../api'
 import { settings } from '../settings'
+import { vaultRoot } from '../vaultRoot'
 import { daemonName } from './daemonIdentityLogic'
 import {
     anyWorking,
@@ -74,6 +75,7 @@ import {
     refreshDaemonSnapshot,
 } from './daemonSnapshotStore'
 import { reuseEqual } from './snapshotEquality'
+import { now, tickClock } from './clock'
 import DaemonPage from './DaemonPage'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
@@ -103,7 +105,6 @@ function DaemonPageHost(props: DaemonPageHostProps) {
     )
     const [opened, setOpened] = createSignal<DaemonSectionKey | null>(null)
     // The cron/service name the log is narrowed to — shared by the box and the opened log.
-    const [now, setNow] = createSignal(Date.now())
     const enabled = () => settings.daemon.enabled
     const session = () => chatSession(DAEMON_CHAT_ID)
     const conversing = () => (session()?.transcript.length ?? 0) > 0
@@ -120,7 +121,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
     // Best-effort: a failed poll keeps the last good data on screen rather than blanking it.
     const fetchSnapshot = async () => {
         await refreshDaemonSnapshot()
-        setNow(Date.now())
+        tickClock()
     }
     // The poll serves both the box (60) and an opened log (FULL_LOG_LIMIT), so an opened log stays
     // live; closing it clears the full list so a reopen never shows the previous open's events.
@@ -144,10 +145,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
     )
     // A log row's `[ copy path ]` copies the ABSOLUTE path, so it pastes into any chat or terminal.
     const onCopyLogPath = async (path: string) => {
-        const vault = await api
-            .terminalInfo()
-            .then(i => i.vault.replace(/\/+$/, ''))
-            .catch(() => '')
+        const vault = await vaultRoot()
         copyText(vault ? `${vault}/${path}` : path, {
             ok: 'Copied path',
             fail: "Couldn't copy path",
@@ -306,10 +304,10 @@ function DaemonPageHost(props: DaemonPageHostProps) {
     // of height too when it's rendered.
     const rows = (): DaemonOverviewProps['rows'] => {
         const pages = inboxPages()
-        const now = Date.now()
-        const due = dueSorted(pages, now).length
+        const t = now()
+        const due = dueSorted(pages, t).length
         const failed = failedSorted(pages).length
-        const scheduled = scheduledSorted(pages, now).length
+        const scheduled = scheduledSorted(pages, t).length
         const resolved = resolvedSorted(pages).length
         const snap = snapshot()
         return {
@@ -339,7 +337,7 @@ function DaemonPageHost(props: DaemonPageHostProps) {
     const close = () => setOpened(null)
     const pagesOpenCount = () => {
         const pages = inboxPages()
-        const t = Date.now()
+        const t = now()
         return (
             dueSorted(pages, t).length +
             failedSorted(pages).length +

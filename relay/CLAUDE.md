@@ -1,11 +1,9 @@
-# relay/ — Bismuth agent-graph plugin
+# relay/: the Bismuth relay plugin
 
-A tiny Claude Code plugin that reports a terminal-tab Claude Code session — and its
-subagents — to Bismuth's in-core **relay registry**, and, when the daemon is enabled for
-the vault, recalls memory (via core's `POST /memory/recall`) and collects transcripts into memory. This is NOT a daemon and NOT the old
-cross-machine `claude-communicate` relay (that standalone Bun/Tailscale system was
-removed when it merged into Bismuth). The relay registry now lives **in core**
-(`core/src/relay.ts`); this workspace is only the hook scripts that feed it.
+A small Claude Code plugin that reports a terminal-tab Claude Code session and its subagents to
+core's **relay registry** (`core/src/relay.ts`). When the daemon is enabled for the vault it also
+recalls memory (core's `POST /memory/recall`) and can save session transcripts into memory. This
+workspace holds only the hook scripts; the registry lives in core.
 
 ## How it works
 
@@ -46,11 +44,11 @@ removed when it merged into Bismuth). The relay registry now lives **in core**
    - `SessionEnd` → `bin/session-end-hook.ts` → `POST /relay/session/end` (drop the
      session node when Claude exits, so it doesn't linger until the pane closes; skips
      `clear`/`compact`, which keep the terminal's Claude running). Concurrently, when
-     `BISMUTH_MEMORY_DIR` is set, `collectTranscript` writes the session transcript into
-     memory as an auto note (skipped on `compact`, since the same session continues).
+     `BISMUTH_MEMORY_DIR` is set and `.settings` has `daemon.saveSessions: true` (off by
+     default), `collectTranscript` writes the session transcript into memory as an auto note
+     (skipped on `compact`, since the same session continues).
 3. `core/src/relay.ts` holds the registry (sessions + subagents), pruned when a terminal tab
-   closes (`terminal.ts`'s `killSession` → `relay.ts`'s `prune`). The frontend "agents" graph
-   that used to render it (you → session → subagent) was removed; the registry is read by
+   closes (`terminal.ts`'s `killSession` → `relay.ts`'s `prune`). The registry is read by
    `GET /relay/snapshot` (`bismuth relay list`, `cli/src/commands/relay.ts`;
    `lastMessage` is redacted on a lowered channel), and `core/src/chat.ts` shares its TTL constants
    and `core/src/agents.ts`'s `ChatAgentSession` type for its own, separate per-chat subagent
@@ -72,12 +70,12 @@ relay/
   .claude-plugin/plugin.json   # plugin manifest (no `commands` — there are no slash commands)
   .mcp.json                    # declares the bismuth MCP server (dev repo); loaded per-session with the plugin (see docs/mcp/overview.md)
   hooks/hooks.json             # SessionStart / UserPromptSubmit / PostToolBatch / SubagentStart / SubagentStop / SessionEnd
-  bin/                         # the 6 hook scripts + wrap.ts (the generic wrapper-mode session reporter)
+  bin/                         # the hook scripts + wrap.ts (the generic wrapper-mode session reporter)
   lib/report.ts                # readHookInput + postRelay (best-effort) + hook() wrapper (gate + input + exit 0) + registerSession — reused by wrap.ts too
   lib/auth.ts                  # coreHeaders: the owner token for the core at a base URL, from the BISMUTH_RUN_RECORD file
   lib/recall.ts                # requestRecall (POST /memory/recall, null on any failure) + printContext + tool_response cap
-  lib/memory.ts                # collectTranscript — thin over @bismuth/memory, gated on BISMUTH_MEMORY_DIR
-  shim/claude                  # PATH shim: exec real claude --plugin-dir <relay> (unchanged, claude-only)
+  lib/memory.ts                # collectTranscript and saveSessionsEnabled, over @bismuth/memory
+  shim/claude                  # PATH shim: exec real claude --plugin-dir <relay> (claude only)
   shim/agent-shim               # generic multi-call PATH shim for other ("wrapper"-mode) backends
   shim/zdotdir/.zshrc           # defines one shell function per BISMUTH_SHIM_SPECS entry (claude + wrapper backends)
   test/recall.test.ts          # runs each recall hook as a subprocess against a stub core

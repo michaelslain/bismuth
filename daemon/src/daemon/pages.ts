@@ -1,20 +1,26 @@
 // The daemon-inbox execution runtime: fires the ONE approved action for a daemon-authored page
 // (core/src/daemonPages.ts writes the page + its dynamic sidecar, .daemon/pages/.state/<slug>.json)
-// once the user presses an "approve" button. Structurally identical to processTriggers (cron.ts) —
-// listTriggers/consumeTrigger (dotfilter, owner-gate, unlink-before-process) — but a page fires a
-// one-shot ISOLATED session (never the persistent vault thread, never resumed), and completion is
+// once the user presses an "approve" button. The trigger drain is sidecarRun.ts, shared with
+// buttons.ts; a page fires a one-shot ISOLATED session (never the persistent vault thread, never resumed), and completion is
 // written HERE, deterministically, once the session settles — the LLM's own output is never
 // trusted as a status signal (core writes "working" before triggering; this module writes
 // "done"/"failed" after, never anything else).
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { sendMessage, composeBackendRefusalNote } from './session'
-import { trackedSession, type RunStarter } from './runHooks'
+import {
+    drainSidecarTriggers,
+    readSidecar,
+    recoverStranded,
+    runSidecarSession,
+    writeSidecar,
+    INTERRUPTED_NOTE,
+    type SidecarRuntimeDeps,
+} from './sidecarRun'
 import { parseFrontmatter } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
-import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import type { VaultContext } from '../lib/config.ts'
-import { atomicWriteJson } from '../lib/atomicJson.ts'
+import { writeTrigger } from '../../../core/src/writeTrigger.ts'
 import {
     listDaemonPages,
     resolvePage,
@@ -44,35 +50,13 @@ export interface PageState {
     thread?: ThreadEntry[]
 }
 
-// Keyed by `${ctx.root}::${slug}` — mirrors cron.ts's jobKey so two vaults' pages never collide
-// and an overlapping trigger poll never double-fires a page already mid-run.
 const runningPages = new Set<string>()
-const pageKey = (ctx: VaultContext, slug: string): string =>
-    `${ctx.root}::${slug}`
 
-async function readPageState(
-    ctx: VaultContext,
-    slug: string,
-): Promise<PageState | null> {
-    try {
-        return JSON.parse(
-            await readFile(join(ctx.pageStateDir, `${slug}.json`), 'utf-8'),
-        ) as PageState
-    } catch {
-        return null
-    }
-}
+const readPageState = (ctx: VaultContext, slug: string) =>
+    readSidecar<PageState>(ctx.pageStateDir, slug)
 
-/** Atomic temp-then-rename write — core may be reading this same sidecar (its own poll of
- *  GET /daemon/pages) while this runs, so a partial write must never be observable. */
-async function writePageState(
-    ctx: VaultContext,
-    slug: string,
-    state: PageState,
-): Promise<void> {
-    const file = join(ctx.pageStateDir, `${slug}.json`)
-    await atomicWriteJson(file, state, { ensureDir: true })
-}
+const writePageState = (ctx: VaultContext, slug: string, state: PageState) =>
+    writeSidecar(ctx.pageStateDir, slug, state)
 
 /** Trim a session's result down to a short sidecar note — the inbox UI shows this at a glance,
  *  not the full transcript. */
@@ -81,12 +65,7 @@ function summarize(text: string): string {
     return trimmed.length > 500 ? trimmed.slice(0, 500) + '…' : trimmed
 }
 
-/** Seams for tests; production passes nothing. */
-export type PageRuntimeDeps = {
-    send?: typeof sendMessage
-    owner?: () => Promise<boolean>
-    startRecorder?: RunStarter
-}
+export type PageRuntimeDeps = SidecarRuntimeDeps
 
 /**
  * Run any approved daemon-inbox action pending for one vault. Called immediately after
@@ -97,73 +76,66 @@ export async function processPageTriggers(
     ctx: VaultContext,
     deps: PageRuntimeDeps = {},
 ): Promise<void> {
-    const send = deps.send ?? sendMessage
-    const triggers = await listTriggers(ctx.pageTriggerDir, deps.owner ?? isOwner)
+    await drainSidecarTriggers(
+        ctx,
+        ctx.pageTriggerDir,
+        runningPages,
+        deps.owner ?? isOwner,
+        slug => preparePage(ctx, slug, deps),
+    )
+}
 
-    for (const slug of triggers) {
-        await consumeTrigger(ctx.pageTriggerDir, slug)
+/** The run one page's trigger asks for, or undefined when there is nothing to run. */
+async function preparePage(
+    ctx: VaultContext,
+    slug: string,
+    deps: PageRuntimeDeps,
+): Promise<(() => Promise<void>) | undefined> {
+    const state = await readPageState(ctx, slug)
+    // A plain-language reply (core's replyToPage): read it, then press or ask back.
+    if (state?.status === 'working' && state.reply && !state.prompt)
+        return () => readReply(ctx, slug, state)
+    // Core only drops a trigger after writing status "working" with a resolved prompt: a
+    // missing sidecar, a non-"working" status, or a missing prompt means there's nothing
+    // approved to run (a stale/duplicate trigger, or the page was already resolved elsewhere).
+    if (!state || state.status !== 'working' || !state.prompt) return
 
-        const key = pageKey(ctx, slug)
-        if (runningPages.has(key)) continue // already mid-run — trigger consumed, nothing more to do
+    let body: string
+    try {
+        const raw = await readFile(join(ctx.pagesDir, `${slug}.md`), 'utf-8')
+        // This runtime's frontmatter parser is single-line-only and can't handle the page's
+        // nested `actions[]`, but core already resolved that into state.prompt, so the body
+        // (the user's exact edited draft) is all this needs.
+        body = parseFrontmatter(raw).body
+    } catch {
+        // Page deleted out from under the trigger: nothing left to act on.
+        await writePageState(ctx, slug, {
+            ...state,
+            status: 'failed',
+            daemonNote: 'Page was deleted before it could be processed.',
+            completedAt: new Date().toISOString(),
+        })
+        return
+    }
 
-        const state = await readPageState(ctx, slug)
-        // A plain-language reply (core's replyToPage): read it, then press or ask back.
-        if (state?.status === 'working' && state.reply && !state.prompt) {
-            runningPages.add(key)
-            void readReply(ctx, slug, state).finally(() => runningPages.delete(key))
-            continue
-        }
-        // Core only drops a trigger after writing status "working" with a resolved prompt — a
-        // missing sidecar, a non-"working" status, or a missing prompt means there's nothing
-        // approved to run (a stale/duplicate trigger, or the page was already resolved elsewhere).
-        if (!state || state.status !== 'working' || !state.prompt) continue
+    const prompt = `${state.prompt}\n\n---\n${body}`
 
-        let body: string
-        try {
-            const raw = await readFile(
-                join(ctx.pagesDir, `${slug}.md`),
-                'utf-8',
-            )
-            // This runtime's frontmatter parser is single-line-only and can't handle the page's
-            // nested `actions[]` — but core already resolved that into state.prompt, so the body
-            // (the user's exact edited draft) is all this needs.
-            body = parseFrontmatter(raw).body
-        } catch {
-            // Page deleted out from under the trigger — nothing left to act on.
-            await writePageState(ctx, slug, {
-                ...state,
-                status: 'failed',
-                daemonNote: 'Page was deleted before it could be processed.',
-                completedAt: new Date().toISOString(),
-            })
-            continue
-        }
-
-        const finalPrompt = `${state.prompt}\n\n---\n${body}`
-        runningPages.add(key)
-        console.log(
-            `[pages] Firing approved action for "${slug}" (${ctx.name})`,
-        )
-
-        // Run in the background: an isolated one-shot session (never the persistent vault thread,
-        // never resumed). Completion is written deterministically here in try/catch, not by the LLM.
-        void (async () => {
-            try {
-                // The approved action is a run: it logs started/finished and records the files it
-                // changed. The reply classifier below is not.
-                const response = await trackedSession(
-                    ctx,
-                    { kind: 'page', name: slug },
-                    recorder =>
-                        send(finalPrompt, ctx, {
-                            newSession: true,
-                            model: state.model,
-                            timeoutSecs: state.timeoutSecs,
-                            recorder,
-                        }),
-                    deps.startRecorder,
-                )
-                await writePageState(ctx, slug, {
+    // An isolated one-shot session (never the persistent vault thread, never resumed). Completion
+    // is written deterministically here, not by the LLM. The reply classifier is not a run.
+    return () => {
+        console.log(`[pages] Firing approved action for "${slug}" (${ctx.name})`)
+        return runSidecarSession(
+            ctx,
+            {
+                kind: 'page',
+                name: slug,
+                prompt,
+                model: state.model,
+                timeoutSecs: state.timeoutSecs,
+            },
+            deps,
+            response =>
+                writePageState(ctx, slug, {
                     ...state,
                     status: 'done',
                     // composeBackendRefusalNote: when settings.daemon.backend was silently downgraded to
@@ -174,19 +146,40 @@ export async function processPageTriggers(
                         response.backendRefusal,
                     ),
                     completedAt: new Date().toISOString(),
-                })
-            } catch (err) {
-                await writePageState(ctx, slug, {
+                }),
+            err =>
+                writePageState(ctx, slug, {
                     ...state,
                     status: 'failed',
                     daemonNote: String(err),
                     completedAt: new Date().toISOString(),
-                })
-            } finally {
-                runningPages.delete(key)
-            }
-        })()
+                }),
+        )
     }
+}
+
+/** Boot pass over pages a dead daemon left `working`: a reply is read again (nothing happens
+ *  until it is decided), and an approved action, which may be half done, is marked failed. */
+export async function recoverInterruptedPages(
+    ctx: VaultContext,
+    owner: () => Promise<boolean> = isOwner,
+): Promise<void> {
+    await recoverStranded<PageState>(
+        ctx,
+        { state: ctx.pageStateDir, triggers: ctx.pageTriggerDir },
+        runningPages,
+        owner,
+        async (slug, state) => {
+            if (state.reply && !state.prompt)
+                return writeTrigger(dirname(ctx.pageTriggerDir), slug)
+            await writePageState(ctx, slug, {
+                ...state,
+                status: 'failed',
+                daemonNote: INTERRUPTED_NOTE,
+                completedAt: new Date().toISOString(),
+            })
+        },
+    )
 }
 
 /** Retention passed to listDaemonPages: the schema's maximum, so this read never deletes a page

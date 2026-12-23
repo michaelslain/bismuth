@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { linesOf } from '../src/logLines'
+import { tempDir } from './tempDirs'
 
 test('linesOf gives the lines split() would, across piece edges and split characters', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'log-lines-'))
+    const dir = tempDir('log-lines-')
     try {
         const file = join(dir, 'a.jsonl')
         const long = 'é'.repeat(700_000) // 1.4 MB: wider than one piece, and a character straddles the edge

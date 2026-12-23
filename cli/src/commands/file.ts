@@ -1,5 +1,5 @@
 import type { CommandMap } from '../types'
-import { requireVault, flag, positionals, out, fail } from '../args'
+import { requireVault, flag, bool, positionals, out, fail } from '../args'
 import {
     readNote,
     writeNote,
@@ -57,7 +57,13 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [path] = positionals(args)
             if (!path) fail('write: <path> required')
-            const content = flag(args, 'content') ?? (await Bun.stdin.text())
+            // Nothing supplied must never read as an empty note: only `--content ''` empties one.
+            let content = flag(args, 'content')
+            if (content === undefined) {
+                if (bool(args, 'content')) fail('write: --content needs a value')
+                content = await Bun.stdin.text()
+                if (content === '') fail("write: no content; pass --content '' to empty the note")
+            }
             // A whole-note replace reads nothing, but a holder that read the old text and writes it back
             // after this would undo it: this write waits its turn.
             await holdNote(vault, path, () => writeNote(vault, path, content))

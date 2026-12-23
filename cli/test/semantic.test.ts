@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registry } from '../src/registry'
-import { hybridQuery, keywordOnlyLine, semanticQuery } from '../src/semantic'
+import { hybridQuery, keywordOnlyLine, semanticNeighbours } from '../src/semantic'
 import { semanticLabel } from '../src/commands/search'
 import { tryCall } from '../src/http'
 import type { DenyEntry } from '../../core/src/visibility'
@@ -26,17 +26,6 @@ const KINDS = [
     { path: 'b.png', score: 0.8, excerpt: 'i', kind: 'image' },
     { path: 'n.md', score: 0.7, excerpt: 'n', kind: 'note' },
 ]
-// More files than k, so a stub that ignores k or chats: false cannot pass by accident.
-const SERVED = [
-    { path: 'chat s1', score: 0.99, excerpt: 'c', kind: 'chat', date: '2026-10-29', session: 's1' },
-    { path: 'chat s2', score: 0.97, excerpt: 'c', kind: 'chat', date: '2026-10-28', session: 's2' },
-    { path: 'f1.md', score: 0.9, excerpt: 'f', kind: 'note' },
-    { path: 'f2.md', score: 0.8, excerpt: 'f', kind: 'note' },
-    { path: 'f3.md', score: 0.7, excerpt: 'f', kind: 'note' },
-    { path: 'f4.md', score: 0.6, excerpt: 'f', kind: 'note' },
-    { path: 'f5.md', score: 0.5, excerpt: 'f', kind: 'note' },
-    { path: 'f6.md', score: 0.4, excerpt: 'f', kind: 'note' },
-]
 let server: ReturnType<typeof Bun.serve>
 let api = ''
 
@@ -46,11 +35,8 @@ beforeAll(() => {
         hostname: '127.0.0.1',
         fetch: async req => {
             if (mode === 'fail') return Response.json({ error: 'index exploded' }, { status: 500 })
-            const body = (await req.json()) as { k: number; chats?: boolean }
-            if (mode === 'kinds') {
-                const hits = (body.chats === false ? SERVED.filter(h => h.kind !== 'chat') : SERVED).slice(0, body.k)
-                return Response.json({ hits })
-            }
+            const body = (await req.json()) as { k: number }
+            if (mode === 'kinds') return Response.json({ hits: KINDS.slice(0, body.k) })
             asked.push(body)
             return Response.json({ hits: RANKED.slice(0, body.k) })
         },
@@ -62,10 +48,10 @@ afterAll(() => server.stop(true))
 const query = (deny: DenyEntry[], k: number) => {
     mode = 'ok'
     asked = []
-    return semanticQuery(['--api', api], '/vault-that-does-not-exist', { query: 'x' }, deny, k)
+    return semanticNeighbours(['--api', api], '/vault-that-does-not-exist', 'n.md', deny, k)
 }
 
-describe('semanticQuery over a running core', () => {
+describe('semanticNeighbours over a running core', () => {
     test('a denied note among the top k still leaves k hits', async () => {
         const r = await query([entry('Private/a.md')], 5)
         expect(Array.isArray(r) && r.map(h => h.path)).toEqual(['n1.md', 'n2.md', 'n3.md', 'n4.md', 'n5.md'])
@@ -96,7 +82,7 @@ describe('semanticQuery over a running core', () => {
             const saved = RANKED[0].path
             RANKED[0].path = sp
             try {
-                const r = await semanticQuery(['--api', api], '/vault-x', { query: 'x' }, [entry('Private/a.md')], 5)
+                const r = await semanticNeighbours(['--api', api], '/vault-x', 'n.md', [entry('Private/a.md')], 5)
                 expect(Array.isArray(r) && r.map(h => h.path).includes(sp)).toBe(false)
                 expect(Array.isArray(r) && r.length).toBe(5)
             } finally {
@@ -144,20 +130,6 @@ describe('semantic hits of every kind', () => {
         ])
         expect(semanticLabel({ path: 'x.md', score: 1, excerpt: '' })).toBe('x.md')
     })
-
-    test('the owner keeps chat hits and their fields, cut to k', async () => {
-        mode = 'kinds'
-        const r = await semanticQuery(['--api', api], '/vault-that-does-not-exist', { query: 'x' }, [], 3)
-        expect(Array.isArray(r) && r.map(h => h.kind)).toEqual(['chat', 'chat', 'note'])
-        expect(Array.isArray(r) && r[0]).toMatchObject({ date: '2026-10-29', session: 's1' })
-    }, T)
-
-    test('an agent in a restricted vault gets no chat hits and still k files', async () => {
-        mode = 'kinds'
-        const r = await semanticQuery(['--api', api], '/vault-that-does-not-exist', { query: 'x' }, [entry('Private/a.md')], 3)
-        expect(Array.isArray(r) && r.map(h => h.path)).toEqual(['f1.md', 'f2.md', 'f3.md'])
-        expect(Array.isArray(r) && r.filter(h => h.kind === 'chat').length).toBe(0)
-    }, T)
 
     test('map --around never prints a chat in similar', async () => {
         makeLeakVault()

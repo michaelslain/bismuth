@@ -229,3 +229,15 @@ describe('reassembleBaseJsonl reuse', () => {
         expect(outLines.slice(2)).toEqual(lines)
     })
 })
+
+describe('md -> jsonl conversion of a body that does not read in full', () => {
+    for (const [label, body] of [
+        ['prose around a table', 'Some prose.\n\n| a |\n|---|\n| 1 |\n'],
+        ['an entry that is not a row', '- a: 1\n- loose words\n'],
+        ['a YAML error', '- a: 1\n- a: b: c\n'],
+    ]) {
+        test(`${label} is refused`, () => {
+            expect(() => convertMdBaseToJsonl(`---\ntype: base\n---\n${body}`, 'T.md')).toThrow(/^T\.md/)
+        })
+    }
+})

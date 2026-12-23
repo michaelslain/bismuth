@@ -1987,6 +1987,28 @@ describe('THE LAW — zoom is resolution, never scale', () => {
         r.destroy()
     })
 
+    it('frameSubset after a drag puts the subset in the middle, not off by the pan', () => {
+        const { r, viewport } = mountRenderer('2d')
+        const offset = () => {
+            const p = lodPriv(r)
+            const n = p.nodes.find(v => v.node.id === 'n0')!
+            return [n.col - p.m.cols / 2, n.row - p.m.rows / 2]
+        }
+        r.frameSubset(['n0'])
+        settle(200)
+        const centred = offset()
+        viewport.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 100, clientY: 300 }))
+        for (const clientX of [120, 500, 900])
+            window.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY: 300 }))
+        window.dispatchEvent(new PointerEvent('pointerup', { clientX: 900, clientY: 300 }))
+        settle(200)
+        expect(lodPriv(r).panX).not.toBe(0)
+        r.frameSubset(['n0'])
+        settle(200)
+        expect(offset()).toEqual(centred)
+        r.destroy()
+    })
+
     it('frameSubset raises the resolution (drops the percent toward 0%) instead of scaling anything', () => {
         const { r, zooms } = mountRenderer('2d')
         const fontBefore = ctx.font

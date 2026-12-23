@@ -96,7 +96,6 @@ export function TableView(props: {
     const isTasks = () => props.mode === 'tasks'
     /** The `due` column, by the same bare-name rule `isStatusColumn` uses for `status`. */
     const isDueColumn = (id: string) => bareName(id) === 'due'
-    const [, setDragIdx] = createSignal<number | null>(null)
     const [overIdx, setOverIdx] = createSignal<number | null>(null)
     const [w, setW] = createSignal<Record<string, number>>(props.widths ?? {})
     // Index of the column currently being resized (drives the visual cue + table-layout:fixed lock).
@@ -216,7 +215,6 @@ export function TableView(props: {
         if (!props.onReorder) return
         e.preventDefault()
         document.body.style.userSelect = 'none'
-        setDragIdx(fromIdx)
         const onMove = (ev: PointerEvent) =>
             setOverIdx(columnAtX(headerRects(), ev.clientX))
         const onUp = () => {
@@ -224,7 +222,6 @@ export function TableView(props: {
             window.removeEventListener('pointerup', onUp)
             document.body.style.userSelect = ''
             const next = moveColumn(cols(), fromIdx, overIdx())
-            setDragIdx(null)
             setOverIdx(null)
             if (next) props.onReorder!(next)
         }

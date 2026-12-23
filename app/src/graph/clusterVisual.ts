@@ -236,7 +236,7 @@ export function pickHubAnchor<T extends string | number>(
  *  scraps. Ported from `CLUSTER_LABEL_MIN_MEMBERS`/`CLUSTER_LABEL_MIN_SHARE`
  *  (CanvasGraphRenderer.ts:151-152). */
 export const CLUSTER_LABEL_MIN_MEMBERS = 6
-export const CLUSTER_LABEL_MIN_SHARE = 0.015
+const CLUSTER_LABEL_MIN_SHARE = 0.015
 
 /**
  * The minimum member count a community needs to earn a name, given how many nodes are actually

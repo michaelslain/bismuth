@@ -60,6 +60,7 @@ describe('selectTests', () => {
             'tsconfig.base.json',
             'bunfig.toml',
             'scripts/x.ts',
+            'patches/pdfjs-dist@6.1.200.patch',
         ])
             expect(pick({ 'core/test/x.test.ts': '' }, [f])).toBe('ALL')
     })

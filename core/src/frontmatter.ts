@@ -1,4 +1,5 @@
-import { parse, stringify, parseDocument } from 'yaml'
+import { parse, stringify, parseDocument, visit, type Document } from 'yaml'
+import { AppError } from './error'
 
 export interface Frontmatter {
     data: Record<string, unknown>
@@ -37,12 +38,64 @@ export function parseFrontmatter(md: string): Frontmatter {
     return { data: parseFrontmatterData(m[1] ?? '') ?? {}, body: md.slice(m[0].length) }
 }
 
+function frontmatterError(reason: string, line: number): AppError {
+    // `line` counts inside the block; the note has the opening `---` above it.
+    return new AppError(
+        'PARSE_ERROR',
+        `the frontmatter has an error on line ${line + 1} (${reason}), so the note was left unchanged; fix it first`,
+    )
+}
+
+const lineAt = (text: string, offset: number): number => text.slice(0, offset).split('\n').length
+
+/** The line of the first `*name` that points at no anchor, which parses but cannot be read. */
+function brokenAliasLine(doc: Document, fmText: string): number {
+    let offset = 0
+    visit(doc, {
+        Alias: (_, alias) => {
+            if (alias.resolve(doc)) return undefined
+            offset = alias.range?.[0] ?? 0
+            return visit.BREAK
+        },
+    })
+    return lineAt(fmText, offset)
+}
+
+/** The block as an editable document and its keys. Throws PARSE_ERROR when it does not parse or
+ *  is not a map, since writing it back would lose what it holds. */
+function editableFrontmatter(fmText: string) {
+    const doc = parseDocument(fmText, { logLevel: 'error' })
+    const error = doc.errors[0]
+    if (error)
+        throw frontmatterError(
+            error.message.split('\n')[0]!.replace(/ at line \d+, column \d+:?$/, ''),
+            error.linePos?.[0].line ?? 1,
+        )
+    let data: unknown
+    try {
+        data = doc.toJSON()
+    } catch (e) {
+        throw frontmatterError((e as Error).message, brokenAliasLine(doc, fmText))
+    }
+    if (data === null || data === undefined) {
+        // `~` or `null` alone holds nothing, and a key cannot be set on it
+        doc.contents = null
+        return { doc, data: {} as Record<string, unknown> }
+    }
+    if (typeof data !== 'object' || Array.isArray(data))
+        throw frontmatterError(
+            'it is not a set of "key: value" properties',
+            lineAt(fmText, doc.contents?.range?.[0] ?? 0),
+        )
+    return { doc, data: data as Record<string, unknown> }
+}
+
 /**
  * Mutate frontmatter in markdown: set a key, delete a key, or apply a mutation function.
  * Preserves YAML formatting (flow vs block arrays, key order, quoting, comments) by editing
- * via the `yaml` Document API. Falls back to stringify on malformed YAML.
- * Preserves body verbatim. If no frontmatter exists, prepends a new block.
- * If the last key is removed, drops the whole `---` block.
+ * via the `yaml` Document API. Preserves body verbatim. If no frontmatter exists, prepends a
+ * new block. If the last key is removed, drops the whole `---` block.
+ * Throws PARSE_ERROR, before `mutate` runs, on a block that does not parse or is not a map.
  */
 export function mutateFrontmatter(
     md: string,
@@ -56,29 +109,16 @@ export function mutateFrontmatter(
     const fmText = m?.[1] ?? ''
     const body = m ? md.slice(m[0].length) : md
 
-    // Try Document API (preserves formatting).
-    try {
-        const doc = parseDocument(fmText, { logLevel: 'error' })
-        const { keep, result } = mutate(
-            doc,
-            doc.toJSON() as Record<string, unknown>,
-            fmText,
-        )
-        if (result) return result
-        if (!keep) return body // Last key removed → body only.
-        // lineWidth: 0 — never fold. The daemon's process/cron frontmatter parser is line-based, and
-        // a folded `args:` continuation line read as an empty args list (2026-09-04).
-        let out = doc.toString({ flowCollectionPadding: false, lineWidth: 0 })
-        if (!out.endsWith('\n')) out += '\n'
-        return `---\n${out}---\n${body}`
-    } catch {
-        // Malformed YAML: fall back to stringify via parsed object.
-        const data = parseFrontmatterData(fmText) ?? {}
-        const { keep, result } = mutate({}, data, fmText)
-        if (result) return result
-        if (!keep || Object.keys(data).length === 0) return body
-        return `---\n${stringify(data, { lineWidth: 0 })}---\n${body}`
-    }
+    const { doc, data } = editableFrontmatter(fmText)
+    const { keep, result } = mutate(doc, data, fmText)
+    if (result) return result
+    if (!keep) return body // Last key removed → body only.
+    if (doc.contents === null) return md // nothing was set on an empty or missing block
+    // lineWidth: 0 — never fold. The daemon's process/cron frontmatter parser is line-based, and
+    // a folded `args:` continuation line read as an empty args list (2026-09-04).
+    let out = doc.toString({ flowCollectionPadding: false, lineWidth: 0 })
+    if (!out.endsWith('\n')) out += '\n'
+    return `---\n${out}---\n${body}`
 }
 
 /**
@@ -87,6 +127,7 @@ export function mutateFrontmatter(
  * quoting, comments) by editing via the `yaml` Document API rather than
  * round-tripping through a plain object. Preserves the body verbatim. If the
  * note had no frontmatter, a new block is prepended ahead of the existing body.
+ * Throws PARSE_ERROR on frontmatter that does not parse (see `mutateFrontmatter`).
  */
 export function setFrontmatterKey(
     md: string,
@@ -98,10 +139,8 @@ export function setFrontmatterKey(
         // No existing frontmatter: synthesise a fresh block.
         return `---\n${stringify({ [key]: value }, { lineWidth: 0 })}---\n${md}`
     }
-    return mutateFrontmatter(md, (doc, data) => {
-        // Document.set() returns void, so branch explicitly rather than via ??.
-        if (doc.set) doc.set(key, value)
-        else data[key] = value
+    return mutateFrontmatter(md, doc => {
+        doc.set(key, value)
         return { keep: true, result: '' }
     })
 }
@@ -117,9 +156,8 @@ export function deleteFrontmatterKey(md: string, key: string): string {
     const m = md.match(FRONTMATTER_REGEX)
     if (!m) return md // no frontmatter — nothing to delete
     return mutateFrontmatter(md, (doc, data) => {
-        const hasKey = doc.has?.(key) ?? key in data
-        if (!hasKey) return { keep: true, result: m.input! } // unchanged
-        doc.delete?.(key)
+        if (!doc.has(key)) return { keep: true, result: m.input! } // unchanged
+        doc.delete(key)
         delete data[key]
         const isEmpty = Object.keys(data).length === 0
         return { keep: !isEmpty, result: '' }

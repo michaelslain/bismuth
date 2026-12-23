@@ -24,6 +24,8 @@ import {
     joinPath,
     isUnder,
 } from './fileTreeOps'
+import { deleteMany } from './deleteMany'
+import { blankDocName } from './blankDoc'
 import type { TreeEntry } from '../../core/src/graph'
 import { SETTINGS_FILE } from './tabIds'
 import { Icon } from './icons/Icon'
@@ -363,19 +365,28 @@ export function FileTree(props: {
                 window.dispatchEvent(
                     new CustomEvent('bismuth-deleted', { detail: p }),
                 )
-            const entries = await trackPending(() =>
-                Promise.all(
-                    targets.map(async p => {
-                        const { trashPath } = await api.del(p)
-                        return { trashPath, to: p, name: p.split('/').pop()! }
-                    }),
-                ),
+            const { entries, failures } = await trackPending(() =>
+                deleteMany(targets, p => api.del(p)),
             )
-            setUndoStack(s => [...entries, ...s])
-            pushToast(`Deleted ${entries.length} items`, {
-                label: 'Undo',
-                onClick: () => entries.forEach(en => restoreDeleted(en)),
-            })
+            if (entries.length > 0) {
+                setUndoStack(s => [...entries, ...s])
+                pushToast(`Deleted ${entries.length} item${entries.length === 1 ? '' : 's'}`, {
+                    action: {
+                        label: 'Undo',
+                        onClick: () => entries.forEach(en => restoreDeleted(en)),
+                    },
+                })
+            }
+            if (failures.length > 0) {
+                await refetch()
+                const [{ path, error }] = failures
+                const what =
+                    failures.length === 1 ? path : `${failures.length} items`
+                pushFailureToast(
+                    `Delete failed for ${what}: ${(error as Error).message}`,
+                    error,
+                )
+            }
         } catch (e) {
             await refetch()
             pushFailureToast(`Delete failed: ${(e as Error).message}`, e)
@@ -572,8 +583,7 @@ export function FileTree(props: {
             const entry = { trashPath, to: node.path, name: node.name }
             setUndoStack(s => [entry, ...s])
             pushToast(`Deleted ${node.name}`, {
-                label: 'Undo',
-                onClick: () => restoreDeleted(entry),
+                action: { label: 'Undo', onClick: () => restoreDeleted(entry) },
             })
         } catch (e) {
             await refetch()
@@ -601,11 +611,9 @@ export function FileTree(props: {
                         parentDir,
                         viewKind?.label ?? 'Base',
                     )
-                  : kind === 'sheet'
-                    ? 'Untitled.sheet'
-                    : kind === 'draw'
-                      ? 'Untitled.draw'
-                      : 'Untitled.md'
+                  : kind === 'sheet' || kind === 'draw'
+                    ? blankDocName(kind)
+                    : 'Untitled.md'
         // Disambiguate against the (optimistic) tree so two fast creates don't both resolve to the
         // same path — a collision dedups the 2nd optimistic add to a no-op and 409s the 2nd POST
         // /create, yanking the 1st row's inline-rename box. The 1st create's optimisticAdd already
@@ -845,7 +853,12 @@ export function FileTree(props: {
             items.push({
                 label: 'Rename',
                 icon: 'Pencil',
-                onSelect: () => setEditing(node.path),
+                // The inline rename box lives in the row, which may sit under a collapsed
+                // folder when the menu comes from a tab.
+                onSelect: () => {
+                    revealAncestors(node.path)
+                    setEditing(node.path)
+                },
             })
             if (!isDir) items.push(...(props.fileActions?.(node.path) ?? []))
             items.push({
@@ -871,8 +884,7 @@ export function FileTree(props: {
 
     /** The tab bar's right-click on a tab holding a vault file: open THIS menu for that file, so a
      *  note gets the same actions from its tab as from its tree row. `extra` carries the tab-only
-     *  actions (pin, tab name, export), appended after a separator. Rename reveals the row first,
-     *  since the inline rename box lives in a row that may sit under a collapsed folder. */
+     *  actions (pin, tab name, export), appended after a separator. */
     const onFileMenu = (ev: Event) => {
         const { path, x, y, extra } = (ev as CustomEvent).detail as {
             path: string
@@ -883,17 +895,7 @@ export function FileTree(props: {
         const node = findNode(path)
         if (!node) return
         ev.preventDefault()
-        const items = buildMenuItems(node).map(it =>
-            it.label === 'Rename'
-                ? {
-                      ...it,
-                      onSelect: () => {
-                          revealAncestors(path)
-                          setEditing(path)
-                      },
-                  }
-                : it,
-        )
+        const items = buildMenuItems(node)
         const tail = extra.map((it, i) =>
             i === 0 && items.length ? { ...it, separatorBefore: true } : it,
         )

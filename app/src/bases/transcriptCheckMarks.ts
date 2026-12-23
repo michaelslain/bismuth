@@ -10,7 +10,7 @@ import { iconMarkup } from '../icons/iconMarkup'
 import iconSize from '../ui/iconSize'
 
 /** What the glyph's tooltip and label say, per level. */
-export const CHECK_WORDS: Record<TranscriptCheck['level'], string> = {
+const CHECK_WORDS: Record<TranscriptCheck['level'], string> = {
     unsure: 'not sure of this line',
     garbled: 'this line read badly',
 }

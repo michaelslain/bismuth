@@ -115,17 +115,17 @@ export default function daemonRoutes(
             return ok(await installStatus())
         },
 
-        'POST /daemon/setup': async (_, __) => {
+        'POST /daemon/setup': ownerOnly(ctx, async () => {
             return ok(await runSetup())
-        },
+        }),
 
         // The daemon ships as a bundled binary that updates WITH the app (no git pull / self-
         // update path anymore), so "update" just re-runs the idempotent, adopt-only install to
         // (re-)register the launchd/systemd service. System action, not a vault mutation → READ
         // routes. Idempotent (adopts an already-installed/running daemon).
-        'POST /daemon/update': async (_, __) => {
+        'POST /daemon/update': ownerOnly(ctx, async () => {
             return ok(await runSetup())
-        },
+        }),
 
         // Daemon supervision WRITES: enable/disable a cron or process (edits the `enabled`
         // frontmatter in the shared <home>/{crons,processes}/<name>.md), run a cron on command
@@ -277,26 +277,26 @@ export default function daemonRoutes(
         // entirely here. NOT a vault mutation (the page .md itself is untouched — only its sidecar
         // under .daemon/pages/.state/ changes), so, like /daemon/cron/toggle, it lives in the READ
         // table — no cache-invalidate; the frontend re-polls GET /daemon/pages.
-        'POST /daemon/pages/resolve': async req => {
+        'POST /daemon/pages/resolve': ownerOnly(ctx, async req => {
             const { path, actionId } = (await req.json()) as {
                 path?: string
                 actionId?: string
             }
             if (!path || !actionId) return error('missing path/actionId', 400)
             return ok(resolvePage(cfg.vault, path, actionId))
-        },
+        }),
 
         // Answer a page in plain words (replyToPage): the daemon reads the reply on its next
         // trigger poll and presses the button it means, or asks a question back. Same READ-table
         // reasoning as /resolve above.
-        'POST /daemon/pages/reply': async req => {
+        'POST /daemon/pages/reply': ownerOnly(ctx, async req => {
             const { path, text } = (await req.json()) as {
                 path?: string
                 text?: string
             }
             if (!path || !text) return error('missing path/text', 400)
             return ok(replyToPage(cfg.vault, path, text, 'app'))
-        },
+        }),
 
         // Press a ```button fence's prompt button: core validates it, writes the sidecar to
         // "working" and drops the trigger the daemon's processButtonTriggers polls
@@ -344,12 +344,12 @@ export default function daemonRoutes(
         // Belt-and-suspenders client escape hatch (plan §5): force the sidecar to "failed" with no
         // daemon involvement, for a page stuck "working" implausibly long (the daemon process died
         // mid-run). Same READ-table reasoning as the route above.
-        'POST /daemon/pages/mark-failed': async req => {
+        'POST /daemon/pages/mark-failed': ownerOnly(ctx, async req => {
             const { path } = (await req.json()) as { path?: string }
             if (!path) return error('missing path', 400)
             markPageFailed(cfg.vault, path)
             return ok({ ok: true })
-        },
+        }),
 
         // Archive a page from the daemon page's inbox = delete the page + its sidecar outright
         // (archivePage). Structural, but the watcher already bumps `tree` for a .daemon/pages
@@ -374,9 +374,9 @@ export function daemonMutatingRoutes(
         // createDaemonPage). A genuine vault write (the page .md lands under .daemon/pages/ and shows in
         // the sidebar), so — unlike the /daemon/pages/{resolve,mark-failed} sidecar writes in the READ
         // table — this is a MUTATION: `pathOf` returns the new page path so classifyVault (DAEMON_PAGE_RE)
-        // marks the tree dirty and the inbox refreshes. Exposed via the `page` CLI group so an MCP/daemon
-        // caller creates a well-formed page instead of a fragile raw file write (still zero new MCP tools).
-        'POST /daemon/pages': mutatingHandler(
+        // marks the tree dirty and the inbox refreshes. Owner only: an agent makes a page with
+        // `bismuth page create`, which calls createDaemonPage itself, as the daemon's own code does.
+        'POST /daemon/pages': ownerOnly(ctx, mutatingHandler(
             async req => {
                 const body = (await req.json()) as CreatePageInput
                 return ok(createDaemonPage(cfg.vault, body))
@@ -385,7 +385,7 @@ export function daemonMutatingRoutes(
                 typeof b?.slug === 'string' && b.slug
                     ? `.daemon/pages/${b.slug}.md`
                     : undefined,
-        ),
+        )),
 
         // Put back (undo) or bring back (redo) a daemon run's files. Owner-only. Every path the run
         // can write is marked self-written, invalidated once and noted as the person's own write, so
@@ -422,7 +422,7 @@ export function daemonMutatingRoutes(
         // with what the daemon reads). owner.json lives outside the vault, so there's
         // nothing in the graph/tree caches to invalidate — pass a stable constant scope
         // (no vault path) so the mutating handler's path-derived invalidation is a no-op.
-        'POST /daemon/owner': mutatingHandler(
+        'POST /daemon/owner': ownerOnly(ctx, mutatingHandler(
             async req => {
                 const { deviceId } = (await req.json()) as {
                     deviceId?: unknown
@@ -438,6 +438,6 @@ export function daemonMutatingRoutes(
                 }
             },
             () => '::daemon-owner',
-        ),
+        )),
     }
 }

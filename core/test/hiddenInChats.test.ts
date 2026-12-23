@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { chatsHoldingHidden, HiddenUnreadableError, hiddenSet, RUN_WORDS } from '../src/hiddenInChats'
+import { tempDir } from './tempDirs'
 
 const DIARY = 'Doctor Amsel moved the scan to Tuesday and wants the old films brought along'
 
@@ -11,7 +11,7 @@ let vault: string
 let logs: string
 
 beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'hidden-in-chats-')))
+    root = realpathSync(tempDir('hidden-in-chats-'))
     vault = join(root, 'vault')
     logs = join(root, 'logs')
     mkdirSync(logs)

@@ -5,7 +5,7 @@
 //              read, in the Claude Code logs of the vault and of this repo; the labels are the pages read
 //   written    one question per sampled docs section, written by Haiku from the section's text in a
 //              user's words; the label is that section's page
-//   bun bench/docsSearchReplay.ts cases --out <dir> [--n 240] [--vault <dir>]
+//   bun bench/docsSearchReplay.ts cases --out <dir> --vault <dir> [--n 240]
 //   bun bench/docsSearchReplay.ts pools --out <dir> [--embed <name>] [--context none|headings]
 // `pools` writes `<out>/pools.jsonl` in the shape of bench/searchReplay.ts, so `searchReplay.ts rerank` and
 // `score` run on it unchanged; folds group the written cases by page and the real ones by session. Docs
@@ -16,7 +16,8 @@ import { join, resolve } from 'node:path'
 import { Glob } from 'bun'
 import { encodeProjectDir } from '../memory/src/sessionHistory'
 import { parseReplaySession } from './recallReplayCases'
-import { HEAD, readJsonl, type SearchPool } from './searchReplay'
+import { HEAD, type SearchPool } from './searchReplay'
+import { readJsonl } from './jsonl'
 import { argRaw } from './args'
 
 export type DocsCase = { id: number; kind: 'real' | 'written'; group: string; query: string; pages: string[] }
@@ -96,7 +97,9 @@ async function cases() {
     const have = existsSync(path) ? readJsonl<DocsCase>(path) : []
     const rows: DocsCase[] = [...have]
     if (!have.some(c => c.kind === 'real')) {
-        const vault = resolve(argRaw('--vault') ?? '/Users/m/Documents/library of alexandria')
+        const named = argRaw('--vault')
+        if (!named) throw new Error('--vault <dir> is required to collect the real cases')
+        const vault = resolve(named)
         const files = new Set<string>()
         for (const f of new Glob('**/*.md').scanSync({ cwd: vault, dot: false })) files.add(f)
         const projects = join(homedir(), '.claude', 'projects')

@@ -1,7 +1,7 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { Row } from './types'
 import { syntheticBaseFile } from './types'
-import { parseMarkdownTable } from './table'
+import { parseMarkdownTable, unreadTableLines } from './table'
 
 // Re-export for callers that expect the helper to live here.
 export { EMPTY_FILE, syntheticBaseFile } from './types'
@@ -13,31 +13,54 @@ function looksLikeTable(body: string): boolean {
     )
 }
 
-/**
- * Parse a base file's body into rows. The canonical form is a YAML list of objects;
- * a GFM markdown table is still read as a fallback (so older table-based bases load).
- */
-export function parseRows(
+/** What a body holds that its rows do not, so a rewrite from the rows would lose it. */
+export type UnreadRows = {
+    /** How many lines or list entries are unread; a list that does not parse counts 1. */
+    count: number
+    /** The first of them, in words a person can act on. */
+    what: string
+}
+
+/** The rows of a body, and what of it they leave out. `firstLine` is the line of the file the
+ *  body starts on. */
+function readBody(
     body: string,
     meta: { name: string; path: string },
-): Row[] {
+    firstLine: number,
+): { rows: Row[]; unread: UnreadRows | null } {
     const trimmed = body.trim()
-    if (trimmed === '') return []
+    if (trimmed === '') return { rows: [], unread: null }
 
     // Back-compat: a markdown table body.
-    if (looksLikeTable(trimmed)) return parseMarkdownTable(body, meta)
+    if (looksLikeTable(trimmed)) {
+        const lost = unreadTableLines(body)
+        return {
+            rows: parseMarkdownTable(body, meta),
+            unread: lost.length
+                ? { count: lost.length, what: `line ${firstLine + lost[0]} does not fit the table` }
+                : null,
+        }
+    }
 
     // Canonical: a YAML list of row objects.
+    const trimmedAt = firstLine + body.slice(0, body.indexOf(trimmed)).split('\n').length - 1
+    const unreadList = (line: number) => ({
+        rows: [],
+        unread: { count: 1, what: `the row list has an error on line ${line}` },
+    })
     let doc: unknown
     try {
         doc = parseYaml(trimmed)
-    } catch {
-        return []
+    } catch (e) {
+        const at = (e as { linePos?: { line: number }[] }).linePos?.[0]?.line ?? 1
+        return unreadList(trimmedAt + at - 1)
     }
-    if (!Array.isArray(doc)) return []
+    if (!Array.isArray(doc)) return unreadList(trimmedAt)
+    // A null entry holds nothing, so dropping it loses nothing.
+    const bad = doc.flatMap((r, i) => (r !== null && typeof r !== 'object' ? [i] : []))
     // Base rows are not distinct notes — leave file.name empty (path keeps the base file
     // for write-back) so it isn't auto-shown as a meaningless repeated column.
-    return doc
+    const rows = doc
         .filter(r => r && typeof r === 'object')
         .map((note, index) => ({
             file: syntheticBaseFile(meta.path),
@@ -45,6 +68,29 @@ export function parseRows(
             formula: {},
             index,
         }))
+    return {
+        rows,
+        unread: bad.length
+            ? { count: bad.length, what: `entry ${bad[0] + 1} of the row list is not a row` }
+            : null,
+    }
+}
+
+/**
+ * Parse a base file's body into rows. The canonical form is a YAML list of objects;
+ * a GFM markdown table is still read as a fallback (so older table-based bases load).
+ * What does not parse is left out; `unreadBody` says whether anything was.
+ */
+export function parseRows(
+    body: string,
+    meta: { name: string; path: string },
+): Row[] {
+    return readBody(body, meta, 1).rows
+}
+
+/** Null when `parseRows` reads all of `body`. */
+export function unreadBody(body: string, firstLine = 1): UnreadRows | null {
+    return readBody(body, { name: '', path: '' }, firstLine).unread
 }
 
 /**

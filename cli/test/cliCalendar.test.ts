@@ -1,4 +1,6 @@
 import { expect } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { makeSampleVault, makeVault } from '../../core/test/helpers'
 import { isolateCliEnv, runCli, test } from './cliHarness'
 
@@ -644,4 +646,31 @@ test('`calendar delete <path> <bogus-id>` fails naming the id and leaves the fil
     expect(result.err).toContain('does-not-exist')
 
     expect((await runCli(vault, 'calendar', 'list', cal)).json).toHaveLength(1) // the real event survives
+})
+
+test('a calendar edit keeps the columns it does not model, and refuses a broken file', async () => {
+    const vault = await makeVault({
+        'cal.base.jsonl':
+            '{"type":"base","view":"calendar"}\n{"id":"a","title":"One","date":"2026-03-02","room":"B2"}\n',
+        'broken.md': '---\ntype: base\nview: calendar\n---\n\n- id: a\n  title: "half\n',
+    })
+    expect((await runCli(vault, 'calendar', 'move', 'cal.base.jsonl', 'a', '--date', '2026-03-05')).code).toBe(0)
+    expect(readFileSync(join(vault, 'cal.base.jsonl'), 'utf8')).toContain('"room":"B2"')
+    const before = readFileSync(join(vault, 'broken.md'), 'utf8')
+    expect((await runCli(vault, 'calendar', 'add', 'broken.md', '--date', '2026-03-05', '--title', 'x')).code).toBe(1)
+    expect(readFileSync(join(vault, 'broken.md'), 'utf8')).toBe(before)
+})
+
+test('`calendar add` refuses a tasks calendar, saying how a task is added', async () => {
+    const files = {
+        'from-notes.md': '---\ntype: base\nview: calendar\nmode: tasks\nsource: tasks\ntaskFile: Todo.md\n---\n',
+        'own-rows.base.jsonl': '{"type":"base","view":"calendar","mode":"tasks"}\n',
+    }
+    const vault = await makeVault(files)
+    for (const [file, hint] of [['from-notes.md', '[scheduled YYYY-MM-DD]'], ['own-rows.base.jsonl', 'bismuth row add']] as const) {
+        const r = await runCli(vault, 'calendar', 'add', file, '--date', '2026-03-05', '--title', 'x')
+        expect(r.code).toBe(1)
+        expect(r.err).toContain(hint)
+        expect(readFileSync(join(vault, file), 'utf8')).toBe(files[file])
+    }
 })

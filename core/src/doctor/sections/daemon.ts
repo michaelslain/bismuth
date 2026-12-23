@@ -27,9 +27,9 @@ import {
 import { itemLines } from '../format'
 import type { DoctorContext, DoctorSection, Finding, Repair } from '../types'
 
-export const ATOMIC_TMP_AGE_MS = 3_600_000
-export const LOG_MAX_BYTES = 10 * 1024 * 1024
-export const LOG_KEEP_BYTES = 1024 * 1024
+const ATOMIC_TMP_AGE_MS = 3_600_000
+const LOG_MAX_BYTES = 10 * 1024 * 1024
+const LOG_KEEP_BYTES = 1024 * 1024
 
 const BIN_REST = 'bin/bismuth-daemon'
 const TEMP_BINARY = /^bismuth-daemon\.new-(\d+)$/

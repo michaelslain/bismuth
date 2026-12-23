@@ -2,7 +2,7 @@
 // A view bar's settings button and its panel: the home for the settings a person sets once and
 // rarely changes (a book's layout and what it shows), so they do not each take a worded control on
 // the bar. The bar keeps its tools as icons; everything else is a labelled row here. The trigger is the sliders icon, `selected` while the panel is open.
-import { createSignal, For, Show, type Component, type JSX } from 'solid-js'
+import { createSignal, For, type Component, type JSX } from 'solid-js'
 import AnchoredPopover from './AnchoredPopover'
 import IconButton from './IconButton'
 import Label from './Label'
@@ -59,20 +59,18 @@ const BarSettings: Component<BarSettingsProps> = props => {
                 placement="below"
                 align="end"
             >
-                <Show when={open()}>
-                    <Popover tone="panel">
-                        <div class={styles.rows} data-bar-settings-panel>
-                            <For each={props.rows}>
-                                {row => (
-                                    <>
-                                        <Label tone="muted">{row.label}</Label>
-                                        <div class={styles.control}>{row.control}</div>
-                                    </>
-                                )}
-                            </For>
-                        </div>
-                    </Popover>
-                </Show>
+                <Popover tone="panel">
+                    <div class={styles.rows} data-bar-settings-panel>
+                        <For each={props.rows}>
+                            {row => (
+                                <>
+                                    <Label tone="muted">{row.label}</Label>
+                                    <div class={styles.control}>{row.control}</div>
+                                </>
+                            )}
+                        </For>
+                    </div>
+                </Popover>
             </AnchoredPopover>
         </>
     )

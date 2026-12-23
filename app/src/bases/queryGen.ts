@@ -91,6 +91,10 @@ export interface TaskFilters {
     from?: string
     /** DSL leaves the parser could not reverse into the preset controls, kept verbatim. */
     rawWhere?: string
+    /** A tasks block's own `sort:` line, kept as written. The builder has no control for it. */
+    viewSort?: SortSpec[]
+    /** A tasks block's own `where:` line, kept the same way. */
+    viewWhere?: string
 }
 
 export interface BuilderState {
@@ -167,20 +171,13 @@ function dateRhs(v: string): string {
     if (s === '' || s === 'today') return 'today()'
     const rel = s.match(/^today\s*([+-])\s*(\d+)\s*d$/i)
     if (rel) return `today() ${rel[1]} ${JSON.stringify(`${rel[2]}d`)}`
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `date(${JSON.stringify(s)})`
     return `date(${JSON.stringify(s)})`
-}
-
-/** Map a property id to the engine accessor for tags/folder pseudo-props.
- *  `tags`/`file.tags` keep their natural ident; everything else is emitted as-is. */
-function propExpr(prop: string): string {
-    return prop
 }
 
 /** Compile a single notes filter row to one Bases-expression leaf (NO surrounding parens). */
 export function compileNotesRow(row: NotesRow): string {
     if (row.op === 'raw') return row.val.trim()
-    const p = propExpr(row.prop)
+    const p = row.prop
     switch (row.op) {
         case 'equals':
             return `${p} == ${row.type === 'number' ? numOrStr(row.val) : JSON.stringify(row.val)}`
@@ -309,6 +306,27 @@ function trimYaml(s: string): string {
     return s.replace(/\n+$/, '')
 }
 
+/** The flat spec's `sort: a desc, b` line, or "" with no usable key. */
+function flatSortLine(sort: SortSpec[] | undefined): string {
+    const keys = (sort ?? [])
+        .filter(s => s.property)
+        .map(({ property, direction }) => {
+            // The parser reads a bare key as one word, so any other name is quoted.
+            const name = /[\s,"]|^(desc|reverse)$/i.test(property)
+                ? JSON.stringify(property)
+                : property
+            return direction === 'DESC' ? `${name} desc` : name
+        })
+    return keys.length ? `sort: ${keys.join(', ')}` : ''
+}
+
+/** The flat spec's `where:` line, as a block scalar when the expression spans lines. */
+function flatWhereLine(where: string): string {
+    return where.includes('\n')
+        ? `where: |-\n${where.replace(/^/gm, '  ')}`
+        : `where: ${where}`
+}
+
 export function buildQueryBlockBody(state: BuilderState): string {
     if (
         state.source === 'notes' ||
@@ -343,6 +361,10 @@ export function buildQueryBlockBody(state: BuilderState): string {
         if (state.tasks.from) lines.push(`from: ${state.tasks.from}`)
         if (state.view && state.view !== 'list')
             lines.push(`view: ${state.view}`)
+        if (state.tasks.viewWhere)
+            lines.push(flatWhereLine(state.tasks.viewWhere))
+        const sorted = flatSortLine(state.tasks.viewSort)
+        if (sorted) lines.push(sorted)
         if (state.group) lines.push(`group: ${state.group}`)
         if (state.limit != null) lines.push(`limit: ${state.limit}`)
         return lines.join('\n')
@@ -352,12 +374,14 @@ export function buildQueryBlockBody(state: BuilderState): string {
     const lines: string[] = []
     lines.push(`of: ${state.baseRef ?? ''}`.trimEnd())
     const where = state.baseWhere?.trim() || compileNotesWhere(state.notes)
-    if (where) lines.push(`where: ${where}`)
+    if (where) lines.push(flatWhereLine(where))
     const writeView =
         state.layoutGiven === undefined
             ? !!state.view && state.view !== 'table'
             : state.layoutGiven && !!state.view
     if (writeView) lines.push(`view: ${state.view}`)
+    const sorted = flatSortLine(state.sort)
+    if (sorted) lines.push(sorted)
     if (state.group) lines.push(`group: ${state.group}`)
     if (state.limit != null) lines.push(`limit: ${state.limit}`)
     return lines.join('\n')
@@ -734,12 +758,15 @@ export function parseQueryBlockBody(body: string): BuilderState {
         state.source = 'base'
         state.baseRef = qb.source.ref
         if (qb.where) state.baseWhere = qb.where
+        if (qb.sort) state.sort = qb.sort
         state.view = asView(qb.as, 'table')
         state.layoutGiven = !!qb.layoutGiven
     } else if (qb.source?.kind === 'tasks') {
         state.source = 'tasks'
         const tf = defaultTaskFilters()
         if (qb.source.from) tf.from = qb.source.from
+        if (qb.sort) tf.viewSort = qb.sort
+        if (qb.where) tf.viewWhere = qb.where
         const dsl = qb.source.where ?? ''
         const unmatched: string[] = []
         // translateTaskDsl splits on lines AND on ` AND `/` OR ` within a line; mirror that.

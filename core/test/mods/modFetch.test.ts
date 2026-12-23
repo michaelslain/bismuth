@@ -178,4 +178,66 @@ describe('modFetch', () => {
         expect(await status(modFetch(v, { id: 'net', url: u, headers: { a: 1 } as never }))).toBe(400)
         expect(await status(modFetch(v, { id: 'net', url: u, headers: ['a'] as never }))).toBe(400)
     })
+
+    test('connects to the address it checked: one lookup, no second answer', async () => {
+        const v = vault()
+        let lookups = 0
+        const up = Bun.serve({ port: 0, fetch: () => new Response('pinned') })
+        try {
+            const r = await modFetch(
+                v,
+                { id: 'net', url: `http://rebind.invalid:${up.port}/` },
+                {
+                    allowLoopbackPorts: [up.port!],
+                    resolve: async () => [{ address: ++lookups === 1 ? '127.0.0.1' : '93.184.216.34', family: 4 }],
+                },
+            )
+            expect([r.text, lookups]).toEqual(['pinned', 1])
+        } finally {
+            up.stop(true)
+        }
+    })
+
+    test('refuses a name when any of its addresses is this machine, redirects included', async () => {
+        const v = vault()
+        let hits = 0
+        const up = Bun.serve({
+            port: 0,
+            fetch: req => {
+                hits++
+                return new URL(req.url).pathname === '/go'
+                    ? new Response(null, { status: 302, headers: { location: 'http://inner.invalid:4321/x' } })
+                    : new Response('reached')
+            },
+        })
+        const opts = {
+            allowLoopbackPorts: [up.port!],
+            resolve: async (host: string) =>
+                host === 'mixed.invalid'
+                    ? [{ address: '93.184.216.34', family: 4 }, { address: '::1', family: 6 }]
+                    : [{ address: '127.0.0.1', family: 4 }],
+        }
+        try {
+            expect(await status(modFetch(v, { id: 'net', url: `http://mixed.invalid:${up.port}/` }, opts))).toBe(403)
+            expect(hits).toBe(0)
+            expect(await status(modFetch(v, { id: 'net', url: `http://outer.invalid:${up.port}/go` }, opts))).toBe(403)
+            expect(hits).toBe(1)
+        } finally {
+            up.stop(true)
+        }
+    })
+
+    test('decompresses a compressed answer', async () => {
+        const v = vault()
+        const up = Bun.serve({
+            port: 0,
+            fetch: () => new Response(Bun.gzipSync('unzipped'), { headers: { 'content-encoding': 'gzip' } }),
+        })
+        try {
+            const r = await modFetch(v, { id: 'net', url: `http://localhost:${up.port}/` }, { allowLoopbackPorts: [up.port!] })
+            expect(r.text).toBe('unzipped')
+        } finally {
+            up.stop(true)
+        }
+    })
 })

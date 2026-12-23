@@ -26,6 +26,7 @@ import {
 import { normalizeFolderKey } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
 import { readNote, writeNote } from './files'
+import { holdNote } from './noteWriteLock'
 import { migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
 import { loadSchemaSet, type PropertySchemaSet } from './schema/namedSchemas'
@@ -109,38 +110,9 @@ export function migrateSettingsLocation(vault: string): void {
     }
 }
 
-/**
- * Per-vault mutex for settings file mutations. Prevents concurrent POST /set-setting
- * requests from clobbering each other via TOCTOU race. Keys are vault paths;
- * values are promise chains that serialize all access to that vault's settings.yaml.
- */
-const settingsMutexes = new Map<string, Promise<void>>()
-
-/** Run a function serially within a per-vault mutex. */
-async function withSettingsMutex<T>(
-    vault: string,
-    fn: () => Promise<T>,
-): Promise<T> {
-    // Chain this operation after any pending operations on this vault
-    const existing = settingsMutexes.get(vault) ?? Promise.resolve()
-    let result!: T
-    let error: Error | undefined
-
-    const next = existing.then(async () => {
-        try {
-            result = await fn()
-        } catch (e) {
-            error = e as Error
-        }
-    })
-
-    settingsMutexes.set(vault, next)
-
-    // Wait for this operation to complete
-    await next
-    if (error) throw error
-    return result
-}
+/** One `.settings` writer at a time, across the app, the CLI and the daemon. Not re-entrant: code
+ *  already inside calls `reconcilePass`. */
+const holdSettings = <T>(vault: string, fn: () => Promise<T>): Promise<T> => holdNote(vault, SETTINGS_FILE, fn)
 
 /** Read settings.yaml. Returns null if absent; tolerant of malformed YAML (data → {}, and
  *  `parseError` set so a reader that must not treat corrupt as empty can tell — see
@@ -670,7 +642,7 @@ function dropEmptiedSections(doc: Document, sectionPath: readonly string[]) {
  * carried onto whatever shifts into its slot — the same rule renameKeys follows. Returns true if
  * anything moved or was removed.
  */
-function moveKeys(doc: Document): boolean {
+function moveKeys(doc: Document, warn: boolean): boolean {
     let mutated = false
     for (const { from, to } of MOVED_KEYS) {
         const fromSection = from.slice(0, -1)
@@ -719,7 +691,7 @@ function moveKeys(doc: Document): boolean {
             // take a child: swap it for an empty map so setIn has a collection to write into.
             if (doc.hasIn(toSection)) {
                 const discarded = doc.getIn(toSection)
-                if (discarded !== null && discarded !== undefined)
+                if (warn && discarded !== null && discarded !== undefined)
                     console.warn(
                         `[settings] ${toSection.join('.')} held ${JSON.stringify(discarded)}, not a section: replaced by a section holding ${to[to.length - 1]}`,
                     )
@@ -802,18 +774,6 @@ export function retiredKeysPresent(vault: string): string[] {
 }
 
 /**
- * Daemon-config migration hook. Historically normalized the obsolete `daemon.home`
- * default and adopted an installed daemon on first reconcile. Both are gone now: the
- * daemon is bundled and its machine-identity home is fixed at ~/.bismuth/daemon (no
- * longer settings-configurable), and adoption/enable is driven by the first-run intro.
- * Retained as a no-op so the reconcile call site stays stable for any future daemon
- * migration. Always returns false (no doc change).
- */
-function migrateDaemonConfig(_doc: Document): boolean {
-    return false
-}
-
-/**
  * On open: migrate renamed/moved/retired keys and, once, strip a pre-sparse materialized dump down
  * to its real overrides — preserving comments, key order, user values and unknown keys. Missing
  * keys are NEVER filled in: `.settings` is sparse and every absent key reads as its schema default.
@@ -825,10 +785,18 @@ function migrateDaemonConfig(_doc: Document): boolean {
  * `.settings` edit landing in that window isn't mistaken for this call's own (nonexistent) echo.
  */
 export async function reconcileSettings(vault: string): Promise<boolean> {
+    // A settled file takes no hold: a lock file made while the server's watch is starting reads to it
+    // as a lost file, and every boot would refetch everything.
+    if (!(await reconcilePass(vault, false))) return false
+    return holdSettings(vault, () => reconcilePass(vault, true))
+}
+
+/** {@link reconcileSettings} without the hold. `write: false` only answers whether it would write. */
+async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     migrateSettingsLocation(vault) // move a legacy root settings.yaml into .settings/ (idempotent)
     const full = join(vault, SETTINGS_FILE)
     if (!(await Bun.file(full).exists())) {
-        await initializeSettings(vault)
+        if (write) await initializeSettings(vault)
         return true
     }
     const raw = await readNote(vault, SETTINGS_FILE)
@@ -841,9 +809,8 @@ export async function reconcileSettings(vault: string): Promise<boolean> {
     }
     if (!isMap(doc.contents)) return false // empty/scalar/corrupt — leave alone
     const renamed = renameKeys(doc) // first, so everything after sees current key names
-    const moved = moveKeys(doc) // same ordering constraint as renameKeys
+    const moved = moveKeys(doc, write) // same ordering constraint as renameKeys
     const renamedCommands = renameCommandRefs(doc)
-    const migrated = migrateDaemonConfig(doc)
     const migratedAppearance = migrateLegacyAppearance(doc)
     // Before the prune drops daemon.dream: its value moves into the dream cron's own switch.
     migrateDreamSwitch(join(vault, '.daemon'), doc.getIn(['daemon', 'dream']) === true)
@@ -853,16 +820,16 @@ export async function reconcileSettings(vault: string): Promise<boolean> {
         renamed ||
         moved ||
         renamedCommands ||
-        migrated ||
         migratedAppearance ||
         pruned ||
         stripped
     ) {
-        await writeNote(
-            vault,
-            SETTINGS_FILE,
-            doc.toString({ flowCollectionPadding: false }),
-        )
+        if (write)
+            await writeNote(
+                vault,
+                SETTINGS_FILE,
+                doc.toString({ flowCollectionPadding: false }),
+            )
         return true
     }
     return false
@@ -874,8 +841,7 @@ export async function reconcileSettings(vault: string): Promise<boolean> {
  * its keys are current. This is the backend's single write path for settings, so a
  * frontend toggle can never clobber comments or the `properties:` registry.
  *
- * Guarded by a per-vault mutex to prevent concurrent requests from clobbering
- * each other via TOCTOU race during read-modify-write.
+ * The read and the write are one hold on the file (see {@link holdSettings}).
  */
 export async function setSettingInFile(
     vault: string,
@@ -883,8 +849,8 @@ export async function setSettingInFile(
     value: unknown,
 ): Promise<void> {
     if (!path.length) return
-    await withSettingsMutex(vault, async () => {
-        await reconcileSettings(vault) // ensure the file exists + its keys are current
+    await holdSettings(vault, async () => {
+        await reconcilePass(vault, true) // ensure the file exists + its keys are current
         const raw = await readNote(vault, SETTINGS_FILE)
         const doc = parseDocument(raw)
         if (doc.errors.length) return // corrupt — never clobber existing content
@@ -909,7 +875,7 @@ export async function unsetSettingInFile(
     path: string[],
 ): Promise<void> {
     if (!path.length) return
-    await withSettingsMutex(vault, async () => {
+    await holdSettings(vault, async () => {
         if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists())) return
         const raw = await readNote(vault, SETTINGS_FILE)
         const doc = parseDocument(raw)
@@ -954,7 +920,7 @@ export async function readDailyNotes(
 }
 
 /**
- * Shared read-modify-write skeleton behind setFolderIcon and setFolderVisibility: mutex-guard,
+ * Shared read-modify-write skeleton behind setFolderIcon and setFolderVisibility: hold the file,
  * ensure a settings.yaml exists, parse it, ensure a top-level YAMLMap node at `mapKey`, then set
  * `entryKey` to `nextValue` or delete it when `nextValue` is undefined.
  *
@@ -978,7 +944,7 @@ async function mutateSettingsStringMapMany(
         | readonly (readonly [string, string | undefined])[]
         | ((keys: string[]) => readonly (readonly [string, string | undefined])[]),
 ): Promise<boolean> {
-    return withSettingsMutex(vault, async () => {
+    return holdSettings(vault, async () => {
         await initializeSettings(vault) // no-op if present; guarantees a file to edit
         const raw = await readNote(vault, SETTINGS_FILE)
         let doc: Document
@@ -1018,9 +984,6 @@ async function mutateSettingsStringMapMany(
  * A non-empty icon sets folderIcons[path]; an empty/missing icon deletes it.
  * Initializes a fresh settings.yaml first if none exists, then edits only the
  * folderIcons node via the YAML CST so the rest of the file is preserved.
- *
- * Guarded by a per-vault mutex to prevent concurrent requests from clobbering
- * each other via TOCTOU race during read-modify-write.
  */
 export async function setFolderIcon(
     vault: string,

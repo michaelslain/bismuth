@@ -28,7 +28,7 @@ export const PROMPT_TIMEOUT_MS = 1500
 export const TOOL_BATCH_TIMEOUT_MS = 700
 export const SESSION_START_TIMEOUT_MS = 1500
 export const SUBAGENT_TIMEOUT_MS = 1500
-export const TOOL_RESPONSE_CAP = 2000
+const TOOL_RESPONSE_CAP = 2000
 
 export type RecallEvent =
     | 'SessionStart'

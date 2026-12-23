@@ -13,7 +13,7 @@ export const clipImagesDeps = { fetchImage, imagesMs: 60_000 }
 /** Pictures past this many in one page stay linked. */
 export const MAX_IMAGES = 100
 /** Bytes of pictures one page may add to the vault; the pictures past it stay linked. */
-export const MAX_IMAGES_BYTES = 200 * 1024 * 1024
+const MAX_IMAGES_BYTES = 200 * 1024 * 1024
 const AT_ONCE = 6
 
 // `![alt](https://… "title")` as the page converter writes it (the alt may hold escaped brackets,

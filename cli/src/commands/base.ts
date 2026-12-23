@@ -54,10 +54,12 @@ import {
     readManifest,
     manifestKey,
     rekeyBaseSyncUnlocked,
+    requireOpenManifest,
 } from '../../../core/src/gcal/manifest'
 import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
 import { withSyncLock } from '../../../core/src/gcal/lock'
-import { resolveBasePath, normalizeVaultPath } from '../baseResolve'
+import { resolveBasePath } from '../baseResolve'
+import { normaliseBasePath } from '../../../core/src/gcal/manifest'
 import {
     agentDenyEntries,
     filterByPath,
@@ -111,6 +113,10 @@ function intArg(raw: string | undefined, label: string): number {
         fail(`${label} must be an integer`)
     return n
 }
+
+/** `rawPath` in the spelling the sync manifest is keyed by; a leading `/` means the vault root. */
+const vaultRelative = (rawPath: string): string =>
+    normaliseBasePath(rawPath.replace(/^[\\/]+/, ''))
 
 export const commands: CommandMap = {
     'base create': {
@@ -310,10 +316,9 @@ export const commands: CommandMap = {
             const where = flag(args, 'where')
             const tasks = flag(args, 'tasks')
             // `--files` may stand alone (every file) or carry a where-expression.
-            const filesArg = flag(args, 'files')
-            const files = bool(args, 'files') || filesArg !== undefined
-                ? filesArg && !filesArg.startsWith('--') ? filesArg : ''
-                : undefined
+            const files =
+                flag(args, 'files', { optional: true }) ??
+                (bool(args, 'files') ? '' : undefined)
 
             // `--links` lists the link problems (broken links, lonely notes); `--where` filters them.
             const links = bool(args, 'links')
@@ -469,10 +474,10 @@ export const commands: CommandMap = {
 
             // Converts one base: returns the report line. Throws an AppError on a refusal.
             const migrateOne = (rawFrom: string): Promise<string> =>
-                holdNote(vault, normalizeVaultPath(rawFrom), () => migrateLocked(rawFrom))
+                holdNote(vault, vaultRelative(rawFrom), () => migrateLocked(rawFrom))
             // The caller holds the source note: its read, the new file and its trashing are one step.
             const migrateLocked = async (rawFrom: string): Promise<string> => {
-                const from = normalizeVaultPath(rawFrom)
+                const from = vaultRelative(rawFrom)
                 if (isDeniedPath(entries, from))
                     throw createError('EACCES', `not available: ${from}`, 403)
                 if (!/\.md$/i.test(from))
@@ -503,7 +508,7 @@ export const commands: CommandMap = {
                         409,
                     )
                 }
-                const jsonl = convertMdBaseToJsonl(text)
+                const jsonl = convertMdBaseToJsonl(text, from)
                 const rows = jsonl.split('\n').filter(l => l.trim()).length - 1
                 const bodyLines = (text.match(FRONTMATTER_RE)?.[3] ?? '')
                     .split('\n')
@@ -534,7 +539,7 @@ export const commands: CommandMap = {
                 // migrated base so sync keeps matching after the rename.
                 const gc = (await loadAppConfig(vault)).googleCalendar
                 let outText = jsonl
-                if (gc?.basePath && normalizeVaultPath(gc.basePath) === from)
+                if (gc?.basePath && vaultRelative(gc.basePath) === from)
                     outText = mutateBaseConfig(jsonl, raw => {
                         if (raw.googleCalendarSync === undefined)
                             raw.googleCalendarSync = !!gc.enabled
@@ -548,6 +553,8 @@ export const commands: CommandMap = {
                     // sync does.
                     const claimLegacy = claimsLegacySyncKey()
                     const oldKey = manifestKey(vault, from)
+                    const view = (JSON.parse(outText.split('\n', 1)[0]!) as { view?: unknown }).view
+                    if (view === 'calendar') requireOpenManifest()
                     const peek = readManifest()
                     const linked = !!(
                         peek.bases[oldKey] ??

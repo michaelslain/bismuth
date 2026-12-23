@@ -21,10 +21,10 @@ export const FIXED_CUTS: DegreeCuts = { linked: 2, hub: 5 }
 
 /** Share of notes, by degree rank, that read as a linked "o" or better. 0.25: on the reference
  *  vault the old fixed ramp put 79% of notes at "o" or "@", which is what made the field a wall. */
-export const LINKED_SHARE = 0.25
+const LINKED_SHARE = 0.25
 /** Share of notes, by degree rank, that read as a hub "@". 0.02: on the reference vault that is
  *  ~45 hubs instead of 410, so an "@" is something worth looking at. */
-export const HUB_SHARE = 0.02
+const HUB_SHARE = 0.02
 
 /** Below this many notes the fixed ramp already reads: a small graph has few enough glyphs that
  *  promoting by rank would only reshuffle a handful of marks the user has learned. */

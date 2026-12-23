@@ -69,6 +69,10 @@ const reattachGraceMs = (): number =>
 const chatGraceMs = (): number =>
     Number(process.env.BISMUTH_CHAT_GRACE_MS) || 30_000
 
+// How many `user` frame ids are kept per chat, and for how many chats (oldest dropped first).
+const MAX_RECEIVED_IDS = 32
+const MAX_RECEIVED_CHATS = 64
+
 // The WS payload is discriminated by `kind`: terminal sockets pipe a PTY, chat sockets
 // drive the headless Claude Code chat driver (core/src/chat.ts).
 type TermWsData = {
@@ -208,6 +212,16 @@ export function createWebsocketHandlers(
     deps: WsDeps,
 ): WebSocketHandler<WsData> {
     const { cfg, effectiveMemoryDir } = deps
+    // The ids of the `user` frames taken from each chat: a reconnecting client asks which of its
+    // messages arrived.
+    const received = new Map<string, string[]>()
+    const noteReceived = (chatId: string, id: string) => {
+        const ids = [...(received.get(chatId) ?? []), id]
+        received.delete(chatId)
+        received.set(chatId, ids.slice(-MAX_RECEIVED_IDS))
+        if (received.size > MAX_RECEIVED_CHATS)
+            received.delete(received.keys().next().value!)
+    }
     return {
         open(ws) {
             if (ws.data.kind === 'ui') {
@@ -241,6 +255,10 @@ export function createWebsocketHandlers(
                     }
                 }
                 ws.data.sink = sink
+                // Before the rebind flushes what was buffered: the client settles what never
+                // arrived before any of it lands.
+                if (rebind)
+                    sink({ type: 'received', ids: received.get(chatId) ?? [] })
                 const rebound = chatRebindSink(chatId, sink)
                 // The client RECONNECTED expecting its session, but the 30s grace already tore it down
                 // (closeChat sends no frame) — tell it explicitly so a wedged mid-turn UI clears and the
@@ -358,6 +376,7 @@ export function createWebsocketHandlers(
                     answers?: Record<string, unknown>
                     cancelled?: boolean
                     provider?: string
+                    permissionMode?: unknown
                 }
                 try {
                     parsed = JSON.parse(text)
@@ -387,6 +406,7 @@ export function createWebsocketHandlers(
                         chatSink,
                         effectiveMemoryDir(),
                         provider,
+                        parsed.permissionMode,
                     )
                 } else if (
                     parsed.type === 'user' &&
@@ -421,6 +441,8 @@ export function createWebsocketHandlers(
                                   (im as { data: string }).data.length > 0,
                           )
                         : []
+                    if (typeof parsed.id === 'string')
+                        noteReceived(chatId, parsed.id)
                     chatSend(
                         chatId,
                         parsed.text,
@@ -430,6 +452,7 @@ export function createWebsocketHandlers(
                         effectiveMemoryDir(),
                         provider,
                         typeof parsed.id === 'string' ? parsed.id : undefined,
+                        parsed.permissionMode,
                     )
                 } else if (
                     parsed.type === 'resume' &&
@@ -446,6 +469,7 @@ export function createWebsocketHandlers(
                         effectiveMemoryDir(),
                         provider,
                         !ws.data.rebind,
+                        parsed.permissionMode,
                     )
                 } else if (
                     parsed.type === 'permission_response' &&
@@ -566,6 +590,7 @@ export function createWebsocketHandlers(
                 const sink = ws.data.sink
                 if (code === 1000) {
                     closeChat(ws.data.chatId)
+                    received.delete(ws.data.chatId)
                 } else if (!sink || chatDetachSink(ws.data.chatId, sink)) {
                     scheduleChatClose(ws.data.chatId, chatGraceMs())
                 }

@@ -59,14 +59,16 @@ export type AnchoredPopoverProps = {
     panelAttrs?: Record<string, string | boolean>
 }
 
-const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
+/** The popover while it is open. Everything it costs (the content, the position, the window
+ *  listeners) is made on open and dropped on close. */
+const OpenPopover: Component<AnchoredPopoverProps> = props => {
     // `undefined` until the mounted panel has been measured (the next microtask after mount).
     const [pos, setPos] = createSignal<{ top: number; left: number } | undefined>()
     let panelEl: HTMLDivElement | undefined
 
     function reposition(): void {
         const anchorEl = props.anchor()
-        if (!props.open || !anchorEl || !panelEl?.isConnected) return
+        if (!anchorEl || !panelEl?.isConnected) return
         const panelRect = panelEl.getBoundingClientRect()
         const { top, left } = computeAnchorRect(
             anchorEl.getBoundingClientRect(),
@@ -81,15 +83,15 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
 
     // `children` resolves the JSX once into a stable getter — reading `props.children` directly
     // in the effect would construct a fresh subtree (a second, unmounted PopoverList/DatePicker)
-    // on every read since JSX children are a getter in Solid.
+    // on every read since JSX children are a getter in Solid. It is called here, not inside the
+    // Portal (which builds in a later effect), so a caller's `onMount` finds its refs set.
     const resolved = resolveChildren(() => props.children)
 
-    // Re-measure + reposition whenever the popover opens, or its content changes shape while
-    // open (resolved is reactive — a different option set is a different height).
+    // Re-measure + reposition when the content changes shape (a different option set is a
+    // different height).
     createEffect(() => {
         resolved() // track: re-measure when the content changes
-        if (props.open) reposition()
-        else setPos(undefined) // a reopen must not flash the previous open's position
+        reposition()
     })
 
     // The panel does not exist when the effect above first runs on open, so the effect cannot
@@ -108,7 +110,6 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
     }
 
     function onWindowPointerDown(e: PointerEvent): void {
-        if (!props.open) return
         const target = e.target as Node | null
         if (panelEl && target && panelEl.contains(target)) return
         // The backdrop sits over the trigger, so `e.target` is never the trigger: test the press
@@ -126,7 +127,6 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
     // Because this runs first, a trigger that also handles Escape while open (Select's) finds
     // the popover already closed by the time its own handler runs, so it never double-fires.
     function onWindowKeyDown(e: KeyboardEvent): void {
-        if (!props.open) return
         if (!isDismissKey(e)) return
         e.preventDefault()
         props.onDismiss()
@@ -144,28 +144,32 @@ const AnchoredPopover: Component<AnchoredPopoverProps> = props => {
     })
 
     return (
-        <Show when={props.open}>
-            <Portal>
+        <Portal>
+            <div
+                class={`${styles.backdrop}${props.backdropClass ? ` ${props.backdropClass}` : ''}`}
+                {...(props.backdropAttrs ?? {})}
+            />
+            <TabScope>
                 <div
-                    class={`${styles.backdrop}${props.backdropClass ? ` ${props.backdropClass}` : ''}`}
-                    {...(props.backdropAttrs ?? {})}
-                />
-                <TabScope>
-                    <div
-                        ref={onPanelMount}
-                        class={`${styles.panel}${props.class ? ` ${props.class}` : ''}`}
-                        style={{
-                            top: `${pos()?.top ?? 0}px`,
-                            left: `${pos()?.left ?? 0}px`,
-                        }}
-                        {...(props.panelAttrs ?? {})}
-                    >
-                        {resolved()}
-                    </div>
-                </TabScope>
-            </Portal>
-        </Show>
+                    ref={onPanelMount}
+                    class={`${styles.panel}${props.class ? ` ${props.class}` : ''}`}
+                    style={{
+                        top: `${pos()?.top ?? 0}px`,
+                        left: `${pos()?.left ?? 0}px`,
+                    }}
+                    {...(props.panelAttrs ?? {})}
+                >
+                    {resolved()}
+                </div>
+            </TabScope>
+        </Portal>
     )
 }
+
+const AnchoredPopover: Component<AnchoredPopoverProps> = props => (
+    <Show when={props.open}>
+        <OpenPopover {...props} />
+    </Show>
+)
 
 export default AnchoredPopover

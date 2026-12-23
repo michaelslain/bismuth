@@ -90,7 +90,9 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | `checkpoint diff`, `api`, `export`, `serve`, `chat`, `update` refuse in a restricted vault | Yes | `core/test/visibilityCliGate.test.ts` |
 | An empty `BISMUTH_AGENT_CHANNEL` is the owner, not an agent | Yes | `core/test/visibilityCliGate.test.ts` |
 | A command name with no tier refuses in a restricted vault | Yes | `core/test/visibilityCliGate.test.ts` |
-| `app tabs` listing hidden note titles | No | Not tested; `app` is in the always-safe tier |
+| `app` replies name no hidden file, and are refused when the rules or the app's vault cannot be read | Yes | `visibilityLeakApp.test.ts` |
+| `summary show` gives only notes the session may read; `ask`, `find` and `summary build` are refused | Yes | `visibilityLeakSummary.test.ts` |
+| Which past chats hold something hidden | Yes | `core/test/hiddenInChats.test.ts` |
 
 ## The local HTTP API
 
@@ -109,7 +111,9 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | Daemon cron, process and page deletes | Refused | Served |
 | A request with no credential, or a mismatched or empty token | `401`, refused before any route runs | n/a |
 | Harmless routes such as `/version` | Stay open | Open |
-| `GET /tree`, `GET /templates`, `GET /graph/views`, `POST /daily-note`, `GET /settings` | Not filtered | Not filtered |
+| `GET /tree`, `GET /templates`, `GET /graph/views`, `GET /settings` | Not filtered | Not filtered |
+
+The routes that change a file are checked in `core/test/fileWriteGate.test.ts`: on a lowered channel, `PUT /file`, `set-property`, `pdf/highlights`, `pdf/highlights/migrate`, `tasks/create`, `tasks/move`, `cards/review`, and `delete` and `move` of a hidden path or of a folder that holds one, are refused, and a vault-wide `tasks/archive` or `replace` leaves the hidden note as it was. Refused too: `restore` and `move` out of `.trash`, any write into `.settings`, `.daemon` or `.mods`, a new file or folder inside a hidden folder (`create`, `tasks/create`, `move`, `asset`), a `daily-note` whose path or template is hidden, and the owner-only routes that write settings, the daemon, pages or Google Calendar.
 
 The last row is not verified as safe. These routes take no per-channel filter, and an agent reaches them only through `bismuth api`, which is refused.
 
@@ -121,12 +125,16 @@ Claude Code is the only backend whose daemon enforcement is verified. Its chat e
 |---|---|---|
 | A chat asked to read a hidden note never surfaces its contents in any frame | Yes, live | `core/test/chat.test.ts` (needs `BISMUTH_LIVE_TESTS=1` and `claude`) |
 | Both relative and absolute deny rules are emitted for each tool | Yes | `core/test/visibility.test.ts` |
+| A hidden file is not read, edited or overwritten, by a file tool, `cat` or a script, whatever pattern characters or Unicode form its name has | Yes, against the real `claude` and a local stand-in for the model | `daemon/test/claudeRules.test.ts` (needs `claude`; skipped by the fast gate), `core/test/visibility.test.ts` |
+| Grep and Glob rules hold for such names | No | The probed build offers a session neither tool |
+| Rules for the hidden chats' session files and the stores outside the vault are written `//path` | Yes, as rule text | `core/test/agentBackends/confinement.test.ts` |
 | The sandbox block is omitted when nothing is restricted, and sets `failIfUnavailable: true` and `allowUnsandboxedCommands: false` when something is | Yes, as option shape | `core/test/chat.test.ts`, `daemon/test/session.test.ts` |
 | The deny list carries the vault's `.git` and the owner-token file | Yes | `core/test/visibility.test.ts`, `core/test/ownerToken.test.ts` |
 | A direct `canUseTool` check denies a restricted path in any case spelling | Yes | `core/test/visibility.test.ts` (`isDeniedPath`) |
 | The chat and daemon disable Grep and Glob, and only those, in a restricted vault | Daemon only | `daemon/test/session.test.ts` asserts the daemon's list and that an unrestricted vault disables nothing; the chat's list is wired in `core/src/chat/spawn.ts` and no test asserts it |
 | A visibility change respawns the chat with a fresh deny list | No | Wired through `invalidateChatVisibility` and `respawnSession`; no test asserts it |
-| The OS sandbox blocks a Bash `cat`, `python3 -c` or `bismuth read` of a hidden file | Observed by hand | An `EPERM` from the kernel in a live probe; the suite tests the same primitive only for the token file |
+| The OS sandbox blocks a Bash `cat`, `python3 -c` or `bismuth read` of a hidden file | Yes for a `python3` script that names no file, live; `bismuth read` observed by hand | `daemon/test/claudeRules.test.ts`; an `EPERM` from the kernel in a live probe |
+| A path that only `sandbox.filesystem.denyRead` names, `.git` among them, cannot be written by a script | No | A live probe overwrote a file in `.git` that it could not read |
 | `sandbox.failIfUnavailable: true` refuses a session whose sandbox cannot start | No | The condition could not be forced; the claim rests on the SDK's documented default for `Options.sandbox` and on the option-shape tests |
 | `allowUnsandboxedCommands: false` ignores a model's `dangerouslyDisableSandbox` request | No | No live run has shown a model attempting it; the claim rests on the SDK field's documented semantics and the option-shape tests |
 
@@ -144,7 +152,7 @@ The SDK declares `failIfUnavailable` on two unrelated types with contradictory d
 | Overwrite the hidden file | Denied |
 | Change, rename or replace `.settings` and the other protected files, or create a missing one | Denied |
 | Start a program through `launchctl` | Denied |
-| File names holding `[`, `*`, `?`, a quote, a backslash or an accent | Held like any other name |
+| File names holding `[`, `*`, a quote, a backslash or an accent, in this profile and in `codex sandbox` | Held like any other name |
 | Read, write, create and rename visible files | Works |
 
 `core/test/agentBackends/sandboxWrapper.test.ts` covers the profile text, argument wrapping, the availability preconditions and the profile file itself. `core/test/ownerToken.test.ts` proves that the owner-token record is unreadable under a profile shaped like Claude Code's.

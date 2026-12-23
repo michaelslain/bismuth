@@ -401,11 +401,7 @@ function recordShortcut(view: EditorView, valueFrom: number): void {
         .then(({ pushToast, dismissToast }) => {
             if (done) return
             dismiss = dismissToast
-            toastId = pushToast(
-                'Recording shortcut… press keys',
-                undefined,
-                3200,
-            )
+            toastId = pushToast('Recording shortcut… press keys', { ttl: 3200 })
         })
         .catch(() => {})
 }

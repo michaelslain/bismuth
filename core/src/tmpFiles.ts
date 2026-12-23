@@ -17,7 +17,7 @@ import { join } from 'node:path'
 
 /** How long a staged file survives. Long enough to outlive the conversation that referenced it,
  *  short enough that the directory doesn't grow without bound. */
-export const TMP_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const TMP_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 /** `~/.bismuth/tmp` — sibling of the run registry's `~/.bismuth/run`. Overridable via
  *  `BISMUTH_TMP_DIR` (tests point it at a scratch dir). */

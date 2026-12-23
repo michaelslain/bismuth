@@ -19,6 +19,7 @@ import { toContext, resolveProperty } from '../core/src/bases/query'
 import { taskToRow } from '../core/src/bases/taskRow'
 import { collectVaultTasks } from '../core/src/tasks'
 import { argRaw } from './args'
+import { benchTaskLines } from './benchNotes'
 
 const VAULT_SIZE = Number(argRaw('vault-size', '2000'))
 const LABEL = argRaw('label', 'current')
@@ -33,10 +34,7 @@ function buildVault(): void {
     for (let i = 0; i < VAULT_SIZE; i++) {
         const folder = folders[i % folders.length]
         const icon = i % 7 === 0 ? `icon: Star\n` : ''
-        const tasks =
-            i % 3 === 0
-                ? `- [ ] task ${i} due 📅 2026-0${(i % 8) + 1}-15\n- [x] done ${i} ✅ 2026-01-0${(i % 9) + 1}\n- [ ] scheduled ⏳ 2026-05-2${i % 9}\n`
-                : ''
+        const tasks = i % 3 === 0 ? benchTaskLines(i) : ''
         writeFileSync(
             join(VAULT, folder, `note-${i}.md`),
             `---\ntags: [t${i % 20}, common]\n${icon}---\n\n# Note ${i}\n\nBody paragraph about topic-${i % 50} linking [[note-${(i * 7) % VAULT_SIZE}]] and #tag${i % 30}.\n\n${tasks}\n${'Filler sentence about knowledge graphs, spaced repetition, and daemons. '.repeat(12)}\n`,
@@ -134,6 +132,7 @@ const { where, sort } = translateTaskDsl(
     'not done\ndue before 2026-06-01\nscheduled after 2026-01-01\ndescription includes task\nsort by due reverse',
     '2026-07-06',
 )
+console.log(`   (filtered rows: ${taskRows.filter(r => passesFilter(where, toContext(r))).length})`)
 await bench('translateTaskDsl + passesFilter (5 filters + sort)', 2, 5, () => {
     const filtered = taskRows.filter(r => passesFilter(where, toContext(r)))
     return applyTaskSort(filtered, sort, (r, p) => resolveProperty(p, r))

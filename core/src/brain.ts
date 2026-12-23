@@ -11,6 +11,7 @@ import {
 import type { MemoryNote } from '@bismuth/memory'
 import { resolve } from 'node:path'
 import { loadAllNotesCached } from '../../memory/src/noteCache'
+import { withDeadline } from './deadline'
 import { buildVaultMap, formatVaultMap } from './vaultMap'
 import type { VaultMap } from './vaultMap'
 import { formatUsedFiles, rankUsedFiles, USED_BUDGET_CHARS, USED_WINDOW_DAYS } from './usedFiles'
@@ -26,7 +27,7 @@ const NOW_BUDGET_CHARS = 1500
 const NOW_NOTE_NAME = 'now'
 const DEFAULT_WAIT_MS = 1000
 // A map older than this rebuilds even if nothing called invalidateBrain (long-lived processes).
-export const MAP_MAX_AGE_MS = 5 * 60 * 1000
+const MAP_MAX_AGE_MS = 5 * 60 * 1000
 
 export type BrainOpts = {
     vaultDir: string
@@ -112,11 +113,7 @@ export function createBrainComposer(deps: BrainDeps) {
                 })
         }
         const pending = entry.pending as Promise<Built | null>
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const timeout = new Promise<null>(r => {
-            timer = setTimeout(() => r(null), waitMs)
-        })
-        return Promise.race([pending, timeout]).finally(() => clearTimeout(timer))
+        return withDeadline(pending, waitMs, null)
     }
 
     async function composeBrain(opts: BrainOpts): Promise<string | null> {
@@ -126,10 +123,7 @@ export function createBrainComposer(deps: BrainDeps) {
         const built = await mapFor(opts.vaultDir, opts.channel, waitMs)
         const map = built?.map
         if (built && built.map.notes > 0) {
-            let timer: ReturnType<typeof setTimeout> | undefined
-            const left = Math.max(0, waitMs - (now() - started))
-            await Promise.race([built.usedReady, new Promise<void>(r => (timer = setTimeout(r, left)))])
-            clearTimeout(timer)
+            await withDeadline(built.usedReady, Math.max(0, waitMs - (now() - started)))
         }
 
         let notes: MemoryNote[] = []

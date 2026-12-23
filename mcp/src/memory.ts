@@ -3,9 +3,8 @@
 // @bismuth/memory graph, so these tools, the daemon writer, and the relay collect-hook all
 // read/write ONE note format against <vault>/.daemon/memory.
 import { join, resolve } from 'node:path'
-import { readFileSync } from 'node:fs'
-import { parse } from 'yaml'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
+import { readDaemonEnabledSync } from '../../core/src/settings'
 import {
     writeNote,
     deleteNote,
@@ -21,35 +20,10 @@ import {
     type MemoryNote,
 } from '@bismuth/memory'
 
-const SETTINGS_FILE = '.settings'
-
 /** The refusal text for the memory tools when the daemon is not enabled for the vault — shared by the
  *  MCP server and the `bismuth memory` CLI so both say the same thing. */
 export const MEMORY_UNAVAILABLE =
     'Memory is unavailable — the daemon is not enabled for this vault.'
-
-/** Read just `daemon.enabled` out of a vault's `.settings` (YAML). A literal duplicate of
- *  core/src/settings.ts's readDaemonEnabledSync — mirrored here so the memory
- *  tools stay free of core. Degrades to false on any
- *  missing/corrupt/malformed file; never throws. */
-function daemonEnabledForVault(vault: string): boolean {
-    try {
-        const raw = readFileSync(join(vault, SETTINGS_FILE), 'utf8')
-        const parsed = parse(raw) as Record<string, unknown> | null
-        const daemon =
-            parsed && typeof parsed === 'object' ? parsed.daemon : undefined
-        if (
-            daemon &&
-            typeof daemon === 'object' &&
-            typeof (daemon as Record<string, unknown>).enabled === 'boolean'
-        ) {
-            return (daemon as { enabled: boolean }).enabled
-        }
-    } catch {
-        // missing/corrupt/unreadable → not enabled
-    }
-    return false
-}
 
 /**
  * Resolve the active vault root when BISMUTH_MEMORY_DIR isn't already set: BISMUTH_VAULT
@@ -90,7 +64,7 @@ export function memoryDir(): string | null {
  * `bismuth memory` CLI group so a `--vault` flag and the MCP gate agree on what "enabled" means.
  */
 export function memoryDirFor(vault: string): string | null {
-    return daemonEnabledForVault(vault) ? join(vault, '.daemon', 'memory') : null
+    return readDaemonEnabledSync(vault) ? join(vault, '.daemon', 'memory') : null
 }
 
 /** Who is calling a memory write. `null`/`undefined` = the owner (no restriction). */
@@ -121,6 +95,11 @@ export async function remember(
     dir: string,
     opts?: MemoryCallOpts,
 ): Promise<{ ok: true; name: string }> {
+    // The MCP server does not enforce a tool's input schema, and this call overwrites a note.
+    if (typeof args.name !== 'string' || typeof args.content !== 'string')
+        throw new Error('remember needs `name` and `content` as text')
+    if (args.tags !== undefined && !(Array.isArray(args.tags) && args.tags.every(t => typeof t === 'string')))
+        throw new Error('remember needs `tags` as a list of text')
     const folder = args.folder || undefined
     const date = todayISO()
     // Preserve an existing note's type/created/visibility when overwriting. Dropping `visibility`
@@ -150,11 +129,11 @@ export async function remember(
 }
 
 /** What a recall says when matches were left out of both the whole notes and the pointers. */
-export const RECALL_NARROW_HINT =
+const RECALL_NARROW_HINT =
     'more notes matched than fit one result; narrow the query: fewer words, a `tag:` or `type:` filter, or the note\'s exact name; to go through every note, list the folder the `path`s are in'
 
 /** What an empty recall says: memory holds distilled facts, so a note in the vault is found by search. */
-export const RECALL_EMPTY_HINT =
+const RECALL_EMPTY_HINT =
     'recall searches the memory graph only; to find notes in the vault, run `bismuth search "<words>"` (keyword and meaning ranking)'
 
 export async function recall(

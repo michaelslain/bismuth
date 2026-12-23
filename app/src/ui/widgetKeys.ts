@@ -25,20 +25,32 @@ export function isConfirmKey(e: KeyboardEvent): boolean {
     return matchesKeybinding(e, settings.keybindings['ui-confirm'])
 }
 
+/** The confirm chord with `modifier` added, leaving out any alternative that `held` says carries
+ *  it already. An empty `ui-confirm` means no such key. */
+function isModifiedConfirm(e: KeyboardEvent, modifier: string, held: RegExp): boolean {
+    const confirm = settings.keybindings['ui-confirm']
+    if (!confirm) return false
+    const combos = confirm
+        .split(',')
+        .map(c => c.trim())
+        .filter(c => c.length > 0 && !held.test(c))
+        .map(c => `${modifier}+${c}`)
+        .join(',')
+    return matchesKeybinding(e, combos)
+}
+
 /** Does this event mean "confirm, in reverse" — the confirm chord with Shift added (Shift+Enter
  *  under the default)? For a widget that steps through a list on confirm and wants the opposite
  *  direction on the shifted chord (a find bar's previous match). Derived from `ui-confirm`, so a
  *  rebinding moves both directions together; an empty setting means no reverse key either. */
 export function isConfirmBackKey(e: KeyboardEvent): boolean {
-    const confirm = settings.keybindings['ui-confirm']
-    if (!confirm) return false
-    const shifted = confirm
-        .split(',')
-        .map(c => c.trim())
-        .filter(c => c.length > 0 && !/(^|\+)shift(\+|$)/i.test(c))
-        .map(c => `Shift+${c}`)
-        .join(',')
-    return matchesKeybinding(e, shifted)
+    return isModifiedConfirm(e, 'Shift', /(^|\+)shift(\+|$)/i)
+}
+
+/** Does this event mean "confirm the other way": the confirm chord with Mod added (Mod+Enter under
+ *  the default)? The switcher's ask-ai chord. Derived from `ui-confirm` like the reverse key. */
+export function isConfirmModKey(e: KeyboardEvent): boolean {
+    return isModifiedConfirm(e, 'Mod', /(^|\+)(mod|cmd|ctrl|meta)(\+|$)/i)
 }
 
 /** Does this event mean "open the context menu from the keyboard"? The platform's own

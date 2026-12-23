@@ -52,7 +52,7 @@ const namesOf = (e: CalendarEvent): string[] =>
           ? [e.category]
           : []
 
-export function dayOfWeekOf(date: string): number {
+function dayOfWeekOf(date: string): number {
     const [y, m, d] = date.split('-').map(Number)
     return new Date(y, m - 1, d).getDay()
 }
@@ -90,41 +90,34 @@ export function buildEventData(
     seriesId: string,
 ): Omit<CalendarEvent, 'id'> {
     const weekly = f.recType === 'weekly' || f.recType === 'biweekly'
+    const timed = !f.allDay && !!f.startTime
+    // Every optional key is always present, undefined when empty: updateEvent merges, so an
+    // omitted key keeps the old value.
     return {
         title: f.title,
         date: f.date,
-        ...(f.allDay || !f.startTime
-            ? {}
-            : {
-                  startTime: f.startTime,
-                  ...(f.endTime && f.endTime > f.startTime
-                      ? { endTime: f.endTime }
-                      : {}),
-              }),
-        ...(f.location ? { location: f.location } : {}),
-        ...(f.link ? { link: f.link } : {}),
-        ...(f.description ? { description: f.description } : {}),
-        // Both keys are always present (even undefined) so clearing categories on an edit really
-        // clears them — updateEvent merges, so an omitted key would persist.
+        startTime: timed ? f.startTime : undefined,
+        endTime: timed && f.endTime > f.startTime ? f.endTime : undefined,
+        location: f.location || undefined,
+        link: f.link || undefined,
+        description: f.description || undefined,
         category: f.cats[0],
         categories: f.cats.length > 1 ? [...f.cats] : undefined,
-        ...(f.recType
+        recurrence: f.recType
             ? {
-                  recurrence: {
-                      type: f.recType,
-                      ...(weekly
-                          ? {
-                                daysOfWeek: f.recDays.length
-                                    ? [...f.recDays]
-                                    : undefined,
-                            }
-                          : {}),
-                      startDate: f.recStart || f.date,
-                      endDate: f.recEnd || undefined,
-                      seriesId,
-                  },
+                  type: f.recType,
+                  ...(weekly
+                      ? {
+                            daysOfWeek: f.recDays.length
+                                ? [...f.recDays]
+                                : undefined,
+                        }
+                      : {}),
+                  startDate: f.recStart || f.date,
+                  endDate: f.recEnd || undefined,
+                  seriesId,
               }
-            : {}),
+            : undefined,
     }
 }
 

@@ -13,6 +13,18 @@ export interface Recurrence {
     seriesId: string
 }
 
+/** The recurrence a row's cell holds: the JSON string the calendar writes, or the object itself.
+ *  Undefined when the cell is empty or its string is not JSON. */
+export function readRecurrence(value: unknown): Recurrence | undefined {
+    if (!value) return undefined
+    if (typeof value !== 'string') return value as Recurrence
+    try {
+        return JSON.parse(value) as Recurrence
+    } catch {
+        return undefined
+    }
+}
+
 export function addDays(d: Date, n: number): Date {
     const result = new Date(d)
     result.setDate(result.getDate() + n)
@@ -122,7 +134,8 @@ export function shiftRecurrence(rec: Recurrence, days: number): Recurrence {
     }
 }
 
-const weekdayOf = (iso: string): number => new Date(`${iso}T00:00:00Z`).getUTCDay()
+/** 0 = Sunday, like `daysOfWeek`. */
+export const weekdayOf = (iso: string): number => new Date(`${iso}T00:00:00Z`).getUTCDay()
 
 /** The first date after `date` on which a copy of `rec` can start and still fall on the same days. */
 function resumeDate(rec: Recurrence, date: string): string | null {

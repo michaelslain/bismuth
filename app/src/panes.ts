@@ -434,8 +434,8 @@ export function splitLeafWithNode(
 export type SplitSide = 'left' | 'right' | 'up' | 'down'
 
 // The share of a split one side may take, the same bounds a drag on the divider keeps (PaneTree).
-export const MIN_SPLIT_SIZE = 0.08
-export const MAX_SPLIT_SIZE = 0.92
+const MIN_SPLIT_SIZE = 0.08
+const MAX_SPLIT_SIZE = 0.92
 
 // Open `content` in a new pane on `side` of the leaf `targetId`, the new pane taking `size` (0-1,
 // clamped to the divider's bounds) of the space the two share. Left/right split side by side,

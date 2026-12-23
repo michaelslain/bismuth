@@ -30,11 +30,12 @@ import {
     buildCronPrompt,
     lastReportLine,
     fireFileChangeCron,
+    cronSeams,
     type FailureCause,
     type LastFiredEntry,
     type ScheduleCronJob,
 } from '../src/daemon/cron.ts'
-import type { VaultContext } from '../src/lib/config.ts'
+import { vaultPaths, type VaultContext } from '../src/lib/config.ts'
 
 let cronsDir: string
 let ctx: VaultContext
@@ -155,25 +156,25 @@ test('loadCronJobs parses `incremental: true` + `checkpointDir: memory` frontmat
     expect(jobs).toHaveLength(1)
     expect(jobs[0]).toMatchObject({
         incremental: true,
-        checkpointDir: 'memory',
+        checkpointDirs: ['memory'],
     })
 })
 
-test('loadCronJobs defaults incremental to false and checkpointDir to undefined when absent (ordinary cron unaffected)', async () => {
+test('loadCronJobs defaults incremental to false and checkpointDirs to the vault when absent (ordinary cron unaffected)', async () => {
     cronFile('hourly', 'name: hourly\nschedule: 0 * * * *')
     const jobs = await loadCronJobs(ctx)
     expect(jobs[0]).toMatchObject({ incremental: false })
-    expect((jobs[0] as any).checkpointDir).toBeUndefined()
+    expect(jobs[0]!.checkpointDirs).toEqual(['vault'])
 })
 
-test('loadCronJobs treats any checkpointDir value other than "memory" as the vault default (undefined)', async () => {
+test('loadCronJobs treats any checkpointDir value other than "memory" as the vault default', async () => {
     cronFile(
         'weird',
         'name: weird\nschedule: 0 * * * *\nincremental: true\ncheckpointDir: vault',
     )
     const jobs = await loadCronJobs(ctx)
     expect(jobs[0]).toMatchObject({ incremental: true })
-    expect((jobs[0] as any).checkpointDir).toBeUndefined()
+    expect(jobs[0]!.checkpointDirs).toEqual(['vault'])
 })
 
 // #followup-1 (daemon page fix): a display-named cron's file is keyed by its FILE slug —
@@ -1211,4 +1212,58 @@ test('a last run still decides catch-up when the cron carries added', async () =
     const job = await addedJob('0 18 * * 0', new Date(2026, 11, 1, 12, 0))
     const last = { tpl: { timestamp: new Date(2026, 11, 6, 18, 0).toISOString(), result: 'success' } } as never
     expect(shouldCatchUp(job, last, new Date(2026, 11, 14, 10, 0).getTime())).toBe(true)
+})
+
+// ── missed means a scheduled minute passed, however long ago the last run was ──
+
+test('a weekday-hours cron is not caught up through the night or the weekend', async () => {
+    const job = await scheduleJob('work', '*/30 9-17 * * 1-5')
+    const friday = succeededAt(job.name, new Date(2026, 9, 23, 17, 30, 40))
+    for (const now of [new Date(2026, 9, 24, 3, 0), new Date(2026, 9, 26, 8, 59)])
+        expect(shouldCatchUp(job, friday, now.getTime())).toBe(false)
+    expect(shouldCatchUp(job, friday, new Date(2026, 9, 26, 9, 5).getTime())).toBe(true)
+})
+
+test('a yearly cron is not caught up weeks after it ran, and is once its date passes unfired', async () => {
+    const job = await scheduleJob('yearly', '0 0 1 1 *')
+    const ran = succeededAt(job.name, new Date(2026, 0, 1, 0, 0, 30))
+    expect(shouldCatchUp(job, ran, new Date(2026, 1, 5, 12, 0).getTime())).toBe(false)
+    expect(shouldCatchUp(job, ran, new Date(2027, 0, 1, 10, 0).getTime())).toBe(true)
+
+    const march = await scheduleJob('march', '0 9 15 3 *')
+    const spring = succeededAt(march.name, new Date(2026, 2, 15, 9, 0, 30))
+    expect(shouldCatchUp(march, spring, new Date(2026, 3, 20, 12, 0).getTime())).toBe(false)
+})
+
+test('a template cron for a yearly date added weeks ago waits for that date', async () => {
+    const job = await addedJob('0 0 1 1 *', new Date(2026, 0, 2, 12, 0))
+    expect(shouldCatchUp(job, {}, new Date(2026, 2, 20, 12, 0).getTime())).toBe(false)
+})
+
+test('a 29 February cron is found missed across the four years between its dates', async () => {
+    const job = await scheduleJob('leap', '0 0 29 2 *')
+    const ran = succeededAt(job.name, new Date(2028, 1, 29, 0, 0, 30))
+    expect(shouldCatchUp(job, ran, new Date(2031, 11, 31).getTime())).toBe(false)
+    expect(shouldCatchUp(job, ran, new Date(2032, 2, 1).getTime())).toBe(true)
+})
+
+test('a file change fires nothing on a device that is not the owner', async () => {
+    cronFile('watch', 'on: file-change\nwatch: a.md')
+    const [job] = await loadCronJobs(ctx)
+    const vault = vaultPaths(cronsDir)
+    const real = { ...cronSeams }
+    let sent = 0
+    cronSeams.owner = async () => false
+    cronSeams.send = (async () => {
+        sent++
+        return { result: '[CRON_RESULT:SUCCESS]', sessionId: 's' }
+    }) as typeof cronSeams.send
+    try {
+        if (job?.on === 'file-change') await fireFileChangeCron(vault, job, ['a.md'])
+        await new Promise(r => setTimeout(r, 300))
+        expect(sent).toBe(0)
+        expect(await loadLastFired(vault)).toEqual({})
+    } finally {
+        Object.assign(cronSeams, real)
+    }
 })

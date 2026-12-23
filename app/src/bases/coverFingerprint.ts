@@ -12,7 +12,7 @@ export const COVER_COLS = 96
 export const COVER_ROWS = 6
 /** Denser than the graph's 0.08 (a backdrop for a whole field) — a card cover is small, so a
  *  fingerprint needs enough marks to read as a pattern, but stays well short of noise soup. */
-export const COVER_DENSITY = 0.2
+const COVER_DENSITY = 0.2
 
 /** FNV-1a over the path, folded into noiseField's positive 31-bit LCG seed space. */
 export function pathSeed(path: string): number {

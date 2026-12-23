@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { writeStub } from './stubHelper'
 
 // A stranded scratch file is only swept once it is this old. No compile in this repo takes
 // anywhere near ten minutes (core is the biggest at ~68MB and finishes in well under a second),
@@ -172,4 +173,52 @@ export function tauriCommand(
         if (exists(cmd)) return { command: cmd, shell: true }
     }
     return { command: 'tauri', shell: true }
+}
+
+const APP_DIR = join(import.meta.dir, '..')
+
+/** The Swift helpers under src-tauri/, each a folder of main.swift and Info.plist. */
+export const SWIFT_HELPERS = [
+    { dir: 'notifier', binName: 'bismuth-notify', script: 'scripts/build-notifier.ts' },
+    { dir: 'service', binName: 'bismuth-service', script: 'scripts/build-service.ts' },
+    { dir: 'vision', binName: 'bismuth-vision', script: 'scripts/build-vision.ts' },
+]
+
+// The Info.plist is embedded as the binary's __info_plist section: codesign takes a standalone
+// binary's identifier from it, and macOS reads it before the helper's first line.
+export function swiftcArgs(dir: string, outFile: string): string[] {
+    const source = join(APP_DIR, 'src-tauri', dir)
+    const embed = ['-sectcreate', '__TEXT', '__info_plist', join(source, 'Info.plist')]
+    return ['-O', join(source, 'main.swift'), '-o', outFile, ...embed.flatMap(a => ['-Xlinker', a])]
+}
+
+// Builds one Swift helper to `binaries/<binName>-<triple>`, the name Tauri resolves an externalBin
+// by. Off macOS there is nothing to compile, but Tauri still requires the file, so a stub that
+// exits 1 is written instead. Exits the process on failure.
+export function buildSwiftHelper(dir: string, binName: string, label: string): void {
+    const outDir = join(APP_DIR, 'src-tauri', 'binaries')
+    const outFile = join(outDir, `${binName}-${targetTriple()}${exeSuffix()}`)
+    mkdirSync(outDir, { recursive: true })
+    if (process.platform !== 'darwin') {
+        writeStub(outFile)
+        console.log(`wrote ${label} stub → ${outFile}`)
+        return
+    }
+    console.log(`compiling ${label} → ${outFile}`)
+    const build = spawnSync('swiftc', swiftcArgs(dir, outFile), { stdio: 'inherit' })
+    if (build.status !== 0) {
+        console.error('swiftc failed (Xcode command line tools: xcode-select --install)')
+        process.exit(1)
+    }
+    assertBuiltBinary(outFile, label, 10_000)
+}
+
+// Whether a dev run has to build a helper: none yet, or main.swift edited since (an older helper
+// rejects newer flags).
+export function helperIsStale(binariesDir: string, binName: string, source: string): boolean {
+    const built = existsSync(binariesDir)
+        ? readdirSync(binariesDir).find(f => f.startsWith(`${binName}-`))
+        : undefined
+    if (!built) return true
+    return existsSync(source) && statSync(source).mtimeMs > statSync(join(binariesDir, built)).mtimeMs
 }

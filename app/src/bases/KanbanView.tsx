@@ -18,6 +18,7 @@ import type {
 import { resolveProperty } from '../../../core/src/bases/query'
 import { propertyType } from '../../../core/src/bases/properties'
 import { rowId } from './rowIdentity'
+import { bareKey } from './columnKinds'
 import { storedNote } from './taskWrite'
 import { storedTitleColumn, matchedStoredRowId } from './kanbanMeta'
 import { metaColumns, metaSource, writableKey } from './kanbanMeta'
@@ -198,15 +199,22 @@ export function KanbanView(props: {
 
     /** Effective within-column sort order: the pending (optimistic) order if this card has one for
      * this column, else its explicit `order`, else its stable engine position. */
-    function effOrder(row: Row, group: ResultGroup): number {
+    function effOrder(
+        row: Row,
+        group: ResultGroup,
+        positions?: Map<Row, number>,
+    ): number {
         const mv = pending()[rowId(row)]
         if (mv && mv.key === group.key) return mv.order
         const o = (row.note as Record<string, unknown>)[ORDER_KEY]
-        return typeof o === 'number' ? o : group.rows.indexOf(row)
+        if (typeof o === 'number') return o
+        return positions?.get(row) ?? group.rows.indexOf(row)
     }
     function sortedRows(group: ResultGroup): Row[] {
+        const positions = new Map(group.rows.map((r, i) => [r, i]))
         return [...group.rows].sort(
-            (a, b) => effOrder(a, group) - effOrder(b, group),
+            (a, b) =>
+                effOrder(a, group, positions) - effOrder(b, group, positions),
         )
     }
 
@@ -507,8 +515,8 @@ export function KanbanView(props: {
     const columnPicker = createMemo(() => {
         const gb = groupBy()
         if (!gb || !canAdd() || isTasks()) return undefined
-        const bare = (id: string) => (id.startsWith('note.') ? id.slice(5) : id)
-        if (metaCols().some(c => bare(c) === bare(gb.property))) return undefined
+        if (metaCols().some(c => bareKey(c) === bareKey(gb.property)))
+            return undefined
         return {
             label: columnLabel(gb.property, props.config),
             columns: columnKeys(),

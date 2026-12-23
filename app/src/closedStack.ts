@@ -18,7 +18,7 @@ export type ClosedEntry =
     | { kind: 'tab'; tab: Tab; index: number }
     | { kind: 'pane'; tabId: string; leaf: Leaf; place: LeafPlace }
 
-export const CLOSED_CAP = 25
+const CLOSED_CAP = 25
 
 /** Push an entry, dropping the oldest past `cap`. Returns a new array. */
 export function pushClosed(

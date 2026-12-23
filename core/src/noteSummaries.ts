@@ -139,16 +139,19 @@ export async function buildSummaries(
     o: BuildSummariesOpts,
     deps: { installed?: () => readonly string[]; runTurn?: (turn: HeadlessTurn) => Promise<string> } = {},
 ): Promise<BuildSummariesResult> {
+    const file = o.file ?? summariesFile(o.vault)
+    const stored = await loadSummaries(o.vault, file)
+    const keep = new Set(o.paths)
+    const removed = [...stored.keys()].filter(p => !keep.has(p)).length
+    // before the backend check: a build that cannot run still drops what is hidden since the last one
+    if (removed)
+        await writeFileAtomic(file, [...stored.values()].filter(s => keep.has(s.path)).map(s => `${JSON.stringify(s)}\n`).join(''))
     const installed = deps.installed ?? (() => installedBackendIds())
     const id = resolveAiBackend({ provider: 'auto' }, o.chatProvider, installed)
     if (!installed().includes(id)) {
         throw new AppError('AI_UNAVAILABLE', `${BACKENDS[id].label} is not installed on this machine`, 503)
     }
     const model = o.model ?? o.modelFor?.(id)
-    const file = o.file ?? summariesFile(o.vault)
-    const stored = await loadSummaries(o.vault, file)
-    const keep = new Set(o.paths)
-    const removed = [...stored.keys()].filter(p => !keep.has(p)).length
     const todo: { path: string; text: string; hash: string }[] = []
     let unchanged = 0
     for (const path of o.paths) {

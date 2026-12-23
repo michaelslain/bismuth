@@ -36,10 +36,21 @@ import { companionPathFor, inkSidecarFor, isEpubPath } from './fileKinds'
 import {
     parseFrontmatter,
 } from './frontmatter'
-import { parseBaseFile } from './bases/parse'
-import { setBaseConfigKey, deleteBaseConfigKey } from './bases/baseFile'
 import { resolveSource } from './bases/source'
-import { upsertRow, upsertRows, deleteRow, reorderRow } from './bases/rowOps'
+import { parseBaseFile } from './bases/parse'
+import {
+    deleteProperty,
+    moveRow,
+    propertyFileOf,
+    readIfThere,
+    removeRow,
+    reviewRow,
+    setProperties,
+    setProperty,
+    updateRow,
+    updateRows,
+    type RowReview,
+} from './noteEdits'
 import { collectVaultTasks, applyTaskToggle } from './tasks'
 import {
     collectDecks,
@@ -48,7 +59,6 @@ import {
     noteCards,
     applyReview,
 } from './srs/cards'
-import { applyReviewToRow, scheduleFieldsFrom } from './srs/reviewRow'
 import { DEFAULT_SRS, type SrsConfig } from './srs/scheduler'
 import { buildVaultRows } from './basesData'
 import { searchVault } from './search'
@@ -119,15 +129,6 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
         } catch {
             return null
         }
-    }
-
-    /** A note's text, '' only when there is none: one that cannot be read throws, so nothing is written over it. */
-    async function readNoteOrEmpty(rel: string): Promise<string> {
-        const access = await fa()
-        return access.readNote(vault, rel).catch(async e => {
-            if ((await access.statNote(vault, rel)) === null) return ''
-            throw e
-        })
     }
 
     /** `<vault>/.themes/*.yaml` through FileAccess (never throws: no dir = no custom themes). */
@@ -302,7 +303,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             case 'PUT /file': {
                 // checked and written as one step, like the server's PUT /file
                 const conflict = await besidePages(access, vault, b.path, () => holdNote(vault, b.path, async () => {
-                    const current = b.baseText === undefined ? undefined : (await readNoteOrEmpty(b.path))
+                    const current = b.baseText === undefined ? undefined : ((await readIfThere(vault, b.path)) ?? '')
                     if (current !== b.baseText) return { conflict: true, current }
                     await access.writeNote(vault, b.path, b.contents)
                 }))
@@ -311,184 +312,38 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return 'ok'
             }
             case 'POST /set-property': {
-                await holdNote(vault, b.path, async () => {
-                    const raw = await readOrNull(b.path)
-                    if (raw === null)
-                        throw new AppError('ENOENT', 'note not found', 404)
-                    const next = setBaseConfigKey(b.path, raw, b.key, b.value)
-                    await access.writeNote(vault, b.path, next)
-                })
-                emit([b.path])
+                await setProperty(vault, b.path, b.key, b.value)
+                emit([propertyFileOf(b.path)!])
                 return 'ok'
             }
             case 'POST /set-properties': {
-                // Batches per-note like server.ts's handler: fold every write to the same
-                // path into one read-modify-write, skip a note that vanished rather than
-                // failing the whole batch, emit each written path once.
-                const writes = (b.writes ?? []) as Array<{
-                    path: string
-                    key: string
-                    value: unknown
-                }>
-                const byPath = new Map<
-                    string,
-                    Array<{ key: string; value: unknown }>
-                >()
-                for (const w of writes) {
-                    const list = byPath.get(w.path) ?? []
-                    list.push({ key: w.key, value: w.value })
-                    byPath.set(w.path, list)
-                }
-                const written: string[] = []
-                const skipped: string[] = []
-                for (const [path, ops] of byPath) {
-                    // one hold per note, never one around the batch
-                    await holdNote(vault, path, async () => {
-                        const raw = await readOrNull(path)
-                        if (raw === null) {
-                            skipped.push(path) // vanished: reported, not fatal to the batch
-                            return
-                        }
-                        let next = raw
-                        for (const op of ops)
-                            next = setBaseConfigKey(path, next, op.key, op.value)
-                        await access.writeNote(vault, path, next)
-                        written.push(path)
-                    })
-                }
+                const { written, skipped, failure } = await setProperties(vault, b.writes ?? [])
                 emit(written)
+                if (failure) throw failure
                 return { skipped }
             }
             case 'POST /delete-property': {
-                await holdNote(vault, b.path, async () => {
-                    const raw = await readOrNull(b.path)
-                    if (raw === null)
-                        throw new AppError('ENOENT', 'note not found', 404)
-                    const next = deleteBaseConfigKey(b.path, raw, b.key)
-                    await access.writeNote(vault, b.path, next)
-                })
-                emit([b.path])
+                await deleteProperty(vault, b.path, b.key)
+                emit([propertyFileOf(b.path)!])
                 return 'ok'
             }
             case 'POST /row/update': {
-                // A MISSING index is not an append. A caller building this body from a row
-                // with no write-back handle (Row.index) simply leaves the key out, and
-                // `b.index ?? null` used to turn that into an append — silently DUPLICATING
-                // the row the user was editing instead of updating it. Only an explicit null
-                // means append. Same guard as `POST /row/update` in server.ts: this is the
-                // same write path over a different transport, and on iPad it is the ONLY
-                // one. It lives here rather than in `upsertRow` because only the dispatch
-                // boundary can tell an omitted key from a deliberate null.
-                if (
-                    b.index !== null &&
-                    (typeof b.index !== 'number' || !Number.isInteger(b.index))
-                )
-                    throw new AppError(
-                        'EINVAL',
-                        `row index must be an integer or null to append, got ${JSON.stringify(b.index)}`,
-                        400,
-                    )
-                await holdNote(vault, b.file, async () => {
-                    const text = (await readOrNull(b.file)) ?? ''
-                    const name = fileBasename(b.file)
-                    await access.writeNote(
-                        vault,
-                        b.file,
-                        upsertRow(
-                            text,
-                            { name, path: b.file },
-                            b.index ?? null,
-                            b.note,
-                        ),
-                    )
-                })
+                await updateRow(vault, b.file, b.index, b.note)
                 emit([b.file])
                 return 'ok'
             }
             case 'POST /rows/update': {
-                // Same missing-key hazard as /row/update, batched: this is the row analogue
-                // of /set-properties on the in-process transport, for the same reason server.ts
-                // has one — a kanban drop is inherently a batch of row writes and looping the
-                // single-row case would rewrite the file once per row.
-                if (!Array.isArray(b.updates))
-                    throw new AppError(
-                        'EINVAL',
-                        'updates must be an array',
-                        400,
-                    )
-                for (const u of b.updates)
-                    if (
-                        u.index !== null &&
-                        (typeof u.index !== 'number' ||
-                            !Number.isInteger(u.index))
-                    )
-                        throw new AppError(
-                            'EINVAL',
-                            `row index must be an integer or null to append, got ${JSON.stringify(u.index)}`,
-                            400,
-                        )
-                await holdNote(vault, b.file, async () => {
-                    const text = (await readOrNull(b.file)) ?? ''
-                    const name = fileBasename(b.file)
-                    await access.writeNote(
-                        vault,
-                        b.file,
-                        upsertRows(
-                            text,
-                            { name, path: b.file },
-                            b.updates.map(
-                                (u: {
-                                    index?: number | null
-                                    note: Record<string, unknown>
-                                }) => ({
-                                    index: u.index ?? null,
-                                    note: u.note,
-                                }),
-                            ),
-                        ),
-                    )
-                })
+                await updateRows(vault, b.file, b.updates)
                 emit([b.file])
                 return 'ok'
             }
             case 'POST /row/delete': {
-                // Same missing-key hazard as /row/update, and worse: deleteRow's bounds check
-                // `index < 0 || index >= rows.length` is FALSE for undefined (every
-                // comparison with NaN is false), so it fell through to
-                // `rows.splice(undefined, 1)` — which coerces to `splice(0, 1)` and removed
-                // the FIRST row whichever one the user actually meant.
-                if (typeof b.index !== 'number' || !Number.isInteger(b.index))
-                    throw new AppError(
-                        'EINVAL',
-                        `row index must be an integer, got ${JSON.stringify(b.index)}`,
-                        400,
-                    )
-                await holdNote(vault, b.file, async () => {
-                    const text = await readOrNull(b.file)
-                    if (text === null)
-                        throw new AppError('ENOENT', 'note not found', 404)
-                    const name = fileBasename(b.file)
-                    await access.writeNote(
-                        vault,
-                        b.file,
-                        deleteRow(text, { name, path: b.file }, b.index),
-                    )
-                })
+                await removeRow(vault, b.file, b.index)
                 emit([b.file])
                 return 'ok'
             }
             case 'POST /row/reorder': {
-                await holdNote(vault, b.file, async () => {
-                    const text = await readOrNull(b.file)
-                    if (text === null)
-                        throw new AppError('ENOENT', 'note not found', 404)
-                    const name = fileBasename(b.file)
-                    await access.writeNote(
-                        vault,
-                        b.file,
-                        reorderRow(text, { name, path: b.file }, b.from, b.to),
-                    )
-                })
+                await moveRow(vault, b.file, b.from, b.to)
                 emit([b.file])
                 return 'ok'
             }
@@ -515,32 +370,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     )
                 const srs = await srsConfig()
                 if (b.file != null && b.index != null) {
-                    await holdNote(vault, b.file, async () => {
-                        const text = await readOrNull(b.file)
-                        if (text === null)
-                            throw new AppError('ENOENT', 'note not found', 404)
-                        const name = fileBasename(b.file)
-                        const { rows } = parseBaseFile(text, { name, path: b.file })
-                        const row = rows[b.index]
-                        if (!row)
-                            throw new AppError(
-                                'EINVAL',
-                                `row not found: ${b.file}#${b.index}`,
-                                400,
-                            )
-                        const note = applyReviewToRow(
-                            row.note,
-                            b.response as ReviewResponse,
-                            todayISO(),
-                            srs,
-                            scheduleFieldsFrom(b),
-                        )
-                        await access.writeNote(
-                            vault,
-                            b.file,
-                            upsertRow(text, { name, path: b.file }, b.index, note),
-                        )
-                    })
+                    await reviewRow(vault, b.file, b.index, b as RowReview, srs)
                     emit([b.file])
                     return 'ok'
                 }

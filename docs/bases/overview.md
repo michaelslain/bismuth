@@ -121,7 +121,7 @@ A base is the product of three independent choices. Mixing them up is the common
 |---|---|---|---|
 | Layout | How are the rows drawn? | any layout from the tables above | `view` |
 | Mode | What are the rows? | `normal` (anything) or `tasks` (every row is a task) | `mode` |
-| Kind | Where do the rows live? | a view (rows from a `source`: notes, tasks or another base) or a collection (rows stored in the file) | `source`, or no `source` plus stored rows |
+| Kind | Where do the rows live? | a view (rows from a `source`: `notes`, `files`, `tasks`, `links` or `base`) or a collection (rows stored in the file) | `source`, or no `source` plus stored rows |
 
 `mode: tasks` makes every row render as a task, with a checkbox, status menu, field chips and overdue styling, in any layout. It is independent of `cardContent: tasks`, a cards setting that shows a note's body filtered to its checklist lines. The kind decides where a tick is written back: to the source checkbox line for a view over scanned tasks, or to the stored row for a collection.
 
@@ -219,7 +219,7 @@ A row's `file.name` is empty in both formats because stored rows are not separat
 
 ## How do I convert a markdown base to `.base.jsonl`?
 
-Run `bismuth base migrate <basePath>` for one base, or `bismuth base migrate --all` for every markdown base in the vault. Add `--dry-run` to print the plan and write nothing. The command refuses a target that already exists and a base whose body has text but no parseable rows. Flags and output are in [the CLI reference](../cli/reference.md).
+Run `bismuth base migrate <basePath>` for one base, or `bismuth base migrate --all` for every markdown base in the vault. Add `--dry-run` to print the plan and write nothing. The command refuses a target that already exists and a base whose body does not read in full. Flags and output are in [the CLI reference](../cli/reference.md).
 
 ```bash
 bismuth base migrate Trips.md --dry-run --vault <vault>
@@ -239,6 +239,7 @@ Several mistakes fall back silently instead of raising an error.
 | Body rows and no `source` | The base is a collection and renders its stored rows, not vault notes. |
 | Unquoted `from: [[X]]` | Read as a nested list, then rebuilt to `"[[X]]"`. Quote it anyway. |
 | Frontmatter that is not valid YAML, or a `.base.jsonl` line 1 that is not a JSON object | The config reads as an empty table base. |
+| A markdown body that does not read in full (a YAML error, a list entry that is not a row, text outside a table) | The base shows what reads. Row writes are refused with `PARSE_ERROR`; config edits work. |
 | Mistyped layout key | Read as a layout key and ignored. Validate does not flag it. |
 | `properties.<x>.hidden` with an explicit `order` | The column shows; `order` wins. |
 | `sort`, `groupBy` or `summaries` on flashcards, or on a calendar outside tasks mode | Ignored: these are full-pane layouts with their own field bindings. |

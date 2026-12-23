@@ -251,3 +251,15 @@ test('--dry-run copies no binaries and leaves no scratch folder behind', async (
     const after = readdirSync(tmpdir()).filter(n => n.startsWith('bismuth-import-dry-')).length
     expect(after).toBeLessThanOrEqual(before)
 })
+
+test('only the frontmatter makes a note a base', async () => {
+    const tmp = scratch()
+    const src = join(tmp, 'src')
+    mkdirSync(src)
+    writeFileSync(join(src, 'example.md'), '---\ntitle: a\n---\n\ntype: base\n\n---\n')
+    const clean = await run(src, '--out', join(tmp, 'clean'))
+    expect(JSON.parse(clean.out).validation.failures).toBe(0)
+    writeFileSync(join(src, 'example.md'), '---\ntype: base # a comment\nview: bogus\n---\n')
+    const flagged = await run(src, '--out', join(tmp, 'flagged'))
+    expect(JSON.parse(flagged.out).validation.failures).toBeGreaterThan(0)
+})

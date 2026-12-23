@@ -14,7 +14,7 @@ import {
     replyHint,
     replyPlaceholder,
 } from './inboxPageMeta'
-import InboxReplyField from './InboxReplyField'
+import InboxReplyField, { type InboxReplyFieldProps } from './InboxReplyField'
 import { settings } from './settings'
 import StatusDot from './ui/StatusDot'
 import Text from './ui/Text'
@@ -28,7 +28,7 @@ export type InboxActionBarProps = {
     pressingId: string | null
     onPress: (actionId: string) => void
     /** Answer the page in words; the daemon reads it and presses or asks back. */
-    onReply: (text: string) => void | Promise<void>
+    onReply: InboxReplyFieldProps['onSubmit']
     onMarkFailed: () => void
     class?: string
 }
@@ -126,6 +126,7 @@ const InboxActionBar: Component<InboxActionBarProps> = props => {
                             }
                         >
                             <InboxReplyField
+                                draftKey={p.path}
                                 placeholder={replyPlaceholder(p)}
                                 hint={replyHint(settings.keybindings['ui-confirm'])}
                                 disabled={props.pressingId !== null}

@@ -13,7 +13,7 @@ import { installBinDirs } from '../../../core/src/claudeWhich.ts'
 // claudeLookupPath searches for every agent CLI, so the daemon and the app resolve binaries alike.
 
 // The bare PATH launchd/systemd hand a daemon — the base when the parent has none.
-export const POSIX_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+const POSIX_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 
 // Return `parentPath` (default: this process's PATH, else POSIX_PATH) with every install dir
 // appended that isn't already present, de-duplicated, PARENT ENTRIES FIRST: an explicitly-set PATH

@@ -143,7 +143,15 @@ export function convertFlashcards(files: VaultText, ctx: ImportContext): StepRes
         if (folderDecks && path.includes('/') && parseCards(bodyNow).length > 0) {
             const tag = `${BASE}/${path.split('/')[0].replace(/\s+/g, '-')}`
             const tags = fmTags(text) ?? []
-            if (!tags.includes(tag)) {
+            const head = FRONTMATTER_REGEX.exec(text)
+            if (head && parseFrontmatterData(head[1]) === null)
+                items.push({
+                    section: 'decide',
+                    area: 'flashcards',
+                    path,
+                    detail: `the frontmatter does not parse and is left as written: fix it, then add the tag #${tag}`,
+                })
+            else if (!tags.includes(tag)) {
                 text = setFrontmatterKey(text, 'tags', [...tags, tag])
                 done.push(`folder deck added as tag #${tag}`)
             }

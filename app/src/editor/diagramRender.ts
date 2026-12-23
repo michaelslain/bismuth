@@ -80,7 +80,7 @@ export function renderDiagram(
 }
 
 /** The live theme's inks, read off `:root`. */
-export function currentInks(): DiagramInks {
+function currentInks(): DiagramInks {
     const style = getComputedStyle(document.documentElement)
     return inksFromStyle(name => style.getPropertyValue(name))
 }

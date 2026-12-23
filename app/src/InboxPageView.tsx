@@ -5,7 +5,14 @@
 // fit instead of scrolling itself), every reply and question after it as messages of the same
 // shape, then the page's buttons as chips and the `>` reply prompt right under the last message.
 // Chrome, not inline markdown: keeps the daemon-authored controls apart from the draft.
-import { createEffect, createResource, createSignal, on, Show } from 'solid-js'
+import {
+    createEffect,
+    createMemo,
+    createResource,
+    createSignal,
+    on,
+    Show,
+} from 'solid-js'
 import { Editor } from './Editor'
 import { api } from './api'
 import { pushToast, pushFailureToast } from './ui/ToastHost'
@@ -17,6 +24,7 @@ import InboxThread from './InboxThread'
 import Heading from './ui/Heading'
 import { inboxPageReadouts } from './inboxPageMeta'
 import { inboxPages, refreshDaemonPages } from './daemon/daemonInboxApi'
+import { now } from './daemon/clock'
 import type { NoteCandidate } from './editor/wikilink'
 import type { MemoryCandidate } from '../../core/src/memoryRef'
 import Text from './ui/Text'
@@ -42,7 +50,10 @@ export function InboxPageView(props: {
     // Am I the owner device? Approving a page on a non-owner device would silently do nothing
     // (the daemon consumes the trigger without firing) — surface that instead of letting the user
     // wonder why "Send" appeared to work. Fetched once per mount, like DaemonSetupModal does.
-    const [status] = createResource(() => api.daemonStatus())
+    // A failed fetch is "owner unknown": reading an errored resource throws in the render.
+    const [status] = createResource(() =>
+        api.daemonStatus().catch(() => undefined),
+    )
     const notOwner = () => {
         const s = status()
         // `!= null` (loose) ON PURPOSE: it catches BOTH null and undefined. The strict `!== null`
@@ -52,11 +63,12 @@ export function InboxPageView(props: {
         return !!s && s.owner != null && s.owner.ownerDeviceId !== s.thisDeviceId
     }
 
-    const stuck = () => {
+    // A dead daemon's record never changes again, so the clock is what makes it stuck.
+    const stuck = createMemo(() => {
         const p = page()
         if (!p || p.status !== 'working' || !p.pressedAt) return false
-        return Date.now() - Date.parse(p.pressedAt) > STUCK_WORKING_MS
-    }
+        return now() - Date.parse(p.pressedAt) > STUCK_WORKING_MS
+    })
 
     async function press(actionId: string): Promise<void> {
         setPressingId(actionId)
@@ -71,14 +83,17 @@ export function InboxPageView(props: {
         }
     }
 
-    async function reply(text: string): Promise<void> {
+    /** False = not sent: the field keeps the words. */
+    async function reply(text: string): Promise<boolean> {
         setPressingId('reply')
         try {
             const res = await api.replyToDaemonPage(props.path, text)
             if (res.alreadyResolved) pushToast('Already resolved')
             await refreshDaemonPages()
+            return !res.alreadyResolved
         } catch (e) {
             pushFailureToast(`Couldn't send the reply: ${(e as Error).message}`, e)
+            return false
         } finally {
             setPressingId(null)
         }

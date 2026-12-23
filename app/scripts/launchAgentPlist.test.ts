@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_ENV_VALUE, AGENT_PLIST } from '../../daemon/src/lib/appAgent'
 import { LAUNCHD_LABEL } from '../../daemon/src/lib/config'
+import { swiftcArgs } from './buildUtils'
 
 const tauriDir = join(import.meta.dir, '..', 'src-tauri')
 const read = (...p: string[]) => readFileSync(join(tauriDir, ...p), 'utf8')
@@ -47,6 +48,9 @@ test("the service helper's embedded bundle id is the app's identifier", () => {
         `<string>${conf.identifier}</string>`,
     )
     expect(read('..', 'scripts', 'build-service.ts')).toContain(
-        "'service', 'Info.plist'",
+        "buildSwiftHelper('service', 'bismuth-service'",
+    )
+    expect(swiftcArgs('service', 'out').at(-1)).toBe(
+        join(tauriDir, 'service', 'Info.plist'),
     )
 })

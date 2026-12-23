@@ -19,6 +19,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fail } from './args'
 import { todayISO } from '../../core/src/dates'
 import { validateBaseText } from './baseValidate'
+import { isBaseText } from '../../core/src/bases/baseFile'
 import { setFolderIcon, setSettingInFile } from '../../core/src/settings'
 import { migrateContent } from '../../core/src/taskMigrate'
 import { extractTasks } from '../../core/src/taskParse'
@@ -212,8 +213,9 @@ export async function importObsidian(
             /* no source file to take a date from: keep the import time */
         }
     }
+    const sources = new Set(srcFiles)
     const dateSource = (p: string) =>
-        srcFiles.includes(p) ? p : p.endsWith('.base.jsonl') ? p.replace(/\.jsonl$/, '') : p
+        sources.has(p) ? p : p.endsWith('.base.jsonl') ? p.replace(/\.jsonl$/, '') : p
     try {
         mkdirSync(target, { recursive: true })
         if (!opts.dryRun)
@@ -236,7 +238,7 @@ export async function importObsidian(
             push('decide', area, path, detail)
         }
         for (const [p, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
-            const isBaseNote = p.endsWith('.md') && /^---\n(?:[^\n]*\n)*?type:\s*['"]?base['"]?\s*\n(?:[^\n]*\n)*?---/.test(text)
+            const isBaseNote = p.endsWith('.md') && isBaseText(text)
             if (p.endsWith('.base.jsonl') || isBaseNote) {
                 const errs = await validateBaseText(target, p, text)
                 for (const e of errs) fail1('validation', p, `base validate: ${e}`)

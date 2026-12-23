@@ -621,3 +621,34 @@ test('looksLikeTaskDsl knows the text, tag, has/no date and NOT openers; Bases e
     for (const expr of ['file.path.contains("x")', 'note.due', 'has(note.tags)'])
         expect(looksLikeTaskDsl(expr)).toBe(false)
 })
+
+test('a dot in a DSL argument does not make the query a Bases expression', () => {
+    for (const dsl of [
+        'not done\npath includes notes.md',
+        'description includes v1.0',
+        'path regex matches /\\.md/',
+        'path includes note.md',
+        'filename includes this.md',
+        '(priority is high) OR (path includes file.md)',
+        'not done\nsort by function task.file.filename',
+        'sort by function task.file.filename',
+        'done AND (path does not include a.b)',
+    ])
+        expect(looksLikeTaskDsl(dsl)).toBe(true)
+    expect(w('not done\npath includes notes.md')).toBe(
+        '(!note.resolved) && (file.path.lower().contains("notes.md"))',
+    )
+})
+
+test('an expression that opens like a DSL line is still an expression', () => {
+    for (const expr of [
+        'due < today()',
+        'done == false && title.contains("x")',
+        'done.toString() == "true"',
+        'due.year == 2026',
+        'due > "2026-01-01" && file.name == "a"',
+        'not (file.path.contains("a"))',
+        'title.contains("not done")',
+    ])
+        expect(looksLikeTaskDsl(expr)).toBe(false)
+})

@@ -10,7 +10,7 @@ export const BUILTIN_PROPERTIES: Schema = {
     cssclasses: { type: { kind: 'list', item: 'string' } },
     icon: {
         type: 'icon',
-        doc: 'Icon for this note (a Lucide icon name like "House" or an emoji).',
+        doc: 'Icon for this note (a Phosphor icon name like "House" or an emoji).',
     },
     spellcheck: {
         type: 'boolean',

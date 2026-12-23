@@ -550,3 +550,44 @@ export const NoFrontmatter: Story = {
         ).toMatch(/type: this line is body text/)
     },
 }
+
+/** The reply could not be sent: a toast says so and the words stay in the field. */
+export const ReplyFailed: Story = {
+    render: () => {
+        const base = replyTransport()
+        setTransport({
+            ...base,
+            postJson: async <T,>(path: string, body: unknown): Promise<T> => {
+                if (path === '/daemon/pages/reply') throw new Error('backend restarting')
+                return base.postJson<T>(path, body)
+            },
+        })
+        void refreshDaemonPages()
+        return (
+            <Pane w="100%">
+                <InboxPageView
+                    path={REPLY_DRAFTS_PATH}
+                    initialText={REPLY_DRAFTS_TEXT}
+                    onSaved={noop}
+                    noteNames={() => []}
+                    memoryNames={() => []}
+                    tagNames={() => []}
+                />
+            </Pane>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const field = await waitFor(() => {
+            const f = canvasElement.querySelector<HTMLTextAreaElement>(
+                '[data-testid="inbox-reply-input"]',
+            )
+            expect(f).not.toBeNull()
+            return f!
+        })
+        await userEvent.type(field, 'send the first two{Enter}')
+        await waitFor(() => expect(field.disabled).toBe(false))
+        await expect(field.value).toBe('send the first two')
+        // the draft is kept by page path: empty it for the stories after this one
+        await userEvent.clear(field)
+    },
+}

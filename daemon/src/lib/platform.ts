@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { notifierPointerPath } from '../../../core/src/notifierPointer.ts'
+import { pidAlive } from '../../../core/src/daemonState.ts'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
@@ -341,15 +342,7 @@ export function describeLaunchdJob(print: string): string {
 
 // ── Pid liveness ─────────────────────────────────────────────────────────────
 
-/** Is `pid` a live process right now (signal-0 probe)? */
-export function pidAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0)
-        return true
-    } catch {
-        return false
-    }
-}
+export { pidAlive }
 
 /** Read a pid file; null when absent, unreadable, or not a positive integer. */
 export function readDaemonPid(file: string = MACHINE_PID_FILE): number | null {

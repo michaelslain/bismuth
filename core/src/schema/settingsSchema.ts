@@ -985,7 +985,7 @@ export const SETTINGS_SCHEMA: Schema = {
     // frontmatter), seeded empty and written via POST /folder-icon.
     folderIcons: {
         type: { kind: 'object', fields: {} },
-        doc: 'Per-folder icons: map a folder path to a Lucide icon name or emoji.',
+        doc: 'Per-folder icons: map a folder path to a Phosphor icon name or emoji.',
     },
     // Per-folder visibility (folders have no frontmatter). Free-form
     // `{folderPath: "chat-only"|"hidden"}`, seeded empty and written via
@@ -1037,7 +1037,7 @@ export const SETTINGS_SCHEMA: Schema = {
                     },
                     icon: {
                         type: 'icon',
-                        doc: 'Lucide icon name (e.g. "FilePlus") or an emoji shown on the button.',
+                        doc: 'Phosphor icon name (e.g. "FilePlus") or an emoji shown on the button.',
                     },
                     tooltip: {
                         type: 'string',
@@ -1085,7 +1085,7 @@ export const SETTINGS_SCHEMA: Schema = {
                     },
                     icon: {
                         type: 'icon',
-                        doc: 'Lucide icon name (e.g. "FilePlus") or an emoji shown on the button.',
+                        doc: 'Phosphor icon name (e.g. "FilePlus") or an emoji shown on the button.',
                     },
                     tooltip: {
                         type: 'string',
@@ -1163,7 +1163,7 @@ export const SETTINGS_SCHEMA: Schema = {
                     tooltip: { type: 'string', doc: 'Hover text.' },
                     icon: {
                         type: 'icon',
-                        doc: 'Lucide icon name or emoji shown before the text.',
+                        doc: 'Phosphor icon name or emoji shown before the text.',
                     },
                 },
             },
@@ -1196,7 +1196,7 @@ export const SETTINGS_SCHEMA: Schema = {
                     },
                     icon: {
                         type: 'icon',
-                        doc: 'Lucide icon name (e.g. "BookOpen") or an emoji.',
+                        doc: 'Phosphor icon name (e.g. "BookOpen") or an emoji.',
                     },
                     folder: {
                         type: { kind: 'path', only: 'dir' },

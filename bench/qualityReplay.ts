@@ -23,6 +23,9 @@
 // The vault copy is a clone made under --out and removed at the end; the vault and the logs are only read. The copy is
 // today's vault, so an older prompt can see notes written after it, equally in every arm. Outputs hold your prompts: keep
 // --out out of the repo.
+import { readJsonl } from './jsonl'
+import { pool } from './pool'
+import { ask as askClaude, loadSdk, type Msg, type Usage } from './claudeAsk'
 import { spawn } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -100,18 +103,7 @@ const RELIANCE_SYSTEM =
 
 // ---- the sdk ----------------------------------------------------------------------------------
 
-export type Usage = { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number }
-export type Msg = { type: string; subtype?: string; result?: string; usage?: Usage; num_turns?: number; total_cost_usd?: number; duration_ms?: number; is_error?: boolean; model?: string; message?: { id?: string; usage?: Usage; content?: { type?: string; name?: string; input?: Record<string, unknown>; content?: unknown }[] } }
-
-let sdk: Promise<{ query: (a: unknown) => AsyncIterable<Msg>; bin: string; env: () => Record<string, string | undefined> }> | null = null
-const loadSdk = () =>
-    (sdk ??= (async () => {
-        const { whichClaude, claudeSpawnEnv } = await import('../core/src/claudeWhich')
-        const bin = whichClaude()
-        if (!bin) throw new Error('claude binary not found')
-        const { query } = await import('../core/node_modules/@anthropic-ai/claude-agent-sdk')
-        return { query: query as never, bin, env: () => claudeSpawnEnv() as never }
-    })())
+export type { Msg, Usage }
 
 /** One model reply, no tools. */
 async function ask(model: string, system: string, text: string, cwd: string, timeoutMs = 180_000, lookup = false): Promise<{ text: string; usage: Usage; cost: number } | null> {
@@ -121,26 +113,8 @@ async function ask(model: string, system: string, text: string, cwd: string, tim
     }
     const guard = async (name: string, input: Record<string, unknown>) => (toolPolicy(cwd, name, input, false).ok ? { behavior: 'allow' as const, updatedInput: input } : { behavior: 'deny' as const, message: 'not available' })
     const hooks = { PreToolUse: [{ hooks: [policyHook(cwd, () => {}, false)] }] }
-    const { query, bin, env } = await loadSdk()
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        const abort = new AbortController()
-        const timer = setTimeout(() => abort.abort(), timeoutMs)
-        try {
-            let out = ''
-            let usage: Usage = {}
-            let cost = 0
-            const stream = lookup
-                ? query({ prompt: streamed(), options: { model, pathToClaudeCodeExecutable: bin, cwd, env: env(), tools: ['Read', 'Grep', 'Glob'], canUseTool: guard, hooks, permissionMode: 'default', maxTurns: 12, persistSession: false, settingSources: [], systemPrompt: system, abortController: abort } })
-                : query({ prompt: text, options: { model, pathToClaudeCodeExecutable: bin, cwd, env: env(), tools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: system, abortController: abort } })
-            for await (const m of stream) if (m.type === 'result' && m.subtype === 'success') (out = m.result ?? ''), (usage = m.usage ?? {}), (cost = m.total_cost_usd ?? 0)
-            if (out) return { text: out, usage, cost }
-        } catch {
-            // retry once
-        } finally {
-            clearTimeout(timer)
-        }
-    }
-    return null
+    const extra = lookup ? { tools: ['Read', 'Grep', 'Glob'], canUseTool: guard, hooks, permissionMode: 'default', maxTurns: 12 } : undefined
+    return askClaude(model, system, lookup ? streamed : text, { cwd, timeoutMs, extra })
 }
 
 // ---- cached runs and verdicts -----------------------------------------------------------------
@@ -319,30 +293,10 @@ async function runAgent(userMessage: string, copy: string, binDir: string, model
     return res
 }
 
-/** Run jobs on a pool of workers. */
-export async function pool<T>(items: T[], workers: number, f: (x: T, i: number) => Promise<void>) {
-    let next = 0
-    await Promise.all(
-        Array.from({ length: Math.min(workers, items.length) }, async () => {
-            for (;;) {
-                const i = next++
-                if (i >= items.length) return
-                await f(items[i]!, i)
-            }
-        }),
-    )
-}
-
 // ---- the sweep --------------------------------------------------------------------------------
 
 export type CaseLine = { set: EvalRow['set']; session: string; at: string; prompt: string; candItems: { key: string; text: string }[] }
 type Judged = CandRow
-
-const readJsonl = <T,>(path: string): T[] =>
-    readFileSync(path, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(l => JSON.parse(l) as T)
 
 export const REAL_ARMS: RealArm[] = ['none', 'references', 'excerpts', 'junk', 'search']
 /** The arms compared against none. */

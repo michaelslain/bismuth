@@ -9,8 +9,8 @@ const LONE_LETTER = /^[A-Za-z]['’]?[,.;:)]?$/
 const DIGIT_LETTER = /\d[A-Za-z]|[A-Za-z]\d|\d\s*[+\-*/]\s*\d/
 
 /** The share of lines a page needs with a math tell, and the fewest such lines. */
-export const MATH_LINE_SHARE = 0.15
-export const MATH_MIN_LINES = 2
+const MATH_LINE_SHARE = 0.15
+const MATH_MIN_LINES = 2
 
 /** A line with a relation or operator symbol, two lone variables, or a digit glued to a letter. */
 export function isMathLine(line: string): boolean {

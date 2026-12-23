@@ -40,8 +40,10 @@ import {
     writeFile,
 } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
-import { cpus, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
+import { mapWithConcurrency } from '../concurrency'
+import { pidAlive } from '../daemonState'
 import { AppError } from '../error'
 import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
@@ -49,7 +51,7 @@ import { binaryForCompanion } from '../fileKinds'
 import { sidecarPairs } from '../files'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
-import { areaRoot, gitRaw, pinRun, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
+import { areaRoot, gitRaw, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
 import { beginUserWrite, recordingActive } from './userWrites'
 import { vaultPathOf } from './writePaths'
 import type { LeftReason, RunFile, RunRecord, UndoResult } from './types'
@@ -212,19 +214,6 @@ type Item = {
 }
 
 const keyOf = (f: RunFile): string => `${f.area}\0${f.path}`
-
-async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
-    let next = 0
-    const worker = async () => {
-        for (;;) {
-            const i = next++
-            if (i >= items.length) return
-            await fn(items[i]!)
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker))
-}
-const poolSize = (): number => Math.max(2, Math.min(6, cpus().length - 1))
 
 type Blobs = (f: RunFile, sha: string | null) => Promise<Cur>
 
@@ -392,7 +381,7 @@ async function pairRenames(vault: string, ok: Item[], blob: Blobs): Promise<Set<
     const decided = new Set<Item>()
     const untouched = new Set<Item>()
     const goneBytes = new Set(ok.map(it => (onlyEdit(it)?.after === null ? onlyEdit(it)!.before : null)))
-    await pool(
+    await mapWithConcurrency(
         ok.filter(y => y.cur !== null && onlyEdit(y)?.before === null && goneBytes.has(onlyEdit(y)!.after)),
         poolSize(),
         async y => {
@@ -575,7 +564,7 @@ async function planFiles(vault: string, files: RunFile[], blob: Blobs): Promise<
     }))
     const readable = new Set<Item>()
     const top = await realpath(vault).catch(() => vault)
-    await pool(items, poolSize(), async it => {
+    await mapWithConcurrency(items, poolSize(), async it => {
         if (!it.segs) return
         try {
             const found = await inspect(it.root, it.segs)
@@ -593,7 +582,7 @@ async function planFiles(vault: string, files: RunFile[], blob: Blobs): Promise<
     const ok = items.filter(it => readable.has(it))
     const decided = await pairRenames(vault, ok, blob)
     foldRenamedEdits(ok, decided)
-    await pool(
+    await mapWithConcurrency(
         ok.filter(it => !decided.has(it)),
         poolSize(),
         async it => {
@@ -875,7 +864,7 @@ async function dropLeftovers(vault: string, r: RunRecord): Promise<void> {
         const segs = segmentsOf(f.path)
         if (segs) dirs.add(join(areaRoot(vault, f.area), ...segs.slice(0, -1)))
     }
-    await pool([...dirs], poolSize(), async dir => {
+    await mapWithConcurrency([...dirs], poolSize(), async dir => {
         const names = await readdir(dir).catch(() => [] as string[])
         for (const name of names)
             if (name.startsWith(`${TMP_PREFIX}${r.id}-`) && name.endsWith('.tmp'))
@@ -900,15 +889,6 @@ function resultOf(items: Item[], failed: Map<Item, LeftReason>): UndoResult {
 
 const held = new Set<string>()
 const queues = new Map<string, Promise<void>>()
-
-function pidAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0)
-        return true
-    } catch (e) {
-        return (e as NodeJS.ErrnoException).code === 'EPERM'
-    }
-}
 
 /** A lock nobody has renewed for this long is dead, whatever its pid says: pids are reused. */
 const LOCK_STALE_MS = 10 * 60_000
@@ -1057,7 +1037,7 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
         )
         const entries = new Map<Item, RunFile>()
         const unkept = new Set<Item>()
-        await pool(items.filter(isAction), poolSize(), async it => {
+        await mapWithConcurrency(items.filter(isAction), poolSize(), async it => {
             try {
                 entries.set(it, await entryOf(vault, it))
             } catch {

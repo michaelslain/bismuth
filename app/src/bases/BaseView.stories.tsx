@@ -637,6 +637,37 @@ export const ReviewADeck: Story = {
     },
 }
 
+const MID_CRAM_PATH = 'decks/vocab-mid-cram.md'
+
+/** A cram half way through: France is learned, Japan and Iceland have been missed once and come
+ *  back, and Kenya is up. Grading moves the cram on; reopening the story seeds it here again. */
+export const FlashcardsMidCram: Story = {
+    beforeEach: () => {
+        // The transport first: a saved session is scoped to the backend it talks to.
+        setTransport(fakeTransport({ rows: FLASHCARD_DECK, files: { [MID_CRAM_PATH]: FLASHCARD_BASE_BODY } }))
+        saveSession(MID_CRAM_PATH, {
+            cram: true,
+            pos: 0,
+            good: 1,
+            hard: 1,
+            easy: 1,
+            retired: ['0:fwd'],
+            order: ['2:fwd', '1:fwd', '3:fwd'],
+            misses: { '1:fwd': 1, '3:fwd': 1 },
+        })
+    },
+    render: () => (
+        <div style={{ height: '100vh', display: 'flex', 'flex-direction': 'column', overflow: 'hidden' }}>
+            <BaseView path={MID_CRAM_PATH} body={FLASHCARD_BASE_BODY} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvas.getByText('capital of Kenya')).toBeVisible())
+        await expect(canvas.getByTestId('fc-count')).toHaveTextContent('1 / 4')
+    },
+}
+
 /** FSRS at the tight width: the tally gains `again` (short form `a 0 h 0 g 0 e 0`) and the two bar
  *  groups still read as two, nothing overlapping or clipped. */
 export const FlashcardsFsrsTight: Story = {

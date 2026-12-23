@@ -6,7 +6,8 @@
 // search pools by case id and the recall rows by prompt within session, and prints the three diffs of the
 // ship rule, then SHIP or KEEP. Reads only what the replays wrote; nothing from the vault is printed.
 import { join, resolve } from 'node:path'
-import { withLogits, heldOut, pairedDiff, readJsonl, type SearchPool } from './searchReplay'
+import { withLogits, heldOut, pairedDiff, type SearchPool } from './searchReplay'
+import { readJsonl } from './jsonl'
 import type { RecallRow } from './finetuneEmbed'
 
 const SETS = ['scifact', 'nfcorpus', 'fiqa', 'arguana'] as const

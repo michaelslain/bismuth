@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { describe, expect, test, afterEach } from 'bun:test'
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -11,6 +11,7 @@ import {
     HOST_CLAUDE_SESSION_VARS,
     FREE_AGENT_BIN_DIR,
     appBundledBinDirs,
+    installBinDirs,
 } from '../src/claudeWhich'
 
 // The real OS username, resolved the SAME way claudeSpawnEnv does (`id -un`), not via node:os's
@@ -145,6 +146,28 @@ describe('claudeLookupPath', () => {
             parts.indexOf(FREE_AGENT_BIN_DIR),
         )
     })
+})
+
+// The desktop shell looks for agents before there is a core server to ask (app/src-tauri
+// agent_dirs.rs), from its own list of the fixed dirs.
+describe("the desktop shell's agent dirs", () => {
+    const fixed = JSON.parse(
+        readFileSync(join(import.meta.dir, '../../app/src-tauri/src/agent_dirs.json'), 'utf8'),
+    ) as { unix: string[]; windows: string[] }
+    const env = { APPDATA: '/roaming', LOCALAPPDATA: '/local', NVM_DIR: '/no-nvm' }
+    const expand = (entry: string) => {
+        if (entry === '~/.bismuth/agents/bin') return FREE_AGENT_BIN_DIR
+        if (entry.startsWith('~/')) return join(homedir(), entry.slice(2))
+        return entry.replace(/^%(\w+)%/, (_, name) => env[name as keyof typeof env])
+    }
+
+    for (const [platform, entries] of [['darwin', fixed.unix], ['win32', fixed.windows]] as const)
+        test(`are core's install dirs on ${platform}`, () => {
+            // The bismuth CLI's dir holds no agent, and the shell reads the Claude app's builds itself.
+            const skipped = new Set([BISMUTH_BIN_DIR, ...appBundledBinDirs().slice(1)])
+            const core = installBinDirs(env, platform).filter(d => !skipped.has(d))
+            expect(entries.map(expand).sort()).toEqual(core.sort())
+        })
 })
 
 // BUG #8 (4th bounce) ROOT CAUSE: the spawned `claude` CHILD needs a working env to actually

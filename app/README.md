@@ -1,7 +1,8 @@
-# Tauri + Solid + Typescript
+# Bismuth app
 
-This template should help get you started developing with Tauri, Solid and Typescript in Vite.
+The Solid frontend and Tauri shell of Bismuth. From this folder, `bun run dev:browser` runs the
+backend and the app in a browser, `bun run dev:app` adds the desktop window, and `bun run storybook`
+runs the component catalogue on port 6006.
 
-## Recommended IDE Setup
-
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+Setup is in [Install and run](../docs/overview/install.md), and the file map is in the
+[codebase map](../docs/contributing/codebase-map.md).

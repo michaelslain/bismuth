@@ -6,26 +6,15 @@
 // source for editing, and it collapses once the caret leaves. livePreview (blockRegions.ts) skips
 // `button` fences so they are not ALSO rendered as code blocks. A `send` button opens the quick
 // ask for this note at the fence and sends its text as the first message.
-import {
-    Decoration,
-    type DecorationSet,
-    EditorView,
-    WidgetType,
-} from '@codemirror/view'
-import {
-    Facet,
-    StateEffect,
-    StateField,
-    type EditorState,
-    type Extension,
-} from '@codemirror/state'
+import { EditorView, WidgetType } from '@codemirror/view'
+import { Facet, type EditorState, type Extension } from '@codemirror/state'
 import type { ButtonHost } from '../../../core/src/buttons/buttonTypes'
 import { scanButtonFences } from '../../../core/src/buttons/buttonBlock'
 import ButtonBlockView from '../buttons/ButtonBlockView'
 import { openQuickAsk } from '../quickAsk/quickAskState'
 import { locateBlockIndex } from './blockLocate'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
-import { codeLineNumberTheme, numberedLine } from './codeLineNumbers'
+import { fencedWidgetBlock } from './fencedWidgetBlock'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { notePathFacet } from './tableState'
 import { inertButtonText } from '../bases/markdown'
@@ -57,41 +46,10 @@ export function locateButtonBlock(
     return locateBlockIndex(ranges, pos)
 }
 
-const toggleButtonSource = StateEffect.define<number>()
-
-/** Indices of button blocks currently revealed as raw source. Added by a double-click or the caret
- *  entering the fence; removed once the caret leaves it. */
-const revealedField = StateField.define<Set<number>>({
-    create: () => new Set(),
-    update(value, tr) {
-        let next = value
-        for (const e of tr.effects) {
-            if (e.is(toggleButtonSource)) {
-                next = new Set(next)
-                if (next.has(e.value)) next.delete(e.value)
-                else next.add(e.value)
-            }
-        }
-        if (tr.selection || tr.docChanged) {
-            const ranges = buttonRanges(tr.state)
-            const head = tr.state.selection.main.head
-            const kept = new Set<number>()
-            next.forEach(i => {
-                const r = ranges[i]
-                if (r && head >= r.from && head <= r.to) kept.add(i)
-            })
-            // The caret moved strictly inside a collapsed fence (arrow keys, a click on its
-            // source): reveal it.
-            if (tr.selection && !tr.docChanged) {
-                ranges.forEach((r, i) => {
-                    if (head > r.from && head < r.to) kept.add(i)
-                })
-            }
-            if (kept.size !== next.size || [...kept].some(i => !next.has(i)))
-                next = kept
-        }
-        return next
-    },
+const block = fencedWidgetBlock({
+    ranges: buttonRanges,
+    bodyClass: 'cm-buttonblock-body',
+    caretReveals: () => true,
 })
 
 class ButtonBlockWidget extends WidgetType {
@@ -143,7 +101,7 @@ class ButtonBlockWidget extends WidgetType {
         const loc = this.locate()
         if (!view || !loc) return
         view.dispatch({
-            effects: toggleButtonSource.of(loc.index),
+            effects: block.toggle.of(loc.index),
             selection: { anchor: loc.range.from + loc.range.body.length },
         })
         view.focus()
@@ -201,85 +159,22 @@ class ButtonBlockWidget extends WidgetType {
     }
 }
 
-const buttonSourceLine = Decoration.line({ class: 'cm-buttonblock-body' })
-
-function buildDecorations(state: EditorState): DecorationSet {
-    const revealed = state.field(revealedField)
-    const doc = state.doc
-    const notePath = state.facet(notePathFacet)
-    const chatHost = state.facet(buttonHostFacet)
-    const deco: ReturnType<Decoration['range']>[] = []
-    buttonRanges(state).forEach((r, i) => {
-        if (revealed.has(i)) {
-            const openLine = doc.lineAt(r.from).number
-            const closeLine = doc.lineAt(r.to).number
-            for (let ln = openLine; ln <= closeLine; ln++) {
-                const line = doc.line(ln)
-                const isBody = ln > openLine && ln < closeLine
-                deco.push(
-                    (isBody
-                        ? numberedLine('cm-buttonblock-body', ln - openLine)
-                        : buttonSourceLine
-                    ).range(line.from),
-                )
-            }
-        } else {
-            deco.push(
-                Decoration.replace({
-                    widget: new ButtonBlockWidget(r.body, notePath, chatHost),
-                    block: true,
-                }).range(r.from, r.to),
-            )
-        }
-    })
-    return Decoration.set(deco, true)
-}
-
+// Left inset = CodeMirror's .cm-line padding (6px), so the row starts on the note text column.
 const buttonTheme = EditorView.theme({
-    '.cm-buttonblock-body': {
-        fontFamily: 'var(--ui-font-stack)',
-        fontSize: 'var(--code-font-size)',
-    },
-    // Left inset = CodeMirror's .cm-line padding (6px), so the row starts on the note text column.
     '.bismuth-button-block': { padding: '4px 0 4px 6px' },
-})
-
-// Clicks outside a revealed block collapse it (a click into the rendered widget moves no caret).
-const collapseOnClickOutside = EditorView.domEventHandlers({
-    mousedown(e, view) {
-        const revealed = view.state.field(revealedField)
-        if (!revealed.size) return false
-        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-        const ranges = buttonRanges(view.state)
-        const toClose: number[] = []
-        revealed.forEach(i => {
-            const r = ranges[i]
-            if (!r || pos == null || pos < r.from || pos > r.to) toClose.push(i)
-        })
-        if (toClose.length)
-            view.dispatch({ effects: toClose.map(i => toggleButtonSource.of(i)) })
-        return false
-    },
 })
 
 /** The ```button embedded-block extension. */
 export function buttonBlock(): Extension {
-    const decoField = StateField.define<DecorationSet>({
-        create: state => buildDecorations(state),
-        update(value, tr) {
-            const revChanged =
-                tr.startState.field(revealedField) !==
-                tr.state.field(revealedField)
-            if (tr.docChanged || revChanged) return buildDecorations(tr.state)
-            return value.map(tr.changes)
-        },
-        provide: f => EditorView.decorations.from(f),
-    })
     return [
-        revealedField,
-        collapseOnClickOutside,
         buttonTheme,
-        codeLineNumberTheme,
-        decoField,
+        block.extension(
+            (r, state) =>
+                new ButtonBlockWidget(
+                    r.body,
+                    state.facet(notePathFacet),
+                    state.facet(buttonHostFacet),
+                ),
+        ),
     ]
 }

@@ -57,7 +57,7 @@ export const CODE_SCALE = 0.95
 // size and the line box to the export's point size, two settings nothing ties together.
 //   --fs-display 24 (h1 floor) · --fs-title 19 (h2 floor) · --fs-body 13 (h5/h6 ceiling)
 //   --fw-bold 600 (h1..h3) · --fw-medium 500 (h4..h6) · --lh-tight 1.4 · tracking in em
-export const DEFAULT_TYPE_SCALE: TypeScale = {
+const DEFAULT_TYPE_SCALE: TypeScale = {
     stepDisplayPx: 24,
     stepTitlePx: 19,
     stepBodyPx: 13,
@@ -136,7 +136,7 @@ export function groupColorHex(key: string, p: ThemePalette): string {
     return tok ? p.tokens[tok] : p.accent
 }
 
-export function hexToRgba(hex: string, alpha: number): string | null {
+function hexToRgba(hex: string, alpha: number): string | null {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
     if (!m) return null
     const n = parseInt(m[1], 16)

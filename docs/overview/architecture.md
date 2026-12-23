@@ -29,7 +29,7 @@ Each workspace is a directory in the root `package.json` `workspaces` list.
 | `memory/` | `@bismuth/memory` | The pure 3rd-brain memory graph: note CRUD, backlinks, keyword search, query language |
 | `daemon/` | `@bismuth/daemon` | One machine process that runs every enabled vault's memory, crons, processes and session |
 
-`bench/` (visual checks), `scripts/` (the commit gate and docs check) and `design/` (the design-system baseline) are not workspaces. Add a dependency to one workspace with `cd <workspace> && bun add <package>`, and install all of them with `bun install` at the repo root. Per-directory file maps are in the [codebase map](../contributing/codebase-map.md).
+`bench/` (visual checks), `scripts/` (the commit gate and docs check) and `design/` (the design-system baseline and component catalogue) are not workspaces. Add a dependency to one workspace with `cd <workspace> && bun add <package>`, and install all of them with `bun install` at the repo root. Per-directory file maps are in the [codebase map](../contributing/codebase-map.md).
 
 ## How do the three brains become one graph?
 
@@ -53,7 +53,7 @@ The backend listens on port 4321 by default. The app resolves the backend URL at
 
 Core listens on `127.0.0.1`, and one gate refuses every request that lacks a credential from the owner token. The token goes in the `X-Bismuth-Token` header; a browser element that cannot send headers (an image, an event stream, a WebSocket) carries a `sig` query parameter that signs its one address. The dev script and the bundled app mint one token per launch and hand it to both core and every app window, and a folder opened with Open folder gets a backend that answers to the same token; a request without it is refused `401`. The CLI reads the same token from a `0600` run record under `~/.bismuth/run`, over loopback only. [Access](../api/http-reference.md#access) has the rules. The [install guide](install.md) covers dev ports and the bundled app's sidecar; the [HTTP reference](../api/http-reference.md) lists every route.
 
-On iPad and iOS the HTTP server cannot run, so the app runs the same core logic in-process through a swappable transport. See [Mobile](../mobile/overview.md).
+A mobile WebView cannot run the HTTP server, so core also has an in-process backend behind a swappable transport. No mobile app ships. See [Mobile](../mobile/overview.md).
 
 ## How does an edit reach every client?
 
@@ -80,7 +80,7 @@ Storybook mounts individual components with the real theme tokens and an in-memo
 ## How it works: entry points
 
 - **core**: `core/src/server.ts` starts `Bun.serve`. It owns the state and one `RouteContext`, and composes the pieces in `core/src/server/` (`watchers.ts` the file watcher, `invalidation.ts` the cache invalidation, `mutatingHandler.ts`, `websocket.ts` the upgrades, `dispatch.ts`, `gcalTicker.ts`, and `cli.ts` the standalone entry); route handlers live in `core/src/routes/<area>.ts`, one factory per area. Flags are `--vault`, `--memory` and `--port`, with `BISMUTH_VAULT` and `BISMUTH_MEMORY` as fallbacks for the first two. `core/src/engine.ts` exports `buildGraph(vaultDir, memoryDir?)`, the single composition entry point; `effectiveMemoryDir()` in the server returns `<vault>/.daemon/memory` only when the daemon is enabled, and `--memory` is otherwise ignored for the graph.
-- **core as a library**: `core/package.json` has no `main`, `module` or `exports`, so nothing imports `@bismuth/core` by name. `app`, `cli` and `daemon` import by relative path into `core/src/`; only `cli` lists the package as a dependency. `mcp` imports one module from core, the visibility gate in `core/src/visibilityCliGate.ts`. `core` depends on `@bismuth/memory`, which the daemon also uses.
+- **core as a library**: `core/package.json` has no `main`, `module` or `exports`, so nothing imports `@bismuth/core` by name. `app`, `cli` and `daemon` import by relative path into `core/src/`; only `cli` lists the package as a dependency. `mcp` imports from core the visibility gate (`core/src/visibilityCliGate.ts`), `findVaultRoot.ts` and `readDaemonEnabledSync` from `settings.ts`. `core` depends on `@bismuth/memory`, which the daemon also uses.
 - **graph build**: `core/src/vault.ts` (vault graph, two passes), `core/src/memory.ts` (the `mem:` namespace), `core/src/engine.ts` (merge, `about` edges, `stampCommunities`), `core/src/community.ts` (`communityLevelsFor`), `core/src/layout-cache.ts` (`attachLayout`).
 - **app**: `app/scripts/dev.ts` starts core and Vite together and mints the token; `app/src/api.ts` resolves the backend URL and the token; `app/src/index.tsx` code-splits between `App` and the first-run intro. On first run the bundled shell sets `window.__BISMUTH_FIRST_RUN__` and starts no backend.
 - **cli**: `cli/src/registry.ts` merges the command groups and `cli/src/index.ts` dispatches them; `cli/src/commands/api.ts` is the passthrough for server-only routes.
@@ -88,4 +88,4 @@ Storybook mounts individual components with the real theme tokens and an in-memo
 - **mcp**: `mcp/src/server.ts` (tools), `mcp/src/cli.ts` (the `bismuth_cli` bridge), `mcp/src/memory.ts` (memory tools), `mcp/src/docs.ts` (docs index, search and read, which `bismuth docs` calls), `mcp/src/instructions.ts` (`SERVER_INSTRUCTIONS`).
 - **settings**: `core/src/schema/settingsSchema.ts` (schema), `core/src/settings.ts` (`reconcileSettings`, `setSettingInFile`), `app/src/settings.ts` (store), `app/src/settingsCssVars.ts` (projection onto `:root`).
 
-Source: `package.json`, `core/package.json`, `core/src/server.ts`, `core/src/server/*.ts`, `core/src/engine.ts`, `core/src/vault.ts`, `core/src/memory.ts`, `core/src/community.ts`, `core/src/relay.ts`, `core/src/visibilityCliGate.ts`, `core/src/settings.ts`, `core/src/schema/settingsSchema.ts`, `cli/src/registry.ts`, `relay/hooks/hooks.json`, `mcp/src/server.ts`, `mcp/src/instructions.ts`, `app/scripts/dev.ts`, `app/src/api.ts`, `app/src/index.tsx`, `app/src/settings.ts`
+Source: `package.json`, `core/package.json`, `core/src/server.ts`, `core/src/server/*.ts`, `core/src/engine.ts`, `core/src/vault.ts`, `core/src/memory.ts`, `core/src/community.ts`, `core/src/relay.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/settings.ts`, `core/src/schema/settingsSchema.ts`, `cli/src/registry.ts`, `relay/hooks/hooks.json`, `mcp/src/server.ts`, `mcp/src/instructions.ts`, `app/scripts/dev.ts`, `app/src/api.ts`, `app/src/index.tsx`, `app/src/settings.ts`

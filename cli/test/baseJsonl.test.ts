@@ -489,7 +489,7 @@ describe('base migrate', () => {
         expect(line1.googleCalendarSync).toBe(true)
     })
 
-    test('prose around a table is reported as dropped; a body with no rows is refused', async () => {
+    test('prose around a table, or a body with no rows, is refused and writes nothing', async () => {
         const vault = makeVault({
             'Mixed.md':
                 '---\ntype: base\nview: table\n---\nSome prose here.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n',
@@ -497,9 +497,10 @@ describe('base migrate', () => {
                 '---\ntype: base\nview: table\n---\nonly prose, no rows\n',
         })
         let r = await cli(vault, 'base', 'migrate', 'Mixed.md')
-        expect(r.code, r.stderr).toBe(0)
-        expect(r.stdout).toContain('dropped 1 non-row lines')
-        expect(existsSync(join(vault, 'Mixed.base.jsonl'))).toBe(true)
+        expect(r.code).not.toBe(0)
+        expect(r.stderr).toContain('line 5 does not fit the table')
+        expect(existsSync(join(vault, 'Mixed.md'))).toBe(true)
+        expect(existsSync(join(vault, 'Mixed.base.jsonl'))).toBe(false)
         r = await cli(vault, 'base', 'migrate', 'Bad.md')
         expect(r.code).not.toBe(0)
         expect(r.stderr).toContain('body text but no parseable rows')

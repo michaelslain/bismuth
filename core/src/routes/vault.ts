@@ -1,3 +1,4 @@
+import { chatProviderOf } from '../chatProviderSetting'
 import { existsSync, realpathSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { renameLayoutIds } from '../layout-cache'
@@ -8,19 +9,19 @@ import {
     createEntry,
     resolveAsset,
     resolveInVault,
-    writeBinary,
+    createBinary,
     uniqueAssetPath,
 } from '../files'
 import { commitVault, scheduleBackup, snapshotMessage } from '../backup'
+import { requireInSnapshot } from '../snapshotGuard'
 import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
 import { ownerOnly } from './ownerOnly'
-import { isOwnerWriteArea, normalizeVaultRel } from '../writeGate'
-import { readDeniedIn, readDeniedPath, hasShortName, vaultRealRel } from '../readDenied'
+import { readDeniedIn, readDeniedPath, vaultRealRel } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
-import { setBaseConfigKey, deleteBaseConfigKey } from '../bases/baseFile'
+import { deleteProperty, propertyFileOf, setProperties, setProperty, type PropertyWrite } from '../noteEdits'
 import type { TreeEntry } from '../graph'
 import { invalidateChatVisibility } from '../chat'
 import { convertHeicToJpeg } from '../heic'
@@ -28,6 +29,7 @@ import { stageTmpFile } from '../tmpFiles'
 import { getFileAccess } from '../fileAccess'
 import { besidePages, settlePagesFor } from '../pdfPagesSave'
 import { holdNote } from '../noteWriteLock'
+import { openedBlank, rememberNote, renamedTo, startedBlank } from '../noteIdentity'
 import {
     editPdfHighlights,
     highlightIOFor,
@@ -38,7 +40,6 @@ import {
 import { inkSidecarFor, isEpubPath } from '../fileKinds'
 import {
     reconcileSettings,
-    readSettings,
     SETTINGS_FILE,
     setFolderIcon,
     setFolderVisibility,
@@ -106,6 +107,23 @@ export default function vaultRoutes(
      *  recording, owner channel only. Call the result once the write is over. */
     const userWrite = (req: Request, paths: string[]): (() => void) | undefined =>
         requestChannel(req) === 'owner' ? beginLongUserWrite(cfg.vault, paths) : undefined
+    /** Save an attachment under the first free name for `rel` and return that name. The name is claimed by the
+     *  create itself, so two attachments dropped at once never land on one file. */
+    const saveAsset = async (req: Request, rel: string, bytes: Uint8Array): Promise<string> => {
+        const refused = await ctx.writeRefusedFor(req)
+        // a few tries: another attachment can claim a name between the look and the create
+        for (let tries = 0; tries < 50; tries++) {
+            const free = uniqueAssetPath(cfg.vault, rel)
+            if ([rel, free].some(refused)) throw new AppError('FORBIDDEN', 'forbidden', 403)
+            const endUserWrite = userWrite(req, [free])
+            try {
+                if (await createBinary(cfg.vault, free, bytes)) return free
+            } finally {
+                endUserWrite?.()
+            }
+        }
+        throw new AppError('EEXIST', `could not find a free name for ${rel}`, 409)
+    }
     /** The epub's bytes through the file layer (traversal-guarded), or null when the file is missing. */
     const readEpubBytes = async (path: string): Promise<Uint8Array | null> => {
         try {
@@ -118,19 +136,6 @@ export default function vaultRoutes(
     const resolvedVaultRel = (rel: string): string | null => vaultRealRel(cfg.vault, rel)
     const readDenied = (denied: DenyEntry[], rel: string): boolean =>
         readDeniedPath(denied, rel, resolvedVaultRel)
-    /** Whether an agent channel's `PUT /file` to `rel` is refused: an owner-guarded area, or a
-     *  path hidden from that channel, by the path as given or as it resolves through symlinks. */
-    const agentWriteRefused = async (req: Request, rel: string): Promise<boolean> => {
-        const denied = await denyEntriesForRequest(req)
-        const forms = [normalizeVaultRel(rel)]
-        const real = resolvedVaultRel(rel)
-        if (real !== null) forms.push(real)
-        // An 8.3 short name cannot be expanded from a string: one that does not resolve is refused
-        else if (process.platform === 'win32' && hasShortName(rel)) return true
-        return forms.some(
-            form => isOwnerWriteArea(form) || isDeniedPath(denied, form),
-        )
-    }
     return {
         'GET /templates': async (_, __) => {
             const folder = ctx.appConfig.templates?.folder ?? 'Templates'
@@ -213,9 +218,13 @@ export default function vaultRoutes(
             let noteText: string
             try {
                 noteText = await readNote(cfg.vault, path)
+                rememberNote(resolveInVault(cfg.vault, path)) // so a save can follow a rename
             } catch (e) {
                 if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
                 noteText = ''
+                // `fresh`: a view of that window starts on this name, so what is typed there is not an older file's
+                const window = url.searchParams.get('fresh')
+                if (window) openedBlank(resolveInVault(cfg.vault, path), window)
             }
             return new Response(noteText, { status: 200 })
         },
@@ -277,27 +286,37 @@ export default function vaultRoutes(
         // settings import, template creation, …) — none of those have a meaningful "expected prior
         // content" to compare against, and widening the check to all of them is out of scope here.
         'PUT /file': async (req, __) => {
-            const { path, contents, baseText } = (await req.json()) as {
+            const { path, contents, baseText, window, fresh } = (await req.json()) as {
                 path: string
                 contents: string
                 baseText?: string
+                /** The caller's own id, as it gave it in `GET /file?fresh=`. */
+                window?: string
+                /** A note being made at a free name, never an older note's save. */
+                fresh?: boolean
             }
             if (typeof path !== 'string') return error('path is required', 400)
             // An agent channel writes only what it may read, and never a config area an owner-only
             // route guards (writeGate.ts). Checked before the concurrency guard, which reads the file.
-            if (
-                requestChannel(req) !== 'owner' &&
-                (await agentWriteRefused(req, path))
-            )
-                return error('forbidden', 403)
+            if ((await ctx.writeRefusedFor(req))(path)) return error('forbidden', 403)
             // checked and written as one step beside a save of the pdf's pages, which moves its side files
             // and as one step beside a jot appended to the same note (routes/jot.ts)
-            const refused = await besidePages(await getFileAccess(), cfg.vault, path, () => holdNote(cfg.vault, path, async () => {
+            const write = async (): Promise<Response | void> => {
                 if (baseText !== undefined) {
                     const onDisk = await readNoteOrEmpty(cfg.vault, path)
-                    if (onDisk !== baseText) {
+                    // The note may have been renamed outside the app since it was read. An agent is not
+                    // told of a name it may not read.
+                    const isNew =
+                        baseText === '' &&
+                        (fresh === true || (!!window && startedBlank(resolveInVault(cfg.vault, path), window)))
+                    const moved = isNew ? null : await renamedTo(cfg.vault, path, baseText !== '')
+                    const movedTo =
+                        moved !== null && !readDenied(await denyEntriesForRequest(req), moved) ? moved : undefined
+                    if (onDisk !== baseText || movedTo !== undefined) {
                         // Nothing is written on a 409 — do NOT mark, there's no write to echo.
-                        return new Response(JSON.stringify({ current: onDisk }), {
+                        // A rename landing since the read above has taken `onDisk` along.
+                        const current = movedTo === undefined ? onDisk : await readNoteOrEmpty(cfg.vault, path)
+                        return new Response(JSON.stringify({ current, movedTo }), {
                             status: 409,
                             headers: { 'Content-Type': 'application/json' },
                         })
@@ -313,14 +332,23 @@ export default function vaultRoutes(
                 const endUserWrite = userWrite(req, [path])
                 markSelfWritten([path])
                 try {
-                    await writeNote(cfg.vault, path, contents)
+                    await writeNote(cfg.vault, path, contents, { mustExist: !!baseText })
                 } catch (e) {
                     unmarkSelfWritten([path])
                     throw e
                 } finally {
                     endUserWrite?.()
                 }
-            }))
+            }
+            const refused = await besidePages(await getFileAccess(), cfg.vault, path, () =>
+                holdNote(cfg.vault, path, () =>
+                    write().catch(e => {
+                        // renamed or deleted in the middle of the write: a second look says which
+                        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return write()
+                        throw e
+                    }),
+                ),
+            )
             if (refused) return refused
             rearmSelfWritten([path])
             await invalidate(path)
@@ -481,14 +509,7 @@ export default function vaultRoutes(
             const bytes = await req.arrayBuffer()
             if (bytes.byteLength > MAX_ASSET_BYTES)
                 return error('attachment too large', 413)
-            const finalRel = uniqueAssetPath(cfg.vault, target)
-            const endUserWrite = userWrite(req, [finalRel])
-            try {
-                await writeBinary(cfg.vault, finalRel, bytes)
-            } finally {
-                endUserWrite?.()
-            }
-            return ok({ path: finalRel })
+            return ok({ path: await saveAsset(req, target, new Uint8Array(bytes)) })
         },
 
         // Download a remote image (a URL dragged/pasted from the browser, e.g. an <img> src
@@ -519,14 +540,7 @@ export default function vaultRoutes(
                 wantExt && wantExt !== haveExt
                     ? `${dot >= 0 ? target.slice(0, dot) : target}.${wantExt}`
                     : target
-            const finalRel = uniqueAssetPath(cfg.vault, desiredPath)
-            const endUserWrite = userWrite(req, [finalRel])
-            try {
-                await writeBinary(cfg.vault, finalRel, bytes)
-            } finally {
-                endUserWrite?.()
-            }
-            return ok({ path: finalRel })
+            return ok({ path: await saveAsset(req, desiredPath, bytes) })
         }),
 
         // Transcode HEIC/HEIF bytes to JPEG (heic.ts). A photo dragged out of Finder is almost
@@ -594,6 +608,11 @@ export default function vaultRoutes(
             if (!config) return error(`unknown daily note: ${id}`, 400)
             const now = new Date()
             const path = dailyNotePath(config, now)
+            // the template's text goes into the note, so a hidden one is refused like the note
+            if (requestChannel(req) !== 'owner') {
+                const hiddenTemplate = !!config.template && readDeniedIn(cfg.vault, await denyEntriesForRequest(req), config.template)
+                if (hiddenTemplate || (await ctx.writeRefusedFor(req))(path)) return error('forbidden', 403)
+            }
             // Looked for and made under the note's hold, so a jot that just made it is not overwritten.
             const created = await holdNote(cfg.vault, path, async () => {
                 if (await Bun.file(join(cfg.vault, path)).exists()) return false
@@ -691,9 +710,10 @@ export default function vaultRoutes(
         // Semantic (embedding) search over vault files (notes, PDFs by page, described images) and past
         // chats, or the neighbours of one file (`around`, files only). Read-only despite POST.
         // Answers 200 with `{ hits }` or `{ unavailable, message }`; denied files are dropped before
-        // `k` is applied. Chats join only for the owner or an agent in a vault that restricts nothing;
-        // the owner's token may narrow its chat view to `daemon` with `channel` (the CLI does so for
-        // an agent hand), and `chats: false` leaves chats out for any caller. A chat source that is unavailable while files answered leaves files alone.
+        // `k` is applied. An agent gets no chat that quotes what is hidden from it;
+        // the owner's token may narrow its chat view to `daemon` with `channel`, and `chats: false`
+        // leaves chats out for any caller. A chat source that is unavailable while files answered
+        // leaves files alone.
         'POST /search/semantic': async (req, __) => {
             const { query, around, k, channel, chats: withChats } = (await req.json()) as {
                 query?: string
@@ -715,12 +735,10 @@ export default function vaultRoutes(
             if (!Array.isArray(files)) return Response.json(files)
             const asked = requestChannel(req)
             const chatChannel = asked === 'owner' ? (channel === 'daemon' ? 'daemon' : 'chat') : asked
-            // `chats: false` skips the chat index: a caller that must drop chats anyway (the CLI for an
-            // agent in a restricted vault) neither pays for them nor receives their excerpts.
             const chats =
-                withChats === false || (asked !== 'owner' && deny.length > 0)
+                withChats === false
                     ? []
-                    : await chatSemanticSearch(cfg.vault, query!, { k: kk, channel: chatChannel })
+                    : await chatSemanticSearch(cfg.vault, query!, { k: kk, channel: chatChannel, deny })
             const merged = [
                 ...files.map(h => ({ ...h, kind: h.kind ?? 'note' })),
                 ...(Array.isArray(chats)
@@ -773,8 +791,7 @@ export default function vaultRoutes(
                 if (readDenied(await buildDenyPaths(cfg.vault, 'chat'), body.path)) {
                     return error(`this ${noun} is hidden from ai`, 403)
                 }
-                const chatProvider = ((await readSettings(cfg.vault))?.data?.chat as { provider?: unknown } | undefined)
-                    ?.provider
+                const chatProvider = await chatProviderOf(cfg.vault)
                 return ok(await findAi({ query: body.query, text: body.text, ask: body.ask === true, chatProvider, noun }))
             } catch (e) {
                 if (e instanceof AppError) return error(e.message, e.statusCode)
@@ -785,20 +802,21 @@ export default function vaultRoutes(
         // List filesystem directory entries matching a partial path — backs autocomplete
         // for `scope:"fs"` settings, which name a path OUTSIDE the vault.
         // Read-only despite POST (the body carries the partial path), so it lives here.
-        'POST /list-dir': async (req, __) => {
+        // Owner only: it names what is in any folder of the disk, hidden notes among them.
+        'POST /list-dir': ownerOnly(ctx, async req => {
             const { path, only } = (await req.json()) as {
                 path?: string
                 only?: 'dir' | 'file'
             }
             return ok({ entries: await listFsPaths(path ?? '', only) })
-        },
+        }),
     }
 }
 
 export function vaultMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { graphCache, mutatingHandler, readNoteOrNull, cfg } = ctx
+    const { graphCache, mutatingHandler, cfg, writeRefusedFor } = ctx
     return {
         // Vault-wide find-and-replace. Takes a git snapshot FIRST (the undo path),
         // then rewrites matched files. pathOf returns the scope path for a single-file
@@ -824,6 +842,10 @@ export function vaultMutatingRoutes(
                         replacement,
                         opts,
                         scope,
+                        {
+                            skip: await writeRefusedFor(req),
+                            beforeWrite: files => requireInSnapshot(cfg.vault, files),
+                        },
                     )
                     return Response.json(result)
                 } catch (e) {
@@ -906,7 +928,9 @@ export function vaultMutatingRoutes(
                 }
                 return ok()
             },
-            b => b.to,
+            // both ends: what is in the trash was hidden by the folder it came from or by its own
+            // frontmatter, and the walk marks the whole trash once the vault hides anything
+            b => [b.trashPath, b.to],
         ),
 
         // A PDF's highlights are annotations inside the PDF (core/src/pdfHighlightStore.ts). A PDF
@@ -949,115 +973,53 @@ export function vaultMutatingRoutes(
             b => b.path,
         ),
 
+        // Used by the Bases kanban drag-drop: flip a single frontmatter key on a note. A `type: base` note
+        // still carrying a legacy `views:` list is flattened first, so a view key (column order, colours,
+        // sort…) always lands at the top level. A path that does not exist is a 404, never a new note.
         'POST /set-property': mutatingHandler(
             async req => {
-                // Used by the Bases kanban drag-drop: flip a single frontmatter key on a note. A
-                // `type: base` note still carrying a legacy `views:` list is flattened first, so a
-                // view key (column order, colours, sort…) always lands at the top level.
-                const { path, key, value } = (await req.json()) as {
-                    path: string
-                    key: string
-                    value: unknown
-                }
-                // Refuse to write to a path that doesn't exist — silently creating notes
-                // (which readNoteOrEmpty + writeNote would do) hides mistakes from callers.
-                // Read and written under the note's hold, so a jot appended meanwhile is kept.
-                const found = await holdNote(cfg.vault, path, async () => {
-                    const raw = await readNoteOrNull(cfg.vault, path)
-                    if (raw === null) return false
-                    await writeNote(
-                        cfg.vault,
-                        path,
-                        setBaseConfigKey(path, raw, key, value),
-                    )
-                    return true
-                })
-                if (!found) {
-                    return error('note not found', 404)
-                }
+                const { path, key, value } = (await req.json()) as PropertyWrite
+                await setProperty(cfg.vault, path, key, value)
                 // A file's `visibility:` edit re-gates open chats — but ONLY that key: /set-property is
                 // also the Bases kanban drag-drop path, so invalidating on every property write would
                 // needlessly respawn every chat on each kanban move.
                 if (key === 'visibility') invalidateChatVisibility()
                 return ok()
             },
-            b => b.path,
+            b => propertyFileOf(b.path) ?? undefined,
         ),
 
+        // Remove a single frontmatter key (e.g. resetting a note's icon to default).
         'POST /delete-property': mutatingHandler(
             async req => {
-                // Remove a single frontmatter key (e.g. resetting a note's icon to default).
-                const { path, key } = (await req.json()) as {
-                    path: string
-                    key: string
-                }
-                const found = await holdNote(cfg.vault, path, async () => {
-                    const raw = await readNoteOrNull(cfg.vault, path)
-                    if (raw === null) return false
-                    await writeNote(
-                        cfg.vault,
-                        path,
-                        deleteBaseConfigKey(path, raw, key),
-                    )
-                    return true
-                })
-                if (!found) {
-                    return error('note not found', 404)
-                }
+                const { path, key } = (await req.json()) as { path: string; key: string }
+                await deleteProperty(cfg.vault, path, key)
                 if (key === 'visibility') invalidateChatVisibility() // clearing visibility re-gates open chats
                 return ok()
             },
-            b => b.path,
+            b => propertyFileOf(b.path) ?? undefined,
         ),
 
+        // Batch frontmatter writes across (possibly many) notes in ONE request → ONE invalidation → ONE SSE
+        // bump → ONE view refetch. The kanban drag-drop uses this so a reorder (which reindexes several
+        // cards) doesn't fire a burst of /set-property calls, each of which would bump the version and
+        // re-resolve the base — that storm remounts the whole card grid (flicker).
         'POST /set-properties': mutatingHandler(
             async req => {
-                // Batch frontmatter writes across (possibly many) notes in ONE request → ONE invalidation
-                // → ONE SSE bump → ONE view refetch. The kanban drag-drop uses this so a reorder (which
-                // reindexes several cards) doesn't fire a burst of /set-property calls, each of which would
-                // bump the version and re-resolve the base — that storm remounts the whole card grid
-                // (flicker). Writes to the same note are folded into a single read-modify-write.
-                const { writes } = (await req.json()) as {
-                    writes: Array<{ path: string; key: string; value: unknown }>
-                }
-                const byPath = new Map<
-                    string,
-                    Array<{ key: string; value: unknown }>
-                >()
-                for (const w of writes ?? []) {
-                    const list = byPath.get(w.path) ?? []
-                    list.push({ key: w.key, value: w.value })
-                    byPath.set(w.path, list)
-                }
-                const skipped: string[] = []
-                for (const [path, ops] of byPath) {
-                    // Each note is read and written under its own hold, one after the other.
-                    const found = await holdNote(cfg.vault, path, async () => {
-                        const raw = await readNoteOrNull(cfg.vault, path)
-                        if (raw === null) return false
-                        let next = raw
-                        for (const op of ops)
-                            next = setBaseConfigKey(path, next, op.key, op.value)
-                        await writeNote(cfg.vault, path, next)
-                        return true
-                    })
-                    if (!found) skipped.push(path) // a note that vanished: reported, not fatal to the batch
-                }
+                const { writes } = (await req.json()) as { writes?: PropertyWrite[] }
+                const { skipped, failure } = await setProperties(cfg.vault, writes ?? [])
+                // before the throw: what was written stands
+                if (writes?.some(w => w.key === 'visibility')) invalidateChatVisibility()
+                if (failure) throw failure // the watcher announces what was written
                 return ok({ skipped })
             },
             b =>
                 Array.isArray(b.writes)
-                    ? ([
-                          ...new Set(
-                              (b.writes as Array<{ path: string }>).map(
-                                  w => w.path,
-                              ),
-                          ),
-                      ] as string[])
+                    ? [...new Set((b.writes as PropertyWrite[]).map(w => propertyFileOf(w.path) ?? w.path))]
                     : undefined,
         ),
 
-        'POST /folder-icon': mutatingHandler(
+        'POST /folder-icon': ownerOnly(ctx, mutatingHandler(
             async req => {
                 // Assign (or clear) an icon for a folder. Folders have no frontmatter, so
                 // the mapping lives in settings.yaml and is overlaid onto /tree dir entries.
@@ -1093,9 +1055,9 @@ export function vaultMutatingRoutes(
             // settings.yaml change → invalidate broadly; pass its path so classifyVault
             // marks both graph & tree dirty (isSettingsPath), refreshing /tree.
             () => SETTINGS_FILE,
-        ),
+        )),
 
-        'POST /folder-visibility': mutatingHandler(
+        'POST /folder-visibility': ownerOnly(ctx, mutatingHandler(
             async req => {
                 // Assign (or clear) AI visibility for a folder. Folders have no frontmatter, so
                 // the mapping lives in settings.yaml and is overlaid onto /tree file+dir entries
@@ -1170,6 +1132,6 @@ export function vaultMutatingRoutes(
             // settings.yaml change → invalidate broadly; pass its path so classifyVault
             // marks both graph & tree dirty (isSettingsPath), refreshing /tree.
             () => SETTINGS_FILE,
-        ),
+        )),
     }
 }

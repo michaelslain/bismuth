@@ -1,18 +1,15 @@
 // Pure decisions for a chat socket that reconnects: what a `history` frame turns into, and what to
 // do when the server says the session it was bound to is gone. No framework imports.
 import type { ChatFrame } from '../../../core/src/chat/frames'
-import { applyChatFrame, type TurnItem } from './chatTranscriptLogic'
+import {
+    buildTranscript,
+    stripEditorContext,
+    type TurnItem,
+    type UserItem,
+} from './chatTranscriptLogic'
 
 export const PRIVATE_SESSION_GONE_LINE =
     'This private chat ended while the app was disconnected, and was erased.'
-
-/** The transcript a `history` frame's frames build: each goes through applyChatFrame, the same
- *  applier live frames use, so a replay and a live stream agree. */
-export function transcriptFromHistory(frames: readonly ChatFrame[]): TurnItem[] {
-    const transcript: TurnItem[] = []
-    for (const frame of frames) applyChatFrame(transcript, frame)
-    return transcript
-}
 
 /** The transcript after a `history` frame: the frames rebuild it, except that an empty history
  *  (a backend with no disk history, answering a resume) never wipes a transcript already held. */
@@ -21,7 +18,62 @@ export function transcriptAfterHistory(
     frames: readonly ChatFrame[],
 ): TurnItem[] {
     if (frames.length === 0 && current.length > 0) return current as TurnItem[]
-    return transcriptFromHistory(frames)
+    return buildTranscript(frames)
+}
+
+/** A message as this client sent it, `text` as typed. */
+export type SentMessage = {
+    id: string
+    text: string
+}
+
+/** The same message in a bubble, a send and a history, none of which shares an id: the words
+ *  without the editor-context preamble. Images do not count, as some histories keep none. */
+function messageKey(m: { text: string }): string {
+    return stripEditorContext(m.text).trim()
+}
+
+/** Of the messages sent and never confirmed, those `frames` does not hold. `before` is the
+ *  transcript the history replaces: it counts the copies of a message the server already held, so
+ *  one said twice is not taken for held. */
+export function lostMessages<T extends SentMessage>(
+    sent: readonly T[],
+    before: readonly TurnItem[],
+    frames: readonly ChatFrame[],
+): T[] {
+    const held = new Map<string, number>()
+    const count = (key: string, by: number) =>
+        held.set(key, (held.get(key) ?? 0) + by)
+    for (const frame of frames)
+        if (frame.type === 'user-message') count(messageKey(frame), 1)
+    for (const item of before)
+        if (item.role === 'user' && !item.queueId) count(messageKey(item), -1)
+    for (const m of sent) count(messageKey(m), 1)
+    return sent.filter(m => {
+        const key = messageKey(m)
+        if ((held.get(key) ?? 0) <= 0) return true
+        count(key, -1)
+        return false
+    })
+}
+
+/** Take each sent message's bubble off the transcript: the one carrying its id, else the last one
+ *  saying the same. */
+export function dropBubbles(
+    transcript: TurnItem[],
+    sent: readonly SentMessage[],
+): void {
+    for (const m of sent) {
+        const users = transcript.filter(
+            (i): i is UserItem => i.role === 'user',
+        )
+        const bubble =
+            users.find(i => i.queueId === m.id || i.deliveryId === m.id) ??
+            users
+                .filter(i => !i.queueId && messageKey(i) === messageKey(m))
+                .pop()
+        if (bubble) transcript.splice(transcript.indexOf(bubble), 1)
+    }
 }
 
 export type SessionGoneAction =

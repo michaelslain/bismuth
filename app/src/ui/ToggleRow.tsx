@@ -19,7 +19,7 @@ export type ToggleRowProps = {
     wrap?: boolean
     /** Native tooltip on the row, e.g. explaining why a locked row cannot change. */
     title?: string
-    /** Lucide icon name rendered before the label (icons/Icon `value`). */
+    /** Phosphor icon name rendered before the label (icons/Icon `value`). */
     icon?: string
     /** Secondary text under the label row; wraps. The switch row (label + toggle) stays one line. */
     description?: JSX.Element

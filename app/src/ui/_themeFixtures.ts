@@ -4,7 +4,7 @@
 import { parseCustomTheme } from '../../../core/src/theme/customTheme'
 import type { ThemesFeed } from '../../../core/src/theme/customTheme'
 
-export const EXAMPLE_THEME_YAML = `label: 'Dusk'
+const EXAMPLE_THEME_YAML = `label: 'Dusk'
 extends: ink
 tokens:
   color-scheme: 'dark'

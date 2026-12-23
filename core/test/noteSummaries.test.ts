@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync as put } from 'node:fs'
 import {
     anchorSummary,
     buildSummaries,
@@ -221,5 +221,16 @@ describe('buildSummaries reply paths', () => {
         )
         expect(r).toMatchObject({ summarised: 2, failed: 0 })
         expect([...(await loadSummaries(dir, join(dir, 's.jsonl'))).keys()].sort()).toEqual([...paths].sort())
+    })
+})
+
+describe('a build that cannot run', () => {
+    test('still drops the summaries of notes it may not hold', async () => {
+        const vault = makeVault({ 'a.md': 'x' })
+        const file = join(tempDir('sum-prune-'), 's.jsonl')
+        put(file, ['a.md', 'hidden.md'].map(path => JSON.stringify({ path, hash: 'h', summary: 's', points: [] })).join('\n') + '\n')
+        await expect(buildSummaries({ vault, paths: ['a.md'], readText: async () => 'x', file }, { installed: () => [] })).rejects.toThrow()
+        expect(readFileSync(file, 'utf-8')).not.toContain('hidden.md')
+        expect(readFileSync(file, 'utf-8')).toContain('a.md')
     })
 })

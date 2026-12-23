@@ -18,6 +18,9 @@ import {
 import { join } from 'node:path'
 import { encodeProjectDir } from '@bismuth/memory'
 import { tempDir } from '../helpers'
+import { bismuthHome } from '../../src/bismuthHome'
+import { buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths } from '../../src/visibility'
+import { runRegistryDir } from '../../src/runRegistry'
 import { AGENT_PROTECTED_PATHS, VAULT_WRITE_PROTECTED_PATHS } from '../../src/visibility'
 import { BACKENDS } from '../../src/agentBackends/catalog'
 import {
@@ -1133,5 +1136,67 @@ describe('Spotlight under the profile', () => {
             const r = Bun.spawnSync(wrap([path, arg]), { cwd: vault, stdout: 'pipe', stderr: 'pipe' })
             expect(`${bin} ${r.exitCode}`).toBe(`${bin} 0`)
         }
+    })
+})
+
+describe('the refusal counts chats apart from notes', () => {
+    test('a hidden past chat with a subagent folder is one chat, not two notes', async () => {
+        const vault = realTemp('conf-count-')
+        put(vault, 'a.md', 'visible text')
+        writeFileSync(join(vault, '.settings'), 'chatVisibility:\n  default: hidden\n')
+        const claude = realTemp('conf-count-claude-')
+        const prev = process.env.CLAUDE_CONFIG_DIR
+        process.env.CLAUDE_CONFIG_DIR = claude
+        try {
+            put(claude, `projects/${encodeProjectDir(vault)}/c1.jsonl`)
+            put(claude, `projects/${encodeProjectDir(vault)}/c1/agent.jsonl.txt`)
+            const only = await resolveConfinement('openclaw', vault, 'x')
+            if (only.kind !== 'refused') throw new Error(only.kind)
+            expect(only.message).toContain('marks 1 chat off-limits')
+            put(vault, 'b.md', '---\nvisibility: hidden\n---\nx\n')
+            const both = await resolveConfinement('openclaw', vault, 'x')
+            if (both.kind !== 'refused') throw new Error(both.kind)
+            expect(both.message).toContain('marks 1 note and 1 chat off-limits')
+        } finally {
+            if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR
+            else process.env.CLAUDE_CONFIG_DIR = prev
+        }
+    })
+})
+
+describe('the machine directory in a vault that hides notes', () => {
+    /** Every folder there that holds a token or text of a vault. */
+    const stores = () => [
+        runRegistryDir(),
+        bismuthHome('cache', 'summaries'),
+        bismuthHome('cache', 'pdf-text'),
+        ...['vault-vectors', 'chat-vectors', 'recall', 'cluster-names'].map(dir => bismuthHome('cache', dir)),
+        process.env.BISMUTH_LAYOUT_CACHE_DIR!,
+        bismuthHome('gcal'),
+        bismuthHome('doctor-backups'),
+    ]
+
+    test('is denied to the sandbox and, from the root of the disk, to the file tools', async () => {
+        const entries = await buildDenyPaths(hiddenVault(), 'chat')
+        for (const dir of stores()) {
+            expect(buildSandboxDenyPaths(entries, '/v')).toContain(dir)
+            for (const rule of [`Read(/${dir})`, `Read(/${dir}/**)`, `Grep(/${dir}/**)`])
+                expect(buildAgentDeny(entries)).toContain(rule)
+        }
+        expect(buildSandboxDenyPaths([], '/v')).toEqual([])
+        expect(buildAgentDeny([])).toEqual([])
+    })
+
+    test('the session file of a hidden chat gets a rule from the root of the disk', () => {
+        const file = '/claude/projects/-v/c1.jsonl'
+        expect(buildAgentDeny([{ rel: file, abs: file, kind: 'chat' }])).toContain(`Read(/${file})`)
+    })
+
+    onMac('a confined agent cannot read a file in any of them', async () => {
+        const vault = hiddenVault()
+        const files = stores().map(dir => put(dir, 'x.json'))
+        const c = await resolveConfinement('opencode', vault, 'opencode')
+        if (c.kind !== 'wrapped') throw new Error(JSON.stringify(c))
+        for (const file of files) expect(sh(a => confineArgv(a, c), vault, `cat '${file}'`).out).not.toContain(BODY)
     })
 })

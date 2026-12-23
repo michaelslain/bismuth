@@ -113,7 +113,7 @@ export function installKey(cacheKey: string, ready: boolean): string {
 
 /** The dash pitch, in `ch` tiles, when the `--ascii-dash-pitch` token (global.css — the ONE place
  *  the rhythm is tuned) is absent: a dash, then one blank tile, so a run reads `- - - -`. */
-export const DEFAULT_DASH_PITCH = 2
+const DEFAULT_DASH_PITCH = 2
 
 /** The ink extents the geometry is derived from, in CSS px, measured from the face's painted
  *  pixels: `dashW` = the `-` ink length (the ONE dash length both axes use), `plusW`/`plusH` = the

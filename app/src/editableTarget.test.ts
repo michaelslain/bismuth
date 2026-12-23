@@ -29,3 +29,7 @@ test('null and non-element targets are not typing targets', () => {
     // window/document are real EventTargets with no tagName — they must not throw.
     expect(isTypingTarget({} as EventTarget)).toBe(false)
 })
+
+test('a select is a typing target: its keys pick an option', () => {
+    expect(isTypingTarget(el('SELECT'))).toBe(true)
+})

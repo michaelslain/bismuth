@@ -8,8 +8,8 @@
 import { createSignal } from 'solid-js'
 import { readCache, writeCache } from '../viewCache'
 
-export const CLUSTERS_KEY = 'bismuth:graph:clusters'
-export const VIEW_MODE_KEY = 'bismuth:graph:viewMode'
+const CLUSTERS_KEY = 'bismuth:graph:clusters'
+const VIEW_MODE_KEY = 'bismuth:graph:viewMode'
 
 /** On unless the stored value is exactly `false` — absent, unreadable or junk all mean the default. */
 export function readStoredFlag(key: string): boolean {
@@ -29,7 +29,7 @@ export type GraphViewMode = '2d' | '3d'
 
 /** 2D unless the stored value is exactly '3d' — the LOD field (aggregate cluster entities,
  *  cursor-anchored zoom) ships for 2D; 3D keeps its non-LOD orbit behaviour one toggle away. */
-export function readStoredViewMode(): GraphViewMode {
+function readStoredViewMode(): GraphViewMode {
     return readCache<unknown>(VIEW_MODE_KEY) === '3d' ? '3d' : '2d'
 }
 

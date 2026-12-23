@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test'
 import { join } from 'path'
+import { chmodSync, closeSync, lstatSync, openSync, readFileSync, readdirSync, statSync, symlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { randomBytes } from 'crypto'
 import {
@@ -13,8 +14,10 @@ import {
     sanitizeFolder,
     isMemoryNoteVisibleToDaemon,
     noteDescription,
+    memoryNotePath,
     type NoteFrontmatter,
 } from '../src/graph.ts'
+import { query, queryAnyWordFallback } from '../src/query.ts'
 
 function makeTempDir(): string {
     return join(tmpdir(), `claude-bot-test-${randomBytes(8).toString('hex')}`)
@@ -830,5 +833,125 @@ describe('note description', () => {
     test('noteDescription is capped at 160 chars', async () => {
         await writeNote('L', fm(), 'word '.repeat(100), dir)
         expect(noteDescription((await readNote('L', dir))!).length).toBeLessThanOrEqual(160)
+    })
+})
+
+describe('notes written by hand', () => {
+    let dir: string
+    beforeEach(async () => {
+        dir = makeTempDir()
+        await Bun.spawn(['mkdir', '-p', join(dir, 'f--g')]).exited
+    })
+    afterEach(async () => {
+        await Bun.spawn(['rm', '-rf', dir]).exited
+    })
+
+    test('quoted scalars and a block list of tags read like the plain forms', async () => {
+        await Bun.write(
+            join(dir, 'pref.md'),
+            '---\ntype: "preference"\ntags:\n  - x\n\n  - "a, b"\ncreated: \'2026-04-01\'\nupdated: "2026-05-01"\n---\n\nbody\n',
+        )
+        await Bun.write(join(dir, 'flow.md'), '---\ntype: fact\ntags: ["a, b", \'c\', rock\'n\'roll]\n---\n\nbody\n')
+        const note = (await readNote('pref', dir))!
+        expect(note.frontmatter).toEqual({
+            type: 'preference',
+            tags: ['x', 'a, b'],
+            created: '2026-04-01',
+            updated: '2026-05-01',
+        })
+        expect((await readNote('flow', dir))!.frontmatter.tags).toEqual(['a, b', 'c', "rock'n'roll"])
+        // a rewrite keeps a tag that holds a comma as one tag
+        await writeNote('pref', note.frontmatter, note.content, dir)
+        expect((await readNote('pref', dir))!.frontmatter).toEqual(note.frontmatter)
+    })
+
+    test('every listed note loads, under its name on disk', async () => {
+        const names = ['a--b', 'trail-', 'v..2', 'f--g/c--d']
+        for (const n of names) await Bun.write(join(dir, `${n}.md`), `---\ntype: fact\n---\n\nbody of ${n}\n`)
+        const notes = await loadAllNotes(dir)
+        expect(notes.map(n => n.name).sort()).toEqual([...names].sort())
+        expect(memoryNotePath('a--b', dir)).toBe(join(dir, 'a--b.md'))
+        // writing and deleting by that name act on that file, not on a sanitised twin
+        await writeNote('a--b', notes[0]!.frontmatter, 'rewritten', dir)
+        expect(await Bun.file(join(dir, 'a--b.md')).text()).toContain('rewritten')
+        expect(await Bun.file(join(dir, 'a-b.md')).exists()).toBe(false)
+        expect(await deleteNote('f--g/c--d', dir)).toBe(true)
+        // a name with no file yet is sanitised
+        expect(memoryNotePath('new--name', dir)).toBe(join(dir, 'new-name.md'))
+        expect(memoryNotePath('../x', dir)).toBe(join(dir, 'x.md'))
+    })
+
+    test('a folder is read under the name a write gives it', async () => {
+        await Bun.write(join(dir, 'f--g', 'old.md'), '---\ntype: fact\n---\n\nkiwi pie\n')
+        await writeNote('new', { type: 'fact', tags: [], created: '2026-01-01', updated: '2026-01-01' }, 'kiwi jam', dir, 'f--g')
+        const both = ['f--g/new', 'f--g/old']
+        expect((await listNotes(dir, 'f--g')).sort()).toEqual(both)
+        expect((await loadAllNotes(dir, 'f--g')).map(n => n.name).sort()).toEqual(both)
+        expect((await query('kiwi', dir, 'f--g')).map(n => n.name).sort()).toEqual(both)
+        expect((await queryAnyWordFallback('kiwi', dir, 'f--g')).notes.map(n => n.name).sort()).toEqual(both)
+    })
+
+    test('a folder name never reaches outside the memory dir', async () => {
+        const outside = `${dir}-outside`
+        await Bun.write(join(outside, 'secret.md'), '---\ntype: fact\n---\n\nkiwi\n')
+        for (const folder of ['..', `../${outside.split('/').pop()}`, outside]) {
+            expect((await listNotes(dir, folder)).filter(n => n.includes('secret'))).toEqual([])
+            expect(await query('kiwi', dir, folder)).toEqual([])
+        }
+        await Bun.spawn(['rm', '-rf', outside]).exited
+    })
+})
+
+describe('writing over a note', () => {
+    let dir: string
+    const fm: NoteFrontmatter = { type: 'fact', tags: ['t'], created: '2026-01-01', updated: '2026-02-02' }
+    beforeEach(async () => {
+        dir = makeTempDir()
+        await Bun.spawn(['mkdir', '-p', dir]).exited
+    })
+    afterEach(async () => {
+        await Bun.spawn(['rm', '-rf', dir]).exited
+    })
+
+    test('replaces the file whole, so the old contents are never cut short', async () => {
+        await writeNote('n', fm, 'old body', dir)
+        const reader = openSync(join(dir, 'n.md'), 'r')
+        try {
+            await writeNote('n', fm, 'new body', dir)
+            expect(readFileSync(reader, 'utf8')).toContain('old body')
+        } finally {
+            closeSync(reader)
+        }
+        expect((await readNote('n', dir))!.content).toBe('new body')
+        expect(readdirSync(dir)).toEqual(['n.md'])
+    })
+
+    test('a symlinked note stays a link, and keeps its mode', async () => {
+        await writeNote('real', fm, 'old body', join(dir, 'elsewhere'))
+        chmodSync(join(dir, 'elsewhere', 'real.md'), 0o600)
+        symlinkSync(join(dir, 'elsewhere', 'real.md'), join(dir, 'linked.md'))
+        await writeNote('linked', fm, 'new body', dir)
+        expect(lstatSync(join(dir, 'linked.md')).isSymbolicLink()).toBe(true)
+        expect(readFileSync(join(dir, 'elsewhere', 'real.md'), 'utf8')).toContain('new body')
+        expect(statSync(join(dir, 'elsewhere', 'real.md')).mode & 0o777).toBe(0o600)
+    })
+
+    test('keeps the frontmatter keys it does not know', async () => {
+        const unknown = '# mine\naliases:\n- al\n- ally\nsource:\n  type: chat\n  updated: never\nscore: 3'
+        await Bun.write(
+            join(dir, 'n.md'),
+            `---\ntype: person\ntags:\n  - old\n${unknown}\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nbody\n`,
+        )
+        const read = (await readNote('n', dir))!
+        expect(read.frontmatter.type).toBe('person')
+        expect(read.frontmatter.updated).toBe('2026-01-01')
+        await writeNote('n', fm, 'new body', dir)
+        const raw = readFileSync(join(dir, 'n.md'), 'utf8')
+        expect(raw).toContain(unknown)
+        expect(raw).not.toContain('- old')
+        expect((await readNote('n', dir))!.frontmatter).toEqual(fm)
+        // and again: nothing is doubled
+        await writeNote('n', fm, 'third', dir)
+        expect(readFileSync(join(dir, 'n.md'), 'utf8').split('aliases:')).toHaveLength(2)
     })
 })

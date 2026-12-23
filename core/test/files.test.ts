@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { test, expect, afterEach } from 'bun:test'
-import { mkdirSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     listMarkdown,
@@ -11,6 +11,8 @@ import {
     deleteEntry,
     createEntry,
     appendBinary,
+    createBinary,
+    uniqueAssetPath,
 } from '../src/files'
 import { AppError } from '../src/error'
 
@@ -681,6 +683,19 @@ test('moving an image with a companion note into a folder holding a real orphan 
     expect(trashedText).toContain('some real prose here')
 })
 
+test('moving an image with ink over an orphan drawing trashes the orphan instead of destroying it', async () => {
+    const dir = tempDir('bismuth-files-orphan-ink-')
+    created.push(dir)
+    await writeNote(dir, 'x.png', 'binary-ish')
+    await writeNote(dir, 'x.png.draw', 'its own ink')
+    await writeNote(dir, 'media/x.png.draw', 'older ink with no image')
+    moveEntry(dir, 'x.png', 'media/x.png')
+    expect(await Bun.file(join(dir, 'media/x.png.draw')).text()).toBe('its own ink')
+    const trashed = readdirSync(join(dir, '.trash'))
+    expect(trashed.length).toBe(1)
+    expect(await Bun.file(join(dir, '.trash', trashed[0]!)).text()).toBe('older ink with no image')
+})
+
 test('delete then restore round-trips a companion note through the trash, alongside the .draw sidecar', async () => {
     const dir = tempDir('bismuth-files-companion-trash-')
     created.push(dir)
@@ -826,3 +841,33 @@ test('listMarkdown of a root that does not exist is empty, not ENOENT', async ()
     const dir = tempDir('bismuth-files-absent-')
     expect(await listMarkdown(join(dir, 'not-yet'))).toEqual([])
 })
+
+test.skipIf(process.platform === 'win32')('a link to nothing takes its name', () => {
+    const dir = tempDir('bismuth-files-link-')
+    created.push(dir)
+    symlinkSync(join(dir, 'gone.png'), join(dir, 'shot.png'))
+    symlinkSync('nowhere', join(dir, 'shot 1.png'))
+    expect(uniqueAssetPath(dir, 'shot.png')).toBe('shot 2.png')
+})
+
+// 255 bytes is the longest name a file can have
+const LONG_NAMES = {
+    ascii: (ext: string) => 'a'.repeat(255 - ext.length) + ext,
+    'two-byte': (ext: string) => 'é'.repeat(Math.floor((255 - ext.length) / 2)) + ext,
+    'four-byte': (ext: string) => '𝄞'.repeat(Math.floor((255 - ext.length) / 4)) + ext,
+}
+
+for (const [kind, name] of Object.entries(LONG_NAMES))
+    test(`a name of 255 bytes (${kind}) is saved, new and again`, async () => {
+        const dir = tempDir('bismuth-files-long-')
+        created.push(dir)
+        const note = name('.md')
+        await writeNote(dir, note, 'one')
+        await writeNote(dir, note, 'two')
+        expect(await readNote(dir, note)).toBe('two')
+        const asset = name('.png')
+        expect(await createBinary(dir, asset, new Uint8Array([1]))).toBe(true)
+        expect(await createBinary(dir, asset, new Uint8Array([2]))).toBe(false)
+        expect([...readFileSync(join(dir, asset))]).toEqual([1])
+        expect(readdirSync(dir).sort()).toEqual([note, asset].sort())
+    })

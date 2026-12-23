@@ -26,6 +26,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `daemon.bin-sig` | `<size>:<mtimeMs>` | The binary the running daemon started from; `--ensure-installed` restarts the service when the installed binary differs |
 | `vaults.json` | JSON array of absolute vault paths | The vaults the daemon may serve |
 | `vaults-seen.json` | `{ "<vault path>": "<ISO>" }` | When each vault was last in use |
+| `codex/<id>/` | Codex's own state and sessions | `CODEX_HOME` for one vault's daemon on the Codex backend; `<id>` is derived from the vault path |
 | `logs/bismuth-daemon.{stdout,stderr}.log` | text | The service's output |
 | `logs/vault-registry.log` | text | A line each time a vault is dropped from `vaults.json` |
 | `.claude-bot-migrated` | vault path | The vault that received a copy of a standalone `~/.claude-bot` brain; see [migrating](../overview/migrating.md) |
@@ -45,7 +46,7 @@ The service definition itself lives outside this directory: see [the service fil
 | `crons/.running.json` | `{ "<name>": { "startedAt" } }` | Crons running now |
 | `crons/.triggers/<name>` | empty file named for the cron | A pending "run now" request |
 | `processes/<name>.md` | frontmatter | One background process |
-| `processes/.pids/<name>.pid` | integer | The child's pid, so the next daemon instance can find an orphan |
+| `processes/.pids/<name>.pid` | two lines | The child's pid and start time, so the next daemon can kill only a process it started |
 | `processes/.triggers/<name>` | empty file | A pending "reconcile this process" request |
 | `pages/<slug>.md` | frontmatter plus body | One inbox page. See [pages](pages.md) |
 | `pages/.state/<slug>.json` | JSON | A page's status, kept apart from the page so an edit cannot clobber it |
@@ -66,7 +67,6 @@ The service definition itself lives outside this directory: see [the service fil
 | `session-ids` | one id per line | Every session the daemon started, oldest first, capped at 2000 |
 | `session-ids-legacy` | one id per line | Daemon sessions found by scanning the Claude session store once, the first time chat History opens; core writes it |
 | `codex-session-id` | thread id | The Codex thread, when `daemon.backend` is `codex`; separate from `session-id` so switching backends keeps both |
-| `codex/` | Codex's own state | `CODEX_HOME` for the Codex backend |
 
 A trigger file's name is its payload and its presence is the signal: the file's content is never read. The daemon polls trigger folders every 5 seconds, deletes each file before acting on it, and ignores names that start with a dot.
 
@@ -132,7 +132,7 @@ With it on, two things change:
 - The activity log is never pruned: every `logs/activity-YYYY-MM-DD.jsonl` and every run record in `logs/runs/` stays.
 - After every turn of a daemon session on the Claude backend, the session's transcript (each prompt, tool call, tool result and reply) is copied to `logs/sessions/<session id>.jsonl`, and its subagents' transcripts to `logs/sessions/<session id>/`. Claude Code deletes its own copies under `~/.claude/projects` after its cleanup period, 30 days by default; the vault's copy is never deleted. A timed-out or failed run is copied too.
 
-A session's id appears in `session-ids`, so a run in the activity log can be matched to its transcript by time. The Codex backend keeps its sessions under `.daemon/codex/`, which the daemon never prunes. Turning the setting off stops new copies and lets the next brain start prune activity older than 30 days; copies already in `logs/sessions/` stay until deleted by hand. Backups skip `logs/`, so transcripts never enter a vault snapshot.
+A session's id appears in `session-ids`, so a run in the activity log can be matched to its transcript by time. The Codex backend keeps its sessions under `~/.bismuth/daemon/codex/<id>/`, which the daemon never prunes. Turning the setting off stops new copies and lets the next brain start prune activity older than 30 days; copies already in `logs/sessions/` stay until deleted by hand. Backups skip `logs/`, so transcripts never enter a vault snapshot.
 
 ## Errored sessions (`logs/.errored-chats.jsonl`)
 
@@ -167,7 +167,7 @@ Bismuth keeps the list short. When it registers a vault it also drops entries fo
 
 ## What a vault snapshot includes
 
-Bismuth's local git snapshots of a vault (`vault.backupOnSave`) track `identity.md`, `PAGES.md` and the non-dot files in `crons/`, `processes/` and `pages/`. They skip `memory/` (its own repo), `logs/`, the session files and every dot-file. So `git log -p -- .daemon/crons/dream.md` in the vault shows how a cron changed, and a deleted cron or page can be restored from a snapshot.
+Bismuth's local git snapshots of a vault (`vault.backupOnSave`) track `identity.md`, `PAGES.md` and the non-dot files in `crons/`, `processes/` and `pages/`, plus `link-fixes.jsonl`. They skip `memory/` (its own repo), `logs/`, the session files and every dot-file. So `git log -p -- .daemon/crons/dream.md` in the vault shows how a cron changed, and a deleted cron or page can be restored from a snapshot.
 
 ## How it works
 

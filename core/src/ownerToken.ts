@@ -127,11 +127,9 @@ export function resolveRequestChannel(
  * it to ride: an unrestricted vault is spawned with no sandbox option at all, so a token path
  * emitted for it would be discarded, and an unrestricted vault has no note to withhold from its agents.
  *
- * `managedSettings.permissions.deny` (buildManagedSettingsDeny) deliberately does NOT carry the
- * token. That layer constrains the Read/Edit/Grep/Glob tool CALLING CONVENTION and is blind to a
- * Bash `cat`; the OS sandbox is what actually stops the read, and it is enabled with
- * `failIfUnavailable: true` (sandboxFailIfUnavailable) whenever the token deny applies, so there
- * is no configuration in which the token is denied by one layer only.
+ * The Read and Grep tools are not sandboxed, so the folder is in `managedSettings.permissions.deny`
+ * too (visibility.ts's `buildAgentDeny`), and the sandbox, on with `failIfUnavailable: true`
+ * whenever this deny applies, is what stops a Bash `cat`.
  */
 export function ownerTokenDenyPath(): string {
     return runRegistryDir()

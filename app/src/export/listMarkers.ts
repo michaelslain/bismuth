@@ -12,9 +12,9 @@
 
 /** The app's list geometry, in the line's em (editor/livePreview/listMetrics.ts): the marker
  *  column, the step each level indents by, and the gap between a marker and its text. */
-export const LIST_GUTTER_EM = 2.2
-export const LIST_STEP_EM = 1.6
-export const LIST_GAP_EM = 0.62
+const LIST_GUTTER_EM = 2.2
+const LIST_STEP_EM = 1.6
+const LIST_GAP_EM = 0.62
 
 export type TaskStatus = 'todo' | 'done' | 'doing' | 'cancelled'
 

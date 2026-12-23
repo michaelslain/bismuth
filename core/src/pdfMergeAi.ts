@@ -181,7 +181,7 @@ async function drawSheets(
 const tooLong = (detail: string) =>
     new AppError('MERGE_TOO_LONG', `the pdf is too long for ai to match (${detail}); the algorithm can match it`, 400)
 
-export function mergePrompt(oldSheets: number, newSheets: number): string {
+function mergePrompt(oldSheets: number, newSheets: number): string {
     return [
         `The attached images are contact sheets of two versions of one PDF, one label above each page. The first ${oldSheets} images are the OLD version (pages labelled "old 1", "old 2", ...), the next ${newSheets} are the NEWER version ("new 1", "new 2", ...).`,
         'A page of the newer version may be an old page scanned or exported again: cropped, tinted or framed differently, moved to another place, and perhaps with more written on it or lines crossed out since. Read what is written on each page and decide, for every new page, which old page it is.',

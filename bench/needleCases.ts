@@ -10,6 +10,7 @@ import { basename, dirname, join } from 'node:path'
 import { extractText, stripInjectedBlocks } from '../memory/src/transcript'
 import { judgePoolSize } from './recallReplayCases'
 import { argRaw } from './args'
+import { ask, loadSdk } from './claudeAsk'
 
 export type Needle = { id: string; kind: 'needle' | 'aggregate'; session: string | null; question: string; answer: string; evidence: string[] }
 
@@ -192,28 +193,7 @@ export async function generate(tasks: Task[], o: GenerateOptions): Promise<Needl
 
 // ---- Claude Agent SDK, Haiku, no tools ---------------------------------------------------------
 
-type Msg = { type: string; subtype?: string; result?: string }
-let sdk: Promise<{ query: (a: unknown) => AsyncIterable<Msg>; bin: string; env: () => Record<string, string | undefined> }> | null = null
-const loadSdk = () =>
-    (sdk ??= (async () => {
-        const { whichClaude, claudeSpawnEnv } = await import('../core/src/claudeWhich')
-        const bin = whichClaude()
-        if (!bin) throw new Error('claude binary not found')
-        const { query } = await import('../core/node_modules/@anthropic-ai/claude-agent-sdk')
-        return { query: query as never, bin, env: () => claudeSpawnEnv() as never }
-    })())
-
-export const haikuAsk: AskFn = async (system, text) => {
-    const { query, bin, env } = await loadSdk()
-    try {
-        let out = ''
-        const stream = query({ prompt: text, options: { model: NEEDLE_MODEL, pathToClaudeCodeExecutable: bin, cwd: process.cwd(), env: env(), tools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: system } })
-        for await (const m of stream) if (m.type === 'result' && m.subtype === 'success') out = m.result ?? ''
-        return out || null
-    } catch {
-        return null
-    }
-}
+export const haikuAsk: AskFn = async (system, text) => (await ask(NEEDLE_MODEL, system, text, { cwd: process.cwd(), attempts: 1 }))?.text ?? null
 
 export function loadSessions(logs: string): { id: string; digest: string }[] {
     return readdirSync(logs)

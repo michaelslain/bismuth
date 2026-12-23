@@ -3,15 +3,17 @@
 // left running, checked by the pids the stand-in recorded.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import * as codex from '../../src/chatProviders/codex/driver'
 import { pidAlive, waitProcessesGone } from '../support/acpFakeAgentProcess'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { tempDir } from '../tempDirs'
 import { useSpawnBudget } from '../spawnBudget'
+import { killProcessTree } from '../../src/shell'
 
 useSpawnBudget()
 
+const WINDOWS = process.platform === 'win32'
 const MODELS = join(import.meta.dir, '../fixtures/codexDebugModels.json')
 let binDir = ''
 let vault = ''
@@ -53,14 +55,41 @@ fi
 exit 0
 `
 
+/** The same stand-in for Windows, which starts no shell script: an npm-shaped `codex.cmd` shim,
+ *  which the driver runs under node. It starts no helper (see the helper test's skip). */
+const WINDOWS_STUB = (models: string) => `const fs = require('node:fs')
+const args = process.argv.slice(2)
+if (args[0] === 'debug') process.stdout.write(fs.readFileSync(${JSON.stringify(models)}))
+if (args[0] === 'exec') {
+    fs.appendFileSync(${JSON.stringify(file('exec.pids'))}, process.pid + '\\n')
+    fs.appendFileSync(${JSON.stringify(file('argv.log'))}, args.join(' ') + '\\n')
+    process.stdin.resume()
+    process.stdin.on('end', () => {
+        if (args.includes('--experimental-json')) {
+            console.log('{"type":"thread.started","thread_id":"th_fb"}')
+            console.log('{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"ok"}}')
+            console.log('{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}')
+        } else {
+            console.error("error: unexpected argument '--json' found")
+            process.exitCode = 2
+        }
+    })
+}
+`
+
 beforeAll(() => {
     binDir = tempDir('bismuth-fake-codex-fallback-')
     vault = tempDir('bismuth-codex-fallback-vault-')
-    const stub = join(binDir, 'codex')
-    writeFileSync(stub, STUB(MODELS))
-    chmodSync(stub, 0o755)
+    if (WINDOWS) {
+        writeFileSync(file('codex.js'), WINDOWS_STUB(MODELS))
+        writeFileSync(file('codex.cmd'), '@node "%~dp0\\codex.js" %*\r\n')
+    } else {
+        const stub = file('codex')
+        writeFileSync(stub, STUB(MODELS))
+        chmodSync(stub, 0o755)
+    }
     savedPath = process.env.PATH
-    process.env.PATH = `${binDir}:${process.env.PATH ?? ''}`
+    process.env.PATH = `${binDir}${delimiter}${process.env.PATH ?? ''}`
 })
 
 afterAll(() => {
@@ -107,7 +136,8 @@ describe('codex retries a rejected --json with --experimental-json', () => {
         expect(await waitProcessesGone(pidsIn('exec.pids'))).toEqual([])
     })
 
-    test.each(['quiet', 'loud'] as const)(
+    // skipped on Windows: the codex driver cannot stop the helpers of a run that has exited there
+    test.skipIf(WINDOWS).each(['quiet', 'loud'] as const)(
         'a helper the rejected first process started (%s) is stopped before the retry answers',
         async helper => {
             const started = Date.now()
@@ -123,6 +153,29 @@ describe('codex retries a rejected --json with --experimental-json', () => {
             expect(helpers.some(p => pidAlive(p))).toBe(false)
         },
     )
+})
+
+describe('the tree kill the driver stops helpers with', () => {
+    test('reaches the helper of a run that is still alive', async () => {
+        // Detached on Windows so that only walking the tree reaches the helper: an attached child
+        // of bun dies with its parent anyway. Attached elsewhere, to stay in the run's group.
+        const run = `const h = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: process.platform === 'win32' })
+            console.log(h.pid)
+            setInterval(() => {}, 1000)`
+        const proc = Bun.spawn([process.execPath, '-e', run], {
+            stdout: 'pipe',
+            // its own process group off Windows, as the driver starts a run
+            ...(WINDOWS ? {} : { detached: true }),
+        })
+        recorded.add(proc.pid)
+        const { value } = await proc.stdout.getReader().read()
+        const helper = Number(new TextDecoder().decode(value).trim())
+        expect(helper).toBeGreaterThan(0)
+        recorded.add(helper)
+        expect(pidAlive(helper)).toBe(true)
+        killProcessTree(proc.pid)
+        expect(await waitProcessesGone([proc.pid, helper])).toEqual([])
+    })
 })
 
 describe('stopsTreeBeforeExit', () => {

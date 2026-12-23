@@ -45,10 +45,12 @@ import {
     type SynthVault,
 } from './syntheticVault'
 import { argRaw } from './args'
+import { ask as askClaude, loadSdk } from './claudeAsk'
+import { pool } from './pool'
+import { realVault } from './realVault'
 
 export const HAIKU = 'claude-haiku-5-5'
 export const ZEN_MODELS = ['opencode/glm-5.3-flash-free', 'opencode/deepseek-v4.1-flash-free']
-export const REAL_VAULT = '/Users/m/Documents/library of alexandria'
 const DEFAULT_MODELS = [HAIKU, ...ZEN_MODELS]
 const KINDS = ['needle', 'aggregate', 'unanswerable'] as const
 
@@ -59,35 +61,9 @@ const hashNum = (s: string): number => parseInt(hash(s), 16)
 
 // ---- the sdk -------------------------------------------------------------------------------------
 
-type Msg = { type: string; subtype?: string; result?: string; message?: { content?: { type?: string; name?: string; input?: Record<string, unknown> }[] } }
-let sdk: Promise<{ query: (a: unknown) => AsyncIterable<Msg>; bin: string; env: () => Record<string, string | undefined> }> | null = null
-const loadSdk = () =>
-    (sdk ??= (async () => {
-        const { whichClaude, claudeSpawnEnv } = await import('../core/src/claudeWhich')
-        const bin = whichClaude()
-        if (!bin) throw new Error('claude binary not found')
-        const { query } = await import('../core/node_modules/@anthropic-ai/claude-agent-sdk')
-        return { query: query as never, bin, env: () => claudeSpawnEnv() as never }
-    })())
-
 /** One Haiku reply, no tools; null on failure or timeout. */
 export const haikuAsk = (timeoutMs = 180_000): AskFn => async (system, text) => {
-    const { query, bin, env } = await loadSdk()
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        const abort = new AbortController()
-        const timer = setTimeout(() => abort.abort(), timeoutMs)
-        try {
-            let out = ''
-            const stream = query({ prompt: text, options: { model: HAIKU, pathToClaudeCodeExecutable: bin, cwd: process.cwd(), env: env(), tools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: system, abortController: abort } })
-            for await (const m of stream) if (m.type === 'result' && m.subtype === 'success') out = m.result ?? ''
-            if (out) return out
-        } catch {
-            // retry once
-        } finally {
-            clearTimeout(timer)
-        }
-    }
-    return null
+    return (await askClaude(HAIKU, system, text, { cwd: process.cwd(), timeoutMs }))?.text ?? null
 }
 
 const argOf = (i: Record<string, unknown> | undefined): string => String(i?.command ?? i?.file_path ?? i?.pattern ?? i?.path ?? '').slice(0, 200)
@@ -147,19 +123,6 @@ async function runClaudeAgent(system: string, message: string, vaultDir: string,
 }
 
 // ---- pools and the batch store ---------------------------------------------------------------------
-
-async function pool<T>(items: T[], workers: number, f: (x: T, i: number) => Promise<void>) {
-    let next = 0
-    await Promise.all(
-        Array.from({ length: Math.max(1, Math.min(workers, items.length)) }, async () => {
-            for (;;) {
-                const i = next++
-                if (i >= items.length) return
-                await f(items[i]!, i)
-            }
-        }),
-    )
-}
 
 /** An append-only keyed store: `get` returns what an earlier run saved, `put` appends at once. */
 export function openStore<T>(path: string) {
@@ -386,7 +349,7 @@ export const systemFor = (arm: SynthArm): string => (arm === 'search' ? `${AGENT
 
 export type RunRecord = SynthRow & { answer: string; verdict: string; opened: string[]; relied: string[]; toolCalls: number; durationMs: number }
 
-export type RunOptions = { out: string; models: string[]; arms: SynthArm[]; limit: number | null; concurrency: number; timeoutMs: number; grade: AskFn }
+export type RunOptions = { out: string; realVault: string | null; models: string[]; arms: SynthArm[]; limit: number | null; concurrency: number; timeoutMs: number; grade: AskFn }
 
 /** The questions in the order a --limit takes them: the kinds interleaved, so a small limit holds each. */
 export function limitedQuestions(qs: SynthQuestion[], limit: number | null): SynthQuestion[] {
@@ -404,6 +367,8 @@ export async function runEval(o: RunOptions) {
     const work = agentWorkDir(o.out, realpathSync(homedir()))
     mkdirSync(work, { recursive: true })
     const vaultDir = writeVaultFilesOnce(work, vault)
+    // a hosted model is denied the person's vault by path, so it does not run without one
+    if (!o.realVault && o.models.some(m => m.startsWith('opencode/'))) throw new Error('name your own vault with --real-vault <dir> or BISMUTH_VAULT before running a Zen model')
     const byPath = new Map(vault.notes.map(n => [n.path, n.text] as const))
     const binDir = join(work, 'bin')
     const emptyConfig = join(work, 'empty-claude-config')
@@ -429,7 +394,7 @@ export async function runEval(o: RunOptions) {
         if (model.startsWith('opencode/')) {
             const home = mkdtempSync(join(homes, 'h-'))
             try {
-                const r = await runOpencode({ model, message, system, cwd: vaultDir, home, denyPaths: [REAL_VAULT, join(homedir(), '.claude')], binDir, timeoutMs: o.timeoutMs })
+                const r = await runOpencode({ model, message, system, cwd: vaultDir, home, denyPaths: [o.realVault!, join(homedir(), '.claude')], binDir, timeoutMs: o.timeoutMs })
                 run = { status: r.status === 'ok' && r.answer.trim() ? 'ok' : 'failed', answer: r.answer, tools: r.tools, durationMs: r.durationMs }
             } finally {
                 rmSync(home, { recursive: true, force: true })
@@ -486,7 +451,7 @@ if (import.meta.main) {
     const argv = process.argv.slice(2)
     const outFlag = argRaw('--out')
     if (!outFlag || (!argv.includes('--generate') && !argv.includes('--run'))) {
-        console.error('usage: bun bench/syntheticEval.ts --generate --out <dir> [--notes 120] [--questions 60] [--concurrency n]\n       bun bench/syntheticEval.ts --run --out <dir> [--models a,b] [--arms none,references,junk,search] [--limit n] [--concurrency n]')
+        console.error('usage: bun bench/syntheticEval.ts --generate --out <dir> [--notes 120] [--questions 60] [--concurrency n]\n       bun bench/syntheticEval.ts --run --out <dir> [--models a,b] [--arms none,references,junk,search] [--limit n] [--concurrency n] [--real-vault <dir>]')
         process.exit(2)
     }
     const out = resolve(outFlag)
@@ -508,7 +473,7 @@ if (import.meta.main) {
             process.exit(2)
         }
         const arms = (argRaw('--arms') ?? SYNTH_ARMS.join(',')).split(',') as SynthArm[]
-        const summary = await runEval({ out, models, arms, limit: argRaw('--limit') ? Number(argRaw('--limit')) : null, concurrency, timeoutMs: 300_000, grade: haikuAsk() })
+        const summary = await runEval({ out, realVault: realVault(argRaw('--real-vault')), models, arms, limit: argRaw('--limit') ? Number(argRaw('--limit')) : null, concurrency, timeoutMs: 300_000, grade: haikuAsk() })
         console.log(formatSummary(summary))
     }
 }

@@ -16,10 +16,10 @@ export const PLOT_HEIGHT = 280
 
 /** The most points one `sequence` may generate. A plot column is a few hundred pixels wide, so this
  *  is far past what can be seen; a slipped step (`1e-9`) would otherwise freeze the app. */
-export const MAX_SEQUENCE = 100_000
+const MAX_SEQUENCE = 100_000
 
 /** A spec problem already worded for the reader. */
-export class PlotError extends Error {}
+class PlotError extends Error {}
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v)

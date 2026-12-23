@@ -197,6 +197,8 @@ async function runCliNoVault(
     delete env.BISMUTH_MCP_CHANNEL
     delete env.BISMUTH_VAULT
     env.BROWSER = 'none'
+    // the gate checks every running app's vault, and another file's run record would be one
+    env.BISMUTH_RUN_DIR = mkdtempSync(join(tmpdir(), 'no-run-'))
     if ((opts.via ?? 'cli') === 'mcp') env.BISMUTH_MCP_CHANNEL = opts.channel
     else env.BISMUTH_AGENT_CHANNEL = opts.channel
     const proc = Bun.spawn(

@@ -59,6 +59,13 @@ describe('inkGeometry', () => {
         ])
     })
 
+    test('strokeHits hits a straightened line between its two ends', () => {
+        const line = { t: 'pen' as const, c: 'fg', w: 4, pts: [100, 100, 255, 600, 100, 255] }
+        expect(strokeHits(line, 0, { x: 350, y: 103 }, 8)).toBe(true)
+        expect(strokeHits(line, 0, { x: 350, y: 120 }, 8)).toBe(false)
+        expect(strokeHits(line, 0, { x: 620, y: 100 }, 8)).toBe(false)
+    })
+
     test('strokeHits tests where the stroke is painted', () => {
         const st = stroke([0, 0, 255])
         expect(strokeHits(st, 10, { x: 0, y: 10 }, 1)).toBe(true)

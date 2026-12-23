@@ -25,7 +25,7 @@ export type FetchedImage = {
  *  largest body. */
 type Want = { accept: string; reads: (type: string) => boolean; maxBytes: number; tooBig: string }
 
-type Resolved = { address: string; family: number }
+export type Resolved = { address: string; family: number }
 
 /** Seams for tests: the name lookup, and the address predicate (tests let a local server through). */
 export const fetchPageDeps: {
@@ -108,6 +108,24 @@ async function checkedLookup(host: string): Promise<Resolved[]> {
     return found
 }
 
+/** The `lookup` hook of an http(s) request: the connection uses exactly the addresses `check`
+ *  returns, so the address that was judged is the address that is reached. `check` throws to refuse
+ *  a name. Not called for a literal IP, which the caller judges itself. */
+export function pinnedLookup(check: (host: string) => Promise<Resolved[]>, refused: (err: unknown) => void) {
+    return ((name: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+        check(name).then(
+            list => {
+                if (options && options.all) cb(null, list)
+                else cb(null, list[0].address, list[0].family)
+            },
+            err => {
+                refused(err)
+                cb(err)
+            },
+        )
+    }) as never
+}
+
 type Hop = { status: number; headers: http.IncomingHttpHeaders; body: Buffer }
 
 function requestOnce(url: URL, signal: AbortSignal, want: Want, referer?: string): Promise<Hop> {
@@ -132,18 +150,7 @@ function requestOnce(url: URL, signal: AbortSignal, want: Want, referer?: string
                     ...(referer ? { Referer: referer } : {}),
                 },
                 // Not called for a literal IP, which was judged above.
-                lookup: ((name: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
-                    checkedLookup(name).then(
-                        list => {
-                            if (options && options.all) cb(null, list)
-                            else cb(null, list[0].address, list[0].family)
-                        },
-                        err => {
-                            lookupError = err
-                            cb(err)
-                        },
-                    )
-                }) as never,
+                lookup: pinnedLookup(checkedLookup, err => (lookupError = err)),
                 signal,
             },
             res => {

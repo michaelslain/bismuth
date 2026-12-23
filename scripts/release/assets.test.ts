@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+    currentPlatform,
     PLATFORMS,
     downloadUrl,
     isVersion,
@@ -74,5 +75,14 @@ describe('versionOfAssets', () => {
         expect(isVersion('0.2.0')).toBe(true)
         expect(isVersion('v0.2.0')).toBe(false)
         expect(isVersion('0.2')).toBe(false)
+    })
+})
+
+describe('currentPlatform', () => {
+    it('names the entry of each OS and arch the release builds', () => {
+        expect(currentPlatform('darwin', 'arm64').key).toBe('darwin-aarch64')
+        expect(currentPlatform('darwin', 'x64').key).toBe('darwin-x86_64')
+        expect(currentPlatform('linux', 'x64').key).toBe('linux-x86_64')
+        expect(currentPlatform('win32', 'x64').key).toBe('windows-x86_64')
     })
 })

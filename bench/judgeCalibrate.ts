@@ -5,7 +5,8 @@
 //   specificity 1 - share of a fixed pseudo-random sample of UNFETCHED candidates it marks relevant
 // and picks the prompt with the higher balanced accuracy (their mean). The winner then judges every
 // candidate, quiet cases included; `candidates-judged.jsonl` is `candidates.jsonl` with those verdicts.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readJsonl } from './jsonl'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { JUDGE_PROMPTS, balancedAccuracy, judgeJobs, type JudgeJob } from './recallJudge'
@@ -14,12 +15,6 @@ import { argRaw } from './args'
 
 type CaseRow = { prompt: string; context: string; candItems: { key: string; text: string }[] }
 type Cand = { id: number; key: string; matched: boolean; verdict?: string; [k: string]: unknown }
-
-const readJsonl = <T,>(path: string): T[] =>
-    readFileSync(path, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(l => JSON.parse(l) as T)
 
 /** `n` of `items`, ordered by a hash of their ids: reproducible, and independent of the order they were collected in. */
 export function sampleBy<T>(items: T[], idOf: (t: T) => string, n: number): T[] {

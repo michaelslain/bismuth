@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import {
     diagramSize,
     MAX_SIZES,
@@ -8,10 +8,19 @@ import {
 } from './diagramSizes'
 
 const store = new Map<string, string>()
-;(globalThis as { localStorage?: unknown }).localStorage = {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-}
+const g = globalThis as { localStorage?: unknown }
+const before = Object.getOwnPropertyDescriptor(g, 'localStorage')
+beforeAll(() => {
+    g.localStorage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+    }
+})
+// The stub is a partial one: the files run after this one must not see it.
+afterAll(() => {
+    if (before) Object.defineProperty(g, 'localStorage', before)
+    else delete g.localStorage
+})
 
 beforeEach(() => {
     store.clear()

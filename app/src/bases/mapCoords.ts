@@ -4,6 +4,7 @@
 // projection the renderer already uses, rather than a second hand-rolled one drifting from it.
 
 import { clamp } from '../math'
+import { bareKey } from './columnKinds'
 
 // Web Mercator: convert (lat, lng) at zoom level z to world-pixel coords.
 // Standard slippy-map projection — one tile = 256px, 2^z tiles per axis.
@@ -78,7 +79,7 @@ export function screenToLatLng(
  * (open the pin) rather than a DRAG (move the pin) — a few px of tremor shouldn't relocate
  * a marker the user only meant to open.
  */
-export const DRAG_THRESHOLD_PX = 4
+const DRAG_THRESHOLD_PX = 4
 
 export function pastDragThreshold(dx: number, dy: number): boolean {
     return Math.abs(dx) + Math.abs(dy) > DRAG_THRESHOLD_PX
@@ -93,7 +94,7 @@ export function pastDragThreshold(dx: number, dy: number): boolean {
  * is disabled (read-only map) whenever either axis is formula/file/this-derived.
  */
 export function writableFieldKey(id: string): string | null {
-    if (id.startsWith('note.')) return id.slice(5)
+    if (id.startsWith('note.')) return bareKey(id)
     if (
         id.startsWith('file.') ||
         id.startsWith('formula.') ||
@@ -432,5 +433,5 @@ export const LANDMASSES: [number, number][][] = [
 ]
 
 // Coarse graticule spacing in degrees.
-export const GRAT_LNG = 30
-export const GRAT_LAT = 20
+const GRAT_LNG = 30
+const GRAT_LAT = 20

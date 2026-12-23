@@ -26,7 +26,7 @@ import type { VaultContext } from '../lib/config.ts'
 import { invalidateBrain } from '../lib/coreBrain.js'
 
 /** Coalesce a burst of raw fs events into one batch after this many ms of quiet. */
-export const FILE_WATCH_DEBOUNCE_MS = 2000
+const FILE_WATCH_DEBOUNCE_MS = 2000
 
 /** Normalize to forward slashes regardless of the CURRENT platform's separator — a daemon built
  *  on macOS/Linux can still see a `watch` pattern authored (or a path reported) with backslashes,

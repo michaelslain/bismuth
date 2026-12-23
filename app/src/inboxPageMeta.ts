@@ -4,6 +4,7 @@
 import type { DaemonPage } from '../../core/src/daemonPages'
 import { STATUS_WORD } from './daemon/daemonInboxLogic'
 import { relTimeISO } from './relTime'
+import { now } from './daemon/clock'
 
 /** The ViewBar readout: the page's status word. Sender and time are in the message header. */
 export function inboxPageReadouts(page: Pick<DaemonPage, 'status'>): string[] {
@@ -25,7 +26,7 @@ export function actionBarPhrase(
             return page.daemonNote ? `done // ${page.daemonNote}` : 'done'
         case 'dismissed':
             return page.pressedAt
-                ? `dismissed // ${relTimeISO(page.pressedAt)}`
+                ? `dismissed // ${relTimeISO(page.pressedAt, now())}`
                 : 'dismissed'
     }
 }

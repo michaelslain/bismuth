@@ -78,7 +78,7 @@ You should land in the chosen note. Notes that match your query light up in the 
 
 ## Step 7: Use tabs and split panes
 
-Every open item lives in a tab, and each tab holds one or more panes. A pane shows one file or one page under its toolbar. A page is what a pane shows when no file sits behind it: the graph, a terminal, a chat, the daemon page, export or feedback. Tabs sit in the tab rail along a window edge.
+Every open item lives in a tab, and each tab holds one or more panes. A pane shows one file or one page under its toolbar. A [page](glossary.md) is what a pane shows when no file sits behind it, such as the graph, a terminal or a chat. Tabs sit in the tab rail along a window edge.
 
 1. Press `Mod+T` for a new tab. A window holds one new tab at a time, so with one already open, `Mod+T` goes to it.
 2. With a note open, press `Mod+D` to split the pane to the right, or `Mod+Shift+D` to split downward.

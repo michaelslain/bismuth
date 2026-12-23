@@ -46,7 +46,7 @@ The block must start at the first character of the file, open with a line contai
 | `key:` with nested keys | object |
 | `key: 2026-06-01` | string (dates stay text) |
 
-If the YAML does not parse (duplicate keys, a stray `:`), Bismuth treats the properties as empty. The note stays in the vault, its body links and tags still count, and the editor stops reporting schema problems for that block until you fix the syntax. Nothing is rewritten.
+If the YAML does not parse (duplicate keys, a stray `:`), Bismuth treats the properties as empty. The note stays in the vault, its body links and tags still count, and the editor stops reporting schema problems for that block until you fix the syntax. Nothing is rewritten. A property write to a block that does not parse, or is not a map, is refused with `PARSE_ERROR` naming the line, and the note is left as it was.
 
 ### Which keys does Bismuth give meaning to?
 
@@ -282,7 +282,7 @@ The body is never altered.
 `setFrontmatterKey` and `deleteFrontmatterKey` take and return a markdown string and never touch the file system.
 Both go through `mutateFrontmatter`, which edits the AST with the `yaml` Document API so key order, quoting, comments and flow versus block lists survive.
 It writes with `lineWidth: 0` (no folding, because the daemon's cron and process parser is line-based) and `flowCollectionPadding: false` (`[a, b]`, not `[ a, b ]`).
-If the block is malformed it falls back to `parseFrontmatterData` plus `yaml.stringify`, which drops comments but does not corrupt the note. Both paths parse at the `error` log level, so a collection key such as `{{date}}` prints no warning.
+`setFrontmatterKey` and `deleteFrontmatterKey` throw `PARSE_ERROR`, before anything changes, on a block that does not parse or is not a map. Parsing runs at the `error` log level, so a collection key such as `{{date}}` prints no warning.
 `parseFrontmatter` reads malformed, list or scalar frontmatter as `{}`.
 `setFrontmatterKey` on a note without frontmatter prepends a fresh block.
 

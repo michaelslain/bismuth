@@ -32,6 +32,15 @@ import { join } from 'node:path'
  *  for orphan verification). Mirrors openclawMocked.test.ts's/opencodeMocked.test.ts's/
  *  acpAbortFakeAgent.test.ts's three (until now) separately-written identical copies. */
 export function pidAlive(pid: number): boolean {
+    // Windows: a `ps` on PATH is Git's, which lists no native process and would call every pid gone
+    if (process.platform === 'win32') {
+        try {
+            process.kill(pid, 0)
+            return true
+        } catch {
+            return false
+        }
+    }
     return Bun.spawnSync(['ps', '-p', String(pid)]).exitCode === 0
 }
 

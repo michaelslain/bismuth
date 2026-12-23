@@ -18,7 +18,7 @@ export const SPEECH_MODEL = 'onnx-community/whisper-small'
 /** The argv marker the compiled sidecar is re-executed with (see `embedWorkerBoot`). */
 export const SPEECH_WORKER_ARG = '--bismuth-speech-worker'
 /** Whisper's published threshold: a `<|nocaptions|>` probability above this means no speech. */
-export const NO_SPEECH_THRESHOLD = 0.6
+const NO_SPEECH_THRESHOLD = 0.6
 
 export type SpeechRequest = { id: number; pcm: string; language?: string }
 export type SpeechReply = { text: string; language?: string; noSpeech: boolean }
@@ -62,7 +62,7 @@ export function downloadTracker(
     }
 }
 
-export async function loadSpeechModel(cacheDir: string, onProgress: (p: number) => void): Promise<SpeechRunner> {
+async function loadSpeechModel(cacheDir: string, onProgress: (p: number) => void): Promise<SpeechRunner> {
     const tf: any = await import('@huggingface/transformers')
     if (cacheDir) tf.env.cacheDir = cacheDir
     const progress_callback = downloadTracker(onProgress)

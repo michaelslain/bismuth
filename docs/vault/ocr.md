@@ -49,7 +49,7 @@ The path is vault-relative. A path outside the vault fails with `path escapes va
 
 ## Run OCR as an agent
 
-An agent runs `bismuth ocr <path>` in its shell with the flags listed in the options table. A host with no shell calls the `bismuth_cli` MCP tool with the same arguments, such as `["ocr", "papers/scan.pdf", "--math"]`; `bismuth_cli` gives `ocr` and `pdf` commands 30 minutes and every other command 2 minutes, because a long PDF takes minutes.
+An agent runs `bismuth ocr <path>` in its shell with the flags listed in the options table. A host with no shell calls the `bismuth_cli` MCP tool with the same arguments, such as `["ocr", "papers/scan.pdf", "--lang", "eng+deu"]`; `bismuth_cli` gives `ocr` and `pdf` commands 30 minutes and every other command 2 minutes, because a long PDF takes minutes.
 
 In either route the command finds the vault from the session's working directory when no `--vault` or `BISMUTH_VAULT` is given, and fails with `no vault` outside one.
 
@@ -59,7 +59,7 @@ In either route the command finds the vault from the session's working directory
 
 `cli/src/commands/ocr.ts` is the command; `cli/src/ocr.ts` holds the pure argv builders, and `core/src/marker.ts` holds the engine lookup and page parsing, shared with [transcription](transcription.md); both are unit-tested in `cli/test/ocr.test.ts` against a fixture scan with a watermark.
 
-The text layer comes from `ocrmypdf --redo-ocr --output-type pdf`. `--redo-ocr` keeps visible vector text and OCRs the rest without rasterising the page; `--skip-text` would skip any page with a watermark. `--output-type pdf` skips the PDF/A conversion through Ghostscript. ocrmypdf writes a hidden `.<file>.ocr-tmp.pdf` beside the original, which is renamed over it, so the watcher sees one change and a reader never sees a half-written file.
+The text layer comes from `ocrmypdf --redo-ocr --output-type pdf`. `--redo-ocr` keeps visible vector text and OCRs the rest without rasterising the page; `--skip-text` would skip any page with a watermark. `--output-type pdf` skips the PDF/A conversion through Ghostscript. ocrmypdf writes a hidden `.<hash>.<pid>.ocr-tmp.pdf` beside the original (short, so a long file name still fits), which is renamed over it, so the watcher sees one change and a reader never sees a half-written file.
 
 `bismuth_cli` runs the command with the long timeout `cliTimeoutMs` in `mcp/src/cli.ts`. `ocr` is in `PATH_SCOPED_COMMANDS` in `core/src/visibilityCliGate.ts`.
 

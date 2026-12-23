@@ -82,11 +82,11 @@ export default function systemRoutes(
             return ok(await getBismuthStatus())
         },
 
-        'POST /bismuth/install': async (_, __) => {
+        'POST /bismuth/install': ownerOnly(ctx, async () => {
             return ok(
                 await ensureBismuthInstalled(process.env.BISMUTH_INSTALL_SRC),
             )
-        },
+        }),
 
         // The doctor (core/src/doctor/). Owner-only: findings carry paths and a fix deletes files,
         // so an agent channel must never reach it. GET is a dry run over this server's vault; POST

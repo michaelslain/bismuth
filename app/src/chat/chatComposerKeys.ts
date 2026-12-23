@@ -8,13 +8,16 @@
 // and returns true (CodeMirror stops) for every action except `pass`, where Shift+Enter etc. fall
 // through to CodeMirror's own handling (a plain newline, ordinary typing).
 //
+// The open slash popover closes on `ui-dismiss` and picks on `ui-confirm` or Tab, the same ids every
+// menu reads (ui/widgetKeys.ts).
+//
 // NOTE: keys the vault autocomplete popup owns while it's OPEN ([[wikilink]]/tag/emoji navigation)
 // never reach here — ChatComposer defers those to CodeMirror before calling ChatComposerBar — so
 // this only ever sees the composer's own chords.
 //
 // `chat-send` / `chat-stop` / `chat-history-prev` / `chat-history-next` are now `.settings.keybindings`
-// combos rather than hardcoded literals. This module stays PURE — no settings-store import — so the
-// caller resolves the live combo strings and passes them in as `combos`. Matching goes through the
+// combos rather than hardcoded literals. The caller resolves the live combo strings and passes them
+// in as `combos`. Matching goes through the
 // SAME matcher (`matchesKeybinding`, ./keybindings.ts) every other rebindable shortcut in the app
 // uses: "Mod" folds Cmd/Ctrl, comma-separated alternatives all match, and modifiers are EXACT — so
 // rebinding chat-send to "Mod+Enter" makes a plain Enter fall through to `pass` (CodeMirror's own
@@ -31,10 +34,11 @@
 // into `settingsKeymapCompartment` — and never reaches this module at all.
 
 import { matchesKeybinding } from '../keybindings'
+import { isConfirmKey, isDismissKey, isTabKey } from '../ui/widgetKeys'
 
 export type ComposerKeyAction =
-    | 'slash-nav' // Arrow/Escape while the slash-command popover is open → move/close the menu
-    | 'slash-select' // Enter or Tab while the slash popover is open → fill the highlighted command
+    | 'slash-nav' // Arrow/ui-dismiss while the slash-command popover is open → move/close the menu
+    | 'slash-select' // ui-confirm or Tab while the slash popover is open → fill the highlighted command
     | 'stop' // chat-stop while a turn streams → interrupt it (TUI parity)
     | 'cycle-agent' // chat-cycle-agent when the backend has 2+ agents → next agent (wraps)
     | 'send' // chat-send → send or stage the message
@@ -111,26 +115,23 @@ function toMatchable(e: ComposerKeyEvent): KeyboardEvent {
     } as KeyboardEvent
 }
 
-/** Decide what a composer keystroke means. Pure — no DOM, no side effects, no settings-store
- *  import; `combos` is resolved and passed in by the caller (defaults to the catalog's defaults). */
+/** Decide what a composer keystroke means. No DOM and no side effects; `combos` is resolved and
+ *  passed in by the caller (defaults to the catalog's defaults). */
 export function classifyComposerKey(
     e: ComposerKeyEvent,
     state: ComposerKeyState,
     combos: ComposerKeyCombos = DEFAULT_COMPOSER_KEY_COMBOS,
 ): ComposerKeyAction {
-    // The slash popover owns navigation first, exactly as it did with the old textarea handler — this
-    // also means Arrow keys navigate the menu instead of recalling history while it's open. Left
-    // hardcoded (not settings-driven): this is the popover's own spatial navigation contract, not a
-    // rebindable global shortcut.
+    const evt = toMatchable(e)
+    // The slash popover owns navigation first, so Arrow keys move in the menu rather than recall
+    // history while it is open.
     if (state.slashOpen) {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Escape')
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || isDismissKey(evt))
             return 'slash-nav'
-        // Tab fills like Enter (shell/IDE completion habit); without this branch Tab moved focus out
-        // of the composer to the send button.
-        if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey)
+        // Tab fills like confirm (the shell completion habit) and keeps focus in the composer.
+        if (isConfirmKey(evt) || (isTabKey(e) && !e.shiftKey))
             return 'slash-select'
     }
-    const evt = toMatchable(e)
     // chat-stop interrupts an in-flight turn (only when the slash popover isn't open — handled above).
     if (matchesKeybinding(evt, combos['chat-stop']) && state.streaming)
         return 'stop'

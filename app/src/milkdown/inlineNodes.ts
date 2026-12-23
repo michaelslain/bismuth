@@ -24,7 +24,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import { $remark, $node } from '@milkdown/utils'
 import type { MarkdownNode } from '@milkdown/transformer'
-import { escapeAttr } from '../htmlEscape'
 import { renderMath, onMathReady } from '../editor/katexLoader'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { specForWikiEmbed } from '../editor/embedSpec'
@@ -46,9 +45,7 @@ interface AtomDef {
     /** Verbatim source for the matched chip — what toMarkdown re-emits. */
     raw?: (m: RegExpExecArray) => string
     /** The chip element spec: a CSS class + how to fill it. */
-    dom: (m: RegExpExecArray, attrs: Record<string, string>) => HTMLSpanElement
-    /** Extra ProseMirror attrs to carry on the node (beyond `raw`), parsed from the match. */
-    attrs?: (m: RegExpExecArray) => Record<string, string>
+    dom: (m: RegExpExecArray) => HTMLSpanElement
 }
 
 /** Build the [`$remark` tokenizer, `$node` schema] plugin pair for one inline atom. */
@@ -57,8 +54,8 @@ function makeAtom(def: AtomDef): MilkdownPlugin[] {
     const rawOf = def.raw ?? ((m: RegExpExecArray) => m[0])
 
     // (1) Tokenize: walk the mdast tree, splitting every `text` node on the pattern into
-    // alternating text + custom-atom nodes. The atom node carries `raw` (verbatim source) +
-    // any extra attrs. Runs on BOTH parse directions' shared remark instance.
+    // alternating text + custom-atom nodes. The atom node carries `raw` (verbatim source).
+    // Runs on BOTH parse directions' shared remark instance.
     const remarkPlugin = $remark(
         `oaInline_${id}`,
         () => () => (tree: unknown) => {
@@ -112,12 +109,7 @@ function makeAtom(def: AtomDef): MilkdownPlugin[] {
             const tokenStart = m.index + leadingOffset(m)
             if (tokenStart > last)
                 out.push({ type: 'text', value: value.slice(last, tokenStart) })
-            const node: MarkdownNode = {
-                type: id,
-                raw: rawOf(m),
-                ...(def.attrs ? def.attrs(m) : {}),
-            }
-            out.push(node)
+            out.push({ type: id, raw: rawOf(m) })
             last = m.index + m[0].length
             if (m.index === rx.lastIndex) rx.lastIndex++ // guard against zero-width matches
         }
@@ -142,8 +134,8 @@ function makeAtom(def: AtomDef): MilkdownPlugin[] {
         inline: true,
         atom: true,
         selectable: true,
-        // `raw` is the verbatim source (round-trip truth). Extra display attrs ride alongside.
-        attrs: { raw: { default: '' }, attrs: { default: {} } },
+        // `raw` is the verbatim source (round-trip truth).
+        attrs: { raw: { default: '' } },
         parseDOM: [
             {
                 tag: `span[data-bismuth-atom="${id}"]`,
@@ -154,9 +146,6 @@ function makeAtom(def: AtomDef): MilkdownPlugin[] {
                             el.getAttribute('data-bismuth-raw') ??
                             el.textContent ??
                             '',
-                        attrs: safeParseAttrs(
-                            el.getAttribute('data-bismuth-attrs'),
-                        ),
                     }
                 },
             },
@@ -164,15 +153,11 @@ function makeAtom(def: AtomDef): MilkdownPlugin[] {
         toDOM: node => {
             // Re-run the pattern on the raw so the chip's display matches the source exactly.
             const raw = (node.attrs.raw as string) ?? ''
-            const extra = (node.attrs.attrs as Record<string, string>) ?? {}
             const m = new RegExp(
                 pattern.source,
                 pattern.flags.replace('g', ''),
             ).exec(raw)
-            const span = def.dom(
-                m ?? ([raw] as unknown as RegExpExecArray),
-                extra,
-            )
+            const span = def.dom(m ?? ([raw] as unknown as RegExpExecArray))
             span.setAttribute('data-bismuth-atom', id)
             span.setAttribute('data-bismuth-raw', raw)
             span.setAttribute('contenteditable', 'false')
@@ -181,12 +166,7 @@ function makeAtom(def: AtomDef): MilkdownPlugin[] {
         parseMarkdown: {
             match: (node: MarkdownNode) => node.type === id,
             runner: (state, node, type) => {
-                state.addNode(type, {
-                    raw: (node.raw as string) ?? '',
-                    attrs: filterExtraAttrs(
-                        node as unknown as Record<string, unknown>,
-                    ),
-                })
+                state.addNode(type, { raw: (node.raw as string) ?? '' })
             },
         },
         toMarkdown: {
@@ -216,35 +196,6 @@ function isLinkLike(type: string): boolean {
         type === 'image' ||
         type === 'imageReference'
     )
-}
-
-/** Carry only the non-structural extra attrs of an mdast atom node onto the PM node. */
-function filterExtraAttrs(
-    node: Record<string, unknown>,
-): Record<string, string> {
-    const out: Record<string, string> = {}
-    for (const [k, v] of Object.entries(node)) {
-        if (
-            k === 'type' ||
-            k === 'raw' ||
-            k === 'children' ||
-            k === 'position' ||
-            k === 'value'
-        )
-            continue
-        if (typeof v === 'string') out[k] = v
-    }
-    return out
-}
-
-function safeParseAttrs(json: string | null): Record<string, string> {
-    if (!json) return {}
-    try {
-        const v = JSON.parse(json)
-        return v && typeof v === 'object' ? (v as Record<string, string>) : {}
-    } catch {
-        return {}
-    }
 }
 
 /** Build the chip `<span>` with a class + escaped text content. */
@@ -369,7 +320,7 @@ const math = makeAtom({
             span.innerHTML = sanitizeHtml(html)
         } else {
             // Not loaded yet: carry the source for the upgrade pass + show the raw `$…$` meanwhile.
-            span.setAttribute('data-math', escapeAttr(expr))
+            span.setAttribute('data-math', expr)
             span.textContent = m[0]
             scheduleMathUpgrade()
         }
@@ -390,7 +341,7 @@ function scheduleMathUpgrade(): void {
     onMathReady(() => {
         mathUpgradeScheduled = false
         for (const el of document.querySelectorAll<HTMLElement>(
-            '.bismuth-block-milkdown span.bismuth-math[data-math]',
+            '.bismuth-doc-milkdown span.bismuth-math[data-math]',
         )) {
             if (el.childElementCount > 0) continue // already upgraded
             const rendered = renderMath(

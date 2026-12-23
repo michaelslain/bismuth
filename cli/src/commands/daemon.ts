@@ -6,7 +6,7 @@
 // .daemon dir.
 import { join } from 'node:path'
 import type { CommandMap } from '../types'
-import { bool, fail, flag, out, outFailing, positionals, requireVault } from '../args'
+import { bool, fail, flag, out, outFailing, positionals, positive, requireVault } from '../args'
 import {
     daemonStatus,
     listDevices,
@@ -167,10 +167,9 @@ export const commands: CommandMap = {
             },
         },
         run: args => {
-            const limit = flag(args, 'limit')
             out(
                 readActivity(vaultDaemonDir(requireVault(args)), {
-                    limit: limit ? Number(limit) : undefined,
+                    limit: positive(args, 'limit'),
                     kind: flag(args, 'kind'),
                     name: flag(args, 'name'),
                     since: flag(args, 'since'),

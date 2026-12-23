@@ -64,40 +64,52 @@ const FILE_SORT_PROPERTY: Record<string, string> = {
     filename: 'file.name',
     folder: 'file.folder',
 }
+const SORT_LINE_RE = /^sort\s+by\b/i
 const ANY_SORT_RE = /^sort by\b/i
 
-// The cheap discriminator between legacy DSL text and a Bases expression, used by
-// source.ts on a `where` string it doesn't yet know the language of. A Bases expression
-// always names a property with a dot (`note.due`); DSL text never contains one. Combined
-// with the DSL's own opening keywords, the two languages don't collide.
+// The cheap discriminator between Tasks-DSL text and a Bases expression, used by source.ts on
+// a `where` string it doesn't yet know the language of: a line of DSL text opens with one of
+// the DSL's own keywords and holds no expression syntax. A dot alone says nothing, since a
+// filter's argument is often a file name (`path includes notes.md`).
 const DSL_OPENERS = new RegExp(
-    `^(?:done\\b|not\\s+done\\b|is\\s+(?:not\\s+)?(?:cancelled|recurring)\\b|priority\\s+is\\b|sort\\s+by\\b|(?:${DATE_ALT})\\s+\\S|(?:path|folder|filename|description|tags?)\\s+(?:includes?|does\\s+not|do\\s+not|regex)\\b|(?:has|no)\\s+(?:tags\\b|(?:${DATE_ALT})\\s+date\\b)|exclude\\s+sub-items\\b|NOT\\s*\\()`,
+    `^(?:done(?![\\w.])|not\\s+done\\b|is\\s+(?:not\\s+)?(?:cancelled|recurring)\\b|priority\\s+is\\b|sort\\s+by\\b|(?:${DATE_ALT})\\s+\\S|(?:path|folder|filename|description|tags?)\\s+(?:includes?|does\\s+not|do\\s+not|regex)\\b|(?:has|no)\\s+(?:tags\\b|(?:${DATE_ALT})\\s+date\\b)|exclude\\s+sub-items\\b|NOT\\s*\\()`,
     'i',
 )
+// A comparison, a boolean operator, a property reference or a method call: none of them is
+// spelled in DSL text outside a text filter's argument.
+const EXPRESSION_SYNTAX = /==|!=|[<>]|&&|\|\||\b(?:note|file|formula|this)\.|\.\w+\(/
+const QUOTED = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g
+
+function isDslLine(line: string): boolean {
+    if (!DSL_OPENERS.test(line.replace(/^\(+\s*/, ''))) return false
+    return tokenize(line).every(
+        tok =>
+            tok.t !== 'leaf' ||
+            // free text: a file name, a regex, anything
+            TEXT_LEAF_START.test(tok.v) ||
+            SORT_LINE_RE.test(tok.v) ||
+            !EXPRESSION_SYNTAX.test(tok.v.replace(QUOTED, '')),
+    )
+}
 
 // Line-aware, matching how translateTaskDsl itself walks a body: a blank or `#`-comment
 // line carries no meaning and is skipped, and a leading paren group ("(priority is
 // high) OR ...") is still DSL once the parens are peeled. Anchoring on a SINGLE line
-// (the previous version) misread `(priority is high) OR (due before today)` and
-// `# a comment\nnot done` as Bases expressions — passesFilter then threw on the DSL
-// text and every row silently failed to match, which is worse than a wrong answer: it
-// looks like an empty task list, not a bug. The dot-check gate still runs first and
-// cheaply rejects anything that names a `note.`/`file.` property, so peeling parens
-// here can't turn a real Bases expression into a false positive.
+// misreads `(priority is high) OR (due before today)` and `# a comment\nnot done` as Bases
+// expressions — passesFilter then throws on the DSL text and every row silently fails to
+// match, which looks like an empty task list, not a bug.
 export function looksLikeTaskDsl(text: string): boolean {
-    const t = text.trim()
-    if (!t || t.includes('.')) return false
-    return t.split(/\r?\n/).some(line => {
+    return text.split(/\r?\n/).some(line => {
         const trimmed = line.trim()
         if (!trimmed || trimmed.startsWith('#')) return false
-        return DSL_OPENERS.test(trimmed.replace(/^\(+\s*/, ''))
+        return isDslLine(trimmed)
     })
 }
 
 /** Resolve a relative date word (`today`, `in 3 days`, `friday`, …) to an ISO date,
  *  anchored at `today`. Ported unchanged from the old evaluator — it is already tested
  *  and is the one piece of `tasks-query.ts` worth keeping. */
-export function resolveDateExpr(expr: string, today: string): string | null {
+function resolveDateExpr(expr: string, today: string): string | null {
     const e = expr.trim().toLowerCase()
     if (e === 'today') return today
     if (e === 'tomorrow') return addDaysISO(today, 1)

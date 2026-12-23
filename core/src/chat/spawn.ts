@@ -6,6 +6,7 @@ import {
     type CanUseTool,
     type EffortLevel,
     type HookInput,
+    type PermissionMode,
     type Query,
 } from '@anthropic-ai/claude-agent-sdk'
 import { claudeSdkSpawnOption, claudeSpawnEnv } from '../claudeWhich'
@@ -13,7 +14,7 @@ import { recallServiceFor, recallWithin } from '../memoryRecall'
 import { can } from '../agentBackends/catalog'
 import { withoutCloudEnv } from '../agentBackends/localModel'
 import {
-    buildManagedSettingsDeny,
+    buildAgentDeny,
     buildSandboxDenyPaths,
     sandboxFailIfUnavailable,
     isDeniedPath,
@@ -250,14 +251,18 @@ export function spawnChatQuery(
                 // resume an existing Claude Code session (keeps its history + session_id) when asked; a
                 // brand-new session simply omits it.
                 ...(resume ? { resume } : {}),
-                // permissionMode is intentionally NOT set HERE: omitting it (like settingSources) makes the
-                // SDK resolve the STARTING mode from the user's OWN Claude Code config, which is the right
-                // default for headless / direct callers (CLI, tests). The in-app chat's app-level default
-                // (Bypass) is applied CLIENT-SIDE instead — ChatView sends {set_permission_mode:
-                // bypassPermissions} on each session's first manifest (see BUG #14) — so the app default
-                // can't leak into non-UI callers and the live permission tests keep exercising the real
-                // canUseTool prompt flow (bypassPermissions suppresses canUseTool entirely). Still switchable
-                // live in the header.
+                // With no mode to set, the SDK passes `--permission-mode default`, whatever the user's
+                // Claude Code settings name. Set here: the mode the client asked the chat to start in,
+                // or on a respawn the one it is on, so it holds from the first tool call. The in-app
+                // chat's app default (Bypass) is the CLIENT's pick (BUG #14), so it can't leak into
+                // non-UI callers and the live permission tests keep exercising the real canUseTool
+                // prompt flow (bypassPermissions suppresses canUseTool entirely).
+                ...(session.permissionMode
+                    ? {
+                          permissionMode:
+                              session.permissionMode as PermissionMode,
+                      }
+                    : {}),
                 //
                 // BUG #60 ("bypass doesn't work in chat"): `bypassPermissions` — whether set at spawn OR via
                 // the runtime setPermissionMode control request — is GATED behind this capability flag. The
@@ -325,7 +330,7 @@ export function spawnChatQuery(
                     ? {
                           managedSettings: {
                               permissions: {
-                                  deny: buildManagedSettingsDeny(denyEntries),
+                                  deny: buildAgentDeny(denyEntries),
                               },
                           },
                           sandbox: buildChatSandboxOption(

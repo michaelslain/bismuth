@@ -4,7 +4,7 @@
 // running app is needed.
 import { resolve } from 'node:path'
 import type { CommandMap } from '../types'
-import { bool, fail, flag, optionalVault, out } from '../args'
+import { bool, flag, optionalVault, out, positive } from '../args'
 import { clearAppErrors, readAppErrors } from '../../../core/src/appErrors'
 
 function vaultFilter(args: string[]): string | undefined {
@@ -28,10 +28,7 @@ export const commands: CommandMap = {
             },
         },
         run: args => {
-            const rawLimit = flag(args, 'limit')
-            const limit = rawLimit === undefined ? undefined : Number(rawLimit)
-            if (limit !== undefined && !(Number.isInteger(limit) && limit > 0))
-                fail('--limit takes a positive whole number')
+            const limit = positive(args, 'limit')
             out(
                 readAppErrors({
                     since: flag(args, 'since'),

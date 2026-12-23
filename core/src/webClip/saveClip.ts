@@ -195,7 +195,7 @@ async function clipConfig(
 
 /** A vault-relative folder in canonical form (`''` is the vault root). Throws when it leaves the
  *  vault or names a dot-folder, however it is spelled. */
-export function cleanFolder(raw: string): string {
+function cleanFolder(raw: string): string {
     const bad = () =>
         new AppError(
             'CLIP_BAD_FOLDER',

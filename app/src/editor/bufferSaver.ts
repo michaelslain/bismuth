@@ -18,13 +18,16 @@
 // A save also outlives its note's path: the note can move while it runs. The move waits for a write
 // already under way and then takes the file away (core's moveEntrySynced holds the note), so a save
 // that finds its file gone where a move is known writes to where the note went, never back to the
-// old path, which would bring it back with the typing and leave the moved note without it.
+// old path, which would bring it back with the typing and leave the moved note without it. A rename
+// made outside the app is announced by nobody: the refused write names the new path, and `onRenamed`
+// tells the app before the save follows it.
 
 import { threeWayMerge } from './saveReconcile'
 
 export type CheckedWrite =
     | { conflict: false }
-    | { conflict: true; current: string }
+    /** `movedTo`: the note was renamed outside the app and lives there now. */
+    | { conflict: true; current: string; movedTo?: string }
 
 export interface SaveIO {
     read(path: string): Promise<string>
@@ -54,11 +57,13 @@ export interface SaveHooks {
     nextBase?: (saved: string, written: string) => string
     /** Where the note at a path is now, after any move made while this save ran (moveTrail.ts). */
     where?: (path: string) => string
+    /** The note turned out to be renamed outside the app. `where` answers with the new path afterwards. */
+    onRenamed?: (from: string, to: string) => void
 }
 
 /** A writer racing the read-to-write gap this many times in a row is written over, so the person's
  *  edit is never dropped forever. */
-export const MAX_MERGE_ATTEMPTS = 5
+const MAX_MERGE_ATTEMPTS = 5
 
 export function createBufferSaver(io: SaveIO) {
     let generation = 0
@@ -92,16 +97,17 @@ export function createBufferSaver(io: SaveIO) {
         }
         const follow = async (to: string): Promise<void> => {
             target = to
+            conflicted = false // that was a merge against a file that is not the note
             try {
                 disk = await io.read(target)
             } catch {
                 disk = anchor ?? text
             }
         }
+        let conflicted = false
         const first = movedTo()
         if (first !== null) await follow(first)
         let finalText = text
-        let conflicted = false
         for (let attempt = 0; ; attempt++) {
             const merge = threeWayMerge(anchor ?? disk, text, disk)
             finalText = merge.text
@@ -114,7 +120,8 @@ export function createBufferSaver(io: SaveIO) {
             const res = await io.writeChecked(target, finalText, disk)
             if (!res.conflict) break
             disk = res.current // disk moved again between the read and the write: retry against it
-            const to = movedTo()
+            if (res.movedTo !== undefined) hooks.onRenamed?.(target, res.movedTo)
+            const to = res.movedTo ?? movedTo()
             if (to !== null) await follow(to)
         }
         const live = gen === generation

@@ -45,6 +45,22 @@ export const PLATFORMS: Platform[] = [
     },
 ]
 
+/** The entry of the machine running this: the key mapping collect.ts builds by. */
+export function currentPlatform(platform: string = process.platform, arch: string = process.arch): Platform {
+    const key: PlatformKey =
+        platform === 'darwin'
+            ? arch === 'arm64'
+                ? 'darwin-aarch64'
+                : 'darwin-x86_64'
+            : platform === 'win32'
+              ? 'windows-x86_64'
+              : 'linux-x86_64'
+    return PLATFORMS.find(p => p.key === key)!
+}
+
+/** The version in a `Bismuth_<version>_…` file name, or null. */
+export const versionInName = (file: string): string | null => /^Bismuth_([^_]+)_/.exec(file)?.[1] ?? null
+
 /** Each Mac dmg is uploaded a second time under this version-less name, so
  *  `releases/latest/download/<name>` always serves the newest one; the Homebrew cask
  *  (`Casks/bismuth.rb` in michaelslain/homebrew-tap) downloads it. */

@@ -76,3 +76,33 @@ export const Disabled: Story = {
         await expect(input(canvasElement).disabled).toBe(true)
     },
 }
+
+/** `onSubmit` resolves false (the send failed): the words stay in the field to send again. */
+export const NotSent: Story = {
+    args: { placeholder: 'reply in your own words', hint: HINT, onSubmit: fn(async () => false) },
+    play: async ({ canvasElement, args }) => {
+        const el = input(canvasElement)
+        await userEvent.type(el, 'send all three{Enter}')
+        await expect(args.onSubmit).toHaveBeenCalledWith('send all three')
+        await expect(el.value).toBe('send all three')
+        el.blur()
+    },
+}
+
+/** With a `draftKey`, the unsent text outlives the field: a second one on the same key holds it. */
+export const KeptByKey: Story = {
+    args: { placeholder: 'reply in your own words', hint: HINT, draftKey: 'story-kept', onSubmit: fn() },
+    render: args => (
+        <div style={{ width: '620px' }}>
+            <InboxReplyField {...args} />
+            <InboxReplyField {...args} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const [first, second] = canvasElement.querySelectorAll('textarea')
+        await userEvent.type(first!, 'not yet sent')
+        await expect(second!.value).toBe('not yet sent')
+        await userEvent.clear(first!)
+        first!.blur()
+    },
+}

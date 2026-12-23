@@ -9,11 +9,14 @@
  *
  *   bun bench/checkChanged.ts              # invariants over stories reachable from the diff
  *   bun bench/checkChanged.ts --base main  # diff against another ref
+ *   bun bench/checkChanged.ts --port N     # a Storybook that is not on 6006 (a worktree's own)
  *   bun bench/checkChanged.ts --all        # every story, ignoring the diff
  */
 const ROOT = new URL('..', import.meta.url).pathname
 const argv = process.argv.slice(2)
 const passthrough = argv.filter(a => a !== '--all')
+const portAt = argv.indexOf('--port')
+const port = portAt < 0 ? [] : argv.slice(portAt, portAt + 2)
 
 const run = async (args: string[]) => {
     const p = Bun.spawn(['bun', ...args], { cwd: ROOT, stdout: 'inherit', stderr: 'inherit' })
@@ -31,12 +34,12 @@ if (!argv.includes('--all')) {
     // into the quietest check, which is the wrong way round.
     if (!prefixes.length) {
         console.error('→ no scoping possible (global file changed, or no mapped stories) — checking EVERY story')
-        process.exit(await run(['bench/invariants.ts']))
+        process.exit(await run(['bench/invariants.ts', ...port]))
     }
     console.error(`→ ${prefixes.length} affected story prefix(es): ${prefixes.join(', ')}`)
 } else {
-    process.exit(await run(['bench/invariants.ts']))
+    process.exit(await run(['bench/invariants.ts', ...port]))
 }
 
 // ONE run (one Chrome) for every prefix, not one launch per prefix.
-process.exit(await run(['bench/invariants.ts', '--story', prefixes.join(',')]))
+process.exit(await run(['bench/invariants.ts', '--story', prefixes.join(','), ...port]))

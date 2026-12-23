@@ -16,19 +16,21 @@ export function pushUndoToast(
     id = pushToast(
         message,
         {
-            label: 'undo',
-            onClick: () => {
-                if (ran) return
-                ran = true
-                dismissToast(id)
-                Promise.resolve()
-                    .then(undo)
-                    .catch(e =>
-                        pushFailureToast(`undo failed: ${(e as Error).message}`, e),
-                    )
+            ttl: ttl ?? 8000,
+            action: {
+                label: 'undo',
+                onClick: () => {
+                    if (ran) return
+                    ran = true
+                    dismissToast(id)
+                    Promise.resolve()
+                        .then(undo)
+                        .catch(e =>
+                            pushFailureToast(`undo failed: ${(e as Error).message}`, e),
+                        )
+                },
             },
         },
-        ttl ?? 8000,
     )
     return id
 }

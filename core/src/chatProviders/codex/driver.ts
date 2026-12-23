@@ -91,8 +91,8 @@ import {
 } from '../../agentBackends/localModelProbe'
 import { writeAgentsMdBlock } from '../../agentBackends/agentsMd'
 import { writeCodexHooksFiles } from '../../agentBackends/codexHooks'
-import { titleFromPrompt } from '../titleFromPrompt'
-import { eraseCodexThread } from '../privateErase'
+import { emitPromptTitle } from '../titleFromPrompt'
+import { eraseCodexThread, privateChats } from '../privateErase'
 import {
     newCodexTranslateState,
     resetCodexTurnState,
@@ -381,6 +381,7 @@ function createSession(
         titleSent: false,
         resumed: !!resumeId,
         lastActivityAt: Date.now(),
+        private: privateChats.has(chatId),
     }
     sessions.set(chatId, s)
     // A resumed thread's messages seed `history`, so an overflow condenses the whole chat and not
@@ -652,7 +653,25 @@ async function runTurn(
     try {
         const decoder = new TextDecoder()
         let pending = ''
-        for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
+        const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader()
+        let reading = true
+        // A helper that inherited stdout keeps it open after the run exits, and the turn with it:
+        // stop what is left of the run's group, then stop reading. Windows has no group to stop.
+        void proc.exited
+            .catch(() => 1)
+            .then(() => Bun.sleep(STDERR_SETTLE_MS))
+            .then(() => {
+                if (!reading) return
+                if (process.platform !== 'win32') killProcessTree(proc.pid)
+                return reader.cancel()
+            })
+            .catch(() => {})
+        for (;;) {
+            const { done, value: chunk } = await reader.read()
+            if (done) {
+                reading = false
+                break
+            }
             pending += decoder.decode(chunk, { stream: true })
             let nl: number
             while ((nl = pending.indexOf('\n')) >= 0) {
@@ -792,13 +811,8 @@ async function runTurn(
         costUsd: null,
     })
     emit(s, { type: 'done' })
-    if (!s.titleSent) {
-        const title = titleFromPrompt(text)
-        if (title) {
-            s.titleSent = true
-            emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
-        }
-    }
+    // The user's own message: a condensed retry's `text` is the seeded prompt.
+    emitPromptTitle(s, s.history[s.turnStart - 1]?.text ?? text)
     s.turnActive = false
     s.lastActivityAt = Date.now()
 
@@ -864,12 +878,7 @@ export function abortTurn(chatId: string): void {
     s.aborting = true
     s.queue = []
     // No process yet: runTurn sees the flag before it spawns and ends the turn.
-    if (!s.proc) return
-    try {
-        s.proc.kill()
-    } catch {
-        /* already exited */
-    }
+    if (s.proc) stopRun(s.proc)
 }
 
 export function setModel(chatId: string, model: string): void {
@@ -901,13 +910,7 @@ export function closeChat(chatId: string): void {
     if (s.closeTimer) clearTimeout(s.closeTimer)
     s.queue = []
     const proc = s.proc
-    if (proc) {
-        try {
-            proc.kill()
-        } catch {
-            /* already exited */
-        }
-    }
+    if (proc) stopRun(proc)
     // A private conversation (setPrivate) keeps Codex's native resume while it runs, then its thread
     // is erased from ~/.codex once the last turn's process has exited.
     if (s.private)
@@ -950,6 +953,21 @@ export function rebindSink(
 export function detachSink(chatId: string, sink: ChatSink): boolean {
     const s = sessions.get(chatId)
     return s ? detachSessionSink(s, sink) : false
+}
+
+/** Stop a run on Stop or close. Windows has no process group, and taskkill cannot walk the tree of
+ *  an exited pid, so there the whole tree is stopped while the run is still alive. */
+export function stopRun(
+    proc: { pid: number; kill(): void },
+    platform: NodeJS.Platform = process.platform,
+    killTree: (pid: number) => void = killProcessTree,
+): void {
+    if (platform === 'win32') return killTree(proc.pid)
+    try {
+        proc.kill()
+    } catch {
+        /* already exited */
+    }
 }
 
 /** Whether a run's whole tree is stopped before its exit is awaited: on Windows only, when nothing

@@ -31,6 +31,11 @@ export function bareName(id: string): string {
     return base.toLowerCase()
 }
 
+/** A property id with its `note.` namespace stripped: the key `row.note` is stored under. */
+export function bareKey(id: string): string {
+    return id.startsWith('note.') ? id.slice(5) : id
+}
+
 /** Heuristic: which columns should render as colored-dot status text. */
 export function isStatusColumn(id: string): boolean {
     return bareName(id) === 'status'

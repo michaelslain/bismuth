@@ -7,7 +7,8 @@ import { inkSidecarFor } from './fileKinds'
 import { pagesFingerprint } from './pdfFingerprint'
 import { fitImage, pageBoxFor } from './drawing/pageInk'
 import { arrangedIn, parseDoc, serializeDoc } from './drawing/model'
-import type { Highlight, HighlightRect } from './drawing/model'
+import type { HighlightRect } from './drawing/model'
+import type { PdfHighlightEdits, PdfHighlightRead } from './drawing/pdfHighlights'
 
 export type HighlightIO = {
     readBinary(rel: string): Promise<Uint8Array | null> // null = missing
@@ -19,19 +20,7 @@ export type HighlightIO = {
     appendBinary?(rel: string, bytes: Uint8Array, expectedSize: number): Promise<void>
 }
 
-// Local mirrors of the pdfHighlights.ts header signatures (Task 1 owns the module). They keep this
-// file typechecking against the interface rather than the implementation.
-export type PdfHighlightEdits = {
-    add: { page: number; highlight: Highlight }[]
-    remove: { page: number; id: string }[]
-}
-export type PdfHighlightRead =
-    | { writable: true; pages: Highlight[][] }
-    | {
-          writable: false
-          reason: 'encrypted' | 'signed' | 'unreadable'
-          pages: Highlight[][]
-      }
+export type { PdfHighlightEdits, PdfHighlightRead }
 type PageSize = { w: number; h: number }
 
 /** The PDF operations the store needs; tests inject fakes, production loads the real module. */
@@ -46,30 +35,9 @@ export type PdfHighlightDeps = {
     natSize?: (bytes: Uint8Array, page: number) => Promise<PageSize>
 }
 
-type PdfApi = {
-    readPdfHighlights: NonNullable<PdfHighlightDeps['read']>
-    applyPdfHighlightEdits: NonNullable<PdfHighlightDeps['apply']>
-    pageNatSize: (g: {
-        view: [number, number, number, number]
-        rotate: number
-    }) => PageSize
-    /** Page size through the light reader, which parses a buffer once; throws when it can't. */
-    applyPdfHighlightIncrement?: (
-        bytes: Uint8Array,
-        edits: PdfHighlightEdits,
-    ) => Promise<
-        | { kind: 'none' }
-        | { kind: 'append'; suffix: Uint8Array }
-        | { kind: 'replace'; bytes: Uint8Array }
-    >
-    pageNatSizeOf?: (bytes: Uint8Array, page: number) => Promise<PageSize>
-}
+type PdfApi = typeof import('./drawing/pdfHighlights')
 
-async function loadPdfApi(): Promise<PdfApi> {
-    // @ts-ignore -- ./drawing/pdfHighlights lands with Task 1; the cast below is the contract
-    const mod = (await import('./drawing/pdfHighlights')) as unknown
-    return mod as PdfApi
-}
+const loadPdfApi = (): Promise<PdfApi> => import('./drawing/pdfHighlights')
 
 /** `pageNatSize` for every page of one document, loading it once (pdf-lib is pure JS, so this
  *  runs on mobile too). */
@@ -78,8 +46,7 @@ function defaultNatSize(): NonNullable<PdfHighlightDeps['natSize']> {
     let loadedFor: Uint8Array | null = null
     return async (bytes, page) => {
         try {
-            const api = await loadPdfApi()
-            if (api.pageNatSizeOf) return await api.pageNatSizeOf(bytes, page)
+            return await (await loadPdfApi()).pageNatSizeOf(bytes, page)
         } catch {
             // the full load below
         }
@@ -226,8 +193,9 @@ const sameBox = (
     Math.abs(a.w - b.w) < 1e-6 &&
     Math.abs(a.h - b.h) < 1e-6
 
-/** Move the sidecar's highlights into the PDF, then rewrite the sidecar without them. The PDF is
- *  written first, so a crash between the two leaves duplicates-safe state (adds are idempotent). */
+/** Move the sidecar's highlights into the PDF, then rewrite the sidecar without them; those on a page
+ *  the PDF lacks stay in the sidecar. The PDF is written first, so a crash between the two leaves
+ *  duplicates-safe state (adds are idempotent). */
 export async function migrateSidecarHighlights(
     io: HighlightIO,
     pdf: string,
@@ -272,7 +240,7 @@ export async function migrateSidecarHighlights(
 
     const r = await applyAndWrite(io, pdf, bytes, { add, remove: [] }, d)
 
-    for (const page of doc.pages) delete page.highlights
+    for (const page of doc.pages.slice(0, state.pages.length)) delete page.highlights
     await io.writeText(sidecar, serializeDoc(doc))
     return { moved: add.length, writable: true, rewrote: r === 'replace' }
 }
@@ -285,10 +253,7 @@ export async function readStoredPdfHighlights(
 ): Promise<PdfHighlightRead | null> {
     const bytes = await io.readBinary(path)
     if (!bytes) return null
-    const mod = (await import('./drawing/pdfHighlights')) as unknown as {
-        readPdfHighlights(b: Uint8Array): Promise<PdfHighlightRead>
-    }
-    return mod.readPdfHighlights(bytes)
+    return (await loadPdfApi()).readPdfHighlights(bytes)
 }
 
 /** HighlightIO over the active FileAccess (Bun files on desktop, tauri-plugin-fs on iPad). A missing

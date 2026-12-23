@@ -38,6 +38,8 @@ export type TaskWriteDeps = {
     /** Opens the shared status menu; calls `pick` with the chosen BOX CHAR. */
     openStatusMenu: (x: number, y: number, current: string, pick: (char: string) => void) => void
     toast: (message: string) => void
+    /** Says a refused write; `toast` when absent. */
+    failureToast?: (message: string, err: unknown) => void
     refetchAll: () => unknown
     refetchRows: () => unknown
     today: () => string
@@ -52,6 +54,12 @@ export type TaskWriteDeps = {
 export type TaskWrites = {
     toggleTaskRow: (row: Row, e: Event) => void
     setTaskRowStatus: (row: Row, e: MouseEvent) => void
+    /** `toggleTaskRow` without the click that asked for it. */
+    toggleTask: (row: Row) => void
+    /** Put `row`'s box to `char`, for a view that opens its own status menu. */
+    setTaskChar: (row: Row, char: string) => void
+    /** Rewrite a stored row, and append the recurrence the write spawned. */
+    writeStored: (target: { path: string; index: number }, write: StoredTaskWrite) => void
     addTask: () => Promise<void>
     writeFailed: (what: string) => (err: unknown) => void
 }
@@ -66,8 +74,11 @@ export function storedTarget(row: Row): { path: string; index: number } | null {
 export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // A rejected write must be LEGIBLE: `httpTransport` throws on `!res.ok`, and an unhandled
     // rejection is a checkbox that flicks back with no explanation.
-    const writeFailed = (what: string) => (err: unknown) =>
-        deps.toast(`Could not ${what}: ${err instanceof Error ? err.message : String(err)}`)
+    const writeFailed = (what: string) => (err: unknown) => {
+        const message = `Could not ${what}: ${err instanceof Error ? err.message : String(err)}`
+        if (deps.failureToast) deps.failureToast(message, err)
+        else deps.toast(message)
+    }
 
     // Rewrite the row, then APPEND a spawned recurrence if the write produced one (appended, not
     // inserted: a base's rows carry their own sort, and `rowCreate` has no insert-at-index).
@@ -82,44 +93,42 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // A task LINE lives in ANOTHER note, so the base file is untouched and its parse is still
     // good — rows alone. The stored branch writes the base file itself and keeps the document
     // refetch (an own-rows view reads its rows OUT of the document).
-    const toggleTaskRow = (row: Row, e: Event) => {
-        e.stopPropagation()
+    const writeLine = (path: string, line: number, what: string, char?: string) =>
+        void deps.api
+            .toggleTask(path, line, char)
+            .catch(writeFailed(what))
+            .finally(() => void deps.refetchRows())
+
+    const toggleTask = (row: Row) => {
         if (isProblemRow(row)) return
         const line = row.note.line
-        if (typeof line === 'number') {
-            void deps.api
-                .toggleTask(row.file.path, line)
-                .catch(writeFailed('save the task'))
-                .finally(() => void deps.refetchRows())
-            return
-        }
+        if (typeof line === 'number') return writeLine(row.file.path, line, 'save the task')
         const target = storedTarget(row)
         if (!target) return
         writeStored(target, toggleStoredTask(row, deps.today()))
     }
+    const toggleTaskRow = (row: Row, e: Event) => {
+        e.stopPropagation()
+        toggleTask(row)
+    }
 
     // The menu hands back a BOX CHAR; `setStoredTaskStatus` takes a status NAME, bridged by
     // `statusFromChar` (core/src/taskReorder — core/src/tasks would drag `node:fs` into the WebView).
+    const setTaskChar = (row: Row, char: string) => {
+        if (isProblemRow(row)) return
+        const line = row.note.line
+        if (typeof line === 'number') return writeLine(row.file.path, line, 'set the status', char)
+        const target = storedTarget(row)
+        if (!target) return
+        writeStored(target, setStoredTaskStatus(row, statusFromChar(char), deps.today()))
+    }
     const setTaskRowStatus = (row: Row, e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation() // don't also open the pane's context menu underneath
         if (isProblemRow(row)) return
+        if (typeof row.note.line !== 'number' && !storedTarget(row)) return
         const cur = String(row.note.statusChar ?? ' ') || ' '
-        const line = row.note.line
-        if (typeof line === 'number') {
-            deps.openStatusMenu(e.clientX, e.clientY, cur, char => {
-                void deps.api
-                    .toggleTask(row.file.path, line, char)
-                    .catch(writeFailed('set the status'))
-                    .finally(() => void deps.refetchRows())
-            })
-            return
-        }
-        const target = storedTarget(row)
-        if (!target) return
-        deps.openStatusMenu(e.clientX, e.clientY, cur, char =>
-            writeStored(target, setStoredTaskStatus(row, statusFromChar(char), deps.today())),
-        )
+        deps.openStatusMenu(e.clientX, e.clientY, cur, char => setTaskChar(row, char))
     }
 
     // "+ task" writes to the destination the view's ORIGIN names: a self-owned base gets a ROW,
@@ -155,5 +164,13 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
         else await deps.refetchRows()
     }
 
-    return { toggleTaskRow, setTaskRowStatus, addTask, writeFailed }
+    return {
+        toggleTaskRow,
+        setTaskRowStatus,
+        toggleTask,
+        setTaskChar,
+        writeStored,
+        addTask,
+        writeFailed,
+    }
 }

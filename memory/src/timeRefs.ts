@@ -1,7 +1,7 @@
 // Time words in a prompt -> date ranges (local calendar). Pure; `now` is the caller's clock.
 // Conservative on purpose: a bare weekday or month name is not a time reference ("Monday.com",
 // "may I ask"); it needs `on`/`last`, a possessive, or a day number.
-import { todayISO } from './dates'
+import { MONTHS, todayISO } from './dates'
 import { addDaysISO, weekdayISO } from './digests'
 
 export type TimeRange = { start: string; end: string; label: string }
@@ -9,7 +9,6 @@ export type TimeRange = { start: string; end: string; label: string }
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const CODE_CONTEXT = '(?!\\s+(?:button|view|column|tab|filter|header|places|default|steps)\\b)(?!\\s*[=(])'
 const APOS = "['\u2019]"
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
 
 const WD = WEEKDAYS.join('|')

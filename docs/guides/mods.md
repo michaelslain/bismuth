@@ -156,7 +156,6 @@ Copy the folder `.mods/<id>/` into the other vault's `.mods/`, then run `bismuth
 - Change server behaviour (routes, the file watcher, the daemon): a mod runs inside the app only.
 - Bind keys: a mod command has no keybinding. Put it on a toolbar or the palette instead.
 - React to edits made outside the app's note editor.
-- Use the network or be switched on from the iPad's mods page: on mobile `bismuth.fetch` is not available and the mods page only lists.
 - Be installed from a store or a URL: copying the folder is the install.
 - Defend against a hostile author: the sandbox contains crashes and hangs and enforces the declared permissions for a mod written in good faith, and is not a security boundary.
 - Read only what an agent may read: a mod reads every note, like the person running the app.

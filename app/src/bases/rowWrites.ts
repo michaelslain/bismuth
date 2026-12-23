@@ -7,7 +7,7 @@
 // Final signatures (existing parameter shapes kept, so no call site changed):
 //   safeFilename(title: string): string
 //   commitRename(row, view: ViewConfig, newTitle: string, onChanged?): Promise<string | undefined>
-//   commitMeta(row, id: string, value: unknown, onChanged?): Promise<void>
+//   commitMeta(row, id: string, value: unknown, onChanged?): Promise<boolean>  // false: not written
 //   commitDelete(row, onChanged?): Promise<() => Promise<void>>   // the UNDO; a failed delete
 //                                                                 // toasts and returns a no-op
 //   createRow(opts: CreateRowOptions): Promise<Row>
@@ -109,20 +109,23 @@ export async function commitRename(
  *
  *  Skips the write entirely when the normalized next value already matches what is stored, so
  *  an Escape that reverts a draft back to its original value does not round-trip an identical
- *  write to the server. */
+ *  write to the server.
+ *
+ *  Resolves to false when the row does not hold the value: the write failed (and toasted), or
+ *  this row takes none. */
 export async function commitMeta(
     row: Row,
     id: string,
     value: unknown,
     onChanged?: () => void,
-): Promise<void> {
-    if (isProblemRow(row)) return // its properties are the problem's, not the note's
+): Promise<boolean> {
+    if (isProblemRow(row)) return false // its properties are the problem's, not the note's
     const key = writableKey(id)
-    if (key === null) return
+    if (key === null) return false
     const current = (row.note as Record<string, unknown>)[key] ?? null
     const next =
         value === null || value === undefined || value === '' ? null : value
-    if (JSON.stringify(next) === JSON.stringify(current)) return // unchanged — no write
+    if (JSON.stringify(next) === JSON.stringify(current)) return true // unchanged — no write
     try {
         if (canWriteStoredRow(row)) {
             const note = { ...storedNote(row) }
@@ -133,7 +136,7 @@ export async function commitMeta(
             // An image's or PDF's properties live in its companion note, made on the first
             // write; a file with no property note (a drawing, a sheet, a base) takes none.
             const target = propertyNoteFor(row.file.path)
-            if (target === null) return
+            if (target === null) return false
             const existing =
                 target === row.file.path
                     ? ''
@@ -142,7 +145,7 @@ export async function commitMeta(
                           () => null,
                       )
             if (existing === null) {
-                if (next === null) return
+                if (next === null) return true
                 await api.write(target, `---\n${yamlStringify({ [key]: next })}---\n`)
             } else if (next === null) {
                 await api.deleteProperty(target, key)
@@ -151,8 +154,81 @@ export async function commitMeta(
             }
         }
         onChanged?.()
+        return true
     } catch (e) {
         pushFailureToast(`Save failed: ${(e as Error).message}`, e)
+        return false
+    }
+}
+
+/** The writes one open editor makes to one row, run in order, each built on the row as the ones
+ *  before it left it. The editor's own copy of the row is stale until a refetch: writing from it
+ *  moves a path that is gone, or rewrites a stored row without the previous edit.
+ *  `row` is the latest row from the server; `titleCol` is the stored column a title lives in. */
+export function createRowWriter(opts: {
+    row: () => Row
+    titleCol: string
+    rename: (row: Row, title: string) => Promise<string | undefined>
+    setMeta: (row: Row, id: string, value: unknown) => Promise<unknown> | void
+}) {
+    let written: Row | undefined
+    let seen: Row | undefined // the server row the last write started beside
+    let pending = 0
+    let queue: Promise<unknown> = Promise.resolve()
+
+    const run = (step: (r: Row) => Promise<Row> | Row): Promise<Row> => {
+        const chained = pending++ > 0
+        const next = queue.then(async () => {
+            const server = opts.row()
+            const base =
+                written && (chained || server === seen) ? written : server
+            seen = server
+            try {
+                return (written = await step(base))
+            } finally {
+                pending--
+            }
+        })
+        queue = next.catch(() => {})
+        return next
+    }
+
+    const without = (r: Row, key: string) => r.derived?.filter(k => k !== key)
+
+    return {
+        run,
+        /** A title the row already has writes nothing, so a second commit of one title is one move. */
+        rename: (newTitle: string): Promise<Row> =>
+            run(async r => {
+                const title = newTitle.trim()
+                const stored = canWriteStoredRow(r)
+                const key = stored ? writableKey(opts.titleCol) : null
+                const current = stored
+                    ? String((key && (r.note as Record<string, unknown>)[key]) ?? '')
+                    : r.file.name
+                if (!title || title === current) return r
+                const path = await opts.rename(r, title)
+                if (path === undefined) return r // failed and toasted: nothing moved
+                if (stored)
+                    return key
+                        ? { ...r, note: { ...r.note, [key]: title }, derived: without(r, key) }
+                        : r
+                if (path === r.file.path) return r
+                const name = path.split('/').pop()?.replace(/\.md$/, '') ?? r.file.name
+                return { ...r, file: { ...r.file, path, name, basename: name } }
+            }),
+        setMeta: (id: string, value: unknown): Promise<Row> =>
+            run(async r => {
+                // A value that did not land is not carried into the next write.
+                if ((await opts.setMeta(r, id, value)) === false) return r
+                const key = writableKey(id)
+                if (key === null) return r
+                const note = { ...(r.note as Record<string, unknown>) }
+                if (value === null || value === undefined || value === '') delete note[key]
+                else note[key] = value
+                // An edited computed column is a stored one from here on.
+                return { ...r, note: note as Row['note'], derived: without(r, key) }
+            }),
     }
 }
 
@@ -227,7 +303,7 @@ async function writeFreshNote(
 ): Promise<string> {
     for (let n = 1; n < 500; n++) {
         const path = joinPath(folder, n === 1 ? `${name}.md` : `${name} ${n}.md`)
-        const res = await api.writeChecked(path, contents, '')
+        const res = await api.writeChecked(path, contents, '', { fresh: true })
         if (!res.conflict) return path
     }
     throw new Error(`no free name for ${name} in ${folder || 'the vault root'}`)

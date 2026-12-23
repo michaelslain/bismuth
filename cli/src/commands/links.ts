@@ -2,8 +2,8 @@
 // the `links` base source (core/src/linkFix/). Accept and ignore go through the same service functions
 // as the app's routes, so a fix is checked before it is written, however it is asked for.
 import type { CommandMap } from '../types'
-import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
-import { readSettings } from '../../../core/src/settings'
+import { BOOLEAN_FLAGS, bool, fail, out, positionals, positive, requireVault } from '../args'
+import { chatProviderOf } from '../../../core/src/chatProviderSetting'
 import { resolveSource } from '../../../core/src/bases/source'
 import { isDeniedPath } from '../../../core/src/visibility'
 import { agentDenyEntries } from '../../../core/src/visibilityFilter'
@@ -13,9 +13,6 @@ import { suggestFor } from '../../../core/src/linkFix/suggestService'
 import { setIgnored } from '../../../core/src/linkFix/store'
 import type { Row } from '../../../core/src/bases/types'
 import { resolveTier } from '../../../daemon/src/daemon/tier'
-
-const chatProviderOf = async (vault: string): Promise<unknown> =>
-    ((await readSettings(vault))?.data?.chat as { provider?: unknown } | undefined)?.provider
 
 /** The problem rows this reader may see (a note hidden from agents is not listed). */
 async function visibleRows(vault: string, ignored: boolean): Promise<Row[]> {
@@ -49,14 +46,6 @@ const idArg = (args: string[], name: string): string => {
     const [id] = positionals(args, [...BOOLEAN_FLAGS, 'json'])
     if (!id) fail(`usage: bismuth links ${name} <id> [--json]`)
     return id
-}
-
-const positive = (args: string[], name: string): number | undefined => {
-    const raw = flag(args, name)
-    if (raw === undefined) return undefined
-    const n = Number(raw)
-    if (!Number.isInteger(n) || n < 1) fail(`--${name} must be a positive whole number`)
-    return n
 }
 
 export const commands: CommandMap = {

@@ -720,3 +720,60 @@ describe('links source', () => {
     })
 })
 
+
+describe('a flat block keeps its sort line', () => {
+    test('a base query with sort: survives a builder round trip', () => {
+        const body = 'of: [[Books]]\nsort: note.due desc, note.name'
+        const s = parseQueryBlockBody(body)
+        expect(s.sort).toEqual([
+            { property: 'note.due', direction: 'DESC' },
+            { property: 'note.name', direction: 'ASC' },
+        ])
+        expect(buildQueryBlockBody(s)).toBe(body)
+    })
+    test('a sort picked in the builder for a base source is written', () => {
+        const state: BuilderState = {
+            ...defaultBuilderState(),
+            source: 'base',
+            baseRef: '[[Books]]',
+            sort: [{ property: 'note.rating', direction: 'DESC' }],
+        }
+        expect(buildQueryBlockBody(state)).toBe('of: [[Books]]\nsort: note.rating desc')
+    })
+    test('a tasks block keeps its own sort: line', () => {
+        const body = 'tasks: not done\nsort: note.due desc'
+        expect(buildQueryBlockBody(parseQueryBlockBody(body))).toBe(body)
+    })
+    test('a view sort picked for another source is not written into a tasks block', () => {
+        const state: BuilderState = {
+            ...defaultBuilderState(),
+            source: 'tasks',
+            sort: [{ property: 'note.rating', direction: 'DESC' }],
+        }
+        expect(buildQueryBlockBody(state)).not.toContain('sort')
+    })
+})
+
+describe('a flat block loses nothing a person wrote', () => {
+    test('a tasks block keeps its where: line', () => {
+        const body = 'tasks: not done\nwhere: file.folder == "work"'
+        expect(buildQueryBlockBody(parseQueryBlockBody(body))).toBe(body)
+    })
+    test('a multi-line where: keeps every line', () => {
+        const body = 'tasks:\nwhere: |-\n  priority == "high" ||\n  priority == "low"'
+        expect(buildQueryBlockBody(parseQueryBlockBody(body))).toBe(body)
+    })
+    test('a sort on a property name with a space or comma survives', () => {
+        const sort = [
+            { property: 'note.date read', direction: 'DESC' as const },
+            { property: 'a, "b"', direction: 'ASC' as const },
+        ]
+        const body = buildQueryBlockBody({
+            ...defaultBuilderState(),
+            source: 'base',
+            baseRef: '[[Books]]',
+            sort,
+        })
+        expect(parseQueryBlockBody(body).sort).toEqual(sort)
+    })
+})

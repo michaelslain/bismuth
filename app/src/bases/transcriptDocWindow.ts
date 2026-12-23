@@ -25,7 +25,7 @@ export type WindowPlan = {
     tops: number[]
 }
 
-export function sizeAt(input: Pick<WindowInput, 'heights' | 'estimate'>, i: number) {
+function sizeAt(input: Pick<WindowInput, 'heights' | 'estimate'>, i: number) {
     return input.heights[i] ?? input.estimate(i)
 }
 

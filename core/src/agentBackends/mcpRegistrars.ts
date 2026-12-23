@@ -46,16 +46,16 @@
 //              fallback, not a two-step patch).
 //  - Goose:    Same situation as Crush — no non-interactive `goose extension add` one-liner was
 //              found (only the interactive `goose configure` wizard), so registration writes
-//              directly into ~/.config/goose/config.yaml's `extensions:` LIST (an array of
-//              `{name, enabled, transport:{type,command,args}, env}` objects, not a name-keyed
-//              object like every other CLI here) — confirmed shape from official docs. YAML, so
-//              edited via the `yaml` Document API (mutateFrontmatter's precedent), never
-//              round-tripped through plain-object stringify (which would nuke comments/formatting).
+//              directly into ~/.config/goose/config.yaml's `extensions:` map, keyed by name:
+//              `extensions.<name>: {name, type: stdio, enabled, cmd, args, envs}`
+//              (goose-docs.ai/docs/guides/config-files; goose reads no list). YAML, so edited via
+//              the `yaml` Document API (mutateFrontmatter's precedent), never round-tripped
+//              through plain-object stringify (which would nuke comments/formatting).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AcpMcpServerStdio } from '../chatProviders/acp/protocol'
-import { parseDocument } from 'yaml'
+import { isMap, isNode, isSeq, parseDocument } from 'yaml'
 import { whichBinary } from '../claudeWhich'
 import { isBismuthOwnedPath } from '../ownership'
 import { spawnWithTimeout } from './spawnWithTimeout'
@@ -310,8 +310,7 @@ export function isOurCommand(
 }
 
 /** Ownership check generalized over where in an entry the `command` field lives — every JSON
- *  registrar keeps it at the top level (`entry.command`), but Goose nests it under
- *  `entry.transport.command`. True when it points into `<home>/.bismuth` or is `…/.bismuth/bin/
+ *  registrar keeps it at the top level (`entry.command`), Goose calls it `entry.cmd`. True when it points into `<home>/.bismuth` or is `…/.bismuth/bin/
  *  bismuth-mcp` under any older home — i.e. something we (a past run of this installer) wrote, not
  *  the user's own unrelated config. */
 function ownsEntryCommand(
@@ -335,56 +334,48 @@ function ownsCommand(home: string): (existing: unknown) => boolean {
     )
 }
 
-// --- YAML helpers (Goose's config.yaml `extensions:` LIST — array-of-objects, not a name-keyed
-// object, so it needs its own merge shape distinct from the JSON dict helpers above) -----------
+// --- YAML helpers (Goose's config.yaml `extensions:` map, keyed by extension name) ----------------
 
-/** Get (or lazily create) the `extensions` YAMLSeq node on a parsed Document. */
-function extensionsSeq(doc: ReturnType<typeof parseDocument>): any {
-    let seq = doc.get('extensions')
-    if (!seq || typeof (seq as any).items === 'undefined') {
-        doc.set('extensions', [])
-        seq = doc.get('extensions')
-    }
-    return seq
-}
+type YamlDoc = ReturnType<typeof parseDocument>
 
-/** Parse a YAML config and find its `extensions:` list. Null when the text isn't valid YAML;
- *  `seq` is undefined when there is no list yet. */
-function loadYamlExtensions(
-    text: string,
-): { doc: ReturnType<typeof parseDocument>; seq?: any } | null {
-    let doc: ReturnType<typeof parseDocument>
+/** Null when the text isn't valid YAML. */
+function parseYamlConfig(text: string): YamlDoc | null {
+    let doc: YamlDoc
     try {
         doc = parseDocument(text)
     } catch {
         return null
     }
-    if (doc.errors.length > 0) return null
-    const seq = doc.get('extensions') as any
-    return {
-        doc,
-        seq: seq && typeof seq.items !== 'undefined' ? seq : undefined,
-    }
+    return doc.errors.length > 0 ? null : doc
 }
 
-/** Index of the list item whose `name` field is `name`, or -1. */
-function findExtensionIndex(seq: any, name: string): number {
-    return seq.items.findIndex((it: any) => it?.get && it.get('name') === name)
-}
-
-function stringifyYamlDoc(doc: ReturnType<typeof parseDocument>): string {
+function stringifyYamlDoc(doc: YamlDoc): string {
     let out = doc.toString({ flowCollectionPadding: false })
     if (!out.endsWith('\n')) out += '\n'
     return out
 }
 
+/** Drops our entry where goose cannot read it: an item of a list, or a whole mapping used as a key of
+ *  the map. True when anything was dropped. */
+function dropUnreadable(ext: any, name: string, isOurs: (existing: unknown) => boolean): boolean {
+    const ours = (node: unknown) => isMap(node) && node.get('name') === name && isOurs(node.toJSON())
+    const before = ext.items.length
+    ext.items = ext.items.filter((it: any) => !ours(isSeq(ext) ? it : it.key))
+    return ext.items.length !== before
+}
+
+/** The value under `name` in the map as a plain JS value, for `isOurs`. */
+function extensionValue(ext: any, name: string): unknown {
+    const value = ext.get(name)
+    return isNode(value) ? value.toJSON() : value
+}
+
 /**
- * Structure-preserving UPSERT of one item (matched by its `name` field) in Goose's
- * `extensions:` YAML list — preserves every other key in the document (provider/model/…),
- * every other extension entry, and comments, by editing via the `yaml` Document API rather
- * than round-tripping through parse()+stringify(). Refuses to touch a pre-existing entry
- * that isn't ours (same discipline as upsertJsonMcpServer). `existingText: null` (file
- * absent) is treated as an empty document to build fresh.
+ * Structure-preserving UPSERT of `extensions.<name>` in Goose's config — preserves every other key
+ * in the document, every other extension entry, and comments, by editing via the `yaml` Document
+ * API rather than round-tripping through parse()+stringify(). Refuses to touch a pre-existing entry
+ * that isn't ours (same discipline as upsertJsonMcpServer), and a list that holds anything but our
+ * own entry. `existingText: null` (file absent) is treated as an empty document to build fresh.
  */
 export function upsertYamlExtension(
     existingText: string | null,
@@ -392,53 +383,58 @@ export function upsertYamlExtension(
     entry: Record<string, unknown>,
     isOurs: (existing: unknown) => boolean,
 ): { text: string | null; warning?: string } {
-    const loaded = loadYamlExtensions(existingText ?? '')
-    if (!loaded)
+    const doc = parseYamlConfig(existingText ?? '')
+    if (!doc)
         return {
             text: null,
             warning: "existing config isn't valid YAML — skipped",
         }
-    const { doc } = loaded
-    const seq = extensionsSeq(doc)
-    const idx = findExtensionIndex(seq, name)
-    if (idx >= 0) {
-        // NOTE: seq.get(idx) returns the raw Map NODE for a non-scalar item (only scalars get
-        // unwrapped) — .toJSON() is what actually converts it to a plain JS object isOurs() can
-        // introspect; passing the node itself would make every `?.` chain in isOurs() silently
-        // resolve to undefined.
-        const existingJson = seq.items[idx].toJSON()
-        if (!isOurs(existingJson)) {
+    let ext: any = doc.get('extensions')
+    if (isSeq(ext)) {
+        dropUnreadable(ext, name, isOurs)
+        if (ext.items.length)
             return {
                 text: null,
-                warning: `a "${name}" extension already exists and wasn't created by Bismuth — skipped`,
+                warning: "`extensions` is a list, which goose does not read, and holds entries Bismuth did not write — skipped",
             }
-        }
-        seq.set(idx, doc.createNode(entry))
-    } else {
-        seq.add(doc.createNode(entry))
+        ext = undefined
     }
+    if (ext != null && !isMap(ext))
+        return { text: null, warning: "`extensions` isn't a map — skipped" }
+    if (!ext) {
+        doc.set('extensions', doc.createNode({}))
+        ext = doc.get('extensions')
+    }
+    dropUnreadable(ext, name, isOurs)
+    if (ext.has(name) && !isOurs(extensionValue(ext, name)))
+        return {
+            text: null,
+            warning: `a "${name}" extension already exists and wasn't created by Bismuth — skipped`,
+        }
+    if (!ext.items.length) ext.flow = false
+    ext.set(name, doc.createNode(entry))
     return { text: stringifyYamlDoc(doc) }
 }
 
 /**
- * Structure-preserving REMOVAL of one item (matched by `name`) from Goose's `extensions:`
- * list, but only when `isOurs(existing)` is true — mirrors removeJsonMcpServer's "never
- * clobber a foreign entry" discipline, even on unregister.
+ * Structure-preserving REMOVAL of `extensions.<name>`, but only when `isOurs(existing)` is true —
+ * mirrors removeJsonMcpServer's "never clobber a foreign entry" discipline, even on unregister.
  */
 export function removeYamlExtension(
     existingText: string | null,
     name: string,
     isOurs: (existing: unknown) => boolean,
 ): { text: string | null; removed: boolean } {
-    if (existingText == null) return { text: existingText, removed: false }
-    const loaded = loadYamlExtensions(existingText)
-    if (!loaded?.seq) return { text: existingText, removed: false }
-    const { doc, seq } = loaded
-    const idx = findExtensionIndex(seq, name)
-    if (idx < 0) return { text: existingText, removed: false }
-    const existingJson = seq.items[idx].toJSON()
-    if (!isOurs(existingJson)) return { text: existingText, removed: false }
-    seq.delete(idx)
+    const unchanged = { text: existingText, removed: false }
+    if (existingText == null) return unchanged
+    const doc = parseYamlConfig(existingText)
+    const ext: any = doc?.get('extensions')
+    if (!doc || !(isMap(ext) || isSeq(ext))) return unchanged
+    let removed = dropUnreadable(ext, name, isOurs)
+    if (isMap(ext) && ext.has(name) && isOurs(extensionValue(ext, name))) removed = ext.delete(name)
+    if (!removed) return unchanged
+    // an emptied list is no map, so goose could add nothing to it
+    if (isSeq(ext) && !ext.items.length) doc.delete('extensions')
     return { text: stringifyYamlDoc(doc), removed: true }
 }
 
@@ -1032,8 +1028,7 @@ export function createCrushRegistrar(
 
 /** Block/AAIF Goose. Same situation as Crush — no non-interactive `goose extension add`
  *  one-liner exists (only the interactive `goose configure` wizard) — registration writes
- *  directly into ~/.config/goose/config.yaml's `extensions:` LIST (array-of-objects keyed by a
- *  `name` field, not a name-keyed object like every JSON registrar above), via the YAML helpers. */
+ *  directly into ~/.config/goose/config.yaml's `extensions:` map, via the YAML helpers. */
 export function createGooseRegistrar(
     io: RegistrarIO = defaultRegistrarIO,
 ): McpRegistrar {
@@ -1045,7 +1040,8 @@ export function createGooseRegistrar(
     const isOurs = () =>
         ownsEntryCommand(
             io.homedir(),
-            existing => (existing as any)?.transport?.command,
+            // `transport.command`: the entry as a list item, which goose cannot read
+            existing => (existing as any)?.cmd ?? (existing as any)?.transport?.command,
         )
     return {
         id,
@@ -1054,10 +1050,8 @@ export function createGooseRegistrar(
         async isRegistered() {
             const text = io.readFile(configPath())
             if (!text) return false
-            const loaded = loadYamlExtensions(text)
-            return (
-                !!loaded?.seq && findExtensionIndex(loaded.seq, 'bismuth') >= 0
-            )
+            const ext = parseYamlConfig(text)?.get('extensions')
+            return isMap(ext) && ext.has('bismuth')
         },
         async register(spec) {
             if (!bin())
@@ -1068,9 +1062,13 @@ export function createGooseRegistrar(
             const existingText = io.readFile(configPath())
             const entry = {
                 name: 'bismuth',
+                type: 'stdio',
+                description: 'Bismuth vault tools',
                 enabled: true,
-                transport: { type: 'stdio', command: spec.mcpBin, args: [] },
-                env: buildEnv(spec),
+                cmd: spec.mcpBin,
+                args: [],
+                envs: buildEnv(spec),
+                timeout: 300,
             }
             const result = upsertYamlExtension(
                 existingText,

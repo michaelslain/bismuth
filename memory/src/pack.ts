@@ -3,7 +3,7 @@
 // an excerpt (header + description + its best-matching section) cut at perNoteChars.
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { isMemoryNoteVisibleToDaemon, noteDescription } from './graph'
+import { isMemoryNoteVisibleToDaemon, isProfileNote, noteDescription } from './graph'
 import { memoryLinkIndex } from './health'
 import type { MemoryNote } from './graph'
 import { tokenize } from './rank'
@@ -249,11 +249,6 @@ function indexLine(note: MemoryNote): string {
 }
 
 export type SessionStartOpts = { budgetChars?: number; lead?: string }
-
-export const PROFILE_NOTE = 'user-profile'
-
-const isProfileNote = (n: MemoryNote): boolean =>
-    n.frontmatter.type === 'profile' || n.name === PROFILE_NOTE
 
 /** The user-profile note's body, cut to `maxChars` at a line boundary; null when there is no
  *  profile note visible to the daemon. */

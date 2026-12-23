@@ -1,6 +1,10 @@
 // Keyword + meaning search for `bismuth search`: core's BM25 ranking and the semantic sources fused by
 // reciprocal rank, then reranked. Embedding and reranker stacks are lazy-imported (memoryEmbed.test.ts
 // pins core boot's import graph); a caller with no model gets the keyword list in the same shape.
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { withDeadline } from './deadline'
+import { binaryForCompanion, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
 import { buildDenyPaths } from './visibility'
 import type { DenyEntry } from './visibility'
 import type { RequestChannel } from './ownerToken'
@@ -43,7 +47,6 @@ const POOL = 60
 /** The fused head the cross-encoder reorders. */
 const RERANK_TOP = 20
 const EXCERPT_CHARS = 300
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|avif|svg)$/i
 
 /** Reciprocal-rank fusion: each list's items score `weight / (k + rank)` (weight 1 when absent),
  *  summed by key; best first. The item kept for a key is the one from the first list that holds it.
@@ -66,7 +69,14 @@ export function fuseRanks<T>(
 }
 
 const kindOf = (path: string): HybridHit['kind'] =>
-    /\.pdf$/i.test(path) ? 'pdf' : IMAGE_EXT.test(path) ? 'image' : 'note'
+    isPdfPath(path) ? 'pdf' : isImagePath(path) ? 'image' : 'note'
+
+/** The file a keyword hit names: a companion `x.pdf.md` stands for its binary, as on the meaning
+ *  side, so one document is one hit. A companion whose PDF or image is gone is an ordinary note. */
+function documentOf(vault: string, path: string): string {
+    const binary = binaryForCompanion(path)
+    return binary && (isEpubPath(binary) || existsSync(join(vault, binary))) ? binary : path
+}
 
 const clip = (s: string) => {
     const t = s.replace(/\s+/g, ' ').trim()
@@ -88,9 +98,11 @@ const keyOf = (h: HybridHit) => `${h.kind}:${h.path}`
 
 async function keywordHits(vault: string, query: string, deny: DenyEntry[]): Promise<HybridHit[]> {
     const ranked = await rankCandidates(vault, query, POOL + deny.length)
-    return filterByPath(ranked, deny, r => r.path)
+    const docs = filterByPath(ranked, deny, r => r.path).map(r => ({ path: documentOf(vault, r.path), body: r.body }))
+    // Both names are checked: hiding either the companion or its binary hides the document.
+    return filterByPath(docs, deny, d => d.path)
         .slice(0, POOL)
-        .map(r => ({ path: r.path, kind: kindOf(r.path), score: 0, excerpt: keywordExcerpt(r.body, query) }))
+        .map(d => ({ path: d.path, kind: kindOf(d.path), score: 0, excerpt: keywordExcerpt(d.body, query) }))
 }
 
 /** Fused scores scaled so the best hit is 1. */
@@ -104,21 +116,10 @@ type Semantic = { hits: HybridHit[] } | { unavailable: string }
 async function meaningHits(vault: string, query: string, opts: HybridOpts): Promise<Semantic> {
     const { vaultSemanticSearch, isSemanticUnavailable } = await import('./vaultEmbed')
     const base = { k: POOL, deny: opts.deny, waitMs: opts.waitMs, build: opts.build }
-    // A transcript may quote any restricted note, so a vault that restricts a note or folder
-    // (per-chat levels alone do not count) recalls no chats: the rule `sourcesFor` keeps.
-    const wantChats = !opts.deny.some(e => e.kind !== 'chat')
     const [files, chats] = await Promise.all([
         vaultSemanticSearch(vault, query, base),
-        wantChats
-            ? import('./chatEmbed').then(m =>
-                  m.chatSemanticSearch(vault, query, {
-                      k: POOL,
-                      channel: opts.channel,
-                      waitMs: opts.waitMs,
-                      build: opts.build,
-                  }),
-              )
-            : Promise.resolve([]),
+        // Leaves out a chat that quotes what `deny` hides.
+        import('./chatEmbed').then(m => m.chatSemanticSearch(vault, query, { ...base, channel: opts.channel })),
     ])
     if (isSemanticUnavailable(files)) return { unavailable: files.unavailable }
     const fileHits: HybridHit[] = filterByPath(files, opts.deny, h => h.path).map(h => {
@@ -149,18 +150,7 @@ export async function rerankHead<T extends { score: number }>(query: string, hit
         if (!reranker) return hits
         const head = hits.slice(0, RERANK_TOP)
         if (head.length < 2) return hits
-        const work = reranker.rerank(query, head.map(text))
-        work.catch(() => {})
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const late = new Promise<undefined>(res => {
-            timer = setTimeout(() => res(undefined), RERANK_TIMEOUT_MS)
-        })
-        let logits: number[] | undefined
-        try {
-            logits = await Promise.race([work, late])
-        } finally {
-            clearTimeout(timer)
-        }
+        const logits = await withDeadline(reranker.rerank(query, head.map(text)), RERANK_TIMEOUT_MS)
         if (!logits || logits.length !== head.length) return hits
         const order = head.map((h, i) => ({ h, i, l: logits![i] })).sort((a, b) => b.l - a.l || a.i - b.i)
         const reordered = order.map((o, i) => ({ ...o.h, score: head[i]!.score }))

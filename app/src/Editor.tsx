@@ -34,9 +34,10 @@ import {
 } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { api, apiBase } from './api'
+import { vaultRoot } from './vaultRoot'
 import { attachmentTarget } from './attachmentPath'
-import { lastChange } from './serverVersion'
-import { primeNoteCache } from './noteCache'
+import { lastChange, onServerChange } from './serverVersion'
+import { primeNoteCache, readNoteCached } from './noteCache'
 // The shared markdown reading+writing stack (live preview + markdown + autocomplete + math +
 // bold/italic), also mounted inside table cells — see cellEditorExtensions.ts.
 import { markdownEditingExtensions } from './editor/cellEditorExtensions'
@@ -152,6 +153,8 @@ import {
 } from './editor/pendingEdit'
 import { flushForUnload } from './editor/unloadFlush'
 import { rebuildSeed } from './editor/rebuildSeed'
+import { listUntilChange } from './editor/listUntilChange'
+import { holdScrollTop, overFrames } from './editor/holdScroll'
 import {
     ExternalReload,
     externalReconcileSpec,
@@ -307,14 +310,10 @@ let internalAppDrag = false
 let stashScope: string | undefined
 let stashScopeReady: Promise<void> | undefined
 function ensureStashScope(): Promise<void> {
-    stashScopeReady ??= api
-        .terminalInfo()
-        .then(i => {
-            if (i.vault) stashScope = i.vault
+    stashScopeReady ??= vaultRoot()
+        .then(root => {
+            if (root) stashScope = root
             else stashScopeReady = undefined // the backend could not say: ask again next time
-        })
-        .catch(() => {
-            stashScopeReady = undefined // the backend did not answer: ask again next time
         })
         .then(() => {
             // Stashes of notes nobody reopened go once they are old; the scan runs once per launch.
@@ -323,44 +322,18 @@ function ensureStashScope(): Promise<void> {
     return stashScopeReady
 }
 
-// Vault template paths, fetched once and cached, for the settings.yaml `template:`
-// autocomplete. Sync getter (CM completion sources run synchronously); the first call
-// kicks off the fetch and returns [] until it lands, then subsequent popups see it.
-let cachedTemplatePaths: string[] = []
-let templatesFetched = false
-function templatePaths(): string[] {
-    if (!templatesFetched) {
-        templatesFetched = true
-        void api
-            .templates()
-            .then(ts => {
-                cachedTemplatePaths = ts.map(t => t.path)
-            })
-            .catch(() => {})
-    }
-    return cachedTemplatePaths
-}
+// Vault template paths, for the settings.yaml `template:` autocomplete.
+const templatePaths = listUntilChange(
+    () => api.templates().then(ts => ts.map(t => t.path)),
+    onServerChange,
+)
 
 // Vault paths (folders + files) for the settings.yaml `path`-typed value autocomplete
-// (e.g. dailyNotes `folder:`). Same sync-getter-with-background-fetch pattern as
-// templatePaths above. Maps /tree entries to the {path, kind} shape rankPaths wants.
-let cachedVaultPaths: VaultPath[] = []
-let vaultPathsFetched = false
-function vaultPaths(): VaultPath[] {
-    if (!vaultPathsFetched) {
-        vaultPathsFetched = true
-        void api
-            .tree()
-            .then(entries => {
-                cachedVaultPaths = entries.map(e => ({
-                    path: e.path,
-                    kind: e.kind,
-                }))
-            })
-            .catch(() => {})
-    }
-    return cachedVaultPaths
-}
+// (e.g. dailyNotes `folder:`). Maps /tree entries to the {path, kind} shape rankPaths wants.
+const vaultPaths = listUntilChange<VaultPath>(
+    () => api.tree().then(entries => entries.map(e => ({ path: e.path, kind: e.kind }))),
+    onServerChange,
+)
 
 // Filesystem paths for `scope:"fs"` value autocomplete (e.g. daemon `home:`). Unlike
 // the vault tree, the candidate set depends on the partial path being typed, so this
@@ -601,31 +574,10 @@ async function embedNativePathsIntoCell(
     if (reference) {
         for (const p of paths) embeds.push(markupFor(p))
     } else {
-        let readFile: (p: string) => Promise<Uint8Array>
-        try {
-            ;({ readFile } = await import('@tauri-apps/plugin-fs'))
-        } catch (e) {
-            pushFailureToast("Couldn't read dropped file — see console", e)
-            console.error('fs plugin import failed', e)
-            recordError('fs plugin import failed', e)
-            return
-        }
-        for (const p of paths) {
-            try {
-                const bytes = await readFile(p)
-                const name = p.split('/').pop() ?? p
-                const embed = await uploadEmbed(
-                    new Blob([bytes as BlobPart]),
-                    name,
-                    notePath,
-                )
-                if (embed) embeds.push(embed)
-            } catch (e) {
-                pushFailureToast(`Couldn't read ${p.split('/').pop() ?? p}`)
-                console.error('native drop read failed', e)
-                recordError('native drop read failed', e)
-            }
-        }
+        await readNativeFiles(paths, async (blob, name) => {
+            const embed = await uploadEmbed(blob, name, notePath)
+            if (embed) embeds.push(embed)
+        })
     }
     if (embeds.length === 0) return
     // Same as dropFilesIntoCell: if the table/cell is gone by insert time, don't lose the drop.
@@ -637,13 +589,12 @@ async function embedNativePathsIntoCell(
 }
 
 /** Read each dragged OS file's bytes (Tauri fs plugin — paths are real on-disk paths from the
- *  native drag-drop handler) and embed it through the SAME copy-into-attachments + insert flow as
- *  an HTML5 image drop. Only reached under Tauri (the `bismuth-native-drag` event never fires in a
- *  browser), so the dynamic fs-plugin import is desktop-only. */
-async function embedNativePaths(
-    view: EditorView,
+ *  native drag-drop handler) and hand it to `embed`, one at a time. Only reached under Tauri (the
+ *  `bismuth-native-drag` event never fires in a browser), so the dynamic fs-plugin import is
+ *  desktop-only. */
+async function readNativeFiles(
     paths: string[],
-    notePath: string | null,
+    embed: (blob: Blob, name: string) => Promise<void>,
 ): Promise<void> {
     let readFile: (p: string) => Promise<Uint8Array>
     try {
@@ -657,19 +608,25 @@ async function embedNativePaths(
     for (const p of paths) {
         try {
             const bytes = await readFile(p)
-            const name = p.split('/').pop() ?? p
-            await uploadAndInsert(
-                view,
-                new Blob([bytes as BlobPart]),
-                name,
-                notePath,
-            )
+            await embed(new Blob([bytes as BlobPart]), basename(p))
         } catch (e) {
-            pushFailureToast(`Couldn't read ${p.split('/').pop() ?? p}`)
+            pushFailureToast(`Couldn't read ${basename(p)}`)
             console.error('native drop read failed', e)
             recordError('native drop read failed', e)
         }
     }
+}
+
+/** Embed dragged OS files through the SAME copy-into-attachments + insert flow as an HTML5 image
+ *  drop. */
+async function embedNativePaths(
+    view: EditorView,
+    paths: string[],
+    notePath: string | null,
+): Promise<void> {
+    await readNativeFiles(paths, (blob, name) =>
+        uploadAndInsert(view, blob, name, notePath),
+    )
 }
 
 /** Insert plain text at the current selection (used for a dropped link or dropped text — neither
@@ -1006,6 +963,8 @@ export function Editor(props: {
         const movesFrom = bufferMoveMark // read now: a note switch moves the mark on before this save lands
         const { path: landed, finalText, conflicted, live } = await saver.save(path, text, {
             where: p => followMoves(p, movesFrom),
+            // Told like any other move, so the open tabs and the trail above follow it.
+            onRenamed: (from, to) => window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from, to } })),
             onMerged: merged => {
                 lastSavedText = merged // record before the write so a fast SSE echo still matches
             },
@@ -1688,21 +1647,7 @@ export function Editor(props: {
             )
                 return
             const v = u.view
-            const keep = v.scrollDOM.scrollTop
-            let cycles = 0
-            const repin = () => {
-                if (view !== v) return // buffer switched / view destroyed
-                v.requestMeasure({
-                    read: () => null,
-                    write: () => {
-                        if (view !== v) return
-                        if (v.scrollDOM.scrollTop !== keep)
-                            v.scrollDOM.scrollTop = keep
-                        if (++cycles < 6) repin()
-                    },
-                })
-            }
-            repin()
+            holdScrollTop(v, v.scrollDOM.scrollTop, () => view === v)
         })
 
         // Rebindable keymap for open-completion/accept-completion/indent/outdent — a fresh
@@ -1802,9 +1747,23 @@ export function Editor(props: {
         if (!isYaml) {
             const normalized = normalizeFrontmatterSpacing(text)
             if (normalized !== text) {
+                const seeded = text
                 text = normalized
-                lastSavedText = text // recognize the SSE echo of this write as our own
-                void api.write(path, text) // persist the reformat (best-effort; doc is the source of truth)
+                lastSavedText = normalized // recognize the SSE echo of this write as our own
+                const notWritten = () => {
+                    if (lastSavedText === normalized) lastSavedText = undefined
+                }
+                // Only while the file still holds the seed: a seed older than the file (a cached
+                // body, an edit not yet announced) must not be written over it.
+                void api.writeChecked(path, normalized, seeded).then(
+                    res => {
+                        if (res.conflict) notWritten()
+                    },
+                    (e: unknown) => {
+                        notWritten()
+                        pushFailureToast(`Couldn't save ${basename(path)}`, e)
+                    },
+                )
             }
         }
         // The merge anchor for save()'s three-way reconcile (#46) — what this buffer's edits are
@@ -1812,6 +1771,8 @@ export function Editor(props: {
         // block above means exactly a freshly-opened one. A same-path rebuild must keep the
         // anchor it already had: `text` is that buffer's LIVE document, local edits included, so
         // claiming it as the base is what tells the merge those edits were never made.
+        // A blank page opened on this name: whatever note had it before, what is typed here is not that one's.
+        if (saver.base() === undefined && text === '') void api.read(path, { fresh: true }).catch(() => {})
         if (saver.base() === undefined) saver.setBase(text)
         // Warm the path/template completion caches on settings open (async fetch) so the
         // FIRST `path`-typed popup has data instead of an empty list while it loads.
@@ -1887,7 +1848,7 @@ export function Editor(props: {
                           getIconNames: completionIconNames,
                           inFrontmatter: isInFrontmatter,
                           // `[[Note#heading]]` completion fetches the target note's body to list its headings.
-                          readNote: p => api.read(p),
+                          readNote: async p => readNoteCached(p),
                           // Gates the `/` menu's "Query builder" item (queryBuilderEdit.ts /
                           // openQueryBuilder.tsx) — same getter queryBlock(() => path) below gets.
                           getHostPath: () => path,
@@ -2230,13 +2191,10 @@ export function Editor(props: {
                 // Re-assert across the next several frames: CM's async line-height measure (block widgets,
                 // wrapping) can scroll back to the top after the initial reveal — the same race the
                 // scroll-restore below hardens against. rAF (not requestMeasure) so re-dispatch is legal.
-                let frames = 0
-                const repin = () => {
-                    if (view !== v || frames++ >= 6) return
-                    revealHeading(v, anchor, true)
-                    requestAnimationFrame(repin)
-                }
-                requestAnimationFrame(repin)
+                overFrames(
+                    () => view === v,
+                    () => revealHeading(v, anchor, true),
+                )
             }
         }
 
@@ -2249,13 +2207,10 @@ export function Editor(props: {
         // when a heading anchor claimed the scroll.
         if (snapEffect && !revealed) {
             const v = view
-            let frames = 0
-            const repin = () => {
-                if (view !== v || frames++ >= 6) return
-                v.dispatch({ effects: snapEffect })
-                requestAnimationFrame(repin)
-            }
-            requestAnimationFrame(repin)
+            overFrames(
+                () => view === v,
+                () => v.dispatch({ effects: snapEffect }),
+            )
         }
 
         // Fallback when this buffer has NO CodeMirror snapshot yet (its scroll was saved before a
@@ -2266,20 +2221,7 @@ export function Editor(props: {
         if (restore != null && restore > 0) {
             const v = view
             v.scrollDOM.scrollTop = restore
-            let cycles = 0
-            const repin = () => {
-                if (view !== v) return // buffer switched / view destroyed
-                v.requestMeasure({
-                    read: () => null,
-                    write: () => {
-                        if (view !== v) return
-                        if (Math.abs(v.scrollDOM.scrollTop - restore) > 1)
-                            v.scrollDOM.scrollTop = restore
-                        if (++cycles < 6) repin()
-                    },
-                })
-            }
-            repin()
+            holdScrollTop(v, restore, () => view === v, 1)
         }
     })
 
@@ -2333,6 +2275,16 @@ export function Editor(props: {
             onDisk = await api.read(path)
         } catch {
             return // file may have been deleted; another flow handles tab cleanup
+        }
+        // The note is gone, or was emptied. When it was renamed outside the app, follow it instead of
+        // showing a blank page: a save checked against the buffer's own text writes nothing to a note
+        // that no longer holds it, and its refusal names where the note went.
+        if (onDisk === '' && docBeforeRead !== '') {
+            const probe = await api.writeChecked(path, docBeforeRead, docBeforeRead).catch(() => null)
+            if (probe?.conflict && probe.movedTo !== undefined) {
+                window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from: path, to: probe.movedTo } }))
+                return
+            }
         }
         primeNoteCache(path, onDisk) // freshest on-disk truth — keep the body cache warm
         // Guard: path may have changed while awaiting.
@@ -2463,21 +2415,7 @@ export function Editor(props: {
         void customThemeOverrides()
         const v = view
         if (!v) return
-        const keep = v.scrollDOM.scrollTop
-        let cycles = 0
-        const repin = () => {
-            if (view !== v) return // buffer switched / view destroyed
-            v.requestMeasure({
-                read: () => null,
-                write: () => {
-                    if (view !== v) return
-                    if (v.scrollDOM.scrollTop !== keep)
-                        v.scrollDOM.scrollTop = keep
-                    if (++cycles < 6) repin()
-                },
-            })
-        }
-        repin()
+        holdScrollTop(v, v.scrollDOM.scrollTop, () => view === v)
     })
 
     // The inline note title (`# <title>`) is no longer a sibling above the editor —

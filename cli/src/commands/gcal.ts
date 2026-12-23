@@ -46,6 +46,7 @@ import {
     manifestKey,
     forgetBaseSync,
     normaliseBasePath,
+    requireOpenManifest,
     type BaseSync,
 } from '../../../core/src/gcal/manifest'
 import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
@@ -208,6 +209,7 @@ export const commands: CommandMap = {
         run: async args => {
             const vault = requireVault(args)
             const [basePath] = positionals(args)
+            requireOpenManifest()
             const manifest = readManifest()
             // Agents: the "list all" enumeration skips restricted bases. An explicit
             // <basePath> that is restricted never gets here (the argv path scan refuses it).
@@ -235,7 +237,7 @@ export const commands: CommandMap = {
             }
 
             if (basePath) {
-                out(summarize(basePath), args)
+                out(summarize(normaliseBasePath(basePath)), args)
                 return
             }
             // No <basePath>: every NAMESPACED base path for THIS vault only — i.e. every key
@@ -263,6 +265,7 @@ export const commands: CommandMap = {
             const [basePath] = positionals(args, [...BOOLEAN_FLAGS, 'force'])
             if (!basePath) fail('usage: gcal forget <basePath> [--force]')
             const path = normaliseBasePath(basePath)
+            requireOpenManifest()
             if (!bool(args, 'force')) {
                 const targets = await listGcalSyncTargets(
                     vault,

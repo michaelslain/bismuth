@@ -1,7 +1,7 @@
 // app/src/preview/createAnnotationStore.ts
 // The ONE owner of a binary's `.draw` sidecar while its preview is open (annotationTypes.ts's
 // AnnotationStore). Moved verbatim out of PageInk.tsx, which used to run this persistence
-// inline: `api.read` on path change, a 600ms debounced `api.saveDrawing`, flush-then-reload on
+// inline: `api.read` on path change, a 600ms debounced save, flush-then-reload on
 // a path switch, flush on cleanup, and a registerSidecarFlush hook keyed by the binary so
 // FileTree's move/delete protocol can await a pending save before it acts. Extracted so ink,
 // highlights and bookmarks (task 3/4) can all edit through one debounce/undo/writer instead of
@@ -63,6 +63,8 @@ import type {
 } from '../../../core/src/drawing/pdfHighlights'
 import { pushFailureToast } from '../ui/ToastHost'
 import { registerSidecarFlush } from '../editorRegistry'
+import { followMoves, moveMark } from '../editor/moveTrail'
+import { isUnder } from '../fileTreeOps'
 import { onServerChange } from '../serverVersion'
 import { mergeDoc, mergeInk } from './mergeInk'
 import { cancelSelfWrite, expectSelfWrite, pdfReplaced } from './pdfDocCache'
@@ -74,10 +76,34 @@ import {
 } from './highlightSaveDiff'
 import type { AnnotationLoadState, AnnotationStore } from './annotationTypes'
 
-/** Same debounce DrawingPage uses for a `.draw` file. */
+/** How long edits are gathered before a save. */
 const SAVE_DELAY = 600
 /** A save that keeps failing retries at 600ms, doubling, up to this. */
 const RETRY_CAP = 30000
+
+/** What the app has deleted, in order: a save still waiting to be sent must not bring it back. */
+const deletions: string[] = []
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('bismuth-deleted', e => {
+        const path = (e as CustomEvent<unknown>).detail
+        if (typeof path === 'string') deletions.push(path)
+    })
+}
+
+/** Where `path` is after the moves since `mark`. `<file>.<ext>.draw` also moves with `<file>.<ext>`,
+ *  which is the only path such a move names. */
+function followInk(path: string, mark: number): string {
+    const moved = followMoves(path, mark)
+    if (moved !== path || !/\.[^./]+\.draw$/.test(path)) return moved
+    return `${followMoves(path.slice(0, -'.draw'.length), mark)}.draw`
+}
+
+/** A save whose file is gone: there is nowhere to send it. */
+class FileGone extends Error {
+    constructor() {
+        super('its file was moved or deleted')
+    }
+}
 
 /** A sidecar created by the in-place surface: blank paper (the source IS the surface), and no
  *  embedded image — see the contract in PageInk.tsx's header. */
@@ -238,6 +264,29 @@ type Session = {
     pdfOnly: Highlight[][] | null
     /** Moved from the sidecar on open; the first PDF report afterwards is merged with them. */
     migrated: Migrated | null
+    /** The moves and deletions already taken into `sidecar` and `binary`. */
+    moveMark: number
+    deletedMark: number
+    /** The store has switched away from this file or closed. */
+    left?: boolean
+    /** The save running now, or the last one, did not land. */
+    failed?: boolean
+    retryDelay?: number
+}
+
+/** Unsaved ink of files no store shows any more, each waiting to be sent again. */
+type Held = { sess: Session; d: DrawingDoc; timer: ReturnType<typeof setTimeout>; send: () => void }
+const held = new Set<Held>()
+const unhold = (sess: Session) => {
+    for (const h of held) {
+        if (h.sess !== sess) continue
+        clearTimeout(h.timer)
+        held.delete(h)
+    }
+}
+// the app is closing: one last try
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => held.forEach(h => h.send()))
 }
 
 /** Saves still running per sidecar path. A store that mounts (a tab returning) waits for the
@@ -250,6 +299,10 @@ export type AnnotationStoreOptions = {
     /** The geometry (pdf.js `page.view` + `/Rotate`) of a 0-based page, for translating a
      *  Bismuth-made highlight's id to the one the PDF gives it. Absent or undefined = keep the id. */
     pageGeom?: (page: number) => PdfPageGeom | undefined
+    /** The document an edit starts from when there is no file yet; blank paper by default. */
+    fresh?: () => DrawingDoc
+    /** The file could not be read, or is not a drawing: nothing will be written to it. */
+    onLoadError?: (e: unknown) => void
 }
 
 export default function createAnnotationStore(
@@ -264,6 +317,7 @@ export default function createAnnotationStore(
         'sidecar',
     )
     const [highlightsSettled, setHighlightsSettled] = createSignal(false)
+    const fresh = opts?.fresh ?? freshDoc
 
     // ── Persistence ─────────────────────────────────────────────────────────────────────────
     let loadToken = 0
@@ -280,6 +334,8 @@ export default function createAnnotationStore(
         fileIds: new Map(),
         pdfOnly: null,
         migrated: null,
+        moveMark: 0,
+        deletedMark: 0,
     }
     // Saves run one after another: two overlapping read-modify-writes of one PDF would lose edits.
     let saveChain: Promise<void> = Promise.resolve()
@@ -319,6 +375,14 @@ export default function createAnnotationStore(
             }
             const put = merged.text
             const r = await api.writeChecked(sess.sidecar, put, sess.onDisk)
+            if (r.conflict && r.movedTo !== undefined) {
+                // renamed outside the app: merge into the file where it is now
+                sess.sidecar = r.movedTo
+                sess.onDisk = await api.read(r.movedTo)
+                continue
+            }
+            // gone with no new place: a save being sent again never recreates it
+            if (r.conflict && r.current === '' && inkFailStreak && sess.onDisk.trim()) throw new FileGone()
             if (!r.conflict || r.current === put) {
                 sess.base = text
                 sess.onDisk = put
@@ -379,7 +443,7 @@ export default function createAnnotationStore(
         let was: DrawingDoc
         try {
             theirs = parseDoc(sess.onDisk)
-            was = sess.base.trim() ? parseDoc(sess.base) : freshDoc()
+            was = sess.base.trim() ? parseDoc(sess.base) : fresh()
         } catch {
             return
         }
@@ -397,18 +461,33 @@ export default function createAnnotationStore(
         sess.base = sess.onDisk
         undoStack = undoStack.map(rebase)
         redoStack = redoStack.map(rebase)
-        setDoc(rebase(cur ?? freshDoc()))
+        setDoc(rebase(cur ?? fresh()))
     }
+
+    /** The same for the sidecar's writes, apart from the highlights' so neither clears the other's. */
+    let inkFailStreak = false
+    let inkRetryDelay = SAVE_DELAY
 
     const saveSidecar = (sess: Session, d: DrawingDoc): Promise<void> =>
         writeInk(sess, serializeDoc(sess.pdfOnly ? withoutHighlightIds(d, sess.pdfOnly) : d)).then(
-            () => {},
+            () => {
+                inkFailStreak = false
+                inkRetryDelay = SAVE_DELAY
+            },
             (e: unknown) => {
-                pushFailureToast(`Couldn't save ink: ${(e as Error).message}`, e)
-                // still unsaved: the next edit or flush sends it again
+                if (!inkFailStreak) pushFailureToast(`Couldn't save ink: ${(e as Error).message}`, e)
+                inkFailStreak = true
+                // held in memory, with nothing to send it to until the next edit
+                if (e instanceof FileGone) return
+                sess.failed = true
+                // still unsaved: keep it pending and send it again with backoff
                 sess.sidecarKey = null
                 // unless a newer save, of all of it, is already on its way
-                if (sess === session && saving < 2) dirty = true
+                if (!sess.left && saving < 2) {
+                    dirty = true
+                    scheduleSave(inkRetryDelay)
+                    inkRetryDelay = Math.min(inkRetryDelay * 2, RETRY_CAP)
+                }
             },
         )
 
@@ -451,9 +530,19 @@ export default function createAnnotationStore(
     let failStreak = false
     let retryDelay = SAVE_DELAY
 
+    /** Points `sess` at where its files are now. False when they were deleted. */
+    const settle = (sess: Session): boolean => {
+        const sidecar = followInk(sess.sidecar, sess.moveMark)
+        const binary = followMoves(sess.binary, sess.moveMark)
+        sess.moveMark = moveMark()
+        sess.sidecar = sidecar
+        sess.binary = binary
+        return !deletions.slice(sess.deletedMark).some(gone => isUnder(sidecar, gone) || isUnder(binary, gone))
+    }
+
     /** One save of `d`. Never rejects. */
     async function persist(sess: Session, d: DrawingDoc): Promise<void> {
-        if (sess.stale) return
+        if (sess.stale || !settle(sess)) return
         if (sess.mode === 'sidecar') return saveSidecar(sess, d)
         const next = highlightsOf(d)
         const edits = diffHighlights(sess.saved, next)
@@ -496,8 +585,9 @@ export default function createAnnotationStore(
                 // One toast per streak of failures, not one per retry.
                 if (!failStreak) pushFailureToast(`Couldn't save highlights: ${(e as Error).message}`, e)
                 failStreak = true
+                sess.failed = true
                 // Neither store has the edit yet: keep it pending and retry with backoff.
-                if (sess === session) {
+                if (!sess.left) {
                     dirty = true
                     scheduleSave(retryDelay)
                     retryDelay = Math.min(retryDelay * 2, RETRY_CAP)
@@ -511,6 +601,40 @@ export default function createAnnotationStore(
         return saveSidecar(sess, stripped)
     }
 
+    /** `persist`, and for a file this store has left, keeping what did not land to send again. */
+    const send = async (sess: Session, d: DrawingDoc): Promise<void> => {
+        sess.failed = false
+        await persist(sess, d)
+        unhold(sess)
+        if (!sess.left || !sess.failed) return
+        const delay = sess.retryDelay ?? SAVE_DELAY
+        sess.retryDelay = Math.min(delay * 2, RETRY_CAP)
+        const again = () => {
+            clearTimeout(entry.timer)
+            enqueue(sess, d)
+        }
+        const entry: Held = { sess, d, timer: setTimeout(again, delay), send: again }
+        held.add(entry)
+    }
+
+    const enqueue = (sess: Session, d: DrawingDoc) => {
+        saving++
+        saves++
+        saveChain = saveChain
+            .then(() => send(sess, d))
+            .catch(() => {})
+            .finally(() => {
+                saving--
+                void catchUp()
+            })
+        pendingSaves.set(sess.sidecar, saveChain)
+        const mine = saveChain
+        void mine.then(() => {
+            if (pendingSaves.get(sess.sidecar) === mine)
+                pendingSaves.delete(sess.sidecar)
+        })
+    }
+
     // Returns a Promise so it can be AWAITED — both by FileTree's flush-before-move/delete
     // protocol (registered below via registerSidecarFlush) and a consumer's own cleanup —
     // rather than merely scheduled. It settles once every earlier save has too.
@@ -520,24 +644,7 @@ export default function createAnnotationStore(
         if (dirty) {
             const d = untrack(doc)
             dirty = false
-            if (d) {
-                const sess = session
-                saving++
-                saves++
-                saveChain = saveChain
-                    .then(() => persist(sess, d))
-                    .catch(() => {})
-                    .finally(() => {
-                        saving--
-                        void catchUp()
-                    })
-                pendingSaves.set(sess.sidecar, saveChain)
-                const mine = saveChain
-                void mine.then(() => {
-                    if (pendingSaves.get(sess.sidecar) === mine)
-                        pendingSaves.delete(sess.sidecar)
-                })
-            }
+            if (d) enqueue(session, d)
         }
         return saveChain
     }
@@ -556,7 +663,7 @@ export default function createAnnotationStore(
             session.saved = []
             return
         }
-        const next = withPdfHighlights(cur ?? freshDoc(), pages)
+        const next = withPdfHighlights(cur ?? fresh(), pages)
         session.saved = highlightsOf(next)
         setDoc(next)
     }
@@ -568,7 +675,7 @@ export default function createAnnotationStore(
         const prev = session.pdfOnly
         session.pdfOnly = pages
         if (!cur && pages.every(p => p.length === 0)) return
-        const base = (cur && prev ? withoutHighlightIds(cur, prev) : cur) ?? freshDoc()
+        const base = (cur && prev ? withoutHighlightIds(cur, prev) : cur) ?? fresh()
         const next = withForeignHighlights(base, pages)
         if (next !== cur) setDoc(next)
     }
@@ -663,7 +770,7 @@ export default function createAnnotationStore(
             setHighlightsSettled(true)
             // the pages shown are now the PDF's, unless edits drawn on the earlier ones are still to send
             if (!unsaved || isEmptyEdits(unsaved)) return void readPagesOf()
-            const now = untrack(doc) ?? freshDoc()
+            const now = untrack(doc) ?? fresh()
             setDoc(withPdfHighlights(now, applyEditsToPages(highlightsOf(now), unsaved)))
             dirty = true
             scheduleSave()
@@ -688,7 +795,7 @@ export default function createAnnotationStore(
         if (untrack(loadState) !== 'ready' || refuses()) return
         // No document yet (no sidecar, or one that was not a drawing): undoing the first stroke
         // goes back to an empty page, not to nothing.
-        const cur = untrack(doc) ?? freshDoc()
+        const cur = untrack(doc) ?? fresh()
         const next = fn(cur)
         if (next === cur) return
         undoStack.push(cur)
@@ -763,6 +870,8 @@ export default function createAnnotationStore(
                 fileIds: new Map(),
                 pdfOnly: null,
                 migrated: null,
+                moveMark: moveMark(),
+                deletedMark: deletions.length,
             }
             session = sess
             setHighlightStore('sidecar')
@@ -773,15 +882,36 @@ export default function createAnnotationStore(
                 if (text.trim()) {
                     try {
                         parsed = parseDoc(text)
-                    } catch {
+                    } catch (e) {
                         // Present but unreadable: fail the load so edit() (which no-ops
                         // unless 'ready') can never overwrite the sidecar with a fresh doc.
                         console.warn(`[page-ink] ${path} is not a drawing; left untouched`)
                         setLoadState('failed')
+                        opts?.onLoadError?.(e)
                         return
                     }
                 }
                 setDoc(parsed)
+                // ink a store left unsaved for this file is newer than the file: take it over, and send it
+                const kept = [...held].findLast(h => followInk(h.sess.sidecar, h.sess.moveMark) === path)
+                if (kept) {
+                    unhold(kept.sess)
+                    if (settle(kept.sess)) {
+                        const { base, mode, saved, fileIds, pdfOnly } = kept.sess
+                        Object.assign(sess, { base, saved, fileIds, pdfOnly })
+                        setMode(sess, mode)
+                        setDoc(kept.d)
+                        dirty = true
+                        setLoadState('ready')
+                        const report = pendingPdf
+                        pendingPdf = null
+                        if (report) setPdfHighlights(report)
+                        else if (!isPdfPath(bin)) setHighlightsSettled(true)
+                        void catchUp()
+                        scheduleSave()
+                        return
+                    }
+                }
                 if (!isPdfPath(bin)) {
                     setLoadState('ready')
                     setHighlightsSettled(true)
@@ -789,7 +919,7 @@ export default function createAnnotationStore(
                 }
                 // A PDF: its highlights live in the PDF. The sidecar keeps everything else.
                 setMode(sess, 'pdf')
-                sess.sidecarKey = serializeDoc(stripHighlights(parsed ?? freshDoc()))
+                sess.sidecarKey = serializeDoc(stripHighlights(parsed ?? fresh()))
                 if (parsed?.pages.some(p => p.highlights?.length)) {
                     // The sidecar still holds highlights: move them into the PDF, once. They stay
                     // on screen from the doc until the reloaded PDF hands its own set over.
@@ -838,10 +968,12 @@ export default function createAnnotationStore(
                 void catchUp()
             }
             ;(pendingSaves.get(path) ?? Promise.resolve())
-                .then(() => api.read(path))
-                .then(finishLoad, () => {
-                if (token === loadToken) setLoadState('failed')
-            })
+                .then(() => api.read(path, { fresh: true }))
+                .then(finishLoad, (e: unknown) => {
+                    if (token !== loadToken) return
+                    setLoadState('failed')
+                    opts?.onLoadError?.(e)
+                })
             // Register this binary's flush with the global registry so FileTree's
             // flush-before-move/delete protocol (flushSidecarsAtOrUnder) can find and await
             // it — this writer has no EditorView, so it takes no part in the CodeMirror-only
@@ -860,6 +992,7 @@ export default function createAnnotationStore(
             // it. Unregister AFTER the flush settles (not before), so a flush FileTree triggers
             // mid-teardown can still find this entry.
             onCleanup(() => {
+                sess.left = true
                 void flush().then(unregister)
             })
         }),

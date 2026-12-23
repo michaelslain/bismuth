@@ -1,7 +1,8 @@
 import type { ParsedCard, SchedulingInfo } from './types'
 import { parseScheduling, SR_COMMENT_RE, stripScheduling } from './scheduler'
+import { readFences } from '../codeFences'
 
-export const BASE_TAG = 'flashcards'
+const BASE_TAG = 'flashcards'
 export const CLOZE_RE = /==[^=]+==|\{\{[^}]+\}\}|\*\*[^*]+\*\*/g
 
 /** Given a note's tag strings (without leading '#'), return deck paths for the flashcard tag.
@@ -55,6 +56,7 @@ function countCloze(text: string): number {
 /** Parse all flashcards out of a note body, in document order. */
 export function parseCards(body: string): ParsedCard[] {
     const cards: ParsedCard[] = []
+    const { code, closer } = readFences(body.split('\n').map(l => l.replace(/\r$/, '')))
     for (const block of splitBlocks(body)) {
         const { lines, start } = block
 
@@ -74,6 +76,17 @@ export function parseCards(body: string): ParsedCard[] {
         }
         const endLine = start + contentLines.length - 1
 
+        // A blank line inside a fence splits it across blocks. The leading lines of a block that
+        // sit in a fence opened above hold code, never a marker.
+        let carried = 0
+        while (
+            carried < contentLines.length &&
+            code[start + carried] &&
+            !closer.has(start + carried)
+        )
+            carried++
+        if (carried === contentLines.length) continue
+
         // A block that opens on a `Q :: A` line and holds no `?`/`??` line and no standalone
         // schedule is not a multi-line card, so each `::` line in it is a card of its
         // own: `Q :: A` followed straight by `- a bullet` (a jot, a note under it) stays a card, and
@@ -83,11 +96,12 @@ export function parseCards(body: string): ParsedCard[] {
         if (
             contentLines.length > 1 &&
             scheduleLine === -1 &&
-            contentLines[0].includes('::') &&
-            !hasMultiSeparator(contentLines)
+            !code[start + carried] &&
+            contentLines[carried].includes('::') &&
+            !hasMultiSeparator(contentLines.slice(carried))
         ) {
             const inline = contentLines.flatMap((line, i) =>
-                line.includes('::') ? [{ line, at: start + i }] : [],
+                !code[start + i] && line.includes('::') ? [{ line, at: start + i }] : [],
             )
             if (inline.length > 0) {
                 for (const { line, at } of inline) {
@@ -104,6 +118,7 @@ export function parseCards(body: string): ParsedCard[] {
             scheduleLine,
             endLine,
             multiSchedule,
+            carried,
         )
         if (card) cards.push(card)
     }
@@ -116,12 +131,15 @@ function parseBlock(
     scheduleLine: number,
     endLine: number,
     multiSchedule: SchedulingInfo[],
+    carried = 0,
 ): ParsedCard | null {
     const base = { startLine, endLine, scheduleLine }
 
-    // Single-line card: schedule (if any) is inline on the same line.
-    if (lines.length === 1) {
-        const { clean, sr } = splitInlineSr(lines[0])
+    // Single-line card: schedule (if any) is inline on the same line. Under a carried fence, a
+    // standalone schedule keeps the block in the multi-line reading below, which reads it.
+    if (lines.length - carried === 1 && (carried === 0 || scheduleLine === -1)) {
+        base.startLine += carried
+        const { clean, sr } = splitInlineSr(lines[carried])
         const scheduling = sr ? parseScheduling(sr) : []
         if (clean.includes(':::')) {
             const [front, back] = splitOnce(clean, ':::')
@@ -166,7 +184,7 @@ function parseBlock(
     }
 
     // Multi-line card: any schedule was already split off as a standalone line (multiSchedule).
-    const sepRev = lines.findIndex(l => l.trim() === '??')
+    const sepRev = lines.findIndex((l, i) => i >= carried && l.trim() === '??')
     if (sepRev >= 0) {
         const front = lines.slice(0, sepRev).join('\n').trim()
         const back = lines
@@ -184,7 +202,7 @@ function parseBlock(
             ...base,
         }
     }
-    const sepBasic = lines.findIndex(l => l.trim() === '?')
+    const sepBasic = lines.findIndex((l, i) => i >= carried && l.trim() === '?')
     if (sepBasic >= 0) {
         const front = lines.slice(0, sepBasic).join('\n').trim()
         const back = lines
@@ -202,7 +220,7 @@ function parseBlock(
             ...base,
         }
     }
-    const whole = lines.join('\n')
+    const whole = lines.slice(carried).join('\n')
     const clozeCount = countCloze(whole)
     if (clozeCount > 0) {
         return {

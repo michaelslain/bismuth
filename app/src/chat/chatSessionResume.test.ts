@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChatFrame } from '../../../core/src/chat/frames'
-import { applyChatFrame, type TurnItem } from './chatTranscriptLogic'
+import {
+    applyChatFrame,
+    buildTranscript,
+    type TurnItem,
+} from './chatTranscriptLogic'
 import {
     PRIVATE_SESSION_GONE_LINE,
     reconnectResumeId,
     resumableSessionId,
     sessionGoneAction,
     transcriptAfterHistory,
-    transcriptFromHistory,
 } from './chatReconnect'
 
 const frames = [
@@ -24,7 +27,7 @@ describe('history frame', () => {
     test('builds the same transcript as streaming the frames live', () => {
         const live: TurnItem[] = []
         for (const f of frames) applyChatFrame(live, f)
-        const replay = transcriptFromHistory(frames)
+        const replay = buildTranscript(frames)
         expect(replay.length).toBeGreaterThan(0)
         expect(JSON.parse(JSON.stringify(replay))).toEqual(
             JSON.parse(JSON.stringify(live)),
@@ -38,12 +41,12 @@ describe('history frame', () => {
             { type: 'assistant-text', text: 'abc' },
             ...frames.slice(4),
         ] as ChatFrame[]
-        expect(JSON.parse(JSON.stringify(transcriptFromHistory(coalesced)))).toEqual(
+        expect(JSON.parse(JSON.stringify(buildTranscript(coalesced)))).toEqual(
             JSON.parse(JSON.stringify(live)),
         )
     })
     test('the tool result settles its chip', () => {
-        const tool = transcriptFromHistory(frames)
+        const tool = buildTranscript(frames)
             .flatMap(i => (i.role === 'assistant' ? i.parts : []))
             .find(p => p.kind === 'tool')
         expect(tool).toMatchObject({ kind: 'tool', id: 't1', pending: false })
@@ -91,7 +94,7 @@ describe('session id before any turn', () => {
 })
 
 describe('transcriptAfterHistory', () => {
-    const held = transcriptFromHistory(frames)
+    const held = buildTranscript(frames)
     test('empty history keeps a held transcript', () => {
         expect(transcriptAfterHistory(held, [])).toEqual(held)
     })
@@ -101,7 +104,7 @@ describe('transcriptAfterHistory', () => {
     test('non-empty history replaces', () => {
         const other = [frames[0]]
         expect(transcriptAfterHistory(held, other)).toEqual(
-            transcriptFromHistory(other),
+            buildTranscript(other),
         )
     })
 })

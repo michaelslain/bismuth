@@ -685,6 +685,8 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
             const sandbox = captured?.sandbox as
                 { allowUnsandboxedCommands?: boolean } | undefined
             expect(sandbox?.allowUnsandboxedCommands).toBe(false)
+            const managed = captured?.managedSettings as { permissions: { deny: string[] } }
+            expect(managed.permissions.deny).toContain(`Read(/${process.env.BISMUTH_RUN_DIR}/**)`)
         } finally {
             closeChat(chatId)
             mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)

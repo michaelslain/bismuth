@@ -114,9 +114,8 @@ async function run(job: Job): Promise<void> {
         const { math, ...req } = job.req
         const settings = { ...(job.opts.settings ?? (await readTranscriptionSettings(job.root))) }
         if (math === 'ask') settings.math = 'ask'
-        job.markerInstalled = (await import('./markerSetup')).markerStatus.bind(null) as never
-        const mk = (await import('./markerSetup')).markerStatus
-        job.markerInstalled = () => mk().installed
+        const { markerStatus } = await import('./markerSetup')
+        job.markerInstalled = () => markerStatus().installed
         job.reading = true
         let result: Awaited<ReturnType<typeof transcribe>>
         try {

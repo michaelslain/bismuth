@@ -79,10 +79,6 @@ const ALLOWED_FILES: AllowEntry[] = [
         reason: "ArrowLeft/ArrowRight paging through the intro slides — a pager's spatial contract (the pager exception, moved here out of VaultIntro.tsx)",
     },
     {
-        file: 'palette/SwitcherBar.tsx',
-        reason: 'Enter routing (planSwitcherEnter) commits the highlighted row or runs ask-ai — part of the switcher list\'s own createMenuNav-style contract, not an independently rebindable command',
-    },
-    {
         file: 'ui/chipKeys.ts',
         reason: "a task chip's own interaction grammar (ContextMenu/Shift+F10 opens the OS-standard context-menu gesture, Enter opens, Space toggles, Alt+Arrow reschedules by day) — a per-row micro-widget contract, the same shape as the cell grid's",
     },
@@ -151,16 +147,8 @@ const ALLOWED_FILES: AllowEntry[] = [
         reason: "the .settings \"Record shortcut…\" capture (recordShortcut): Escape there cancels an in-progress raw-keystroke recording, not a popup dismiss — routing it through isDismissKey would be circular, reading the keybinding config while the user is recording a new value for it. Permanent exception, not pending.",
     },
     {
-        file: 'ExportView.tsx',
-        reason: 'PENDING SWEEP — a local path field\'s own Enter-to-commit, not yet migrated (see task-12 report)',
-    },
-    {
-        file: 'ui/PathField.tsx',
-        reason: 'PENDING SWEEP — the same local path field Enter-to-commit, lifted out of ExportView into the primitive (ds-improve-r1 Task 17); migrates with ExportView',
-    },
-    {
         file: 'ui/popover/createMenuNav.ts',
-        reason: 'the shared menu-nav primitive (ContextMenu, SwitcherBar, the palette) — Up/Down/Enter/Escape here ARE the implementation of every navigable list, not an app shortcut',
+        reason: 'ArrowUp/ArrowDown step the highlight of every navigable list, a list\'s spatial contract; picking and closing read ui-confirm and ui-dismiss',
     },
     {
         file: 'FileTree.tsx',

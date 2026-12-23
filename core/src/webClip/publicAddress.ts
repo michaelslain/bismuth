@@ -43,7 +43,7 @@ function v4IsPublic(n: number): boolean {
 }
 
 /** Eight 16-bit groups, or null when the text is not an IPv6 address. */
-function parseV6(ip: string): number[] | null {
+export function parseV6(ip: string): number[] | null {
     let text = ip
     const zone = text.indexOf('%')
     if (zone >= 0) text = text.slice(0, zone)

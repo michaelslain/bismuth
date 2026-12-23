@@ -88,6 +88,8 @@ bun scripts/release/smoke.ts --dir release-out
 
 The workflow lives in `.github/workflows/release.yml`. The version, the asset names and the platform keys are single tables read by every script: `scripts/release/version.ts` lists the files that hold the version, and `scripts/release/assets.ts` holds the names and the `latest.json` platform keys (`darwin-aarch64`, `darwin-x86_64`, `linux-x86_64`, `windows-x86_64`). `scripts/release/collect.ts` copies each system's Tauri bundles under those names, and on macOS archives the `.app` into the `.app.tar.gz` the updater downloads.
 
+The Windows build job first runs the note-write lock and Codex retry tests, and stops if one fails.
+
 A release build sets `BISMUTH_RELEASE_VERSION`, and `app/scripts/build-bismuth-tools.ts` then writes `build-origin.json` as `{ kind: "release", version, sha, builtAt }` with no repository path, which is what makes the running app update from GitHub Releases instead of git. A build from source writes a repository path and keeps updating through git. A mismatch between that variable and the tree's version fails the build before the long compiles.
 
 Signing is Tauri's `tauri signer sign` (minisign), run in the `sign` job after `bun install --ignore-scripts`, so no project script runs where the key is. `scripts/release/manifest.ts` then writes `latest.json` and `SHA256SUMS` and fails, naming the fix, when an update file has no `.sig`, a system's update file is missing, or the files come from different versions. The updater reads `https://github.com/michaelslain/bismuth/releases/latest/download/latest.json` and verifies each download against the public key compiled into `core/src/releaseUpdate.ts` before it installs a byte.

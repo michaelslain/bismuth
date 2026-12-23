@@ -28,7 +28,8 @@ import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileKey } from './recallReplayCases'
-import { pairedDiff, readJsonl, type SearchPool } from './searchReplay'
+import { pairedDiff, type SearchPool } from './searchReplay'
+import { readJsonl } from './jsonl'
 
 export type Fold = 'a' | 'b'
 export type ChunkRow = { id: number; file: string; key: string; fold: Fold; text: string; source?: string; license?: string }

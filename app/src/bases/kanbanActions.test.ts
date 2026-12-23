@@ -28,7 +28,7 @@ afterEach(() => setTransport(httpTransport(originalBase)))
 type Call = { path: string; body: unknown }
 
 /** A Transport that records every write and answers `/delete` with a trash path. */
-function install(calls: Call[], failPath?: string): void {
+function install(calls: Call[], failPath?: string, failPut?: string): void {
     const nope = () => Promise.reject(new Error('not stubbed'))
     setTransport({
         getJson: nope,
@@ -40,10 +40,13 @@ function install(calls: Call[], failPath?: string): void {
         },
         put: (path, body) => {
             calls.push({ path, body })
+            if (failPut && path.startsWith(failPut))
+                return Promise.reject(new Error('boom'))
             return Promise.resolve(new Response('{}'))
         },
         postJson: <T>(path: string, body: unknown) => {
             calls.push({ path, body })
+            if (path === failPath) return Promise.reject(new Error('boom'))
             return Promise.resolve({ trashPath: '.trash/a.md' } as T)
         },
         writeFileChecked: nope,
@@ -75,6 +78,8 @@ function harness(
         groups?: ResultGroup[]
         sortedRows?: (g: ResultGroup) => Row[]
         draft?: string
+        ownsRows?: boolean
+        titleCol?: string
     } = {},
 ) {
     const groups = over.groups ?? GROUPS
@@ -95,13 +100,13 @@ function harness(
         basePath,
         config: () => config,
         result: () => result,
-        ownsRows: () => false,
+        ownsRows: () => over.ownsRows ?? false,
         editable: () => true,
         sortedRows: over.sortedRows ?? (g => g.rows),
         onChange: () => void changed++,
         groupBy: () => result.view.groupBy,
         groupColors: () => over.groupColors ?? {},
-        titleCol: () => 'file.name',
+        titleCol: () => over.titleCol ?? 'file.name',
         autoColor: k => `auto:${k}`,
         columnKeys: keys,
         groupByKey: k => groups.find(g => g.key === k) ?? { key: k, rows: [] },
@@ -400,4 +405,63 @@ test('undoing deleteColumn un-hides the column at its old index and rewrites col
         key: 'columns',
         value: ['Todo', 'Done'],
     })
+})
+
+test('a new card copies only the stored keys the rows share', async () => {
+    const calls: Call[] = []
+    install(calls)
+    const stored = (index: number): Row => ({
+        file: placeholderFile('b', 'b.md'),
+        note: { title: `t${index}`, status: 'todo', board: 'x', resolved: false, tags: [] },
+        formula: {},
+        index,
+        derived: ['resolved', 'tags'],
+    })
+    const h = harness({
+        groups: [{ key: 'todo', rows: [stored(0), stored(1)] }],
+        draft: 'new',
+        ownsRows: true,
+        titleCol: 'title',
+    })
+    await h.actions.addCard('todo')
+    const front = h.pendingAdds()[0]!.row.note
+    expect(front.board).toBe('x')
+    expect(Object.keys(front)).not.toContain('resolved')
+    expect(Object.keys(front)).not.toContain('tags')
+})
+
+test('a failed card drop rolls the board back and toasts', async () => {
+    install([], '/set-properties')
+    const h = harness()
+    const before = toasts().length
+    await h.actions.dropCard({ id: 'board/a.md', insertAt: 0, targetKey: 'Done', from: 'Todo' })
+    expect(h.pending()).toEqual({})
+    expect(toasts()[before]!.message).toContain('Move card failed')
+})
+
+test('a failed column reorder rolls the order back and toasts', async () => {
+    install([], '/set-property')
+    const h = harness()
+    const before = toasts().length
+    await h.actions.reorderColumns('Done', 'Todo', false)
+    expect(h.colOrder()).toBeNull()
+    expect(toasts()[before]!.message).toContain('Move column failed')
+})
+
+test('a failed column colour write toasts and does not refetch', async () => {
+    install([], '/set-property')
+    const h = harness()
+    const before = toasts().length
+    await h.actions.setColColor('Todo', 'var(--graph-2)')
+    expect(toasts()[before]!.message).toContain('Column color failed')
+    expect(h.changes()).toBe(0)
+})
+
+test('a failed new note card is removed and toasts', async () => {
+    install([], undefined, '/file')
+    const h = harness({ draft: 'new' })
+    const before = toasts().length
+    await h.actions.addCard('Todo')
+    expect(h.pendingAdds()).toEqual([])
+    expect(toasts()[before]!.message).toContain('Add card failed')
 })

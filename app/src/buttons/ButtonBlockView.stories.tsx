@@ -109,7 +109,8 @@ export const UntrustedPromptConfirm: Story = {
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
         await userEvent.click(await c.findByRole('button', { name: /summarize/ }))
-        await expect(canvasElement.textContent).toContain(`run this? ${PROMPT}`)
+        await expect(canvasElement.textContent).toContain('run this?')
+        await expect(canvasElement.textContent).toContain(PROMPT)
         await expect(ctl.press).not.toHaveBeenCalled()
         await userEvent.click(await c.findByRole('button', { name: /^run$|\brun\b/ }))
         await waitFor(() => expect(ctl.press).toHaveBeenCalledTimes(1))
@@ -139,7 +140,8 @@ export const NoteSendConfirm: Story = {
     play: async ({ canvasElement, args }) => {
         const c = within(canvasElement)
         await userEvent.click(await c.findByRole('button', { name: /^ask$|\bask\b/ }))
-        await expect(canvasElement.textContent).toContain('send this? What is open here?')
+        await expect(canvasElement.textContent).toContain('send this?')
+        await expect(canvasElement.textContent).toContain('What is open here?')
         await userEvent.click(await c.findByRole('button', { name: /^send$|\bsend\b/ }))
         await expect(args.onSend).toHaveBeenCalledWith('What is open here?')
     },

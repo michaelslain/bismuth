@@ -7,7 +7,7 @@ How the workspaces fit together at runtime is in [Architecture](../overview/arch
 ## Workspaces and top-level directories
 
 The root `package.json` lists the Bun workspaces.
-`core` is named `@bismuth/core` but has no package entry point: `app`, `cli` and `daemon` import it by relative path (`../../core/src/…`), and `mcp` imports only `core/src/visibilityCliGate.ts`.
+`core` is named `@bismuth/core` but has no package entry point: `app`, `cli` and `daemon` import it by relative path (`../../core/src/…`), and `mcp` imports the few modules of it that [Architecture](../overview/architecture.md#how-it-works-entry-points) lists.
 Add a dependency with `cd <workspace> && bun add <package>`.
 
 | Directory | Package | Holds | Open first |
@@ -20,12 +20,12 @@ Add a dependency with `cd <workspace> && bun add <package>`.
 | `daemon/` | `@bismuth/daemon` | One machine process running every enabled vault's crons, processes and session | `daemon/src/daemon/index.ts` |
 | `relay/` | `@bismuth/relay` | A Claude Code plugin whose hooks report terminal sessions and inject memory | `relay/hooks/hooks.json` |
 | `services/feedback/` | none | The hosted feedback relay: a standalone Bun service, deployed on its own, that emails feedback on; see [Feedback](../overview/feedback.md) | `services/feedback/server.ts` |
-| `bench/` | none | Visual-check and benchmark scripts; see [Visual checks](visual-checks.md) | `bench/verify.ts` |
+| `bench/` | none | Visual-check and benchmark scripts; the probes that drive the app share `bench/appHarness.ts`; see [Visual checks](visual-checks.md) | `bench/verify.ts` |
 | `scripts/` | none | The pre-commit gate, the docs check, the design-system gate, code generators, and `release/`, the release build's scripts ([Releasing](releasing.md)) | `scripts/gate.ts` |
 | `docs/` | none | This documentation tree | `docs/README.md` |
-| `design/` | none | `baseline.json`, the design-system gate's accepted-debt ratchet | `design/baseline.json` |
+| `design/` | none | `baseline.json`, the design-system gate's accepted-debt ratchet, and `catalogue.md`, the list of every `ui/` component | `design/baseline.json` |
 
-`DESIGN.md` at the repo root holds the design system and the `governance:` block the design-system gate reads. `.githooks/` holds the git hooks, and `.github/workflows/release.yml` the release workflow. The root `dependencies` (`@napi-rs/canvas`, `pdf-lib`, `perfect-freehand`) serve `core/src/drawing/`.
+`DESIGN.md` at the repo root holds the design system and the `governance:` block the design-system gate reads. `.githooks/` holds the git hooks, and `.github/workflows/` the CI gate (`gate.yml`) and release (`release.yml`) workflows.
 
 ## Where do I add things?
 
@@ -54,7 +54,7 @@ Find the change in the table, then follow its steps in the section below. A test
 2. For a new area, create the file with a default `(ctx: RouteContext) => Record<string, Handler>` factory and spread it into `routes` (and any `xMutatingRoutes` into `mutatingRoutes`) in `core/src/server.ts`.
 3. Add the route key to `EXPECTED` in `core/test/routes/routeTable.test.ts`.
 4. Call it from `app/src/api.ts`, and document it in `docs/api/http-reference.md`. The gate in `core/src/server/access.ts` already covers the new route. An address a browser requests without headers (an `<img>`, an `EventSource`, a `WebSocket`) is added to `SIGNED_PATHS` there and signed with `signUrl` (`app/src/signedUrl.ts`) in the app.
-5. To make it work on iPad and iOS, handle it in `dispatch` in `core/src/localBackend.ts`. A route that function does not handle answers 501 on mobile.
+5. To serve it from the in-process backend for [mobile](../mobile/overview.md), handle it in `dispatch` in `core/src/localBackend.ts`. A route that function has no case for answers 404 there. A property or row edit that both backends serve goes in `core/src/noteEdits.ts`.
 
 ### Add a graph node or edge kind
 
@@ -140,15 +140,16 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 |---|---|
 | HTTP server and change feed | `server.ts` (the only Bun server; `server/` holds its parts, below), `sse.ts`, `asyncCache.ts`, `changeClassifier.ts`, `selfWriteMarks.ts`, `watchSkip.ts`, `liveWatch.ts`, `error.ts` |
 | Graph and layout | `graph.ts` (types), `engine.ts`, `vault.ts`, `memory.ts`, `graphBuilder.ts`, `graphBlock.ts`, `community.ts`, `layout.ts`, `layout-cache.ts`, `layoutRunner.ts`, `layoutWorker.ts`, `layoutCompute.ts`, `brainCompose.ts`, `linkTarget.ts` |
-| Files and notes | `files.ts` (I/O and path-traversal rejection), `fileAccess.ts`, `fileKinds.ts`, `pathUtils.ts`, `frontmatter.ts`, `wikilinks.ts`, `tags.ts`, `templates.ts`, `dailyNote.ts`, `search.ts`, `replace.ts`, `backup.ts`, `scratchNotes.ts` |
+| Files and notes | `files.ts` (I/O and path-traversal rejection), `fileAccess.ts`, `fileKinds.ts`, `pathUtils.ts`, `frontmatter.ts`, `wikilinks.ts`, `tags.ts`, `templates.ts`, `dailyNote.ts`, `search.ts`, `replace.ts`, `backup.ts`, `scratchNotes.ts`, `noteEdits.ts` (property and row edits shared by the server and the in-process backend), `noteWriteLock.ts`, `noteIdentity.ts` (follows a note renamed outside the app), `atomicWrite.ts` (temp-then-rename writes), `snapshotGuard.ts` and `staleGitLock.ts` |
+| Shared helpers | `deadline.ts` (gives up waiting on a promise), `lazyWorker.ts` (the life of a model child process) |
 | Settings and UI contracts | `settings.ts`, `settingsSerialize.ts`, `commands.ts`, `keybindings.ts`, `statusBar*.ts`, `shellLayout.ts` |
 | Tasks | `tasks.ts`, `taskParse.ts`, `taskFields.ts`, `taskCreate.ts`, `taskEdit.ts`, `taskReorder.ts`, `taskMigrate.ts`, `taskMigrateRun.ts`, `taskLegacy.ts` |
 | Calendar | `calendar.ts`, `dates.ts`, and `gcal/` |
-| AI visibility | `visibility.ts`, `folderVisibility.ts` (the folder rules read from settings), `visibilityFilter.ts` (the one shared filter), `visibilityCliGate.ts`, `ownership.ts` |
+| AI visibility | `visibility.ts`, `folderVisibility.ts` (the folder rules read from settings), `visibilityFilter.ts` (the one shared filter), `visibilityCliGate.ts`, `ownership.ts`, `clearedChats.ts` (which past chats an agent may be shown) |
 | Daemon read window | `daemon.ts`, `daemonGraph.ts`, `daemonState.ts`, `daemonViz.ts`, `daemonInstall.ts`, `daemonActivity.ts`, `daemonPages.ts`, `cronTemplates.ts`, `serviceUnit.ts`, and `daemonRuns/` (what each run changed: recording, put back, redo) |
-| Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts` |
+| Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts`, `lazyWorker.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
-| Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts` |
+| Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts`, `chatProviderSetting.ts` (reads `chat.provider`) |
 | Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts` (the update state and the git update), `releaseUpdate.ts` and `minisign.ts` (the update of a downloaded build: fetch the release manifest, check the signature, swap the app), `openFolder.ts`, `runRegistry.ts` (the run record: port, pid and owner token per running core) |
 | Who may call the server | `server/access.ts` (the one gate in front of every request and socket), `ownerToken.ts` (the per-boot token and the channel a credential resolves to), `urlSignature.ts` (what a `sig` signs, shared with the app), `processEnv.ts` (removes a variable from the process and everything it spawns) |
 | Mobile | `localBackend.ts`, the in-process backend used where no HTTP server can run |
@@ -156,7 +157,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Subdirectory | Holds | Open first |
 |---|---|---|
 | `core/src/server/` | The parts of `createServer`: the access gate, WebSocket handling, route dispatch, change invalidation (`classifyVault`, `bumpVersion`), the vault watchers, the deny-list memo, `mutatingHandler`, the Google sync ticker, daemon-noise filtering and the base index the watcher classifies against | `dispatch.ts`, `invalidation.ts` |
-| `core/src/routes/` | One route factory per area: `vault`, `graph`, `settings`, `bases`, `tasks`, `daemon`, `gcal`, `relay`, `agents`, `memory`, `system`, plus `context.ts` and `ownerOnly.ts`, the one wrapper that refuses a route to a request off the owner channel | `context.ts` |
+| `core/src/routes/` | One route factory per area, each spread into the route table in `core/src/server.ts`, plus `context.ts`, `ownerWrite.ts` (marks a write as the person's own) and `ownerOnly.ts`, the one wrapper that refuses a route to a request off the owner channel | `context.ts` |
 | `core/src/chat/` | A Claude chat's parts: frames, the session registry, SDK-to-frame translation, history, `spawnChatQuery`, `captureToMemory` and the system prompt | `spawn.ts` |
 | `core/src/bases/` | The Bases engine: lexer, parser, evaluator, filters, functions, sources, query, chart data, task rows, and the base file format (`baseFile.ts`: `.base.jsonl` and markdown read and write) | `query.ts`, `baseFile.ts` |
 | `core/src/voice/` | [Dictation](../editor/dictation.md): the speech model child and the language setting | `speech.ts` |
@@ -184,7 +185,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 |---|---|---|
 | `app/src/` | The frontend source (below) | `index.tsx`, `App.tsx` |
 | `app/.storybook/` | Storybook 9 config; `preview.ts` projects the real theme tokens and installs a fake transport | `preview.ts` |
-| `app/src-tauri/` | The Tauri shell: spawns the `core` sidecar and injects the API base and owner token | `src/lib.rs` |
+| `app/src-tauri/` | The Tauri shell: spawns the `core` sidecar and injects the API base and owner token; `src/agent_dirs.rs` is where the first-run intro looks for agent CLIs | `src/lib.rs` |
 | `app/scripts/` | The dev launcher, the sidecar and helper builds, installer and icon generators | `dev.ts` |
 | `app/test/` | Tests that sit outside `src/` | `settings.test.ts` |
 
@@ -193,11 +194,11 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Area | Files |
 |---|---|
 | Boot | `index.tsx` mounts `App` or, on first run, `intro/VaultIntro`; `fonts.ts`; `global.css` |
-| Panes and tabs | `panes.ts` (the pure Leaf/Split tree), `closedStack.ts` (what Reopen closed tab brings back: whole tabs and panes closed out of a split), `closedSession.ts` (closed second windows, which Reopen closed tab brings back once a window's own list is empty), `PaneTree.tsx`, `PaneLeaf.tsx`, `PaneHeader.tsx`, `PaneContent.tsx` (routes a leaf to the file or page it shows), `tabIds.ts` (the ids of pages, such as `::graph`) |
+| Panes and tabs | `panes.ts` (the pure Leaf/Split tree), `closedStack.ts` (what Reopen closed tab brings back: whole tabs and panes closed out of a split), `closedSession.ts` (closed second windows, which Reopen closed tab brings back once a window's own list is empty), `PaneTree.tsx`, `PaneLeaf.tsx`, `PaneHeader.tsx`, `PaneContent.tsx` (routes a leaf to the file or page it shows), `tabIds.ts` (the ids of pages, such as `::graph`), `tabPaths.ts` (what a rename, move or delete does to open panes and history) |
 | Files a pane shows | `Editor.tsx` (notes), `FileView.tsx` (routes a `.md` file to a base, an inbox page or the editor), `InboxPageView.tsx`, `PreviewView.tsx` (images, PDFs, code files), `SheetView.tsx` |
-| Pages a pane shows | `GraphView.tsx`, `Terminal.tsx`, `ExportView.tsx` |
-| File tree | `FileTree.tsx`, `fileTree*.ts`, `treeStore.ts`, `dropIntake.ts`, `fileIntake.ts` |
-| Backend client | `api.ts` (a swappable `Transport`), `signedUrl.ts` (signs an address a browser requests without headers), `serverVersion.ts` (SSE plus a `/version` poll), `serverError.ts` |
+| Pages a pane shows | `GraphView.tsx`, `Terminal.tsx` (with `terminalDrop.ts`, the path a dropped file types), `ExportView.tsx` |
+| File tree | `FileTree.tsx`, `fileTree*.ts`, `treeStore.ts`, `dropIntake.ts`, `fileIntake.ts`, `blankDoc.ts` (a new sheet or drawing), `deleteMany.ts` |
+| Backend client | `api.ts` (a swappable `Transport`), `signedUrl.ts` (signs an address a browser requests without headers), `serverVersion.ts` (SSE plus a `/version` poll), `serverError.ts`, `vaultRoot.ts` (the served vault's absolute path) |
 | Settings and theme | `settings.ts`, `settingsDiff.ts`, `settingsCssVars.ts`, `themes.ts`, `customThemes.ts`, `effectiveTokens.ts` |
 | Commands and keys | `commands.ts`, `keybindings.ts`, `keybindingsCoverage.ts` |
 
@@ -208,7 +209,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `shell/` | The slot-driven app chrome: frame, top strip, tab rail, sidebar, status bar | `AppFrame.tsx` |
 | `ui/` | The primitives (`Text`, `Heading`, `Button` family, `Modal`, `Field`, `ViewBar` (a pane's toolbar) …), `ascii/`, `popover/`, `gallery/`, and the `_*` story fixtures | `Text.tsx` |
 | `app/` | Boot logic that `App.tsx` calls: the vault path, fullscreen watch, chat tab providers, task-migration report, file and context-menu event registration, native drop, window controls. The window's `keydown` handler stays in `App.tsx` | `useVaultPath.ts` |
-| `editor/` | The CodeMirror extension set for notes: live preview, tables, tasks, query blocks, ink, completion. `livePreview/` holds one builder per markdown construct plus the theme slices, `tableWidget/` the table's selection, geometry, reorder and resize, `ink/` the ink overlay's geometry, blocks, session and paint | `livePreview.ts` |
+| `editor/` | The CodeMirror extension set for notes: live preview, tables, tasks, query blocks, ink, completion. `fences.ts` says which lines are fenced code, and `fencedWidgetBlock.ts` is the frame embedded blocks share. `livePreview/` holds one builder per markdown construct plus the theme slices, `tableWidget/` the table's selection, geometry, reorder and resize, `ink/` the ink overlay's geometry, blocks, session and paint | `livePreview.ts` |
 | `milkdown/` | The Milkdown WYSIWYG bridge used by `ui/MilkdownField.tsx` | `milkdownEditor.ts` |
 | `bases/` | The Bases layout renderers, editors and `BaseView.tsx`, which owns the pane's single toolbar (`ViewBar`); `book/` holds the book layout's page-sorter save, text scale and leaf navigation | `BaseView.tsx`, `ViewRenderer.tsx` |
 | `calendar/` | Calendar state, `EventStore`, and the calendar and task-calendar components | `state.ts` |
@@ -221,14 +222,14 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `feedback/` | The feedback page: the draft form and the daemon interview | `FeedbackPageHost.tsx` |
 | `voice/` | [Dictation](../editor/dictation.md): the microphone capture, the phrase cutter and the session | `dictation.ts` |
 | `preview/` | Image, PDF and code previews, annotation stores, outline and bookmarks | `previewKind.ts` |
-| `drawing/` | The `.draw` canvas, toolbar and input handling | `DrawingPage.tsx` |
+| `drawing/` | The `.draw` canvas, toolbar and input handling; `contactGate.ts` picks the one pointer that draws | `DrawingPage.tsx` |
 | `sheet/` | Univer workbook snapshot and sync, code-split | `univerSheet.ts` |
 | `export/` | Export formats, HTML and PDF pipelines | `exporters.ts` |
 | `palette/` | The command palette and the Cmd+O switcher | `SwitcherBar.tsx` |
 | `intro/` | The first-run vault intro; `intro/morph/` holds the pure slide-to-slide ASCII morph (snapshot, pairing, frames) | `VaultIntro.tsx` |
 | `icons/` | The icon registry and picker | `Icon.tsx` |
 | `dnd/` | Drag-and-drop geometry and payloads | `viewDrag.ts` |
-| `mobile/` | The in-process backend wiring for iPad and iOS | `bootMobile.ts` |
+| `mobile/` | The in-process backend wiring for a mobile entry point | `bootMobile.ts` |
 | `ai/`, `color/`, `assets/` | AI-text detection, hex parsing, vendored fonts and icon manifests | |
 
 Component files are PascalCase with a colocated `.module.css` and `.stories.tsx`; logic modules are camelCase. See the frontend rules in `CLAUDE.md`.
@@ -237,11 +238,11 @@ Component files are PascalCase with a colocated `.module.css` and `.stories.tsx`
 
 | Path | Holds | Open first |
 |---|---|---|
-| `cli/src/commands/` | One module per command group: `api`, `app`, `backends`, `base`, `calendar`, `card`, `chat`, `checkpoint`, `daemon`, `docs`, `doctor`, `draw`, `export`, `feedback`, `file`, `gcal`, `graph`, `install`, `memory`, `note`, `page`, `prop`, `relay`, `search`, `serve`, `settings`, `task`, `theme`, `update` | `cli/src/registry.ts` |
-| `cli/src/` | The dispatcher (`index.ts`, longest-match over the registry), argument helpers (`args.ts`), the loopback HTTP helper (`http.ts`), `semantic.ts` (CLI semantic queries: `search` asks the vault's running core over `POST /search/hybrid` and `map --around` over `POST /search/semantic`, else queries in process) | `index.ts` |
+| `cli/src/commands/` | One module per command group, listed in `GROUPS` in the registry | `cli/src/registry.ts` |
+| `cli/src/` | The dispatcher (`index.ts`, longest-match over the registry), argument helpers (`args.ts`), `requireVisibleFile.ts` (a hidden file reads as a missing one), the loopback HTTP helper (`http.ts`), `semantic.ts` (CLI semantic queries: `search` asks the vault's running core over `POST /search/hybrid` and `map --around` over `POST /search/semantic`, else queries in process) | `index.ts` |
 | `mcp/src/` | `server.ts` (tool list and dispatch), `docs.ts` (index, search and read of `docs/`), `cli.ts` (the CLI bridge), `memory.ts` and `daemon.ts` (daemon-gated tools), `instructions.ts` (the server instructions), `cliTwins.ts` | `server.ts` |
-| `memory/src/` | `graph.ts` (note CRUD, frontmatter, backlinks), `search.ts` and `rank.ts` (BM25), `recall.ts` and `pack.ts` (prompt to injected block), `query.ts`, `transcript.ts` | `index.ts` |
-| `daemon/src/daemon/` | The runtime: `cron.ts` (with `cronPrompt.ts` building a cron's prompt and `triggers.ts` draining its triggers), `process.ts`, `fileWatch.ts`, `pages.ts`, `session.ts`, `codexSession.ts`, `seeds.ts`, `persona.ts`, `defaultCrons.ts` | `index.ts` |
+| `memory/src/` | `graph.ts` (note CRUD, frontmatter, backlinks), `search.ts` and `rank.ts` (BM25), `recall.ts` and `pack.ts` (prompt to injected block), `query.ts`, `transcript.ts`, `replaceFile.ts` (the temp-then-rename write) | `index.ts` |
+| `daemon/src/daemon/` | The runtime: `cron.ts` (with `cronPrompt.ts` building a cron's prompt and `triggers.ts` draining its triggers), `process.ts`, `fileWatch.ts`, `pages.ts`, `session.ts`, `codexSession.ts`, `seeds.ts`, `persona.ts`, `defaultCrons.ts`, `sidecarRun.ts` (what inbox pages and buttons share), `vaultCli.ts` (one `bismuth` run against a vault) | `index.ts` |
 | `daemon/src/lib/` | Machine plumbing: `config.ts`, `registry.ts` (which vaults run), `owner.ts` and `device.ts` (multi-device ownership), `activityLog.ts`, `writeQueue.ts`, `vaultSettings.ts` | `config.ts` |
 | `relay/bin/` | One script per Claude Code hook (`session-start-hook.ts`, `recall-hook.ts`, `tool-batch-hook.ts`, `subagent-*-hook.ts`, `session-end-hook.ts`) and `wrap.ts` for backends without hooks | `hooks/hooks.json` |
 | `relay/shim/` | Shell shims that make a bare `claude` load the plugin inside app terminals | `shim/zdotdir/.zshrc` |

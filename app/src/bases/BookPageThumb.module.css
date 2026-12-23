@@ -1,0 +1,19 @@
+/* BookPageThumb.module.css: one page's thumbnail (BookPageThumb.tsx only), the picture at its own
+   shape, or a page-sized box naming why there is none. */
+.canvas {
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 0 0 1px var(--border);
+}
+
+.blank {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 128px;
+    height: 100%;
+    padding: var(--sp-3);
+    text-align: center;
+    overflow-wrap: anywhere;
+}

@@ -21,9 +21,9 @@ export type PageStatusProps = {
 const ENGINE: Record<TranscriptEngine, string> = { 'on-device': 'on-device', marker: 'math reader', ai: 'ai', epub: 'epub' }
 
 /** The longest failure reason shown; longer ones end in an ellipsis. */
-export const REASON_MAX = 60
+const REASON_MAX = 60
 
-export const shortReason = (s: string): string => (s.length > REASON_MAX ? `${s.slice(0, REASON_MAX - 1).trimEnd()}…` : s)
+const shortReason = (s: string): string => (s.length > REASON_MAX ? `${s.slice(0, REASON_MAX - 1).trimEnd()}…` : s)
 
 const PageStatus: Component<PageStatusProps> = props => {
     const status = () => props.state?.status

@@ -209,6 +209,19 @@ describe('migrateSidecarHighlights', () => {
         expect(writes).toEqual([])
     })
 
+    test('highlights on a page the pdf lacks stay in the sidecar', async () => {
+        const doc = emptyDoc()
+        const page = (id?: string) => ({ strokes: [], ...(id ? { highlights: [hl(id)] } : {}) })
+        doc.pages = [page('a'), page(), page('gone')]
+        const { io, files } = memIO({ 'a.pdf': PDF, 'a.pdf.draw': serializeDoc(doc) })
+        const { deps, applied } = fakeDeps() // the pdf has two pages
+        expect((await migrateSidecarHighlights(io, 'a.pdf', deps)).moved).toBe(1)
+        expect(applied[0]!.add.map(a => a.highlight.id)).toEqual(['a'])
+        const left = parseDoc(files.get('a.pdf.draw') as string).pages
+        expect(left[0]!.highlights).toBeUndefined()
+        expect(left[2]!.highlights?.map(h => h.id)).toEqual(['gone'])
+    })
+
     test('a pdf that cannot be rewritten moves nothing and writes nothing', async () => {
         const text = serializeDoc(sidecarDoc())
         const { io, files, writes } = memIO({

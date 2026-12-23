@@ -9,9 +9,9 @@ const MARK: Record<Severity, string> = {
 }
 
 /** Widest padded id column; a longer id prints as-is and does not widen the other rows. */
-export const ID_COLUMN_MAX = 32
+const ID_COLUMN_MAX = 32
 /** How many items a collapsed finding's detail names before `+<n> more`. */
-export const DETAIL_ITEMS_MAX = 10
+const DETAIL_ITEMS_MAX = 10
 
 /** One item per line, the first DETAIL_ITEMS_MAX, then `+<n> more`. */
 export function itemLines(items: string[]): string {

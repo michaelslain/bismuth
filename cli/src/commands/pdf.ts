@@ -2,10 +2,9 @@
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
 import { pdfPageCount, rewritePdfPages } from '../../../core/src/pdfPages'
-import { companionPathFor, inkSidecarFor, isPdfPath } from '../../../core/src/fileKinds'
-import { fileExists } from '../../../core/src/files'
-import { createError } from '../../../core/src/error'
-import { agentDenyEntries, isDeniedPath } from '../../../core/src/visibilityFilter'
+import { inkSidecarFor, isPdfPath } from '../../../core/src/fileKinds'
+import { agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { requireVisibleFile } from '../requireVisibleFile'
 import { parsePageOrder } from '../pageOrder'
 import { MERGE_METHODS, type MergeMethod } from '../../../core/src/pdfMergePlan'
 
@@ -32,10 +31,9 @@ export const commands: CommandMap = {
             if (expect !== undefined && !parsed) fail('--expect goes with --order')
             // A hidden pdf, sidecar, companion or source file reads exactly like a missing one for an agent.
             const entries = await agentDenyEntries(vault)
-            const touched = [file, inkSidecarFor(file), companionPathFor(file)]
+            const touched = [inkSidecarFor(file)]
             for (const e of parsed?.order ?? []) if ('file' in e) touched.push(e.file)
-            if (!fileExists(vault, file) || touched.some(p => isDeniedPath(entries, p)))
-                throw createError('ENOENT', `pdf pages: no such file: ${file}`)
+            requireVisibleFile(vault, entries, file, 'pdf pages', touched)
             out(parsed ? await rewritePdfPages(vault, file, parsed.order, { expect }) : await pdfPageCount(vault, file), args)
         },
     },
@@ -57,9 +55,7 @@ export const commands: CommandMap = {
             if (method !== undefined && !(MERGE_METHODS as readonly string[]).includes(method))
                 fail(`--method takes ${MERGE_METHODS.join(' or ')}: ${method}`)
             const entries = await agentDenyEntries(vault)
-            for (const p of [file, newer])
-                if (!fileExists(vault, p) || [p, inkSidecarFor(p), companionPathFor(p)].some(x => isDeniedPath(entries, x)))
-                    throw createError('ENOENT', `pdf merge: no such file: ${p}`)
+            for (const p of [file, newer]) requireVisibleFile(vault, entries, p, 'pdf merge', [inkSidecarFor(p)])
             const w = { file: newer }
             // pdf.js and the native canvas load only when a merge runs, not on every CLI start
             const { defaultMergeMethod, mergePdf, planPdfMerge } = await import('../../../core/src/pdfMerge')

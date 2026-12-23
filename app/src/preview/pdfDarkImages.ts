@@ -103,7 +103,7 @@ export function meanLuminance(data: ArrayLike<number>, samples = 20000): number 
  *  images from 217 real PDFs (articles, scans, lecture notes, flyers): the lowest cutoff that keeps
  *  every photo it can light, then leaves the fewest paper images light. Photos topped out at 0.664,
  *  the next paper image sat at 0.674. */
-export const PHOTO_MAX_LUMINANCE = 0.67
+const PHOTO_MAX_LUMINANCE = 0.67
 
 /** True when a region's pixels read as a photo rather than as paper. */
 export const isPhoto = (data: ArrayLike<number>): boolean => meanLuminance(data) < PHOTO_MAX_LUMINANCE

@@ -15,7 +15,7 @@ import { PALETTE_TOKENS, resolvePaletteColor } from './palette'
 import styles from './ColorChip.module.css'
 
 export type ColorChipProps = {
-    /** The current value: a palette token name or any CSS colour. Empty paints an empty dashed box (no colour chosen), not a hue.
+    /** The current value: a palette token name or any CSS colour. Empty paints an empty typed box (no colour chosen), not a hue.
      *  A caller with an `auto` entry should pass its EFFECTIVE colour (the computed one), not
      *  the stored null, or the chip shows the accent instead of the colour actually in use. */
     color: string

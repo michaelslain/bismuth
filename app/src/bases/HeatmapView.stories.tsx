@@ -385,8 +385,9 @@ export const EditableValues: Story = {
                         i === idx ? { ...r, note: { ...r.note, words: value } } : r,
                     )
                 })
+                return true
             },
-            onToggleDay: async () => {},
+            onToggleDay: async () => false,
         }
         return (
             <HeatmapView
@@ -451,7 +452,7 @@ export const ToggleDays: Story = {
         const writes: HeatmapWriteSeam = {
             origin: 'base',
             isCount: true,
-            onSetDay: async () => {},
+            onSetDay: async () => true,
             onToggleDay: async date => {
                 setRows(prev => {
                     const hasDay = prev.some(r => r.note.date === date)
@@ -460,6 +461,7 @@ export const ToggleDays: Story = {
                         .filter(r => r.note.date !== date)
                         .map((r, i) => ({ ...r, index: i }))
                 })
+                return true
             },
         }
         return (
@@ -519,14 +521,15 @@ export const QuerySource: Story = {
             origin: 'query',
             isCount: false,
             onSetDay: async (date, value) => {
-                if (value === undefined) return
+                if (value === undefined) return false
                 setRows(prev =>
                     prev.map(r =>
                         r.note.date === date ? { ...r, note: { ...r.note, words: value } } : r,
                     ),
                 )
+                return true
             },
-            onToggleDay: async () => {},
+            onToggleDay: async () => false,
         }
         return (
             <HeatmapView
@@ -581,5 +584,34 @@ export const QuerySource: Story = {
             return clear
         })
         expect(canvasElement.textContent).toContain('no note on')
+    },
+}
+
+/** A write the backend refuses: the square fills at the click, then goes back to the stored value. */
+export const RefusedWrite: Story = {
+    render: () => {
+        const view = { type: 'heatmap' as const, name: 'h', x: 'date' }
+        const basePath = 'habits/run.md'
+        return (
+            <HeatmapView
+                result={runView(sampleBaseConfig({ view }), [baseRow(0, addDaysISO(todayISO(), -1), basePath)])}
+                config={sampleBaseConfig({ view })}
+                writes={{
+                    origin: 'base',
+                    isCount: true,
+                    onSetDay: async () => false,
+                    onToggleDay: async () => false,
+                }}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const cell = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>(`[data-bucket="${todayISO()}"]`)
+            if (!el) throw new Error('cell not yet rendered')
+            return el
+        })
+        await userEvent.click(cell)
+        await waitFor(() => expect(cell.textContent).toBe('.'))
     },
 }

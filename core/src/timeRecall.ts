@@ -9,11 +9,11 @@ import type { GateFeatures, GateModel, GateTraceRow } from './sourceGate'
 import type { SourceHit, SourceQuery } from './semanticSources'
 
 /** Most digest notes in one block, and their bodies' total size. */
-export const DIGEST_MAX_NOTES = 3
-export const DIGEST_BUDGET_CHARS = 2500
+const DIGEST_MAX_NOTES = 3
+const DIGEST_BUDGET_CHARS = 2500
 /** Dated chats the gate scores: the best by cosine among those inside the range. Bounds cost only; the
  *  gate decides which are injected. */
-export const DATED_CHAT_CANDIDATES = 5
+const DATED_CHAT_CANDIDATES = 5
 /** Chats asked of the chat source before the date filter. */
 const DATED_CHAT_K = 100_000 // every session: the date filter runs after ranking, so a smaller k drops in-range chats
 

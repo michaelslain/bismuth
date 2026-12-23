@@ -36,7 +36,7 @@ export type PageReadoutProps = {
 }
 
 /** A typed page number (1-based text) → a clamped 0-based index, or null when it is not a number. */
-export function parsePageInput(text: string, count: number): number | null {
+function parsePageInput(text: string, count: number): number | null {
     const n = Number.parseInt(text.trim(), 10)
     if (!Number.isFinite(n) || count <= 0) return null
     return Math.min(count, Math.max(1, n)) - 1

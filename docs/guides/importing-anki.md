@@ -21,7 +21,7 @@ bismuth import anki ~/Downloads/Spanish.apkg --pretty
 4. Change **into folder** if you want another folder than `Anki`, then press `[import … cards]`. The first deck opens.
 5. Review the deck. Every card is scheduled with FSRS from the schedule it arrived with.
 
-The dialog needs the desktop app or the browser build; the iPad app has no import. In the browser build a file above 100 MB cannot be browsed or dropped; type its full path instead.
+The dialog needs the desktop app or the browser build. In the browser build a file above 100 MB cannot be browsed or dropped; type its full path instead.
 
 ## Import the deck from a terminal
 

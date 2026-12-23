@@ -5,7 +5,8 @@
 // default) sends and Shift+Enter is a new line, both named in the hint under it; a `send` button
 // appears once there is text, for a touch screen with no Enter key. The daemon reads the reply and
 // presses the button it means, or asks a question back (core's replyToPage).
-import { createSignal, Show, type Component } from 'solid-js'
+import { createUniqueId, Show, type Component } from 'solid-js'
+import { createStore } from 'solid-js/store'
 import TextInput from './ui/TextInput'
 import TextButton from './ui/TextButton'
 import Text from './ui/Text'
@@ -17,15 +18,23 @@ export type InboxReplyFieldProps = {
     /** The faint line under the field: how to send. Empty hides it. */
     hint?: string
     disabled?: boolean
-    onSubmit: (text: string) => void | Promise<void>
+    /** Where the unsent text is kept: a field mounted again under the same key still holds it. */
+    draftKey?: string
+    /** Resolving false means not sent, and the field keeps the text. */
+    onSubmit: (text: string) => void | boolean | Promise<void | boolean>
     class?: string
 }
 
 /** Rows the field grows to before it scrolls. */
 const MAX_ROWS = 8
 
+// Outside the component: a page that changes under the field mounts it again.
+const [drafts, setDrafts] = createStore<Record<string, string>>({})
+
 const InboxReplyField: Component<InboxReplyFieldProps> = props => {
-    const [text, setText] = createSignal('')
+    const ownKey = createUniqueId()
+    const key = () => props.draftKey ?? ownKey
+    const text = () => drafts[key()] ?? ''
     let field: HTMLTextAreaElement | undefined
 
     // Grow with the text, a line at a time, up to MAX_ROWS; then scroll inside.
@@ -39,8 +48,9 @@ const InboxReplyField: Component<InboxReplyFieldProps> = props => {
     const send = async () => {
         const t = text().trim()
         if (!t || props.disabled) return
-        await props.onSubmit(t)
-        setText('')
+        const sentFrom = key()
+        if ((await props.onSubmit(t)) === false) return
+        setDrafts(sentFrom, '')
         queueMicrotask(fit)
     }
 
@@ -64,7 +74,7 @@ const InboxReplyField: Component<InboxReplyFieldProps> = props => {
                     class={styles.input}
                     value={text()}
                     onInput={v => {
-                        setText(v)
+                        setDrafts(key(), v)
                         fit()
                     }}
                     placeholder={props.placeholder}

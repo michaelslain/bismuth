@@ -20,6 +20,7 @@ import CheckPopover from './CheckPopover'
 import epubFigures from './epubFigures'
 import { setFlash, toggleMark, transcriptMarks } from './transcriptMarks'
 import styles from './TranscriptPage.module.css'
+import { readNoteCached } from '../noteCache'
 
 export type TranscriptPageHandle = {
     selection(): string
@@ -172,7 +173,7 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
                             getSchema: () => ({}),
                             getIconNames: () => [],
                             inFrontmatter: () => false,
-                            readNote: p => api.read(p),
+                            readNote: async p => readNoteCached(p),
                         },
                         livePreview: settings.editor.livePreview,
                     }),

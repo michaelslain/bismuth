@@ -46,7 +46,7 @@ export function contentGeomOf(v: EditorView | undefined): ContentGeom | null {
  *  layer out: a second copy of this rule is how ink lands on the right words on screen and
  *  the wrong ones in the PDF. The accessor form is what lets that shared helper avoid
  *  splitting the whole document on every repaint. */
-export const runFirstLine = (
+const runFirstLine = (
     doc: Text,
     lastLine: number,
     fenceLines: Set<number>,
@@ -62,7 +62,7 @@ export const runFirstLine = (
 
 /** Every line covered by a draw fence, and the note's frontmatter close (0 when it has none)
  *  — the two things `runFirstLine` needs, computed once per call site. */
-export function runBounds(v: EditorView, blocks: DrawBlock[]) {
+function runBounds(v: EditorView, blocks: DrawBlock[]) {
     const doc = v.state.doc
     const fenceLines = drawFenceLineSet(blocks, doc.lines)
     const fm = extractFrontmatterBoundary(doc.toString())

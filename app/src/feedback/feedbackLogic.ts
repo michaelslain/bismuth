@@ -36,7 +36,7 @@ export function errorText(e: FeedbackError): string {
 }
 
 /** The fence the interviewer wraps its finished draft in. */
-export const DRAFT_FENCE = 'feedback'
+const DRAFT_FENCE = 'feedback'
 
 /** Folded into every interview turn's preamble (chatContext's per-chat instruction). */
 export const INTERVIEW_INSTRUCTION = [

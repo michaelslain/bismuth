@@ -11,6 +11,8 @@ import {
     resolveChatVisibility,
     vaultRootOfMemoryDir,
     readVaultSettingsDoc,
+    linesOf,
+    textEntries,
     type TranscriptEntry,
 } from '@bismuth/memory'
 
@@ -61,20 +63,11 @@ export async function collectTranscript(
         )
     )
         return
-    let raw: string
+    let entries: TranscriptEntry[]
     try {
-        raw = await Bun.file(transcriptPath).text()
+        entries = textEntries(linesOf(transcriptPath))
     } catch {
         return
-    }
-    const entries: TranscriptEntry[] = []
-    for (const line of raw.split('\n')) {
-        if (!line.trim()) continue
-        try {
-            entries.push(JSON.parse(line) as TranscriptEntry)
-        } catch {
-            continue
-        }
     }
     const body = buildAutoNoteBody(entries)
     if (body === null) return // trivial or cron-fired — not worth a note

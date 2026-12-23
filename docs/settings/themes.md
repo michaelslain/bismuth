@@ -69,7 +69,6 @@ A vault can define its own themes. A custom theme is a partial override of a bui
 - Precedence. From lowest to highest: the built-in default, the theme's `extends`, the theme's `tokens:`, then `appearance.tokens` in `.settings`. [Precedence](tokens.md#precedence) has the exceptions.
 - A broken theme shows `ink`. A file that fails validation, or a name with no file, paints `ink`, like any unknown name. `bismuth theme validate` lists the problems. Low contrast is only a warning.
 - Refused files. A theme file or `.themes/` directory that is a symlink is refused, as is a file over 64 KB. A refused file reads `cannot read file: symlink refused` or `cannot read file: not a regular file`.
-- iPad and iOS. Custom themes work there too: the in-process backend lists `.themes/` through the same file-access seam.
 
 `.themes/` and its top-level `*.yaml` files appear in the sidebar tree, like `.settings`.
 

@@ -7,7 +7,7 @@ import { posix } from 'node:path'
 import { winSegment } from './winSegment'
 
 /** The top-level vault entries an agent channel may never write through the file route. */
-export const OWNER_WRITE_AREAS: readonly string[] = ['.settings', '.daemon', '.mods']
+const OWNER_WRITE_AREAS: readonly string[] = ['.settings', '.daemon', '.mods']
 
 /** `rel` as one vault-relative spelling: backslashes become slashes, `.` and `..` collapse, and a
  *  leading `/` or `./` drops. A path that climbs out of the vault keeps its leading `..`. On Windows

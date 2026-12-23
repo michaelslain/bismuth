@@ -196,6 +196,9 @@ export type ChatFrame =
      *  transcript log when that session is still running, from disk otherwise. The client replaces
      *  its transcript with these frames; `turnActive` says whether a reply is still streaming. */
     | { type: 'history'; frames: ChatFrame[]; turnActive: boolean }
+    /** The first frame on a `rebind=1` socket: the ids of the latest `user` frames the server took
+     *  from this chat, so a client knows which of its unanswered messages never arrived. */
+    | { type: 'received'; ids: string[] }
 
 export type ChatSink = (frame: ChatFrame) => void
 

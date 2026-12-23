@@ -66,13 +66,14 @@ test('claude transcript log: user message first, seed replaces, unknown chat und
         ])
         seedTranscript('nope', [])
 
-        // /mcp is answered locally; a reload still shows the command above its answer.
+        // /mcp is answered locally; a reload still shows the command above its answer. The turn above
+        // is still running, so the answer brings no result of its own.
         await sendMessage(chatId, '/mcp', vault, () => {})
         expect(
             transcriptLog(chatId)!
-                .frames.slice(-3)
+                .frames.slice(-2)
                 .map(f => (f.type === 'user-message' ? `user:${f.text}` : f.type)),
-        ).toEqual(['user:/mcp', 'assistant-text', 'result'])
+        ).toEqual(['user:/mcp', 'assistant-text'])
 
         const b = CHAT_BACKENDS.claude
         expect(b.liveSessionId?.(chatId)).toBe('sess-1')

@@ -7,8 +7,8 @@
 // (http://127.0.0.1:<port>) redirect URI.
 
 export const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth'
-export const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
-export const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke'
+const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
+const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke'
 
 /** Minimal scope: read + write calendar EVENTS only. */
 export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events'

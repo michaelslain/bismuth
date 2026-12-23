@@ -34,7 +34,7 @@ export async function readGraphExclude(vaultDir: string): Promise<string[]> {
  * size Louvain only ever finds a handful of near-empty groups, so the grouping is visual noise
  * rather than a useful organization of the graph.
  */
-const MIN_NODES_FOR_CLUSTERING = 30
+export const MIN_NODES_FOR_CLUSTERING = 30
 
 export function stampCommunities(g: GraphData): GraphData {
     if (g.nodes.length < MIN_NODES_FOR_CLUSTERING) return g

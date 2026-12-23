@@ -1,0 +1,21 @@
+{
+    "unix": [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.local/bin",
+        "~/.bismuth/agents/bin",
+        "/usr/bin",
+        "/bin",
+        "/usr/sbin",
+        "/sbin",
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"
+    ],
+    "windows": [
+        "~/.bun/bin",
+        "~/.local/bin",
+        "%APPDATA%/npm",
+        "%LOCALAPPDATA%/Programs/claude",
+        "~/.bismuth/agents/bin"
+    ]
+}

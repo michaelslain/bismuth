@@ -14,6 +14,5 @@
     "jsx": "preserve",
     "jsxImportSource": "solid-js"
   },
-  "include": ["src", "test", "scripts"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "include": ["src", "test", "scripts", "vite.config.ts", ".storybook/**/*.ts"]
 }

@@ -39,25 +39,27 @@ export async function showDoctorToast(deps: DoctorToastDeps): Promise<void> {
     const askId = pushToast(
         doctorToastMessage(waiting.map(f => f.title)),
         {
-            label: 'fix',
-            onClick: () => {
-                // The toast host dismisses a toast the moment its action returns, which for this async
-                // action is before the repair finishes, so a progress toast takes over and is updated in
-                // place with the result.
-                dismissToast(askId)
-                const progress = pushToast('doctor // fixing', undefined, 0)
-                deps.fixDoctor(ids).then(
-                    r =>
-                        updateToast(
-                            progress,
-                            `doctor // fixed ${r.fixed} of ${ids.length}`,
-                            DONE_TTL,
-                        ),
-                    () =>
-                        updateToast(progress, 'doctor // fix failed', DONE_TTL),
-                )
+            ttl: ASK_TTL,
+            action: {
+                label: 'fix',
+                onClick: () => {
+                    // The toast host dismisses a toast the moment its action returns, which for this async
+                    // action is before the repair finishes, so a progress toast takes over and is updated in
+                    // place with the result.
+                    dismissToast(askId)
+                    const progress = pushToast('doctor // fixing', { ttl: 0 })
+                    deps.fixDoctor(ids).then(
+                        r =>
+                            updateToast(
+                                progress,
+                                `doctor // fixed ${r.fixed} of ${ids.length}`,
+                                DONE_TTL,
+                            ),
+                        () =>
+                            updateToast(progress, 'doctor // fix failed', DONE_TTL),
+                    )
+                },
             },
         },
-        ASK_TTL,
     )
 }

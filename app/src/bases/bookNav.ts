@@ -13,12 +13,10 @@ import {
 export const PAGE_MIN_W = 280
 /** Width over height of a page. */
 export const PAGE_ASPECT = 3 / 4
-/** A text page's width over height when the scans are no reading shape (a wide photo). */
-export const TEXT_PAGE_ASPECT = 2 / 3
 
 /** One odd photo cannot make a book unreadable: a page is never narrower or wider than this. */
-export const PAGE_ASPECT_MIN = 0.5
-export const PAGE_ASPECT_MAX = 1.6
+const PAGE_ASPECT_MIN = 0.5
+const PAGE_ASPECT_MAX = 1.6
 
 /** A page aspect kept inside [PAGE_ASPECT_MIN, PAGE_ASPECT_MAX]; the default when not a number. */
 export function clampAspect(aspect: number): number {
@@ -124,7 +122,7 @@ const sentenceCase = (t: string): string => {
 }
 
 /** The plain text of a section's first heading, when its first block is one. */
-export const leadingHeading = (text: string): string | undefined => {
+const leadingHeading = (text: string): string | undefined => {
     const first = text.split('\n').find(l => l.trim())
     const m = first && /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(first)
     const plain = m ? plainHeading(m[1]!) : ''
@@ -132,7 +130,7 @@ export const leadingHeading = (text: string): string | undefined => {
 }
 
 /** A section holding only a picture: an epub's cover jacket. */
-export const isImageOnly = (text: string): boolean => {
+const isImageOnly = (text: string): boolean => {
     if (!/!\[[^\]]*\]\([^)]*\)/.test(text)) return false
     const rest = text
         .replace(/!\[[^\]]*\]\([^)]*\)/g, '')

@@ -147,3 +147,35 @@ test('a card with bold in it, or a bold bullet under it, stays a basic card', ()
     const b = parseCards('Q :: A\n- some **bold** note')
     expect(b.map(c => c.type)).toEqual(['single-basic'])
 })
+
+const FENCE = ['```cpp', 'int a;', '', 'std::vector<int> v;', 'x = a ** 2 ** b;', '```'].join('\n')
+
+test('a marker inside a fence opened in an earlier block is not a card', () => {
+    expect(parseCards(FENCE)).toEqual([])
+    expect(parseCards(FENCE.replace(/\n/g, '\r\n'))).toEqual([])
+    expect(parseCards('~~~\ncode\n\na::b\n\n==c==\n~~~\n')).toEqual([])
+    expect(parseCards('```\ncode\n\nstd::x\n?\nmore\n```\n')).toEqual([])
+})
+
+test('a :: line inside a fence under a card is not a card of its own', () => {
+    const cards = parseCards('Q :: A\n```\nstd::cout\n```\n')
+    expect(cards.map(c => [c.front, c.back])).toEqual([['Q', 'A']])
+})
+
+test('text after a carried fence closes is still read, at its own line', () => {
+    const cards = parseCards(`${FENCE}\nQ :: A`)
+    expect(cards.map(c => [c.front, c.back, c.startLine])).toEqual([['Q', 'A', 6]])
+    const [cloze] = parseCards(`${FENCE}\nthe answer is ==42==`)
+    expect([cloze.clozeText, cloze.subCount, cloze.startLine]).toEqual(['the answer is ==42==', 1, 6])
+})
+
+test('a multi-line card whose front is a fence with a blank line stays a card', () => {
+    const [card] = parseCards('```\na::b\n\nc\n```\n?\nanswer\n')
+    expect([card.type, card.front, card.back]).toEqual(['multi-basic', 'c\n```', 'answer'])
+})
+
+test('a standalone schedule under a carried fence is still read', () => {
+    const [card] = parseCards('```\na\n\nb\n```\n==c==\n<!--SR:!2026-01-01,3,250-->\n')
+    expect(card.scheduling.length).toBe(1)
+    expect(card.inlineSchedule).toBe(false)
+})

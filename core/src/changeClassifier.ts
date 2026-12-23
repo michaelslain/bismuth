@@ -152,6 +152,8 @@ export interface ChangeTracker {
      * scan can never clobber state a real change has already recorded.
      */
     seed(path: string, fp: Fingerprint): void
+    /** The folder is gone: a note that later appears under it is a new one, however like the old. */
+    forgetFolder(folder: string): void
 }
 
 /** Stateful tracker of per-file fingerprints, decoupled from any file system. */
@@ -174,6 +176,9 @@ export function createChangeTracker(): ChangeTracker {
         },
         seed(path, fp) {
             if (!fps.has(path)) fps.set(path, fp)
+        },
+        forgetFolder(folder) {
+            for (const p of fps.keys()) if (p.startsWith(`${folder}/`)) fps.delete(p)
         },
     }
 }

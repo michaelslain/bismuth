@@ -42,6 +42,7 @@ import { LIST_STEP } from './listLayout'
 import { fencedLines } from './blockRegions'
 import FoldArrow from '../ui/FoldArrow'
 import { disposeSolid, mountSolid } from './solidWidget'
+import { reducedMotion } from '../reducedMotion'
 
 type FencedLines = ReturnType<typeof fencedLines>
 
@@ -419,10 +420,6 @@ function preserveScroll(view: EditorView, mutate: () => void): void {
 
 const ANIM_MS = 90
 const ANIM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
-
-const reducedMotion = (): boolean =>
-    typeof window !== 'undefined' &&
-    !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 // Re-entrancy guard: ignore further toggles on a block while its animation runs.
 const animatingIds: WeakMap<EditorView, Set<string>> = new WeakMap()

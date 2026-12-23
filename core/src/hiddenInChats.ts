@@ -48,13 +48,13 @@ export type ChatLog = { id: string; file: string; sideDir: string; agentFiles?: 
 /** What one vault hides from a channel. */
 export type HiddenSet = { vault: string; entries: DenyEntry[]; folders: string[] }
 
-/** Throws when the vault does not say what it hides. */
-export async function hiddenSet(vault: string, channel: VisibilityChannel): Promise<HiddenSet> {
+/** Throws when the vault does not say what it hides. `entries`: the channel's deny list, when the caller has it. */
+export async function hiddenSet(vault: string, channel: VisibilityChannel, entries?: DenyEntry[]): Promise<HiddenSet> {
     const rules = await readFolderVisibilityResult(vault)
     if (!rules.ok) throw new Error(rules.reason)
     return {
         vault,
-        entries: await buildDenyPaths(vault, channel),
+        entries: entries ?? (await buildDenyPaths(vault, channel)),
         folders: Object.keys(rules.map).filter(f => !isVisibleToChannel(rules.map[f]!, channel)),
     }
 }
@@ -367,6 +367,44 @@ function* recordsIn(file: string): Generator<LogRecord> {
     }
 }
 
+// ---- which files a chat is -----------------------------------------------------------------------
+
+/** Subagent logs that lie beside the chats instead of in a chat's own folder, by the chat they belong to;
+ *  under `''` the ones that do not say, which count against every chat. */
+function strayAgentLogs(dir: string): Map<string, string[]> {
+    const by = new Map<string, string[]>()
+    for (const f of readdirSync(dir)) {
+        if (!/^agent-.*\.jsonl$/.test(f)) continue
+        const file = join(dir, f)
+        const id = chatOfAgentLog(file)
+        by.set(id, [...(by.get(id) ?? []), file])
+    }
+    return by
+}
+
+function chatOfAgentLog(file: string): string {
+    try {
+        for (const line of linesOf(file)) {
+            try {
+                const id = JSON.parse(line).sessionId
+                if (typeof id === 'string') return id
+            } catch {}
+        }
+    } catch {}
+    return ''
+}
+
+/** The logs of the chats `ids` in the log folder `dir`. */
+export function chatLogs(dir: string, ids: string[]): ChatLog[] {
+    const stray = strayAgentLogs(dir)
+    return ids.map(id => ({
+        id,
+        file: join(dir, `${id}.jsonl`),
+        sideDir: join(dir, id),
+        agentFiles: [...(stray.get(id) ?? []), ...(stray.get('') ?? [])],
+    }))
+}
+
 // ---- the judgement --------------------------------------------------------------------------------------
 
 /** Files whose text is read to tell a hidden note's own words from words a visible file holds too. A kind
@@ -374,6 +412,21 @@ function* recordsIn(file: string): Generator<LogRecord> {
 const TEXT_EXT = new Set(
     '.md .jsonl .json .txt .csv .tsv .sheet .yaml .yml .toml .html .css .js .ts .tsx .py .sh .tex .bib .sql'.split(' '),
 )
+
+/** How long the check runs before it lets the rest of the process go on: the app's server runs it too, and a
+ *  vault's logs are hundreds of MB. */
+const SLICE_MS = 10
+
+function pacer(): { due(): boolean; rest(): Promise<void> } {
+    let since = performance.now()
+    return {
+        due: () => performance.now() - since > SLICE_MS,
+        rest: async () => {
+            await new Promise<void>(r => setImmediate(r))
+            since = performance.now()
+        },
+    }
+}
 
 /** The ids of the chats that hold something `set` hides, or that were not held in `home`, the vault whose past
  *  chats these are: two folders can share one log folder (`My Vault`, `My-Vault`). Never call it for the
@@ -401,6 +454,7 @@ export async function chatsHoldingHidden(
     const { paths, names, stems, stemAt, inFolder } = namesIn(set, visible.map(f => f.name))
     const home = opts.home === undefined ? undefined : realpathLoose(opts.home)
 
+    const pace = pacer()
     const quoted = new Map<string, Set<number>>()
     for (const log of logs) {
         const keys = new Set<number>()
@@ -410,6 +464,7 @@ export async function chatsHoldingHidden(
         let cwd: unknown
         try {
             for (const o of recordsOf(log)) {
+                if (pace.due()) await pace.rest()
                 if (cwd === undefined && home !== undefined && typeof o.cwd === 'string') {
                     cwd = o.cwd
                     if (realpathLoose(o.cwd) !== home) named = true
@@ -447,6 +502,7 @@ export async function chatsHoldingHidden(
     const explain = (k: number) => void open.delete(k)
     for (const f of visible) {
         if (!open.size) break
+        if (pace.due()) await pace.rest()
         if (!TEXT_EXT.has(extname(f.name).toLowerCase())) continue
         try {
             Runs.find(readFileSync(join(vault, f.rel), 'utf8'), [[runs, explain], [lines, explain]])

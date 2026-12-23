@@ -33,6 +33,8 @@ import {
 } from './bookPages'
 import { splitSpread } from './textFace'
 import styles from './PagedBook.module.css'
+import { clamp } from '../math'
+import { reducedMotion } from '../reducedMotion'
 
 /** `bare`: the cover jacket, which has no opener, running head or folio. */
 export type PagedSection = PageFlowSection & { head: string; bare?: boolean }
@@ -87,14 +89,6 @@ type Turn = {
 }
 
 const SAMPLE = 'the quick brown fox jumps over the lazy dog and so on, in a house of words '
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
-const reducedMotion = (): boolean => {
-    try {
-        return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    } catch {
-        return false
-    }
-}
 const idle = (fn: () => void): (() => void) => {
     if (typeof window.requestIdleCallback === 'function') {
         const id = window.requestIdleCallback(fn, { timeout: 400 })

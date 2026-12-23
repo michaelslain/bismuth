@@ -152,6 +152,8 @@ export function planToggle(params: {
 export type HeatmapWriteSeam = {
     origin: HeatmapOrigin
     isCount: boolean
-    onSetDay: (date: string, value: number | undefined) => Promise<void>
-    onToggleDay: (date: string) => Promise<void>
+    /** Both resolve to whether a write landed: false when there was nothing to write or it was
+     *  refused, so the square goes back to the stored value. */
+    onSetDay: (date: string, value: number | undefined) => Promise<boolean>
+    onToggleDay: (date: string) => Promise<boolean>
 }

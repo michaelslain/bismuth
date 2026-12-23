@@ -9,6 +9,7 @@ import {
     selectionBounds,
     translateStrokes,
 } from '../../drawing/lasso'
+import { clamp } from '../../math'
 import type { InkBounds } from '../drawBlockGeometry'
 import type { StrokeRef } from '../inkCommit'
 
@@ -153,15 +154,23 @@ export function selectionBoxOf(
 
 /** Hit-test a stroke where it is PAINTED (`dy` shifted), not where its points are stored:
  *  a fence's ink has travelled with the block it decorates, and an eraser blind to that
- *  would miss exactly the ink the user is pointing at. */
+ *  would miss exactly the ink the user is pointing at. The lines between the points count:
+ *  a straightened stroke is its two ends. */
 export function strokeHits(
     st: Stroke,
     dy: number,
     p: { x: number; y: number },
     tol: number,
 ): boolean {
-    for (let j = 0; j + 1 < st.pts.length; j += 3) {
-        if (Math.hypot(st.pts[j] - p.x, st.pts[j + 1] + dy - p.y) < tol) {
+    const { pts } = st
+    const y = p.y - dy
+    for (let j = 0; j + 1 < pts.length; j += 3) {
+        const next = j + 4 < pts.length ? j + 3 : j
+        const vx = pts[next] - pts[j],
+            vy = pts[next + 1] - pts[j + 1]
+        const len2 = vx * vx + vy * vy
+        const t = len2 ? clamp(((p.x - pts[j]) * vx + (y - pts[j + 1]) * vy) / len2, 0, 1) : 0
+        if (Math.hypot(pts[j] + t * vx - p.x, pts[j + 1] + t * vy - y) < tol) {
             return true
         }
     }

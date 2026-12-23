@@ -59,10 +59,12 @@ import {
     describe,
     expect,
     test,
+    spyOn,
 } from 'bun:test'
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
+import * as router from '../src/chatProviders'
 import { CHAT_BACKENDS } from '../src/chatProviders/backends'
 import { makeSampleVault, tempDir } from './helpers'
 import { shouldRunSlowTests } from './slowGate'
@@ -296,6 +298,28 @@ describeOrSkipSlow(
             }
         }
 
+        test('the mode an open, user or resume frame names reaches the router', async () => {
+            const opened = spyOn(router, 'openSession').mockImplementation(() => {})
+            const sent = spyOn(router, 'sendMessage').mockImplementation(() => {})
+            const resumed = spyOn(router, 'resumeSession').mockImplementation(() => {})
+            try {
+                const { wsBase } = await boot()
+                const ws = await openChatWs(wsBase, 'mode-frames')
+                ws.send({ type: 'open', permissionMode: 'plan' })
+                ws.send({ type: 'user', text: 'hi', permissionMode: 'acceptEdits' })
+                ws.send({ type: 'resume', sessionId: 's1', permissionMode: 'default' })
+                await waitForCondition(() => resumed.mock.calls.length === 1, 5_000, 'the three frames')
+                expect(opened.mock.calls[0]?.[5]).toBe('plan')
+                expect(sent.mock.calls[0]?.[8]).toBe('acceptEdits')
+                expect(resumed.mock.calls[0]?.[7]).toBe('default')
+                ws.close(1000, 'done')
+            } finally {
+                opened.mockRestore()
+                sent.mockRestore()
+                resumed.mockRestore()
+            }
+        })
+
         /** Open a chat socket, drive the `{type:"open"}` verb, and wait until the session genuinely
          *  EXISTS — proven twice, independently: the `session` frame came back over the wire, AND the
          *  driver's own registry reports it. Every test below builds on this, so a silently-failed
@@ -385,7 +409,8 @@ describeOrSkipSlow(
             // Ordering, not mere presence: the rebind's synthetic done came first, the turn's text after
             // it, and the turn's own done last. A transcript that merely CONTAINS these frames in any
             // order would not describe the sequence a reconnecting client actually depends on.
-            const types = ws2.frames.map(f => f.type)
+            expect(ws2.frames[0]!.type).toBe('received')
+            const types = ws2.frames.slice(1).map(f => f.type)
             expect(types.indexOf('done')).toBe(0)
             expect(types.indexOf('assistant-text')).toBeGreaterThan(0)
             expect(types.lastIndexOf('done')).toBeGreaterThan(
@@ -482,6 +507,31 @@ describeOrSkipSlow(
             expect(ws2.frames.filter(f => f.type === 'done').length).toBe(0)
             expect(ws2.frames.filter(f => f.type === 'error').length).toBe(1)
             await ws2.close(1000, 'done')
+        }, 30_000)
+
+        test('a rebind=1 socket is told first which user frames arrived, until a clean close', async () => {
+            process.env.BISMUTH_CHAT_GRACE_MS = '10000'
+            const { wsBase } = await boot()
+            const chatId = `chat-ws-received-${Date.now()}`
+            const ws1 = await openLiveChat(wsBase, chatId)
+            ws1.send({ type: 'user', id: 'm1', text: 'hi', provider: 'cline' })
+            await ws1.waitFor(f => f.type === 'done', 'the turn to finish', 10_000)
+            await ws1.close(4001, 'network drop')
+
+            const ws2 = await openChatWs(wsBase, chatId, { rebind: true })
+            await ws2.waitFor(f => f.type === 'done', 'the rebind done')
+            expect(ws2.frames[0]).toEqual({ type: 'received', ids: ['m1'] })
+            await ws2.close(1000, 'tab closed')
+            await waitForCondition(
+                () => CHAT_BACKENDS.cline.hasSession(chatId) === false,
+                2_000,
+                'the clean close to end the session',
+            )
+
+            const ws3 = await openChatWs(wsBase, chatId, { rebind: true })
+            await ws3.waitFor(f => f.type === 'error', 'session-gone')
+            expect(ws3.frames[0]).toEqual({ type: 'received', ids: [] })
+            await ws3.close(1000, 'done')
         }, 30_000)
 
         test('a turn still running when its socket drops survives several grace windows and finishes on the rebound socket', async () => {

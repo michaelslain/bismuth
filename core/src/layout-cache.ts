@@ -214,7 +214,8 @@ function maxCacheEntries(): number {
 }
 
 /**
- * Bound `dir` to at most `maxEntries` `.json` files, evicting the OLDEST (by mtime) first. Any name
+ * Bound `dir` to at most `maxEntries` `.json` files, evicting the OLDEST (by mtime) first, down to
+ * nine tenths of the cap so the stat walk does not run on every write at the cap. Any name
  * in `protect` (bare filename, no directory) is never evicted regardless of age — callers pass the
  * file they just wrote (or are about to read later in the same call) so a write can never evict
  * itself. Best-effort and total: a missing or unwritable `dir` degrades to a silent no-op, matching
@@ -231,8 +232,8 @@ export function pruneCacheDir(
     } catch {
         return // missing/unreadable dir — nothing to prune
     }
-    const excess = names.length - maxEntries
-    if (excess <= 0) return
+    if (names.length <= maxEntries) return
+    const excess = names.length - Math.ceil(maxEntries * 0.9)
     const stamped = names
         .filter(n => !protect.has(n))
         .map(n => {

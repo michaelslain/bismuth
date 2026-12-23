@@ -13,6 +13,7 @@ import styles from './EditCardsModal.module.css'
 import type { Row } from '../../../core/src/bases/types'
 import { api } from '../api'
 import { pushUndoToast } from '../undoToast'
+import { pushFailureToast } from '../ui/toastStore'
 import { restoreRowAt } from './restoreRow'
 import { plural } from '../plural'
 import CardsListEditor from './CardsListEditor'
@@ -84,22 +85,36 @@ export function EditCardsModal(props: {
         props.onClose()
     }
 
-    /** Runs one write behind the busy lock; `dirty` marks that the queue needs a refresh. */
-    const locked = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    /** Runs one write behind the busy lock; `dirty` marks that the queue needs a refresh. A refused
+     *  write puts the list back to what it was, so a row's position still names its row on disk. */
+    const locked = async <T,>(
+        fn: () => Promise<T>,
+        before = cards(),
+    ): Promise<T | undefined> => {
         if (busy()) return undefined
         setBusy(true)
         try {
             const out = await fn()
             dirty = true
             return out
+        } catch (e) {
+            setCards(before)
+            throw e
         } finally {
             setBusy(false)
         }
     }
 
+    /** `locked` for the list's own edits, where nothing else hears the refusal. */
+    const edit = <T,>(fn: () => Promise<T>, before?: Note[]): Promise<T | undefined> =>
+        locked(fn, before).catch((e: Error) => {
+            pushFailureToast(`Could not save the cards: ${e.message}`, e)
+            return undefined
+        })
+
     // ── List-mode mutations (array position === backend row index) ────────
     const commitCell = (index: number, field: string, value: string) =>
-        locked(async () => {
+        edit(async () => {
             const next = cards().map((n, i) =>
                 i === index ? { ...n, [field]: value } : n,
             )
@@ -109,7 +124,7 @@ export function EditCardsModal(props: {
 
     // Deletes are immediate; the toast's `undo` re-appends the card and moves it back into place.
     const removeCard = (index: number) =>
-        locked(async () => {
+        edit(async () => {
             const gone = cards()[index]
             await api.rowDelete(props.basePath, index)
             setCards(removeAt(cards(), index))
@@ -138,7 +153,7 @@ export function EditCardsModal(props: {
     // Reset progress: drops a card's (or every card's) due/ease/interval columns so it reviews as
     // new again, without touching front/back or any other field.
     const resetCard = (index: number) =>
-        locked(async () => {
+        edit(async () => {
             const stripped = stripSchedule(cards()[index], resetColumns())
             setCards(cards().map((n, i) => (i === index ? stripped : n)))
             await api.rowUpdate(props.basePath, index, stripped)
@@ -153,7 +168,7 @@ export function EditCardsModal(props: {
     const resetAll = () => {
         clearTimeout(resetAllTimer)
         setConfirmResetAll(false)
-        return locked(async () => {
+        return edit(async () => {
             const stripped = cards().map(n => stripSchedule(n, resetColumns()))
             setCards(stripped)
             await api.rowUpdateMany(
@@ -174,7 +189,7 @@ export function EditCardsModal(props: {
 
     const addCard = async (front: string, back: string): Promise<boolean> => {
         if (!front && !back) return false
-        const ok = await locked(async () => {
+        const ok = await edit(async () => {
             const note: Note = { [ff()]: front, [bf()]: back }
             await api.rowCreate(props.basePath, note)
             setCards([...cards(), note])
@@ -186,8 +201,9 @@ export function EditCardsModal(props: {
     // The list updates synchronously (so focus can follow the card); the write settles behind it.
     const moveCard = (from: number, to: number): boolean => {
         if (busy() || from === to) return false
-        setCards(moveItem(cards(), from, to))
-        void locked(() => api.rowReorder(props.basePath, from, to))
+        const before = cards()
+        setCards(moveItem(before, from, to))
+        void edit(() => api.rowReorder(props.basePath, from, to), before)
         return true
     }
 
@@ -199,7 +215,7 @@ export function EditCardsModal(props: {
     const addBulk = () => {
         const valid = validCards(parsed())
         if (!valid.length) return
-        return locked(async () => {
+        return edit(async () => {
             const added: Note[] = valid.map(c => ({
                 [ff()]: c.front,
                 [bf()]: c.back,

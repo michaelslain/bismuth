@@ -162,9 +162,9 @@ A failed or killed cron with `catchup` on is retried before its next scheduled t
 - A failure with cause `environment` (offline, API unreachable, rate or usage limit, provider overloaded) starts at 20 minutes whatever the cron's period, then doubles: 20, 40, 80 minutes and on. An hourly cron waits 20, 40, then 60 minutes; a weekly one waits 20 minutes after its first such failure.
 - Any other failure has cause `job`, and a timeout has cause `timeout`; both start at the base cooldown.
 
-The cooldown holds back only the extra retry. A scheduled fire is never suppressed, so a failing hourly cron still fires every hour. A success, an unknown result or a skip resets the count.
+The period is estimated from the schedule's shape: `*/N` minutes or hours, then weekly, monthly, daily and hourly patterns. The cooldown holds back only the extra retry. A scheduled fire is never suppressed, so a failing hourly cron still fires every hour. A success, an unknown result or a skip resets the count.
 
-A schedule cron is overdue, and fires late, when it has never run (a cron with an `added` time counts from that time, so a template waits for its first scheduled time and still catches up if the machine slept through it), when a minute its schedule matches has passed since its last non-failed run ended without firing it, or when that run is more than 1.01 periods old. The period is estimated from the schedule's shape: `*/N` minutes or hours, then weekly, monthly, daily and hourly patterns. A laptop that sleeps through a daily 3:00 cron or a Sunday 7:00 cron therefore runs it on wake, even when the last run was itself late. A late fire from the scheduler's minute tick is logged as `catching up on a missed run`, not `on schedule`.
+A schedule cron is overdue, and fires late, when it has never run (a cron with an `added` time counts from that time, so a template waits for its first scheduled time and still catches up if the machine slept through it), or when a minute its schedule matches has passed since its last non-failed run ended without firing it. A laptop that sleeps through a daily 3:00 cron or a Sunday 7:00 cron therefore runs it on wake, even when the last run was itself late. A late fire from the scheduler's minute tick is logged as `catching up on a missed run`, not `on schedule`.
 
 If the daemon dies while a cron runs, the cron stays in `.running.json` and the next boot re-fires it.
 
@@ -202,12 +202,12 @@ Read the last reports with `bismuth daemon logs --vault <vault> --kind cron --na
 | `cwd` | a directory | your home directory | Working directory. It is not the vault |
 | `env` | a JSON object on one line | none | Variables added to the daemon's environment |
 | `restart` | `always`, `on-failure`, `never` | `on-failure` | When to restart after an exit. Any other value behaves like `never` |
-| `restartDelay` | milliseconds | 1000 | The base wait before a restart |
+| `restartDelay` | milliseconds | 1000 | The base wait before a restart. Zero or a non-number counts as 1000 |
 | `enabled` | `false` to disable | on | Whether the daemon starts it |
 
 The daemon starts each enabled process when a vault's brain starts and appends its output to `logs/<name>.stdout.log` and `.stderr.log`. After an exit that `restart` covers, it restarts the process after a wait that doubles on each quick restart, up to 60 seconds. A process that stays up for 5 minutes resets the wait to `restartDelay`. A signal counts as a failing exit. A command that cannot start, such as a missing binary, is logged as `spawn-failed` and never restarted, because it will not fix itself.
 
-When the daemon starts, it first kills processes left behind by a previous daemon instance, found by their pid files and then by a match on command line, so restarts do not pile up duplicates. A pid that is another vault's running child is never killed, so a copied vault, whose pid files name its source vault's processes, leaves those processes running and starts its own. Disabling a vault, or shutting the daemon down, stops its processes: `SIGTERM` to the process group, then `SIGKILL` after 3 seconds.
+When the daemon starts, it first kills processes left behind by a previous daemon instance, found by their pid files, so restarts do not pile up duplicates. A process is killed only when its pid and start time match the record, or, for a record that holds no start time, when its command line is exactly the definition's `command` and `args`; anything else running the same program is left alone. A pid that is another vault's running child is never killed, so a copied vault, whose pid files name its source vault's processes, leaves those processes running and starts its own. Disabling a vault, or shutting the daemon down, stops its processes: `SIGTERM` to the process group, then `SIGKILL` after 3 seconds.
 
 `bismuth daemon process toggle <name> [--off] --vault <vault>` edits `enabled` and tells the running daemon to start or stop the process. `daemon process create` and `daemon process delete` work like the cron commands; a created process is disabled and runs `echo` until you set `command`.
 

@@ -25,11 +25,12 @@ export interface SessionRecord {
     turns: Turn[]
 }
 
-/** Parse one JSONL session log, given whole or line by line. Subagent (sidechain) entries and unparseable lines are skipped.
- *  Returns null for a cron-fired session or one with no real prompt. */
-export function parseSession(id: string, jsonl: string | Iterable<string>): SessionRecord | null {
+/** The user and assistant entries of a session log's lines, holding their text alone: a log's
+ *  pictures and tool results are most of its size. Subagent (sidechain) entries and unparseable
+ *  lines are skipped. */
+export function textEntries(lines: Iterable<string>): TranscriptEntry[] {
     const entries: TranscriptEntry[] = []
-    for (const line of typeof jsonl === 'string' ? jsonl.split('\n') : jsonl) {
+    for (const line of lines) {
         if (!line) continue
         let d: TranscriptEntry & { isSidechain?: boolean }
         try {
@@ -39,10 +40,16 @@ export function parseSession(id: string, jsonl: string | Iterable<string>): Sess
         }
         if (d.isSidechain) continue
         if (d.type !== 'user' && d.type !== 'assistant') continue
-        // Only the text is kept: a log's pictures and tool results are most of its size.
         const text = extractText(d.message)
         if (text) entries.push({ type: d.type, timestamp: d.timestamp, message: { role: d.message?.role, content: text } })
     }
+    return entries
+}
+
+/** Parse one JSONL session log, given whole or line by line.
+ *  Returns null for a cron-fired session or one with no real prompt. */
+export function parseSession(id: string, jsonl: string | Iterable<string>): SessionRecord | null {
+    const entries = textEntries(typeof jsonl === 'string' ? jsonl.split('\n') : jsonl)
     const turns = extractTurns(entries).filter(t => t.user || t.claude)
     if (!turns.some(t => t.user)) return null
     if (turns.some(t => t.user.startsWith(CRON_PREFIX))) return null

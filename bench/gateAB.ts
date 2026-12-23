@@ -11,6 +11,7 @@
 //   labels prev's procedure on the corrected labels (quiet candidates judged, chosen judge prompt)
 //   split  + time-ordered split, ridge chosen on validation, operating point on validation (1:1)
 //   rate   + operating point at the measured exchange rate
+import { readJsonl } from './jsonl'
 import { existsSync, openSync, readSync, closeSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { FEATURE_NAMES, gateAccepts, type GateModel } from '../core/src/sourceGate'
@@ -34,12 +35,6 @@ import { argRaw } from './args'
 
 type CaseLine = { set: EvalRow['set']; session: string; at: string; cands: { section: string }[] }
 type Judged = CandRow & { judgePrompt?: string }
-
-const readJsonl = <T,>(path: string): T[] =>
-    readFileSync(path, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(l => JSON.parse(l) as T)
 
 /** A session's start: the first timestamp in its log. */
 export function sessionStart(logPath: string): number | null {

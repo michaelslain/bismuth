@@ -1,20 +1,9 @@
-import {
-    Decoration,
-    DecorationSet,
-    EditorView,
-    ViewPlugin,
-    WidgetType,
-} from '@codemirror/view'
-import {
-    StateField,
-    StateEffect,
-    type EditorState,
-    type Extension,
-} from '@codemirror/state'
+import { EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
+import { type Extension } from '@codemirror/state'
 import { mountSolid, disposeSolid } from './solidWidget'
 import { BaseView } from '../bases/BaseView'
 import { parseQueryBlock } from '../../../core/src/bases/queryBlock'
-import { numberedLine, codeLineNumberTheme } from './codeLineNumbers'
+import { fencedWidgetBlock } from './fencedWidgetBlock'
 import { locateBlockIndex } from './blockLocate'
 import { queryRanges, type QueryRange } from './queryRanges'
 import { isBuilderRepresentable, parseQueryBlockBody } from '../bases/queryGen'
@@ -48,34 +37,9 @@ function looksLikeBaseConfig(body: string): boolean {
     return /^(views|filters|formulas|properties|schema|source)\s*:/m.test(body)
 }
 
-// Toggle a query block (by document-order index) between rendered and raw-editable.
-const toggleQuerySource = StateEffect.define<number>()
-
-/** Indices of query blocks currently revealed as raw source for inline editing. A block
- *  is added by the SOURCE icon and auto-removed once the caret is no longer inside it. */
-const revealedField = StateField.define<Set<number>>({
-    create: () => new Set(),
-    update(value, tr) {
-        let next = value
-        for (const e of tr.effects) {
-            if (e.is(toggleQuerySource)) {
-                next = new Set(next)
-                if (next.has(e.value)) next.delete(e.value)
-                else next.add(e.value)
-            }
-        }
-        if ((tr.selection || tr.docChanged) && next.size) {
-            const ranges = queryRanges(tr.state)
-            const head = tr.state.selection.main.head
-            const stillIn = new Set<number>()
-            next.forEach(i => {
-                const r = ranges[i]
-                if (r && head >= r.from && head <= r.to) stillIn.add(i)
-            })
-            if (stillIn.size !== next.size) next = stillIn
-        }
-        return next
-    },
+const block = fencedWidgetBlock({
+    ranges: queryRanges,
+    bodyClass: 'cm-query-body',
 })
 
 class QueryBlockWidget extends WidgetType {
@@ -121,7 +85,7 @@ class QueryBlockWidget extends WidgetType {
         const idx = locateBlockIndex(ranges, pos)
         if (idx < 0) return
         view.dispatch({
-            effects: toggleQuerySource.of(idx),
+            effects: block.toggle.of(idx),
             selection: { anchor: ranges[idx].bodyFrom },
         })
         view.focus()
@@ -203,74 +167,6 @@ class QueryBlockWidget extends WidgetType {
     }
 }
 
-// A revealed-source fence line (the ```query / closing ``` lines): monospace, no number.
-const queryBodyLine = Decoration.line({ class: 'cm-query-body' })
-
-// Replace each ```query fence with its rendered view — except blocks currently revealed
-// for inline source editing, which show as the raw fence in the editor's monospace code
-// font (edited like any code, auto-saved). Revealed body lines carry their 1-based
-// in-block line number (matching fenced code); the fence lines don't.
-function buildDecorations(state: EditorState, hostPath: string): DecorationSet {
-    const revealed = state.field(revealedField)
-    const doc = state.doc
-    const deco: ReturnType<Decoration['range']>[] = []
-    queryRanges(state).forEach((r, i) => {
-        if (revealed.has(i)) {
-            const openLine = doc.lineAt(r.from).number
-            const closeLine = doc.lineAt(r.to).number
-            for (let ln = openLine; ln <= closeLine; ln++) {
-                const line = doc.line(ln)
-                const isBody = ln > openLine && ln < closeLine
-                deco.push(
-                    (isBody
-                        ? numberedLine('cm-query-body', ln - openLine)
-                        : queryBodyLine
-                    ).range(line.from),
-                )
-            }
-        } else {
-            deco.push(
-                Decoration.replace({
-                    widget: new QueryBlockWidget(r.body, hostPath),
-                    block: true,
-                }).range(r.from, r.to),
-            )
-        }
-    })
-    return Decoration.set(deco, true)
-}
-
-// Monospace the revealed source, matching the editor's code font.
-const queryTheme = EditorView.theme({
-    '.cm-query-body': {
-        fontFamily: 'var(--ui-font-stack)',
-        fontSize: 'var(--code-font-size)',
-    },
-})
-
-// Collapse any open source block when the user clicks outside it. (Selection-move
-// collapse in revealedField handles keyboard nav, but clicking the rendered task widgets
-// below doesn't move the caret — they swallow the event — so a click outside needs its
-// own handler to feel automatic.)
-const collapseOnClickOutside = EditorView.domEventHandlers({
-    mousedown(e, view) {
-        const revealed = view.state.field(revealedField)
-        if (!revealed.size) return false
-        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-        const ranges = queryRanges(view.state)
-        const toClose: number[] = []
-        revealed.forEach(i => {
-            const r = ranges[i]
-            if (!r || pos == null || pos < r.from || pos > r.to) toClose.push(i)
-        })
-        if (toClose.length)
-            view.dispatch({
-                effects: toClose.map(i => toggleQuerySource.of(i)),
-            })
-        return false // never prevent the click itself
-    },
-})
-
 // Keep the editor's scroll position when you tick a task inside a ```query block. The click
 // toggles the task → the embedded view re-resolves and its rows change → the editor's scroll
 // snaps to the TOP. (It isn't a CodeMirror scroll call, a scrollTop write, or a scrollIntoView
@@ -351,29 +247,13 @@ const preserveScrollOnTaskToggle = ViewPlugin.fromClass(
     },
 )
 
-// Factory: the editor passes a getter for the current note path. Rebuilds when the doc
-// changes or a block's revealed state flips (host-path changes drop+remount the editor).
+// Factory: the editor passes a getter for the current note path (host-path changes drop+remount
+// the editor).
 export function queryBlock(getHostPath: () => string | null): Extension {
-    const decoField = StateField.define<DecorationSet>({
-        create(state) {
-            return buildDecorations(state, getHostPath() ?? '')
-        },
-        update(value, tr) {
-            const revChanged =
-                tr.startState.field(revealedField) !==
-                tr.state.field(revealedField)
-            if (tr.docChanged || revChanged)
-                return buildDecorations(tr.state, getHostPath() ?? '')
-            return value.map(tr.changes)
-        },
-        provide: f => EditorView.decorations.from(f),
-    })
     return [
-        revealedField,
-        collapseOnClickOutside,
         preserveScrollOnTaskToggle,
-        queryTheme,
-        codeLineNumberTheme,
-        decoField,
+        block.extension(
+            r => new QueryBlockWidget(r.body, getHostPath() ?? ''),
+        ),
     ]
 }

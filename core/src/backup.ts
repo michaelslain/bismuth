@@ -14,6 +14,8 @@ import { realpathSync } from 'node:fs'
 import { $ } from 'bun'
 import { createError } from './error'
 import { samePathText } from './posixPath'
+import { recordServerError } from './appErrors'
+import { removeStaleLock } from './staleGitLock'
 
 // Env vars that redirect WHICH REPOSITORY a git call operates on, regardless of the path given.
 //
@@ -239,17 +241,74 @@ export async function ensureRepo(dir: string): Promise<void> {
     ensureExclude(dir)
 }
 
-/** Stage everything and commit. Returns false if there was nothing to commit. Local only. */
-export async function commitVault(
-    dir: string,
-    message: string,
-): Promise<boolean> {
+// One commit at a time per vault: two would fight over `.git/index.lock` and one would fail.
+const commitTurns = new Map<string, Promise<unknown>>()
+
+/** The snapshot failure last recorded for each vault, so one that repeats is recorded once. */
+const reported = new Map<string, string>()
+
+function reportFailure(dir: string, message: string): void {
+    const key = resolve(dir)
+    if (reported.get(key) === message) return
+    reported.set(key, message)
+    recordServerError('vault snapshot', message, { vault: key })
+}
+
+/** git's own complaints, without its advice. */
+function saidBy(err: string): string[] {
+    return err.split('\n').filter(l => l.trim() !== '' && !/^(hint|warning):/.test(l))
+}
+
+/** Run `fn` when every earlier turn for this vault is done. Not reentrant. */
+function inTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+    const key = resolve(dir)
+    const next = (commitTurns.get(key) ?? Promise.resolve())
+        .catch(() => {}) // the failure belongs to the caller before
+        .then(fn)
+    commitTurns.set(key, next)
+    const done = () => {
+        if (commitTurns.get(key) === next) commitTurns.delete(key)
+    }
+    void next.then(done, done)
+    return next
+}
+
+/** Stage everything and commit. Returns false if there was nothing to commit. Local only.
+ *  Calls for one vault take turns, so a caller must not call this from inside another's turn.
+ *  A path git cannot take is left out, recorded in the error log, and the rest is committed. */
+export function commitVault(dir: string, message: string): Promise<boolean> {
+    return inTurn(dir, async () => (await commitNow(dir, message)) !== null)
+}
+
+/** {@link commitVault} without the turn. The sha of the commit it made, or null for none. */
+async function commitNow(dir: string, message: string): Promise<string | null> {
     await ensureRepo(dir)
-    await $`git -C ${dir} add -A`.env(gitEnv()).quiet()
-    const status = (await $`git -C ${dir} status --porcelain`.env(gitEnv()).text()).trim()
-    if (status === '') return false
-    await $`git -C ${dir} commit -q -m ${message}`.env(gitEnv()).quiet()
-    return true
+    const git = (...args: string[]) => runGit(dir, args, gitEnv())
+    const failed = (what: string, r: GitRun) =>
+        createError(
+            'BACKUP_FAILED',
+            `git ${what} failed: ${saidBy(r.err || r.out).join('\n') || `exit code ${r.code}`}`,
+        )
+
+    const lock = (await git('rev-parse', '--git-path', 'index.lock')).out.trim()
+    if (lock) removeStaleLock(dir, resolve(dir, lock))
+
+    // Exit 1 with --ignore-errors: some path was left out and the rest is staged.
+    const add = await git('add', '-A', '--ignore-errors', '--', '.')
+    if (add.code !== 0 && add.code !== 1) throw failed('add', add)
+    // Asks the index, not `git status`, which also lists what could not be staged.
+    const staged = await git('diff', '--cached', '--quiet', '--ignore-submodules=dirty')
+    if (staged.code !== 0 && staged.code !== 1) throw failed('diff', staged)
+    let made: string | null = null
+    if (staged.code === 1) {
+        // git's summary line names the commit it made, whatever HEAD is by the time it exits
+        const commit = await git('-c', 'core.abbrev=40', 'commit', '-m', message)
+        if (commit.code !== 0) throw failed('commit', commit)
+        made = /^\[[^\]]* ([0-9a-f]{40,64})\]/m.exec(commit.out)?.[1] ?? (await headSha(dir))
+    }
+    if (add.code === 1) reportFailure(dir, `left out of the snapshot: ${saidBy(add.err).join('\n')}`)
+    else reported.delete(resolve(dir))
+    return made
 }
 
 /**
@@ -311,14 +370,14 @@ interface PendingBackup {
     release: () => void
 }
 const pendingBackups = new Map<string, PendingBackup>()
-// One in-flight commit chain per directory: the timer path and the max-wait path queue behind
-// each other instead of running two `commitVault`s (and fighting over index.lock) at once.
+// The last autosave commit of each directory that has not finished, for backupSettled.
 const commitChains = new Map<string, Promise<boolean | null>>()
 
 function chainCommit(dir: string, message: string): void {
-    const next = (commitChains.get(dir) ?? Promise.resolve(null)).then(() =>
-        commitVault(dir, message).catch(() => null),
-    )
+    const next = commitVault(dir, message).catch((e: unknown) => {
+        reportFailure(dir, e instanceof Error ? e.message : String(e))
+        return null
+    })
     commitChains.set(dir, next)
     void next.then(() => {
         if (commitChains.get(dir) === next) commitChains.delete(dir)
@@ -360,7 +419,7 @@ export function scheduleBackup(dir: string, message: () => string): void {
 
 /** Resolves once every backup scheduled for `dir` has committed: `true` if the last commit made
  *  a snapshot, `false` if there was nothing to commit, `null` if none was pending or the commit
- *  failed (the chain does `.catch(() => null)`). */
+ *  failed (the failure goes to the error log). */
 export async function backupSettled(dir: string): Promise<boolean | null> {
     let result: boolean | null = null
     for (;;) {
@@ -488,7 +547,7 @@ export async function checkpointDelta(
 
 /**
  * Advance the checkpoint ref to HEAD (call after successfully processing the delta). When
- * `commitMessage` is given, pending changes are committed first. Returns the new ref SHA,
+ * `commitMessage` is given, pending changes are committed first and the ref takes that commit. Returns the new ref SHA,
  * or null if the repo has no commits.
  */
 export async function advanceCheckpoint(
@@ -497,12 +556,14 @@ export async function advanceCheckpoint(
     commitMessage?: string,
 ): Promise<string | null> {
     await ensureRepo(dir)
-    if (commitMessage !== undefined) await commitVault(dir, commitMessage)
     const full = refPath(ref)
-    const head = await headSha(dir)
-    if (!head) return null
-    await $`git -C ${dir} update-ref ${full} HEAD`.env(gitEnv()).quiet()
-    return head
+    // One turn, so the ref lands on this call's commit and not on one that follows it.
+    return inTurn(dir, async () => {
+        const made = commitMessage === undefined ? null : await commitNow(dir, commitMessage)
+        const sha = made ?? (await headSha(dir))
+        if (sha) await $`git -C ${dir} update-ref ${full} ${sha}`.env(gitEnv()).quiet()
+        return sha
+    })
 }
 
 // ── Working-tree checkpoints ─────────────────────────────────────────────────
@@ -551,7 +612,7 @@ type GitRun = { code: number; out: string; err: string; timedOut: boolean }
 
 /** One git call in `dir`; never throws. Past `timeoutMs` git is killed along with everything it
  *  started: a stuck filter outlives git itself and would hold the output open. */
-async function runGit(
+export async function runGit(
     dir: string,
     args: string[],
     env: Record<string, string | undefined>,
@@ -671,7 +732,7 @@ export function openTreeSnapshots(
         }
         if (r.code === 0) return []
         if (r.code !== 1) return null
-        const said = r.err.split('\n').filter(l => l.trim() !== '' && !/^(hint|warning):/.test(l))
+        const said = saidBy(r.err)
         return said.length > 0 ? said : ['git add left something out']
     }
 
@@ -686,7 +747,10 @@ export function openTreeSnapshots(
         if (!skipped) return null
         const r = await git(['write-tree'], index)
         const tree = r.out.trim()
-        return r.code === 0 && tree ? { tree, skipped } : null
+        if (r.code !== 0 || !tree) return null
+        // An index that has not changed since the last take answers with the tree id it holds, and git
+        // does not always notice that a prune took that tree away. A tree that is there keeps its files.
+        return (await git(['cat-file', '-e', tree])).code === 0 ? { tree, skipped } : null
     }
 
     const build = async (): Promise<TreeSnapshot | null> => {

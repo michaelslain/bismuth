@@ -99,7 +99,7 @@ Any other word in brackets, such as `[urgent]` or `[priority]`, is plain text. T
 | `every year`, `every N years` | N calendar years | `every 3 years` |
 | `every weekday` | the next Monday to Friday | `every weekday` |
 
-Rules are case-insensitive, and `N` defaults to 1. Any other rule (`every other day`, `every 2nd tuesday`, `every blue moon`) still parses as the task's recurrence, but completing the task spawns no next copy, because there is no way to advance the date.
+The keyword `every` must be lowercase (`[Every week]` is plain text); the rest of the rule is case-insensitive, and `N` defaults to 1. Any other rule (`every other day`, `every 2nd tuesday`, `every blue moon`) still parses as the task's recurrence, but completing the task spawns no next copy, because there is no way to advance the date.
 
 A `#tag` written right after the rule belongs to the tag list, not the rule:
 
@@ -178,7 +178,7 @@ Task rows in the app edit through the HTTP task routes, which rewrite only the t
 |---|---|
 | `POST /tasks/update` | sets or clears the description, `due`, `scheduled`, `start` and priority; `done`, `created`, `cancelled`, `[every ...]` and tags are kept |
 | `POST /tasks/delete` | removes the task and its deeper-indented lines |
-| `POST /tasks/move` | removes the task from its note and appends it, unchanged, to another note |
+| `POST /tasks/move` | appends the task, unchanged, to another note, then removes it from the source; a failed move leaves it in the source |
 | `POST /tasks/create` | appends `- [ ] <text>` to a note, creating the note if it does not exist |
 
 Request and response shapes are in the [HTTP API reference](../api/http-reference.md).
@@ -189,7 +189,7 @@ Completed tasks sink, fold and can be archived, per block. A block is a run of c
 
 - **Sink.** Checking a task moves resolved items below the open ones in the same block, keeping the relative order of each group. A resolved parent moves with its children.
 - **Fold.** In the editor's live preview, a block that has both open and resolved items shows a `▾ N completed` toggle above the trailing run of resolved items. Collapsing hides that run as `▸ N completed`. The run never hides while the caret is inside it, and folding never changes the file.
-- **Archive.** Two commands permanently remove resolved items (and their children): "Archive completed tasks (this note)" and "Archive completed tasks (all notes)". The same is available as `bismuth task archive [<file>]`. Git history keeps the removed lines.
+- **Archive.** Two commands permanently remove resolved items (and their children): "Archive completed tasks (this note)" and "Archive completed tasks (all notes)". The same is available as `bismuth task archive [<file>]`. Archiving from the app takes a git snapshot of the vault first, as does `bismuth task archive` with no file; if the snapshot fails or git is not installed, nothing is removed and the message says why, with backups on or off.
 
 ```markdown
 - [ ] a                          - [ ] a
@@ -253,7 +253,7 @@ The editor marks each recognised field as a chip over the literal bracket text, 
 
 ### Toggle write-back
 
-`POST /tasks/toggle` runs `applyTaskToggle`: it toggles or sets the target line, then runs `reorderTaskBlocks` over the whole note. The in-process mobile backend calls the same `applyTaskToggle`; `bismuth task toggle` composes the same pure helpers. A task line also loses a hand-typed `✅ YYYY-MM-DD` done marker when it is reopened, and completing a line that already carries one does not add a second done date.
+`POST /tasks/toggle` runs `applyTaskToggle`: it toggles or sets the target line, then runs `reorderTaskBlocks` over the whole note. The in-process mobile backend and `bismuth task toggle` call the same `applyTaskToggle`. A task line also loses a hand-typed `✅ YYYY-MM-DD` done marker when it is reopened, and completing a line that already carries one does not add a second done date.
 
 The in-editor checkbox edits the box character directly in the buffer rather than calling the route, so `reorderAroundLine` in `taskFold.ts` repeats the sink for the block containing the edited line.
 

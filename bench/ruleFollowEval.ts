@@ -15,6 +15,8 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { cpus, homedir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { judgePoolSize } from './recallReplayCases'
+import { pool } from './pool'
+import { ask as askClaude } from './claudeAsk'
 import { bootstrapDraws, bootstrapInterval } from './gateEval'
 import { argRaw } from './args'
 import { parseRuleCases, parseTurns, renderConversation, trimHistory, withStandingRules, type RuleCase } from './ruleFollowCases'
@@ -48,40 +50,12 @@ const DEFAULTS = {
 
 // ---- models ------------------------------------------------------------------------------------
 
-let sdk: Promise<{ query: (a: unknown) => AsyncIterable<{ type: string; subtype?: string; result?: string; usage?: Record<string, number> }>; bin: string; env: () => Record<string, string | undefined> }> | null = null
-const loadSdk = () =>
-    (sdk ??= (async () => {
-        const { whichClaude, claudeSpawnEnv } = await import('../core/src/claudeWhich')
-        const bin = whichClaude()
-        if (!bin) throw new Error('claude binary not found')
-        const { query } = await import('../core/node_modules/@anthropic-ai/claude-agent-sdk')
-        return { query: query as never, bin, env: () => claudeSpawnEnv() as never }
-    })())
-
 /** One model reply, no tools, no persisted session. */
 async function ask(model: string, system: string, text: string, timeoutMs = 300_000): Promise<{ text: string; usage: Usage } | null> {
-    const { query, bin, env } = await loadSdk()
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        const abort = new AbortController()
-        const timer = setTimeout(() => abort.abort(), timeoutMs)
-        try {
-            let out = ''
-            let usage: Usage = { input: 0, output: 0 }
-            const stream = query({ prompt: text, options: { model, pathToClaudeCodeExecutable: bin, cwd: process.env.TMPDIR ?? '/tmp', env: env(), tools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: system, abortController: abort } })
-            for await (const m of stream) {
-                if (m.type !== 'result' || m.subtype !== 'success') continue
-                out = m.result ?? ''
-                const u = m.usage ?? {}
-                usage = { input: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens ?? 0 }
-            }
-            if (out) return { text: out, usage }
-        } catch {
-            // retry once
-        } finally {
-            clearTimeout(timer)
-        }
-    }
-    return null
+    const r = await askClaude(model, system, text, { cwd: process.env.TMPDIR ?? '/tmp', timeoutMs })
+    if (!r) return null
+    const u = r.usage
+    return { text: r.text, usage: { input: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens ?? 0 } }
 }
 
 let outDir = ''
@@ -121,17 +95,6 @@ async function cachedAsk(role: Role, model: string, system: string, text: string
     renameSync(tmp, file)
     tally(role, model, out.usage)
     return out.text
-}
-
-async function pool<T>(items: T[], workers: number, fn: (item: T, i: number) => Promise<void>) {
-    let next = 0
-    const run = async () => {
-        while (next < items.length) {
-            const i = next++
-            await fn(items[i]!, i)
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(workers, items.length) }, run))
 }
 
 // ---- prompts -----------------------------------------------------------------------------------

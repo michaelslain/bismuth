@@ -18,7 +18,7 @@
 // `isContentEditable` matters as much as the two tag names — CodeMirror and Milkdown both render
 // their text surface as a contenteditable <div>, so a tag-only check reads them as "not typing".
 
-/** True when `target` is a text field or a contenteditable surface — i.e. the user is typing into
+/** True when `target` is a text field, a select or a contenteditable surface, so the user is typing into
  *  it and a container-level shortcut must not claim the key. */
 export function isTypingTarget(target: EventTarget | null): boolean {
     const el = target as HTMLElement | null
@@ -26,6 +26,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     return (
         el.tagName === 'INPUT' ||
         el.tagName === 'TEXTAREA' ||
+        el.tagName === 'SELECT' ||
         el.isContentEditable === true
     )
 }

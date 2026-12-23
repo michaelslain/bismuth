@@ -53,7 +53,7 @@ export interface ActivityQuery {
     since?: string
 }
 
-export const ACTIVITY_DEFAULT_LIMIT = 100
+const ACTIVITY_DEFAULT_LIMIT = 100
 export const ACTIVITY_MAX_LIMIT = 1000
 
 const FILE_RE = /^activity-(\d{4}-\d{2}-\d{2})\.jsonl$/

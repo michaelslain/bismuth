@@ -16,6 +16,8 @@ import { themeColors } from '../../../core/src/drawing/theme'
 import { smoothStrokePoints } from '../../../core/src/drawing/smooth'
 import { widthFor, isRealPressure } from './input'
 import styles from './DrawingCanvas.module.css'
+import { createContactGate } from './contactGate'
+import { strokeHits } from '../editor/ink/inkGeometry'
 import { clamp01 } from '../math'
 
 export interface ToolState {
@@ -134,6 +136,7 @@ export function DrawingCanvas(props: {
     let lastRaw = { x: 0, y: 0, t: 0 },
         current: Stroke | null = null
 
+    const contact = createContactGate()
     const toLocal = (e: PointerEvent) => {
         const r = live.getBoundingClientRect()
         return {
@@ -171,6 +174,7 @@ export function DrawingCanvas(props: {
     }
 
     function onDown(e: PointerEvent) {
+        if (!contact.claim(e.pointerId, live)) return
         const ts = props.tools()
         drawing = true
         live.setPointerCapture(e.pointerId)
@@ -199,7 +203,7 @@ export function DrawingCanvas(props: {
         armHold()
     }
     function onMove(e: PointerEvent) {
-        if (!drawing) return
+        if (!drawing || !contact.owns(e.pointerId)) return
         const ts = props.tools()
         if (ts.tool === 'eraser') {
             eraseAt(toLocal(e))
@@ -225,8 +229,9 @@ export function DrawingCanvas(props: {
         }
         paintLive()
     }
-    function onUp() {
-        if (!drawing) return
+    function onUp(e: PointerEvent) {
+        if (!drawing || !contact.owns(e.pointerId)) return
+        contact.release()
         drawing = false
         clearTimeout(holdTimer)
         if (current && current.pts.length >= 3) {
@@ -243,15 +248,9 @@ export function DrawingCanvas(props: {
     function eraseAt(p: { x: number; y: number }) {
         const strokes = props.doc().pages[props.pageIndex].strokes
         for (let i = strokes.length - 1; i >= 0; i--) {
-            const pts = strokes[i].pts
-            for (let j = 0; j + 1 < pts.length; j += 3) {
-                if (
-                    Math.hypot(pts[j] - p.x, pts[j + 1] - p.y) <
-                    props.tools().size + 8
-                ) {
-                    props.onEraseStroke(i)
-                    return
-                }
+            if (strokeHits(strokes[i], 0, p, props.tools().size + 8)) {
+                props.onEraseStroke(i)
+                return
             }
         }
     }
@@ -269,6 +268,7 @@ export function DrawingCanvas(props: {
         live.addEventListener('pointermove', onMove)
         live.addEventListener('pointerup', onUp)
         live.addEventListener('pointercancel', onUp)
+        live.addEventListener('lostpointercapture', onUp)
     })
     onCleanup(() => {
         clearTimeout(holdTimer)
@@ -276,6 +276,7 @@ export function DrawingCanvas(props: {
         live.removeEventListener('pointermove', onMove)
         live.removeEventListener('pointerup', onUp)
         live.removeEventListener('pointercancel', onUp)
+        live.removeEventListener('lostpointercapture', onUp)
     })
 
     // Repaint the committed layer whenever the document or theme changes.

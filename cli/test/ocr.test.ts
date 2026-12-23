@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test'
-import { copyFileSync, existsSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
 import { shouldRunSlowTests } from '../../core/test/slowGate'
@@ -108,7 +109,7 @@ describe.skipIf(!canRun)('bismuth ocr against ocrmypdf', () => {
             expect(out.note).toBeUndefined()
             // force-OCR would re-encode the page several times larger
             expect(statSync(join(vault, 'scan.pdf')).size).toBeLessThan(before * 2)
-            expect(existsSync(join(vault, '.scan.pdf.ocr-tmp.pdf'))).toBe(false)
+            expect(readdirSync(vault).filter(n => n.endsWith('.ocr-tmp.pdf'))).toEqual([])
         },
         120_000,
     )
@@ -130,5 +131,27 @@ describe('bismuth ocr on an image', () => {
         const r = await cli(vault, 'ocr', 'scan.png')
         expect(r.code).toBe(1)
         expect(r.stderr).toContain('bismuth transcribe scan.png')
+    }, 30_000)
+})
+
+describe.skipIf(process.platform === 'win32')('bismuth ocr on a very long file name', () => {
+    test('works in a temp file whose own name fits the disk', async () => {
+        const name = `${'a'.repeat(250)}.pdf`
+        const vault = makeVault({ [name]: 'scan' })
+        const bin = mkdtempSync(join(tmpdir(), 'bismuth-ocr-stub-'))
+        // stands in for ocrmypdf: writes its last argument
+        writeFileSync(join(bin, 'ocrmypdf'), '#!/bin/sh\nfor a; do out="$a"; done\nprintf layered > "$out"\n')
+        chmodSync(join(bin, 'ocrmypdf'), 0o755)
+        const path = process.env.PATH
+        process.env.PATH = `${bin}:${path ?? ''}`
+        try {
+            const r = await cli(vault, 'ocr', name)
+            expect(r.stderr).toBe('')
+            expect(readFileSync(join(vault, name), 'utf8')).toBe('layered')
+            expect(readdirSync(vault).filter(n => n.endsWith('.ocr-tmp.pdf'))).toEqual([])
+        } finally {
+            process.env.PATH = path
+            rmSync(bin, { recursive: true, force: true })
+        }
     }, 30_000)
 })

@@ -1,9 +1,10 @@
 // Brain health: structural checks over the memory graph (oversized, orphaned, duplicated, unlinked
 // notes and the like) rendered as a numbered agenda for the dream cron. Pure: no fs, no clock
 // unless `now` is omitted.
+import { isProfileNote } from './graph'
 import type { MemoryNote } from './graph'
 import { isDigestNote, isNowNote, rollupPlan, sizedLength } from './digests'
-import { todayISO } from './dates'
+import { MONTHS, todayISO } from './dates'
 
 export type BrainHealthItem = { kind: 'oversized' | 'dated-name' | 'cluster' | 'orphan' | 'no-source' | 'status-lines' | 'dated-tags' | 'duplicate' | 'broken-link' | 'no-profile' | 'no-hub' | 'no-description' | 'rollup'; notes: string[]; detail: string }
 export type BrainHealth = { notes: number; bytes: number; items: BrainHealthItem[] }
@@ -15,7 +16,6 @@ const DUPLICATE_JACCARD = 0.6
 const HUB_GROUP_MIN = 4
 const LIST_CAP = 10
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const STATUS_SUFFIXES = ['final', 'checkpoint', 'update', 'snapshot', 'status', 'latest', 'escalation', 'today']
 const DATED_TAGS = new Set(['latest', 'status', 'current'])
@@ -91,9 +91,6 @@ function stem(name: string): string {
         .join('-')
 }
 
-function isProfile(n: MemoryNote): boolean {
-    return n.frontmatter.type === 'profile' || n.name === 'user-profile'
-}
 const isHub = (n: MemoryNote): boolean => n.frontmatter.type === 'hub'
 
 const DATE_RE = /\b(\d{4})-(\d{2})-(\d{2})\b|\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i
@@ -254,7 +251,7 @@ export function brainHealth(allNotes: MemoryNote[], opts?: { vaultNames?: Set<st
     if (vault) {
         const vaultKeys = new Set([...vault].map(v => baseOf(linkKey(v))))
         const inVault = (key: string) => vaultKeys.has(key) || vaultKeys.has(baseOf(key))
-        const noSource = plain.filter(n => !isProfile(n) && !isHub(n) && !SESSION_SOURCE_RE.test(n.content) && !n.backlinks.some(l => inVault(linkKey(l))))
+        const noSource = plain.filter(n => !isProfileNote(n) && !isHub(n) && !SESSION_SOURCE_RE.test(n.content) && !n.backlinks.some(l => inVault(linkKey(l))))
         if (noSource.length)
             add({ kind: 'no-source', notes: cap(noSource.map(n => n.name)), detail: 'links to no vault note; add [[links]] to the notes it was learned from' }, noSource.length)
         const broken = byName
@@ -266,12 +263,12 @@ export function brainHealth(allNotes: MemoryNote[], opts?: { vaultNames?: Set<st
     }
 
     // no-description: the session-start index shows only this line
-    const undescribed = byName.filter(n => !isProfile(n) && !n.frontmatter.description?.trim())
+    const undescribed = byName.filter(n => !isProfileNote(n) && !n.frontmatter.description?.trim())
     if (undescribed.length)
         add({ kind: 'no-description', notes: cap(undescribed.map(n => n.name)), detail: `${undescribed.length} notes have no frontmatter description; add a one-line description saying when the note matters (the session index shows only that line)` }, undescribed.length)
 
     // profile + hub
-    if (!notes.some(isProfile))
+    if (!notes.some(isProfileNote))
         add({ kind: 'no-profile', notes: [], detail: 'no user-profile note; write one short note of who the user is and how they work' }, 1)
     const hubs = notes.filter(isHub)
     const groups = new Map<string, string[]>()

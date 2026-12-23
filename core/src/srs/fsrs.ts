@@ -14,7 +14,7 @@ const S_MIN = 0.001
 const S_MAX = 36500
 const D_MIN = 1
 const D_MAX = 10
-export const MAX_FSRS_INTERVAL = 36500
+const MAX_FSRS_INTERVAL = 36500
 
 /** The range of `srs.desiredRetention` (core/src/schema/settingsSchema.ts), which the schema does
  *  not export. */

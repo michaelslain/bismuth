@@ -3,7 +3,7 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { serializeBaseJsonl } from '../bases/baseFile'
 import { VIEW_TYPES } from '../bases/types'
-import { FRONTMATTER_REGEX, mutateFrontmatter } from '../frontmatter'
+import { FRONTMATTER_REGEX, mutateFrontmatter, parseFrontmatterData } from '../frontmatter'
 import type {
     FileEdit,
     ImportContext,
@@ -352,7 +352,11 @@ export function convertBases(
             `!\\[\\[(?:[^\\]|#]*/)?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.base(?:[|#][^\\]]*)?\\]\\]`,
         )
         const embedAll = new RegExp(embedRe.source, 'g')
-        const isMerge = mdText !== undefined && embedRe.test(mdText)
+        const embeds = mdText !== undefined && embedRe.test(mdText)
+        // merging writes into the note's frontmatter, which a block that does not parse cannot take
+        const head = embeds ? FRONTMATTER_REGEX.exec(mdText!) : null
+        const unmergeable = head !== null && parseFrontmatterData(head[1]!) === null
+        const isMerge = embeds && !unmergeable
         const collides = mdText !== undefined && !isMerge
         const v1 = b.views[0]
         const plainFirst = joinPath(d, `${name}.base.jsonl`)
@@ -377,7 +381,7 @@ export function convertBases(
                     return s.trim() ? [s] : []
                 })
                 .join('\n')
-            // mutateFrontmatter hands its callback a plain object on a note with no frontmatter
+            // a note with no frontmatter gets the config as a new block
             const merged = FRONTMATTER_REGEX.test(body)
                 ? mutateFrontmatter(body, (doc, data) => {
                       const next = { ...c1 }
@@ -400,7 +404,14 @@ export function convertBases(
                 path,
                 detail: `${path} -> ${first}`,
             })
-            if (renamed)
+            if (unmergeable)
+                items.push({
+                    section: 'decide',
+                    area: 'bases',
+                    path: mdPath,
+                    detail: `the frontmatter does not parse, so ${path} is not merged into this note and is written as ${first}; fix the frontmatter`,
+                })
+            else if (renamed)
                 items.push({
                     section: 'defaults',
                     area: 'bases',

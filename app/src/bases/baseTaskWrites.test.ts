@@ -94,4 +94,30 @@ describe('createTaskWrites', () => {
         await without.w.addTask()
         expect(without.log).toEqual([])
     })
+    test('a view with its own menu and no click event toggles and sets the box through the same writes', async () => {
+        const { log, w } = setup()
+        w.toggleTask(scanned)
+        w.setTaskChar(scanned, '/')
+        w.setTaskChar(stored, 'x')
+        await settle()
+        expect(log).toContain('toggle notes/a.md 4 ')
+        expect(log).toContain('toggle notes/a.md 4 /')
+        expect(log).toContain('update boards/t.md 1')
+    })
+    test('a refused write goes to failureToast with its error when one is given', async () => {
+        const said: unknown[] = []
+        const { w } = setup({
+            api: {
+                toggleTask: async () => {},
+                rowUpdate: async () => {
+                    throw new Error('nope')
+                },
+                rowCreate: async () => {},
+            },
+            failureToast: (message, err) => said.push(message, (err as Error).message),
+        })
+        w.writeStored({ path: 'boards/t.md', index: 1 }, { note: {} })
+        await settle()
+        expect(said).toEqual(['Could not save the task: nope', 'nope'])
+    })
 })
