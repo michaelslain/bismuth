@@ -16,6 +16,7 @@ import { loadPreviewView, persistPreviewViewFor, savePreviewView } from '../prev
 import { serverVersion, lastChange } from '../serverVersion'
 import { changeAffectsView, type ViewDeps } from './changeRelevance'
 import rowsOnDoc from './rowsOnDoc'
+import { storedRowsPath, withDeckColumns } from './deckSource'
 import { reconcileViewResult } from './reconcileRows'
 import { RowCache } from './rowCache'
 import { BaseSkeleton } from './BaseSkeleton'
@@ -124,6 +125,9 @@ interface LoadedRows {
     basePath?: string
     refOwnsRows?: boolean
     rows: Row[]
+    /** A flashcards view over another base: the base file that stores its cards, and that base's
+     *  own view config. Read with the rows, so no card is graded before its columns are known. */
+    deck?: { path: string; view: ViewConfig }
 }
 
 /** Module-level SWR cache of parsed base documents (config + own rows), shared across
@@ -212,6 +216,20 @@ export function BaseView(props: {
             return { basePath, config }
         } catch {
             return { basePath }
+        }
+    }
+
+    // The base that stores the cards of a flashcards view over another base (`LoadedRows.deck`).
+    // Found from the rows rather than the `ref`, which may name a view of yet another base.
+    async function loadDeck(rows: Row[]): Promise<LoadedRows['deck']> {
+        const path = storedRowsPath(rows)
+        if (!path) return undefined
+        try {
+            const { config } = parseBaseFile(await api.read(path), { name: noteLabel(path), path })
+            return { path, view: config.view }
+        } catch {
+            // Its columns are unknown, so nothing may be written: the deck only practises.
+            return undefined
         }
     }
 
@@ -323,12 +341,19 @@ export function BaseView(props: {
         if (props.view) return undefined
         return d.rows.length ? { kind: 'base' } : { kind: 'notes' }
     })
+    // A flashcards view over another base also needs the base that stores its cards
+    // (`LoadedRows.deck`). Part of the rows key: a view switched to flashcards must not reuse rows
+    // resolved for a table, which carry no deck.
+    const drawsDeck = () => {
+        const spec = activeSpec()
+        return spec?.kind === 'base' && !!spec.ref && activeViewConfig()?.type === 'flashcards'
+    }
     // Rows are keyed on the document's identity AND the active spec (JSON-compared, since
     // two loads can carry equal-but-distinct SourceSpec objects) — so a source edit refetches
     // and an unchanged source does not.
     const rowsKey = createMemo<string | undefined>(() => {
         const d = doc()
-        return d ? `${sig()}::${JSON.stringify(activeSpec())}` : undefined
+        return d ? `${sig()}::${drawsDeck() ? 'deck::' : ''}${JSON.stringify(activeSpec())}` : undefined
     })
 
     // A version bump is a background revalidation of the SAME base: we drive it through a
@@ -338,52 +363,63 @@ export function BaseView(props: {
     // and re-running their onMount (which re-reads the file from disk and could race a
     // not-yet-landed write). The cache + in-flight dedup keep resolves cheap.
     const [, startRevalidate] = useTransition()
+    // Set by `revalidateAfterWrite`, taken by the next rows fetch: that one must not join a
+    // request sent before the write.
+    let rowsWritten = false
+    // The latest rows fetch: the resource drops the result of any earlier one.
+    let latestRows: Promise<LoadedRows> | undefined
     const [fetchedRows, { refetch: refetchRows }] = createResource(
         rowsKey,
-        async key => {
-            const version = serverVersion()
-            const d = doc()!
-            const spec = activeSpec()
-            const ownRows = spec?.kind === 'base' && !spec.ref
-            // Fresh cache hit (same version, not invalidated): skip the /rows round-trip. A base's
-            // OWN rows are read off the document, so their entry is only fresh if it was built from
-            // the document on screen now: two overlapping revalidations (a write's own refetch and
-            // the SSE one) let the first build rows from the PRE-write document while the second's
-            // file read is still in flight, and the second would otherwise trust that entry and
-            // keep the old rows on screen for good.
-            if (rowCache.isFresh(key, version)) {
-                const cached = rowCache.peek(key)!
-                if (!ownRows || cached.rows === d.rows) return cached
-            }
-            // Claimed BEFORE the resolve so a slower fetch that started earlier — at an older
-            // version — can be told, once it settles, that a newer one already landed for this
-            // key (see rowCache.ts's `begin`/`set(..., token)`).
-            const token = rowCache.begin(key)
-            // Own-rows case: `{ kind: 'base' }` with no `ref` is the sentinel this base's
-            // OWN table already parsed client-side — resolveSource would just return [] for
-            // it server-side (no ref to follow), so it's read straight off the document
-            // instead. A `ref` present means real composition (an embedded ```query block's
-            // `of: [[Other]]`, or a base's own `source: base ref: …`) and resolves server-side
-            // via /rows like notes/tasks, which follows base composition + scoped tasks. The
-            // resolve is stamped with `version` so a call issued after a write can't dedupe
-            // onto an in-flight request `api.resolveRows` issued before it (api.ts).
-            const rows =
-                ownRows
-                    ? d.rows
-                    : spec
-                      ? await api.resolveRows(spec, version)
-                      : []
-            const result: LoadedRows = {
-                config: d.config,
-                basePath: d.basePath,
-                refOwnsRows: d.refOwnsRows,
-                spec,
-                rows,
-            }
-            if (!disposed) rowCache.set(key, result, version, token)
-            return result
-        },
+        key => (latestRows = loadRows(key)),
     )
+    async function loadRows(key: string): Promise<LoadedRows> {
+        const version = serverVersion()
+        const d = doc()!
+        const spec = activeSpec()
+        const needsDeck = drawsDeck()
+        const afterWrite = rowsWritten
+        rowsWritten = false
+        const ownRows = spec?.kind === 'base' && !spec.ref
+        // Fresh cache hit (same version, not invalidated): skip the /rows round-trip. A base's
+        // OWN rows are read off the document, so their entry is only fresh if it was built from
+        // the document on screen now: two overlapping revalidations (a write's own refetch and
+        // the SSE one) let the first build rows from the PRE-write document while the second's
+        // file read is still in flight, and the second would otherwise trust that entry and
+        // keep the old rows on screen for good.
+        if (!afterWrite && rowCache.isFresh(key, version)) {
+            const cached = rowCache.peek(key)!
+            if (!ownRows || cached.rows === d.rows) return cached
+        }
+        // Claimed BEFORE the resolve so a slower fetch that started earlier — at an older
+        // version — can be told, once it settles, that a newer one already landed for this
+        // key (see rowCache.ts's `begin`/`set(..., token)`).
+        const token = rowCache.begin(key)
+        // Own-rows case: `{ kind: 'base' }` with no `ref` is the sentinel this base's
+        // OWN table already parsed client-side — resolveSource would just return [] for
+        // it server-side (no ref to follow), so it's read straight off the document
+        // instead. A `ref` present means real composition (an embedded ```query block's
+        // `of: [[Other]]`, or a base's own `source: base ref: …`) and resolves server-side
+        // via /rows like notes/tasks, which follows base composition + scoped tasks. The
+        // resolve is stamped with `version` so a call issued after a write can't dedupe
+        // onto an in-flight request `api.resolveRows` issued before it (api.ts).
+        const rows =
+            ownRows
+                ? d.rows
+                : spec
+                  ? await api.resolveRows(spec, version, afterWrite)
+                  : []
+        const deck = needsDeck ? await loadDeck(rows) : undefined
+        const result: LoadedRows = {
+            config: d.config,
+            basePath: d.basePath,
+            refOwnsRows: d.refOwnsRows,
+            spec,
+            rows,
+            deck,
+        }
+        if (!disposed) rowCache.set(key, result, version, token)
+        return result
+    }
 
     // A combined refetch for callers that force a full re-resolution after a mutation
     // (source edit, row reorder/move, settings save, …) — same shape as the single `refetch`
@@ -431,9 +467,27 @@ export function BaseView(props: {
         docCache.markStale(sig())
         const rk = rowsKey()
         if (rk) rowCache.markStale(rk)
-        await startRevalidate(async () => {
-            await refetchDoc()
-            await startRevalidate(refetchRows)
+        // The outer transition resolves once the document lands, before the rows refetch is even
+        // sent, and rows from another base arrive later still: wait for the inner one.
+        await new Promise<void>(landed => {
+            void startRevalidate(async () => {
+                try {
+                    await refetchDoc()
+                    rowsWritten = true
+                    await startRevalidate(refetchRows)
+                    // A refetch started meanwhile (the write's own SSE bump) replaces this one's
+                    // result, so the rows on screen are the last one's.
+                    let seen: typeof latestRows
+                    while (seen !== latestRows) {
+                        seen = latestRows
+                        await seen?.catch(() => undefined)
+                    }
+                    // Joins a transition still holding those rows back, if there is one.
+                    await startRevalidate(() => undefined)
+                } finally {
+                    landed()
+                }
+            })
         })
     }
 
@@ -552,6 +606,11 @@ export function BaseView(props: {
             data()?.config.source?.kind === 'links' ||
             (result()?.groups.some(g => g.rows.some(r => r.linkFix)) ?? false),
     )
+    // A flashcards view's config, with the card columns it leaves out taken from its deck.
+    const deckConfig = createMemo(() => {
+        const d = data()
+        return d && withDeckColumns(d.config, d.deck?.view)
+    })
     const editPath = () => data()?.basePath
     /** True when the base declares NO `source:`, which is `source.ts`'s own test for "this
      *  base owns its rows in its own inline table". Hoisted out of `viewSlots()` because the
@@ -996,11 +1055,18 @@ export function BaseView(props: {
                             <Match when={activeType() === 'flashcards'}>
                                 <FlashcardsView
                                     rows={data()!.rows}
-                                    config={data()!.config}
+                                    config={deckConfig()!}
                                     basePath={data()!.basePath}
-                                    // A card's write names a row of this file by position, so a
-                                    // deck over another base or the vault only practises.
-                                    readOnly={!ownsRows()}
+                                    // A card's write names a row by position in the base file that
+                                    // stores it: this one, or the base this view draws. Cards from
+                                    // notes have no such file and are only practised.
+                                    deckPath={data()!.deck?.path}
+                                    // A failed rows fetch leaves the last rows on screen, whose places in
+                                    // the deck may be out of date.
+                                    readOnly={
+                                        !ownsRows() &&
+                                        (!data()!.deck || fetchedRows.state === 'errored')
+                                    }
                                     // Deliberately the combined refetch: this callback fires for a
                                     // reviewed markdown card (a write to another note) AND for a
                                     // reviewed row card (a write to the base file's stored row),

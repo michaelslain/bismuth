@@ -1574,8 +1574,8 @@ export const CramTryIt: Story = {
     },
 }
 
-/** A deck over another base's rows, or the vault's: it practises only. The card has no edit, reset
- *  or delete, and the bar no cards icon, because `basePath` holds no row to write. */
+/** A deck of notes: it practises only. The card has no edit, reset or delete, and the bar no cards
+ *  icon, because no base file stores the cards. */
 export const PracticeOnly: Story = {
     beforeEach: () => {
         saveSession('study/borrowed.md', { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
@@ -1602,5 +1602,94 @@ export const PracticeOnly: Story = {
         await expect(canvas.queryByRole('button', { name: 'Edit this card' })).toBeNull()
         await expect(canvas.queryByRole('button', { name: 'Delete this card' })).toBeNull()
         await expect(canvas.queryByRole('button', { name: 'cards' })).toBeNull()
+    },
+}
+
+const BORROWED = 'study/borrowed.md'
+const [borrowedRows, setBorrowedRows] = createSignal<Row[]>([])
+const [borrowedView, setBorrowedView] = createSignal<BaseConfig['view']>({ type: 'flashcards' })
+let borrowedSpy: ReturnType<typeof spyApi>
+let landBorrowed: () => void = () => {}
+const borrowedDeck = (view: BaseConfig['view'], rows: Row[]) => {
+    saveSession(BORROWED, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+    setBorrowedView(view)
+    setBorrowedRows(rows)
+    borrowedSpy = spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowCreate'])
+    return borrowedSpy.restore
+}
+const renderBorrowed = () => {
+    const [slots, setSlots] = createSignal<ViewBarSlots>()
+    return (
+        <Pane w="900px">
+            <ViewBar {...slots()} />
+            <FlashcardsView
+                rows={borrowedRows()}
+                config={{ view: borrowedView() }}
+                basePath={BORROWED}
+                deckPath="decks/french.md"
+                readOnly={borrowedRows().some(r => r.index === undefined)}
+                onReviewed={() => new Promise<void>(resolve => (landBorrowed = resolve))}
+                onBarSlots={setSlots}
+            />
+        </Pane>
+    )
+}
+const stored = (notes: Record<string, unknown>[]): Row[] =>
+    notes.map((note, index) => ({ ...cardRow(`card-${index}`, note), index }))
+
+/** Delete pressed while a grade is still reloading the deck, and the reload puts another card on
+ *  screen: the card that was clicked is not there, so nothing is deleted. */
+export const DeleteNeverHitsAnotherCard: Story = {
+    beforeEach: () =>
+        borrowedDeck(
+            { type: 'flashcards' },
+            stored(['one', 'two', 'three'].map(front => ({ front, back: `${front} back` }))),
+        ),
+    render: renderBorrowed,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const card = () => canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        await waitFor(() => expect(card()).toHaveTextContent('one'))
+        await userEvent.click(card())
+        await userEvent.click(await canvas.findByRole('button', { name: /^\W*good/ }))
+        await waitFor(() => expect(card()).toHaveTextContent('two'))
+        await userEvent.click(canvas.getByRole('button', { name: 'Delete this card' }))
+        // The reload brings both the grade of "one" and one of "two" made in another pane.
+        const later = addDaysISO(today, 3)
+        setBorrowedRows(rows =>
+            rows.map((r, i) => (i < 2 ? { ...r, note: { ...r.note, due: later } } : r)),
+        )
+        landBorrowed()
+        await waitFor(() => expect(card()).toHaveTextContent('three'))
+        await new Promise(r => setTimeout(r, 50))
+        await expect(borrowedSpy.named('rowDelete')).toHaveLength(0)
+    },
+}
+
+/** The cards list of another base's deck stays open once its last card is gone, and a card added
+ *  then is written under the deck's own column names. */
+export const CardsListOutlivesTheLastCard: Story = {
+    beforeEach: () =>
+        borrowedDeck(
+            { type: 'flashcards', frontField: 'word', backField: 'meaning' },
+            stored([{ word: 'bonjour', meaning: 'hello' }]),
+        ),
+    render: renderBorrowed,
+    play: async ({ canvasElement }) => {
+        const page = within(canvasElement.ownerDocument.body)
+        await userEvent.click(await page.findByRole('button', { name: 'cards' }))
+        await userEvent.click(await page.findByRole('button', { name: 'Delete card' }))
+        // An emptied base draws the vault's notes, and the view has no deck to take columns from.
+        setBorrowedRows([cardRow('some note', {})])
+        setBorrowedView({ type: 'flashcards' })
+        const front = await page.findByPlaceholderText('front of new card…')
+        await userEvent.type(front, 'merci{Enter}')
+        const back = within(page.getByTestId('draft-row')).getByPlaceholderText('back…')
+        await userEvent.type(back, 'thank you{Enter}')
+        await waitFor(() => expect(borrowedSpy.named('rowCreate')).toHaveLength(1))
+        await expect(borrowedSpy.named('rowCreate')[0].args).toEqual([
+            'decks/french.md',
+            { word: 'merci', meaning: 'thank you' },
+        ])
     },
 }

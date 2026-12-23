@@ -301,8 +301,11 @@ export function FlashcardsView(props: {
     rows: Row[]
     config: BaseConfig
     basePath?: string
-    /** The cards are another base's or the vault's: `basePath` holds no row to write, so the deck
-     *  only practises. No grade is saved, and no card is edited, reset or deleted. */
+    /** The base file that stores the cards, when it is not `basePath`: a view over another base.
+     *  Every write goes there. */
+    deckPath?: string
+    /** No base file stores the cards (they are notes), so the deck only practises. No grade is
+     *  saved, and no card is edited, reset or deleted. */
     readOnly?: boolean
     /** Refetch the deck after a write. Resolves once the new rows are on screen, which is what lets
      *  edit and delete hold their write lock until the card they acted on is really gone. */
@@ -325,7 +328,7 @@ export function FlashcardsView(props: {
     const intervalField = () => view().intervalField ?? 'interval'
     const bidirectional = () => !!view().bidirectional
     // The base file whose rows a card's index names, or none for a practice-only deck.
-    const writePath = () => (props.readOnly ? undefined : props.basePath)
+    const writePath = () => (props.readOnly ? undefined : (props.deckPath ?? props.basePath))
 
     // Restore any in-flight session for this deck: switching AWAY from the flashcards
     // tab unmounts this component, so without a restore the cram flag, queue position,
@@ -376,10 +379,17 @@ export function FlashcardsView(props: {
     // new rows on screen. Until then the card on screen still carries the PRE-write row index, and a
     // second action on it would address whichever row has since moved into that index.
     const [writing, setWriting] = createSignal(false)
-    const withWriteLock = async (fn: () => Promise<void>) => {
+    // The refetch after the latest write. A grade does not wait for it, but an edit, reset, delete or
+    // the cards list does: they write the whole row, or address one by its place in the deck, and rows
+    // from before that write would undo it or name another card.
+    let reloaded: Promise<void> = Promise.resolve()
+    const reload = () =>
+        (reloaded = Promise.resolve(props.onReviewed()).catch(() => undefined))
+    const withWriteLock = async (fn: () => void | Promise<void>) => {
         if (writing() || grading()) return
         setWriting(true)
         try {
+            await reloaded
             await fn()
         } finally {
             setWriting(false)
@@ -681,7 +691,7 @@ export function FlashcardsView(props: {
                     }
                 }
                 setPos(nextPosAfterGrade(pos(), { cram: false, persisted }))
-                props.onReviewed()
+                void reload()
             }
         } finally {
             setGrading(false)
@@ -711,7 +721,7 @@ export function FlashcardsView(props: {
     const restart = () => {
         reshuffle()
         resetTally()
-        if (!cram()) props.onReviewed()
+        if (!cram()) void reload()
     }
 
     // A new cram over only the cards the finished one missed at least once.
@@ -747,7 +757,26 @@ export function FlashcardsView(props: {
     }
 
     // ── Deck-wide "Cards" modal (browse / add / edit / delete every card) ──
-    const [editing, setEditing] = createSignal(false)
+    // The deck file and columns the open modal edits, or null while it is closed. Held as they were
+    // when it opened: deleting the last card makes an empty base draw the vault's notes, and a card
+    // added then still belongs in this deck, under its columns.
+    const deckNow = () => {
+        const path = writePath()
+        return path
+            ? {
+                  basePath: path,
+                  deckName: fileBasename(path),
+                  frontField: frontField(),
+                  backField: backField(),
+                  dueField: dueField(),
+                  easeField: easeField(),
+                  intervalField: intervalField(),
+                  bidirectional: bidirectional(),
+              }
+            : null
+    }
+    const [editing, setEditing] = createSignal<ReturnType<typeof deckNow>>(null)
+    const openCards = () => withWriteLock(() => void setEditing(deckNow()))
 
     // ── Per-card actions, on the card itself: edit this card / delete this card ──
     const [editingCard, setEditingCard] = createSignal(false)
@@ -755,41 +784,66 @@ export function FlashcardsView(props: {
     const [cardFront, setCardFront] = createSignal('')
     const [cardBack, setCardBack] = createSignal('')
 
+    const printOf = (it: QueueItem) =>
+        cardPrint(
+            it.dir,
+            String(it.r.note[frontField()] ?? ''),
+            String(it.r.note[backField()] ?? ''),
+        )
+    // Runs `fn` on the card that was on screen when the action was taken. The lock can wait for a
+    // refetch, which may put another card there: then `moved` runs instead and nothing is written.
+    const withCard = (
+        target: QueueItem | null,
+        fn: (c: QueueItem, path: string) => Promise<void>,
+        moved?: () => void,
+    ) => {
+        const print = target && printOf(target)
+        return withWriteLock(async () => {
+            const c = current()
+            const path = writePath()
+            if (c && path && printOf(c) === print) await fn(c, path)
+            else moved?.()
+        })
+    }
+    let editTarget: QueueItem | null = null
+
     const openCardEdit = () => {
         const c = current()
         if (!c) return
+        editTarget = c
         setCardFront(String(c.r.note[frontField()] ?? ''))
         setCardBack(String(c.r.note[backField()] ?? ''))
         setEditingCard(true)
     }
 
     const saveCardEdit = (front: string, back: string) =>
-        withWriteLock(async () => {
-            const c = current()
-            const path = writePath()
-            if (!c || !path) return
-            try {
-                await api.rowUpdate(path, c.index, {
-                    ...c.r.note,
-                    [frontField()]: front,
-                    [backField()]: back,
-                })
-            } catch (e) {
-                pushFailureToast(`Could not save the card: ${(e as Error).message}`, e)
-                return
-            }
-            setEditingCard(false)
-            await props.onReviewed()
-        })
+        withCard(
+            editTarget,
+            async (c, path) => {
+                try {
+                    await api.rowUpdate(path, c.index, {
+                        ...c.r.note,
+                        [frontField()]: front,
+                        [backField()]: back,
+                    })
+                } catch (e) {
+                    pushFailureToast(`Could not save the card: ${(e as Error).message}`, e)
+                    return
+                }
+                setEditingCard(false)
+                await reload()
+            },
+            () => {
+                const why = 'Could not save the card: it changed elsewhere while you were editing'
+                pushFailureToast(why, new Error(why))
+            },
+        )
 
     // Reset the current card's progress: strips its due/ease/interval columns (and, on a
     // bidirectional deck, their `*Back` companions) so it reviews as new again — front/back and
     // every other field are untouched. Mirrors EditCardsModal's per-card "reset progress".
     const resetCurrentCard = () =>
-        withWriteLock(async () => {
-            const c = current()
-            const path = writePath()
-            if (!c || !path) return
+        withCard(current(), async (c, path) => {
             const next = stripSchedule(
                 c.r.note,
                 resetKeys(baseSchedule(), bidirectional()),
@@ -800,7 +854,7 @@ export function FlashcardsView(props: {
                 pushFailureToast(`Could not reset the card: ${(e as Error).message}`, e)
                 return
             }
-            await props.onReviewed()
+            await reload()
         })
 
     // Delete the current card and advance: rowDelete drops it from the base, the
@@ -815,10 +869,7 @@ export function FlashcardsView(props: {
     // already succeeded by then, so a failure never touches the counters).
     let stageEl: HTMLDivElement | undefined
     const deleteCurrent = () =>
-        withWriteLock(async () => {
-            const c = current()
-            const basePath = writePath()
-            if (!c || !basePath) return
+        withCard(current(), async (c, basePath) => {
             // Delete first: the counters below only move once the row is really gone, so a failed
             // delete leaves the session exactly as it was.
             const row = props.rows[c.index]
@@ -903,10 +954,10 @@ export function FlashcardsView(props: {
                         throw e
                     }
                     setSessionTotal(t => (t === null ? t : t + removed))
-                    await props.onReviewed()
+                    await reload()
                 },
             )
-            await props.onReviewed()
+            await reload()
         })
 
     // Edit / reset / delete for the current card, handed to FlipCard's `actions` slot — which pins
@@ -1000,7 +1051,7 @@ export function FlashcardsView(props: {
                 // A deck with no base file has nothing to write edits back to, so CARDS has
                 // nothing to open — the same `<Show when={props.basePath}>` the header used.
                 canEditCards: () => !!writePath(),
-                onCards: () => setEditing(true),
+                onCards: () => void openCards(),
                 onToggleCram: toggleCram,
                 onToggleShuffle: toggleShuffle,
             }),
@@ -1039,20 +1090,15 @@ export function FlashcardsView(props: {
         <div class={styles['flashcards-host']} ref={hostEl}>
             <FlashcardsProgress percent={progressPct()} />
 
-            <Show when={editing() && writePath()}>
-                <EditCardsModal
-                    rows={props.rows}
-                    basePath={writePath()!}
-                    deckName={fileBasename(writePath()!)}
-                    frontField={frontField()}
-                    backField={backField()}
-                    dueField={dueField()}
-                    easeField={easeField()}
-                    intervalField={intervalField()}
-                    bidirectional={bidirectional()}
-                    onClose={() => setEditing(false)}
-                    onChanged={() => props.onReviewed()}
-                />
+            <Show when={editing()} keyed>
+                {deck => (
+                    <EditCardsModal
+                        rows={props.rows}
+                        {...deck}
+                        onClose={() => setEditing(null)}
+                        onChanged={() => void reload()}
+                    />
+                )}
             </Show>
 
             <div class={styles['stage']} ref={stageEl}>

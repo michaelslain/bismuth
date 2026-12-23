@@ -35,9 +35,8 @@ The `flashcards` tag is not needed. It only selects notes for markdown cards (se
 
 ## Failure modes
 
-- If the base is a view (it has a `source:`), the layout lists the resolved rows but writes grades and edits to the base file's own body by position: a grade fails with "row not found", or lands on a different row. Keep the cards in the base file's body and leave `source:` out.
+- If the cards are notes (`source: notes`, or a base that draws notes), grades are not saved and the editing buttons are hidden. Store the cards as rows of a base; a flashcards view of that base (`source: base` with a `ref:`) saves its grades there.
 - The layout ignores `filters`, `sort` and `limit`. Every row is a card.
-- In an embedded ` ```query ` block grades are not saved and the editing buttons are hidden. Use a saved base file.
 - Cram never writes a schedule, so a deck reviewed only in cram stays due.
 - A renamed scheduling column renames its companion too: `dueField: nextReview` pairs with `nextReviewBack`.
 

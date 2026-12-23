@@ -109,7 +109,7 @@ sort:
 ---
 ```
 
-The referencing base receives the referenced base's rows only. Its `filters`, `formulas`, `properties`, `sort`, `groupBy`, `limit`, `columns` and other layout keys are not applied, so `Task table` restates the `archived` filter and chooses its own sort. If the referenced base has no `source`, its rows are its stored collection rows, or every note in the vault when it has none. A cycle (A refs B refs A) resolves to zero rows.
+The referencing base receives the referenced base's rows only. Its `filters`, `formulas`, `properties`, `sort`, `groupBy`, `limit`, `columns` and other layout keys are not applied, so `Task table` restates the `archived` filter and chooses its own sort. The one exception is a flashcards view, which takes the [card columns](./views/flashcards.md#review-the-cards-of-another-base) it does not name from the base that stores the cards. If the referenced base has no `source`, its rows are its stored collection rows, or every note in the vault when it has none. A cycle (A refs B refs A) resolves to zero rows.
 
 A markdown base with a `views:` list is read through its first entry only: that entry's `type` is the layout, its `filters` combine with the base's, and its `source` replaces the base's. The first write from the app rewrites the file flat. A list with more than one entry cannot be rewritten, so writes fail with `BASE_VIEWS_FORMAT_ERROR` and `bismuth base validate` reports it. Give each extra layout its own base as above.
 

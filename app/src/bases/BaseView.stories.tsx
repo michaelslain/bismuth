@@ -30,6 +30,10 @@ import { toasts } from '../ui/toastStore'
 import taskRowStyles from './TaskRow.module.css'
 import tableViewStyles from './TableView.module.css'
 import { syntheticBaseFile } from '../../../core/src/bases/types'
+import { parseBaseFile } from '../../../core/src/bases/parse'
+import { deleteRow, upsertRow } from '../../../core/src/bases/rowOps'
+import { applyReviewToRow, scheduleFieldsFrom } from '../../../core/src/srs/reviewRow'
+import type { ReviewResponse } from '../../../core/src/srs/types'
 import { calendarNavFor } from '../calendar/state'
 import { taskRow } from '../ui/_calendarAssertions'
 import TextButton from '../ui/TextButton'
@@ -634,6 +638,102 @@ export const ReviewADeck: Story = {
             await expect(button.getBoundingClientRect().bottom, `${grade} is in view`).toBeLessThanOrEqual(innerHeight)
         }
         await waitFor(() => expect(within(canvasElement).getByLabelText("Play this card's recording")).toBeVisible())
+    },
+}
+
+const LINKED_DECK = 'decks/french.md'
+const LINKED_VIEW = 'study/french review.md'
+const LINKED_VIEW_BODY = '---\ntype: base\nview: flashcards\nsource: base\nref: "[[french]]"\n---\n'
+// A word table with column names of its own, which the view above does not repeat.
+const LINKED_DECK_BODY =
+    '---\ntype: base\nview: table\nfrontField: word\nbackField: meaning\ndueField: next\n---\n\n' +
+    '- word: bonjour\n  meaning: hello\n- word: merci\n  meaning: thank you\n- word: demain\n  meaning: tomorrow\n'
+let linkedDeckText = LINKED_DECK_BODY
+let linkedPosts: { path: string; body: unknown }[] = []
+
+/** A flashcards view of another base (`source: base`): grades, edits, resets and deletes are saved in
+ *  the deck that holds the cards, under the deck's own column names. */
+export const FlashcardsOfAnotherBase: Story = {
+    beforeEach: () => {
+        linkedDeckText = LINKED_DECK_BODY
+        linkedPosts = []
+        saveSession(LINKED_VIEW, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
+        const meta = { name: 'french', path: LINKED_DECK }
+        const rows = () => parseBaseFile(linkedDeckText, meta).rows
+        const inner = fakeTransport({
+            files: { [LINKED_DECK]: LINKED_DECK_BODY, [LINKED_VIEW]: LINKED_VIEW_BODY },
+            rows,
+        })
+        type RowPost = {
+            index: number
+            note: Record<string, unknown>
+            response: ReviewResponse
+            dueField?: string
+            easeField?: string
+            intervalField?: string
+        }
+        const write = (path: string, b: RowPost) => {
+            if (path === '/cards/review') {
+                const note = applyReviewToRow(
+                    rows()[b.index].note,
+                    b.response,
+                    todayISO(),
+                    undefined,
+                    scheduleFieldsFrom(b),
+                )
+                return upsertRow(linkedDeckText, meta, b.index, note)
+            }
+            if (path === '/row/update') return upsertRow(linkedDeckText, meta, b.index, b.note)
+            if (path === '/row/delete') return deleteRow(linkedDeckText, meta, b.index)
+            return undefined
+        }
+        setTransport({
+            ...inner,
+            // Rows take a moment, as a real vault's do, so a click right after a write lands while
+            // the old rows are still on screen.
+            postJson: async <T,>(path: string, body: unknown): Promise<T> => {
+                const reply = await inner.postJson<T>(path, body)
+                if (path === '/rows') await new Promise(r => setTimeout(r, 150))
+                return reply
+            },
+            post: async (path: string, body: unknown) => {
+                const next = write(path, body as RowPost)
+                if (next === undefined) return inner.post(path, body)
+                linkedPosts.push({ path, body })
+                linkedDeckText = next
+                return new Response('ok')
+            },
+        })
+    },
+    render: () => (
+        <div style={{ height: '100vh', display: 'flex', 'flex-direction': 'column', overflow: 'hidden' }}>
+            <BaseView path={LINKED_VIEW} body={LINKED_VIEW_BODY} />
+            <ToastHost />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const card = () => canvasElement.querySelector('[data-flip-card]') as HTMLElement
+        await waitFor(() => expect(card()).toHaveTextContent('bonjour'))
+        await userEvent.click(card())
+        await userEvent.click(await canvas.findByRole('button', { name: /^\W*good/ }))
+        await waitFor(() => expect(card()).toHaveTextContent('merci'))
+        await expect(linkedPosts[0]).toMatchObject({
+            path: '/cards/review',
+            body: { file: LINKED_DECK, index: 0, dueField: 'next' },
+        })
+        const saved = parseBaseFile(linkedDeckText, { name: 'french', path: LINKED_DECK }).rows
+        await expect(String(saved[0].note.next) > todayISO()).toBe(true)
+        await expect(saved[0].note.due).toBeUndefined()
+        // A delete takes the card on screen, not the one graded before it.
+        await userEvent.click(canvas.getByRole('button', { name: 'Delete this card' }))
+        await waitFor(() => expect(linkedPosts[1]).toMatchObject({ path: '/row/delete', body: { file: LINKED_DECK, index: 1 } }))
+        // Clicks while the old rows are still up delete nothing more.
+        while (!card().textContent?.includes('demain')) {
+            canvas.getByRole('button', { name: 'Delete this card' }).click()
+            await new Promise(r => setTimeout(r, 10))
+        }
+        await expect(linkedPosts).toHaveLength(2)
     },
 }
 

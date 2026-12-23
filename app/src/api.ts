@@ -728,10 +728,12 @@ export const api = {
     // in-flight request issued at that SAME version is reused; a call at a newer version always
     // issues a fresh POST rather than dedupe onto a stale one. Omitted, it dedupes purely by
     // spec, matching the historical behaviour (safe for callers with no write/revalidate race).
-    resolveRows: (spec: SourceSpec, version?: number) => {
+    // `fresh` never joins an in-flight request: a caller that just wrote the rows' own file would
+    // otherwise be handed rows read before its write, whose indexes name the wrong rows.
+    resolveRows: (spec: SourceSpec, version?: number, fresh = false) => {
         const key = JSON.stringify(spec)
         const inflight = rowsInflight.get(key)
-        if (inflight && inflight.version === version) return inflight.promise
+        if (!fresh && inflight && inflight.version === version) return inflight.promise
         const p = postJson<Row[]>('/rows', { spec }).finally(() => {
             if (rowsInflight.get(key)?.promise === p) rowsInflight.delete(key)
         })
