@@ -7,7 +7,7 @@
 //
 // NOTE-IDENTICAL BY RULING (Task 1): note frontmatter is FLAT — no left accent bar, no radius
 // (livePreview.ts's own `.cm-block-top`/`.cm-block-mid`/`.cm-block-bottom` chrome, ~1780-1850, is
-// the source of truth). `ui/Frontmatter` (the accent-edge panel primitive used by Card/Callout)
+// the source of truth). `ui/Frontmatter` (the accent-edge panel primitive used by Card)
 // was the wrong shape for this and has been dropped — this component now renders its own flat
 // root and matches the note editor directly via CompanionFrontmatter.module.css, never restyling
 // livePreview's own rules.

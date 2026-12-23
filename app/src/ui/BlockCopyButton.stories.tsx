@@ -51,12 +51,12 @@ const NOTE = [
     '> One short line.',
     '',
     '> [!note] A callout',
-    '> A callout wears its own copy button on its title row, not a quote one.',
+    '> A callout wears its own copy button on its top edge, not a quote one.',
     '',
 ].join('\n')
 
 /** In its host: a note's live preview, caret elsewhere. Each quote shows one copy button at the
- *  right of its first line; the callout wears its own on its title row. The first button copies the whole first quote
+ *  right of its first line; the callout wears its own on its top edge. The first button copies the whole first quote
  *  with one level of `>` removed. */
 export const QuoteInNote: Story = {
     render: () => (

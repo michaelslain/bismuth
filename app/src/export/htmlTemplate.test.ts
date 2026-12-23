@@ -121,50 +121,36 @@ describe('pre / .callout stay on the RULE_PX baseline grid (GitHub issue #9 foll
         expect(preRule).toMatch(new RegExp(`line-height:\\s*${RULE_PX}px`))
     })
 
-    test(".callout: border-top + padding-top + padding-bottom + border-bottom + callout-content's margin-top sum to a whole (nonzero) multiple of RULE_PX, in px", () => {
-        const out = wrapHtmlDocument('<p>x</p>', 'N')
-        const calloutRule = /\.callout\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        const contentRule = /\.callout-content\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        const border = /border:\s*(\d+)px/.exec(calloutRule)
-        const padding = /padding:\s*(\d+)px\s+[\d.]+em/.exec(calloutRule)
-        const gap = /margin-top:\s*(\d+)px/.exec(contentRule)
-        expect(border).not.toBeNull()
-        expect(padding).not.toBeNull()
-        expect(gap).not.toBeNull()
-        const borderPx = Number(border![1])
-        const paddingPx = Number(padding![1])
-        const gapPx = Number(gap![1])
-        const total = borderPx + paddingPx + paddingPx + borderPx + gapPx
-        expect(total).toBeGreaterThan(0)
-        expect(total % RULE_PX).toBe(0)
+    const calloutRule = (out: string) =>
+        /\.callout\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
+
+    test('.callout: its box adds one whole rule above the text and one below, in px', () => {
+        const rule = calloutRule(wrapHtmlDocument('<p>x</p>', 'N'))
+        expect(rule).toContain(`padding: ${RULE_PX}px `)
+        expect(rule).toContain(`margin: ${RULE_PX}px 0`)
+        expect(rule).not.toMatch(/border(-width)?:/)
     })
 
-    test('.callout: vertical values are px (not em), so the grid math is IDENTICAL at every PDF_FONT_SIZES entry', () => {
+    test('pre / .callout: vertical values are IDENTICAL at every PDF_FONT_SIZES entry', () => {
         // fontSizePt only affects em-relative descendant sizing (the PDF path's body font size);
-        // pre/.callout's vertical rhythm must not move at all when it changes — proving the fix
-        // doesn't merely work at the default 12pt by coincidence, the exact shape of the original bug.
+        // pre/.callout's vertical rhythm must not move at all when it changes.
         const sizes = [9, 10, 11, 12, 14, 16, 18] // PDF_FONT_SIZES (app/src/export/options.ts)
-        const calloutRules = sizes.map(pt => {
-            const out = wrapHtmlDocument('<p>x</p>', 'N', undefined, '', pt)
-            return /\.callout\s*\{[^}]*\}/.exec(out)?.[0]
-        })
-        const preRules = sizes.map(pt => {
-            const out = wrapHtmlDocument('<pre>x</pre>', 'N', undefined, '', pt)
-            return /pre\s*\{[^}]*\}/.exec(out)?.[0]
-        })
-        expect(new Set(calloutRules).size).toBe(1) // byte-identical .callout rule at every size
-        expect(new Set(preRules).size).toBe(1) // byte-identical pre rule at every size
-        // Not em/em, which was the original bug shape (padding: 0.55em 0.85em).
-        expect(calloutRules[0]).not.toMatch(/padding:\s*[\d.]+em\s+[\d.]+em/)
+        const docs = sizes.map(pt =>
+            wrapHtmlDocument('<pre>x</pre>', 'N', undefined, '', pt),
+        )
+        expect(new Set(docs.map(calloutRule)).size).toBe(1)
+        expect(
+            new Set(docs.map(d => /pre\s*\{[^}]*\}/.exec(d)?.[0])).size,
+        ).toBe(1)
     })
 
-    test('pre and .callout keep their other deliberate design untouched (border-radius, border-left-width, background, horizontal padding)', () => {
-        const out = wrapHtmlDocument('<p>x</p>', 'N')
-        const calloutRule = /\.callout\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        expect(calloutRule).toContain('border-left-width: 4px')
-        expect(calloutRule).toContain('border-radius: 6px')
-        expect(calloutRule).toContain('0.85em') // horizontal padding unchanged
-        expect(calloutRule).toContain('rgba(127,127,127,0.06)') // background unchanged
+    test("a callout type's word takes the palette's colour on the page's own ground", () => {
+        const p = DEFAULT_PALETTE.light
+        const out = wrapHtmlDocument('<p>x</p>', 'N', p)
+        expect(out).toContain(`--callout-note: ${p.callouts.note};`)
+        expect(/\.callout-type \{[^}]*\}/.exec(out)?.[0]).toContain(
+            `background: ${p.bg}`,
+        )
     })
 })
 
@@ -232,17 +218,9 @@ describe('prose documents carry the app typography (settings-driven)', () => {
         )
     })
 
-    test('the callout box still sums to a whole line at a non-default leading', () => {
-        const out = doc()
-        const calloutRule = /\.callout\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        const gapRule = /\.callout-content\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        const pad = parseFloat(
-            /padding:\s*([\d.]+)px/.exec(calloutRule)?.[1] ?? '0',
-        )
-        const gap = parseFloat(
-            /margin-top:\s*([\d.]+)px/.exec(gapRule)?.[1] ?? '0',
-        )
-        expect(2 * 1 + 2 * pad + gap).toBe(24)
+    test('the callout box still adds whole lines at a non-default leading', () => {
+        const calloutRule = /\.callout\s*\{[^}]*\}/.exec(doc())?.[0] ?? ''
+        expect(calloutRule).toContain('padding: 24px ')
     })
 })
 
@@ -342,22 +320,6 @@ describe('a blank line in the note renders as blank space (task 2 fix)', () => {
             wrapHtmlDocument('<p>x</p>', 'N'),
         )?.[0] ?? ''
         expect(rule).toContain('margin: 0;')
-    })
-
-    test('the callout footprint still sums to a whole rule after the paragraph-margin change', () => {
-        // Guards against a regression where a change to the shared styles() function accidentally
-        // moved calloutGap's derivation. Non-prose, default RULE_PX.
-        const out = wrapHtmlDocument('<p>x</p>', 'N')
-        const calloutRule = /\.callout\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        const contentRule = /\.callout-content\s*\{[^}]*\}/.exec(out)?.[0] ?? ''
-        const border = Number(/border:\s*(\d+)px/.exec(calloutRule)?.[1] ?? 0)
-        const padding = Number(
-            /padding:\s*(\d+)px\s+[\d.]+em/.exec(calloutRule)?.[1] ?? 0,
-        )
-        const gap = Number(/margin-top:\s*(\d+)px/.exec(contentRule)?.[1] ?? 0)
-        const total = 2 * border + 2 * padding + gap
-        expect(total).toBeGreaterThan(0)
-        expect(total % RULE_PX).toBe(0)
     })
 })
 

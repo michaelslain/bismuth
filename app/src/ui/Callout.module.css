@@ -1,11 +1,9 @@
-/* app/src/ui/Callout.module.css — the accent-edge admonition primitive (see Callout.tsx).
-   Formerly the bare `.asc-callout` class in ui/ui.css, moved out 2026-08-27
-   (visual-unification audit §7 wave 1, §9.8) into a real component. */
+/* app/src/ui/Callout.module.css — the typed box around a page's own hint (see Callout.tsx). Its edge
+   glyphs straddle the box by half a tile, which the caller's margin leaves room for. */
 
 .callout {
-    border-left: var(--accent-edge);
-    background: var(--surface-1);
-    padding: var(--sp-4) var(--sp-5);
+    position: relative;
+    padding: var(--sp-5);
     font-size: var(--fs-ui);
     line-height: var(--lh-ui);
     color: var(--text-muted);

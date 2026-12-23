@@ -14,6 +14,12 @@
 // .settings theme (unlike the live in-app path, which mirrors whatever scope is active).
 import type { ExportTheme, ThemePalette, PaletteToken, TypeScale } from './types'
 import { CATEGORY_SWATCHES, THEMES, DEFAULT_THEME } from '../themes'
+import { semanticTokens } from '../../../core/src/theme/tokens'
+import {
+    CALLOUT_HUE_SHARE,
+    CALLOUT_TYPES,
+    type CalloutHue,
+} from '../editor/callout'
 
 const DARK_SCOPE = DEFAULT_THEME // "ink"
 const LIGHT_SCOPE = 'paper'
@@ -65,6 +71,15 @@ const DEFAULT_TYPE_SCALE: TypeScale = {
     lhTight: 1.4,
 }
 
+/** `share` of hex `a` in hex `b`: what `color-mix(in srgb, a share, b)` resolves to. */
+function mixHex(a: string, b: string, share: number): string {
+    const at = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16)
+    return `#${[1, 3, 5]
+        .map(i => Math.round(at(a, i) * share + at(b, i) * (1 - share)))
+        .map(v => v.toString(16).padStart(2, '0'))
+        .join('')}`
+}
+
 function paletteFromScope(theme: ExportTheme): ThemePalette {
     const t = theme === 'light' ? THEMES[LIGHT_SCOPE] : THEMES[DARK_SCOPE]
     // The 7-token category/status palette: accent from the resolved scope, the teal→rose
@@ -73,6 +88,14 @@ function paletteFromScope(theme: ExportTheme): ThemePalette {
     const tokens: Record<PaletteToken, string> = {
         accent: t.accent,
         ...CATEGORY_SWATCHES,
+    }
+    // A callout's word is text, so its hues are the scope's own, inked for the scope's page.
+    const hues: Record<CalloutHue, string> = {
+        blue: t.categoryBlue ?? CATEGORY_SWATCHES.blue,
+        teal: t.categoryTeal ?? CATEGORY_SWATCHES.teal,
+        violet: t.categoryViolet ?? CATEGORY_SWATCHES.violet,
+        ...semanticTokens(t),
+        'text-muted': t.neutral,
     }
     return {
         scheme: theme,
@@ -86,6 +109,14 @@ function paletteFromScope(theme: ExportTheme): ThemePalette {
         head: t.surface2,
         accent: t.accent,
         tokens,
+        callouts: Object.fromEntries(
+            Object.entries(CALLOUT_TYPES).map(([type, { hue }]) => [
+                type,
+                t.isLight
+                    ? mixHex(hues[hue], t.foreground, CALLOUT_HUE_SHARE)
+                    : hues[hue],
+            ]),
+        ),
         font: DEFAULT_FONT,
         monoFont: DEFAULT_MONO_FONT,
         proseFont: DEFAULT_PROSE_FONT,

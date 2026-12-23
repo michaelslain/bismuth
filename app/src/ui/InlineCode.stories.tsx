@@ -38,7 +38,7 @@ export const InSentence: Story = {
 }
 
 /** Inside a Callout — the surface it actually sits on in the Kanban "no groupBy" hint, showing
- *  the two backgrounds (--surface-1 for the callout, --surface-2 for the code) stay distinct. */
+ *  that the code's own fill (--surface-2) stays distinct from the ground the box leaves bare. */
 export const InCallout: Story = {
     render: () => (
         <Callout>

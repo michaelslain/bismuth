@@ -16,7 +16,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `BlockCopyButton`: The copy glyph a block of a note wears: a fenced code block (inside CodeHeader) and a quote
 - `BracketToggle`: The marks a box shows beyond `[ ]` / `[x]`: `[/]` under way, `[-]` cancelled (a task's), `[!]`
 - `Button`: Also rendered as `data-state` on the root element (defaulting to `'normal'`) — the runtime
-- `Callout`: The accent-edge admonition block — formerly the bare `.asc-callout` class in ui/ui.css.
+- `Callout`: The app's own set-apart block: a hint a page shows in its own words (Kanban without a group). The
 - `Card`: The flat bordered surface primitive — formerly the bare `.asc-card`/`.asc-card--proposal`
 - `Caret`: The brand's blinking cursor mark — a decorative `_`, deliberately NOT the text-entry cursor's
 - `ChipToggle`: Tints the SELECTED state's brackets + label to a category color instead of the default

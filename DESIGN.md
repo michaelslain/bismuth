@@ -259,7 +259,7 @@ are for data that genuinely has categories.
 
 ### Primary
 - **Sage Teal** (`--accent`): the view's one voice. Selected state, the primary action, the focus
-  ring, the frontmatter and callout left edge (`--accent-edge`). Its 12% wash (`--accent-soft`) is
+  ring, the frontmatter left edge (`--accent-edge`). Its 12% wash (`--accent-soft`) is
   the selected-row fill, and `--on-accent` is the ink that sits on a solid accent.
 
 ### Neutral
@@ -460,7 +460,7 @@ Every corner is square (`--r-0`), whether chip, control, card, panel, modal or p
 curve is a genuine circle (status dots, at 50%). Lines are one of three named rules: `--rule`
 (structure), `--rule-soft` (list-row and band hairline; never a table or calendar grid line, which is typed) and `--rule-accent`. A dashed line is `DashRule`, a dashed box is a typed box (`AsciiCellEdges`, `DropCue` for a drop cue). A ground grid (drawing stage dots, the image checker) is `--grid-ink` at `--grid-pitch`, its faintness in the ink, never a second opacity. A 2px
 accent left edge (`--accent-edge`) marks exactly two things: the frontmatter block and a
-callout/proposal.
+proposal card.
 
 Icons are Phosphor Regular outlines: inline SVG on a 256 viewBox, filled with `currentColor`, drawn at a single size (`--icon`, 12px — the `appearance.iconSize` setting; no call site passes its own). At 12px that is a scale of about 0.047 and a stroke of about 0.75px, so the set reads softer than the character grid beside it; nothing in the app sets `shape-rendering: crispEdges`. Snapping the set to the character grid so it matches the typed chrome is an open `redesign` recommendation, not shipped behaviour.
 
@@ -625,7 +625,10 @@ the accent. An outline appears only when it means something.
 ### Cards / Containers
 - **Card:** `--surface-1` fill, `--rule` hairline, square, `12px 16px` padding, no shadow.
   A `proposal` card adds the 2px accent left edge.
-- **Callout:** the same accent left edge on a surface fill.
+- **Callout:** one typed box (`+ - |`, The Typed Grid Rule) with no fill, no side bar and no icon.
+  Its type is a lowercase mono word set into the top edge, starting on the body's left edge, in
+  that type's `--callout-<type>` hue; a note sets the copy glyph into the edge's right end. The
+  title, in the prose face at 600, appears only when it says more than the type.
 
 ### Inputs / Fields
 - **Underline fields, shared with the search field:** every text input, select trigger and prompt

@@ -103,7 +103,7 @@ const SURFACE: TokenDef[] = [
     surface('surface-1', 'color', '#20222A', 'First raised surface: cards, panels.', { field: 'surface' }),
     surface('surface-2', 'color', '#272A33', 'Second raised surface: inputs, wells.', { field: 'surface2' }),
     surface('surface-3', 'color', '#31353F', 'Third raised surface: pressed and selected fills.', { field: 'surface3' }),
-    surface('code-bg', 'color', 'color-mix(in srgb, var(--surface-1) 55%, var(--editor))', 'Code block, frontmatter and callout fill: a step under surface-1, toward the note pane.'),
+    surface('code-bg', 'color', 'color-mix(in srgb, var(--surface-1) 55%, var(--editor))', 'Code block and frontmatter fill: a step under surface-1, toward the note pane.'),
     surface('fence-ink', 'color', 'color-mix(in srgb, var(--fg) 30%, transparent)', 'Fence text: a code block\'s language label and the frontmatter and closing fence rows.'),
     surface('panel', 'color', '#20222A', 'Panel fill (same as surface-1 in every built-in theme).'),
     surface('rail', 'color', '#101116', 'Sidebar and top strip, a notch under the canvas.', { field: 'rail' }),
@@ -211,19 +211,19 @@ const EFFECT: TokenDef[] = [
 
 const callout = grp('callout')
 const CALLOUTS: TokenDef[] = [
-    callout('callout-note', 'color', '#448aff', 'Callout [!note] accent. Theme-independent.'),
-    callout('callout-tip', 'color', '#00bfa5', 'Callout [!tip] accent.'),
-    callout('callout-success', 'color', '#21c065', 'Callout [!success] accent.'),
-    callout('callout-question', 'color', '#e0a526', 'Callout [!question] accent.'),
-    callout('callout-warning', 'color', '#ef8e2c', 'Callout [!warning] accent.'),
-    callout('callout-failure', 'color', '#e5484d', 'Callout [!failure] accent.'),
-    callout('callout-danger', 'color', '#e93147', 'Callout [!danger] accent.'),
-    callout('callout-bug', 'color', '#e93147', 'Callout [!bug] accent.'),
-    callout('callout-example', 'color', '#a371f7', 'Callout [!example] accent.'),
-    callout('callout-quote', 'color', '#9aa0a6', 'Callout [!quote] accent.'),
-    callout('callout-abstract', 'color', '#00b8d4', 'Callout [!abstract] accent.'),
-    callout('callout-todo', 'color', '#448aff', 'Callout [!todo] accent.'),
-    callout('callout-important', 'color', '#00b8d4', 'Callout [!important] accent.'),
+    callout('callout-note', 'color', 'color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)))', 'The word a [!note] callout is marked with.'),
+    callout('callout-tip', 'color', 'color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)))', 'The word a [!tip] callout is marked with.'),
+    callout('callout-success', 'color', 'color-mix(in srgb, var(--success) 70%, light-dark(var(--fg), var(--success)))', 'The word a [!success] callout is marked with.'),
+    callout('callout-question', 'color', 'color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)))', 'The word a [!question] callout is marked with.'),
+    callout('callout-warning', 'color', 'color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)))', 'The word a [!warning] callout is marked with.'),
+    callout('callout-failure', 'color', 'color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))', 'The word a [!failure] callout is marked with.'),
+    callout('callout-danger', 'color', 'color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))', 'The word a [!danger] callout is marked with.'),
+    callout('callout-bug', 'color', 'color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))', 'The word a [!bug] callout is marked with.'),
+    callout('callout-example', 'color', 'color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)))', 'The word a [!example] callout is marked with.'),
+    callout('callout-quote', 'color', 'color-mix(in srgb, var(--text-muted) 70%, light-dark(var(--fg), var(--text-muted)))', 'The word a [!quote] callout is marked with.'),
+    callout('callout-abstract', 'color', 'color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)))', 'The word a [!abstract] callout is marked with.'),
+    callout('callout-todo', 'color', 'color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)))', 'The word a [!todo] callout is marked with.'),
+    callout('callout-important', 'color', 'color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)))', 'The word a [!important] callout is marked with.'),
 ]
 
 const font = grp('font')
@@ -529,7 +529,16 @@ function isPlainColor(s: string): boolean {
 /** A colour item inside a formula: plain, or a registered var. */
 const isColorItem = (s: string) => isPlainColor(s) || varRef(s, COLOR_ONLY) !== undefined
 
-/** `color-mix(in srgb, <color> <p>%, <color>)` — CSS-only tokens, never read by JS. */
+/** `light-dark(<color>, <color>)`: the first on a light theme, the second on a dark one. */
+function isLightDark(s: string): boolean {
+    const m = /^light-dark\((.*)\)$/s.exec(s)
+    if (!m) return false
+    const parts = splitTop(m[1], ',')
+    return parts.length === 2 && parts.every(isColorItem)
+}
+
+/** `color-mix(in srgb, <color> <p>%, <color>)`, whose last colour may be a `light-dark()` pair —
+ *  CSS-only tokens, never read by JS. */
 function isColorMix(s: string): boolean {
     const m = /^color-mix\((.*)\)$/s.exec(s)
     if (!m) return false
@@ -537,7 +546,7 @@ function isColorMix(s: string): boolean {
     if (parts.length !== 3 || !/^in\s+srgb$/.test(parts[0])) return false
     const first = splitTop(parts[1], /\s/)
     if (first.length !== 2 || !/^\d+\.?\d*%$/.test(first[1])) return false
-    return isColorItem(first[0]) && isColorItem(parts[2])
+    return isColorItem(first[0]) && (isColorItem(parts[2]) || isLightDark(parts[2]))
 }
 
 /** True when `flat` (numbers and registered vars already collapsed to the operand `0`) is ONE

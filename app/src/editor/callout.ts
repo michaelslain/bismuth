@@ -5,13 +5,13 @@
 //   • the CodeMirror live-preview block widget (livePreview.ts).
 // Pure string work only — NO CodeMirror / DOM / marked imports — so it runs under `bun test`
 // like slashMenu.ts / thematicBreak.ts. The only dependency is the canonical HTML escaper.
-import { escapeHtml, escapeAttr } from '../htmlEscape'
+import { escapeHtml } from '../htmlEscape'
 
 /** A parsed callout header (`> [!type][+/-] Title`). `null` from parseCalloutHeader = not one. */
 export interface CalloutHeader {
     /** Canonical type, folded from aliases; an unknown type folds to "note". */
     type: string
-    /** Header title text (raw, may contain inline markdown). "" → the type label is shown. */
+    /** Header title text (raw, may contain inline markdown); "" when it has none. */
     title: string
     /** Header carried a fold marker (`+`/`-`) → the callout is collapsible. */
     foldable: boolean
@@ -19,32 +19,47 @@ export interface CalloutHeader {
     collapsed: boolean
 }
 
+/** The theme colour behind a type's word: a `--<hue>` token of the active theme. */
+export type CalloutHue =
+    | 'blue'
+    | 'teal'
+    | 'violet'
+    | 'success'
+    | 'warning'
+    | 'danger'
+    | 'text-muted'
+
 export interface CalloutMeta {
-    /** Title shown when the header has no explicit title (capitalised canonical name). */
+    /** Title of a foldable callout that has none of its own (capitalised canonical name). */
     label: string
-    /** Lucide icon NAME — for any surface that wants the component (the SVG below is what HTML uses). */
-    icon: string
-    /** Accent hex for EXPORT only (the PDF rasterizer needs a concrete color). In-app surfaces read
-     *  `--callout-<type>` (global.css, registered in core/src/theme/designTokens.ts); callout.test.ts
-     *  pins this equal to the token default. */
-    color: string
+    /** The hue `--callout-<type>` defaults to, through calloutInk (global.css, registered in
+     *  core/src/theme/designTokens.ts; callout.test.ts pins them together). */
+    hue: CalloutHue
 }
+
+/** How much of the hue the word keeps on a light theme; the rest is the text ink, so the word reads at
+ *  4.5:1. A dark theme's hues clear that as they are. */
+export const CALLOUT_HUE_SHARE = 0.7
+
+/** The default of `--callout-<type>` for a type of this hue. */
+export const calloutInk = (hue: CalloutHue): string =>
+    `color-mix(in srgb, var(--${hue}) ${CALLOUT_HUE_SHARE * 100}%, light-dark(var(--fg), var(--${hue})))`
 
 // Canonical types → metadata. Aliases below fold onto these keys.
 export const CALLOUT_TYPES: Record<string, CalloutMeta> = {
-    note: { label: 'Note', icon: 'Pencil', color: '#448aff' },
-    tip: { label: 'Tip', icon: 'Lightbulb', color: '#00bfa5' },
-    success: { label: 'Success', icon: 'Check', color: '#21c065' },
-    question: { label: 'Question', icon: 'CircleHelp', color: '#e0a526' },
-    warning: { label: 'Warning', icon: 'TriangleAlert', color: '#ef8e2c' },
-    failure: { label: 'Failure', icon: 'CircleX', color: '#e5484d' },
-    danger: { label: 'Danger', icon: 'Zap', color: '#e93147' },
-    bug: { label: 'Bug', icon: 'Bug', color: '#e93147' },
-    example: { label: 'Example', icon: 'List', color: '#a371f7' },
-    quote: { label: 'Quote', icon: 'MessageSquare', color: '#9aa0a6' },
-    abstract: { label: 'Abstract', icon: 'ClipboardList', color: '#00b8d4' },
-    todo: { label: 'Todo', icon: 'CircleCheck', color: '#448aff' },
-    important: { label: 'Important', icon: 'Flame', color: '#00b8d4' },
+    note: { label: 'Note', hue: 'blue' },
+    tip: { label: 'Tip', hue: 'teal' },
+    success: { label: 'Success', hue: 'success' },
+    question: { label: 'Question', hue: 'violet' },
+    warning: { label: 'Warning', hue: 'warning' },
+    failure: { label: 'Failure', hue: 'danger' },
+    danger: { label: 'Danger', hue: 'danger' },
+    bug: { label: 'Bug', hue: 'danger' },
+    example: { label: 'Example', hue: 'violet' },
+    quote: { label: 'Quote', hue: 'text-muted' },
+    abstract: { label: 'Abstract', hue: 'teal' },
+    todo: { label: 'Todo', hue: 'blue' },
+    important: { label: 'Important', hue: 'warning' },
 }
 
 // Aliases → canonical type. Anything not here (and not a canonical key) folds to "note".
@@ -66,13 +81,10 @@ const CALLOUT_ALIASES: Record<string, string> = {
 /** Fold a raw type string (case-insensitive) onto a canonical type; unknown → "note". */
 function canonicalCalloutType(raw: string): string {
     const t = raw.trim().toLowerCase()
-    if (CALLOUT_TYPES[t]) return t
-    return CALLOUT_ALIASES[t] ?? 'note'
-}
-
-/** Metadata for a (canonical or alias) type; always defined (falls back to "note"). */
-function calloutMeta(type: string): CalloutMeta {
-    return CALLOUT_TYPES[canonicalCalloutType(type)] ?? CALLOUT_TYPES.note
+    // own keys only: `[!constructor]` is an unknown type, not Object.prototype's
+    const own = (o: object) => Object.prototype.hasOwnProperty.call(o, t)
+    if (own(CALLOUT_TYPES)) return t
+    return own(CALLOUT_ALIASES) ? CALLOUT_ALIASES[t] : 'note'
 }
 
 // `> [!type][+|-] title` — the leading `>` is optional so callers may pass an already
@@ -92,69 +104,48 @@ export function parseCalloutHeader(firstLine: string): CalloutHeader | null {
     }
 }
 
-// ── Icon SVGs (Lucide, path/circle only so DOMPurify's svg profile keeps them) ───────────────
-// `currentColor` → the icon inherits the title color (set per type by the callout CSS), so a
-// single SVG works on every surface (in-app theme + rasterized PDF) with no per-type recolor.
-const ICON_PATHS: Record<string, string> = {
-    note: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-    tip: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2Z"/>',
-    success: '<path d="M20 6 9 17l-5-5"/>',
-    question:
-        '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
-    warning:
-        '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
-    failure:
-        '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
-    danger: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
-    bug: '<path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6Z"/><path d="M12 20v-9"/><path d="m8 2 1.5 1.9"/><path d="M16 2l-1.5 1.9"/><path d="M6 13H3"/><path d="M21 13h-3"/>',
-    example:
-        '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
-    quote: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-    abstract:
-        '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M15 2H9a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1Z"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
-    todo: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
-    important:
-        '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
-}
-
-/** Inline SVG for a callout type (stroke = currentColor). Safe for innerHTML once sanitized
- *  with DOMPurify's svg profile enabled (sanitizeHtml.ts). */
-function calloutIconSvg(type: string): string {
-    const inner = ICON_PATHS[canonicalCalloutType(type)] ?? ICON_PATHS.note
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`
-}
-
 /**
  * Build a callout's HTML from its header + already-rendered body/title HTML. Shared by the marked
  * export extension and the CodeMirror widget so every surface emits the SAME markup. `bodyHtml`
  * and `titleHtml` are expected to ALREADY be safe HTML (rendered by the caller); the result is
  * still run through sanitizeHtml by the caller before injection. A foldable header → <details>.
+ *
+ * The type is a word (`.callout-type`) the stylesheet sets into the box's top edge, so a title is
+ * drawn only when it says something else. Two callouts always draw one: a foldable callout needs a
+ * row to click, and a callout with no body would be an empty box. The box itself is mounted
+ * afterwards by ui/typeCallouts.ts.
  */
 export function renderCalloutHtml(
     header: CalloutHeader,
     bodyHtml: string,
     titleHtml?: string,
 ): string {
-    const meta = calloutMeta(header.type)
-    const titleInner =
-        titleHtml && titleHtml.trim() ? titleHtml : escapeHtml(meta.label)
-    const icon = `<span class="callout-icon">${calloutIconSvg(header.type)}</span>`
-    const titleHtmlBlock = `${icon}<span class="callout-title-inner">${titleInner}</span>`
-    const content = bodyHtml.trim()
+    const type = canonicalCalloutType(header.type)
+    const { label } = CALLOUT_TYPES[type]
+    const hasBody = !!bodyHtml.trim()
+    const ownTitle =
+        !!titleHtml?.trim() &&
+        header.title.trim().toLowerCase() !== label.toLowerCase()
+    const title = ownTitle ? titleHtml : escapeHtml(label)
+    const row =
+        `<span class="callout-type">${type}</span>` +
+        (ownTitle || header.foldable || !hasBody
+            ? `<span class="callout-title-inner">${title}</span>`
+            : '') +
+        (header.foldable
+            ? '<span class="callout-fold" aria-hidden="true"></span>'
+            : '')
+    const content = hasBody
         ? `<div class="callout-content">${bodyHtml}</div>`
         : ''
-    const cls = `callout callout-${header.type}`
-    const data = escapeAttr(header.type)
-    // Emit the per-type accent as an inline `--callout-color` pointing at the `--callout-<type>`
-    // token (global.css, registered in core/src/theme/designTokens.ts), so in-app surfaces carry no
-    // hex. CALLOUT_TYPES[*].color stays the export-only hex (htmlTemplate.ts), pinned to the token
-    // defaults by callout.test.ts.
-    const style = ` style="--callout-color:var(--callout-${canonicalCalloutType(header.type)})"`
+    // `--callout-color` points at the type's own token, so a theme can recolour one type;
+    // `--callout-word` is the type's length in letters, which sizes the gap its word sits in.
+    const attrs = `class="callout callout-${type}" data-callout="${type}" style="--callout-color:var(--callout-${type});--callout-word:${type.length}"`
     if (header.foldable) {
         const open = header.collapsed ? '' : ' open'
-        return `<details class="${cls}" data-callout="${data}"${style}${open}><summary class="callout-title">${titleHtmlBlock}</summary>${content}</details>`
+        return `<details ${attrs}${open}><summary class="callout-title">${row}</summary>${content}</details>`
     }
-    return `<div class="${cls}" data-callout="${data}"${style}><div class="callout-title">${titleHtmlBlock}</div>${content}</div>`
+    return `<div ${attrs}><div class="callout-title">${row}</div>${content}</div>`
 }
 
 // ── Scanning (for the CodeMirror live-preview surface) ───────────────────────────────────────

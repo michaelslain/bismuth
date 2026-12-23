@@ -15,9 +15,8 @@ const CONFIG = {
     // emits alongside the visual HTML — survive for screen readers + correct copy/paste
     // on reading surfaces (cards, transclusion, export). Without it the math still LOOKS
     // right (the .katex-html part is kept) but the a11y/copy island is stripped. SVG lets
-    // inline icon glyphs through — the callout admonition icons (editor/callout.ts) are
-    // path/circle SVGs; DOMPurify's svg profile keeps those elements + their geometry attrs
-    // while still stripping <script>/<foreignObject>/event-handler XSS vectors.
+    // an inline <svg> a note holds through: DOMPurify's svg profile keeps the shapes + their
+    // geometry attrs while still stripping <script>/<foreignObject>/event-handler XSS vectors.
     USE_PROFILES: { html: true, mathMl: true, svg: true },
     // Allow `<a target="_blank">` (DOMPurify drops unknown attrs otherwise). `data-bismuth-buttons`
     // is the ```button placeholder renderNoteBody emits (chat bubbles mount a live row over it);

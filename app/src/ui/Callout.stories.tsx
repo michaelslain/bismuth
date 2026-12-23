@@ -1,7 +1,5 @@
-// Visual spec for <Callout> — the accent-edge admonition block (formerly the bare
-// `.asc-callout` global class in ui/ui.css; see Callout.tsx). Mirrors the editor's live-preview
-// callout widget's visual recipe (editor/livePreview.ts's calloutThemeSpec) without sharing code
-// with it — CodeMirror renders its own DOM and cannot import a Solid component.
+// Visual spec for <Callout> — the typed box around a page's own hint (Kanban without a group). A note's
+// `> [!type]` callout is drawn by global.css's "Callouts" section instead: editor/Callouts.stories.tsx.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import Callout from './Callout'
 
@@ -11,7 +9,7 @@ const meta = {
     parameters: { layout: 'padded' },
     args: {
         children:
-            'A 2px accent left edge on a flat --surface-1 fill — no full border, no darker fence band.',
+            'This board needs a "group by" property. Open Settings and set one.',
     },
 } satisfies Meta<typeof Callout>
 
@@ -21,17 +19,17 @@ type Story = StoryObj<typeof meta>
 /** Fully controllable single callout. */
 export const Playground: Story = {}
 
-/** A realistic multi-line body, the way a note's `> [!tip]` block renders. */
+/** A title over a body that wraps. */
 export const MultiLine: Story = {
     render: () => (
         <Callout>
             <div style={{ 'font-weight': 600, 'margin-bottom': '4px' }}>
-                Tip
+                No group yet
             </div>
             <div>
-                Callouts share the same 2px accent edge as Card's "proposal"
-                variant and Frontmatter — one visual family for "this block is
-                set apart from the surrounding prose."
+                This board draws one column for each value of a property.
+                Open Settings and choose the property to group by, or switch
+                to the table to add one first.
             </div>
         </Callout>
     ),

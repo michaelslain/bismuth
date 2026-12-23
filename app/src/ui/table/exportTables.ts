@@ -1,8 +1,10 @@
-// app/src/ui/table/exportTables.ts — the typed Bismuth table in an html/pdf/png export. An export is
+// app/src/ui/table/exportTables.ts — the typed Bismuth table and the typed callout box in an
+// html/pdf/png export. An export is
 // an HTML STRING wrapped into a standalone document (export/htmlTemplate.ts), which cannot reach the
 // app's stylesheets or its Solid roots, so:
-//   - typeExportTables types every table in the body with the app's own typer (typeTable.ts: the
-//     `+ - | =` grid of AsciiCellEdges, the cell rules, column alignment) in a detached host,
+//   - typeExportTables types every table and callout in the body with the app's own typers
+//     (typeTable.ts: the `+ - | =` grid of AsciiCellEdges, the cell rules, column alignment;
+//     typeCallouts.ts: the box) in a detached host,
 //     serializes the result, and returns the CSS that paints it: the app's own `.bismuth-table` and
 //     AsciiCellEdges rules read back from the live stylesheets, plus the custom properties they use,
 //     resolved to literals. One thing differs from the app: the app paints a cell's glyphs as a
@@ -23,25 +25,28 @@ import {
 } from '../ascii/asciiGlyphTiles'
 import { cssUrl } from './cssUrl'
 import { loadImage } from './loadImage'
+import { typeCallouts } from '../typeCallouts'
 import { typeTable } from './typeTable'
 
-/** Type every table in `html`; `ink`, when given, replaces the app's grid ink (a light "paper"
- *  export over a dark app). Returns `html` untouched, with no CSS, when it holds no table. */
+/** Type every table and callout in `html`; `ink`, when given, replaces the app's grid ink (a light
+ *  "paper" export over a dark app). Returns `html` untouched, with no CSS, when it holds neither. */
 export async function typeExportTables(
     html: string,
     ink?: string,
 ): Promise<{ html: string; css: string }> {
-    if (typeof document === 'undefined' || !/<table[\s>]/i.test(html))
+    if (typeof document === 'undefined' || !/<table[\s>]|class="callout /i.test(html))
         return { html, css: '' }
     await whenAsciiGlyphTilesInstalled()
     const host = document.createElement('div')
     host.innerHTML = html
     const typed = Array.from(host.querySelectorAll('table')).map(typeTable)
+    const unbox = typeCallouts(host)
     const edges = host.querySelector('[data-edges]')
     const out = host.innerHTML
     const css =
         tableCss(edges?.classList[0]) + (await spriteCss(host, inkColor(ink)))
     typed.forEach(t => t.dispose())
+    unbox()
     return { html: out, css }
 }
 
@@ -107,11 +112,13 @@ function tableCss(edgesClass: string | undefined): string {
             if (rule instanceof CSSStyleRule) {
                 if (wanted(rule.selectorText)) rules.push(rule.cssText)
             } else if (rule instanceof CSSLayerBlockRule) walk(rule.cssRules)
-            // only the branch this engine takes: AsciiCellEdges' `@supports not (-webkit-mask-box-
-            // image-source: none)` tile layers are Firefox's, and copied into a WebKit document
-            // their unmasked pseudo-boxes paint a solid block over every cell
+            // Only the branch this engine takes, and never AsciiCellEdges' `@supports not
+            // (-webkit-mask-box-image-source: none)` tile layers, which are Firefox's: a document's
+            // edges are the border-image below, so there they would type every edge twice, and their
+            // ink (a color-mix) stops html2canvas, which draws the png
             else if (
                 rule instanceof CSSSupportsRule &&
+                !rule.conditionText.includes('mask-box-image') &&
                 CSS.supports(rule.conditionText)
             )
                 walk(rule.cssRules)
@@ -124,7 +131,16 @@ function tableCss(edgesClass: string | undefined): string {
             // a cross-origin sheet cannot be read, and holds none of these rules
         }
     }
-    const names = new Set<string>()
+    const names = new Set<string>([
+        // the callout word's ground is a whole number of dashes wide (export/htmlTemplate.ts)
+        '--ascii-pitch',
+        // what spriteCss reads: an engine that drops AsciiCellEdges' mask rules (Firefox) names
+        // the slices nowhere else
+        '--ascii-tile-h',
+        '--ascii-corner-w',
+        '--ascii-slice-y',
+        '--ascii-slice-x',
+    ])
     for (const rule of rules)
         for (const m of rule.matchAll(/var\(\s*(--[\w-]+)/g)) names.add(m[1])
     const root = getComputedStyle(document.documentElement)
@@ -225,10 +241,14 @@ export async function bakeTableEdges(doc: Document, scale: number) {
         )
         const w = el.offsetWidth
         const h = el.offsetHeight
-        // html2canvas skips a `display: contents` box's children, so the overlay moves up into its
-        // cell, the host it is positioned against anyway. Out of its `[data-table-edges]` mount the
-        // document's overlay rule no longer matches it, so what that rule cleared is cleared inline.
-        el.parentElement?.parentElement?.appendChild(el)
+        // html2canvas skips a `display: contents` box's children, so a cell's overlay moves up into
+        // its cell, the host it is positioned against anyway. A callout's mount is that host and
+        // keeps it. Either way the document's `[data-table-edges]` overlay rule stops matching, so
+        // what that rule cleared is cleared inline.
+        const mount = el.parentElement
+        if (mount && win.getComputedStyle(mount).display === 'contents')
+            mount.parentElement?.appendChild(el)
+        else mount?.removeAttribute('data-table-edges')
         el.style.borderImage = 'none'
         el.style.setProperty('-webkit-mask-box-image', 'none', 'important')
         el.style.setProperty('background-color', 'transparent', 'important')

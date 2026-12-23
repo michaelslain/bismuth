@@ -105,7 +105,7 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `surface-1` | color | `#20222A` | First raised surface: cards, panels. |
 | `surface-2` | color | `#272A33` | Second raised surface: inputs, wells. |
 | `surface-3` | color | `#31353F` | Third raised surface: pressed and selected fills. |
-| `code-bg` | color | `color-mix(in srgb, var(--surface-1) 55%, var(--editor))` | Code block, frontmatter and callout fill: a step under surface-1, toward the note pane. |
+| `code-bg` | color | `color-mix(in srgb, var(--surface-1) 55%, var(--editor))` | Code block and frontmatter fill: a step under surface-1, toward the note pane. |
 | `fence-ink` | color | `color-mix(in srgb, var(--fg) 30%, transparent)` | Fence text: a code block's language label and the frontmatter and closing fence rows. |
 | `panel` | color | `#20222A` | Panel fill (same as surface-1 in every built-in theme). |
 | `rail` | color | `#101116` | Sidebar and top strip, a notch under the canvas. |
@@ -221,19 +221,19 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 
 | key | kind | default | what it paints |
 |---|---|---|---|
-| `callout-note` | color | `#448aff` | Callout [!note] accent. Theme-independent. |
-| `callout-tip` | color | `#00bfa5` | Callout [!tip] accent. |
-| `callout-success` | color | `#21c065` | Callout [!success] accent. |
-| `callout-question` | color | `#e0a526` | Callout [!question] accent. |
-| `callout-warning` | color | `#ef8e2c` | Callout [!warning] accent. |
-| `callout-failure` | color | `#e5484d` | Callout [!failure] accent. |
-| `callout-danger` | color | `#e93147` | Callout [!danger] accent. |
-| `callout-bug` | color | `#e93147` | Callout [!bug] accent. |
-| `callout-example` | color | `#a371f7` | Callout [!example] accent. |
-| `callout-quote` | color | `#9aa0a6` | Callout [!quote] accent. |
-| `callout-abstract` | color | `#00b8d4` | Callout [!abstract] accent. |
-| `callout-todo` | color | `#448aff` | Callout [!todo] accent. |
-| `callout-important` | color | `#00b8d4` | Callout [!important] accent. |
+| `callout-note` | color | `color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)))` | The word a [!note] callout is marked with. |
+| `callout-tip` | color | `color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)))` | The word a [!tip] callout is marked with. |
+| `callout-success` | color | `color-mix(in srgb, var(--success) 70%, light-dark(var(--fg), var(--success)))` | The word a [!success] callout is marked with. |
+| `callout-question` | color | `color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)))` | The word a [!question] callout is marked with. |
+| `callout-warning` | color | `color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)))` | The word a [!warning] callout is marked with. |
+| `callout-failure` | color | `color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))` | The word a [!failure] callout is marked with. |
+| `callout-danger` | color | `color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))` | The word a [!danger] callout is marked with. |
+| `callout-bug` | color | `color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))` | The word a [!bug] callout is marked with. |
+| `callout-example` | color | `color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)))` | The word a [!example] callout is marked with. |
+| `callout-quote` | color | `color-mix(in srgb, var(--text-muted) 70%, light-dark(var(--fg), var(--text-muted)))` | The word a [!quote] callout is marked with. |
+| `callout-abstract` | color | `color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)))` | The word a [!abstract] callout is marked with. |
+| `callout-todo` | color | `color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)))` | The word a [!todo] callout is marked with. |
+| `callout-important` | color | `color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)))` | The word a [!important] callout is marked with. |
 
 ### font
 

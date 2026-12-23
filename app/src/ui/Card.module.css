@@ -15,7 +15,7 @@
 }
 
 /* `variant="proposal"` — a suggested/proposed item inside a list (e.g. VaultIntro's power-ups):
-   the same 2px accent left edge --accent-edge shares with Callout/Frontmatter. */
+   the same 2px accent left edge --accent-edge shares with the frontmatter block. */
 .card--proposal {
     border-left: var(--accent-edge);
 }

@@ -9,7 +9,7 @@
 // dismiss are the actions. That is what puts it on the toolbars' edges — same --h-band height, the
 // same --sp-5 inset (ViewBar renders through ui/Band), the same hairline and the same 18px `sm`
 // icon box, so the dismiss [x] sits in the column a toolbar's last icon sits in. It used to compose
-// ui/Callout, whose accent left edge and --sp-4 vertical padding made it the one strip in the
+// ui/Callout, whose box made it the one strip in the
 // column that lined up with nothing. It has no stylesheet of its own on purpose: narrowing, too, is
 // ViewBar's — below its floor tier the message scrolls under the fade mask and the actions stay
 // pinned, exactly as a toolbar's lead does.

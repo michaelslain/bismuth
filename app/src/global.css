@@ -242,20 +242,21 @@
   --hud-fps-ok: #d29922;
   --hud-fps-bad: #f85149;
 
-  /* callout accents, theme-independent like the fps HUD (app/src/editor/callout.ts reads them by type) */
-  --callout-note: #448aff;
-  --callout-tip: #00bfa5;
-  --callout-success: #21c065;
-  --callout-question: #e0a526;
-  --callout-warning: #ef8e2c;
-  --callout-failure: #e5484d;
-  --callout-danger: #e93147;
-  --callout-bug: #e93147;
-  --callout-example: #a371f7;
-  --callout-quote: #9aa0a6;
-  --callout-abstract: #00b8d4;
-  --callout-todo: #448aff;
-  --callout-important: #00b8d4;
+  /* the word each callout type is marked with, in the theme's own hues, mixed toward
+     the text ink on a light theme, where the bare hue falls under 4.5:1 for a word that small (editor/callout.ts reads them by type) */
+  --callout-note: color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)));
+  --callout-tip: color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)));
+  --callout-success: color-mix(in srgb, var(--success) 70%, light-dark(var(--fg), var(--success)));
+  --callout-question: color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)));
+  --callout-warning: color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)));
+  --callout-failure: color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)));
+  --callout-danger: color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)));
+  --callout-bug: color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)));
+  --callout-example: color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)));
+  --callout-quote: color-mix(in srgb, var(--text-muted) 70%, light-dark(var(--fg), var(--text-muted)));
+  --callout-abstract: color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)));
+  --callout-todo: color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)));
+  --callout-important: color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)));
 
   /* ── Relative sizing — NEW (task 1, token literals sweep). Steps expressed in `em`, meant for a
      size that scales WITH its inherited context rather than to an absolute px step in the scale
@@ -599,7 +600,7 @@
      around it, growing unbounded. */
   --list-max-h: 320px;
 
-  --accent-edge: 2px solid var(--accent);   /* frontmatter + callout left border */
+  --accent-edge: 2px solid var(--accent);   /* frontmatter + proposal card left border */
 
   /* THE text cursor — one 2px accent bar in every text-entry surface (CodeMirror via
      editor/cursorTheme.ts, the terminal overlay, native inputs' colour); ui/Caret's decorative `_`
@@ -1004,44 +1005,78 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monas
   }
 }
 
-/* --- Rendered-markdown callouts (cards / transclusion) ------------------------------------- */
-/* These `.callout` classes are emitted by bases/markdown.ts renderMarkdown — used on every
-   in-app rendered-note surface (card faces, `.md` transclusion). Moved here verbatim from the
-   deleted BlockEditor.module.css (2026-09, blocks-mode removal): this file is one of the four
-   global stylesheets that were merged into global.css alongside App.css's own section, so the rules still apply wherever those surfaces render.
-   The export pipeline (htmlTemplate.ts) + the CodeMirror widget (livePreview.ts calloutTheme)
-   carry their OWN copies of the equivalent rules.
-   PER-TYPE ACCENTS BELOW MUST STAY IN SYNC WITH CALLOUT_TYPES IN editor/callout.ts. */
+/* --- Callouts ------------------------------------------------------------------------------ */
+/* `.callout` markup is written by editor/callout.ts for every surface that renders markdown: the
+   note's block widget (editor/livePreview/callouts.ts, chat included), card faces, properties and
+   `.md` transclusion. An export carries its own copy of these rules (export/htmlTemplate.ts).
+   A callout is one typed box (DESIGN.md's Typed Grid Rule): the whole `+ - |` frame lies inside
+   `.callout`, so no surface clips it or grows a scroll bar. Its type is a word set into the top
+   edge, in `--callout-color`; a note adds the copy glyph at the edge's right end. */
 .callout {
-  margin: 1em 0;
-  /* Per-type accent comes from the inline --callout-color set by renderCalloutHtml
-     (editor/callout.ts, the SINGLE source). */
-  border-left: 2px solid var(--callout-color, var(--accent));
-  border-radius: var(--r-0);
-  /* the code-block fill, as the editor's callout widget */
-  background: var(--code-bg);
-  padding: 0.55em 0.85em;
+  --callout-tile-h: var(--ascii-tile-h, var(--cell-h));
+  --callout-tile-w: var(--ascii-corner-w, 1ch);
+  --callout-pitch: var(--ascii-pitch, 2ch);
+  /* room the top edge leaves for a copy glyph; the note's widget sets it */
+  --callout-copy: 0px;
+  position: relative;
+  margin: var(--sp-5) 0;
+  padding: calc(var(--callout-tile-h) / 2 + var(--sp-5)) calc(var(--callout-tile-w) / 2 + var(--sp-5)) calc(var(--callout-tile-h) / 2 + var(--sp-4));
+  color: var(--fg);
 }
 .callout-title {
   display: flex;
   align-items: center;
-  gap: 0.45em;
+  gap: var(--sp-4);
   font-weight: 600;
-  font-size: var(--fs-ui);
-}
-.callout-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-}
-.callout-icon svg {
-  width: 1.1em;
-  height: 1.1em;
 }
 .callout-title-inner {
+  flex: 1;
   min-width: 0;
 }
-.callout-content {
-  margin-top: 0.4em;
+.callout-fold {
+  display: inline-flex;
+  color: var(--faint);
+}
+.callout-title:hover > .callout-fold {
+  color: var(--fg);
+}
+/* The frame: ui/typeCallouts.ts mounts AsciiCellEdges in `.callout-edges`. The transparent border is
+   half a glyph tile, so the glyphs, which straddle the padding box, end at the callout's own box.
+   The mask leaves out the word and the copy glyph, so the gap shows whatever the callout sits on. A
+   gap is a whole number of dashes from its corner, so it never cuts one.
+   The `::before` is the same frame dashed in CSS, for a callout nothing has typed. */
+.callout-edges,
+.callout-title::before {
+  --word-end: calc(var(--callout-tile-w) + round(up, var(--sp-5) - var(--callout-tile-w) / 2 + (var(--callout-word, 4) + .75) * 1ch, var(--callout-pitch)));
+  --copy-end: calc(100% - var(--callout-tile-w));
+  position: absolute;
+  inset: 0;
+  border: 0 solid transparent;
+  border-width: calc(var(--callout-tile-h) / 2) calc(var(--callout-tile-w) / 2);
+  pointer-events: none;
+  /* the word's own font, so `1ch` is one of its letters */
+  font: 400 var(--fs-ui) / 1 var(--ui-font-stack);
+  mask:
+    linear-gradient(var(--fg) 0 0) 0 100% / 100% calc(100% - var(--callout-tile-h)) no-repeat,
+    linear-gradient(90deg, var(--fg) var(--callout-tile-w), transparent 0 var(--word-end), var(--fg) 0 calc(var(--copy-end) - var(--callout-copy)), transparent 0 var(--copy-end), var(--fg) 0) 0 0 / 100% var(--callout-tile-h) no-repeat;
+}
+.callout-title::before {
+  content: '';
+  outline: 1px dashed var(--table-edge);
+  outline-offset: calc(var(--callout-tile-h) / -2);
+}
+.callout-title:has(> .callout-edges)::before {
+  content: none;
+}
+.callout-type {
+  position: absolute;
+  top: 0;
+  left: calc(var(--callout-tile-w) / 2 + var(--sp-5)); /* the text's own left edge */
+  font: 400 var(--fs-ui) / var(--callout-tile-h) var(--ui-font-stack);
+  color: var(--callout-color, var(--accent));
+}
+.callout-title:has(> .callout-title-inner) + .callout-content {
+  margin-top: var(--sp-2);
 }
 .callout-content > :first-child {
   margin-top: 0;
@@ -1055,16 +1090,6 @@ details.callout > summary {
 }
 details.callout > summary::-webkit-details-marker {
   display: none;
-}
-/* The title reads --fg, NOT --callout-color: the per-type hue measures 1.86–3.69:1 against
-   --surface-1 on paper and riso, under the 4.5:1 floor for bold UI text. The hue stays where it is
-   decoration — the left bar above and `.callout-icon` below. editor/callout.ts (CALLOUT_TYPES) is
-   the ONE source of the colour, emitting it inline on each callout root. */
-.callout > .callout-title {
-  color: var(--fg);
-}
-.callout > .callout-title .callout-icon {
-  color: var(--callout-color, var(--accent));
 }
 
 
@@ -1477,8 +1502,8 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    §9.8's "a shared stylesheet is evidence of a missing component"): `.asc-card`/`.asc-card--
    proposal`/`.asc-frontmatter`/`.asc-callout` used to be bare classes here, exactly the pattern
    Text/Label/Badge were built to eliminate. Now real components with colocated modules:
-   ui/Card.tsx (Card.module.css), ui/Callout.tsx (Callout.module.css) — each still shares the one
-   2px accent left border, --accent-edge, defined in global.css's `styles/tokens.css` section. (`ui/Frontmatter.tsx` was
+   ui/Card.tsx (Card.module.css), whose proposal variant keeps the 2px accent left border
+   (--accent-edge), and ui/Callout.tsx (Callout.module.css), a typed box. (`ui/Frontmatter.tsx` was
    the third of these; dropped in the preview redesign — Task 1 — once note frontmatter was ruled
    flat, no accent edge, so the companion strip could match the note editor directly instead.) */
 

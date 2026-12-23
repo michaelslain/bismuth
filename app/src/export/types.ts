@@ -36,6 +36,7 @@ export interface ThemePalette {
     head: string // header-row / column-head background
     accent: string
     tokens: Record<PaletteToken, string> // category/status palette
+    callouts: Record<string, string> // the colour of each callout type's word (editor/callout.ts)
     font: string // body font-family stack (the app's UI font)
     // Note-prose typography, resolved live from the app's CSS custom properties (which
     // settingsCssVars projects from .settings) so an exported NOTE reads in the face and on the
@@ -223,10 +224,11 @@ export interface ExportDeps {
     // KaTeX was embedded. Optional so a caller that genuinely wants the viewer's own fonts can
     // omit it. Takes the document's prose font stack, so only the serif it names is embedded.
     docFontCss?: (proseStack: string) => Promise<string>
-    // Types a rendered note's markdown tables as the app's own table (ui/table/exportTables.ts):
-    // returns the body with every table typed, plus the CSS that paints the grid in a standalone
-    // document. Optional because it mounts the app's Solid table component, which needs a DOM — a
-    // headless caller (the cli) omits it and keeps htmlTemplate.ts's bordered tables.
+    // Types a rendered note's markdown tables as the app's own table and its callouts as the app's
+    // typed box (ui/table/exportTables.ts): returns the body with every one typed, plus the CSS that
+    // paints the glyphs in a standalone document. Optional because it mounts the app's Solid
+    // components, which need a DOM — a headless caller (the cli) omits it and keeps
+    // htmlTemplate.ts's bordered tables and dashed callouts.
     typeTables?: (
         html: string,
         palette: ThemePalette,

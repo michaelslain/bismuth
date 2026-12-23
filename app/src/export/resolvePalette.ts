@@ -14,6 +14,7 @@
 import { DEFAULT_PALETTE } from './exportTheme'
 import { normalizeCssColor } from './cssColor'
 import { PALETTE_TOKENS } from '../ui/palette'
+import { CALLOUT_TYPES, calloutInk } from '../editor/callout'
 import type { ExportTheme, ThemePalette, TypeScale, PaletteToken } from './types'
 
 const TOKENS: PaletteToken[] = [...PALETTE_TOKENS]
@@ -52,6 +53,16 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
         const tokens = Object.fromEntries(
             TOKENS.map(t => [t, lit(`var(--${t})`, fallback.tokens[t])]),
         ) as Record<PaletteToken, string>
+        // A callout's word is text on the page. The live hues are made for the app's ground, so
+        // light paper takes the paper theme's instead, except a type the theme recolours itself.
+        const callouts = Object.fromEntries(
+            Object.entries(CALLOUT_TYPES).map(([type, { hue }]) => {
+                const own = fallback.callouts[type]
+                const live = lit(`var(--callout-${type})`, own)
+                const recoloured = live !== lit(calloutInk(hue), own)
+                return [type, scheme === 'dark' || recoloured ? live : own]
+            }),
+        )
         // --ui-font-stack, NOT getComputedStyle(document.body).fontFamily. Nothing sets a
         // font-family on <body> — shell/AppFrame.module.css puts the app's `font:` shorthand on `.app-shell` and
         // `.layout` — so reading the body resolved to the browser default (Times on macOS), and
@@ -165,6 +176,7 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             ...chrome,
             accent: tokens.accent,
             tokens,
+            callouts,
             font,
             proseFont,
             monoFont,

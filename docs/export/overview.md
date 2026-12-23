@@ -93,6 +93,8 @@ A note's `%%…%%` [comments](../editor/comments.md) are left out of `html`, `pd
 
 A note's markdown tables, a table inside a callout among them, export from the app as the same typed table the app shows: a `+ - | =` grid (a doubled `=` under the header), columns sized to their content, and a `:--` or `--:` column aligned left or right. A centered column (`:-:`) prints left-aligned, as it shows in the editor. The grid prints in `html`, `pdf` and `png`, in the grid ink of the chosen theme. An exported table does not squeeze to the page width: a table too wide in whole words runs past the right margin.
 
+A callout exports from the app as the same typed box the app shows, with its type set into the top edge, in `html`, `pdf` and `png`. A collapsed callout prints its title alone, and still opens in a saved `html` file. The `bismuth export` command draws the box with a dashed line.
+
 The `bismuth export` command prints the same tables with plain 1px borders, because the typed grid is drawn by the app's own table component. When the app cannot type a note's tables, its preview and export print them the same way, with plain borders, rather than failing; a grid glyph that cannot be drawn leaves only that edge blank.
 
 ## Export a note's lists and tasks

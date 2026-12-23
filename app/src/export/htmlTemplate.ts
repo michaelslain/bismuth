@@ -4,7 +4,6 @@ import { escapeHtml } from '../htmlEscape'
 import { DEFAULT_PALETTE } from './exportTheme'
 import { headingSizes } from './types'
 import type { ThemePalette } from './types'
-import { CALLOUT_TYPES } from '../editor/callout'
 
 export { escapeHtml }
 
@@ -24,16 +23,11 @@ export function frontmatterBlockHtml(data: Record<string, unknown>): string {
     return `<div class="fmatter">${lines.join('<br>')}</div>`
 }
 
-/** Per-type callout accent rules, generated from the shared palette (editor/callout.ts) so the
- *  exported PDF/HTML uses the SAME colors as the in-app surfaces. */
-function calloutTypeCss(): string {
-    return Object.entries(CALLOUT_TYPES)
-        .map(
-            ([type, meta]) =>
-                `.callout-${type}{border-left-color:${meta.color}}.callout-${type}>.callout-title .callout-icon{color:${meta.color}}`,
-        )
-        .join('\n  ')
-}
+/** Each callout type's word colour, under the token name its markup asks for. */
+const calloutVars = (p: ThemePalette): string =>
+    Object.entries(p.callouts)
+        .map(([type, color]) => `--callout-${type}: ${color};`)
+        .join(' ')
 
 // The text-baseline grid UNIT: every text-bearing block's line-height is one rule or a whole
 // multiple of it, so the document reads on an even rhythm. This list is deliberately exhaustive
@@ -49,15 +43,6 @@ function calloutTypeCss(): string {
 // Exported so pageGeometry.ts doesn't duplicate the literal 22 as a second copy that could
 // silently drift out of sync with this one.
 export const RULE_PX = 22
-
-// .callout's vertical footprint (border-top + padding-top + padding-bottom + border-bottom +
-// .callout-content's margin-top) sums to a whole rule, so a callout never pushes the text below it
-// off the baseline rhythm. CALLOUT_PAD_V is the one free design choice (padding-top/-bottom, in px
-// so it holds at every PDF_FONT_SIZES entry); the gap is DERIVED from it inside styles() so the
-// total is one rule by construction at WHATEVER leading the user's editor.lineHeight produces —
-// correct by construction beats correct by arithmetic.
-const CALLOUT_BORDER_V = 1 // border-top/border-bottom width (border: 1px solid, unchanged design)
-const CALLOUT_PAD_V = 8 // padding-top/padding-bottom, px
 
 function styles(
     p: ThemePalette,
@@ -81,11 +66,6 @@ function styles(
     const rule = prose
         ? Math.max(1, Math.round(bodySizePx * p.proseLeading))
         : RULE_PX
-    // Never negative: at a very tight leading the borders + padding can already exceed one rule.
-    const calloutGap = Math.max(
-        0,
-        rule - 2 * CALLOUT_BORDER_V - 2 * CALLOUT_PAD_V,
-    )
     // Half a rule of SEPARATION between two stacked formulas, split across the two margins,
     // which do not collapse on an inline-block. Whole px so every line box stays an integer.
     const katexGap = Math.round(rule / 4)
@@ -261,32 +241,38 @@ ${exportListCss(p, rule, codePx, bodySizePx)}
   blockquote { border-left: 2px solid ${p.border}; margin: 0; padding-left: 8px;
                opacity: 0.85; line-height: ${rule}px; }
   /* The frontmatter block (htmlTemplate.ts frontmatterBlockHtml) — the one sanctioned
-     left-accent border in the system, same token the app's own frontmatter/callout gutter
+     left-accent border in the system, same token the app's own frontmatter gutter
      uses (--accent-edge, global.css's styles/tokens.css section). */
   .fmatter { border-left: 2px solid ${p.accent}; margin: 0 0 ${rule}px; padding-left: 0.75rem;
              font-size: 0.85em; line-height: ${rule}px; color: ${p.muted}; }
   .fm-k { color: ${p.muted}; opacity: 0.75; }
-  /* Callouts (editor/callout.ts). Neutral translucent fill + a 4px accent left bar; the icon
-     inherits the title's accent via currentColor. Concrete per-type accents below so the PDF
-     rasterizer (html2canvas) renders them.
-     Vertical rhythm, same reasoning as pre (above): border-top + padding-top + padding-bottom +
-     border-bottom + .callout-content's margin-top sum to exactly one rule, so a callout never
-     pushes the text below it off the baseline rhythm. Values are px (not em) — CALLOUT_PAD_V above
-     plus the derived calloutGap — so this holds at every PDF_FONT_SIZES entry AND at every
-     editor.lineHeight, not just the default. border-radius, border-left-width, background and
-     horizontal padding are unchanged design; don't "tidy" the vertical px values back to em. */
-  .callout { margin: ${rule}px 0; border: ${CALLOUT_BORDER_V}px solid ${p.border}; border-left-width: 4px; border-radius: 6px;
-             background: rgba(127,127,127,0.06); padding: ${CALLOUT_PAD_V}px 0.85em; }
-  .callout-title { display: flex; align-items: center; gap: 0.45em; font-weight: 600; line-height: ${rule}px; }
-  .callout-icon { display: inline-flex; flex: 0 0 auto; }
-  .callout-icon svg { width: 1.1em; height: 1.1em; }
-  .callout-title-inner { min-width: 0; }
-  .callout-content { margin-top: ${calloutGap}px; line-height: ${rule}px; }
+  /* Callouts (editor/callout.ts): global.css's typed box. exportTables.ts types the frame in the
+     app; a cli export has no DOM to type in and draws it dashed. The word sits on the page's own
+     ground instead of in a masked gap, because WebKit prints a mask inverted and html2canvas paints
+     none; it follows the frame in the markup, so it covers the dashes behind it, a whole number of them.
+     The box adds two whole rules, one above and one below, at every size and leading, so a callout
+     keeps the text after it on the baseline rhythm. */
+  :root { ${calloutVars(p)} }
+  /* a box that fits on a page is not split across two */
+  .callout { break-inside: avoid; page-break-inside: avoid; position: relative; margin: ${rule}px 0; padding: ${rule}px calc(var(--ascii-corner-w, 10px) / 2 + 12px); line-height: ${rule}px; }
+  .callout-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .callout-title-inner { flex: 1; min-width: 0; }
+  .callout-type { position: absolute; top: 0; left: var(--ascii-corner-w, 10px); padding-left: calc(12px - var(--ascii-corner-w, 10px) / 2); box-sizing: border-box;
+                  min-width: round(up, 12px - var(--ascii-corner-w, 10px) / 2 + (var(--callout-word, 4) + .75) * 1ch, var(--ascii-pitch, 14px));
+                  background: ${p.bg}; color: var(--callout-color); font-family: ${p.monoFont}; font-size: 12px; font-weight: 400;
+                  line-height: var(--ascii-tile-h, 18px); }
+  .callout-edges { position: absolute; inset: 0; border: 0 solid transparent;
+                   border-width: calc(var(--ascii-tile-h, 18px) / 2) calc(var(--ascii-corner-w, 10px) / 2); }
+  .callout-title::before { content: ''; position: absolute; inset: 9px 5px; border: 1px dashed ${p.border}; }
+  .callout-title:has(> .callout-edges)::before { content: none; }
   .callout-content > :first-child { margin-top: 0; }
   .callout-content > :last-child { margin-bottom: 0; }
   details.callout > summary { cursor: pointer; list-style: none; }
   details.callout > summary::-webkit-details-marker { display: none; }
-  ${calloutTypeCss()}
+  /* html2canvas draws a closed details' body too, over the text below it */
+  details.callout:not([open]) > .callout-content { display: none; }
+  .callout-fold { width: 0; height: 0; border: solid transparent; border-width: 6px 4px 0; border-top-color: ${p.muted}; }
+  details.callout:not([open]) > summary > .callout-fold { transform: rotate(-90deg); }
   /* Side by side columns (bases/markdown.ts renderWithColumns): stacked on a page too narrow for
      them, as in the app. */
   .bismuth-columns { container-type: inline-size; }

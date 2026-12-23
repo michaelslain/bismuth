@@ -15,11 +15,8 @@ import { render } from 'solid-js/web'
 import BlockCopyButton from '../../ui/BlockCopyButton'
 import { fitTable, watchFitTable } from '../../ui/table/fitTable'
 import { loadTypeTable } from '../tableWidget'
-import {
-    renderCalloutHtml,
-    CALLOUT_TYPES,
-    type CalloutHeader,
-} from '../callout'
+import { typeCallouts } from '../../ui/typeCallouts'
+import { renderCalloutHtml, type CalloutHeader } from '../callout'
 import { renderNoteBody, renderInline } from '../../bases/markdown'
 import { drawDiagrams } from '../drawDiagrams'
 import { sanitizeHtml } from '../../sanitizeHtml'
@@ -27,7 +24,7 @@ import { scanCalloutLineBlocks, calloutBlocksInRange } from '../blockRegions'
 import { blockHeightKey, estimateBlockHeight } from '../blockHeights'
 
 // --- callout "edit mode" ------------------------------------------------------
-// A callout normally renders as the CalloutWidget block (icon + title + rendered body). Like a
+// A callout normally renders as the CalloutWidget block (typed box + title + rendered body). Like a
 // code block it reveals its raw blockquote source when DOUBLE-CLICKED (or while you type inside an
 // already-revealed one), and collapses back once the caret leaves the block. It ALSO reveals when a
 // non-empty selection overlaps it — one selection can span several callouts, so the active set is
@@ -87,6 +84,7 @@ export const activeCalloutField = StateField.define<readonly number[]>({
 
 type CalloutWrap = HTMLElement & {
     _untype?: () => void
+    _unbox?: () => void
     _undraw?: () => void
     _uncopy?: () => void
 }
@@ -174,9 +172,10 @@ class CalloutWidget extends WidgetType {
         wrap.innerHTML = sanitizeHtml(
             renderCalloutHtml(this.header, bodyHtml, titleHtml),
         )
+        ;(wrap as CalloutWrap)._unbox = typeCallouts(wrap)
         ;(wrap as CalloutWrap)._untype = typeCalloutTables(wrap)
         ;(wrap as CalloutWrap)._undraw = drawDiagrams(wrap)
-        // The title row carries the block copy button at its right end, the one a code block's
+        // The box's top edge carries the block copy button at its right end, the one a code block's
         // header and a quote wear; it copies the body without its `>` markers, not the title line.
         // Its click cancels its default, so a foldable callout's <summary> does not toggle.
         const title = wrap.querySelector('.callout-title')
@@ -194,6 +193,7 @@ class CalloutWidget extends WidgetType {
     }
 
     destroy(dom: HTMLElement): void {
+        ;(dom as CalloutWrap)._unbox?.()
         ;(dom as CalloutWrap)._untype?.()
         ;(dom as CalloutWrap)._undraw?.()
         ;(dom as CalloutWrap)._uncopy?.()
@@ -271,53 +271,34 @@ export const calloutDomHandlers = EditorView.domEventHandlers({
     },
 })
 
-// Callout chrome for the editor widget. Scoped under `.cm-callout-wrap` (and EditorView.theme
-// already scopes to this editor) so it's self-contained; the per-type accent is generated from the
-// shared palette (callout.ts) so it matches the export + in-app rendered surfaces.
+// What the editor adds to a callout. The look itself is global.css's "Callouts" section, the one every
+// rendered callout shares.
 const calloutThemeSpec: Record<string, Record<string, string>> = {
-    '.cm-callout-wrap': { display: 'block', margin: '0.3em 0' },
-    // A callout is a block like a code block, so it takes the same --code-bg fill (a step under
-    // --surface-1, toward the note pane), with a 2px accent LEFT EDGE and square corners (--r-0, as
-    // global.css's rendered-note callout). The darker fill keeps a body table's typed edges, which
-    // are tuned against the note pane, readable.
-    '.cm-callout-wrap .callout': {
-        margin: '0.4em 0',
-        'border-left': '2px solid var(--accent)',
-        'border-radius': 'var(--r-0)',
-        background: 'var(--code-bg)',
-        padding: '0.5em 0.8em',
+    '.cm-callout-wrap': { display: 'block' },
+    // The note's own blank lines already space a callout. `--callout-copy` opens the top edge for the
+    // copy glyph; a callout nested in this one has no copy glyph and keeps its edge whole.
+    '.cm-callout-wrap > .callout': {
+        margin: '0',
+        '--callout-copy': 'var(--callout-pitch)',
     },
-    '.cm-callout-wrap .callout-title': {
-        display: 'flex',
-        'align-items': 'center',
-        gap: '0.45em',
-        'font-weight': '600',
-        'font-size': 'var(--fs-ui)',
-    },
-    // The copy button's slot, pushed to the title row's right end.
+    // The copy button's slot, set into the top edge between the last dash and the corner `+`.
     '.cm-callout-wrap .cm-callout-copy': {
-        'margin-left': 'auto',
+        position: 'absolute',
+        top: '-1px', // the glyph's own centre sits a pixel under the dashes
+        right: 'calc(var(--callout-tile-w) / 2 + var(--sp-1))',
+        width: 'calc(var(--callout-tile-w) / 2 + var(--callout-copy))',
+        height: 'var(--callout-tile-h)',
         display: 'inline-flex',
-        'font-weight': 'normal',
+        'align-items': 'center',
+        'justify-content': 'center',
     },
-    '.cm-callout-wrap .callout-icon': {
-        display: 'inline-flex',
-        flex: '0 0 auto',
-    },
-    '.cm-callout-wrap .callout-icon svg': { width: '1.1em', height: '1.1em' },
     // `white-space: normal`, not the `break-spaces` CodeMirror's line hands down: marked puts a `\n`
     // after every block, and under `break-spaces` each one renders as an empty line between blocks
     // and under the last. A hard break is a <br> (marked's `breaks`) and code is a <pre>, so neither
     // needs the inherited value.
-    '.cm-callout-wrap .callout-content': {
-        'margin-top': '0.4em',
-        'white-space': 'normal',
-    },
-    '.cm-callout-wrap .callout-content > :first-child': { 'margin-top': '0' },
-    '.cm-callout-wrap .callout-content > :last-child': { 'margin-bottom': '0' },
+    '.cm-callout-wrap .callout-content': { 'white-space': 'normal' },
     // A body table's frame (typeCalloutTables): the padding is the typed edges' half-tile overhang,
-    // as chat's ChatTable frame leaves it, so no `+ - | =` is clipped by the scroller. The edges
-    // take --table-edge from `.bismuth-table` (global.css), which clears 3:1 on the callout fill too.
+    // as chat's ChatTable frame leaves it, so no `+ - | =` is clipped by the scroller.
     '.cm-callout-wrap .cm-callout-table': {
         'max-width': '100%',
         'overflow-x': 'auto',
@@ -326,20 +307,5 @@ const calloutThemeSpec: Record<string, Record<string, string>> = {
         padding:
             'calc(var(--ascii-tile-h, 1.5em) / 2) calc(var(--ascii-corner-w, 1ch) / 2)',
     },
-    '.cm-callout-wrap details.callout > summary': {
-        cursor: 'pointer',
-        'list-style': 'none',
-    },
-}
-for (const [type] of Object.entries(CALLOUT_TYPES)) {
-    calloutThemeSpec[`.cm-callout-wrap .callout-${type}`] = {
-        'border-left-color': `var(--callout-${type})`,
-    }
-    calloutThemeSpec[`.cm-callout-wrap .callout-${type} > .callout-title`] = {
-        color: 'var(--fg)',
-    }
-    calloutThemeSpec[`.cm-callout-wrap .callout-${type} .callout-icon`] = {
-        color: `var(--callout-${type})`,
-    }
 }
 export const calloutTheme = EditorView.theme(calloutThemeSpec)

@@ -135,8 +135,8 @@ const mathInlineExt: TokenizerAndRendererExtension = {
 // callouts work), and emits the shared `.callout` markup (editor/callout.ts). Registered before
 // marked's default blockquote tokenizer (extension tokenizers win), so a callout never renders as
 // a plain <blockquote>. This lights up callouts on EVERY renderMarkdown surface: card faces,
-// `.md` transclusion, calendar descriptions, and html/pdf export. The icon SVG + accent class
-// survive sanitize (DOMPurify svg profile, see sanitizeHtml.ts).
+// `.md` transclusion, calendar descriptions, and html/pdf export. Its box is
+// mounted once the HTML lands (ui/typeCallouts.ts).
 interface CalloutToken {
     type: 'bismuthCallout'
     raw: string

@@ -46,6 +46,13 @@ describe('checkTokenValue, one pass and one fail per kind', () => {
         expect(checkTokenValue(def('color', 'accent'), f).ok).toBe(false)
         expect(checkTokenValue(def('color'), 'var(--nope)').ok).toBe(false)
     })
+    it('a color-mix may end in a light-dark pair of registered or plain colours', () => {
+        const mix = (last: string) =>
+            checkTokenValue(def('color'), `color-mix(in srgb, var(--blue) 70%, ${last})`).ok
+        expect(mix('light-dark(var(--fg), var(--blue))')).toBe(true)
+        expect(mix('light-dark(var(--fg), var(--nope))')).toBe(false)
+        expect(mix('light-dark(var(--fg))')).toBe(false)
+    })
     it('length', () => {
         expect(ok('length', 6)).toEqual({ ok: true, value: '6px' })
         expect(ok('length', '0.5em')).toEqual({ ok: true, value: '0.5em' })

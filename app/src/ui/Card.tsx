@@ -14,7 +14,7 @@ export type CardVariant = 'default' | 'proposal' | 'quiet'
 
 export type CardProps = {
     /** 'quiet' — `--editor` fill, `--rule-soft` border, for side-by-side panels. 'default' (flat --surface-1 fill, hairline border) | 'proposal' — adds the shared 2px
-     *  accent LEFT edge (--accent-edge, same treatment as Callout/Frontmatter) for a suggested
+     *  accent LEFT edge (--accent-edge, same treatment as the frontmatter block) for a suggested
      *  item inside a list, e.g. VaultIntro's power-up rows. */
     variant?: CardVariant
     class?: string

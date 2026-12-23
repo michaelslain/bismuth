@@ -47,7 +47,7 @@
     display: none;
 }
 
-/* A callout wears its copy button at the right of its title row (`cm-callout-wrap`, the callout's
+/* A callout wears its copy button at the right end of its top edge (`cm-callout-wrap`, the callout's
    block widget), so a message that opens with one sends the message copy to the bottom-right. */
 [data-chat-bubble-wrap]:has(:global(.cm-content) > :global(.cm-callout-wrap):first-child) .chat-copy-btn.chat-copy-btn {
     top: auto;

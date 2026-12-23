@@ -99,10 +99,10 @@ Tokens that most themes touch:
 | `graph-0` to `graph-4` | Graph clusters and tags: rose, violet, blue, teal, green in that order |
 | `teal` `blue` `violet` `green` `gold` `rose` | Category hues |
 | `danger`, `success`, `warning` | Status colours |
-| `callout-<type>` | In-app callout accents, in the editor and in rendered notes |
+| `callout-<type>` | The word a callout of that type is marked with, in notes, cards, chat and exports |
 | `color-scheme` | `light` or `dark`: native scrollbars and form controls, and the branch for derived surfaces |
 
-A colour token that JavaScript reads (the graph, the terminal, Google Calendar) takes a plain colour: hex, numeric `rgb()` or `hsl()`, or `transparent`. A CSS-only colour token also takes `var(--registered)` and `color-mix(...)`. Compute hex for the first kind.
+A colour token that JavaScript reads (the graph, the terminal, Google Calendar) takes a plain colour: hex, numeric `rgb()` or `hsl()`, or `transparent`. A CSS-only colour token also takes `var(--registered)` and `color-mix(...)`, whose last colour may be `light-dark(<on light>, <on dark>)`. Compute hex for the first kind.
 
 ## Keep a theme coherent
 
