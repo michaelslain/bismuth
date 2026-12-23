@@ -322,6 +322,12 @@ describeOrSkipSlow(
                 text: 'resumed hello',
             })
             await waitFor(f => f.type === 'done')
+            // Named off a later prompt, so it says so and a chat that has a name keeps it.
+            expect(await waitFor(f => f.type === 'title')).toEqual({
+                type: 'title',
+                title: 'resumed hello',
+                resumed: true,
+            })
 
             const assistantTexts = frames
                 .filter(

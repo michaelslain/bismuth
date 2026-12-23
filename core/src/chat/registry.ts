@@ -192,6 +192,8 @@ export interface ChatSession {
      *  drain retries at each turn-end until one appears). */
     modelsSent?: boolean
     titleSent?: boolean
+    /** Opened by resuming an earlier conversation: its `title` frame says so. */
+    resumed?: boolean
     /** Latch for the EAGER synthetic manifest (emitInitManifest): true once ANY manifest — the
      *  spawn-time synthetic one OR a real per-turn `system/init` — has been emitted, so a slow eager
      *  control-request fetch can never clobber a real per-turn manifest that raced ahead (BUG #14). */

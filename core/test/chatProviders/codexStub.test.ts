@@ -274,6 +274,7 @@ exit 0
             await Bun.sleep(300) // the thread's messages are read off disk
             codex.sendMessage(id, 'TRIGGER', vault, c.sink)
             await c.waitFor(f => f.type === 'done', 20_000).catch(() => {})
+            expect(await c.waitFor(f => f.type === 'title')).toMatchObject({ resumed: true })
             expect(c.frames.filter(f => f.type === 'retry')).toHaveLength(1)
             const prompts = readFileSync(promptLog, 'utf8')
             expect(prompts).toContain('user: resumed question about tulips')

@@ -229,6 +229,8 @@ interface OpencodeSession {
     buffer: ChatFrame[]
     closeTimer?: ReturnType<typeof setTimeout>
     titleSent?: boolean
+    /** Opened by resuming an earlier session: its `title` frame says so. */
+    resumed?: boolean
     /** opencode 2: the session was created here without a title, so the first prompt names it first
      *  (opencode otherwise spends a model call generating one before the turn). */
     untitled?: boolean
@@ -1173,6 +1175,7 @@ function startSession(
         cwd,
         sink,
         sessionId: resume ?? null,
+        resumed: !!resume,
         localEnv: null,
         spawnEnv: null,
         configInput: { local: null, servers: [], limits: [], profile: 'default' },
@@ -1701,7 +1704,7 @@ function endServerTurn(
         const title = titleFromPrompt(text)
         if (title) {
             s.titleSent = true
-            emit(s, { type: 'title', title })
+            emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
         }
     }
     s.turnActive = false
@@ -2600,7 +2603,7 @@ async function runTurnLegacy(
         const title = titleFromPrompt(text)
         if (title) {
             s.titleSent = true
-            emit(s, { type: 'title', title })
+            emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
         }
     }
     s.turnActive = false

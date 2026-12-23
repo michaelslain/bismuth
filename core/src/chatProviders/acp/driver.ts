@@ -809,7 +809,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                     s,
                     unsandboxed
                         ? { type: 'error', code: 'visibility-refused', binary: agentId, message }
-                        : { type: 'error', code: 'exit', message },
+                        : { type: 'error', code: 'exit', ended: true, message },
                 )
             })
             .catch(() => {})
@@ -1586,7 +1586,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             const title = titleFromPrompt(text)
             if (title) {
                 s.titleSent = true
-                emit(s, { type: 'title', title })
+                emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
             }
         }
         // A Stop mid-permission must not leave a dead card for a reload to re-show. The agent's own

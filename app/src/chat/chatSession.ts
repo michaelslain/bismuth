@@ -73,8 +73,11 @@ import { chatTitle, publishChatTitle } from './chatTitles'
 import { chatName, setChatName } from './chatNames'
 import {
     rememberChatSession,
+    restoreChatTitles,
     recallChatSession,
+    recallChatTitle,
     forgetChatSession,
+    forgetChatTitles,
 } from './chatSessionStore'
 import { chatOrigin, publishChatOrigin } from './chatOrigin'
 import {
@@ -847,12 +850,20 @@ export function createChatSession(
                 setAuthProviders(frame.providers)
                 break
             case 'title':
-                // Names this TAB (chatId), independent of the internal id New swaps to.
-                publishChatTitle(chatId, frame.title)
+                // Names this TAB (chatId), independent of the internal id New swaps to. A resumed
+                // conversation keeps the name it has: a backend that titles a chat off a prompt
+                // would otherwise rename it after its next message.
+                if (!frame.resumed || !chatTitle(chatId))
+                    publishChatTitle(chatId, frame.title)
+                rememberSession()
                 break
             case 'session':
                 // Keyed by the durable tab id so reopening the tab resumes THIS conversation — unless
                 // it is private, since it will be erased when it ends.
+                // The message after an ended conversation started another one: the old name is not its.
+                if (conversationOver && frame.sessionId !== lastSessionId)
+                    publishChatTitle(chatId, '')
+                conversationOver = false
                 lastSessionId = frame.sessionId
                 rememberSession()
                 publishChatOrigin(chatId, frame.origin)
@@ -890,6 +901,7 @@ export function createChatSession(
                 staleDones = gateError() // an error ends the turn with no `done`; nothing stale can still arrive
                 releaseUndelivered()
                 setStreaming(false)
+                if (frame.ended) conversationOver = true
                 if (frame.code === 'session-gone') {
                     // The next session this socket spawns is a fresh one: it needs mode, effort,
                     // agent and the private flag pushed again by its first manifest.
@@ -939,6 +951,12 @@ export function createChatSession(
                     if (awaitingHistory) errorBeforeHistory = true
                     // The session ended — a queued follow-up still gets dispatched on a fresh one.
                     dispatchQueued()
+                }
+                // An ended private conversation is erased, so nothing here may still name or resume it.
+                if (isPrivate() && (frame.ended || frame.code === 'session-gone')) {
+                    publishChatTitle(chatId, '')
+                    lastSessionId = null
+                    hasTurn = false
                 }
                 break
         }
@@ -1631,9 +1649,11 @@ export function createChatSession(
     // name its session before any turn (Claude's eager start), when nothing is on disk to resume
     // yet: remembering that id makes a reopened, never-used chat fail with "No conversation found".
     let hasTurn = false
+    // The backend said this conversation is over; a `session` frame with another id starts the next.
+    let conversationOver = false
     const rememberSession = () => {
         if (hasTurn && lastSessionId && !isPrivate())
-            rememberChatSession(chatId, lastSessionId)
+            rememberChatSession(chatId, lastSessionId, chatTitle(chatId))
     }
     const setPrivate = (on: boolean) => {
         setIsPrivate(on)
@@ -1664,6 +1684,7 @@ export function createChatSession(
         setIsPrivate(false)
         lastSessionId = null
         hasTurn = false
+        conversationOver = false
     }
 
     /** Detach a socket's handlers, then close it — its async close must not schedule a reconnect. */
@@ -1812,6 +1833,9 @@ export function createChatSession(
     /** Resume a past session: clean reconnect FIRST (so no stray frame from the abandoned turn lands),
      *  the new socket's onopen sends the resume and the server's `history` frame fills the transcript. */
     const resumeSession = async (sessionId: string) => {
+        // Read by session id: the live title may belong to another conversation, or predate a save
+        // another window made.
+        const title = recallChatTitle(chatId, sessionId)
         // A chat from another backend's store resumes on that backend: switch first, so the resume
         // and the replay below go to the store that holds it.
         const owner =
@@ -1828,6 +1852,7 @@ export function createChatSession(
         }
         setHistoryOpen(false)
         resetTranscript()
+        if (title) publishChatTitle(chatId, title)
         hasTurn = true // a resumed conversation already has turns on disk
         lastSessionId = sessionId // the conversation this tab is bound to; session-gone resumes it
         emitFocusRequest()
@@ -1992,6 +2017,7 @@ export function createChatSession(
         if (origin) publishChatOrigin(to, origin)
         if (color) setChatColor(to, color)
         if (name) setChatName(to, name)
+        rememberSession() // under `to`, with the title
         publishChatBusy(to, streaming())
         publishChatComposing(to, draft().trim().length > 0)
         publishChatSpeaking(to, isSpeaking(transcript, streaming()))
@@ -2003,7 +2029,10 @@ export function createChatSession(
         started = true
         const resumeId = recallChatSession(chatId)
         if (resumeId) void resumeSession(resumeId)
-        else connect()
+        else {
+            publishChatTitle(chatId, '') // a fresh conversation on a reused id (the daemon page's chat)
+            connect()
+        }
     }
     // An `auto` chat waits for availability (never spawn a placeholder backend), and with nothing
     // installed shows the setup screen instead of spawning at all. When availability then resolves —
@@ -2107,10 +2136,15 @@ export function createChatSession(
                 let ids: string[] = []
                 await mutateHistory(async () => {
                     ids = await api.deleteChats(target)
+                    forgetChatTitles(ids)
                 })
                 return ids
             },
-            restoreChats: ids => mutateHistory(() => api.restoreChats(ids)),
+            restoreChats: ids =>
+                mutateHistory(async () => {
+                    await api.restoreChats(ids)
+                    restoreChatTitles(ids)
+                }),
         },
         onAppend,
         onFocusRequest,

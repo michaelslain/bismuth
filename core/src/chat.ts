@@ -484,6 +484,7 @@ async function createSession(
         pendingDialogs: new Map(),
         alwaysAllow: new Set(),
         sessionId: null,
+        resumed: !!resume,
         bin,
         deniedEntries: denyEntries,
         apiKeySource: 'none',
@@ -519,6 +520,9 @@ async function createSession(
     // caller (openSession, sendMessage's first turn, resumeSession) can race two concurrent drains
     // over the same generator. (respawnSession respawns its own query() + drain out of band.)
     void drain(session)
+    // A resumed conversation already has a summary, and its `init` (which carries the session id)
+    // only comes with the next turn: name the tab now, off the id being resumed.
+    if (resume) maybeEmitTitle(session, resume)
     return session
 }
 
@@ -711,15 +715,15 @@ function emitManifest(session: ChatSession, manifest: ChatManifest): void {
 /** Fetch the session's conversation summary once and emit it as a `title` frame. Latches ONLY on
  *  a non-empty summary (turn 1 usually has none yet), so callers retry at each turn-end until the
  *  store has one. Fire-and-forget; failures just retry later. */
-function maybeEmitTitle(session: ChatSession): void {
-    if (session.titleSent || !session.sessionId) return
-    getSessionInfo(session.sessionId, { dir: session.cwd })
+function maybeEmitTitle(session: ChatSession, sessionId = session.sessionId): void {
+    if (session.titleSent || !sessionId) return
+    getSessionInfo(sessionId, { dir: session.cwd })
         .then(info => {
             const title = info?.summary?.trim()
             if (!title || session.titleSent) return
             session.titleSent = true
             session.title = title // also the agents-graph node label
-            emit(session, { type: 'title', title })
+            emit(session, { type: 'title', title, ...(session.resumed ? { resumed: true } : {}) })
         })
         .catch(() => {})
 }
@@ -1014,14 +1018,16 @@ async function drain(session: ChatSession): Promise<void> {
                     ? {
                           type: 'error',
                           code: 'stopped',
+                          ended: true,
                           message:
                               'The chat was stopped outside the app — send another message to start a new one.',
                       }
                     : drainError
-                    ? { type: 'error', code: 'error', message: drainError }
+                    ? { type: 'error', code: 'error', ended: true, message: drainError }
                     : {
                           type: 'error',
                           code: 'exit',
+                          ended: true,
                           message:
                               'The chat ended — send another message to start a new one.',
                       },

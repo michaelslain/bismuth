@@ -2,11 +2,14 @@
 // Per-chat conversation titles, published by ChatView from the backend's `title` frames (the
 // session's summary via getSessionInfo) and read by the tab-label provider App.tsx installs in
 // tabIds. Same tiny reactive-singleton pattern as chatContext.ts, but signal-backed so tab labels
-// update live. Keyed by the TAB's chat id (props.chatId — the ::chat: suffix), which names the
+// update live, and seeded from the titles chatSessionStore.ts saved, so a reopened app names its chat
+// tabs from the first paint. Keyed by the TAB's chat id (props.chatId — the ::chat: suffix), which names the
 // tab regardless of the view-internal id swaps a "New chat" performs.
 import { createKeyedSignal } from '../createKeyedSignal'
+import { rememberedChatTitles } from './chatSessionStore'
 
 const titles = createKeyedSignal<string>()
+for (const [chatId, title] of rememberedChatTitles()) titles.set(chatId, title)
 
 /** The conversation title for a chat tab id, or undefined before one exists. Reactive. */
 export function chatTitle(chatId: string): string | undefined {

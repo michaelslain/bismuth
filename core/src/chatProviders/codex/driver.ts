@@ -143,6 +143,8 @@ interface CodexSession {
     buffer: ChatFrame[]
     closeTimer?: ReturnType<typeof setTimeout>
     titleSent: boolean
+    /** Opened by resuming an earlier thread: its `title` frame says so. */
+    resumed: boolean
     lastActivityAt: number
     /** The models frame's entries, once read (the effort levels each model lists). */
     models?: CodexModelOption[]
@@ -377,6 +379,7 @@ function createSession(
         detached: false,
         buffer: [],
         titleSent: false,
+        resumed: !!resumeId,
         lastActivityAt: Date.now(),
     }
     sessions.set(chatId, s)
@@ -793,7 +796,7 @@ async function runTurn(
         const title = titleFromPrompt(text)
         if (title) {
             s.titleSent = true
-            emit(s, { type: 'title', title })
+            emit(s, { type: 'title', title, ...(s.resumed ? { resumed: true } : {}) })
         }
     }
     s.turnActive = false

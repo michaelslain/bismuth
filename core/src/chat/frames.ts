@@ -117,8 +117,10 @@ export type ChatFrame =
      *  model pins the chat): `current` is the model the session keeps ('' = the backend default). */
     | { type: 'model-refused'; model: string; current: string }
     /** The session's conversation summary (Query store via getSessionInfo) — names the chat tab.
-     *  Emitted once per session, retried each turn-end until a non-empty summary exists. */
-    | { type: 'title'; title: string }
+     *  Emitted once per session, retried each turn-end until a non-empty summary exists. `resumed`
+     *  marks one from a session that continues an earlier conversation: it may come from a later
+     *  prompt, so the client takes it only when the chat has no name yet. */
+    | { type: 'title'; title: string; resumed?: true }
     /** The SDK session_id this chat is bound to, emitted the moment it's first learned (and again if
      *  it ever changes — e.g. after a resume). The client persists it keyed by the chat TAB id so a
      *  reopened tab (Cmd+Shift+T) can RESUME the same conversation instead of spawning a blank one —
@@ -184,6 +186,8 @@ export type ChatFrame =
               | 'error'
               | 'session-gone'
           message: string
+          /** The conversation is over: the next message starts another one. */
+          ended?: true
           binary?: string
           restrictedCount?: number
       }

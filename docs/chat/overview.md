@@ -198,7 +198,7 @@ From a shell: `bismuth chat visibility`, `bismuth chat delete` and `bismuth chat
 
 ## What does the header show?
 
-The chat header names the chat (a `/rename` title, else the conversation's summary) behind a glyph that marks daemon chats.
+The chat header and the chat's tab name the chat (a `/rename` title, else the conversation's summary), and the name is the same after the app is closed and opened again. The glyph before it marks daemon chats.
 While the conversation is [private](#how-do-i-keep-a-conversation-private), the right side leads with `private` and the glyph is an eye-slash. Two readouts appear on the right once data arrives: a `context [####......] 42%` meter, which turns danger-toned from 80%, and `[N mcp servers down]` when a configured MCP server is not connected. When all servers are connected the corner stays quiet.
 
 Press the MCP warning to see which servers are down and what each reported (`failed`, `needs auth`). The panel has two actions:
@@ -291,13 +291,13 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | `subagent` | `{id, agentType, description, status}` with `status` `running`, `done` or `failed`: an upsert keyed by `id`, sent live and inside a `history` frame from the session's log, never in a disk history replay; feeds the subagent faces |
 | `delivered` | `{ids}`: the backend took up these user-frame ids; empty `ids` means the backend started a turn by itself, such as a subagent's report |
 | `models` | The models this login can run, each with `effortLevels` and an optional `free` flag; sent once per session |
-| `title` | The conversation summary, which names the tab |
+| `title` | The conversation summary, which names the tab. `resumed: true` marks one from a resumed session; the client takes that only when the chat has no name yet |
 | `session` | `{sessionId, origin}`; the client stores it by tab id so reopening resumes the conversation |
 | `context` | `{percentage, totalTokens, maxTokens}` after each turn |
 | `retry` | `{attempt, maxAttempts?, delayMs?, error?}`: the backend is trying a failed model call again. The transcript shows one muted `retrying // attempt N of M` line (`retrying // attempt N` when no cap is named) until the next output or the result clears it |
 | `auth` | opencode credential state; stored, not rendered |
 | `history` | `{frames, turnActive}`: the whole conversation so far, sent once in answer to every `resume`. The client replaces its transcript with `frames` and shows a working state when `turnActive` is true. An empty `frames` leaves a transcript the app already holds in place. The subagent faces are redrawn from the `subagent` frames inside it, and an error that arrived while the resume was pending stays shown |
-| `error` | `{code, message, binary?, restrictedCount?}` with `code` one of `no-claude`, `no-opencode`, `no-binary`, `visibility-refused`, `local-model-unreachable`, `spawn`, `exit`, `error` or `session-gone` |
+| `error` | `{code, message, ended?, binary?, restrictedCount?}` with `code` one of `no-claude`, `no-opencode`, `no-binary`, `visibility-refused`, `local-model-unreachable`, `spawn`, `exit`, `stopped`, `error` or `session-gone`. `ended: true` means the conversation is over and the next message starts another one |
 
 `visibility-refused` carries a count of restricted notes and never their names. `no-binary` names a missing Codex or ACP CLI; the chat session maps all three missing-binary codes to the setup screen. `session-gone` answers a `rebind=1` connection whose session was already torn down; see [Connection lifecycle](#connection-lifecycle).
 
@@ -449,7 +449,7 @@ The chat's rules sit in pure modules under `app/src/chat/`, each unit-tested, wi
 | `chatQueueRestore.ts` | Stop restores held messages into the composer |
 | `chatTurnGate.ts` | When a `done` ends the busy state: delivery tracking for mid-turn backends, the stale-`done` count after a Stop for the rest |
 | `chatPermissionMode.ts` | Mode values, the Bypass default, `reconcilePermissionMode` so a re-reported spawn default does not revert your pick |
-| `chatSessionStore.ts` | Chat id to SDK session id, so Reopen closed tab resumes. `chatSession.ts` writes it only once the conversation has a turn: a backend names its session before the first turn, and nothing is on disk to resume until one runs |
+| `chatSessionStore.ts` | Chat id to SDK session id and the conversation's title, so Reopen closed tab resumes and a reopened app names its tabs before any backend answers. Forgetting the session (a private chat, a provider switch) forgets the title with it, and so does deleting the conversation from history. `chatSession.ts` writes it only once the conversation has a turn: a backend names its session before the first turn, and nothing is on disk to resume until one runs |
 | `chatNames.ts` | The `/rename` name per chat id, persisted, read by the tab label and the chat header ahead of the conversation title |
 | `chatColors.ts`, `chatTitles.ts` | Per-tab tint and title precedence (rename, then summary, then fallback). The tint recipe is `ChatView.module.css`'s `.chatTab[data-chat-tint]`: the pane and every `--chat-*` surface and border mix a small share of `--chat-tint` into their own theme token |
 | `chatImageIntake.ts` | The image MIME whitelist, size limits and the shrink before attach |

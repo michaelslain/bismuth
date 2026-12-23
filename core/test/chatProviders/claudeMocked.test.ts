@@ -34,6 +34,7 @@ import {
     detachSink,
     newChatId,
     openSession,
+    resumeSession,
     sendMessage,
 } from '../../src/chat'
 import { whichClaude } from '../../src/claudeWhich'
@@ -334,6 +335,27 @@ describeOrSkip(
             expect(
                 frames2.filter(f => f.type === 'assistant-text').length,
             ).toBe(2)
+        }, 60_000)
+
+        test('a resumed conversation names its tab at once, with no turn sent', async () => {
+            await setup()
+            const cwd = await newTempDir()
+            const firstId = newChatId()
+            chatIds.push(firstId)
+            const first = makeChatFrameCollector(60_000)
+            await sendMessage(firstId, 'hello', cwd, first.sink)
+            const session = await first.waitFor(f => f.type === 'session')
+            await first.waitFor(f => f.type === 'done')
+            closeChat(firstId)
+            if (session.type !== 'session') throw new Error('no session frame')
+
+            const resumedId = newChatId()
+            chatIds.push(resumedId)
+            const resumed = makeChatFrameCollector(30_000)
+            await resumeSession(resumedId, session.sessionId, cwd, resumed.sink)
+            const title = await resumed.waitFor(f => f.type === 'title')
+            expect(title).toEqual({ type: 'title', title: 'hello', resumed: true })
+            expect(resumed.frames.some(f => f.type === 'done')).toBe(false)
         }, 60_000)
     },
 )
