@@ -18,7 +18,8 @@ const isSeparator = (line: string) => line.trim() === '?' || line.trim() === '??
 /** Split a note body into blocks of consecutive non-blank lines, tracking the start line index. A
  *  blank line inside the code fence of a multi-line card's answer does not end the card: a fence that
  *  opens after the card's `?` line and closes stays whole. Cards written directly below such a fence
- *  stay cards of their own. */
+ *  stay cards of their own; below a fence with no blank line, only when nothing but one-line cards
+ *  follows (`onlyCards`), so an answer that goes on keeps all of its lines and its schedule. */
 function splitBlocks(allLines: string[], { code, closer }: Fences): { lines: string[]; start: number }[] {
     const blocks: { lines: string[]; start: number }[] = []
     let cur: string[] = []
@@ -51,6 +52,16 @@ function splitBlocks(allLines: string[], { code, closer }: Fences): { lines: str
                 end()
             } else if (holdsCards(below, strandedSchedule(cur, start, code) >= 0)) end()
             continue
+        }
+        if (fence.length && !opensAgain(fence)) {
+            // the card's own schedule may sit between the fence and the cards
+            const own = isScheduleLine(allLines[close + 1] ?? '') ? 1 : 0
+            if (onlyCards(allLines, close + 1 + own, own > 0, closer)) {
+                cur.push(...fence, ...allLines.slice(close + 1, close + 1 + own))
+                i = close + own
+                end()
+                continue
+            }
         }
         // a `?` with nothing above it has no front to answer
         if (!code[i] && isSeparator(line) && cur.length) answering = true
@@ -85,8 +96,39 @@ function holdsCards(lines: string[], scheduled: boolean): boolean {
         if (c.type === 'multi-basic' || c.type === 'multi-reversed') return true
         if (c.scheduling.length > 0) return c.inlineSchedule || scheduled
         if (c.type === 'cloze' || claimed) return false
-        return /\s::|::\s/.test(lines[c.startLine].replace(/`[^`]*`/g, ''))
+        return hasSpacedMark(lines[c.startLine])
     })
+}
+
+/** Whether a line has a `::` with a space beside it, outside inline code. */
+const hasSpacedMark = (line: string) => /\s::|::\s/.test(line.replace(/`[^`]*`/g, ''))
+
+/** Whether the lines from `from` to the next blank line are one-line cards, one at least. A tight
+ *  `a::b` reads as code (`std::vector`), so it counts only once a review gave it a schedule. Once a
+ *  review has parted the cards, by a schedule on the first line or the answer's own above it (`own`),
+ *  they stay parted when other text is added below; a `?` line or a schedule line still joins them. */
+function onlyCards(lines: string[], from: number, own: boolean, closer: Fences['closer']): boolean {
+    let reviewed = own
+    let i = from
+    for (; i < lines.length && lines[i].trim() !== ''; i++) {
+        const close = closer.get(i) ?? -1
+        if (close > i) {
+            // Code added below reviewed cards. Text after code that holds a blank line would be a block of
+            // its own, whose schedule reads the same as the answer's: such a block stays the answer's.
+            const fence = lines.slice(i, close + 1)
+            if (i === from || !reviewed || fence.some(isScheduleLine) || opensAgain(fence)) return false
+            if (fence.some(l => l.trim() === '') && (lines[close + 1] ?? '').trim() !== '') return false
+            i = close
+            continue
+        }
+        if (isSeparator(lines[i]) || isScheduleLine(lines[i])) return false
+        const card = parseBlock([lines[i]], i, -1, i, [])
+        const scheduled = card !== null && card.scheduling.length > 0
+        if (card && card.type !== 'cloze' && (scheduled || hasSpacedMark(lines[i]))) {
+            if (i === from) reviewed ||= scheduled
+        } else if (i === from || !reviewed) return false
+    }
+    return i > from
 }
 
 const isScheduleLine = (line: string) => line.trim().startsWith('<!--SR:') && SR_COMMENT_RE.test(line)
@@ -105,8 +147,32 @@ function splitInlineSr(line: string): { clean: string; sr: string | null } {
     return { clean: stripScheduling(line), sr: line }
 }
 
-function hasMultiSeparator(lines: string[]): boolean {
-    return lines.some(isSeparator)
+/** The line that parts a multi-line card's front from its back: a `??` line, else a `?` line, or -1. A
+ *  separator inside code is code. One in a fence that does not close in the block counts only when the
+ *  block has no other, so a card whose fence was left open keeps its answer. */
+function separatorAt(lines: string[], fenced: Fenced[], from: number): number {
+    const find = (mark: string, where: Fenced) =>
+        lines.findIndex((l, i) => i >= from && fenced[i] === where && l.trim() === mark)
+    for (const where of ['no', 'open'] as const)
+        for (const mark of ['??', '?']) {
+            const at = find(mark, where)
+            if (at >= 0) return at
+        }
+    return -1
+}
+
+/** Where a line of a block sits: outside code, in a fence that closes in the block, or in one that does
+ *  not. A fence whose closer was left out and that runs on into the next one (`opensAgain`) is open. */
+type Fenced = 'no' | 'closed' | 'open'
+
+function fencedLines(lines: string[], start: number, { code, closer }: Fences): Fenced[] {
+    const out = lines.map((_, i): Fenced => (code[start + i] ? 'open' : 'no'))
+    for (let i = 0; i < lines.length; i++) {
+        const close = (closer.get(start + i) ?? -1) - start
+        if (close > i && close < lines.length && !opensAgain(lines.slice(i, close + 1)))
+            out.fill('closed', i, close + 1)
+    }
+    return out
 }
 
 function countCloze(text: string): number {
@@ -126,6 +192,7 @@ export function parseCards(body: string): ParsedCard[] {
         // A multi-line block may end with a standalone SR comment line.
         let scheduleLine = -1
         let contentLines = lines
+        let fenced = fencedLines(lines, start, fences)
         let multiSchedule: SchedulingInfo[] = []
         const lastIdx = lines.length - 1
         const stranded = strandedSchedule(lines, start, code)
@@ -140,7 +207,9 @@ export function parseCards(body: string): ParsedCard[] {
             multiSchedule = parseScheduling(lines[stranded])
             // code that shares the line stays part of the answer
             const rest = stripScheduling(lines[stranded]).replace(/^ /, '')
-            contentLines = lines.toSpliced(stranded, 1, ...(rest.trim() ? [rest] : []))
+            const kept = rest.trim() ? [rest] : []
+            contentLines = lines.toSpliced(stranded, 1, ...kept)
+            fenced = fenced.toSpliced(stranded, 1, ...kept.map(() => fenced[stranded]))
         }
 
         // A blank line inside a fence splits it across blocks. The leading lines of a block that
@@ -153,6 +222,10 @@ export function parseCards(body: string): ParsedCard[] {
         )
             carried++
         if (carried === contentLines.length) continue
+        const separator = separatorAt(contentLines, fenced, carried)
+        // A schedule below a `Q :: A` line whose code holds a `?` was written for a card that took that
+        // `?` as its separator, so it does not make the block a multi-line card.
+        const codeMark = separator < 0 && contentLines.some((l, i) => i >= carried && isSeparator(l))
 
         // A block that opens on a `Q :: A` line and holds no `?`/`??` line and no standalone
         // schedule is not a multi-line card, so each `::` line in it is a card of its
@@ -162,10 +235,10 @@ export function parseCards(body: string): ParsedCard[] {
         // so `word:: value` lines there are cards, as a single one always was.
         if (
             contentLines.length > 1 &&
-            scheduleLine === -1 &&
+            (scheduleLine === -1 || codeMark) &&
             !code[start + carried] &&
             contentLines[carried].includes('::') &&
-            !hasMultiSeparator(contentLines.slice(carried))
+            separator < 0
         ) {
             const inline = contentLines.flatMap((line, i) =>
                 !code[start + i] && line.includes('::') ? [{ line, at: start + i }] : [],
@@ -186,6 +259,7 @@ export function parseCards(body: string): ParsedCard[] {
             endLine,
             multiSchedule,
             carried,
+            separator,
         )
         if (card) cards.push(card)
     }
@@ -199,6 +273,7 @@ function parseBlock(
     endLine: number,
     multiSchedule: SchedulingInfo[],
     carried = 0,
+    separator = -1,
 ): ParsedCard | null {
     const base = { startLine, endLine, scheduleLine }
 
@@ -251,37 +326,19 @@ function parseBlock(
     }
 
     // Multi-line card: any schedule was already split off as a standalone line (multiSchedule).
-    const sepRev = lines.findIndex((l, i) => i >= carried && l.trim() === '??')
-    if (sepRev >= 0) {
-        const front = lines.slice(0, sepRev).join('\n').trim()
+    if (separator >= 0) {
+        const front = lines.slice(0, separator).join('\n').trim()
         const back = lines
-            .slice(sepRev + 1)
+            .slice(separator + 1)
             .join('\n')
             .trim()
         if (!front || !back) return null
+        const reversed = lines[separator].trim() === '??'
         return {
-            type: 'multi-reversed',
+            type: reversed ? 'multi-reversed' : 'multi-basic',
             front,
             back,
-            subCount: 2,
-            scheduling: multiSchedule,
-            inlineSchedule: false,
-            ...base,
-        }
-    }
-    const sepBasic = lines.findIndex((l, i) => i >= carried && l.trim() === '?')
-    if (sepBasic >= 0) {
-        const front = lines.slice(0, sepBasic).join('\n').trim()
-        const back = lines
-            .slice(sepBasic + 1)
-            .join('\n')
-            .trim()
-        if (!front || !back) return null
-        return {
-            type: 'multi-basic',
-            front,
-            back,
-            subCount: 1,
+            subCount: reversed ? 2 : 1,
             scheduling: multiSchedule,
             inlineSchedule: false,
             ...base,

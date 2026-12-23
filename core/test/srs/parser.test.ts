@@ -238,3 +238,97 @@ test('code after a schedule inside the fence keeps its indentation', () => {
     const [card] = parseCards('Q\n?\n```\na\n<!--SR:!2026-01-01,3,250-->     return x\n\nb\n```')
     expect(card.back).toBe('```\na\n    return x\n\nb\n```')
 })
+
+const code = (...lines: string[]) => ['```', ...lines, '```'].join('\n')
+
+test('a ? or ?? line inside a fence is code, not the card\'s separator', () => {
+    const read = (md: string) => parseCards(md).map(c => [c.type, c.front, c.back])
+    expect(read(`Q\n?\n${code('a', '??', 'b')}`)).toEqual([['multi-basic', 'Q', code('a', '??', 'b')]])
+    expect(read(`Q\n??\n${code('a', '?', 'b')}`)).toEqual([['multi-reversed', 'Q', code('a', '?', 'b')]])
+    expect(read(`${code('x', '?', 'y')}\n?\nA`)).toEqual([['multi-basic', code('x', '?', 'y'), 'A']])
+    expect(read(`Q :: A\n${code('?')}`)).toEqual([['single-basic', 'Q', 'A']])
+})
+
+test('a ?? in the code below a schedule written into the fence stays code', () => {
+    const [card] = parseCards('Q\n?\n```\na\n<!--SR:!2026-01-01,3,250-->\n\n??\nb\n```')
+    expect([card.type, card.front, card.back]).toEqual(['multi-basic', 'Q', code('a', '', '??', 'b')])
+    expect(card.scheduling).toHaveLength(1)
+})
+
+test('a card whose front leaves a fence open keeps its answer', () => {
+    const [card] = parseCards('Q\n```\na\n?\nA')
+    expect([card.type, card.back]).toEqual(['multi-basic', 'A'])
+})
+
+test('a one-line card straight under an answer\'s fence is a card of its own', () => {
+    const answer = `Q\n?\n${code('a')}`
+    for (const sr of ['', '\n<!--SR:!2026-01-01,3,250-->']) {
+        const cards = parseCards(`${answer}${sr}\nX :: Y`)
+        expect(cards.map(c => [c.front, c.back])).toEqual([['Q', code('a')], ['X', 'Y']])
+        expect(cards.map(c => c.scheduling.length)).toEqual([sr ? 1 : 0, 0])
+        expect(cards[1].startLine).toBe(sr ? 6 : 5)
+    }
+    expect(parseCards(`${answer}\nX::Y <!--SR:!2026-01-01,3,250-->`).map(c => c.front)).toEqual(['Q', 'X'])
+})
+
+test('a reviewed card keeps its schedule and the text under its fence', () => {
+    const answer = `Q\n?\n${code('a')}`
+    for (const below of ['Note :: see above', 'Uses std::vector', 'R\n?\nS']) {
+        const cards = parseCards(`${answer}\n${below}\n<!--SR:!2026-01-01,3,250-->`)
+        expect(cards.map(c => [c.front, c.scheduling.length])).toEqual([['Q', 1]])
+        expect(cards[0].back).toContain(below)
+    }
+})
+
+const SR = '<!--SR:!2026-01-01,3,250-->'
+const LATER = '<!--SR:!2026-09-09,3,250-->'
+const dues = (md: string) => parseCards(md).map(c => [c.front, c.scheduling.map(s => s.due).join()])
+
+test('an answer that goes on below its fence keeps every line and its schedule', () => {
+    const a = `Q\n?\n${code('a')}`
+    for (const below of [
+        `Note :: see\n${code('b', '', 'c')}`,
+        `X :: Y ${SR}`,
+        `${SR}\nmore text`,
+        `R\n?\n${code('b')}\nX::Y`,
+    ])
+        expect(dues(`${a}\n${below}\n${LATER}`)).toEqual([['Q', '2026-09-09']])
+    const [card, ...rest] = parseCards(`${a}\nOutput :: below\n${code('b')}`)
+    expect(rest).toEqual([])
+    expect(card.back).toContain('Output :: below')
+})
+
+test('a review of the card under a second fence leaves the first card whole', () => {
+    const md = `Q\n?\n${code('a')}\nR\n?\n${code('b')}\n${SR}\nX :: Y`
+    expect(dues(md)).toEqual([['Q', '2026-01-01'], ['X', '']])
+    expect(dues(`${md} ${LATER}`)).toEqual([['Q', '2026-01-01'], ['X', '2026-09-09']])
+})
+
+test('many answers with code and no blank line between them parse in linear steps', () => {
+    const cards = parseCards(Array(200).fill(`R\n?\n${code('x')}`).join('\n'))
+    expect(cards).toHaveLength(1)
+})
+
+test('a fence left open in the front, and code again in the answer, stays a card', () => {
+    expect(dues(`Q\n\`\`\`js\na\n?\n\`\`\`js\nb\n\`\`\`\n${SR}`)).toEqual([['Q\n```js\na', '2026-01-01']])
+})
+
+test('a one-line card with a ? in the code below it stays a card with a schedule under the code', () => {
+    expect(dues(`Q :: A\n${code('x', '?', 'y')}\n${SR}`)).toEqual([['Q', '']])
+})
+
+test('text added under reviewed cards leaves them and their schedules apart', () => {
+    const a = `Q\n?\n${code('a')}`
+    for (const added of ['Z::W', 'm **b** n', 'plain']) {
+        const both = dues(`${a}\n${SR}\nX :: Y ${LATER}\n${added}`)
+        expect(both.slice(0, 2)).toEqual([['Q', '2026-01-01'], ['X', '2026-09-09']])
+        expect(dues(`${a}\nX :: Y ${LATER}\n${added}`).slice(0, 2)).toEqual([['Q', ''], ['X', '2026-09-09']])
+        expect(dues(`${a}\n${SR}\nX :: Y\n${added}`).slice(0, 2)).toEqual([['Q', '2026-01-01'], ['X', '']])
+    }
+})
+
+test('a card with its separator after more code keeps its schedule under a reviewed line', () => {
+    const md = `Q\n?\n${code('a')}\nX::Y ${SR}\n${code('b', '', 'c')}\n?\nA\n${LATER}`
+    expect(dues(md)).toEqual([['Q', '2026-09-09']])
+    expect(dues(`Q\n?\n${code('a')}\nX::Y ${SR}\n${code('b', '', 'c')}`)).toEqual([['Q', ''], ['X', '2026-01-01']])
+})
