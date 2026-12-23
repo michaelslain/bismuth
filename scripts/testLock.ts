@@ -27,7 +27,8 @@
 // Runs take the lock in the order of their `at=`: the epoch milliseconds they asked, less
 // SHORT_HEAD_START_MS for a run with only seconds of work (scripts/fastTests.ts decides which those
 // are). So a short run goes ahead of every long one that asked up to that much earlier, and a long run
-// that has waited longer than that is passed by nobody. Each run writes its waiter file first and
+// that has waited longer than that is passed only by a landing (a run in the main checkout), whose head
+// start is LANDING_HEAD_START_MS. Each run writes its waiter file first and
 // tries the lock only when no live run is ahead of it. The lock directory stays the only arbiter, so a
 // checkout whose copy of this file polls without queueing shares the lock safely. A run ahead that
 // leaves a free lock alone for TURN_POLLS polls (a suspended process, a pid reused after a kill) is
@@ -61,6 +62,9 @@ const TURN_POLLS = 12
 /** How much earlier a short run counts as having asked. Replaying the lock's history gives the same
  *  waits for any value from 10 minutes up; this bounds how long short runs can hold a long one back. */
 const SHORT_HEAD_START_MS = 15 * 60_000
+/** How much earlier a landing counts as having asked: every ticket waits for it, so it goes ahead of
+ *  any run that has not waited an hour. */
+const LANDING_HEAD_START_MS = 60 * 60_000
 const REPORT_MS = 30_000
 const HAND_LOCK_STALE_MS = 60 * 60_000
 /** A takeover lasts milliseconds; a guard this old was left by a run killed in the middle of one. */
@@ -73,15 +77,14 @@ const GUARD_STALE_MS = 10_000
  * the cores, and no run failed at any count. A run alone at 7 workers took 47 s and at 4 took 79 s:
  * fewer than 4 workers now is slower than waiting 47 s for 7.
  */
-/** What one run's parallel phase uses until the history holds measurements for its label: the
- *  measurement above, and the peak memory of a gate's process tree sampled the same day. */
+/** What one run's parallel phase uses at the default worker count: the cores measured above, and the peak memory of a gate's process tree sampled the same day. */
 export const DEFAULT_NEED: Need = { cores: 8, memory: 2.5 * 1024 ** 3 }
 /** Cores one parallel worker keeps busy. */
 export const CORES_PER_WORKER = 8 / 7
 /** Busy cores the test runs fill the machine to, as a share of its cores: past them the throughput
  *  stops rising. */
 export const LOAD_TARGET = 1
-/** The fewest workers a run joins with; with fewer it is quicker to wait. */
+/** The workers of a run that shares the machine; with fewer it is quicker to wait. */
 export const MIN_SHARE_WORKERS = 4
 /** History lines kept: trimmed back to HISTORY_KEEP once it passes twice that. */
 const HISTORY_KEEP = 500
@@ -276,6 +279,18 @@ function members(lock: string): { pid: number; line: string }[] {
     return live.sort((a, b) => a.pid - b.pid)
 }
 
+/** Does this run share the lock with another, or is one about to join it? A waiter behind a run that
+ *  needs the lock whole cannot join, and with a `cap` of 1 none can. */
+export function hasCompany(lock: string, cap = slotCap()): boolean {
+    const pids = members(lock).map(m => m.pid)
+    if (!pids.includes(process.pid) || cap <= 1) return false
+    const next = waitingRuns(lock)[0]
+    return (
+        pids.length > 1 ||
+        (!!next && existsSync(join(sharedWaitingPath(lock), String(next.pid))))
+    )
+}
+
 /** Runs sharing the lock now; 0 when it is free or held whole. */
 export function sharedCount(lock: string): number {
     return members(lock).length
@@ -329,16 +344,15 @@ export function reservations(lock: string, except?: number, now = Date.now()): R
 }
 
 /**
- * The cores in use, counting what is about to be: the busy cores, the 1-minute load average or the
- * reserved cores of members whose workers have had time to show, whichever is most, plus the
- * reserved cores of members that joined or sized their workers within RAMP_MS. The load average
- * counts too because a test phase that spawns many short processes can queue on the system (load
- * 89 on 15 cores with 6 busy, 2026-12-14) while the CPU sample shows cores free. Pure.
+ * The cores in use, counting what is about to be: the busy cores or the reserved cores of members
+ * whose workers have had time to show, whichever is more, plus the reserved cores of members that
+ * joined or sized their workers within RAMP_MS. The load average is not a count of cores: one run
+ * alone on 15 cores reads a load of 11 to 13 with 4 to 10 of them busy (2026-12-23). Pure.
  */
 export function coresInUse(machine: Machine, reserved: Reservation[]): number {
     const sum = (rs: Reservation[]) => rs.reduce((a, r) => a + r.cores, 0)
     return (
-        Math.max(machine.busy, machine.load, sum(reserved.filter(r => !r.young))) +
+        Math.max(machine.busy, sum(reserved.filter(r => !r.young))) +
         sum(reserved.filter(r => r.young))
     )
 }
@@ -356,10 +370,10 @@ export type Machine = {
 /**
  * May one more run share the lock whose members hold `reserved`? The cores in use (`coresInUse`: a
  * member that joined seconds ago has not started its workers, so the CPU sample misses it) have to
- * leave room under LOAD_TARGET for MIN_SHARE_WORKERS workers,
- * and the memory has to hold one more run. There is no fixed number of runs: how many fit follows the
- * machine (two runs at the default worker count fill this Mac's 15 cores). `cap` is only
- * BISMUTH_TEST_SLOTS. `machine` is read only past the cap check, since reading it takes a moment.
+ * leave room under LOAD_TARGET for MIN_SHARE_WORKERS workers, and the memory has to hold one more
+ * run. There is no fixed number of runs: how many fit follows the machine (three runs of 4 workers on
+ * this Mac's 15 cores). `cap` is only BISMUTH_TEST_SLOTS. `machine` is read only past the cap check,
+ * since reading it takes a moment.
  */
 export function hasRoom(
     machineNow: () => Machine,
@@ -374,7 +388,8 @@ export function hasRoom(
     const busy = coresInUse(machine, reserved)
     return (
         machine.cores * LOAD_TARGET - busy >= MIN_SHARE_WORKERS * CORES_PER_WORKER &&
-        machine.freeMemory >= need.memory
+        // A run that joined seconds ago has not taken its memory yet, as with its cores.
+        machine.freeMemory >= need.memory * (1 + reserved.filter(r => r.young).length)
     )
 }
 
@@ -431,23 +446,6 @@ export function machineNow(): Machine {
         freeMemory: availableMemory(),
         load: loadavg()[0],
     }
-}
-
-/**
- * What a run with this label needs, from its recent shared holds in the history: the median of their
- * cpu time over held time. Memory has no record per run (a child's peak excludes its own workers), so
- * it stays DEFAULT_NEED's. Pure.
- */
-export function needFor(label: string, history: LockRelease[]): Need {
-    const xs = history
-        .filter(h => h.label === label && h.cpuMs)
-        .map(h => ({ cpu: h.cpuMs!, ms: h.sharedMs ?? (h.shared ? h.heldMs : 0) }))
-        .filter(x => x.ms > 5000)
-        .slice(-10)
-        .map(x => x.cpu / x.ms)
-        .sort((a, b) => a - b)
-    if (xs.length < 3) return DEFAULT_NEED
-    return { ...DEFAULT_NEED, cores: Math.max(1, xs[Math.floor(xs.length / 2)]) }
 }
 
 /** The lock's history, oldest first; empty when it cannot be read. */
@@ -607,6 +605,8 @@ export type LineOptions = {
     turnPolls?: number
     /** The run has only seconds of work: it goes ahead of long ones. */
     short?: boolean
+    /** The run checks what lands on main: it goes ahead of the tickets' own runs. */
+    landing?: boolean
     /** The run may share the lock, needing this much of the machine; absent, it takes it whole. */
     shared?: Need
     /** When the run first asked (epoch ms): a run taking the lock again keeps its place in line. */
@@ -631,6 +631,7 @@ function joinLine(
     {
         turnPolls = TURN_POLLS,
         short = false,
+        landing = false,
         shared,
         askedAt,
         cap = slotCap(),
@@ -638,7 +639,8 @@ function joinLine(
     }: LineOptions,
 ): Place {
     const started = Date.now()
-    const place = (askedAt ?? started) - (short ? SHORT_HEAD_START_MS : 0)
+    const headStart = landing ? LANDING_HEAD_START_MS : short ? SHORT_HEAD_START_MS : 0
+    const place = (askedAt ?? started) - headStart
     const waitFile = join(waitingPath(dir), String(process.pid))
     const sharedFile = join(sharedWaitingPath(dir), String(process.pid))
     const unwait = () => {

@@ -1,11 +1,14 @@
 // The suite's phases (scripts/fastTests.ts): which files each one runs, and the worker count.
 import { describe, expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { CORES_PER_WORKER, LOAD_TARGET, MIN_SHARE_WORKERS } from './testLock'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { gitCommonDir, CORES_PER_WORKER, LOAD_TARGET, MIN_SHARE_WORKERS } from './testLock'
 import {
     fitWorkers,
+    isLanding,
     isShortRun,
+    runPhases,
     runRecord,
     SHORT_RUN_MS,
     testPhases,
@@ -20,7 +23,7 @@ const GB = 1024 ** 3
 describe('testPhases', () => {
     test('the whole repo: everything else in parallel, then every watcher file serially', () => {
         expect(testPhases({ files: 'all', workers: 6 })).toEqual([
-            { label: 'parallel', args: ['test', '--parallel=6', ...ignores] },
+            { label: 'parallel', args: ['test', '--parallel=6', '--timeout=30000', ...ignores] },
             {
                 label: 'watchers, one at a time',
                 args: ['test', ...WATCHER_TESTS.map(f => `./${f}`)],
@@ -34,7 +37,7 @@ describe('testPhases', () => {
         ).toEqual([
             {
                 label: 'parallel',
-                args: ['test', '--parallel=4', ...ignores, 'daemon/'],
+                args: ['test', '--parallel=4', '--timeout=30000', ...ignores, 'daemon/'],
             },
             {
                 label: 'watchers, one at a time',
@@ -51,7 +54,7 @@ describe('testPhases', () => {
         expect(phases).toEqual([
             {
                 label: 'parallel',
-                args: ['test', '--parallel=3', './app/src/a.test.ts'],
+                args: ['test', '--parallel=3', '--timeout=30000', './app/src/a.test.ts'],
             },
             {
                 label: 'watchers, one at a time',
@@ -81,7 +84,7 @@ describe('testPhases', () => {
         expect(testPhases({ ...plan, slow: true })).toEqual([
             {
                 label: 'parallel',
-                args: ['test', '--parallel=2', './cli/test/a.test.ts'],
+                args: ['test', '--parallel=2', '--timeout=30000', './cli/test/a.test.ts'],
             },
             {
                 label: 'slow suites, one at a time',
@@ -96,9 +99,10 @@ describe('testPhases', () => {
             workers: 2,
             timings: '/t.json',
         })
-        expect(parallel.args.slice(0, 4)).toEqual([
+        expect(parallel.args.slice(0, 5)).toEqual([
             'test',
             '--parallel=2',
+            '--timeout=30000',
             '--timings=/t.json',
             '--update-timings',
         ])
@@ -117,6 +121,47 @@ describe('testWorkers', () => {
         expect(testWorkers({ BISMUTH_TEST_WORKERS: 'x' }, 16, 64 * GB)).toBe(8)
     })
 })
+
+test('only a tree check in the main checkout is a landing', () => {
+    const main = dirname(gitCommonDir(import.meta.dir))
+    expect(isLanding('gate:tree', main)).toBe(true)
+    expect(isLanding('gate:tree --full', main)).toBe(true)
+    expect(isLanding('gate', main)).toBe(false)
+    expect(isLanding('gate:tree', join(main, 'scripts'))).toBe(false)
+})
+
+test('a run takes 4 workers beside another that shares the lock, and all of them alone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bismuth-fit-'))
+    const lock = join(dir, 'test.lock')
+    const held = process.env.BISMUTH_TEST_LOCK_HELD
+    delete process.env.BISMUTH_TEST_LOCK_HELD
+    const workers = async () => {
+        let args: string[] = []
+        await runPhases([{ label: 'parallel', args: ['-e', '0', '--parallel=7'] }], {
+            label: 'probe',
+            quiet: true,
+            lock,
+            env: { ...process.env, BISMUTH_TEST_WORKERS: undefined },
+            machine: () => ({ cores: 15, busy: 0, freeMemory: 64 * GB, load: 13 }),
+            onPhase: p => (args = p.args),
+        })
+        return args.at(-1)
+    }
+    const other = Bun.spawn(['sleep', '30'])
+    try {
+        expect(await workers()).toBe('--parallel=7')
+        // Another run, next in line to share.
+        const line = `gate pid=${other.pid} at=${Date.now() + 60_000} /x\n`
+        for (const d of ['waiting', 'shared']) {
+            mkdirSync(`${lock}.${d}`, { recursive: true })
+            writeFileSync(join(`${lock}.${d}`, String(other.pid)), line)
+        }
+        expect(await workers()).toBe('--parallel=4')
+    } finally {
+        other.kill()
+        if (held !== undefined) process.env.BISMUTH_TEST_LOCK_HELD = held
+    }
+}, 30_000)
 
 describe('fitWorkers', () => {
     const idle = { cores: 15, busy: 0, freeMemory: 64 * GB, load: 0 }

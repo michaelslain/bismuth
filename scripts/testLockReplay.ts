@@ -4,7 +4,8 @@
 // it, to see how long runs would have waited. Each recorded run asks at the time it asked, and does the
 // same work it did: its parallel phase, which may share the lock, then its watcher and slow phases,
 // which hold it whole. Sharing runs go slower: `slowdown[k]` is how long a parallel phase takes with k
-// runs side by side, over its time alone, measured by running 1, 2 and 3 copies of one phase at once.
+// runs side by side, over its time alone, measured on the history's gates at 4 workers each: 151 s
+// alone, 128 s with one other and 180 s with two others beside them (medians).
 //
 // The history does not say which of a run's minutes were watcher or slow phases, so every run is given
 // the most whole time it could have had: the watcher files' durations, plus the slow suites' for a
@@ -112,7 +113,7 @@ if (import.meta.main) {
         return i > 0 ? process.argv[i + 1] : undefined
     }
     const since = arg('--since') ? Date.parse(arg('--since')!) : Date.now() - 24 * 3600_000
-    const slowdown = (arg('--slowdown') ?? '1,1.48,2.29').split(',').map(Number)
+    const slowdown = (arg('--slowdown') ?? '1,1,1.2').split(',').map(Number)
     const history = readHistory(lockPath()).filter(h => h.acquiredAt - h.waitedMs >= since)
     const durations = readTimings(timingsFile())
     const slowFiles = Object.keys(durations).filter(f => {

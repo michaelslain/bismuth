@@ -18,13 +18,14 @@ import {
     historyPath,
     lockPath,
     membersPath,
-    needFor,
+    hasCompany,
     ownerAt,
     ownerPid,
     trimHistory,
     waitForTestLock,
     waiters,
     waitingPath,
+    sharedWaitingPath,
 } from './testLock'
 
 test('ownerPid reads the pid a gate writes, and none from a hand-made owner line', () => {
@@ -334,6 +335,23 @@ test('a short run counts as asking 15 minutes early, so it never passes a run wa
     lately.kill()
 }, 30_000)
 
+test('a landing goes ahead of ticket runs, short ones too, that asked first', async () => {
+    const { lock } = heldLock()
+    Bun.spawnSync(['rm', '-rf', lock])
+    mkdirSync(waitingPath(lock), { recursive: true })
+    const waiting = Bun.spawn(['sleep', '60'])
+    // A short run that asked 20 minutes ago.
+    writeFileSync(
+        join(waitingPath(lock), String(waiting.pid)),
+        `gate pid=${waiting.pid} at=${Date.now() - 35 * 60_000} /f\n`,
+    )
+    const release = await waitForTestLock('gate:tree', lock, { landing: true, pollMs: 20 })
+    // Taken without passing the other over, which would have removed its file.
+    expect(existsSync(join(waitingPath(lock), String(waiting.pid)))).toBe(true)
+    release?.()
+    waiting.kill()
+})
+
 test('a run whose wait is aborted leaves the line without the lock', async () => {
     const { lock } = heldLock()
     let abort = () => {}
@@ -354,18 +372,19 @@ test('a run whose wait is aborted leaves the line without the lock', async () =>
     }
 })
 
-test('coresInUse adds what young members reserved to the most of the sample, the load and the rest', () => {
-    const m = { cores: 15, busy: 3, freeMemory: 1e12, load: 5 }
-    expect(coresInUse(m, [])).toBe(5)
+test('coresInUse adds what young members reserved to the sample or the rest, whichever is more', () => {
+    // The load average is no count of cores: a gate alone reads 13 with a few cores busy.
+    const m = { cores: 15, busy: 3, freeMemory: 1e12, load: 13 }
+    expect(coresInUse(m, [])).toBe(3)
     expect(coresInUse(m, [{ cores: 8, young: false }])).toBe(8)
-    expect(coresInUse(m, [{ cores: 8, young: true }])).toBe(13)
+    expect(coresInUse(m, [{ cores: 8, young: true }])).toBe(11)
     expect(coresInUse({ ...m, busy: 12 }, [{ cores: 8, young: false }, { cores: 6, young: true }])).toBe(18)
 })
 
 test('hasRoom lets one more run share while the cores and memory have room, up to the cap', () => {
     const need = { cores: 8, memory: 2e9 }
     const r = (cores: number, young = false) => ({ cores, young })
-    // One run's 8 cores busy on 15: 7 left, room for 6 workers.
+    // One run's 8 cores busy on 15: 7 left, room for 4 workers.
     const oneRun = { cores: 15, busy: 8, freeMemory: 10e9, load: 0 }
     expect(hasRoom(() => oneRun, [], need)).toBe(true)
     expect(hasRoom(() => oneRun, [r(8)], need)).toBe(true)
@@ -378,32 +397,39 @@ test('hasRoom lets one more run share while the cores and memory have room, up t
     // Other sessions' load, or too little memory, leave no room for a second.
     expect(hasRoom(() => ({ ...oneRun, busy: 12 }), [r(8)], need)).toBe(false)
     expect(hasRoom(() => ({ ...oneRun, freeMemory: 1e9 }), [r(8)], need)).toBe(false)
-    // A load average past the cores, from processes queued on the system, leaves none either.
-    expect(hasRoom(() => ({ ...oneRun, busy: 4, load: 30 }), [r(8)], need)).toBe(false)
+    // Nor does memory a run that joined seconds ago is about to take.
+    const small = { ...oneRun, busy: 0, freeMemory: 3e9 }
+    expect(hasRoom(() => small, [r(4.6)], need)).toBe(true)
+    expect(hasRoom(() => small, [r(4.6, true)], need)).toBe(false)
+    // Three runs of 4 workers fit on 15 cores, a fourth does not, whatever the load average says.
+    const quiet = { ...oneRun, busy: 0, load: 13 }
+    expect(hasRoom(() => quiet, [r(4.6), r(4.6)], need)).toBe(true)
+    expect(hasRoom(() => quiet, [r(4.6), r(4.6), r(4.6)], need)).toBe(false)
     // A member that joined seconds ago counts on top of the sample, which has not seen it.
     expect(hasRoom(() => oneRun, [r(8, true)], need)).toBe(false)
 })
 
-test('needFor reads cores from recent holds of the same label, and keeps the default without them', () => {
-    const h = (label: string, cpuMs: number) => ({
-        label,
-        cwd: '/x',
-        acquiredAt: 0,
-        releasedAt: 60_000,
-        heldMs: 60_000,
-        waitedMs: 0,
-        shared: 1,
-        cpuMs,
-    })
-    expect(needFor('gate', []).cores).toBe(8)
-    const hist = [h('gate', 120_000), h('gate', 360_000), h('gate', 180_000), h('test:fast', 600_000)]
-    expect(needFor('gate', hist).cores).toBe(3)
-    expect(needFor('test:fast', hist).cores).toBe(8)
-    // A whole hold says nothing about a shared phase; a run's record divides by its shared time.
-    const whole = { ...h('gate', 60_000), shared: undefined }
-    expect(needFor('gate', [whole, whole, whole]).cores).toBe(8)
-    const run = { ...h('gate', 240_000), heldMs: 90_000, sharedMs: 60_000, wholeMs: 30_000 }
-    expect(needFor('gate', [run, run, run]).cores).toBe(4)
+test('hasCompany: a run sharing the lock with another, or with one next in line that can join', () => {
+    const { lock } = freshLock()
+    const [a, b] = [Bun.spawn(['sleep', '30']), Bun.spawn(['sleep', '30'])]
+    for (const d of [waitingPath(lock), sharedWaitingPath(lock)]) mkdirSync(d, { recursive: true })
+    const put = (dir: string, pid: number, at = 1) =>
+        writeFileSync(join(dir, String(pid)), `t pid=${pid} at=${at} /t\n`)
+    put(waitingPath(lock), b.pid, 2)
+    put(sharedWaitingPath(lock), b.pid)
+    // Not a member: a lock held by hand or whole has no room to give.
+    expect(hasCompany(lock)).toBe(false)
+    mkdirSync(membersPath(lock), { recursive: true })
+    put(membersPath(lock), process.pid)
+    expect(hasCompany(lock)).toBe(true)
+    expect(hasCompany(lock, 1)).toBe(false)
+    // A run that needs the lock whole stands before it, so nobody joins.
+    put(waitingPath(lock), a.pid, 1)
+    expect(hasCompany(lock)).toBe(false)
+    put(membersPath(lock), a.pid)
+    expect(hasCompany(lock)).toBe(true)
+    a.kill()
+    b.kill()
 })
 
 /** A process that takes `lock` sharing (or whole), notes when it starts and ends, holding it `holdMs`. */

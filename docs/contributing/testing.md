@@ -155,12 +155,13 @@ The pre-commit gate (`bun run gate`) checks nothing on a merged tip with nothing
 ## Wait for another test run
 
 A gate, `bun run test:fast` and `bun run gate:tree` take a machine-wide test lock and wait while it has no room for them; a single `bun test <file>` takes no lock.
-A run's parallel phase shares the lock with other runs' parallel phases while the machine has room for one more: the cores left free hold at least 4 workers, free memory covers what a run of that kind has used, and, when `BISMUTH_TEST_SLOTS` is set, fewer than that many runs hold it (1 turns sharing off). There is no fixed number of runs: on a 15-core Mac two runs at the default worker count fill the cores.
-The cores in use are the most of three readings: the cores busy now (from the CPU time the cores spent idle), the 1-minute load average (processes queued on the system, which a phase spawning many short processes piles up while cores sit idle) and the cores the runs in the lock reserved. Each run reserves 8 cores when it joins and its workers' cores once it sizes them, in `test.lock/cores/<pid>`. For 5 seconds after it writes that (a phase's CPU shows within about a second of its start), its reservation counts on top of the readings, since its workers have not started and no reading shows them yet.
+A run's parallel phase shares the lock with other runs' parallel phases while the machine has room for one more: the cores left free hold at least 4 workers, free memory covers one more run, and, when `BISMUTH_TEST_SLOTS` is set, fewer than that many runs hold it (1 turns sharing off). There is no fixed number of runs: how many fit follows the machine, and three runs of 4 workers fit on a 15-core Mac. A run that starts beside another sharing run, or with one next in line to join it, takes 4 workers; a run alone takes up to half the cores.
+The cores in use are the greater of two readings: the cores busy now (from the CPU time the cores spent idle) and the cores the runs in the lock reserved. The load average is not one of them: on macOS it counts waiting processes, so a single run reads as a full machine while most cores sit idle. Each run reserves 8 cores when it joins and its workers' cores once it sizes them, in `test.lock/cores/<pid>`. For 5 seconds after it writes that (a phase's CPU shows within about a second of its start), its reservation counts on top of the readings, since its workers have not started and no reading shows them yet.
 When the phase starts it takes only the workers that fit in the cores left free, so the runs together keep the cores in use at or under the machine's core count: past it, tests finish no faster.
 Its watcher and slow phases hold the lock alone, because watcher tests time out when other suites churn files beside them; the run keeps its place in line when it asks for the lock whole.
 A run that needs the lock whole holds back every run that asked after it, so a stream of sharing runs never keeps it waiting.
-Runs take the lock in the order they asked for it, except that a run with only seconds of work goes ahead of every longer run that asked up to 15 minutes before it.
+Runs take the lock in the order they asked for it, with two exceptions: a merge check or push in the main checkout goes ahead of every run that asked up to an hour before it, since every ticket waits for it, and a run with only seconds of work goes ahead of every longer run that asked up to 15 minutes before it.
+Tests in the parallel phase get 30 seconds each instead of Bun's 5, because a healthy test can take longer than 5 on a machine other work is using.
 A run is short when the last recorded durations of its test files put it at 15 seconds or less; a file with no recorded duration, a watcher or slow suite among them, makes it long.
 A run whose typecheck has already failed leaves the line at once instead of waiting for its turn.
 While waiting, the gate prints `[test lock] waiting`, the holder's owner line and how many runs are ahead, every 30 seconds.
@@ -172,12 +173,12 @@ Nothing reruns it for you.
 On a machine where a healthy run needs longer, set `BISMUTH_TEST_HANG_MINUTES`.
 
 The lock is the directory `.claude/coord/test.lock` in the main checkout, shared by every worktree; its `owner` file names the holder and, as `at=`, when it took the lock in epoch milliseconds.
-Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line: when the run asked, in epoch milliseconds, less 15 minutes for a short run.
+Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line: when the run asked, in epoch milliseconds, less an hour for a landing and 15 minutes for a short run.
 A run ahead in line that leaves a free lock alone for a few seconds, such as a suspended process, is passed over.
 Runs sharing the lock are listed in `test.lock/members/<pid>`, and the `owner` file names one of them; a waiting run that can share also leaves `test.lock.shared/<pid>`.
 A checkout whose scripts know only a whole lock sees a shared lock as held and waits for it; the runs sharing it point the `owner` file at a live member every second, so it never names a dead run for long.
-Each run appends one JSON line to `.claude/coord/test-lock-history.jsonl` when it lets go of the lock, with the label, the checkout, how long it held the lock and waited for it, and, for a run that shared it, how many runs held it when it joined (`shared`), the CPU time its shared phase used (`cpuMs`) and its held time split into shared and whole (`sharedMs`, `wholeMs`); shared holds overlap in time, so held times add up to more than the clock; tools read the holder, the waiters and that history to estimate when the lock frees up, and the lock reads it for how many cores a run of each label uses.
-`bun scripts/testLockReplay.ts` replays the history under 1 to 3 sharing runs and prints how many runs an hour each could finish and how long runs would have waited.
+Each run appends one JSON line to `.claude/coord/test-lock-history.jsonl` when it lets go of the lock, with the label, the checkout, how long it held the lock and waited for it, and, for a run that shared it, how many runs held it when it joined (`shared`), the CPU time its shared phase used (`cpuMs`) and its held time split into shared and whole (`sharedMs`, `wholeMs`); shared holds overlap in time, so held times add up to more than the clock; tools read the holder, the waiters and that history to estimate when the lock frees up.
+`bun scripts/testLockReplay.ts` replays the history under 1 to 3 sharing runs, each slowed as the history's side-by-side runs were (`--slowdown`), and prints how many runs an hour each could finish and how long runs would have waited.
 A lock whose holder process has exited, with no sharing run left in it, is taken over.
 A lock made by hand (`mkdir` of the directory, with no `pid=` in its owner line) is waited on until it is removed or an hour old; a session holding one runs its gates with `BISMUTH_TEST_LOCK_HELD=1`, or they wait on its own lock.
 
@@ -259,9 +260,9 @@ test('GET /my-route returns the right shape', async () => {
 
 A test file whose tests start a process (the CLI, a shell, a fake agent binary, `git`) or a worker
 calls `useSpawnBudget()` once after its imports. Process start-up slows down when the machine is
-busy, and `bun run test:fast` runs most files in parallel (one worker per two cores) beside whatever
-other checkouts are testing, so Bun's 5-second default fails such a test on the clock while the
-behaviour it checks is fine. The budget raises that file's default to 30 seconds; a test that really
+busy, so in a plain `bun test <file>` or a phase that runs one file at a time, Bun's 5-second default
+fails such a test on the clock while the behaviour it checks is fine. The budget raises that file's
+default to 30 seconds, which the parallel phase gives every test; a test that really
 hangs still fails. A chat test waiting on a backend's frames keeps the frame collector's 30-second
 default wait, since its first frame waits on the same process start.
 
@@ -457,7 +458,7 @@ Path literals and paths built from `import.meta.dir` are read from the file with
 `scripts/fastTests.ts` turns a selection into phases (`testPhases`): the parallel phase across `testWorkers()` processes (half the cores, capped by memory; `BISMUTH_TEST_WORKERS` overrides it), which `runPhases` lowers with `fitWorkers` when the phase starts so the cores in use (`coresInUse`) stay within `LOAD_TARGET` of the machine's, and reserves with `reserveCores`, then `WATCHER_TESTS` one at a time, then, in the full tier, the files that import `core/test/slowGate.ts` one at a time; `sharesLock` says which phases may share the test lock.
 The parallel phase passes `--timings` with the per-file durations of earlier runs (`.git/bismuth-gate/timings.json`, refreshed by `--update-timings`), so Bun starts the slowest files first.
 A selection is passed as `./`-prefixed paths, because a bare path is a substring match.
-`scripts/passCache.ts` reads and writes the pass records (`isGreen`, `recordPass`), and `scripts/testLock.ts` holds the test lock (`acquireTestLock`; `hasRoom` decides whether one more run may share it, `reservations` reads what its members reserved, `needFor` reads a label's cores from the history). `scripts/testLockReplay.ts` replays the history (`replay`).
+`scripts/passCache.ts` reads and writes the pass records (`isGreen`, `recordPass`), and `scripts/testLock.ts` holds the test lock (`acquireTestLock`; `hasRoom` decides whether one more run may share it, `reservations` reads what its members reserved). `scripts/testLockReplay.ts` replays the history (`replay`).
 `runPhases` in `scripts/fastTests.ts` gives each run the deadline `HANG_MS` from `scripts/testHang.ts`, which counts awake time (`awakeDeadline`), saves the log under `.git/bismuth-gate/hangs/`, and kills only the stuck run's own process tree (`stopHungRun`).
 
 The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `cli/test/cliHarness.ts`, because Bun runs files in parallel but the tests inside one file one at a time.

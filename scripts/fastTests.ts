@@ -37,15 +37,15 @@ import {
 import {
     appendHistory,
     CORES_PER_WORKER,
+    DEFAULT_NEED,
     gitCommonDir,
     LOAD_TARGET,
     type LockRelease,
     lockPath,
+    hasCompany,
     MIN_SHARE_WORKERS,
     type Machine,
     machineNow,
-    needFor,
-    readHistory,
     type Release,
     coresInUse,
     reservations,
@@ -141,9 +141,20 @@ export function sharesLock(p: Phase): boolean {
 
 const PARALLEL = 'parallel'
 
+/** A test's time limit in the parallel phase, where other runs, builds and browsers use the same
+ *  cores: the limit core/test/spawnBudget.ts gives tests that start a process. Bun's 5 s fails healthy
+ *  tests on a full machine; a test that really hangs still fails. */
+const PARALLEL_TIMEOUT_MS = 30_000
+
+/** Is this run, in the folder `cwd`, checking what lands on main? The merge check and the push run in
+ *  the main checkout; tickets work in worktrees. */
+export function isLanding(label: string, cwd = process.cwd()): boolean {
+    return label.startsWith('gate:tree') && dirname(gitCommonDir(cwd)) === cwd
+}
+
 /**
  * Workers for a parallel phase that starts now: what fits in the cores the machine has free up to
- * LOAD_TARGET, after the cores in use (`coresInUse`: the busy cores and load average, and what the
+ * LOAD_TARGET, after the cores in use (`coresInUse`: the busy cores, and what the
  * other runs sharing the lock reserved). Never more than `max`, never fewer than MIN_SHARE_WORKERS,
  * the fewest a sharing run joins with. Pure.
  */
@@ -222,7 +233,12 @@ export function testPhases(plan: PhasePlan): Phase[] {
             ? !plan.dirs?.length || plan.dirs.some(d => f.startsWith(d))
             : plan.files.includes(f)
     const phases: Phase[] = []
-    const parallelArgs = ['test', `--parallel=${workers}`, ...timing]
+    const parallelArgs = [
+        'test',
+        `--parallel=${workers}`,
+        `--timeout=${PARALLEL_TIMEOUT_MS}`,
+        ...timing,
+    ]
     if (plan.files === 'all')
         phases.push({
             label: PARALLEL,
@@ -318,7 +334,7 @@ export async function runPhases(
     const lock = opts.lock ?? lockPath()
     const askedAt = Date.now()
     const short = isShortRun(phases, readTimings(timingsFile()))
-    const need = needFor(opts.label, readHistory(lock))
+    const landing = isLanding(opts.label)
     let release: Release | undefined
     let sharing = false
     let cpuMs = 0
@@ -337,9 +353,10 @@ export async function runPhases(
         letGo()
         release = await waitForTestLock(opts.label, lock, {
             short,
+            landing,
             abort: opts.abort,
             askedAt,
-            shared: shared ? need : undefined,
+            shared: shared ? DEFAULT_NEED : undefined,
         })
         sharing = shared
         return !!release
@@ -351,10 +368,12 @@ export async function runPhases(
         const max = Number(p.args.find(a => a.startsWith('--parallel='))?.slice(11))
         if (!max) return p
         const others = reservations(lock, process.pid)
-        const workers = fitWorkers(max, (opts.machine ?? machineNow)(), others)
+        // Beside another run, or with one about to join, this run keeps to its share of the machine.
+        const most = hasCompany(lock) ? Math.min(max, MIN_SHARE_WORKERS) : max
+        const workers = fitWorkers(most, (opts.machine ?? machineNow)(), others)
         reserveCores(lock, workers * CORES_PER_WORKER)
         if (workers < max && !opts.quiet)
-            console.log(`${p.label}: ${workers} workers, not ${max}: the machine is busy`)
+            console.log(`${p.label}: ${workers} workers, not ${max}: the machine is shared`)
         return withWorkers(p, workers)
     }
     if (!(await holdFor(phases[0]))) return false
